@@ -8,6 +8,7 @@ export interface OperationContext {
   readonly opaque: unknown;
   readonly signal: AbortSignal;
   readonly runPrincipal?: RunPrincipal;
+  readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
   readonly allowedTypes?: readonly string[];
@@ -33,6 +34,7 @@ export interface OperationSpec extends OperationMetadata {
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
 interface OperationMetadata {
+  readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly inputDescription?: string;
@@ -55,7 +57,7 @@ export interface Operations {
   list(): readonly string[];
   describeAll?(): readonly OperationDescriptor[];
   describe(name: string): OperationDescriptor | undefined;
-  invoke(name: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  invoke: (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 }
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;

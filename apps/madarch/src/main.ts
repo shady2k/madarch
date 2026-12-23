@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import type { Operations } from "@madarch/contract-operations";
+import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
@@ -7,6 +9,7 @@ import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" }
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
 import { waitForShutdown } from "./shutdown.ts";
+import { createMcp } from "@madarch/plugin-mcp";
 import { runClient } from "./client.ts";
 import { authOperations, createLocalAuth } from "@madarch/plugin-auth-local";
 import { createPostgresAuthStorage } from "@madarch/plugin-auth-storage";
@@ -63,10 +66,18 @@ const postgresGrants = {
   "auth-storage-postgres": { read: ["storage"], provide: ["auth.store"] },
   "auth-local": { read: ["auth.store"], provide: ["auth", authOperations.name] },
 };
+const postgresPlugins = (pgUrl: string | undefined) =>
+  pgUrl
+    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
+    : [];
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
-  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve, BUILTIN_CATALOG_OPT);
+  const seed = memorySeed(host, graphMode);
+  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve, {
+    ...BUILTIN_CATALOG_OPT,
+    ...seed.options,
+  });
   const extra = optionalWiring(host, pgUrl, process.env);
   const plugins = [
     ...extra.plugins,
@@ -74,9 +85,8 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...start.plugins,
     ops,
     ...rendererPlugins(),
-    ...(pgUrl
-      ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
-      : []),
+    ...(serve ? [createMcp()] : []),
+    ...postgresPlugins(pgUrl),
   ];
   const isUiSlotEnabled = (owner: string): boolean =>
     !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
@@ -90,6 +100,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...start.grants,
       ...web?.grants,
       ...rendererGrants,
+      ...(serve ? { mcp: { read: [], provide: ["mcp"] } } : {}),
       operations: {
         read: [...g.opReads, ...start.opReads],
         provide: opProvides,
@@ -98,7 +109,38 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     },
   });
   holder.kernel = kernel;
-  return { kernel, webhooksEnabled: extra.webhooksEnabled };
+  return { kernel, seed: seed.run, webhooksEnabled: extra.webhooksEnabled };
+}
+function memorySeed(host: Host, graphMode: GraphMode) {
+  const enabled = graphMode === "memory" && process.env.MADARCH_SEED?.trim().toLowerCase() === "dev-workspace";
+  const lifetime = new AbortController();
+  let invoke: Operations["invoke"] | undefined;
+  const startup = {
+    host: {
+      subscribe: (listener: Parameters<Host["subscribe"]>[0]) => host.subscribe(listener),
+      current: () => ({
+        ...host.current(),
+        principal: { id: "system:dev-seed" },
+        permissions: DEV_WORKSPACE_PRESET.permissions,
+        signal: lifetime.signal,
+      }),
+    },
+    bind: (call: Operations["invoke"]) => {
+      invoke = call;
+    },
+  };
+  return {
+    options: enabled ? { startup } : {},
+    run: async () => {
+      try {
+        if (!enabled || !host.current().workspaceId) return;
+        const result = (await invoke?.("dev.seed", { requestId: "startup" })) as { outcome?: unknown } | undefined;
+        if (result?.outcome !== "committed") throw new Error("Dev workspace seed did not complete");
+      } finally {
+        lifetime.abort();
+      }
+    },
+  };
 }
 async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
   const parsed = parseServeArgs(args);
@@ -108,11 +150,12 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     return;
   }
   const host = readHost(process.env, true);
-  const { kernel, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
+  const { kernel, seed, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
   try {
     await kernel.start();
     if (!kernel.health().ready) throw new Error("Web host failed to start");
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
+    await seed();
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);

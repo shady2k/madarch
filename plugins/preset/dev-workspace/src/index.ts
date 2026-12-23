@@ -4,15 +4,13 @@ import type { OperationContext, OperationSchema, OperationSpec } from "@madarch/
 import type { Plugin } from "@madarch/plugin-api";
 import { DEV_WORKSPACE_PRESET, devWorkspace } from "./preset.ts";
 import { seedOp, type PresetRuntime } from "./seed-op.ts";
-import { buildSeedDataset } from "./seed.ts";
 
-export { DEV_WORKSPACE_PRESET, buildSeedDataset, devWorkspace };
+export { DEV_WORKSPACE_PRESET, devWorkspace };
 
 interface DevWorkspaceOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;
   readonly pageSize?: number;
-  readonly now?: () => string;
 }
 
 const emptySchema: OperationSchema = {
@@ -38,7 +36,6 @@ export function createDevWorkspace(options: DevWorkspaceOptions): Plugin {
   const pageSize = options.pageSize ?? 200;
   if (!Number.isInteger(maxPages) || maxPages <= 0) throw new Error("Invalid maxPages");
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
-  const now = options.now ?? (() => new Date().toISOString());
   return {
     manifest: { id: "dev-workspace", requires: [graph.name], provides: [devWorkspace.name] },
     setup(ctx) {
@@ -52,10 +49,8 @@ export function createDevWorkspace(options: DevWorkspaceOptions): Plugin {
         backend,
         resolveScope: options.resolveScope,
         lifecycle: lifecycle.signal,
-        assertActive: lifecycle.signal.throwIfAborted.bind(lifecycle.signal),
         maxPages,
         pageSize,
-        now,
       };
       ctx.provide(
         devWorkspace,

@@ -241,6 +241,13 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/mcp": {
+      "name": "@madarch/contract-mcp",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/network": {
       "name": "@madarch/contract-network",
       "dependencies": {
@@ -779,7 +786,9 @@
     "plugins/interface/mcp": {
       "name": "@madarch/plugin-mcp",
       "dependencies": {
+        "@madarch/contract-mcp": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
         "@modelcontextprotocol/server": "2.6.0",
       },
     },
@@ -1612,6 +1621,8 @@
     "@madarch/contract-localization": ["@madarch/contract-localization@workspace:packages/contracts/localization"],
 
     "@madarch/contract-marketplace": ["@madarch/contract-marketplace@workspace:packages/contracts/marketplace"],
+
+    "@madarch/contract-mcp": ["@madarch/contract-mcp@workspace:packages/contracts/mcp"],
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
 

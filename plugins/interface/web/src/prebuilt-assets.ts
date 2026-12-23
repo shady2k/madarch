@@ -2,6 +2,7 @@ import type { IdentifiedUiModule } from "./unique-extensions.ts";
 export type { IdentifiedUiModule } from "./unique-extensions.ts";
 import { uniqueExtensions } from "./unique-extensions.ts";
 import type { UiContribution, UiModule } from "@madarch/contract-ui";
+import { rendererKey, rendererMetadata } from "./renderer-metadata.ts";
 export type UiSlotValue = { readonly owner: string; readonly value: UiModule | readonly UiModule[] | undefined };
 export type PrebuiltCheck = { readonly contentHash?: string; readonly invalidated?: ReadonlySet<string> };
 export type TrackedSlot = {
@@ -10,6 +11,7 @@ export type TrackedSlot = {
   readonly hash: string;
   readonly mod: UiModule;
   readonly css: UiModule;
+  readonly rendersKey: string;
 };
 export type PrebuiltModuleRef = {
   readonly index: number;
@@ -91,6 +93,8 @@ function hashNonThemeParts(hasher: Hasher, mod: Exclude<UiModule, { readonly slo
     return;
   }
   if (mod.slot === "page") hasher.update(JSON.stringify(mod.page));
+  const metadata = mod.slot === "component" && rendererMetadata(mod);
+  if (metadata) hasher.update(JSON.stringify(metadata.renders));
   if (mod.slot !== "renderer" && mod.framework) hasher.update(`\0fw:${mod.framework}`);
   hasher.update(`\0e:${mod.entry ? nativeEntryPath(mod.entry) : ""}`);
 }
@@ -143,19 +147,26 @@ export const prebuiltModuleIndex = (p: PrebuiltUiAssets | undefined, i: Identifi
   prebuiltRef(p, i, c)?.index;
 export const prebuiltStyle = (p: PrebuiltUiAssets | undefined, i: IdentifiedUiModule, c?: PrebuiltCheck) =>
   p && hasPrebuiltRef(p, i, c) && Object.hasOwn(p.styles, i.key) ? p.styles[i.key] : undefined;
-export function trackModuleChange(prev: TrackedSlot | undefined, item: IdentifiedUiModule, hash = "") {
+const hasBundleChange = (prev: TrackedSlot, mod: UiModule, nextHash: string): boolean =>
+  prev.mod !== mod || Boolean(prev.hash && prev.hash !== nextHash);
+export function trackModuleChange(prev: TrackedSlot | undefined, item: IdentifiedUiModule, hash: string) {
+  const rendersKey = rendererKey(item.module);
   if (!prev) {
     return {
-      next: { gen: 0, fp: moduleFingerprint(item, hash, 0), hash, mod: item.module, css: item.module },
-      changed: false,
+      next: { gen: 0, fp: moduleFingerprint(item, hash, 0), hash, mod: item.module, css: item.module, rendersKey },
+      invalidateBundle: false,
     };
   }
-  const replaced = prev.mod !== item.module;
   const nextHash = hash || prev.hash;
-  if (!replaced && (!prev.hash || prev.hash === nextHash)) return { next: { ...prev, hash: nextHash }, changed: false };
-  const gen = prev.gen + Number(replaced);
+  const invalidateBundle = hasBundleChange(prev, item.module, nextHash);
+  const rendersChanged = prev.rendersKey !== rendersKey;
+  if (!invalidateBundle && !rendersChanged) return { next: { ...prev, hash: nextHash }, invalidateBundle };
+  const gen = prev.gen + Number(prev.mod !== item.module || rendersChanged);
   const fp = moduleFingerprint(item, nextHash, gen);
-  return { next: { gen, fp, hash: nextHash, mod: item.module, css: { ...item.module } as UiModule }, changed: true };
+  return {
+    next: { gen, fp, hash: nextHash, mod: item.module, css: { ...item.module } as UiModule, rendersKey },
+    invalidateBundle,
+  };
 }
 export function createPrebuiltBlobCache(prebuilt: PrebuiltUiAssets | undefined): (index: number) => Blob {
   const cache = new Map<number, Blob>();

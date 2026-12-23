@@ -5,21 +5,12 @@ import { callApp, withAppServer, type AppCommand } from "../test-support/app-ser
 
 const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "events.list"];
 
+const DEV_READS = ["task.read", "adr.read", "diagram.read", "component.read", "service.read", "dev.read"];
 const DEV_ACCESS = JSON.stringify({
   principal: { id: "alice" },
   workspaceId: "madarch-dogfooding",
   revision: "1",
-  permissions: [
-    "task.read",
-    "task.write",
-    "adr.read",
-    "adr.write",
-    "diagram.read",
-    "diagram.write",
-    "component.read",
-    "component.write",
-    "dev.read",
-  ],
+  permissions: DEV_READS,
 });
 
 const PM_ENTITIES = [
@@ -56,7 +47,7 @@ function runApp(args: AppCommand, extra: Record<string, string>) {
   };
   const dev = extra.MADARCH_TEMPLATE === "dev-workspace" || extra.MADARCH_SEED === "dev-workspace";
   const plugins = dev
-    ? ["graph", "task", "adr", "diagram", "component", "dev-workspace"]
+    ? ["graph", "task", "adr", "diagram", "component", "service", "dev-workspace"]
     : ["graph", "product-management", ...PM_ENTITIES];
   const workspace = access.workspaceId ? { id: access.workspaceId, plugins } : undefined;
   return withAppServer(
@@ -164,10 +155,11 @@ serveTest("app memory graph mode supports explicit dev-workspace template and MA
   const listed = await runApp(["list"], env);
   assert.equal(listed.status, 0);
   const ops = listed.output as string[];
-  for (const name of ["task.list", "task.create", "adr.list", "diagram.list", "component.list", "dev.preset"]) {
+  for (const name of ["task.list", "adr.list", "diagram.list", "component.list", "dev.preset"]) {
     assert.ok(ops.includes(name), `expected ${name} in operations list`);
   }
   assert.ok(!ops.includes("dev.seed"), "dev.seed must require dev.write");
+  assert.equal((await runApp(["invoke", "dev.seed", '{"requestId":"denied"}'], env)).status, 1);
   const tasks = await runApp(["invoke", "task.list", "{}"], env);
   assert.equal(tasks.status, 0);
   assert.ok((tasks.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "tsk-web-stand"));
