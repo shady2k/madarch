@@ -25,7 +25,7 @@ const CONTRACT_STORAGE = new Set(["localStorage", "sessionStorage", "indexedDB"]
 const CONTRACT_DOM = new Set(["document", "window", "navigator"]);
 
 function isUiPluginFile(rel: string): boolean {
-  if (!/^plugins\/(ui|view|nav)\//.test(rel)) return false;
+  if (!/^plugins\/(ui|view|page|nav)\//.test(rel)) return false;
   if (/^plugins\/ui\/theme-/.test(rel)) return false;
   return S.CODE_EXTS.has(path.extname(rel));
 }
