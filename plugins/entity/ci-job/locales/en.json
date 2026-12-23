@@ -1,0 +1,16 @@
+{
+  "description": "Single job inside a continuous integration workflow and its steps",
+  "field-name": "Name",
+  "field-steps": "Steps",
+  "field-uses": "Uses",
+  "field-working_directory": "Working directory",
+  "menu": "CI jobs",
+  "rel-code.ci-job-workflow:forward": "Job in workflow",
+  "rel-code.ci-job-workflow:inverse": "Has CI job",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Has part",
+  "space": "Entities",
+  "title": "CI job"
+}

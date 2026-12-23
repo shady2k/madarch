@@ -1,0 +1,42 @@
+import type { OperationDescriptor } from "@madarch/contract-operations";
+
+async function json<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
+  if (!response.ok)
+    throw Object.assign(new Error(`Request failed (${String(response.status)}).`), { status: response.status });
+  return (await response.json()) as T;
+}
+
+export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+  if (operation === "pairing.approve") {
+    return json<unknown>("/api/pairing/approve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+      signal,
+    });
+  }
+  const response = await json<{ value: unknown }>(`/api/operations/invoke?name=${encodeURIComponent(operation)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return response.value;
+}
+
+type DescribeOptions = { readonly force?: boolean };
+
+export function createDescriptorsLoader(): (options?: DescribeOptions) => Promise<OperationDescriptor[]> {
+  let cachedDescriptors: Promise<OperationDescriptor[]> | null = null;
+  return (options) => {
+    if (options?.force || !cachedDescriptors) {
+      const request = json<OperationDescriptor[]>("/api/operations?include=descriptors").catch((err: unknown) => {
+        if (cachedDescriptors === request) cachedDescriptors = null;
+        throw err;
+      });
+      cachedDescriptors = request;
+    }
+    return cachedDescriptors;
+  };
+}

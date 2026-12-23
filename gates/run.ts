@@ -1,9 +1,21 @@
 import { execFileSync } from "node:child_process";
+import { checkAiBoundary } from "./ai-policy.ts";
+import { checkEntityRuntimeBoundary } from "./entity-runtime-boundary.ts";
+import { checkOwnerBoundary } from "./owner-boundary.ts";
 import { runG1G2 } from "./g1-g2.ts";
 import { runG3G4 } from "./g3-g4.ts";
+import { checkTokenBoundary } from "./token-boundary.ts";
 import { checkSuppressions } from "./g5.ts";
 import { runG6 } from "./g6.ts";
-import { isWarning } from "./scan.ts";
+import { checkMermaidBoundary } from "./mermaid-boundary.ts";
+import { runI18n } from "./i18n.ts";
+import { runUiOwnership } from "./ui-ownership.ts";
+import { runUiArchitecture } from "./ui-architecture.ts";
+import { runUiImportBoundary } from "./ui-import-boundary.ts";
+import { runSdkBoundary } from "./sdk-boundary.ts";
+import { runUiKitReuse } from "./ui-kit-reuse.ts";
+import { isWarning, TS_EXTS, walkFiles } from "./scan.ts";
+import { checkWorkspacePolicy } from "./workspace-policy.ts";
 import type { Violation } from "./scan.ts";
 
 function resolveBaseRef(root: string, explicit?: string): string | undefined {
@@ -18,15 +30,27 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
   }
   return undefined;
 }
-export const runAllGates = (root: string, base?: string): Violation[] => [
-  ...runG1G2(root),
+export const runAllGates = async (root: string, base?: string): Promise<Violation[]> => [
+  ...runG1G2(root, true),
+  ...checkAiBoundary(root, walkFiles(root, TS_EXTS)),
+  ...checkMermaidBoundary(root, walkFiles(root, TS_EXTS)),
+  ...checkTokenBoundary(root),
+  ...checkEntityRuntimeBoundary(root),
   ...runG3G4(root),
+  ...checkOwnerBoundary(root),
   ...checkSuppressions(root),
+  ...runUiArchitecture(root),
+  ...(await runUiOwnership(root)),
+  ...runUiImportBoundary(root),
+  ...runUiKitReuse(root),
+  ...runSdkBoundary(root),
+  ...runI18n(root),
   ...runG6(root, resolveBaseRef(root, base)),
+  ...checkWorkspacePolicy(root),
 ];
 if (process.argv[1]?.endsWith("run.ts")) {
   const a = process.argv.slice(2);
-  const vs = runAllGates(process.cwd(), a.includes("--base") ? a[a.indexOf("--base") + 1] : undefined);
+  const vs = await runAllGates(process.cwd(), a.includes("--base") ? a[a.indexOf("--base") + 1] : undefined);
   const warnings = vs.filter(isWarning);
   const errors = vs.filter((v) => !isWarning(v));
   for (const w of warnings) console.warn(`[WARN] [${w.rule}] ${w.file}:${String(w.line)} ${w.message}`);

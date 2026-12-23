@@ -1,0 +1,34 @@
+import { locales, t } from "./messages.ts";
+const text = { type: "text" } as const;
+const nullable = { ...text, nullable: true } as const;
+const choices = (...values: string[]) => ({ type: "value-set-value", values }) as const;
+export const availability = choices("available", "changed", "unavailable", "missing");
+export const schema = {
+  prefix: "statement",
+  catalogId: "local.statement",
+  kind: "doc.statement",
+  title: t("title"),
+  menu: t("menu"),
+  locales,
+  idPrefix: "statement-",
+  summaryField: "text",
+  titleField: "name",
+  fields: {
+    page: text,
+    name: text,
+    section: nullable,
+    order: { type: "integer" },
+    text,
+    language: text,
+    author: text,
+    authorKind: choices("agent", "person"),
+    availability,
+    support: choices("supported", "unsupported", "unknown", "unverified", "orphan"),
+    acceptance: choices("proposed", "accepted", "rejected", "needs-review"),
+    freshness: choices("fresh", "stale"),
+    staleReason: nullable,
+  },
+  key: ["name"],
+  deletable: true,
+  relations: { out: ["grounded-in", "about"], in: ["grounded-in", "has-statement"] },
+} as const;

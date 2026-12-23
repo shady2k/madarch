@@ -1,0 +1,17 @@
+{
+  "description": "Зафиксированное изменение файлов репозитория с хешем, автором и временем",
+  "field-algorithm": "Алгоритм",
+  "field-author_date": "Дата авторства",
+  "field-author_offset_min": "Смещение автора (мин)",
+  "field-commitSubject": "Тема",
+  "field-commit_date": "Дата коммита",
+  "field-commit_offset_min": "Смещение коммита (мин)",
+  "field-hash": "Хеш",
+  "menu": "Коммиты",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "space": "Сущности",
+  "title": "Коммит"
+}

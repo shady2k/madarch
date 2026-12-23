@@ -1,0 +1,20 @@
+{
+  "description": "System parts and their responsibilities",
+  "field-body": "Body",
+  "field-componentKind": "Component kind",
+  "field-contracts": "Contracts",
+  "field-description": "Description",
+  "field-name": "Name",
+  "field-status": "Status",
+  "field-summary": "Summary",
+  "field-tags": "Tags",
+  "field-title": "Title",
+  "label": "Components",
+  "rel-component.implemented-by:forward": "Implemented by module",
+  "rel-component.implemented-by:inverse": "Implements",
+  "space": "Entities",
+  "title": "Component",
+  "value-active": "Active",
+  "value-deprecated": "Deprecated",
+  "value-planned": "Planned"
+}
