@@ -60,8 +60,8 @@ function createOp({ store, available, onActiveChange }: WorkspaceOptions, catalo
     scope: "app",
     mode: "write",
     inputSchema: { parse: parseCreate },
-    inputDescription: "Object with name and optional id, template, contentLanguage, plugins",
-    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en" },
+    inputDescription: "Object with name and optional id, template, contentLanguage, translationLanguages, plugins",
+    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en", translationLanguages: ["ru"] },
     handler: async (input, ctx) => {
       const request = input as ReturnType<typeof parseCreate>;
       const create = async (selection: { enable?: readonly string[] }) => {
