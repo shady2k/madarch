@@ -52,6 +52,7 @@
     "@madarch/plugin-ui-choice-menu": "workspace:*",
     "@madarch/plugin-ui-plugin-directory": "workspace:*",
     "@madarch/plugin-ui-plugin-switch": "workspace:*",
+    "@madarch/plugin-ui-workspace-navigation": "workspace:*",
     "@madarch/plugin-ui-alert": "workspace:*",
     "@madarch/plugin-ui-page-header": "workspace:*",
     "@madarch/plugin-ui-card": "workspace:*",
