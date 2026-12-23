@@ -4,7 +4,7 @@ import { checkSdkContracts } from "./sdk-contract-rules.ts";
 import { loadSdkProgram } from "./sdk-contracts.ts";
 import { checkPluginCssFile, checkSdkDom } from "./sdk-dom-rules.ts";
 
-const UI_DOM_CATEGORY_RE = /^plugins\/(?:view|nav|ui)\/[^/]+\//;
+const UI_DOM_CATEGORY_RE = /^plugins\/(?:view|page|nav|ui)\/[^/]+\//;
 
 function isUiDomFile(file: string, themePkgs: ReadonlySet<string>): boolean {
   if (!UI_DOM_CATEGORY_RE.test(file)) return false;
