@@ -72,7 +72,7 @@ function createStore(svc: Storage): AutomationStore {
 
 export function createPostgresAutomationStorage(): Plugin {
   return {
-    manifest: { id: "automation-storage-postgres", requires: [storage.name], provides: [automationStore.name] },
+    manifest: { version: "0.1.0", id: "automation-storage-postgres", requires: [storage], provides: [automationStore] },
     async setup(ctx) {
       const svc = ctx.get(storage);
       if (!svc) throw new Error("Storage service unavailable");

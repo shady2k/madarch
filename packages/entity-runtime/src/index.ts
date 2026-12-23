@@ -18,7 +18,7 @@ export function defineEntity(
   const { prefix } = validateSchema(def);
   const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}`, version: "1.0.0" };
   const create = (o: Options): Plugin => ({
-    manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },
+    manifest: { version: "0.1.0", id: `system.entity.${prefix}`, requires: [graph], provides: [token] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
@@ -36,3 +36,24 @@ export function defineEntity(
   });
   return { token, kind: def.kind, create };
 }
+
+export {
+  choices,
+  closed,
+  createInput,
+  emptyInput,
+  entityIdInput,
+  entityProperties,
+  evidenceInput,
+  expectedVersion,
+  idInput,
+  nonBlank,
+  pageInput,
+  provenanceInput,
+  searchInput,
+  text,
+  unpackCreate,
+  updateInput,
+  withPage,
+} from "./input-schema.ts";
+export { relationInputs } from "./relation-inputs.ts";

@@ -107,7 +107,7 @@ function harness(
   onHost?: (a: RuleAuthority) => void,
 ) {
   const fixture: Plugin = {
-    manifest: { id: "fixture", requires: [], provides: [fixtureToken.name, fillToken.name] },
+    manifest: { version: "0.1.0", id: "fixture", requires: [], provides: [fixtureToken, fillToken] },
     setup: (ctx) =>
       void (ctx.provide(fillToken, makeFillOps(onAi)),
       ctx.provide(fixtureToken, { owner: "fixture", prefix: "fixture", operations: [mkRead(onRead)] })),
@@ -129,8 +129,8 @@ function harness(
   return createKernel({
     plugins: [fixture, opsPlugin],
     grants: {
-      fixture: { read: [], provide: [fixtureToken.name, fillToken.name] },
-      operations: { read: [fixtureToken.name, fillToken.name], provide: [operations.name, scopedOperations.name] },
+      fixture: { read: [], provide: [fixtureToken, fillToken] },
+      operations: { read: [fixtureToken, fillToken], provide: [operations, scopedOperations] },
     },
   });
 }

@@ -1,3 +1,5 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -23,7 +25,7 @@ const PERMS = ["task", "adr", "component", "service", "repository", "file"].flat
 
 type ListOut = { items: Array<{ id: string; relationType: string }>; total: number };
 type EntityOut = { outcome: string; value?: { entity: { id: string } } };
-type Grant = { read: readonly string[]; provide: readonly string[] };
+type Grant = { read: Plugin["manifest"]["provides"]; provide: Plugin["manifest"]["provides"] };
 
 async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
   const graphHarness = createMemoryGraph();
@@ -37,15 +39,19 @@ async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
     ["file", entityFile, () => createEntityFile({ resolveScope })],
   ] as const;
   const grantEntries: Array<readonly [string, Grant]> = [
-    ["memory-graph", { read: [], provide: [graph.name] }],
-    ...plugins.map(([p, token]) => [`system.entity.${p}`, { read: [graph.name], provide: [token.name] }] as const),
-    ["operations", { read: plugins.map(([, token]) => token.name), provide: [operations.name] }],
+    ["memory-graph", { read: [], provide: [graph] }],
+    ...plugins.map(([p, token]) => [`system.entity.${p}`, { read: [graph], provide: [token] }] as const),
+    ["operations", { read: plugins.map(([, token]) => token), provide: [operations] }],
   ];
   const kernel = createKernel({
     plugins: [
       graphHarness.plugin,
       ...plugins.map(([, , make]) => make()),
-      createOperations({ host, providers: plugins.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: plugins.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      }),
     ],
     grants: Object.fromEntries(grantEntries),
   });
@@ -140,7 +146,7 @@ async function assertRequestId(): Promise<void> {
             toId: "tsk-1",
             note: "same",
           }),
-        /Operation failed/,
+        /Invalid input/,
       );
     }
   } finally {

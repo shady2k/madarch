@@ -1,4 +1,5 @@
 import { AiError, type RunPrincipal } from "../packages/contracts/ai/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import {
   operations as operationsToken,
@@ -48,7 +49,7 @@ const schemaOp: OperationSpec = {
   handler: () => Promise.resolve({ translatableFields: ["title", "description"] }),
 };
 const taskPlugin: Plugin = {
-  manifest: { id: "task-fixture", requires: [], provides: [taskOps.name] },
+  manifest: { version: "0.1.0", id: "task-fixture", requires: [], provides: [taskOps] },
   setup: (ctx) => void ctx.provide(taskOps, { owner: "task", prefix: "task", operations: [schemaOp] }),
 };
 function workspacePlugin(settings: { languages: string[] }): Plugin {
@@ -61,7 +62,7 @@ function workspacePlugin(settings: { languages: string[] }): Plugin {
     handler: () => Promise.resolve({ contentLanguage: "en", translationLanguages: [...settings.languages] }),
   };
   return {
-    manifest: { id: "workspace-fixture", requires: [], provides: [workspaceOps.name] },
+    manifest: { version: "0.1.0", id: "workspace-fixture", requires: [], provides: [workspaceOps] },
     setup: (ctx) =>
       void ctx.provide(workspaceOps, { owner: "workspace", prefix: "workspace", operations: [settingsOp] }),
   };
@@ -93,16 +94,26 @@ function makeAi(options: AiOptions, calls: Parameters<TranslationAiPort["transla
   return ai;
 }
 const grants = {
-  "graph-storage-memory": { read: [], provide: ["graph.storage"] },
-  "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-  "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-  "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
-  "task-fixture": { read: [], provide: [taskOps.name] },
-  "workspace-fixture": { read: [], provide: [workspaceOps.name] },
-  translation: { read: [operationsToken.name], provide: [translation.name] },
+  "graph-storage-memory": { read: [], provide: [{ name: "graph.storage", version: "1.0.0" }] },
+  "system.graph": {
+    read: [{ name: "graph.storage", version: "1.0.0" }],
+    provide: [{ name: "graph", version: "1.0.0" }],
+  },
+  "graph-operations": { read: [{ name: "graph", version: "1.0.0" }], provide: [graphOperations] },
+  "events-operations": {
+    read: [{ name: "graph", version: "1.0.0" }, { name: "operations.registry", version: "1.0.0" }, translation],
+    provide: [],
+  },
+  "task-fixture": { read: [], provide: [taskOps] },
+  "workspace-fixture": { read: [], provide: [workspaceOps] },
+  translation: { read: [operationsToken], provide: [translation] },
   operations: {
-    read: [graphOperations.name, taskOps.name, workspaceOps.name],
-    provide: ["operations", "operations.registry", "operations.scoped"],
+    read: [graphOperations, taskOps, workspaceOps],
+    provide: [
+      { name: "operations", version: "1.0.0" },
+      { name: "operations.registry", version: "1.0.0" },
+      { name: "operations.scoped", version: "1.0.0" },
+    ],
   },
 };
 type Host = ReturnType<typeof makeHost>;
@@ -110,6 +121,7 @@ function makeKernel(host: Host, settings: { languages: string[] }, ai: Translati
   const ruleHost = (authority: { workspaceId: string; principalId: string }) =>
     authority.workspaceId === "ws" && authority.principalId === "alice" ? host : undefined;
   const operations = createOperations({
+        validator: createContractValidator(),
     host,
     ruleHost,
     providers: [
