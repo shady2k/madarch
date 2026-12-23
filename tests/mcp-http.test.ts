@@ -75,3 +75,23 @@ test("rejects non-POST requests with 405", async () => {
   expect(reply.status).toBe(405);
   expect(reply.headers.get("allow")).toBe("POST");
 });
+
+test("operations.invoke advertises a closed envelope and delivers arbitrary JSON input unchanged", async () => {
+  const names = ["example.read"];
+  const ops = { ...operations(names), invoke: (_name: string, input: unknown) => Promise.resolve({ input }) };
+  const list = await handle(request("tools/list"), ops);
+  const { result } = (await list.json()) as { result: { tools: { name: string; inputSchema: unknown }[] } };
+  expect(result.tools.find(({ name }) => name === "operations.invoke")?.inputSchema).toMatchObject({
+    additionalProperties: false,
+  });
+  const call = async (args: object): Promise<unknown> =>
+    (
+      await handle(request("tools/call", { name: "operations.invoke", arguments: args }), ops)
+    ).json() as Promise<unknown>;
+  const input = [null, false, { "custom:key": [0, "x"] }];
+  expect(await call({ name: "example.read", input })).toMatchObject({ result: { structuredContent: { input } } });
+  expect(await call({ name: "example.read", input: null })).toMatchObject({
+    result: { structuredContent: { input: {} } },
+  });
+  expect(await call({ name: "example.read", extra: 1 })).toMatchObject({ result: { isError: true } });
+});

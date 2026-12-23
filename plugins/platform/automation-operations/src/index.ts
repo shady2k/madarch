@@ -1,8 +1,23 @@
 import * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { emptySchema, idSchema, revisionSchema } from "./automation.operation-schemas.ts";
-import { parseDispatch, parseEmpty, parseId, parseRevision, parseRule, parseUpdate } from "./rule-input.ts";
+import {
+  dispatchSchema,
+  emptySchema,
+  idSchema,
+  revisionSchema,
+  ruleSchema,
+  updateSchema,
+} from "./automation.operation-schemas.ts";
+import {
+  parseDispatch,
+  parseEmpty,
+  parseId,
+  parseRevision,
+  parseRule,
+  parseUpdate,
+  validateRule,
+} from "./rule-input.ts";
 
 export const automationOperations: ServiceToken<O.OperationProvider> = {
   name: "operations.provider.automation",
@@ -20,9 +35,8 @@ function operation<T>(
   inputSchema: O.OperationSpec["inputSchema"],
   parse: (input: unknown) => T,
   handler: (value: T, context: O.OperationContext) => Promise<unknown>,
-  optionalInput?: true,
+  options?: Pick<O.OperationSpec, "optionalInput" | "validate">,
 ): O.OperationSpec {
-  const isDeclarative = !("parse" in inputSchema);
   return {
     name,
     description,
@@ -30,10 +44,10 @@ function operation<T>(
     mode,
     permission: `automation.${mode}`,
     inputSchema,
-    ...(optionalInput ? { optionalInput } : {}),
+    ...options,
     handler: (input, context) => {
       if (mode === "write" && context.runPrincipal) throw new Error("Automation management requires direct access");
-      return handler(isDeclarative ? parse(input) : (input as T), context);
+      return handler(parse(input), context);
     },
   };
 }
@@ -51,7 +65,9 @@ function listOp(
   locales: O.OperationLocales,
   run: (ctx: O.OperationContext) => Promise<unknown>,
 ) {
-  return operation(name, description, locales, "read", emptySchema, parseEmpty, (_, ctx) => run(ctx), true);
+  return operation(name, description, locales, "read", emptySchema, parseEmpty, (_, ctx) => run(ctx), {
+    optionalInput: true,
+  });
 }
 function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
   return [
@@ -103,7 +119,7 @@ function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermiss
     "Update an automation rule",
     { en: { title: "Update automation rule" }, ru: { title: "Обновление правила автоматизации" } },
     "write",
-    { parse: parseUpdate },
+    updateSchema,
     parseUpdate,
     async (input, ctx) => {
       const { id, revision, ...patch } = input;
@@ -113,6 +129,7 @@ function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermiss
       const permissions = current.permissions.filter((permission) => live.has(permission));
       return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
     },
+    { validate: validateRule },
   );
 }
 function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePermissions, workflows: ResolveWorkflows) {
@@ -139,7 +156,7 @@ function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePer
       }
       return { outcome: "committed" };
     },
-    true,
+    { optionalInput: true },
   );
 }
 function deleteRule(store: A.AutomationStore): O.OperationSpec {
@@ -169,7 +186,7 @@ function writes(
       "Create an automation rule",
       { en: { title: "Create automation rule" }, ru: { title: "Создание правила автоматизации" } },
       "write",
-      { parse: parseRule },
+      ruleSchema,
       parseRule,
       (input, ctx) =>
         save(
@@ -185,6 +202,7 @@ function writes(
           null,
           ctx.signal,
         ),
+      { validate: validateRule },
     ),
     updateRule(store, resolvePermissions),
     ensureDefaults(store, resolvePermissions, workflows),
@@ -224,15 +242,7 @@ function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonl
     return { outcome: "committed", value: { id } };
   };
   return [
-    operation(
-      "automation.run.start",
-      "Queue a run",
-      AUTO_LOC.runStart,
-      "write",
-      { parse: parseDispatch },
-      parseDispatch,
-      start,
-    ),
+    operation("automation.run.start", "Queue a run", AUTO_LOC.runStart, "write", dispatchSchema, parseDispatch, start),
     operation("automation.run.cancel", "Cancel a run", AUTO_LOC.runCancel, "write", idSchema, parseId, cancel),
   ];
 }

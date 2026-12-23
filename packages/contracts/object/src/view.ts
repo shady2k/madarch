@@ -1,3 +1,4 @@
+import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 import type { JsonValue, ObjectRef } from "./types.ts";
 import { MAX_JSON_VALUE_DEPTH } from "./validate.ts";
 
@@ -63,26 +64,9 @@ export const DENSITIES = ["normal", "compact"] as const;
 export const MAX_FILTER_DEPTH = 8;
 
 const ref = (name: string) => ({ $ref: `#/definitions/${name}` });
-const jsonRef = (depth: number) => ref(`viewJson${String(depth)}`);
 const filterRef = (depth: number) => ref(`viewFilter${String(depth)}`);
 const nonBlank = { type: "string", pattern: "\\S" } as const;
 const closed = { type: "object", additionalProperties: false } as const;
-const dictionaryKey = String.raw`^(?!(?:__proto__|constructor|prototype)(?![\s\S]))[\s\S]*$`;
-
-function jsonAt(depth: number) {
-  const child = depth === 0 ? { type: "null" } : jsonRef(depth - 1);
-  return {
-    anyOf: [
-      { type: "null" },
-      { type: "boolean" },
-      { type: "string" },
-      { type: "number" },
-      { type: "array", items: child, ...(depth === 0 ? { maxItems: 0 } : {}) },
-      depth === 0 ? closed : { ...closed, patternProperties: { [dictionaryKey]: child } },
-    ],
-  } as const;
-}
-
 function filterAt(depth: number) {
   return {
     anyOf: [
@@ -125,12 +109,7 @@ export const viewSpecSchema = {
 } as const;
 
 export const viewSpecDefinitions = {
-  ...Object.fromEntries(
-    Array.from(
-      { length: MAX_JSON_VALUE_DEPTH + 1 },
-      (_, depth) => [`viewJson${String(depth)}`, jsonAt(depth)] as const,
-    ),
-  ),
+  ...jsonValueDefinitions(MAX_JSON_VALUE_DEPTH),
   ...Object.fromEntries(
     Array.from(
       { length: MAX_FILTER_DEPTH + 1 },
@@ -140,6 +119,6 @@ export const viewSpecDefinitions = {
   viewFilterLeaf: {
     ...closed,
     required: ["op", "field"],
-    properties: { op: { type: "string", enum: LEAF_OPS }, field: nonBlank, value: jsonRef(MAX_JSON_VALUE_DEPTH) },
+    properties: { op: { type: "string", enum: LEAF_OPS }, field: nonBlank, value: jsonValueRef(MAX_JSON_VALUE_DEPTH) },
   },
 } as const;
