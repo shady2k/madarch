@@ -23,9 +23,9 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
-import EventsView from "../plugins/view/logs/src/events.tsx";
+import EventsView from "../plugins/page/logs/src/events.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import HomeView from "../plugins/view/home/src/browser.tsx";
+import HomeView from "../plugins/page/home/src/browser.tsx";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 function makeHost(workspaceId: string) {
   let ws = workspaceId;
@@ -84,7 +84,7 @@ const lookup = createComponentLookup(
     ["ui.sheet", { render: SheetPlugin, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
-    ["view.events", { render: EventsView, framework: "react" }],
+    ["page.events", { render: EventsView, framework: "react" }],
   ]),
 );
 const UI_OPS = [

@@ -22,10 +22,10 @@ const PAIRS = [
     name: "raw-ui-element",
     rule: "ui-arch/raw-ui-element",
     passFiles: {
-      "plugins/view/demo/src/browser.tsx": `export default function Demo({ Button }: { Button: React.ComponentType<React.PropsWithChildren> }) { return <Button>Ok</Button>; }\n`,
+      "plugins/page/demo/src/browser.tsx": `export default function Demo({ Button }: { Button: React.ComponentType<React.PropsWithChildren> }) { return <Button>Ok</Button>; }\n`,
     },
     failFiles: {
-      "plugins/view/demo/src/browser.tsx": `export default function Demo() { return <button type="button">Raw</button>; }\n`,
+      "plugins/page/demo/src/browser.tsx": `export default function Demo() { return <button type="button">Raw</button>; }\n`,
     },
   },
   {
@@ -35,7 +35,7 @@ const PAIRS = [
       "plugins/ui/disclosure/src/browser.tsx": "export default () => <details><summary /></details>;\n",
     },
     failFiles: {
-      "plugins/view/demo/src/browser.tsx": "export default () => <details />;\n",
+      "plugins/page/demo/src/browser.tsx": "export default () => <details />;\n",
     },
   },
   {

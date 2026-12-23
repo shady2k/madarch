@@ -9,10 +9,9 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import Home from "../plugins/view/home/src/browser.tsx";
+import Home from "../plugins/page/home/src/browser.tsx";
 import { setup as baseSetup } from "../test-support/statement-ui-fixture.ts";
 import { source } from "./statement-ui-fixture.ts";
-import { ObjectStatements } from "../plugins/view/object-page/src/statements.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -184,22 +183,6 @@ async function verifyGapAndPolicy(root: HTMLElement) {
   assert.match(dialog().textContent, /Start line41/);
   await click(dialog(), "Back to text");
 }
-
-void test("object page asks for its own statements and reverse dependencies", async () => {
-  const { context, calls } = setup();
-  const root = document.createElement("main");
-  const Object = ({ context: ctx }: { context: UiComponentContext }) =>
-    ObjectStatements({ context: ctx, id: "file-1", revision: 0 });
-  await act(() => {
-    root.append(mountReactComponent(Object, context));
-  });
-  assert.deepEqual(calls, [
-    ["statement.page", { page: "file-1", includeRelations: false }],
-    ["statement.dependents", { sourceId: "file-1", includeRelations: false }],
-  ]);
-  assert.match(root.textContent, /Where this is used/);
-  assert.match(root.textContent, /Cordis import policy/);
-});
 
 void test("the Russian project map localizes section headings and keeps the overview citation first", async () => {
   const prior = localization();

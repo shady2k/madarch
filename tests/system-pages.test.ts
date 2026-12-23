@@ -25,12 +25,9 @@ import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
 import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
 import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
-import CatalogView from "../plugins/view/catalog/src/browser.tsx";
-import { createCatalog } from "../plugins/view/catalog/src/index.ts";
-import GlossaryView from "../plugins/view/glossary/src/browser.tsx";
-import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import { createGlossary } from "../plugins/view/glossary/src/index.ts";
-import { createSettings } from "../plugins/view/settings/src/index.ts";
+import CatalogView from "../plugins/page/catalog/src/browser.tsx";
+import { createCatalog } from "../plugins/page/catalog/src/index.ts";
+import { createSettings } from "../plugins/page/settings/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,8 +72,7 @@ const WIDGETS = Object.entries({
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,
   "ui.alert": AlertPlugin,
-  "view.catalog": CatalogView,
-  "view.glossary": GlossaryView,
+  "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
@@ -125,7 +121,7 @@ function makeI18n(initial: "ru" | "en"): Localization {
 }
 
 function collectPages(): readonly UiPageDefinition[] {
-  return [createCatalog(), createGlossary(), createSettings()].flatMap((plugin) => {
+  return [createCatalog(), createSettings()].flatMap((plugin) => {
     let rows: readonly { slot: string; page?: UiPageDefinition }[] = [];
     void plugin.setup({
       provide: (_t: unknown, v: unknown) => {
@@ -163,18 +159,12 @@ async function mountSystemPage(id: string, route: readonly string[], lang: "ru" 
   const slots = makeSlots();
   const invoke = (name: string) => Promise.resolve(REPLIES[name] ?? {});
   const extra = { route, pages: translateNavPages(slots.navPages), reload: () => undefined };
-  const ctx = {
-    ...buildRootContext(slots, id, { operations: OPS, signal: new AbortController().signal }, invoke, extra),
-    ...(id === "view.glossary" ? { props: { glossary: PRODUCT_MANAGEMENT_PRESET.views.glossary } } : {}),
-  };
+  const ctx = buildRootContext(slots, id, { operations: OPS, signal: new AbortController().signal }, invoke, extra);
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
   await SharedReact.act(async () => {
-    const view = SharedReact.createElement(
-      slots.component(id),
-      id === "view.glossary" ? { glossary: PRODUCT_MANAGEMENT_PRESET.views.glossary } : { context: ctx },
-    );
+    const view = SharedReact.createElement(slots.component(id), { context: ctx });
     root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, view));
     await new Promise((r) => setTimeout(r, 15));
   });
@@ -188,12 +178,10 @@ async function mountSystemPage(id: string, route: readonly string[], lang: "ru" 
   return { host, text: () => host.textContent, stop };
 }
 
-void test("catalog and glossary render live data in RU and EN", async () => {
+void test("catalog renders live data in RU and EN", async () => {
   for (const [id, route, lang, expectText] of [
-    ["view.catalog", ["catalog"], "ru", "Каталог сущностей"],
-    ["view.catalog", ["catalog"], "en", "Entity catalog"],
-    ["view.glossary", ["glossary"], "ru", "Активно"],
-    ["view.glossary", ["glossary"], "en", "Active"],
+    ["page.catalog", ["catalog"], "ru", "Каталог сущностей"],
+    ["page.catalog", ["catalog"], "en", "Entity catalog"],
   ] as const) {
     const view = await mountSystemPage(id, route, lang);
     try {
@@ -205,11 +193,11 @@ void test("catalog and glossary render live data in RU and EN", async () => {
   }
 });
 
-void test("sidebar links catalog, glossary, and settings without automations", async () => {
+void test("sidebar links catalog and settings without automations", async () => {
   const nav = await mountSystemPage("nav.sidebar", ["catalog"], "ru");
   try {
     const hrefs = [...nav.host.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    assert.ok(hrefs.includes("#catalog") && hrefs.includes("#glossary") && hrefs.includes("#settings"));
+    assert.ok(hrefs.includes("#catalog") && hrefs.includes("#settings"));
     assert.equal(hrefs.includes("#automations"), false);
   } finally {
     await nav.stop();

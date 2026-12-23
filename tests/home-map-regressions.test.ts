@@ -14,10 +14,10 @@ import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import Home from "../plugins/view/home/src/browser.tsx";
-import { parseHomeConfig } from "../plugins/view/home/src/config.ts";
-import { loadHome } from "../plugins/view/home/src/data.ts";
-import EventsView from "../plugins/view/logs/src/events.tsx";
+import Home from "../plugins/page/home/src/browser.tsx";
+import { parseHomeConfig } from "../plugins/page/home/src/config.ts";
+import { loadHome } from "../plugins/page/home/src/data.ts";
+import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -33,7 +33,7 @@ const lookup = createComponentLookup(
     ["ui.sheet", { render: Sheet as typeof Home, framework: "react" }],
     ["ui.skeleton", { render: Skeleton as typeof Home, framework: "react" }],
     ["ui.tabs", { render: Tabs as typeof Home, framework: "react" }],
-    ["view.events", { render: EventsView as typeof Home, framework: "react" }],
+    ["page.events", { render: EventsView as typeof Home, framework: "react" }],
   ]),
 );
 
@@ -53,7 +53,7 @@ async function mountHome(
   await SharedReact.act(async () => {
     el = mountReactComponent(Home, {
       instanceId: "home-reg",
-      componentId: "view.home",
+      componentId: "page.home",
       operations,
       invoke,
       signal: new AbortController().signal,
@@ -202,7 +202,7 @@ void test("loadHome starts metadata, statements, and section reads in parallel w
   const pending: Record<string, (value: unknown) => void> = {};
   const ctx: UiComponentContext = {
     instanceId: "home-par",
-    componentId: "view.home",
+    componentId: "page.home",
     operations: PAR_NAMES.map((name) => op(name, name === "adr.list" ? "Decisions" : undefined)),
     invoke: (name) => {
       started.push(name);

@@ -15,11 +15,11 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
-import { createHome, homeUi } from "../plugins/view/home/src/index.ts";
-import { createCollection, collectionUi } from "../plugins/view/collection/src/index.ts";
+import { createHome, homeUi } from "../plugins/page/home/src/index.ts";
+import { createPageObject, pageObjectUi } from "../plugins/page/object/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
-import HomeView from "../plugins/view/home/src/browser.tsx";
+import HomeView from "../plugins/page/home/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
 import CardComponent from "../plugins/ui/card/src/browser.tsx";
 import SearchComponent from "../plugins/ui/search/src/browser.tsx";
@@ -45,7 +45,7 @@ async function fetchUiSlots(port: number, homeSlot?: readonly [UiToken, ReturnTy
   const slots = [
     [sidebarUi, createSidebar()],
     ...(homeSlot ? [homeSlot] : []),
-    [collectionUi, createCollection()],
+    [pageObjectUi, createPageObject()],
   ] as const;
   const tokens = slots.map(([t]) => t);
   const holder: { k?: ReturnType<typeof createKernel> } = {};
@@ -138,7 +138,7 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
     });
     homeEl = mountReactComponent(HomeView, {
       instanceId: "home-main",
-      componentId: "view.home",
+      componentId: "page.home",
       props: PRODUCT_MANAGEMENT_PRESET.views.home,
       operations: descriptors,
       invoke,
@@ -163,7 +163,8 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
     assert.equal(homeEl.querySelector("h1")?.textContent, "Product management");
     assert.ok(navEl.querySelector(".ui-space-switcher"));
     assert.ok(navEl.querySelector(".ui-search"));
-    assert.ok(homeEl.querySelector('a[href="#collection/adr.list"]'));
+    assert.ok(homeEl.querySelector('a[href="#catalog"]'));
+    assert.equal(homeEl.querySelector('a[href^="#collection/"]'), null);
     assert.ok(homeEl.textContent.includes("No records yet."));
     assert.ok(homeEl.textContent.includes("Task board"));
     assert.ok(!homeEl.querySelector(".ui-evidence-panel"));

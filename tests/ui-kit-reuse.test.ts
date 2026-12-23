@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { runUiKitReuse } from "../gates/ui-kit-reuse.ts";
 
-const HOME = "plugins/view/home/src/browser.tsx";
+const HOME = "plugins/page/home/src/browser.tsx";
 const NAV = "plugins/nav/sidebar/src/browser.tsx";
 const THEME = "plugins/ui/theme-default/src/styles/index.css";
 const CARD = "plugins/ui/card/src/browser.tsx";
@@ -35,25 +35,25 @@ const cases = [
   [
     "onboarding card via CARD_CLS",
     "no-handrolled-card",
-    "plugins/view/onboarding/src/cards.tsx",
+    "plugins/page/onboarding/src/cards.tsx",
     'const CARD_CLS = "rounded-[var(--radius-card)] border bg-[var(--surface-card)]"; <section className={CARD_CLS} />;',
   ],
   [
     "create form shell",
     "no-handrolled-card",
-    "plugins/view/collection/src/create-form.tsx",
+    "plugins/page/collection/src/create-form.tsx",
     '<section className="record-section rounded-[var(--radius-card)]"><ChoiceMenu label="Space" /></section>;',
   ],
   [
     "relation form shell",
     "no-handrolled-card",
-    "plugins/view/object-page/src/relation-add-form.tsx",
+    "plugins/page/object-page/src/relation-add-form.tsx",
     '<article className="border bg-[var(--surface-card)]"><ChoiceMenu label="Relation" /></article>;',
   ],
   [
     "card via literal",
     "no-handrolled-card",
-    "plugins/view/object-page/src/browser.tsx",
+    "plugins/page/object-page/src/browser.tsx",
     '<section className="record-section border bg-panel" />;',
   ],
   ["card via utilities", "no-handrolled-card", HOME, '<div className="rounded-lg border border-line bg-panel" />;'],
@@ -119,9 +119,9 @@ test("permits kit ownership, entity field controls, theme selectors, root hooks 
   expect(
     rules({
       [CARD]: '<section className="rounded-[var(--radius-card)] bg-[var(--surface-card)]" />;',
-      "plugins/view/object-page/src/edit-control.tsx": '<ChoiceMenu label="Space" />;',
-      "plugins/view/collection/src/create-form.tsx": '<ChoiceMenu label="Status" options={fieldOptions} />;',
-      "plugins/view/object-page/src/relation-add-form.tsx":
+      "plugins/page/object-page/src/edit-control.tsx": '<ChoiceMenu label="Space" />;',
+      "plugins/page/collection/src/create-form.tsx": '<ChoiceMenu label="Status" options={fieldOptions} />;',
+      "plugins/page/object-page/src/relation-add-form.tsx":
         '<ChoiceMenu label="Relation" options={relationOptions} />;',
       [NAV]: '<nav className="ui-sidebar ui-styled" />;',
       [THEME]: ".root > .ui-styled:hover { display: block; }",

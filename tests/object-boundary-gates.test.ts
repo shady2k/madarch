@@ -34,7 +34,7 @@ test("dependency-cruiser allows contract-object only in plugins/page/object, not
   const dc = req("../.dependency-cruiser.cjs") as { readonly forbidden: readonly DcRule[] };
   const viewRule = dc.forbidden.find((r) => r.name === "ui-view-boundary");
   const pageRule = dc.forbidden.find((r) => r.name === "page-object-boundary");
-  expect(matchesPattern(viewRule?.from.path, "plugins/view/home/src/browser.tsx")).toBe(true);
+  expect(matchesPattern(viewRule?.from.path, "plugins/page/home/src/browser.tsx")).toBe(true);
   expect(matchesPattern(viewRule?.to.pathNot, "packages/contracts/object/src/index.ts")).toBe(false);
   expect(matchesPattern(pageRule?.from.path, "plugins/page/object/src/model.ts")).toBe(true);
   expect(matchesPattern(pageRule?.to.pathNot, "packages/contracts/object/src/index.ts")).toBe(true);

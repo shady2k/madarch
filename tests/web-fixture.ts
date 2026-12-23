@@ -6,8 +6,8 @@ import type { OperationProvider } from "../packages/contracts/operations/src/ind
 
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
-import { createCollection, collectionUi } from "../plugins/view/collection/src/index.ts";
-import { createObjectPage, objectPageUi } from "../plugins/view/object-page/src/index.ts";
+import { createPageObject, pageObjectUi } from "../plugins/page/object/src/index.ts";
+import { createCollectionView, collectionViewUi } from "../plugins/ui/collection-view/src/index.ts";
 import { createRelations, relationsUi } from "../plugins/ui/relations/src/index.ts";
 import { createMarkdown, markdownUi } from "../plugins/renderer/markdown/src/index.ts";
 import { createMermaidUi, mermaidUi } from "../plugins/renderer/mermaid/src/index.ts";
@@ -86,8 +86,8 @@ function fixtureWebHost(
 export function createWebFixture(port: number, renderer = true, localeOverlay?: string, onAvailabilityRead = () => {}) {
   const contributions = [
     [sidebarUi, createSidebar()],
-    [collectionUi, createCollection()],
-    [objectPageUi, createObjectPage()],
+    [pageObjectUi, createPageObject()],
+    [collectionViewUi, createCollectionView()],
     [relationsUi, createRelations()],
     [markdownUi, createMarkdown()],
     ...(renderer ? [[mermaidUi, createMermaidUi()] as const] : []),

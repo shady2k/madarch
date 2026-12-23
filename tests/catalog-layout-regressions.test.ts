@@ -20,7 +20,7 @@ import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import CatalogView from "../plugins/view/catalog/src/browser.tsx";
+import CatalogView from "../plugins/page/catalog/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -60,7 +60,7 @@ const WIDGETS = Object.entries({
   "ui.page-header": PageHeaderPlugin,
   "ui.sheet": SheetPlugin,
   "ui.skeleton": SkeletonPlugin,
-  "view.catalog": CatalogView,
+  "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
@@ -102,7 +102,7 @@ async function mountCatalog(lang: "en" | "ru" = "en", hash = "#catalog") {
   );
   const ctx = buildRootContext(
     slots,
-    "view.catalog",
+    "page.catalog",
     { operations: OPS, signal: new AbortController().signal },
     (name) => Promise.resolve(REPLIES[name] ?? {}),
     { route: ["catalog"], pages: [], reload: () => undefined },
@@ -111,7 +111,7 @@ async function mountCatalog(lang: "en" | "ru" = "en", hash = "#catalog") {
   document.body.appendChild(host);
   const root = createRoot(host);
   await SharedReact.act(async () => {
-    const view = SharedReact.createElement(slots.component("view.catalog"), { context: ctx, ...catalogProps });
+    const view = SharedReact.createElement(slots.component("page.catalog"), { context: ctx, ...catalogProps });
     root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, view));
     await new Promise((r) => setTimeout(r, 15));
   });
@@ -135,7 +135,7 @@ void test("theme compiler emits the responsive area column and no permanent deta
   } as never);
   assert.ok(themeMod);
   const files = [
-    ...["browser", "parts", "list-parts", "entry-row"].map((n) => `plugins/view/catalog/src/${n}.tsx`),
+    ...["browser", "parts", "list-parts", "entry-row"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
     "plugins/ui/button/src/browser.tsx",
     "plugins/ui/button/src/styles.ts",
     "plugins/ui/tabs/src/tab-item.tsx",

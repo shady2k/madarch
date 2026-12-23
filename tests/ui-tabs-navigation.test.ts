@@ -26,7 +26,7 @@ import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
-import { createSources, sourcesUi } from "../plugins/view/sources/src/index.ts";
+import { createSources, sourcesUi } from "../plugins/page/sources/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

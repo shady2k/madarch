@@ -15,7 +15,7 @@ import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
-import Automations from "../plugins/view/automations/src/browser.tsx";
+import Automations from "../plugins/page/automations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -51,7 +51,7 @@ function context(invoke: UiComponentContext["invoke"]): UiComponentContext {
       { name: "automation.rule.create", owner: "automation-operations", description: "Create rule" },
     ],
     props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
-    componentId: "view.automations",
+    componentId: "page.automations",
     instanceId: "automations-main",
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),

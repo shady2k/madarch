@@ -3,18 +3,18 @@ import { assertPairs, type FixturePair } from "./ui-kit-registry-guard.fixtures.
 const U = "ui-arch/unapproved-ui-plugin";
 const REG = "ui-arch/ui-plugin-registry";
 const V = "ui-arch/no-handrolled-visual";
-const H = "plugins/view/home/src/index.ts";
-const HX = "plugins/view/home/src/a.tsx";
-const L = "plugins/view/logs/src/index.ts";
+const H = "plugins/page/home/src/index.ts";
+const HX = "plugins/page/home/src/a.tsx";
+const L = "plugins/page/logs/src/index.ts";
 const CARD = "plugins/ui/card/src/index.ts";
 const WEB = "plugins/interface/web/src/ui-assets.ts";
 const IMP = 'import { uiPlugin, type UiToken } from "@madarch/contract-ui";\n';
-const HOME_TOK = `${IMP}const homeUi: UiToken = { name: "view.home", version: "1.0.0" };\n`;
-const LOGS_TOK = `${IMP}const logsUi: UiToken = { name: "view.logs", version: "1.0.0" };\n`;
+const HOME_TOK = `${IMP}const homeUi: UiToken = { name: "page.home", version: "1.0.0" };\n`;
+const LOGS_TOK = `${IMP}const logsUi: UiToken = { name: "page.logs", version: "1.0.0" };\n`;
 const CARD_PROV = `${IMP}const c: UiToken = { name: "ui.card", version: "1.0.0" };\nexport const p = uiPlugin(c, { slot: "component", componentId: "ui.card" });`;
 
 const REEXPORT = 'export { uiPlugin as makeUi, type UiToken } from "@madarch/contract-ui";';
-const TOK_MOD = `${IMP}export const homeUi: UiToken = { name: "view.home", version: "1.0.0" };`;
+const TOK_MOD = `${IMP}export const homeUi: UiToken = { name: "page.home", version: "1.0.0" };`;
 const FAKE_TOK_MOD = "export const otherTok = { name: 'other', version: '1.0.0' };";
 const NS_SER = [
   'import type * as Ui from "@madarch/contract-ui";',
@@ -35,18 +35,18 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "re-exported uiPlugin vs shadowed local uiPlugin",
     neg: {
-      "plugins/view/home/src/reexport.ts": REEXPORT,
-      [H]: 'import { makeUi, type UiToken } from "./reexport.ts";\nconst t: UiToken = { name: "view.home", version: "1.0.0" };\nexport const f = (m: unknown) => makeUi(t, m);',
+      "plugins/page/home/src/reexport.ts": REEXPORT,
+      [H]: 'import { makeUi, type UiToken } from "./reexport.ts";\nconst t: UiToken = { name: "page.home", version: "1.0.0" };\nexport const f = (m: unknown) => makeUi(t, m);',
     },
     pos: {
-      [H]: 'function uiPlugin(_t: unknown, _m: unknown) { return {}; }\nexport const f = (m: unknown) => uiPlugin({ name: "view.home" }, m);',
+      [H]: 'function uiPlugin(_t: unknown, _m: unknown) { return {}; }\nexport const f = (m: unknown) => uiPlugin({ name: "page.home" }, m);',
     },
     expect: [{ rule: U, file: H, line: 3, match: "not statically resolvable" }],
   },
   {
     name: "namespace-only Ui.UiToken in provide vs shadowed local UiToken",
     neg: {
-      [H]: 'import type * as Ui from "@madarch/contract-ui";\nconst t: Ui.UiToken = { name: "view.home", version: "1.0.0" };\nexport const f = (ctx: { provide: (a: unknown, b: unknown) => void }, m: unknown) => ctx.provide(t, m);',
+      [H]: 'import type * as Ui from "@madarch/contract-ui";\nconst t: Ui.UiToken = { name: "page.home", version: "1.0.0" };\nexport const f = (ctx: { provide: (a: unknown, b: unknown) => void }, m: unknown) => ctx.provide(t, m);',
     },
     pos: {
       [H]: 'type UiToken = { name: string };\nconst t: UiToken = { name: "local" };\nexport const f = (ctx: { provide: (a: unknown, b: unknown) => void }, m: unknown) => ctx.provide(t, m);',
@@ -56,7 +56,7 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "namespace-only Ui.uiPlugin vs fake local namespace",
     neg: {
-      [H]: 'import * as Ui from "@madarch/contract-ui";\nconst t: Ui.UiToken = { name: "view.home", version: "1.0.0" };\nexport const f = (m: unknown) => Ui.uiPlugin(t, m);',
+      [H]: 'import * as Ui from "@madarch/contract-ui";\nconst t: Ui.UiToken = { name: "page.home", version: "1.0.0" };\nexport const f = (m: unknown) => Ui.uiPlugin(t, m);',
     },
     pos: {
       [H]: "const Ui = { uiPlugin: (_t: unknown, _m: unknown) => ({}) };\nexport const f = (m: unknown) => Ui.uiPlugin({}, m);",
@@ -66,11 +66,11 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "imported UiToken in provide vs non-UI token",
     neg: {
-      "plugins/view/home/src/tok.ts": TOK_MOD,
+      "plugins/page/home/src/tok.ts": TOK_MOD,
       [H]: 'import { homeUi } from "./tok.ts";\nexport const f = (ctx: { provide: (a: unknown, b: unknown) => void }, m: unknown) => ctx.provide(homeUi, m);',
     },
     pos: {
-      "plugins/view/home/src/tok.ts": FAKE_TOK_MOD,
+      "plugins/page/home/src/tok.ts": FAKE_TOK_MOD,
       [H]: 'import { otherTok } from "./tok.ts";\nexport const f = (ctx: { provide: (a: unknown, b: unknown) => void }, m: unknown) => ctx.provide(otherTok, m);',
     },
     expect: [{ rule: U, file: H, line: 2, match: "not statically resolvable" }],
@@ -84,80 +84,80 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "mutated const module property before uiPlugin",
     neg: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nmod.componentId = "view.extra";\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nmod.componentId = "view.extra";\nexport const p = uiPlugin(homeUi, mod);`,
     },
     pos: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nexport const p = uiPlugin(homeUi, mod);`,
     },
     expect: [{ rule: U, file: H, line: 5, match: "not statically resolvable" }],
   },
   {
     name: "Object.assign mutating const module before uiPlugin",
     neg: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nObject.assign(mod, { componentId: "view.extra" });\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nObject.assign(mod, { componentId: "view.extra" });\nexport const p = uiPlugin(homeUi, mod);`,
     },
     pos: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nexport const p = uiPlugin(homeUi, mod);`,
     },
     expect: [{ rule: U, file: H, line: 5, match: "not statically resolvable" }],
   },
   {
     name: "mutated array element before uiPlugin",
     neg: {
-      [H]: `${HOME_TOK}const mods = [{ slot: "component", componentId: "view.home" }];\nmods[0].componentId = "view.extra";\nexport const p = uiPlugin(homeUi, mods);`,
+      [H]: `${HOME_TOK}const mods = [{ slot: "component", componentId: "page.home" }];\nmods[0].componentId = "view.extra";\nexport const p = uiPlugin(homeUi, mods);`,
     },
     pos: {
-      [H]: `${HOME_TOK}const mods = [{ slot: "component", componentId: "view.home" }];\nexport const p = uiPlugin(homeUi, mods);`,
+      [H]: `${HOME_TOK}const mods = [{ slot: "component", componentId: "page.home" }];\nexport const p = uiPlugin(homeUi, mods);`,
     },
     expect: [{ rule: U, file: H, line: 5, match: "not statically resolvable" }],
   },
   {
     name: "mutated alias of const module before uiPlugin",
     neg: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nconst alias = mod;\nalias.componentId = "view.extra";\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nconst alias = mod;\nalias.componentId = "view.extra";\nexport const p = uiPlugin(homeUi, mod);`,
     },
     pos: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nexport const p = uiPlugin(homeUi, mod);`,
     },
     expect: [{ rule: U, file: H, line: 6, match: "not statically resolvable" }],
   },
   {
     name: "exported const module passed to uiPlugin",
     neg: {
-      [H]: `${HOME_TOK}export const mod = { slot: "component", componentId: "view.home" };\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}export const mod = { slot: "component", componentId: "page.home" };\nexport const p = uiPlugin(homeUi, mod);`,
     },
     pos: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nexport const p = uiPlugin(homeUi, mod);`,
     },
     expect: [{ rule: U, file: H, line: 4, match: "not statically resolvable" }],
   },
   {
     name: "escaping const module passed to opaque helper",
     neg: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nconst touch = (x: unknown) => x;\ntouch(mod);\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nconst touch = (x: unknown) => x;\ntouch(mod);\nexport const p = uiPlugin(homeUi, mod);`,
     },
     pos: {
-      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "view.home" };\nexport const p = uiPlugin(homeUi, mod);`,
+      [H]: `${HOME_TOK}const mod = { slot: "component", componentId: "page.home" };\nexport const p = uiPlugin(homeUi, mod);`,
     },
     expect: [{ rule: U, file: H, line: 6, match: "not statically resolvable" }],
   },
   {
     name: "two mounts in one array vs mutually exclusive branches",
     neg: {
-      [L]: `${LOGS_TOK}export const p = uiPlugin(logsUi, [{ slot: "component", componentId: "view.logs" }, { slot: "component", componentId: "view.logs" }]);`,
+      [L]: `${LOGS_TOK}export const p = uiPlugin(logsUi, [{ slot: "component", componentId: "page.logs" }, { slot: "component", componentId: "page.logs" }]);`,
     },
     pos: {
-      [H]: `${HOME_TOK}export const p = (ok: boolean) => uiPlugin(homeUi, ok ? { slot: "component", componentId: "view.home" } : { slot: "component", componentId: "view.home" });`,
+      [H]: `${HOME_TOK}export const p = (ok: boolean) => uiPlugin(homeUi, ok ? { slot: "component", componentId: "page.home" } : { slot: "component", componentId: "page.home" });`,
     },
     expect: [{ rule: REG, file: L, line: 3, match: "duplicate provider for view.logs" }],
   },
   {
     name: "array with conditional duplicate vs disjoint branches",
     neg: {
-      [L]: `${LOGS_TOK}export const p = (ok: boolean) => uiPlugin(logsUi, [{ slot: "component", componentId: "view.logs" }, ok ? { slot: "component", componentId: "view.logs" } : { slot: "component", componentId: "view.events" }]);`,
+      [L]: `${LOGS_TOK}export const p = (ok: boolean) => uiPlugin(logsUi, [{ slot: "component", componentId: "page.logs" }, ok ? { slot: "component", componentId: "page.logs" } : { slot: "component", componentId: "page.events" }]);`,
     },
     pos: {
-      [L]: `${LOGS_TOK}export const p = (ok: boolean) => uiPlugin(logsUi, ok ? [{ slot: "component", componentId: "view.logs" }] : [{ slot: "component", componentId: "view.logs" }, { slot: "component", componentId: "view.events" }]);`,
+      [L]: `${LOGS_TOK}export const p = (ok: boolean) => uiPlugin(logsUi, ok ? [{ slot: "component", componentId: "page.logs" }] : [{ slot: "component", componentId: "page.logs" }, { slot: "component", componentId: "page.events" }]);`,
     },
     expect: [{ rule: REG, file: L, line: 3, match: "duplicate provider for view.logs" }],
   },

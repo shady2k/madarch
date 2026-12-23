@@ -10,7 +10,7 @@ const PRIMITIVES_FILE = "../../../../packages/ui-primitives/src/index.ts";
 const SEARCH = "plugins/ui/search/src/browser.ts";
 const PAIRS = [
   ["web import", 'import { value } from "SPEC";', PRIMITIVES, PUBLIC, "plugins/interface/web/src/browser.ts"],
-  ["view type import", 'import type { Props } from "SPEC";', PRIMITIVES, PUBLIC, "plugins/view/home/src/browser.ts"],
+  ["view type import", 'import type { Props } from "SPEC";', PRIMITIVES, PUBLIC, "plugins/page/home/src/browser.ts"],
   ["namespace", 'import * as controls from "SPEC";', PRIMITIVES, PUBLIC],
   ["re-export", 'export { value } from "SPEC";', PRIMITIVES, PUBLIC],
   ["type re-export", 'export type { Props } from "SPEC";', PRIMITIVES, PUBLIC],

@@ -4,10 +4,9 @@ import { test } from "node:test";
 import type { UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
-import { ObjectDetails } from "../plugins/view/object-page/src/sections.tsx";
-import OnboardingView from "../plugins/view/onboarding/src/browser.tsx";
+import OnboardingView from "../plugins/page/onboarding/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import SourcesView from "../plugins/view/sources/src/browser.tsx";
+import SourcesView from "../plugins/page/sources/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -72,38 +71,6 @@ function assertHeadingTokens(headings: NodeListOf<HTMLHeadingElement>): void {
     assert.ok(h2.className.includes("leading-[var(--fs-h2-line)]"), "expected --fs-h2-line leading");
   }
 }
-
-void test("object-page uses text-h2 headings and keeps only prose fields inside --prose", async () => {
-  const context = makeContext(() => Promise.resolve({}), []);
-  const host = await mount(
-    () =>
-      SharedReact.createElement(ObjectDetails, {
-        context,
-        id: "dgm-1",
-        revision: 1,
-        entity: { description: "Prose body", content: "flowchart LR\nA-->B" },
-        skip: [],
-        owner: "diagram",
-        metadata: {
-          space: "project",
-          label: "Diagram",
-          columns: [],
-          fields: { description: "markdown", content: "mermaid" },
-        },
-      }),
-    context,
-  );
-  try {
-    assertHeadingTokens(host.querySelectorAll("h2"));
-    const mdSection = host.querySelector(".mock-reading")?.closest("section");
-    const dgSection = host.querySelector(".mock-diagram")?.closest("section");
-    assert.ok(mdSection?.className.includes("max-w-[var(--prose)]"));
-    assert.ok(dgSection && !dgSection.className.includes("max-w-[var(--prose)]"));
-    assert.ok(dgSection.classList.contains("min-w-0"));
-  } finally {
-    host.remove();
-  }
-});
 
 void test("onboarding and sources render section headings with text-h2", async () => {
   const onboardingCtx = makeContext(

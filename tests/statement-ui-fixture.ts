@@ -106,7 +106,7 @@ export function setup() {
   ];
   const context: UiComponentContext = {
     instanceId: "test",
-    componentId: "view.home",
+    componentId: "page.home",
     signal: new AbortController().signal,
     component: createComponentLookup(
       new Map(Object.entries(registry).map(([id, render]) => [id, { render, framework: "react" }])),

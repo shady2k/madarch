@@ -45,7 +45,7 @@ function writeCopies(write: (file: string, content: string) => void): number[] {
 }
 
 function checkVersionForms(root: string, write: (file: string, content: string) => void): void {
-  const file = "plugins/view/demo/src/version-forms.ts";
+  const file = "plugins/page/demo/src/version-forms.ts";
   const declarations = (suffix: string) => `import type { ServiceToken } from "../../../../${sdk}";
     const raw = { name: "alias${suffix}", version: "1.0.0" };
     const alias = raw;
@@ -71,7 +71,7 @@ function checkVersionForms(root: string, write: (file: string, content: string) 
 }
 
 function checkWrappedVersions(root: string, write: (file: string, content: string) => void): void {
-  const file = "plugins/view/demo/src/wrapped.ts";
+  const file = "plugins/page/demo/src/wrapped.ts";
   const declarations = (suffix: string) => `import type { ServiceToken } from "../../../../${sdk}";
     declare const enabled: boolean;
     export const token: ServiceToken<unknown> = Object.freeze({ name: "frozen${suffix}", version: "1.0.0" });
@@ -163,7 +163,7 @@ export function runTokenBoundaryFixtures(): void {
     checkVersionForms(root, write);
     checkWrappedVersions(root, write);
     checkViolations(root, write);
-    const versions = "plugins/view/demo/src/versions.ts";
+    const versions = "plugins/page/demo/src/versions.ts";
     write(
       versions,
       `import type { ServiceToken } from "../../../../${sdk}";

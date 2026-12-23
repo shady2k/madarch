@@ -24,7 +24,7 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
-import SettingsView from "../plugins/view/settings/src/browser.tsx";
+import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { createRoot } = __modules["react-dom/client"] as {
@@ -49,7 +49,7 @@ const WIDGETS = Object.entries({
   "ui.skeleton": SkeletonPlugin,
   "ui.tabs": TabsPlugin,
   "ui.textarea": TextareaPlugin,
-  "view.settings": SettingsView,
+  "page.settings": SettingsView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
@@ -84,7 +84,7 @@ async function mountSettings(invoke: (name: string, input: unknown) => Promise<u
   const extra = { route: ["settings"], pages: [], reload: () => undefined };
   const ctx = buildRootContext(
     slots,
-    "view.settings",
+    "page.settings",
     { operations: OPS, signal: new AbortController().signal },
     invoke,
     extra,
@@ -97,7 +97,7 @@ async function mountSettings(invoke: (name: string, input: unknown) => Promise<u
       SharedReact.createElement(
         UiRuntimeContext.Provider,
         { value: ctx },
-        SharedReact.createElement(slots.component("view.settings"), { context: ctx }),
+        SharedReact.createElement(slots.component("page.settings"), { context: ctx }),
       ),
     );
     await new Promise((r) => setTimeout(r, 15));

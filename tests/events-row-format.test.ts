@@ -16,7 +16,7 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import EventsView from "../plugins/view/logs/src/events.tsx";
+import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,7 +92,7 @@ async function mountEvents(invoke: UiComponentContext["invoke"]): Promise<HTMLEl
   await SharedReact.act(async () => {
     el = mountReactComponent(EventsView, {
       instanceId: "ev-format",
-      componentId: "view.events",
+      componentId: "page.events",
       operations: OPS,
       invoke,
       signal: new AbortController().signal,

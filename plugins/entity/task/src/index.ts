@@ -13,8 +13,7 @@ interface EntityPluginOptions {
   readonly now?: () => string;
 }
 export function createEntityTask(options: EntityPluginOptions): Plugin {
-  const maxPages = options.maxPages ?? 200;
-  const pageSize = options.pageSize ?? 200;
+  const [maxPages, pageSize] = [options.maxPages ?? 200, options.pageSize ?? 200];
   if (!Number.isInteger(maxPages) || maxPages <= 0) throw new Error("Invalid maxPages");
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
   const now = options.now ?? (() => new Date().toISOString());
@@ -29,17 +28,10 @@ export function createEntityTask(options: EntityPluginOptions): Plugin {
         stopped = true;
         lifecycle.abort(new Error("Entity task plugin stopped"));
       });
-      const rt: EntityRuntime = {
-        backend,
-        resolveScope: options.resolveScope,
-        lifecycle: lifecycle.signal,
-        assertActive: () => {
-          if (stopped) throw new Error("Entity task plugin stopped");
-        },
-        maxPages,
-        pageSize,
-        now,
+      const assertActive = () => {
+        if (stopped) throw new Error("Entity task plugin stopped");
       };
+      const rt: EntityRuntime = { backend, resolveScope: options.resolveScope, lifecycle: lifecycle.signal, assertActive, maxPages, pageSize, now };
       ctx.provide(entityTask, buildProvider(rt));
     },
   };

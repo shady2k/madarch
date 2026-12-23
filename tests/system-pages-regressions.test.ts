@@ -29,8 +29,8 @@ import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
 import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import CatalogView from "../plugins/view/catalog/src/browser.tsx";
-import SettingsView from "../plugins/view/settings/src/browser.tsx";
+import CatalogView from "../plugins/page/catalog/src/browser.tsx";
+import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -83,8 +83,8 @@ const WIDGETS = Object.entries({
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,
   "ui.disclosure": DisclosurePlugin,
-  "view.catalog": CatalogView,
-  "view.settings": SettingsView,
+  "page.catalog": CatalogView,
+  "page.settings": SettingsView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
@@ -167,7 +167,7 @@ void test("header theme toggle and personal settings stay synchronized", async (
   localStorage.removeItem("madarch.color-theme");
   const restoreMedia = makeMediaStub(true);
   location.hash = "#settings?tab=personal";
-  const view = await mountPage("view.settings", ["settings"], true);
+  const view = await mountPage("page.settings", ["settings"], true);
   try {
     assert.equal(findBtn(view.host, "Light")?.getAttribute("aria-pressed"), "true");
     assert.equal(findBtn(view.host, "Dark")?.getAttribute("aria-pressed"), "false");
@@ -199,7 +199,7 @@ void test("catalog lists types without a permanent detail column on desktop and 
   for (const isDesktop of [true, false]) {
     sessionStorage.clear();
     const restore = makeMediaStub(isDesktop);
-    const view = await mountPage("view.catalog", ["catalog"], false, {
+    const view = await mountPage("page.catalog", ["catalog"], false, {
       catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog,
     });
     try {

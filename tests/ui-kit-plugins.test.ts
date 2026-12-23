@@ -17,10 +17,10 @@ import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import PageHeaderComponent from "../plugins/ui/page-header/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
-import HomeView from "../plugins/view/home/src/browser.tsx";
-import OnboardingView from "../plugins/view/onboarding/src/browser.tsx";
-import CollectionView from "../plugins/view/collection/src/browser.tsx";
-import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
+import HomeView from "../plugins/page/home/src/browser.tsx";
+import OnboardingView from "../plugins/page/onboarding/src/browser.tsx";
+import PageObjectView from "../plugins/page/object/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -87,7 +87,7 @@ const KIT_PAGE: UiPageDefinition = {
 const HOME_PAGE: UiPageDefinition = {
   id: "home",
   defaultRoute: { priority: 1 },
-  nodes: [{ componentId: "view.home", instanceId: "home-main" }],
+  nodes: [{ componentId: "page.home", instanceId: "home-main" }],
 };
 
 const ONBOARDING_PAGE: UiPageDefinition = {
@@ -96,7 +96,7 @@ const ONBOARDING_PAGE: UiPageDefinition = {
     priority: 10,
     when: { operation: "workspace.current", select: "workspace", exists: false },
   },
-  nodes: [{ componentId: "view.onboarding", instanceId: "onboarding-main" }],
+  nodes: [{ componentId: "page.onboarding", instanceId: "onboarding-main" }],
 };
 
 const KIT_COMPONENTS = [
@@ -110,10 +110,10 @@ const KIT_COMPONENTS = [
   ["/ui/8.js", "ui.file-card", FileCardComponent],
   ["/ui/9.js", "ui.log-viewer", LogViewerComponent],
   ["/ui/10.js", "nav.sidebar", SidebarNavigation],
-  ["/ui/11.js", "view.home", HomeView],
-  ["/ui/12.js", "view.onboarding", OnboardingView],
-  ["/ui/13.js", "view.collection", CollectionView],
-  ["/ui/14.js", "view.object", ObjectPageView],
+  ["/ui/11.js", "page.home", HomeView],
+  ["/ui/12.js", "page.onboarding", OnboardingView],
+  ["/ui/13.js", "ui.collection-view", CollectionView],
+  ["/ui/14.js", "page.object", PageObjectView],
   ["/ui/15.js", "ui.relations", RelationsView],
   ["/ui/16.js", "ui.badge", BadgeComponent],
   ["/ui/17.js", "ui.icon", IconComponent],

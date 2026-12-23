@@ -14,7 +14,7 @@ import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
-import Automations from "../plugins/view/automations/src/browser.tsx";
+import Automations from "../plugins/page/automations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,7 +49,7 @@ function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
       { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
     ],
     props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
-    componentId: "view.automations",
+    componentId: "page.automations",
     instanceId: "automations-main",
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),

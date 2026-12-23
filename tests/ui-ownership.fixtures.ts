@@ -197,7 +197,7 @@ function assertFindings(violations: Awaited<ReturnType<typeof runUiOwnership>>):
   assert.ok(
     violations.some(
       (v) =>
-        v.file === "plugins/view/catalog/meta.ts" &&
+        v.file === "plugins/page/catalog/meta.ts" &&
         v.rule === "ui-ownership/dictionary" &&
         v.message === "FIELD_LABELS",
     ),

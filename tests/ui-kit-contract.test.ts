@@ -9,8 +9,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
-import { GlossaryBoard } from "../plugins/view/glossary/src/parts.tsx";
-import { AreaMenu } from "../plugins/view/catalog/src/parts.tsx";
+import { AreaMenu } from "../plugins/page/catalog/src/parts.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -161,7 +160,7 @@ void test("ui.button nav variant and active ghost preserve active surface on hov
   assert.equal(ghostActiveBtn.className.includes("hover:enabled:bg-[var(--surface-hover)]"), false);
 });
 
-void test("sidebar and glossary board delegate visual contracts to UI Kit", () => {
+void test("sidebar delegates visual contracts to UI Kit", () => {
   const sb = mount(
     SidebarPlugin,
     {},
@@ -180,20 +179,6 @@ void test("sidebar and glossary board delegate visual contracts to UI Kit", () =
   assert.ok(homeLink);
   assert.equal(homeLink.getAttribute("data-variant"), "nav");
   assert.equal(homeLink.className.includes("!"), false);
-
-  const boardWrap = mount(
-    () =>
-      SharedReact.createElement(GlossaryBoard, {
-        env: { context: makeCtx(), schema: null },
-        terms: [{ id: "1", key: "T-1", title: "Term", summary: "Def", facet: "active", raw: {} }],
-        onOpen: () => undefined,
-      }),
-    {},
-  );
-  const col = boardWrap.querySelector("section[data-variant=soft]");
-  assert.ok(col);
-  assert.ok(col.className.includes("gap-2"));
-  assert.equal(col.firstElementChild?.className.includes("mb-2"), false);
 });
 
 void test("catalog area menu delegates divider styling to ui.card ruled variant", () => {

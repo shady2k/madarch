@@ -59,7 +59,7 @@ const catalogPages = (catalog: unknown = PM.views.catalog) => [
     page: {
       id: "catalog",
       route: { prefix: "catalog" },
-      nodes: [{ componentId: "view.catalog", instanceId: "c", props: { catalog } }],
+      nodes: [{ componentId: "page.catalog", instanceId: "c", props: { catalog } }],
     },
   },
 ];

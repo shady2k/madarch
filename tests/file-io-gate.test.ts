@@ -101,7 +101,7 @@ const ALLOWED: readonly Allowed[] = [
     "export const { crypto: source } = globalThis as { readonly crypto?: Crypto };\nexport const x = source;",
   ],
   [
-    "plugins/view/glossary/src/url-state.ts",
+    "plugins/page/glossary/src/url-state.ts",
     "export const add = window.addEventListener;\nexport const env = process.env;",
   ],
 ];

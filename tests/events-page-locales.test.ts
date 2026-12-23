@@ -7,7 +7,7 @@ import type { UiContribution, UiPageDefinition } from "../packages/contracts/ui/
 import { translatePage } from "../plugins/interface/web/src/translate-operations.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
-import { createLogs, logsUi } from "../plugins/view/logs/src/index.ts";
+import { createLogs, logsUi } from "../plugins/page/logs/src/index.ts";
 import { startWebServer } from "./ui-platform-widgets.ts";
 
 function findPage(entries: readonly UiContribution[], pageId: string): UiPageDefinition {

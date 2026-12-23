@@ -18,8 +18,8 @@ import LanguageSwitcher from "../plugins/ui/language-switcher/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import HomePlugin from "../plugins/view/home/src/browser.tsx";
-import { createLogs } from "../plugins/view/logs/src/index.ts";
+import HomePlugin from "../plugins/page/home/src/browser.tsx";
+import { createLogs } from "../plugins/page/logs/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

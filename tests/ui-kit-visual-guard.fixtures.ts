@@ -2,7 +2,7 @@ import { assertPairs, runUiKitRegistryGuardFixtures, type FixturePair } from "./
 import { runUiKitSymbolGuardFixtures } from "./ui-kit-symbol-guard.fixtures.ts";
 
 const V = "ui-arch/no-handrolled-visual";
-const H = "plugins/view/home/src/";
+const H = "plugins/page/home/src/";
 const S = "plugins/nav/sidebar/src/";
 
 const STAGE_LIST_NEG = [

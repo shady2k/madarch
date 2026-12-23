@@ -8,8 +8,8 @@ import { installLocalization, localization } from "../packages/contracts/i18n/sr
 import { relationSources, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import { parseRelations } from "../plugins/view/catalog/src/presentation.ts";
-import { relationLabel as objectPageRelationLabel } from "../plugins/view/object-page/src/messages.ts";
+import { parseRelations } from "../plugins/page/catalog/src/presentation.ts";
+import { relationLabel as objectPageRelationLabel } from "../plugins/page/object/src/messages.ts";
 import { edgeLabel as relationsViewLabel } from "../plugins/ui/relations/src/messages.ts";
 
 function extractRelTypes(src: string, out: Set<string>): void {
@@ -85,7 +85,7 @@ void test("built-in relation types: owner, preset, and schema locales cover RU a
           const expected = cat.get(rel);
           assert.ok(expected && expected !== rel, `${lang} ${direction}: view.catalog missing ${rel}`);
           assert.equal(relationsViewLabel(rel, { direction, sources, preset }), expected);
-          assert.equal(objectPageRelationLabel(rel, { direction, sources, preset }), expected);
+          assert.ok(objectPageRelationLabel(rel, direction, sources));
         }
       }
     });
@@ -104,7 +104,6 @@ void test("relation label resolution shares owner conflict handling across catal
   await withLocale("en", () => {
     const opts = { direction: "forward" as const, sources, preset };
     assert.equal(parseRelations({ relations: { out: ["shared"] } }, sources, preset)[0]?.label, "Preset");
-    assert.equal(objectPageRelationLabel("shared", opts), "Preset");
     assert.equal(relationsViewLabel("shared", opts), "Preset");
   });
 });

@@ -68,23 +68,23 @@ export function assertPairs(pairs: readonly FixturePair[]): number {
 
 const U = "ui-arch/unapproved-ui-plugin";
 const REG = "ui-arch/ui-plugin-registry";
-const H = "plugins/view/home/src/index.ts",
-  L = "plugins/view/logs/src/index.ts",
+const H = "plugins/page/home/src/index.ts",
+  L = "plugins/page/logs/src/index.ts",
   WEB = "plugins/interface/web/src/ui-assets.ts";
 const IMP = 'import { uiPlugin, type UiToken } from "@madarch/contract-ui";\n';
-const HOME_TOK = `${IMP}export const homeUi: UiToken = { name: "view.home", version: "1.0.0" };\n`;
-const HOME_OK = `${HOME_TOK}export const createHome = () => uiPlugin(homeUi, { slot: "component", componentId: "view.home" });`;
+const HOME_TOK = `${IMP}export const homeUi: UiToken = { name: "page.home", version: "1.0.0" };\n`;
+const HOME_OK = `${HOME_TOK}export const createHome = () => uiPlugin(homeUi, { slot: "component", componentId: "page.home" });`;
 const CARD_OK = {
   "plugins/ui/card/src/index.ts": `${IMP}const cardUi: UiToken = { name: "ui.card", version: "1.0.0" }; export const p = uiPlugin(cardUi, { slot: "component", componentId: "ui.card" });`,
-  "plugins/view/home/src/browser.tsx": 'const Card = context.component("ui.card");',
+  "plugins/page/home/src/browser.tsx": 'const Card = context.component("ui.card");',
 };
 const SER_HEAD = 'import type { UiContribution, UiModule } from "@madarch/contract-ui";\n';
 const SER_POS = `${SER_HEAD}function serializeItem(mod: Extract<UiModule, { slot: "component" | "page" }>, url: string): UiContribution[] { const id = mod.slot === "component" ? mod.componentId : mod.pageId; const fw = mod.framework ? { framework: mod.framework } : {}; return mod.slot === "component" ? [{ slot: "component", version: mod.version, url, componentId: id, ...fw }] : []; }`;
 const SER_NEG = `${SER_HEAD}function serializeItem(mod: Extract<UiModule, { slot: "component" | "page" }>, url: string): UiContribution[] { return mod.slot === "component" ? [{ slot: "component", version: mod.version, url, componentId: "view.extra" }] : []; }`;
-const LOGS_TOK = `${IMP}export const logsUi: UiToken = { name: "view.logs", version: "1.0.0" };\n`;
-const LOGS_POS = `${LOGS_TOK}export const p = uiPlugin(logsUi, [{ slot: "component", componentId: "view.logs" }, { slot: "component", componentId: "view.events" }]);`;
+const LOGS_TOK = `${IMP}export const logsUi: UiToken = { name: "page.logs", version: "1.0.0" };\n`;
+const LOGS_POS = `${LOGS_TOK}export const p = uiPlugin(logsUi, [{ slot: "component", componentId: "page.logs" }, { slot: "component", componentId: "page.events" }]);`;
 const LOGS_HELPER = `${LOGS_TOK}const pair = (id: string) => ({ slot: "component", componentId: \`view.\${id}\` });\nexport const p = uiPlugin(logsUi, [pair("logs"), pair("secret")]);`;
-const LOGS_DUP = `${LOGS_TOK}export const p = uiPlugin(logsUi, [\n  { slot: "component", componentId: "view.logs" },\n  { slot: "component", componentId: "view.logs" },\n]);`;
+const LOGS_DUP = `${LOGS_TOK}export const p = uiPlugin(logsUi, [\n  { slot: "component", componentId: "page.logs" },\n  { slot: "component", componentId: "page.logs" },\n]);`;
 const LOGS_CONST_POS = `${LOGS_TOK}const P = "view";\nexport const p = uiPlugin(logsUi, [{ slot: "component", componentId: \`\${P}.logs\` }, { slot: "component", componentId: \`\${P}.events\` }]);`;
 
 const PAIRS: readonly FixturePair[] = [
@@ -111,7 +111,7 @@ const PAIRS: readonly FixturePair[] = [
     name: "unapproved componentId in new plugins/ui package",
     neg: {
       "plugins/ui/new-chip/src/index.ts": `${IMP}const t: UiToken = { name: "ui.new-chip", version: "1.0.0" };\nexport const p = uiPlugin(t, { slot: "component", componentId: "ui.new-chip" });`,
-      "plugins/view/home/src/browser.tsx": 'const Chip = context.component("ui.new-chip");',
+      "plugins/page/home/src/browser.tsx": 'const Chip = context.component("ui.new-chip");',
     },
     pos: CARD_OK,
     expect: [
@@ -136,7 +136,7 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "dynamic computed key in uiPlugin",
     neg: {
-      [H]: `${HOME_TOK}export const make = (k: string) => uiPlugin(homeUi, { [k]: "component", componentId: "view.home" });`,
+      [H]: `${HOME_TOK}export const make = (k: string) => uiPlugin(homeUi, { [k]: "component", componentId: "page.home" });`,
     },
     pos: { [H]: HOME_OK },
     expect: [{ rule: U, file: H, line: 3, match: "unresolved slot" }],
@@ -152,7 +152,7 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "unresolved spread in uiPlugin",
     neg: {
-      [H]: `${HOME_TOK}export const make = (b: Record<string, unknown>) => uiPlugin(homeUi, { slot: "component", componentId: "view.home", ...b });`,
+      [H]: `${HOME_TOK}export const make = (b: Record<string, unknown>) => uiPlugin(homeUi, { slot: "component", componentId: "page.home", ...b });`,
     },
     pos: { [H]: HOME_OK },
     expect: [{ rule: U, file: H, line: 3, match: "unresolved slot" }],
@@ -160,10 +160,10 @@ const PAIRS: readonly FixturePair[] = [
   {
     name: "aliased uiPlugin unresolved call",
     neg: {
-      [H]: 'import { uiPlugin as reg, type UiToken } from "@madarch/contract-ui";\nconst t: UiToken = { name: "view.home", version: "1.0.0" };\nexport const p = (m: unknown) => reg(t, m);',
+      [H]: 'import { uiPlugin as reg, type UiToken } from "@madarch/contract-ui";\nconst t: UiToken = { name: "page.home", version: "1.0.0" };\nexport const p = (m: unknown) => reg(t, m);',
     },
     pos: {
-      [H]: 'import { uiPlugin as reg, type UiToken } from "@madarch/contract-ui";\nconst t: UiToken = { name: "view.home", version: "1.0.0" };\nexport const p = reg(t, { slot: "component", componentId: "view.home" });',
+      [H]: 'import { uiPlugin as reg, type UiToken } from "@madarch/contract-ui";\nconst t: UiToken = { name: "page.home", version: "1.0.0" };\nexport const p = reg(t, { slot: "component", componentId: "page.home" });',
     },
     expect: [{ rule: U, file: H, line: 3, match: "not statically resolvable" }],
   },

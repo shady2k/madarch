@@ -14,9 +14,9 @@ import Search from "../plugins/ui/search/src/browser.tsx";
 import { searchProps } from "../plugins/ui/shell/src/search-props.ts";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
-import Home from "../plugins/view/home/src/browser.tsx";
+import Home from "../plugins/page/home/src/browser.tsx";
 import { resolveRelatedLinks } from "../plugins/ui/relations/src/resolve-links.ts";
-import Sources from "../plugins/view/sources/src/browser.tsx";
+import Sources from "../plugins/page/sources/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -154,7 +154,7 @@ const CATALOG_PAGE = {
     nodes: [
       {
         instanceId: "cat",
-        componentId: "view.catalog",
+        componentId: "page.catalog",
         props: {
           collections: PRODUCT_MANAGEMENT_PRESET.views.collections,
           glossaryOperation: PRODUCT_MANAGEMENT_PRESET.views.glossaryOperation,

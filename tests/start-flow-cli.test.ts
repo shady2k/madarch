@@ -18,7 +18,7 @@ async function verifyOnboarding(url: string): Promise<void> {
   const onboarding = ui.find((item) => item.slot === "page" && item.pageId === "onboarding");
   assert.equal(onboarding?.version, "1.0.0");
   assert.equal((await fetch(`${url}${onboarding.url}`)).status, 200);
-  const component = ui.find((item) => item.slot === "component" && item.componentId === "view.onboarding");
+  const component = ui.find((item) => item.slot === "component" && item.componentId === "page.onboarding");
   assert.equal(component?.version, "1.0.0");
   assert.equal((await fetch(`${url}${component.url}`)).status, 200);
 }
