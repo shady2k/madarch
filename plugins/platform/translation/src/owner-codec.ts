@@ -13,10 +13,7 @@ export function canonicalLocale(tag: string): string {
   return canonical;
 }
 const validText = (e: Record<string, unknown>): boolean =>
-  isStr(e["lang"]) &&
-  typeof e["value"] === "string" &&
-  isInt(e["sourceVersion"]) &&
-  isStr(e["sourceDigest"]);
+  isStr(e["lang"]) && typeof e["value"] === "string" && isInt(e["sourceVersion"]) && isStr(e["sourceDigest"]);
 const validMeta = (e: Record<string, unknown>): boolean =>
   isStatus(e["status"]) && isOrigin(e["origin"]) && isStr(e["updatedAt"]);
 export function storedField(field: string, entry: unknown): Stored {

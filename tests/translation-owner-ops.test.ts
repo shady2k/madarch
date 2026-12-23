@@ -134,11 +134,14 @@ void test("owner translation ops register and write/read overlays through the gr
     const title = fieldOf(read.fields, "title");
     assert.equal(title.value, "Привет");
     assert.equal(title.origin, "manual");
-    const write2 = (await ops.invoke("task.translation.write", writeInput({
-      requestId: "w2",
-      expectedOverlayRevision: 1,
-      fields: { description: { ...field, value: "Мир" } },
-    }))) as { outcome: string };
+    const write2 = (await ops.invoke(
+      "task.translation.write",
+      writeInput({
+        requestId: "w2",
+        expectedOverlayRevision: 1,
+        fields: { description: { ...field, value: "Мир" } },
+      }),
+    )) as { outcome: string };
     assert.equal(write2.outcome, "committed");
     const read2 = (await ops.invoke("task.translation.read", { id: "t1", locale: "ru" })) as {
       revision: number;
@@ -163,10 +166,13 @@ void test("owner translation ops enforce entity type and live source authorizati
       conflict: string;
     };
     assert.deepEqual([foreign.outcome, foreign.conflict], ["rolled_back", "source"]);
-    const staleSource = (await ops.invoke("task.translation.write", writeInput({
-      requestId: "s1",
-      expectedSourceVersion: 2,
-    }))) as { outcome: string; conflict: string };
+    const staleSource = (await ops.invoke(
+      "task.translation.write",
+      writeInput({
+        requestId: "s1",
+        expectedSourceVersion: 2,
+      }),
+    )) as { outcome: string; conflict: string };
     assert.deepEqual([staleSource.outcome, staleSource.conflict], ["rolled_back", "source"]);
   });
 });
