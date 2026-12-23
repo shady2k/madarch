@@ -1,57 +1,109 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { route } from "@madarch/contract-ui";
+import type { UiTabState } from "@madarch/contract-ui";
 import { pageAllowed } from "./slot-routes.ts";
 import type { loadSlots } from "./slots.ts";
 import { translateNavPages } from "./translate-operations.ts";
 import type { useWorkspaceOperations } from "./workspace-operations.ts";
 
-const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const EMPTY_TITLES: Readonly<Record<string, string>> = {};
+import { parseWorkspaceHash, type HashState } from "./workspace-hash.ts";
+export { useLegacyObjectNormalize, useShellScroll, useTabScrollSync } from "./workspace-hash.ts";
 
-interface ScopedTitles {
-  readonly scope: number;
-  readonly titles: Readonly<Record<string, string>>;
+export function useHashState() {
+  const [hashState, setHashState] = useState<HashState>(() => parseWorkspaceHash(location.hash));
+  const syncHash = useCallback(() => {
+    setHashState(parseWorkspaceHash(location.hash));
+  }, []);
+  useEffect(() => {
+    window.addEventListener("hashchange", syncHash);
+    window.addEventListener("popstate", syncHash);
+    return () => {
+      window.removeEventListener("hashchange", syncHash);
+      window.removeEventListener("popstate", syncHash);
+    };
+  }, [syncHash]);
+  return { hashState, syncHash };
 }
 
-function nextScopedTitles(prev: ScopedTitles, scope: number, routeKey: string, title: string): ScopedTitles {
-  if (prev.scope > scope) return prev;
-  const base = prev.scope === scope ? prev.titles : EMPTY_TITLES;
-  if (Object.hasOwn(base, routeKey) && base[routeKey] === title) {
-    return prev.scope === scope ? prev : { scope, titles: base };
-  }
-  return { scope, titles: { ...base, [routeKey]: title } };
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const EMPTY_TITLES: Readonly<Record<string, string>> = {};
+const EMPTY_TAB_STATES: Readonly<Record<string, UiTabState>> = {};
+
+interface ScopedMap<T> {
+  readonly scope: number;
+  readonly map: Readonly<Record<string, T>>;
 }
 
 export function usePageTitles(scope: number, enabled: boolean) {
-  const [state, setState] = useState<ScopedTitles>({ scope, titles: EMPTY_TITLES });
+  const [state, setState] = useState<ScopedMap<string>>({ scope, map: EMPTY_TITLES });
   useEffect(() => {
-    setState((prev) => (prev.scope >= scope ? prev : { scope, titles: EMPTY_TITLES }));
+    setState((prev) => (prev.scope >= scope ? prev : { scope, map: EMPTY_TITLES }));
   }, [scope]);
   const setPageTitle = useCallback(
     (routeKey: string, title: string) => {
-      if (!enabled) return;
+      if (!enabled || !routeKey || RESERVED_KEYS.has(routeKey) || !title.trim()) return;
       const trimmed = title.trim();
-      if (!routeKey || RESERVED_KEYS.has(routeKey) || !trimmed) return;
-      setState((prev) => nextScopedTitles(prev, scope, routeKey, trimmed));
+      setState((prev) => {
+        if (prev.scope > scope) return prev;
+        const base = prev.scope === scope ? prev.map : EMPTY_TITLES;
+        return base[routeKey] === trimmed ? prev : { scope, map: { ...base, [routeKey]: trimmed } };
+      });
     },
     [scope, enabled],
   );
-  const pageTitles = enabled && state.scope === scope ? state.titles : EMPTY_TITLES;
-  return { pageTitles, setPageTitle };
+  const clearPageTitle = useCallback(
+    (routeKey: string) => {
+      if (!routeKey || RESERVED_KEYS.has(routeKey)) return;
+      setState((prev) => {
+        if (prev.scope !== scope || !Object.hasOwn(prev.map, routeKey)) return prev;
+        return { scope, map: Object.fromEntries(Object.entries(prev.map).filter(([k]) => k !== routeKey)) };
+      });
+    },
+    [scope],
+  );
+  const pageTitles = enabled && state.scope === scope ? state.map : EMPTY_TITLES;
+  return { pageTitles, setPageTitle, clearPageTitle };
 }
 
-export function useHashRoute(): readonly string[] {
-  const [currentRoute, setCurrentRoute] = useState<readonly string[]>(() => route());
+export function useTabStates(scope: number, enabled: boolean, activeKey: string | undefined) {
+  const [state, setState] = useState<ScopedMap<UiTabState>>({ scope, map: EMPTY_TAB_STATES });
   useEffect(() => {
-    const onHash = () => {
-      setCurrentRoute(route());
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => {
-      window.removeEventListener("hashchange", onHash);
-    };
-  }, []);
-  return currentRoute;
+    setState((prev) => (prev.scope >= scope ? prev : { scope, map: EMPTY_TAB_STATES }));
+  }, [scope]);
+  const setTabStateFor = useCallback(
+    (key: string, patch: Partial<UiTabState>) => {
+      if (!enabled || !key || RESERVED_KEYS.has(key)) return;
+      setState((prev) => {
+        if (prev.scope > scope) return prev;
+        const base = prev.scope === scope ? prev.map : EMPTY_TAB_STATES;
+        return { scope, map: { ...base, [key]: { ...(base[key] ?? {}), ...patch } } };
+      });
+    },
+    [scope, enabled],
+  );
+  const setTabState = useCallback(
+    (patch: Partial<UiTabState>) => {
+      if (activeKey) setTabStateFor(activeKey, patch);
+    },
+    [activeKey, setTabStateFor],
+  );
+  const clearTabState = useCallback(
+    (key: string) => {
+      if (!key || RESERVED_KEYS.has(key)) return;
+      setState((prev) => {
+        if (prev.scope !== scope || !Object.hasOwn(prev.map, key)) return prev;
+        return { scope, map: Object.fromEntries(Object.entries(prev.map).filter(([k]) => k !== key)) };
+      });
+    },
+    [scope],
+  );
+  const tabStates = enabled && state.scope === scope ? state.map : EMPTY_TAB_STATES;
+  const tabState = activeKey ? tabStates[activeKey] : undefined;
+  return { tabState, tabStates, setTabState, setTabStateFor, clearTabState };
+}
+
+export function useWorkspaceExtra<T extends Readonly<Record<string, unknown>>>(fields: T): T {
+  const vals = Object.values(fields);
+  return useMemo(() => fields, vals);
 }
 
 export function useAllowedPages(

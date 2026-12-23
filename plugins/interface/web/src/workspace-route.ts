@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { UiActiveTab, UiComponentContext } from "@madarch/contract-ui";
+import type { UiActiveTab, UiComponentContext, UiTarget } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
 import { t } from "./messages.ts";
 import { invoke } from "./operations-client.ts";
@@ -19,7 +19,7 @@ export interface RouteState {
 
 interface RouteExtra {
   readonly route: readonly string[];
-  readonly activeTarget?: UiActiveTab["target"] | undefined;
+  readonly activeTarget?: UiTarget | undefined;
   readonly activeTab?: UiActiveTab | undefined;
   readonly tabState?: UiComponentContext["tabState"] | undefined;
   readonly setTabState?: UiComponentContext["setTabState"] | undefined;
