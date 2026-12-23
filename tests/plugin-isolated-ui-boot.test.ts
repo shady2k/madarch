@@ -29,9 +29,7 @@ const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "ui.sheet": "closed Radix DialogPrimitive.Portal renders nothing in host until opened",
   "entity.task.move-stage": "returns null when move/stage operations are absent or stages have not loaded",
 };
-
 type RegisteredComponent = { readonly componentId: string; readonly entry: string };
-
 function collectRegisteredComponents(): RegisteredComponent[] {
   const [found, seen] = [[] as RegisteredComponent[], new Set<string>()];
   const noop = (): undefined => undefined;
@@ -53,7 +51,6 @@ function collectRegisteredComponents(): RegisteredComponent[] {
   for (const plugin of workspaceUiPlugins().plugins) void plugin.setup(ctx);
   return found.sort((a, b) => a.componentId.localeCompare(b.componentId));
 }
-
 function discoverBrowserPackages(): { readonly componentPkgs: string[]; readonly nonUi: number } {
   const [root, componentPkgs] = [path.join(ROOT, "plugins"), [] as string[]];
   let nonUi = 0;
@@ -69,12 +66,10 @@ function discoverBrowserPackages(): { readonly componentPkgs: string[]; readonly
   }
   return { componentPkgs, nonUi };
 }
-
 function restoreProp(obj: Record<string, unknown>, key: string, desc: PropertyDescriptor | undefined): void {
   if (desc) Object.defineProperty(obj, key, desc);
   else Reflect.deleteProperty(obj, key);
 }
-
 async function withDomEnv<T>(fn: () => Promise<T>): Promise<T> {
   const own = typeof globalThis.document === "undefined";
   const saved = own ? NATIVE_GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const) : [];
@@ -88,7 +83,6 @@ async function withDomEnv<T>(fn: () => Promise<T>): Promise<T> {
     if (own) await GlobalRegistrator.unregister();
   }
 }
-
 function trackDom(label: string, queries: string[]): () => void {
   const target = document as unknown as Record<string, unknown>;
   const saved = DOM_METHODS.map((m) => [m, Object.getOwnPropertyDescriptor(target, m), target[m]] as const);
@@ -103,7 +97,6 @@ function trackDom(label: string, queries: string[]): () => void {
     for (const [m, desc] of saved) restoreProp(target, m, desc);
   };
 }
-
 const stubComponent =
   (id: string): UiComponentType =>
   (p) => {
@@ -111,53 +104,32 @@ const stubComponent =
     const slots = [p.breadcrumbs, p.badge, p.titleControl, p.actions, p.content, p.children] as ReactNode[];
     return React.createElement("div", { "data-stub-component": id }, title, ...slots);
   };
-
-function minimalProps(componentId: string): Record<string, unknown> {
-  const base: Record<string, unknown> = {
-    title: "Title",
-    name: "file-text",
-    label: "Label",
-    value: "",
-    options: [],
-    onChange: (): undefined => undefined,
-    items: componentId === "ui.breadcrumb" ? [{ label: "Home", href: "#home" }] : [],
-  };
-  if (componentId === "ui.dialog") {
-    base.trigger = React.createElement("button", { type: "button" }, "Open");
-    base.closeLabel = "Close";
-  }
-  if (componentId === "ui.collection-view") {
-    Object.assign(base, {
-      data: { format: "rows", version: 1, rows: [], total: 0, offset: 0, limit: 50, source: "test" },
-      fields: [],
-      views: [],
-      state: { busy: false },
-      allowed: [],
-      onIntent: (): undefined => undefined,
-    });
-  }
-  if (componentId === "ui.view-inspector") {
-    Object.assign(base, {
-      fields: [],
-      visibleColumns: [],
-      settings: {},
-      onReset: (): undefined => undefined,
-      onClose: (): undefined => undefined,
-    });
-  }
-  if (componentId === "ui.view-selector") {
-    base.views = [];
-  }
-  if (componentId === "ui.sequence-view") {
-    base.participants = [
+const noopFn = (): undefined => undefined;
+const ROWS = { format: "rows", version: 1, rows: [], total: 0, offset: 0, limit: 50, source: "test" };
+const EXTRA_PROPS: Readonly<Record<string, Record<string, unknown>>> = {
+  "ui.breadcrumb": { items: [{ label: "Home", href: "#home" }] },
+  "ui.dialog": { trigger: React.createElement("button", { type: "button" }, "Open"), closeLabel: "Close" },
+  "ui.collection-view": { data: ROWS, fields: [], views: [], state: { busy: false }, allowed: [], onIntent: noopFn },
+  "ui.view-inspector": { fields: [], visibleColumns: [], settings: {}, onReset: noopFn, onClose: noopFn },
+  "ui.view-selector": { views: [] },
+  "ui.sequence-view": {
+    participants: [
       { id: "a", label: "A" },
       { id: "b", label: "B" },
-    ];
-    base.steps = [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }];
-  }
-  return base;
-}
-
+    ],
+    steps: [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }],
+  },
+};
+const minimalProps = (id: string): Record<string, unknown> => ({
+  title: "Title",
+  name: "file-text",
+  label: "Label",
+  value: "",
+  options: [],
+  onChange: noopFn,
+  items: [],
+  ...EXTRA_PROPS[id],
+});
 const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentContext => ({
   instanceId: `iso-${componentId}`,
   componentId,
@@ -175,7 +147,6 @@ const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentCon
     ? { objectCard: { entityKind: "task", id: "iso-1", availableOperations: [], reload: () => undefined } }
     : {}),
 });
-
 function assertMountOutcome(componentId: string, host: HTMLElement): void {
   const empty = componentId in EXPECTED_EMPTY && (componentId !== "ui.language-switcher" || !localization());
   if (empty) {
@@ -184,7 +155,6 @@ function assertMountOutcome(componentId: string, host: HTMLElement): void {
   }
   assert.ok(host.childNodes.length > 0 && host.innerHTML.trim().length > 0, `${componentId} rendered empty DOM`);
 }
-
 async function mountComponent(reg: RegisteredComponent, queries: string[]): Promise<void> {
   assert.ok(fs.existsSync(reg.entry), `${reg.componentId} missing registered entry ${reg.entry}`);
   const host = document.body.appendChild(document.createElement("div"));
@@ -213,7 +183,6 @@ async function mountComponent(reg: RegisteredComponent, queries: string[]): Prom
     }
   }
 }
-
 async function verifyAllRegistered(): Promise<void> {
   const registered = collectRegisteredComponents();
   const pkgs = discoverBrowserPackages();
@@ -236,11 +205,9 @@ async function verifyAllRegistered(): Promise<void> {
     process.off("unhandledRejection", onUnhandled);
   }
 }
-
 void describe("isolated component browser boot for registered UI plugins", () => {
   void it("mounts every registered component with observable output or explicit empty state and zero DOM queries", () =>
     withDomEnv(verifyAllRegistered));
-
   void it("restores document query hooks even when cleanup throws", () =>
     withDomEnv(async () => {
       const target = document as unknown as Record<string, unknown>;
