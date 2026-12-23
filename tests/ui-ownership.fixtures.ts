@@ -102,7 +102,7 @@ const positives = [
   ],
   ["ui/a/wire.ts", structuralRecord],
   [
-    "view/logs/src/event.ts",
+    "page/logs/src/event.ts",
     "declare const e: {entityType?: string; entityId?: string; topic: string; payload?: unknown; summary?: string}; e.summary;",
   ],
   ["ui/a/badges.ts", 'import type { UiBadgeVariant } from "@madarch/contract-ui"; new Set<UiBadgeVariant>(["code"]);'],
@@ -111,7 +111,7 @@ const positives = [
     'import type { UiTabsProps } from "@madarch/contract-ui"; declare const Tabs: (props: UiTabsProps) => unknown; declare function state(): readonly [string, (value: string) => void]; const [tab, select] = state(); <Tabs activeId={tab} onSelect={select} items={[{id:"diagram"}]} />; tab === "diagram";',
   ],
   ...enumerationPositives,
-  ["view/catalog/src/model.ts", "function kindLabel(row: Record<string, unknown>){ return row.type; }"],
+  ["page/catalog/src/model.ts", "function kindLabel(row: Record<string, unknown>){ return row.type; }"],
   [
     "view/tracker/src/index.ts",
     'import type { UiModule } from "@madarch/contract-ui"; export const slot: UiModule = {slot:"object-extension", version:"1", extensionId:"fixture:example", extension:{kind:"tab", entityKind:"sample", label:"Details", requiresAll:[], node:{componentId:"demo", instanceId:"demo"}}};',
