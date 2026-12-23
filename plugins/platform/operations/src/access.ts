@@ -6,6 +6,7 @@ export interface HostAccess {
   readonly workspaceId: string;
   readonly revision: string;
   readonly permissions: readonly string[];
+  readonly clientRights?: Readonly<{ actions: readonly string[]; types: readonly string[] }> | undefined;
   readonly opaque: unknown;
   readonly signal: AbortSignal;
 }
