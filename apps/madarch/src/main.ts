@@ -43,9 +43,7 @@ function webhooksWiring(raw: string | undefined) {
   return {
     enabled: true,
     plugins: [createWebhooks({ routes: {}, subscriptions: [] })],
-    grants: {
-      webhooks: { read: ["network"], provide: [webhooks.name] },
-    },
+    grants: { webhooks: { read: ["network"], provide: [webhooks.name] } },
   };
 }
 function optionalWiring(host: Host, pgUrl: string | undefined, env: NodeJS.ProcessEnv) {
@@ -74,10 +72,8 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const seed = memorySeed(host, graphMode);
-  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve, {
-    ...BUILTIN_CATALOG_OPT,
-    ...seed.options,
-  });
+  const runtimeOptions = { ...BUILTIN_CATALOG_OPT, ...seed.options };
+  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const extra = optionalWiring(host, pgUrl, process.env);
   const plugins = [
     ...extra.plugins,

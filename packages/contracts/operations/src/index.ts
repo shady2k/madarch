@@ -42,10 +42,8 @@ interface OperationMetadata {
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
 }
-export interface OperationDescriptor extends OperationMetadata {
-  readonly name: string;
+export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;
-  readonly description: string;
 }
 export interface OperationProvider {
   readonly owner: string;
