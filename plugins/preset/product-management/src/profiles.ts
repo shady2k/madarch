@@ -17,7 +17,7 @@ export const fillWorkflow = {
   name: "Fill from sources",
   titles: { en: "Fill from sources", ru: "Заполнение из источников" },
   operation: "fill.run",
-  input: { source: { revision: "HEAD" }, mode: "deterministic" },
+  input: { source: {}, mode: "deterministic" },
 } as const;
 
 export const automations = {

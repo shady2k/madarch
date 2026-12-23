@@ -49,5 +49,7 @@
   "event": "On event",
   "schedule": "On schedule",
   "workflow-missing": "Workflow not found",
-  "kind-help": "Leave all unchecked to use all available types."
+  "kind-help": "Leave all unchecked to use all available types.",
+  "connect-source": "Connect source",
+  "choose-source": "Choose a source"
 }

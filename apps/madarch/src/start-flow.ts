@@ -121,20 +121,20 @@ export function buildStartWiring(
     onActiveChange: workspaceActivation(host, initializeWorkspace),
     navigationDefaults,
   });
-  const plugins = [
-    createNetwork(),
-    workspaceStorage.plugin,
-    marketplaceStorage.plugin,
-    workspace.plugin,
-    marketplace.plugin,
-  ];
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
   return {
     workspace,
-    plugins,
+    stateDir,
+    plugins: [
+      createNetwork(),
+      workspaceStorage.plugin,
+      marketplaceStorage.plugin,
+      workspace.plugin,
+      marketplace.plugin,
+    ],
     providers,
     grants: startGrants(),
     opReads: [workspaceOperations, marketplaceOperations],
