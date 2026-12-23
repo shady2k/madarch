@@ -15,6 +15,7 @@ import { createEntityService, entityService } from "../plugins/entity/service/sr
 import { createEntitySymbol, entitySymbol } from "../plugins/entity/symbol/src/index.ts";
 import { createEntityTable, entityTable } from "../plugins/entity/table/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -47,15 +48,12 @@ async function boot(harness = createMemoryGraph(), skip?: string) {
   );
   const plugins = enabled.map(([, , create]) => create({ resolveScope }));
   const kernel = createKernel({
-    plugins: [harness.plugin, ...plugins, createOperations({ host, providers })],
+    plugins: [harness.plugin, ...plugins, createOperations({ host, providers, validator: createContractValidator() })],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
       ...Object.fromEntries(
-        providers.map(({ prefix, token }) => [
-          `system.entity.${prefix}`,
-          { read: [graph.name], provide: [token.name] },
-        ]),
+        providers.map(({ prefix, token }) => [`system.entity.${prefix}`, { read: [graph], provide: [token] }]),
       ),
     },
   });

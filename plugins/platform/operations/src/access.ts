@@ -66,8 +66,15 @@ export const watchScope = (watcher: { signal: AbortSignal }, scope?: { onRevoked
   if (watcher.signal.aborted) scope.onRevoked();
   else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
 };
-export async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
+export async function parseInput(
+  parse: (i: unknown) => unknown,
+  input: unknown,
+  sig: AbortSignal,
+  check: () => void,
+  assertInput?: (input: unknown) => void,
+) {
   try {
+    assertInput?.(input);
     return await awaitWithSignal(parse(input), sig);
   } catch {
     check();

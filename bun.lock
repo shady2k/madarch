@@ -31,13 +31,19 @@
       },
       "dependencies": {
         "@madarch/contract-ai": "workspace:*",
+        "@madarch/contract-auth": "workspace:*",
         "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-marketplace-files": "workspace:*",
+        "@madarch/contract-mcp": "workspace:*",
+        "@madarch/contract-network": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
@@ -104,6 +110,7 @@
         "@madarch/plugin-network": "workspace:*",
         "@madarch/plugin-open-question": "workspace:*",
         "@madarch/plugin-operation-receipts": "workspace:*",
+        "@madarch/plugin-contract-validator": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-page-automations": "workspace:*",
         "@madarch/plugin-page-catalog": "workspace:*",
@@ -169,6 +176,8 @@
         "@madarch/plugin-ui-log-viewer": "workspace:*",
         "@madarch/plugin-ui-master-detail": "workspace:*",
         "@madarch/plugin-ui-page-header": "workspace:*",
+        "@madarch/plugin-ui-plugin-directory": "workspace:*",
+        "@madarch/plugin-ui-plugin-switch": "workspace:*",
         "@madarch/plugin-ui-reading-content": "workspace:*",
         "@madarch/plugin-ui-relations": "workspace:*",
         "@madarch/plugin-ui-sequence-view": "workspace:*",
@@ -315,6 +324,7 @@
       "dependencies": {
         "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -865,6 +875,7 @@
         "@madarch/contract-mcp": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "react": "19.3.0",
         "react-dom": "19.3.0",
@@ -1422,6 +1433,24 @@
     },
     "plugins/ui/provenance-badge": {
       "name": "@madarch/plugin-provenance-badge",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/plugin-directory": {
+      "name": "@madarch/plugin-ui-plugin-directory",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/plugin-switch": {
+      "name": "@madarch/plugin-ui-plugin-switch",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -2022,6 +2051,10 @@
     "@madarch/plugin-ui-master-detail": ["@madarch/plugin-ui-master-detail@workspace:plugins/ui/master-detail"],
 
     "@madarch/plugin-ui-page-header": ["@madarch/plugin-ui-page-header@workspace:plugins/ui/page-header"],
+
+    "@madarch/plugin-ui-plugin-directory": ["@madarch/plugin-ui-plugin-directory@workspace:plugins/ui/plugin-directory"],
+
+    "@madarch/plugin-ui-plugin-switch": ["@madarch/plugin-ui-plugin-switch@workspace:plugins/ui/plugin-switch"],
 
     "@madarch/plugin-ui-reading-content": ["@madarch/plugin-ui-reading-content@workspace:plugins/ui/reading-content"],
 

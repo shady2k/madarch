@@ -105,7 +105,7 @@ export function createMemoryGraph() {
     read: (scope, query, signal) => readPage(state, scope, query, signal),
   };
   const plugin: Plugin = {
-    manifest: { id: "memory-graph", requires: [], provides: [graph.name] },
+    manifest: { version: "0.1.0", id: "memory-graph", requires: [], provides: [graph] },
     setup(ctx) {
       ctx.provide(graph, backend);
     },

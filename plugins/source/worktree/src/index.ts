@@ -50,7 +50,7 @@ function walk(directory: string, prefix: string, selection: SourceSelection, sig
 export function createWorktreeSource(directory: string): Plugin {
   const root = resolve(directory);
   return {
-    manifest: { id: worktreeSource.name, requires: [], provides: [worktreeSource.name] },
+    manifest: { version: "0.1.0", id: worktreeSource.name, requires: [], provides: [worktreeSource] },
     setup(ctx) {
       const provider: SourceProvider = {
         snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot> {

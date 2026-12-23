@@ -91,7 +91,7 @@ function makeCommitCase(mode: Mode) {
     read: async () => Promise.resolve({ items: [] }),
   };
   const gPlugin: Plugin = {
-    manifest: { id: "graph", requires: [], provides: [graph.name] },
+    manifest: { version: "0.1.0", id: "graph", requires: [], provides: [graph] },
     setup: (ctx) => {
       ctx.provide(graph, backend);
     },
@@ -103,9 +103,9 @@ function makeCommitCase(mode: Mode) {
       createOperations({ host, providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }] }),
     ],
     grants: {
-      graph: { provide: [graph.name] },
-      "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
-      operations: { read: [graphOperations.name], provide: [operations.name] },
+      graph: { provide: [graph] },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
+      operations: { read: [graphOperations], provide: [operations] },
     },
   });
   return { kernel, entered, resume, revoke, writes: () => writes };
@@ -155,7 +155,7 @@ void test("bounded cursor store evicts oldest and refuses save after stop", () =
 
 async function startStandalone(backend: Graph) {
   const gPlugin: Plugin = {
-    manifest: { id: "graph", requires: [], provides: [graph.name] },
+    manifest: { version: "0.1.0", id: "graph", requires: [], provides: [graph] },
     setup: (ctx) => {
       ctx.provide(graph, backend);
     },
@@ -163,8 +163,8 @@ async function startStandalone(backend: Graph) {
   const k = createKernel({
     plugins: [gPlugin, createGraphOperations({ resolveScope: scopeFromCtx, onAccessChange: () => () => {} })],
     grants: {
-      graph: { provide: [graph.name] },
-      "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
+      graph: { provide: [graph] },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
     },
   });
   await k.start();

@@ -134,6 +134,7 @@ export function createCollectionRowsOp(ctx: PluginContext, resolveScope: Resolve
   return {
     name: "data-collection.rows",
     description: "Execute collection read and return row-set result",
+    locales: { en: { title: "Read collection rows" }, ru: { title: "Чтение строк коллекции" } },
     permission: "data-collection.read",
     entityKind: schema.kind,
     mode: "read",

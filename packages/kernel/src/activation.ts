@@ -81,6 +81,7 @@ export class Activation {
   plugins(view?: "candidate") {
     return (view === "candidate" ? this.candidate : this.current)?.lifecycle.plugins() ?? [];
   }
+  manifests = () => this.current?.plugins.map(({ manifest }) => manifest) ?? [];
   hasService(name: Capability): boolean {
     return !this.closed && Boolean(this.current?.lifecycle.has(name));
   }
@@ -121,7 +122,6 @@ export class Activation {
     const plugins = old.plugins.map((item) => (item.caps.id === incoming.caps.id ? incoming : item));
     this.verifyPlugins(old, incoming, plugins);
     validateGraph(plugins);
-    // Only recovery of an unready kernel may reactivate blocked required consumers.
     const affected = stagedPlugins(plugins, incoming, recovery && !old.lifecycle.ready());
     const nextPlans = plans(plugins);
     for (const [id, plan] of nextPlans) if (plan !== old.plans.get(id)) throw new Error("Incompatible migrations");

@@ -36,10 +36,10 @@ async function verifyProgress(store: AutomationStore, run: AutomationRun, signal
   assert.equal((await store.listProgress(run.workspaceId, run.runId, signal)).length, 1);
 }
 
-function worker(entered: () => void) {
-  return createQueuedAutomation(async (_rule, run, signal, report) => {
+function worker(entered: (input: unknown) => void) {
+  return createQueuedAutomation(async (rule, run, signal, report) => {
     await report({ at: run.startedAt, kind: "progress", value: "working" });
-    entered();
+    entered(rule.input);
     if (!signal.aborted) {
       await new Promise<void>((resolve) => {
         signal.addEventListener(
@@ -55,7 +55,7 @@ function worker(entered: () => void) {
   });
 }
 
-function fixture(rule: AutomationRule, entered?: () => void) {
+function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
   const host = {
     current: () => ({
       workspaceId: rule.workspaceId,
@@ -78,15 +78,15 @@ function fixture(rule: AutomationRule, entered?: () => void) {
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage.name], provide: [automationStore.name] },
-      "pg-boss": { read: [storage.name], provide: [queue.name] },
+      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "pg-boss": { read: [storage], provide: [queue] },
       "automation-runtime": {
-        read: [automationStore.name, queue.name, scopedOperations.name],
-        provide: [automationRuntime.name],
+        read: [automationStore, queue, scopedOperations],
+        provide: [automationRuntime],
       },
-      operations: { read: [], provide: [operations.name, operationRegistry.name, scopedOperations.name] },
+      operations: { read: [], provide: [operations, operationRegistry, scopedOperations] },
       "automation-run-operations": {
-        read: [operationRegistry.name, automationRuntime.name, automationStore.name],
+        read: [operationRegistry, automationRuntime, automationStore],
         provide: [],
       },
     },
@@ -95,16 +95,20 @@ function fixture(rule: AutomationRule, entered?: () => void) {
 
 async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule): Promise<AutomationRun> {
   const receipt = await kernel.use(operations, (ops) =>
-    ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision }),
+    ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision, input: { source: "one-time" } }),
   );
   return (receipt as { value: AutomationRun }).value;
 }
 
+async function verifyDefaults(kernel: ReturnType<typeof createKernel>, rule: AutomationRule, signal: AbortSignal) {
+  const saved = await kernel.use(automationStore, (store) => store.getRule(rule.workspaceId, rule.ruleId, signal));
+  assert.deepEqual(saved?.input, { source: "saved-default" });
+}
 void test(
   "PostgreSQL queue dispatches a persisted automation run and records cancellation",
   { timeout: 15000 },
   async () => {
-    const started = Promise.withResolvers<undefined>();
+    const started = Promise.withResolvers<unknown>();
     const signal = NO_ABORT();
     const rule: AutomationRule = {
       workspaceId: crypto.randomUUID(),
@@ -113,21 +117,21 @@ void test(
       name: "Fill",
       principalId: "alice",
       enabled: true,
-      trigger: { topic: "source.changed" },
+      trigger: { manual: true },
+      input: { source: "saved-default" },
       operation: "fill.run",
       permissions: [],
     };
     const client = fixture(rule);
-    const kernel = fixture(rule, () => {
-      started.resolve(undefined);
-    });
+    const kernel = fixture(rule, started.resolve);
     try {
       await kernel.start();
       await client.start();
       await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
       const run = await startRun(client, rule);
       assert.equal(run.status, "queued");
-      await started.promise;
+      assert.deepEqual(await started.promise, { source: "one-time" });
+      await verifyDefaults(kernel, rule, signal);
       await kernel.use(automationStore, (store) => verifyProgress(store, run, signal));
       await kernel.use(automationRuntime, async (runtime) => {
         assert.equal(await runtime.cancel(rule.workspaceId, run.runId, "bob", signal), false);

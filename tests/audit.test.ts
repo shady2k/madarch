@@ -11,10 +11,13 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 const out = { name: "out", version: "1.0.0" };
-const pcGrants = { p: { provide: ["out"] }, c: { read: ["out"] } };
+const pcGrants = {
+  p: { provide: [{ name: "out", version: "1.0.0" }] },
+  c: { read: [{ name: "out", version: "1.0.0" }] },
+};
 function provider(value: string): Plugin {
   return {
-    manifest: { id: "p", requires: [], provides: ["out"] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [{ name: "out", version: "1.0.0" }] },
     setup(ctx) {
       ctx.provide(out, value);
     },
@@ -22,11 +25,14 @@ function provider(value: string): Plugin {
 }
 void test("missing promised service cannot replace a working generation", async () => {
   const broken: Plugin = { ...provider("v2"), setup() {} };
-  const empty = createKernel({ plugins: [broken], grants: { p: { provide: ["out"] } } });
+  const empty = createKernel({ plugins: [broken], grants: { p: { provide: [{ name: "out", version: "1.0.0" }] } } });
   await empty.start();
   assert.equal(empty.health().ready, false);
   await empty.stop();
-  const kernel = createKernel({ plugins: [provider("v1")], grants: { p: { provide: ["out"] } } });
+  const kernel = createKernel({
+    plugins: [provider("v1")],
+    grants: { p: { provide: [{ name: "out", version: "1.0.0" }] } },
+  });
   await kernel.start();
   await assert.rejects(kernel.replace(broken), /Candidate is not ready/);
   assert.equal(await kernel.use(out, (value) => value), "v1");
@@ -37,7 +43,7 @@ function watchOverlap(p: Plugin, signals: ReturnType<typeof deferred>[], subscri
   let index = 0;
   return createKernel({
     plugins: [p],
-    grants: { p: { provide: ["out"] } },
+    grants: { p: { provide: [{ name: "out", version: "1.0.0" }] } },
     watchdog: {
       failure: () => {
         subscribed();
@@ -94,7 +100,7 @@ async function overlap(): Promise<void> {
 
 function migratingProvider(migrate: () => void, save: (dispose: Disposable) => void): Plugin {
   return {
-    manifest: { id: "p", requires: [], provides: ["out"] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [{ name: "out", version: "1.0.0" }] },
     migrations: [{ id: "a", checksum: "sha-a", apply: migrate }],
     setup(ctx) {
       save(ctx.provide(out, true));
@@ -103,7 +109,7 @@ function migratingProvider(migrate: () => void, save: (dispose: Disposable) => v
 }
 function migratingConsumer(migrate: () => void): Plugin {
   return {
-    manifest: { id: "c", requires: ["out"], provides: [] },
+    manifest: { version: "0.1.0", id: "c", requires: [{ name: "out", version: "1.0.0" }], provides: [] },
     migrations: [{ id: "b", checksum: "sha-b", apply: migrate }],
     setup() {},
   };
@@ -160,7 +166,7 @@ async function lostService(): Promise<void> {
 
 function cleanupPlugin(clean: () => void): Plugin {
   return {
-    manifest: { id: "base", requires: [], provides: [] },
+    manifest: { version: "0.1.0", id: "base", requires: [], provides: [] },
     setup(ctx) {
       ctx.effect(() => clean);
     },
@@ -172,7 +178,7 @@ function slowMigration(
   later: () => void,
 ): Plugin {
   return {
-    manifest: { id: "p", requires: [], provides: [] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [] },
     migrations: [
       {
         id: "a",

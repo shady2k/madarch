@@ -1,3 +1,6 @@
+import { operations } from "@madarch/contract-operations";
+import { mcp } from "@madarch/contract-mcp";
+import { auth } from "@madarch/contract-auth";
 import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
 import { localizationAssets } from "@madarch/contract-localization";
@@ -25,6 +28,7 @@ function workspaceWeb(
     | "pairingIdentity"
     | "pairingApproval"
     | "mcpScope"
+    | "isMcpEnabled"
   >,
   mcp: boolean,
 ) {
@@ -47,12 +51,12 @@ function workspaceWeb(
   return { plugins: [...plugins, createI18n(), webPlugin], grants: localizationGrants(grants, mcp) };
 }
 
-function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcp = false) {
-  const mcpTokens = mcp ? ["auth", "mcp"] : [];
+function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcpEnabled = false) {
+  const mcpTokens = mcpEnabled ? [auth, mcp] : [];
   return {
     ...grants,
-    i18n: { provide: [localizationAssets.name] },
-    web: { ...grants.web, read: [...grants.web.read, localizationAssets.name, ...mcpTokens] },
+    i18n: { provide: [localizationAssets] },
+    web: { ...grants.web, read: [...grants.web.read, localizationAssets, ...mcpTokens] },
   };
 }
 
@@ -74,7 +78,7 @@ export async function collectPrebuiltUi(): Promise<void> {
   );
   const kernel = createKernel({
     plugins: [ops, ...plugins, createI18n(), web],
-    grants: { ...localizationGrants(grants), operations: { read: [], provide: ["operations"] } },
+    grants: { ...localizationGrants(grants), operations: { read: [], provide: [operations] } },
   });
   await kernel.start();
   await kernel.stop();
@@ -91,21 +95,22 @@ function workspaceScope(access: AppHost | undefined) {
 export const webForServe = (
   serve: boolean,
   prebuilt: Pick<Host, "prebuilt">,
-  getKernel: () => Pick<ReturnType<typeof createKernel>, "health">,
+  getKernel: () => Pick<ReturnType<typeof createKernel>, "health" | "manifests">,
   subscribeAccess: NonNullable<Host["subscribeAccess"]>,
-  plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
   isUiSlotEnabled?: Host["isUiSlotEnabled"],
   access?: AppHost,
   mcp = false,
+  isMcpEnabled?: Host["isMcpEnabled"],
 ) => {
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
     ...pairingOptions(access),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
+    ...(isMcpEnabled ? { isMcpEnabled } : {}),
     ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),
     health: () => getKernel().health(),
-    plugins: () => plugins.map((p) => p.manifest),
+    plugins: () => getKernel().manifests(),
     ...prebuilt,
   };
   return workspaceWeb(host, mcp);

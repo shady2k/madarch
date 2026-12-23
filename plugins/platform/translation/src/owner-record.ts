@@ -31,10 +31,14 @@ export type OwnerBackend = {
 export type OwnerOpSpec = {
   readonly name: string;
   readonly description: string;
+  readonly locales?: Readonly<Record<string, Readonly<{ readonly title: string }>>>;
   readonly permission: string;
   readonly entityKind: string;
   readonly mode: "read" | "write";
-  readonly inputSchema: { readonly parse: (raw: unknown) => unknown };
+  readonly inputSchema:
+    | { readonly parse: (raw: unknown) => unknown }
+    | { readonly type: "object"; readonly additionalProperties: false; readonly [keyword: string]: unknown };
+  readonly validate?: (raw: unknown) => boolean;
   readonly inputDescription: string;
   readonly inputExample: unknown;
   readonly handler: (raw: unknown, context: Ctx) => Promise<unknown>;
