@@ -1,32 +1,22 @@
 import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { isTranslatableField } from "./field-guard.ts";
-import type {
-  EntityTextRecord,
-  EntityTranslationRecord,
-  FieldTranslation,
-  GraphTranslationPort,
-  LocaleTag,
-  ManualEditInput,
-  MarkStaleOutcome,
-  ResolvedRecord,
-} from "./types.ts";
-
+import { currentFields, currentRevision, rejectionReason } from "./graph-cas.ts";
+import type { EntityTextRecord, EntityTranslationRecord, FieldTranslation, GraphTranslationPort } from "./types.ts";
+import type { LocaleTag, ManualEditInput, MarkStaleOutcome, ResolvedRecord } from "./types.ts";
 const MAX_CAS_ATTEMPTS = 4;
+const allowsLanguage = (configured: readonly string[] | undefined, lang: string) =>
+  configured === undefined || configured.some((tag) => canonicalizeLocale(tag) === lang);
 
 interface GraphStateDeps {
   readonly graph?: GraphTranslationPort;
   readonly now: () => string;
 }
-
+type StaleUpdate = { fields: Record<string, FieldTranslation>; marked: string[]; changed: boolean };
 export function requireGraphPort(deps: GraphStateDeps): GraphTranslationPort {
   if (!deps.graph) throw new Error("Graph translation port is not configured");
   return deps.graph;
 }
-
-async function computeStaleUpdate(
-  record: EntityTextRecord,
-  existing: EntityTranslationRecord,
-): Promise<{ fields: Record<string, FieldTranslation>; marked: string[]; changed: boolean }> {
+async function computeStaleUpdate(record: EntityTextRecord, existing: EntityTranslationRecord): Promise<StaleUpdate> {
   const fields: Record<string, FieldTranslation> = {};
   const marked: string[] = [];
   let changed = false;
@@ -47,12 +37,11 @@ async function computeStaleUpdate(
   }
   return { fields, marked, changed };
 }
-
 async function markLangStale(
   graph: GraphTranslationPort,
   record: EntityTextRecord,
   lang: LocaleTag,
-): Promise<readonly string[]> {
+): Promise<string[]> {
   let current = await graph.readTranslations(record.entityId, lang);
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
     if (!current) return [];
@@ -65,11 +54,13 @@ async function markLangStale(
       expectedRevision: current.revision,
     });
     if (res.applied) return next.marked;
+    const reason = res.reason ?? "overlay";
+    if (reason !== "overlay" || !res.current)
+      throw new Error(`Concurrent translation write conflict while marking stale: ${record.entityId} (${reason})`);
     current = res.current;
   }
   throw new Error(`Concurrent translation write conflict while marking stale: ${record.entityId}`);
 }
-
 export async function markEntityStale(
   deps: GraphStateDeps,
   entityId: string,
@@ -86,7 +77,6 @@ export async function markEntityStale(
   }
   return { entityId, markedByLang };
 }
-
 async function writeManualEntryWithCas(
   graph: GraphTranslationPort,
   entityId: string,
@@ -99,10 +89,13 @@ async function writeManualEntryWithCas(
     const res = await graph.writeTranslations({
       entityId,
       lang,
-      fields: { ...(current?.fields ?? {}), [field]: entry },
-      expectedRevision: current?.revision ?? 0,
+      fields: { ...currentFields(current), [field]: entry },
+      expectedRevision: currentRevision(current),
     });
     if (res.applied) return entry;
+    const reason = rejectionReason(res);
+    if (reason) throw new Error(`Manual edit rejected: ${reason} while saving ${entityId}`);
+    if (!res.current) throw new Error(`Manual edit rejected: overlay while saving ${entityId}`);
     current = res.current;
   }
   throw new Error(`Concurrent translation write conflict while saving manual edit: ${entityId}`);
@@ -125,8 +118,36 @@ export async function saveManualFieldEdit(deps: GraphStateDeps, input: ManualEdi
     status: "fresh",
     origin: "manual",
     updatedAt: deps.now(),
+    sourceLang: canonicalizeLocale(record.sourceLang),
   };
   return writeManualEntryWithCas(graph, input.entityId, lang, input.field, entry);
+}
+
+async function staleEntry(entry: FieldTranslation, source: string, sourceLang: string) {
+  const digest = await sha256Hex(source);
+  const stale = entry.status === "stale" || entry.sourceLang !== sourceLang || entry.sourceDigest !== digest;
+  return { entry: stale ? { ...entry, status: "stale" as const } : entry, stale };
+}
+
+async function resolveFields(record: EntityTextRecord, entries: Readonly<Record<string, FieldTranslation>>) {
+  const sourceLang = canonicalizeLocale(record.sourceLang);
+  const translations: Record<string, FieldTranslation> = {};
+  const fields: Record<string, unknown> = { ...record.fields };
+  const staleFields: string[] = [];
+  for (const [field, entry] of Object.entries(entries)) {
+    const original = record.fields[field];
+    if (
+      !Object.hasOwn(record.fields, field) ||
+      typeof original !== "string" ||
+      !isTranslatableField(field, original, record.translatableFields)
+    )
+      continue;
+    const resolved = await staleEntry(entry, original, sourceLang);
+    translations[field] = resolved.entry;
+    if (resolved.stale) staleFields.push(field);
+    else fields[field] = entry.value;
+  }
+  return { translations, fields, staleFields };
 }
 
 export async function readEntityForLang(
@@ -138,24 +159,18 @@ export async function readEntityForLang(
   const lang = canonicalizeLocale(targetLang);
   const record = await graph.readRecord(entityId);
   if (!record) return undefined;
-  const existing = await graph.readTranslations(entityId, lang);
-  const activeTranslations: Record<string, FieldTranslation> = {};
-  const mergedFields: Record<string, unknown> = { ...record.fields };
-  const staleFields: string[] = [];
-  for (const [field, entry] of Object.entries(existing?.fields ?? {})) {
-    const original = record.fields[field];
-    if (!Object.hasOwn(record.fields, field) || typeof original !== "string") continue;
-    activeTranslations[field] = entry;
-    mergedFields[field] = entry.value;
-    if (entry.status === "stale") staleFields.push(field);
-  }
+  const sourceLang = canonicalizeLocale(record.sourceLang);
+  const allowed = lang !== sourceLang && allowsLanguage(record.translationLanguages, lang);
+  const existing = allowed ? await graph.readTranslations(entityId, lang) : undefined;
+  const resolved = await resolveFields(record, existing?.fields ?? {});
+  const status =
+    resolved.staleFields.length > 0 ? "stale" : Object.keys(resolved.translations).length > 0 ? "fresh" : "source";
   return {
     entityId,
-    sourceLang: canonicalizeLocale(record.sourceLang),
+    sourceLang,
     targetLang: lang,
     sourceVersion: record.sourceVersion,
-    fields: mergedFields,
-    translations: activeTranslations,
-    staleFields,
+    status,
+    ...resolved,
   };
 }

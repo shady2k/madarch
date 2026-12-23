@@ -1,4 +1,4 @@
-import { sha256Hex } from "./digest.ts";
+import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { validateGraphTranslation } from "./field-guard.ts";
 import type {
   EntityTextRecord,
@@ -20,11 +20,12 @@ export interface FieldPlan {
   readonly skippedUnchangedFields: string[];
 }
 
-interface AppliedFields {
+export interface AppliedFields {
   readonly fields: Record<string, FieldTranslation>;
   readonly translatedFields: string[];
   readonly preservedManualFields: string[];
   readonly rejected: ValidationIssue[];
+  readonly stop?: string;
 }
 
 interface CommitParams {
@@ -80,24 +81,43 @@ async function applyTranslatedFields(
       status: "fresh",
       origin: "ai",
       updatedAt,
+      sourceLang: canonicalizeLocale(params.record.sourceLang),
     };
     translatedFields.push(field);
   }
   return { fields: merged, translatedFields, preservedManualFields, rejected };
 }
 
+interface WriteAttempt {
+  readonly applied: boolean;
+  readonly reason?: string;
+  readonly current?: EntityTranslationRecord;
+}
+function stopReason(res: WriteAttempt): string | undefined {
+  const reason = res.reason ?? "overlay";
+  return reason === "overlay" && res.current ? undefined : reason;
+}
+function snapshotFields(snapshot?: EntityTranslationRecord): Record<string, FieldTranslation> {
+  return snapshot ? snapshot.fields : {};
+}
+function snapshotRevision(snapshot?: EntityTranslationRecord): number {
+  return snapshot ? snapshot.revision : 0;
+}
 export async function commitTranslatedFields(params: CommitParams): Promise<AppliedFields> {
   let snapshot = params.initial;
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
-    const applied = await applyTranslatedFields(params, snapshot?.fields ?? {});
+    const applied = await applyTranslatedFields(params, snapshotFields(snapshot));
     if (applied.translatedFields.length === 0) return applied;
     const res = await params.graph.writeTranslations({
       entityId: params.record.entityId,
       lang: params.lang,
       fields: applied.fields,
-      expectedRevision: snapshot?.revision ?? 0,
+      expectedRevision: snapshotRevision(snapshot),
     });
     if (res.applied) return applied;
+    const reason = stopReason(res);
+    if (reason !== undefined) return { ...applied, stop: reason };
+    if (!res.current) throw new Error(`Concurrent translation write conflict: ${params.record.entityId}`);
     snapshot = res.current;
   }
   throw new Error(`Concurrent translation write conflict while saving AI translation: ${params.record.entityId}`);

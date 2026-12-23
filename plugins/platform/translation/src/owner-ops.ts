@@ -12,8 +12,20 @@ import {
   scopeOf,
   sourceRecord,
 } from "./owner-record.ts";
-import type { Stored } from "./owner-codec.ts";
-function writeFields(input: WriteInput, origin: "ai" | "manual", now: string): Record<string, Stored> {
+import { isObj, type Stored } from "./owner-codec.ts";
+const ORIGIN_KEYS = ["value", "sourceVersion", "sourceDigest", "sourceLang"] as const;
+function keptOrigin(prior: unknown, entry: FieldInput): "ai" | "manual" | undefined {
+  if (!isObj(prior)) return undefined;
+  const origin = prior["origin"];
+  if (origin !== "ai" && origin !== "manual") return undefined;
+  return ORIGIN_KEYS.every((key) => prior[key] === entry[key]) ? origin : undefined;
+}
+function writeFields(
+  input: WriteInput,
+  origin: "ai" | "manual",
+  now: string,
+  previous: Readonly<Record<string, unknown>>,
+): Record<string, Stored> {
   return Object.fromEntries(
     Object.entries(input.fields).map(([field, entry]: [string, FieldInput]) => [
       field,
@@ -23,7 +35,7 @@ function writeFields(input: WriteInput, origin: "ai" | "manual", now: string): R
         sourceVersion: entry.sourceVersion,
         sourceDigest: entry.sourceDigest,
         status: entry.status,
-        origin,
+        origin: keptOrigin(previous[field], entry) ?? origin,
         updatedAt: now,
         ...(entry.sourceLang ? { sourceLang: entry.sourceLang } : {}),
       },
@@ -34,8 +46,12 @@ async function write(raw: unknown, context: Ctx, prefix: string, backend: OwnerB
   const input = parseWrite(raw);
   const schema = await schemaFields(prefix, context);
   checkedFields(schema, input);
-  const f = writeFields(input, context.runPrincipal ? "ai" : "manual", new Date().toISOString());
-  return backend.apply(scopeOf(context), input.requestId, [], context.signal, {
+  const scope = scopeOf(context);
+  const values = await readValues(backend, context, [`overlay:${input.id}:${input.locale}`]);
+  const prior = findOverlay(values, input.id, input.locale);
+  const previous = isObj(prior) && isObj(prior["fields"]) ? prior["fields"] : {};
+  const f = writeFields(input, context.runPrincipal ? "ai" : "manual", new Date().toISOString(), previous);
+  return backend.apply(scope, input.requestId, [], context.signal, {
     id: input.id,
     entityType: prefix,
     overlay: { l: input.locale, s: input.expectedSourceVersion, r: input.expectedOverlayRevision, f },

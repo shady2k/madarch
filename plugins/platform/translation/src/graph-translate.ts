@@ -1,6 +1,6 @@
 import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { extractProtectedTextTokens, isTranslatableField } from "./field-guard.ts";
-import { commitTranslatedFields, type FieldPlan } from "./graph-commit.ts";
+import { commitTranslatedFields, type AppliedFields, type FieldPlan } from "./graph-commit.ts";
 import { requireGraphPort } from "./graph-state.ts";
 import type {
   EntityTextRecord,
@@ -21,8 +21,8 @@ interface GraphTranslateDeps {
   readonly now: () => string;
 }
 
-const isFreshUnchanged = (current: FieldTranslation | undefined, digest: string): boolean =>
-  current?.status === "fresh" && current.sourceDigest === digest;
+const isFreshUnchanged = (current: FieldTranslation | undefined, digest: string, sourceLang: string): boolean =>
+  current?.status === "fresh" && current.sourceDigest === digest && current.sourceLang === sourceLang;
 
 async function classifyField(
   plan: FieldPlan,
@@ -41,7 +41,7 @@ async function classifyField(
     plan.preservedManualFields.push(field);
     return;
   }
-  if (!input.force && isFreshUnchanged(current, digest)) {
+  if (!input.force && isFreshUnchanged(current, digest, canonicalizeLocale(record.sourceLang))) {
     plan.skippedUnchangedFields.push(field);
     return;
   }
@@ -76,7 +76,7 @@ function buildProtectedTokens(glossary: Glossary, items: Readonly<Record<string,
 }
 
 function emptyRecordOutcome(
-  status: "skipped_ai_disabled" | "not_found" | "up_to_date",
+  status: "skipped_ai_disabled" | "not_found" | "up_to_date" | "skipped_language",
   entityId: string,
   lang: LocaleTag,
   plan?: FieldPlan,
@@ -104,16 +104,43 @@ function buildAiRequest(deps: GraphTranslateDeps, record: EntityTextRecord, lang
   };
 }
 
+function languageAllowed(record: EntityTextRecord, lang: LocaleTag): boolean {
+  if (lang === canonicalizeLocale(record.sourceLang)) return false;
+  const configured = record.translationLanguages;
+  return configured === undefined || configured.some((tag) => canonicalizeLocale(tag) === lang);
+}
+function stopOutcome(
+  input: TranslateRecordInput,
+  lang: LocaleTag,
+  plan: FieldPlan,
+  applied: AppliedFields,
+  preservedManualFields: readonly string[],
+): TranslateRecordOutcome | undefined {
+  if (!applied.stop) return undefined;
+  const known = applied.stop === "source" || applied.stop === "overlay";
+  return {
+    status: known ? "conflict" : "unknown",
+    entityId: input.entityId,
+    lang,
+    translatedFields: [],
+    preservedManualFields,
+    skippedNonTranslatableFields: plan.skippedNonTranslatableFields,
+    skippedUnchangedFields: plan.skippedUnchangedFields,
+    rejected: applied.rejected,
+    ...(known ? { conflict: applied.stop } : {}),
+  };
+}
 export async function translateEntityRecord(
   deps: GraphTranslateDeps,
   input: TranslateRecordInput,
   signal?: AbortSignal,
 ): Promise<TranslateRecordOutcome> {
   const lang = canonicalizeLocale(input.targetLang);
-  if (!deps.ai.isEnabled()) return emptyRecordOutcome("skipped_ai_disabled", input.entityId, lang);
   const graph = requireGraphPort(deps);
   const record = await graph.readRecord(input.entityId);
   if (!record) return emptyRecordOutcome("not_found", input.entityId, lang);
+  if (!languageAllowed(record, lang)) return emptyRecordOutcome("skipped_language", input.entityId, lang);
+  if (!deps.ai.isEnabled()) return emptyRecordOutcome("skipped_ai_disabled", input.entityId, lang);
   const existing = await graph.readTranslations(input.entityId, lang);
   const plan = await planRecordFields(record, existing, input);
   if (Object.keys(plan.items).length === 0) return emptyRecordOutcome("up_to_date", input.entityId, lang, plan);
@@ -129,12 +156,15 @@ export async function translateEntityRecord(
     initial: existing,
     force: Boolean(input.force),
   });
+  const preserved = [...new Set([...plan.preservedManualFields, ...applied.preservedManualFields])];
+  const stopped = stopOutcome(input, lang, plan, applied, preserved);
+  if (stopped) return stopped;
   return {
     status: "translated",
     entityId: input.entityId,
     lang,
     translatedFields: applied.translatedFields,
-    preservedManualFields: [...new Set([...plan.preservedManualFields, ...applied.preservedManualFields])],
+    preservedManualFields: preserved,
     skippedNonTranslatableFields: plan.skippedNonTranslatableFields,
     skippedUnchangedFields: plan.skippedUnchangedFields,
     rejected: applied.rejected,
