@@ -14,6 +14,7 @@ import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTranslation, translation } from "../plugins/platform/translation/src/index.ts";
+import { createOwnerGraphPort } from "../plugins/platform/translation/src/owner-port.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 const taskOps: ServiceToken<OperationProvider> = { name: "task.fixture.ops", version: "1.0.0" };
@@ -174,5 +175,47 @@ void test("owner translation ops enforce entity type and live source authorizati
       }),
     )) as { outcome: string; conflict: string };
     assert.deepEqual([staleSource.outcome, staleSource.conflict], ["rolled_back", "source"]);
+  });
+});
+
+function portFixture(ops: Operations) {
+  const port = createOwnerGraphPort(() => ops);
+  const ctx = { sourceLang: "en", translationLanguages: ["ru"], operations: ops };
+  const entry = {
+    lang: "ru",
+    value: "Привет",
+    sourceVersion: 1,
+    sourceDigest: "b".repeat(64),
+    status: "fresh" as const,
+    origin: "manual" as const,
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const input = { entityId: "t1", lang: "ru", fields: { title: entry }, requestId: "port" };
+  return { port, ctx, input };
+}
+
+void test("owner graph port reads and writes through real translation operations", async () => {
+  await withOps(["task.read", "task.write"], [TASK], async (ops) => {
+    const { port, ctx, input } = portFixture(ops);
+    const record = await port.readRecord("t1", ctx);
+    assert.equal(record?.sourceVersion, 1);
+    assert.deepEqual(await port.writeTranslations({ ...input, expectedRevision: 0 }, ctx), {
+      applied: true,
+      revision: 1,
+    });
+    const overlay = await port.readTranslations("t1", "ru", ctx);
+    assert.ok(overlay);
+    assert.equal(overlay.revision, 1);
+    assert.equal(overlay.fields["title"]?.value, "Привет");
+    const conflict = await port.writeTranslations({ ...input, requestId: "port-2", expectedRevision: 0 }, ctx);
+    assert.equal(conflict.applied, false);
+    assert.deepEqual([conflict.reason, conflict.current?.revision], ["overlay", 1]);
+    const source = await port.writeTranslations(
+      { ...input, requestId: "port-3", expectedRevision: 1 },
+      { ...ctx, sourceVersion: 2 },
+    );
+    assert.equal(source.applied, false);
+    assert.equal(source.reason, "source");
+    assert.equal(await port.readRecord("doc1", { ...ctx, entityType: "task" }), undefined);
   });
 });
