@@ -101,7 +101,7 @@ interface WorkspaceAppProps {
   readonly buildSha?: string;
 }
 
-function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersionBus> | undefined) {
+function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionBus> | undefined) {
   const language = useWorkspaceLanguage();
   const hashState = useHashState();
   const [reloadTick, setReloadTick] = useState(0);
@@ -113,9 +113,14 @@ function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersio
   const opsState = useLocalizedOperations(accessKey, language);
   const legacyTarget = useLegacyObjectNormalize(hashState.route, opsState);
   const activeTarget = hashState.target ?? legacyTarget;
-  const { pageTitles, setPageTitle, clearPageTitle } = usePageTitles(accessKey, opsState.current);
   const pagesVersion = useSyncExternalStore(slots.subscribePages, slots.pagesVersion, slots.pagesVersion);
   const pages = useAllowedPages(slots, opsState, pagesVersion, language);
+  return { language, hashState, reload, accessKey, opsState, activeTarget, pages };
+}
+
+function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersionBus> | undefined) {
+  const { language, hashState, reload, accessKey, opsState, activeTarget, pages } = useWorkspaceCore(slots, access);
+  const { pageTitles, setPageTitle, clearPageTitle } = usePageTitles(accessKey, opsState.current);
   const { scroll, onScrollContainer } = useShellScroll();
   const tabId = activeTarget ? targetKey(activeTarget) : hashHref(...hashState.route);
   const { tabState, setTabState } = useTabStates(accessKey, opsState.current, tabId);
