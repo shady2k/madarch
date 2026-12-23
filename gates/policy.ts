@@ -98,7 +98,7 @@ const SPECS: readonly Spec[] = [
   ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR}`, {}],
   [RR, "@madarch/plugin-renderer-registry", "createRendererRegistryPlugin", `${API},${CR}`, {}],
   ["plugins/page/catalog", "@madarch/plugin-page-catalog", "createCatalog,catalogUi", UI, { react: "19.3.0" }],
-  ["plugins/page/settings", "@madarch/plugin-page-settings", "createSettings,settingsUi", `${UI},packages/contracts/marketplace`, { react: "19.3.0" }],
+  ["plugins/page/settings", "@madarch/plugin-page-settings", "createSettings,settingsUi", UI, { react: "19.3.0" }],
   [APP, "@madarch/app", "", APP_INT, { "node:fs": "builtin" }, appEntrypoint(APP)],
 ];
 const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, external = {}, extra = {}]) => ({
