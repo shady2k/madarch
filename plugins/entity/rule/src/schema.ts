@@ -34,4 +34,5 @@ export const schema = {
       partOf: [["rule"], ["milestone"]],
     },
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
