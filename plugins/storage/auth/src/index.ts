@@ -1,6 +1,8 @@
 import { authStore, type AuthGrant, type AuthStore, type Delegation } from "@madarch/contract-auth";
 import { storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
+import { createOAuthStore } from "./oauth.ts";
+import { OAUTH_DDL } from "./oauth-statements.ts";
 import * as SQL from "./statements.ts";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -59,6 +61,7 @@ function store(db: Storage): AuthStore {
     approvePairing: async (code, d, s) => Boolean((await run(s, SQL.APPROVE, code, ...bind(d))).length),
     rejectPairing: async (code, principal, s) => Boolean((await run(s, SQL.REJECT, code, principal)).length),
     claimPairing: async (claim, key, s) => id((await run(s, SQL.CLAIM, claim, key))[0]),
+    ...createOAuthStore(db),
   };
 }
 export function createPostgresAuthStorage(): Plugin {
@@ -72,6 +75,13 @@ export function createPostgresAuthStorage(): Plugin {
         "6802f53d43e07579aec5b7ec0531b96a18fb82dbc7302456e33b5d1d75fdac5c",
         async (tx) => {
           for (const statement of SQL.DDL) await tx.query(statement);
+        },
+      );
+      await db.migrate(
+        "auth.storage.002",
+        "a9daad88ad962fc9a1398b30b01ca9743e550ae2a86643d40d9766a86616662e",
+        async (tx) => {
+          for (const statement of OAUTH_DDL) await tx.query(statement);
         },
       );
       ctx.provide(authStore, store(db));

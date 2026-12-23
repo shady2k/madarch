@@ -12,6 +12,7 @@
     "plugins/storage/ai/src/statements.ts",
     "plugins/storage/automation/src/statements.ts",
     "plugins/storage/auth/src/statements.ts",
+    "plugins/storage/auth/src/oauth-statements.ts",
     "plugins/storage/postgres/src/event-log.ts",
     "plugins/storage/postgres/src/outbox.ts",
     "plugins/storage/postgres/src/storage.ts"

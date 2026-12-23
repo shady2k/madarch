@@ -14,6 +14,7 @@ export type AuthGrant = Readonly<
     grantId: string;
     workspaceId: string | null;
     expiresAt: string;
+    resource?: string;
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
@@ -25,6 +26,37 @@ type Token = Omit<Delegation, "expiresAt"> & {
   readonly lastUsedAt: string | null;
   readonly revokedAt: string | null;
 };
+export type OAuthClientInput = Readonly<{ name: string; redirectUris: readonly string[] }>;
+export type OAuthClient = OAuthClientInput & Readonly<{ id: string; createdAt: string }>;
+export type OAuthCodeInput = Readonly<
+  Pick<Delegation, "principalId" | "workspaceId" | "actions" | "types"> & {
+    clientId: string;
+    resource: string;
+    redirectUri: string;
+    codeChallenge: string;
+  }
+>;
+type OAuthClientRef = Readonly<{ clientId: string; resource: string }>;
+export type OAuthCodeExchange = OAuthClientRef & Readonly<{ code: string; redirectUri: string; codeVerifier: string }>;
+export type OAuthRefreshInput = OAuthClientRef &
+  Readonly<{ refreshToken: string; actions?: readonly AuthAction[]; types?: readonly string[] }>;
+export type OAuthIssuedGrant = Readonly<{
+  grantId: string;
+  expiresIn: number;
+  actions: readonly AuthAction[];
+  types: readonly string[];
+}>;
+export type OAuthTokens = OAuthIssuedGrant & Readonly<{ accessToken: string; refreshToken: string }>;
+export type OAuthExchangeStoreInput = OAuthClientRef &
+  Readonly<{ codeHash: string; redirectUri: string; codeChallenge: string; accessHash: string; refreshHash: string }>;
+export type OAuthRotateStoreInput = OAuthClientRef &
+  Readonly<{
+    refreshHash: string;
+    actions?: readonly AuthAction[];
+    types?: readonly string[];
+    nextAccessHash: string;
+    nextRefreshHash: string;
+  }>;
 export interface Auth {
   authenticate(credential: string, audience: Audience, signal: AbortSignal): Promise<AuthGrant | undefined>;
   createLoginCode(signal: AbortSignal): Promise<string>;
@@ -38,6 +70,12 @@ export interface Auth {
   approvePairing(code: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(code: string, principalId: string, signal: AbortSignal): Promise<boolean>;
   claimPairing(claim: string, signal: AbortSignal): Promise<Issued | undefined>;
+  registerOAuthClient(input: OAuthClientInput, signal: AbortSignal): Promise<OAuthClient>;
+  getOAuthClient(clientId: string, signal: AbortSignal): Promise<OAuthClient | undefined>;
+  issueOAuthCode(input: OAuthCodeInput, signal: AbortSignal): Promise<string>;
+  exchangeOAuthCode(input: OAuthCodeExchange, signal: AbortSignal): Promise<OAuthTokens | undefined>;
+  rotateOAuthToken(input: OAuthRefreshInput, signal: AbortSignal): Promise<OAuthTokens | undefined>;
+  revokeOAuthToken(token: string, clientId: string, signal: AbortSignal): Promise<boolean>;
 }
 export const auth: ServiceToken<Auth> = { name: "auth", version: "1.0.0" };
 export interface AuthStore {
@@ -54,5 +92,12 @@ export interface AuthStore {
   approvePairing(hash: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(hash: string, principalId: string, signal: AbortSignal): Promise<boolean>;
   claimPairing(claimHash: string, tokenHash: string, signal: AbortSignal): Promise<string | undefined>;
+  registerOAuthClient(input: OAuthClientInput, signal: AbortSignal): Promise<OAuthClient>;
+  findOAuthClient(clientId: string, signal: AbortSignal): Promise<OAuthClient | undefined>;
+  createOAuthCode(codeHash: string, input: OAuthCodeInput, signal: AbortSignal): Promise<void>;
+  exchangeOAuthCode(input: OAuthExchangeStoreInput, signal: AbortSignal): Promise<OAuthIssuedGrant | undefined>;
+  rotateRefreshToken(input: OAuthRotateStoreInput, signal: AbortSignal): Promise<OAuthIssuedGrant | undefined>;
+  findAccessToken(hash: string, signal: AbortSignal): Promise<AuthGrant | undefined>;
+  revokeOAuthToken(hash: string, clientId: string, signal: AbortSignal): Promise<boolean>;
 }
 export const authStore: ServiceToken<AuthStore> = { name: "auth.store", version: "1.0.0" };

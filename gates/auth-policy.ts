@@ -16,7 +16,7 @@ export const authPluginSpecs = (api: string, storage: string, ops: string, types
     [
       "packages/contracts/auth",
       "@madarch/contract-auth",
-      "AuthAction,AuthGrant,Delegation,Auth,AuthStore,auth,authStore",
+      "AuthAction,AuthGrant,Delegation,Auth,AuthStore,auth,authStore,OAuthClientInput,OAuthClient,OAuthCodeInput,OAuthCodeExchange,OAuthRefreshInput,OAuthTokens,OAuthIssuedGrant,OAuthExchangeStoreInput,OAuthRotateStoreInput",
       api,
       {},
       types,

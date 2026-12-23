@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Auth, AuthGrant, AuthStore } from "@madarch/contract-auth";
 import { actions, text, types, validateDelegation } from "./credentials.ts";
+import { createOAuthService, validUri } from "./oauth.ts";
 const secret = (kind: string) => `${kind}.${randomBytes(32).toString("base64url")}`;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const matches = (value: string, kind: string) =>
@@ -8,8 +9,12 @@ const matches = (value: string, kind: string) =>
 async function authenticate(store: AuthStore, raw: string, audience: string, signal: AbortSignal) {
   try {
     if (audience === "browser") return await browserGrant(store, raw, signal);
-    if (audience === "client" && matches(raw, "client")) {
-      const grant = await store.findToken(hash(raw), signal);
+    if (audience === "client") {
+      const grant = matches(raw, "client")
+        ? await store.findToken(hash(raw), signal)
+        : matches(raw, "oauth")
+          ? await store.findAccessToken(hash(raw), signal)
+          : undefined;
       return validClient(grant) ? grant : undefined;
     }
   } catch {
@@ -23,7 +28,12 @@ async function browserGrant(store: AuthStore, raw: string, signal: AbortSignal) 
   return grant?.workspaceId === null && Date.parse(grant.expiresAt) > Date.now() ? grant : undefined;
 }
 const validClient = (g: AuthGrant | undefined) =>
-  g && text(g.workspaceId) && actions(g.actions) && types(g.types) && Date.parse(g.expiresAt) > Date.now();
+  g &&
+  text(g.workspaceId) &&
+  actions(g.actions) &&
+  types(g.types) &&
+  Date.parse(g.expiresAt) > Date.now() &&
+  (g.resource === undefined || validUri(g.resource));
 function sessions(
   s: AuthStore,
 ): Pick<Auth, "authenticate" | "createLoginCode" | "openLocalSession" | "login" | "logout"> {
@@ -72,5 +82,6 @@ export function createService(s: AuthStore): Auth {
     },
     listTokens: (ws, sig) => s.listTokens(ws, sig),
     revokeToken: (ws, token, sig) => s.revokeToken(ws, token, sig),
+    ...createOAuthService(s, { secret, hash, matches }),
   };
 }
