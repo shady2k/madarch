@@ -12,7 +12,7 @@ async function loadStages(ctx: UiComponentContext, id: string, signal: AbortSign
   const detail = record(await ctx.invoke("task.get", { id }, signal));
   const out = Array.isArray(detail?.outgoing) ? detail.outgoing.map(record) : [];
   const ids = [...new Set(out.filter((e) => e?.relationType === "partOf" && e.active !== false).map((e) => str(e?.toId)).filter(Boolean))];
-  const hits = (await Promise.all(ids.map(async (mid) => ((await ctx.invoke("milestone.get", { id: mid }, signal).catch(() => null)) ? mid : "")))).filter(Boolean);
+  const hits = (await Promise.all(ids.map(async (m) => ((await ctx.invoke("milestone.get", { id: m }, signal).catch(() => null)) ? m : "")))).filter(Boolean);
   if (hits.length !== 1) return null;
   const res = record(await ctx.invoke("stage.list", { partOf: hits[0], limit: 500 }, signal));
   const items = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
@@ -35,28 +35,25 @@ async function runMove(ctx: UiComponentContext, card: UiObjectCardContext, toSta
 
 function StagePickerBody({ ctx, card, stages }: { ctx: UiComponentContext; card: UiObjectCardContext; stages: readonly Row[] }): ReactElement {
   const [Alert, Button] = [ctx.component<UiAlertProps>("ui.alert"), ctx.component<UiButtonProps>("ui.button")];
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
-  const move = async (toStageId: string) => {
-    if (busy || card.revision === undefined) return;
-    setBusy(true);
-    setError(await runMove(ctx, card, toStageId));
-    setBusy(false);
+  const [st, setSt] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const move = async (id: string) => {
+    if (st.busy || card.revision === undefined) return;
+    setSt({ busy: true });
+    setSt({ busy: false, error: await runMove(ctx, card, id) });
   };
   if (card.revision === undefined) return <Alert variant="problem">{t("revision-required")}</Alert>;
   if (!stages.length) return <p className="m-0 text-small text-muted">{t("no-stages")}</p>;
+  const rows = stages.filter((s): s is Row & { id: string } => typeof s.id === "string" && Boolean(s.id));
   return (
     <div className="flex flex-col gap-2">
-      {error ? <Alert variant="problem">{error}</Alert> : null}
+      {st.error ? <Alert variant="problem">{st.error}</Alert> : null}
       <p className="m-0 text-small text-secondary">{t("choose-stage")}</p>
       <div className="flex flex-col gap-1.5">
-        {stages.map((s) =>
-          typeof s.id === "string" && s.id ? (
-            <Button key={s.id} type="button" variant="outline" disabled={busy} onClick={() => void move(s.id as string)}>
-              {busy ? t("moving-stage") : labelOf(s)}
-            </Button>
-          ) : null,
-        )}
+        {rows.map((s) => (
+          <Button key={s.id} type="button" variant="outline" disabled={st.busy} onClick={() => void move(s.id)}>
+            {st.busy ? t("moving-stage") : labelOf(s)}
+          </Button>
+        ))}
       </div>
     </div>
   );

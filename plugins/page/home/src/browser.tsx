@@ -6,12 +6,14 @@ import { label as tKey, t } from "./messages.ts";
 
 type Props = { readonly context: UiComponentContext; readonly config: HomeConfig; readonly data: HomeData };
 type GroupItem = { label: string; href: string; description?: string };
+type GroupOpts = { key?: string; href?: string; emptyMessage?: string };
 
 const badgeOf = (d: HomeData) => [d.project?.trim().split(/\s+/)[0], d.rev].filter(Boolean).join(" · ");
 const tabIds = ["map", "changes", "work"] as const;
+const hashBase = () => (location.hash || "#").split("?")[0] ?? "#";
 const initialTab = () => new URLSearchParams((location.hash || "#").split("?")[1]).get("tab") ?? "map";
 
-function group(ctx: UiComponentContext, title: string, items: readonly GroupItem[], opts: { key?: string; href?: string; emptyMessage?: string } = {}) {
+function group(ctx: UiComponentContext, title: string, items: readonly GroupItem[], opts: GroupOpts = {}) {
   const Card = ctx.component("ui.card");
   return <Card {...opts} variant="reading" className="home-reading-group" title={title} items={items} />;
 }
@@ -32,8 +34,17 @@ function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode:
   const [Evidence, Link] = [context.component("ui.evidence-panel"), context.component("ui.statement-link")];
   const sections = Object.fromEntries(Object.entries(smap(config.ev.sections)).map(([k, v]) => [k, tKey(v)]));
   const extra = mode === "body" ? { indexStart: data.stmts.lead.length } : {};
-  const page = str(record(config.ev.input)?.page) ?? "";
-  return <Evidence page={page} Link={Link} bindings={context.props?.evidencePanel} sections={sections} sectionMode={mode} rows={rows} {...extra} />;
+  return (
+    <Evidence
+      page={str(record(config.ev.input)?.page) ?? ""}
+      Link={Link}
+      bindings={context.props?.evidencePanel}
+      sections={sections}
+      sectionMode={mode}
+      rows={rows}
+      {...extra}
+    />
+  );
 }
 
 function ProjectMap(props: Props) {
@@ -59,7 +70,10 @@ function ProjectMap(props: Props) {
 
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
   if (!changes) return group(context, t("work"), data.sections.filter((s) => s.hasLinks).flatMap(combinedItems));
-  const items = bodySections(data.sections).flatMap((s) => s.cards.flatMap((c) => c.items)).filter((i) => i.date).sort((a, b) => b.date.localeCompare(a.date));
+  const items = bodySections(data.sections)
+    .flatMap((s) => s.cards.flatMap((c) => c.items))
+    .filter((i) => i.date)
+    .sort((a, b) => b.date.localeCompare(a.date));
   const evOp = config.evn ? strOf(config.evn, "operation") : "";
   if (config.evn && has(context, evOp) && (data.hasEvents || !items.length)) {
     const Events = context.component<UiEventsProps>("page.events");
@@ -74,7 +88,7 @@ function HomePage(props: Props) {
   const [tab, select] = useState(initialTab);
   const items = tabIds.map((id) => ({ id, label: t(id === "map" ? "project-map" : id) }));
   const onSelect = (id: string) => {
-    history.replaceState(history.state, "", `${(location.hash || "#").split("?")[0]}?tab=${id}`);
+    history.replaceState(history.state, "", `${hashBase()}?tab=${id}`);
     select(id);
   };
   const badge = badgeOf(data);

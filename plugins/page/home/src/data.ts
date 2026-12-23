@@ -36,35 +36,33 @@ async function loadCard(ctx: UiComponentContext, item: ListItem, cfg: HomeConfig
 }
 
 async function loadSection(ctx: UiComponentContext, sec: HomeSectionConfig, cfg: HomeConfig, hrefs: ReadonlyMap<string, string>) {
+  const hrefOf = (op: string) => hrefs.get(op) ?? hashHref("catalog");
   const hasLinks = sec.items.some((i) => i.kind === "link");
   const links = sec.items.flatMap((i) => {
     if (i.kind !== "link" || !has(ctx, i.operation)) return [];
-    const base = hrefs.get(i.operation) ?? hashHref("catalog");
     const qs = new URLSearchParams(i.query).toString();
-    return [{ label: tKey(i.labelKey), href: qs ? `${base}?${qs}` : base }];
+    return [{ label: tKey(i.labelKey), href: qs ? `${hrefOf(i.operation)}?${qs}` : hrefOf(i.operation) }];
   });
   const listItems = sec.items.filter((i): i is ListItem => i.kind === "list" && has(ctx, i.operation));
   const fallback = tKey(sec.labelKey);
   const titleFor = (op: string) =>
     (!hasLinks && listItems.length > 1 ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ?? fallback;
-  const cards = await Promise.all(
-    listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), hrefs.get(i.operation) ?? hashHref("catalog"))),
-  );
+  const cards = await Promise.all(listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), hrefOf(i.operation))));
   return { key: sec.key, labelKey: sec.labelKey, hasLinks, links, cards };
 }
 
-function parseStmt(raw: unknown, field: string): Stmt | undefined {
+function parseStmt(raw: unknown, field: string): Stmt[] {
   const [r, e] = [record(raw), record(record(raw)?.entity)];
-  const body = e?.[field];
-  if (!e || typeof e.id !== "string" || typeof body !== "string") return undefined;
-  return { id: e.id, text: body, entity: e, outgoing: Array.isArray(r?.outgoing) ? r.outgoing : [] };
+  return e && typeof e.id === "string" && typeof e[field] === "string"
+    ? [{ id: e.id, text: e[field], entity: e, outgoing: Array.isArray(r?.outgoing) ? r.outgoing : [] }]
+    : [];
 }
 
 async function readStmts(ctx: UiComponentContext, cfg: HomeConfig) {
   if (!cfg.ev) return { lead: [], body: [] };
   const items = (await optRead(ctx, cfg.ev))?.items;
   const [field, secField, sec] = [strOf(cfg.ev, "textField"), strOf(cfg.ev, "sectionField"), strOf(cfg.ev, "section")];
-  const all = Array.isArray(items) ? items.flatMap((x) => parseStmt(x, field) ?? []) : [];
+  const all = Array.isArray(items) ? items.flatMap((x) => parseStmt(x, field)) : [];
   const isLead = (s: Stmt) => !str(s.entity[secField]) || s.entity[secField] === sec;
   return { lead: all.filter(isLead), body: all.filter((s) => !isLead(s)) };
 }
@@ -72,16 +70,12 @@ async function readStmts(ctx: UiComponentContext, cfg: HomeConfig) {
 function titleOf(raw: Row = {}, cfg: HomeConfig) {
   const key = cfg.template ? strOf(cfg.template, "titleField") : "";
   if (!key) return t("project-map");
-  const preset = record(raw.preset) ?? {};
-  const state = record(raw.state) ?? {};
+  const [preset, state] = [record(raw.preset) ?? {}, record(raw.state) ?? {}];
   return translateDefault(preset.presentation, key, str(state[key] ?? preset[key]) ?? t("project-map"));
 }
 
-const revOf = (r0: Row | undefined, rev: Row | undefined) => {
-  if (!rev) return undefined;
-  const snap = firstStr(r0, [strOf(rev, "snapshotField")]);
-  return snap?.slice(0, num(rev.snapshotLength, 7)) ?? firstStr(r0, [strOf(rev, "branchField")]);
-};
+const revOf = (r0: Row | undefined, rev: Row | undefined) =>
+  rev ? (firstStr(r0, [strOf(rev, "snapshotField")])?.slice(0, num(rev.snapshotLength, 7)) ?? firstStr(r0, [strOf(rev, "branchField")])) : undefined;
 
 function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig) {
   const r0 = record(Array.isArray(src?.items) ? (src.items as unknown[])[0] : undefined);

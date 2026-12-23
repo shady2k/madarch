@@ -8,31 +8,29 @@ export const smap = (v: unknown): Readonly<Record<string, string>> =>
   Object.fromEntries(Object.entries(record(v) ?? {}).filter((e): e is [string, string] => typeof e[1] === "string"));
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const ok = (r: Row | undefined, keys: readonly string[]) => (r && keys.every((k) => str(r[k])) ? r : undefined);
-const opOf = (v: unknown) => ok(record(v), ["operation", "titleField"]);
 
 const readItem = (v: unknown) => {
-  const row: (Row & { readonly kind?: unknown }) | undefined = record(v);
+  const row = record(v);
   const operation = str(row?.operation);
-  if (!row || !operation) return undefined;
+  if (!row || !operation) return [];
   const labelKey = str(row.labelKey);
-  if (row.kind === "link" && labelKey) return { kind: "link" as const, operation, labelKey, query: smap(row.query) };
-  if (row.kind !== "list") return undefined;
-  return { kind: "list" as const, operation, input: record(row.input), fallbackInput: record(row.fallbackInput) };
+  if (row.kind === "link" && labelKey) return [{ kind: "link" as const, operation, labelKey, query: smap(row.query) }];
+  if (row.kind === "list") return [{ kind: "list" as const, operation, input: record(row.input), fallbackInput: record(row.fallbackInput) }];
+  return [];
 };
 
 const readSec = (v: unknown) => {
   const s = ok(record(v), ["key", "labelKey"]);
-  if (!s || !Array.isArray(s.items)) return [];
-  return [{ key: strOf(s, "key"), labelKey: strOf(s, "labelKey"), items: s.items.flatMap((i) => readItem(i) ?? []) }];
+  return s && Array.isArray(s.items) ? [{ key: strOf(s, "key"), labelKey: strOf(s, "labelKey"), items: s.items.flatMap(readItem) }] : [];
 };
 
 export function parseHomeConfig(raw: unknown) {
   const r = record(raw) ?? {};
   const proj = record(r.projection) ?? {};
   return {
-    template: opOf(r.template),
-    ws: ok(opOf(r.workspace), ["select"]),
-    rev: ok(opOf(r.revision), ["snapshotField", "branchField"]),
+    template: ok(record(r.template), ["operation", "titleField"]),
+    ws: ok(record(r.workspace), ["operation", "titleField", "select"]),
+    rev: ok(record(r.revision), ["operation", "titleField", "snapshotField", "branchField"]),
     evn: ok(record(r.events), ["operation"]),
     ev: ok(record(r.evidence), ["operation", "section", "sectionField", "textField"]),
     titleFields: strs(proj.titleFields),
