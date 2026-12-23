@@ -49,6 +49,12 @@ const OPS: readonly OperationDescriptor[] = [
   op("glossary-term.list", "glossary-term", "Glossary"),
   op("glossary-term.schema", "glossary-term"),
   op("graph.counts", "graph-operations"),
+  {
+    ...op("fixture-query.list", "fixture-query"),
+    collection: { space: "Internal", label: "Queries", columns: [] },
+    entityKind: "fixture.query",
+  },
+  { ...op("fixture-query.rows", "fixture-query"), entityKind: "fixture.query", objectRole: "rows" },
 ];
 const catalogProps = { catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog };
 const WIDGETS = Object.entries({
@@ -63,6 +69,7 @@ const WIDGETS = Object.entries({
   "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
+  "fixture-query.list": { items: [{ id: "glossary", sourceOperation: "glossary-term.list" }] },
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
   "glossary-term.schema": { fields: ["identifier", "ambiguous", "name"], relations: { out: ["defines"] } },
   "task.schema": { fields: ["title", "status"], relations: { out: ["blocks"] } },
@@ -156,7 +163,7 @@ void test("theme compiler emits the responsive area column and no permanent deta
 function assertDetailSheet(lang: "en" | "ru", expected: readonly string[]): void {
   const preview = document.querySelector(".cat-preview");
   assert.ok(preview);
-  const openLink = preview.querySelector<HTMLAnchorElement>('a.ui-button[href="#catalog"]');
+  const openLink = preview.querySelector<HTMLAnchorElement>('a.ui-button[href="#object/fixture.query/glossary"]');
   assert.ok(openLink?.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
   for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
   for (const raw of ["identifier", "ambiguous", "defines"]) {
@@ -171,8 +178,19 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row);
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
-    const links = row.querySelectorAll('a.ui-button[href="#catalog"]');
+    const links = row.querySelectorAll('a.ui-button[href="#object/fixture.query/glossary"]');
     assert.equal(links.length, 2);
+    const unrouted = view.host.querySelector('[data-testid="catalog-row-task"]');
+    assert.ok(unrouted);
+    assert.equal(unrouted.querySelector("a"), null);
+    assert.match(unrouted.textContent, /18/);
+    const inspectUnrouted = unrouted.querySelector("button");
+    assert.ok(inspectUnrouted);
+    await SharedReact.act(() => {
+      inspectUnrouted.click();
+    });
+    assert.ok(document.querySelector(".cat-preview"));
+    assert.equal(document.querySelector(".cat-preview a"), null);
     assert.equal(links[1]?.textContent, texts[0]);
     const inspectBtn = [...row.querySelectorAll("button")].find((b) => b.textContent === texts[1]);
     assert.ok(inspectBtn);

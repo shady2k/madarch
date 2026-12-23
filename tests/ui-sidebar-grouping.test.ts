@@ -63,6 +63,23 @@ const catalogPages = (catalog: unknown = PM.views.catalog) => [
   },
 ];
 
+function routeFixture(ops: readonly OperationDescriptor[], counts: Readonly<Record<string, number>>) {
+  const queryList = { ...makeOp("fixture-query.list", "Internal", "Queries"), entityKind: "fixture.query" };
+  const queryRows = {
+    name: "fixture-query.rows",
+    owner: "fixture-query",
+    description: "Rows",
+    entityKind: "fixture.query",
+    objectRole: "rows",
+  } as const;
+  const allOps = [...ops, queryList, queryRows, { name: "graph.counts", owner: "graph", description: "Counts" }];
+  const items = ops
+    .filter(({ name }) => name !== "unrouted.list")
+    .map(({ name }) => ({ id: name, sourceOperation: name }));
+  const invoke = (op: string) => Promise.resolve(op === "graph.counts" ? counts : { items });
+  return { allOps, invoke };
+}
+
 async function mountSidebar(
   ops: readonly OperationDescriptor[],
   lang: "ru" | "en",
@@ -77,8 +94,7 @@ async function mountSidebar(
   await bootLocalization({});
   document.documentElement.lang = lang;
   const slots = makeSlots();
-  const allOps = [...ops, { name: "graph.counts", owner: "graph", description: "Counts" }];
-  const invoke = (op: string) => Promise.resolve(op === "graph.counts" ? counts : { items: [] });
+  const { allOps, invoke } = routeFixture(ops, counts);
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = await slots.renderComponent(
@@ -170,7 +186,9 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
       EN_ORDER.map(([k, l]) => [k, l]),
     );
     assert.equal(mounted.el.textContent.includes("Entities"), false);
-    assert.ok(sections.find(({ key }) => key === "area:architecture")?.items.includes("#catalog"));
+    assert.ok(
+      sections.find(({ key }) => key === "area:architecture")?.items.includes("#object/fixture.query/state-event.list"),
+    );
     const btn = mounted.el.querySelector<HTMLButtonElement>('section[data-space="area:tasks"] button.nav-group');
     const list = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:tasks"] ul');
     const rndList = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:rnd"] ul');
@@ -205,22 +223,24 @@ void test("nav.sidebar keeps custom spaces distinct from colliding area keys", a
   const fileOp = makeOp("file.list", "Entities", "Files");
   const customOp = makeOp("custom-code.list", "code", "Snippets");
   const all = [
-    ["area:code", "Код", ["#catalog"]],
-    ["space:code", "code", ["#catalog"]],
+    ["area:code", "Код", ["#object/fixture.query/file.list"]],
+    ["space:code", "code", ["#object/fixture.query/custom-code.list"]],
   ] as const;
   await assertSelected([customOp, fileOp], undefined, all);
   await assertSelected([fileOp, customOp], undefined, all);
-  await assertSelected([fileOp, customOp], "code", [["space:code", "code", ["#catalog"]]]);
-  await assertSelected([fileOp, customOp], "area:code", [["area:code", "Код", ["#catalog"]]]);
-  await assertSelected([fileOp, customOp], "Entities", [["area:code", "Код", ["#catalog"]]]);
+  await assertSelected([fileOp, customOp], "code", [
+    ["space:code", "code", ["#object/fixture.query/custom-code.list"]],
+  ]);
+  await assertSelected([fileOp, customOp], "area:code", [["area:code", "Код", ["#object/fixture.query/file.list"]]]);
+  await assertSelected([fileOp, customOp], "Entities", [["area:code", "Код", ["#object/fixture.query/file.list"]]]);
   const mixed = [
     makeOp("task.list", "Сущности", "Задачи"),
     makeOp("fixture-entities.list", "Core", "Entities"),
     makeOp("docs.list", "Docs", "Guides"),
   ];
-  await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#catalog"]]]);
-  await assertSelected(mixed, "Core", [["space:Core", "Core", ["#catalog"]]]);
-  await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#catalog"]]]);
+  await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#object/fixture.query/task.list"]]]);
+  await assertSelected(mixed, "Core", [["space:Core", "Core", ["#object/fixture.query/fixture-entities.list"]]]);
+  await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#object/fixture.query/task.list"]]]);
   const p = PM.views.catalog.presentation;
   const custom = catalogPages({
     ...PM.views.catalog,
@@ -239,17 +259,19 @@ void test("nav.sidebar keeps custom spaces distinct from colliding area keys", a
 
 void test("an explicitly pinned zero-count type stays visible without a badge", async () => {
   const key = "madarch.sidebar.pins";
-  localStorage.setItem(key, JSON.stringify(["milestone.list"]));
+  localStorage.setItem(key, JSON.stringify(["milestone.list", "unrouted.list"]));
   const mounted = await mountSidebar(
-    [makeOp("milestone.list", "Entities", "Milestones")],
+    [makeOp("milestone.list", "Entities", "Milestones"), makeOp("unrouted.list", "Internal", "Unrouted")],
     "en",
     {},
-    { "milestone.list": 0 },
+    { "milestone.list": 0, "unrouted.list": 2 },
   );
   try {
     const row = mounted.el.querySelector("section[data-space] a.nav-link");
     assert.equal(row?.textContent.trim(), "Milestones");
     assert.equal(row.querySelector(".nav-count"), null);
+    assert.equal(mounted.el.querySelector('section[data-space="space:Internal"]'), null);
+    assert.equal(mounted.el.querySelectorAll("section[data-space] a.nav-link").length, 1);
   } finally {
     localStorage.removeItem(key);
     mounted.restore();
