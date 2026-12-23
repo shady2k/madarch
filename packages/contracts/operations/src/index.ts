@@ -24,6 +24,11 @@ export type DispatchField = { readonly path: readonly [string, ...string[]]; rea
   | { readonly type: "entity-kinds" }
 );
 export interface OperationDispatch {
+  readonly sourceSelection?: {
+    readonly operation: string;
+    readonly page: string;
+    readonly path: readonly [string, ...string[]];
+  };
   readonly fields: readonly DispatchField[];
   readonly locales: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }

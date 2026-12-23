@@ -25,14 +25,11 @@ async function queueFill(ops: Operations) {
     trigger: { topic: "manual" },
     enabled: true,
     operation: "fill.run",
-    input: { source: { kind: "git-repo" }, producers: ["agent"] },
+    input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["agent"] },
   })) as { value: { ruleId: string; revision: string } };
-  const queued = (await ops.invoke("automation.run.start", {
-    id: rule.value.ruleId,
-    revision: rule.value.revision,
-    actor: { id: "forged" },
-    via: "mcp",
-  })) as { value: AutomationRun };
+  const input = { id: rule.value.ruleId, revision: rule.value.revision };
+  await assert.rejects(() => ops.invoke("automation.run.start", { ...input, actor: { id: "forged" }, via: "mcp" }));
+  const queued = (await ops.invoke("automation.run.start", input)) as { value: AutomationRun };
   assert.equal(queued.value.status, "queued");
   return queued.value;
 }

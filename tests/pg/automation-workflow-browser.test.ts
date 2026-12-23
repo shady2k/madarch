@@ -14,28 +14,6 @@ async function openFrom(page: CdpPage, selector: string) {
   await page.waitFor(`location.hash === ${JSON.stringify(route)}`);
 }
 
-async function saveSettings(page: CdpPage) {
-  const trigger = byText("main button", "Trigger: Manual only");
-  await page.waitFor(`Boolean(${trigger})`);
-  const point = await page.evalJs<{ x: number; y: number }>(
-    `(() => { const r = (${trigger}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`,
-  );
-  await page.clickPoint(point.x, point.y);
-  const event = byText("[role=menuitemradio], [role=menuitem], button", "On event");
-  await page.waitFor(`Boolean(${event})`);
-  await page.evalJs(`${event}.click()`);
-  await page.waitFor("document.querySelectorAll('main form input[type=text]').length === 2");
-  await page.evalJs(`(() => {
-            const form = document.querySelector('main form');
-            const [topic] = form.querySelectorAll('input[type=text]');
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(topic, 'source.changed');
-            topic.dispatchEvent(new Event('input', { bubbles: true }));
-            form.querySelector('input[type=checkbox]').click();
-          })()`);
-  await page.waitFor("!document.querySelector('main form button[type=submit]').disabled");
-  await page.evalJs("document.querySelector('main form button[type=submit]').click()");
-}
-
 async function checkLocale(
   page: CdpPage,
   url: string,
@@ -56,22 +34,20 @@ async function checkLocale(
   );
   await page.waitFor(`Boolean(document.querySelector('main form input[type="checkbox"]'))`);
   assert.equal(await page.evalJs("document.querySelector('main form').innerText.includes('JSON')"), false);
-  assert.equal(await page.evalJs("document.querySelector('main form input[type=text]').value"), "HEAD");
+  const connect = lang === "en" ? "Connect source" : "Подключить источник";
+  await page.waitFor(`Boolean(${byText("main button", connect)})`);
+  assert.equal(await page.evalJs(`document.querySelector('main form input[type="text"]')`), null);
   assert.equal(await page.evalJs("document.documentElement.scrollWidth <= innerWidth"), true);
   const openSettings = byText("main button", settings);
   await page.waitFor(`Boolean(${openSettings})`);
   await page.evalJs(`${openSettings}.click()`);
-  if (lang === "en") {
-    await saveSettings(page);
-  } else {
-    await page.waitFor("document.querySelectorAll('main form input[type=text]').length === 2");
-    assert.equal(await page.evalJs("document.querySelector('main form input[type=text]').value"), "source.changed");
-    assert.equal(await page.evalJs("document.querySelectorAll('main form input:checked').length"), 1);
-  }
+  await page.waitFor(`Boolean(${byText("main button", connect)})`);
+  await page.evalJs(`${byText("main button", connect)}.click()`);
+  await page.waitFor(`location.hash === "#sources/connect" && Boolean(document.querySelector("main form"))`);
 }
 
 void test(
-  "a fresh Product Management workspace opens and configures its typed workflow in both locales",
+  "a fresh Product Management workspace offers source connection rather than a revision in both locales",
   { timeout: 90_000 },
   async () => {
     const server = await startBrowserServer(PG_URL);

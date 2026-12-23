@@ -202,7 +202,7 @@ export async function setupAcceptKernel(
 }
 export const seedDoc = (k: ReturnType<typeof createKernel>) =>
   k.use(operations, async (ops: Operations) => {
-    await ops.invoke("fill.run", { source: { kind: "git-repo" } });
+    await ops.invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
     const d = (
       (await ops.invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
         items: { id: string }[];

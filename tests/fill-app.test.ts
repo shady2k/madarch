@@ -35,7 +35,7 @@ function runApp(args: AppCommand, env: Record<string, string>, compiled = false)
 }
 async function assertFragmentRun(env: Record<string, string>): Promise<void> {
   const payload = JSON.stringify({
-    source: { kind: "git-repo", include: ["plugins/storage/graph"] },
+    source: { kind: "git-repo", revision: "HEAD", include: ["plugins/storage/graph"] },
     requestId: "madarch-fragment",
   });
   const ran = await runApp(["invoke", "fill.run", payload], env, true);
@@ -53,7 +53,12 @@ void test(
   "apps/madarch fills from a real madarch repository fragment and respects MADARCH_FILL_DISABLED",
   { skip: process.platform !== "linux", timeout: 60_000 },
   async () => {
-    const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "markdown" };
+    const env = {
+      MADARCH_GRAPH: "memory",
+      MADARCH_HOST_ACCESS: FILL_ACCESS,
+      MADARCH_FILL_DISABLED: "markdown",
+      MADARCH_FILL_SOURCE_ROOT: process.cwd(),
+    };
     const listed = await runApp(["list"], env);
     assert.equal(listed.status, 0);
     for (const name of ["fill.producers", "fill.plan", "fill.run", "fill.status"])
@@ -145,7 +150,7 @@ void test(
       commitFixture(dir, true);
       const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_SOURCE_ROOT: dir };
       const result = await runApp(
-        ["invoke", "fill.run", JSON.stringify({ source: {}, producers: ["repo", "markdown"] })],
+        ["invoke", "fill.run", JSON.stringify({ source: { revision: "HEAD" }, producers: ["repo", "markdown"] })],
         env,
         true,
       );

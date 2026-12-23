@@ -67,7 +67,7 @@ const PLUGINS = [
   `automation-storage-boundary|plugins/storage/automation|${API}|${C("(automation|storage)")}`,
   `plugin-events-boundary|plugins/platform/events|${API}|${C("queue")}`,
   `plugin-i18n-boundary|plugins/platform/i18n|${API}|${C("(i18n|localization)")}|${NM}i18next($|/)`,
-  `plugin-source-git-boundary|plugins/source/git|${API}|${C("source")}|(?:node:)?(child_process|crypto|path)$`,
+  `plugin-source-git-boundary|plugins/source/git|${API}|${C("source")}|(?:node:)?(child_process|crypto|path|fs/promises)$`,
   `plugin-source-worktree-boundary|plugins/source/worktree|${API}|${C("source")}|(?:node:)?(fs|crypto|path)$`,
   `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
   `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,

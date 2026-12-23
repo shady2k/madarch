@@ -10,7 +10,7 @@ async function runAllowedAndDenied(ws: string, setDoc: (d: string) => void, docR
   try {
     setDoc(await seedDoc(k));
     const fill = (await invokeSc(k, host, authFor(ws, "pg-run-fill"), "fill.run", {
-      source: { kind: "git-repo" },
+      source: { kind: "git-repo", revision: "HEAD" },
       producers: ["agent"],
     })) as { outcome: string; value: { nodesWritten: number } };
     assert.deepEqual([fill.outcome, fill.value.nodesWritten], ["committed", 1]);

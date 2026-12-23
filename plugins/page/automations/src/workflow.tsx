@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   hashHref,
   record,
@@ -10,7 +10,7 @@ import {
   type UiPageHeaderProps,
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
-import { DispatchFields, fieldValue, menu, textField } from "./dispatch.tsx";
+import { DispatchFields, fieldValue, menu, setField, textField } from "./dispatch.tsx";
 import { t, tKey } from "./messages.ts";
 import type { Page } from "./model.ts";
 import {
@@ -109,12 +109,85 @@ const missingInput = (schema: OperationDispatch, input: Row) =>
 const canSubmit = (disabled: boolean, invalid: boolean) => !disabled && !invalid;
 const formLabels = (settings: boolean): readonly [string, string] =>
   settings ? [t("save"), t("settings")] : [t("start"), t("parameters")];
+function useSourceOptions(ctx: UiComponentContext, operation?: string) {
+  const [result, set] = useState<Row[] | null>();
+  useEffect(() => {
+    if (!operation) return;
+    const ac = new AbortController();
+    const signal = AbortSignal.any([ac.signal, ctx.signal]);
+    void ctx.invoke(operation, {}, signal).then(
+      (reply) => {
+        const items = record(reply)?.items;
+        if (!signal.aborted)
+          set(Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null);
+      },
+      () => {
+        if (!signal.aborted) set(null);
+      },
+    );
+    return () => {
+      ac.abort();
+    };
+  }, [ctx, operation]);
+  return result;
+}
+type ControlProps = {
+  ctx: UiComponentContext;
+  rows: Row[] | null | undefined;
+  selection: NonNullable<OperationDispatch["sourceSelection"]>;
+  selected: Row | undefined;
+  change: (id: string) => void;
+  disabled: boolean;
+};
+function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  if (rows === undefined) return <Alert>{t("loading")}</Alert>;
+  if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
+  if (!rows.length)
+    return (
+      <Button
+        type="button"
+        onClick={() => {
+          location.hash = hashHref(selection.page, "connect");
+        }}
+      >
+        {t("connect-source")}
+      </Button>
+    );
+  return menu(
+    ctx,
+    t("choose-source"),
+    fText(selected, "id"),
+    [
+      { value: "", label: t("choose-source") },
+      ...rows.map((row) => ({ value: fText(row, "id"), label: fText(row, "displayName") })),
+    ],
+    change,
+    disabled,
+  );
+}
+function useSourceField(ctx: UiComponentContext, schema: OperationDispatch, state: ReturnType<typeof useWorkflowForm>) {
+  const selection = schema.sourceSelection;
+  const sources = useSourceOptions(ctx, selection?.operation);
+  const selected = selection && sources?.find(({ id }) => id === fieldValue(state.input, selection.path));
+  const shownSchema =
+    selection && (!selected || typeof selected.commit !== "string")
+      ? { ...schema, fields: schema.fields.filter(({ path }) => path[0] !== selection.path[0]) }
+      : schema;
+  if (!selection) return { schema, ready: true };
+  const change = (id: string) => {
+    state.change(setField(setField(state.input, selection.path.slice(0, -1), {}), selection.path, id || undefined));
+  };
+  return { schema: shownSchema, ready: Boolean(selected), control: { rows: sources, selection, selected, change } };
+}
 function WorkflowForm(props: FormProps) {
   const { ctx, schema, page, settings, b, rule } = props;
   const state = useWorkflowForm(props);
   const Form = ctx.component<UiFormProps>("ui.form");
   const Button = ctx.component<UiButtonProps>("ui.button");
-  const invalid = !state.valid || missingInput(schema, state.input);
+  const source = useSourceField(ctx, schema, state);
+  const invalid = !state.valid || !source.ready || missingInput(source.schema, state.input);
   const disabled = page.pending || (!settings && !isRuleEnabled(b, rule));
   const ready = canSubmit(disabled, invalid);
   const [label, formLabel] = formLabels(settings);
@@ -128,7 +201,8 @@ function WorkflowForm(props: FormProps) {
       }}
     >
       {settings && <Trigger ctx={ctx} state={state} disabled={disabled} />}
-      <DispatchFields ctx={ctx} schema={schema} input={state.input} change={state.change} disabled={disabled} />
+      {source.control && <SourceControl ctx={ctx} {...source.control} disabled={disabled} />}
+      <DispatchFields ctx={ctx} schema={source.schema} input={state.input} change={state.change} disabled={disabled} />
       <Button type="submit" disabled={!ready}>
         {label}
       </Button>
