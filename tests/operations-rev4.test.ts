@@ -34,23 +34,24 @@ function makeHost(perms: string[] = ["echo.read", "echo.write"]) {
   };
   return { host: { current, subscribe }, revoke };
 }
-const textSchema = (
-  gate?: ReturnType<typeof deferred>,
-): Extract<OperationSchema, { parse(input: unknown): unknown }> => ({
-  parse: (input: unknown) => {
-    const check = () => {
-      const t = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
-      if (typeof t !== "string") throw new Error("RAW_SCHEMA_ERROR");
-      return { text: t };
-    };
-    return gate ? gate.promise.then(check) : check();
+const textSchema: OperationSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["text"],
+  properties: { text: { type: "string" } },
+};
+const testValidator = {
+  compile: () => (input: unknown) => {
+    const t = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
+    if (typeof t !== "string") throw new Error("RAW_SCHEMA_ERROR");
   },
-});
+  assertInput: () => {},
+};
 const spec = (name: string, handler: OperationSpec["handler"], description = `Run ${name}`): OperationSpec => ({
   name,
   description,
   permission: name,
-  inputSchema: textSchema(),
+  inputSchema: textSchema,
   mode: name.endsWith(".write") ? "write" : "read",
   handler,
 });
@@ -63,7 +64,10 @@ function mkKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], 
     operations: { read: bindings.map((b) => b.token), provide: [operations] },
   };
   for (const b of bindings) grants[b.owner] = { provide: [b.token] };
-  return createKernel({ plugins: [...plugins, createOperations({ host, providers: bindings })], grants });
+  return createKernel({
+    plugins: [...plugins, createOperations({ host, validator: testValidator, providers: bindings })],
+    grants,
+  });
 }
 void test("rejected provider replacement leaves both pinned and new calls on the old registry", async () => {
   const [h, entered, release] = [makeHost(), deferred(), deferred()];
@@ -153,7 +157,7 @@ void test("missing and invisible ops share error and revoked/valid failures hide
 void test("registry is independent of plugin order and requires selected providers", async () => {
   const h = makeHost();
   const p = prov([spec("echo.read", async () => Promise.resolve("ok"))]);
-  const opsPlugin = createOperations({ host: h.host, providers: [bind] });
+  const opsPlugin = createOperations({ host: h.host, validator: testValidator, providers: [bind] });
   assert.deepEqual(opsPlugin.manifest.requires, [tok]);
   assert.equal(opsPlugin.manifest.optional, undefined);
   const grants = {
@@ -161,8 +165,8 @@ void test("registry is independent of plugin order and requires selected provide
     "echo-provider": { provide: [tok] },
   };
   for (const plugins of [
-    [p, createOperations({ host: h.host, providers: [bind] })],
-    [createOperations({ host: h.host, providers: [bind] }), p],
+    [p, createOperations({ host: h.host, validator: testValidator, providers: [bind] })],
+    [createOperations({ host: h.host, validator: testValidator, providers: [bind] }), p],
   ]) {
     const k = createKernel({ plugins, grants });
     await k.start();
@@ -174,15 +178,13 @@ void test("registry is independent of plugin order and requires selected provide
   assert.deepEqual(missing.health(), { live: true, ready: false });
   await missing.stop();
 });
-void test("async parser completes before handler and mutations do not alter active generation", async () => {
+void test("validation rejects bad input before handler and mutations do not alter active generation", async () => {
   const h = makeHost();
   let calls = 0;
   const example = { nested: { text: "seed" } };
-  const schema = textSchema();
-  const mSchema: OperationSchema = { parse: async (input) => (await Promise.resolve(), schema.parse(input)) };
   const mSpec: OperationSpec = {
     ...spec("echo.read", async (i) => (calls++, Promise.resolve({ seen: i, isPromise: i instanceof Promise }))),
-    inputSchema: mSchema,
+    inputSchema: textSchema,
     inputDescription: "JSON object with string text",
     inputExample: example,
   };
@@ -193,7 +195,6 @@ void test("async parser completes before handler and mutations do not alter acti
   };
   const k = mkKernel([p], h.host, [bind]);
   await k.start();
-  mSchema.parse = () => ({ text: "bypassed" });
   (mSpec as { permission: string }).permission = "other.perm";
   (mSpec as { handler: OperationSpec["handler"] }).handler = async () => Promise.resolve("tampered");
   example.nested.text = "tampered";
@@ -209,23 +210,8 @@ void test("async parser completes before handler and mutations do not alter acti
   });
   await k.stop();
 });
-void test("hanging async parser aborts on revoke and invalid descriptor metadata fails build", async () => {
-  const [h, gate] = [makeHost(), deferred()];
-  let calls = 0;
-  const s: OperationSpec = {
-    ...spec("echo.read", async () => (calls++, Promise.resolve("ok"))),
-    inputSchema: textSchema(gate),
-  };
-  const k = mkKernel([prov([s])], h.host, [bind]);
-  await k.start();
-  await k.use(operations, async (ops) => {
-    const pending = ops.invoke("echo.read", { text: "ok" });
-    h.revoke();
-    await assert.rejects(pending, /^Error: Operation not found$/);
-    gate.resolve();
-  });
-  assert.equal(calls, 0);
-  await k.stop();
+void test("invalid descriptor metadata fails build", async () => {
+  const h = makeHost();
   for (const bad of [
     { ...spec("echo.read", async () => Promise.resolve("ok")), inputDescription: "   " },
     { ...spec("echo.read", async () => Promise.resolve("ok")), inputExample: { fn: () => 1 } },

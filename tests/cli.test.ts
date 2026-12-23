@@ -62,7 +62,20 @@ function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"
     grants[p.manifest.id] = { read: [...p.manifest.requires], provide: [...p.manifest.provides] };
   }
   const kernel = createKernel({
-    plugins: [...plugins, createOperations({ host, providers: bindings })],
+    plugins: [
+      ...plugins,
+      createOperations({
+        host,
+        validator: {
+          compile: () => (input: unknown) => {
+            const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
+            if (typeof text !== "string") throw new Error("Invalid text");
+          },
+          assertInput: () => {},
+        },
+        providers: bindings,
+      }),
+    ],
     grants,
   });
   return kernel;
@@ -79,11 +92,10 @@ function echoPlugin(): Plugin {
         permission: "echo.read",
         mode: "read",
         inputSchema: {
-          parse(input: unknown) {
-            const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
-            if (typeof text !== "string") throw new Error("Invalid text");
-            return { text };
-          },
+          type: "object",
+          additionalProperties: false,
+          required: ["text"],
+          properties: { text: { type: "string" } },
         },
         handler: async (input) => Promise.resolve({ echoed: (input as { text: string }).text }),
       },

@@ -9,6 +9,7 @@ import { createGitSource } from "../plugins/source/git/src/index.ts";
 import { createSourceExcerpt } from "../plugins/platform/source-excerpt/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
+import { idSchema } from "../plugins/entity/task/src/input.operation-schemas.ts";
 
 const path = "packages/kernel/src/composition.ts";
 const request = { path, commitSha: "ccc39c917", statementId: "statement-fixture", sourceId: "file-fixture" };
@@ -27,7 +28,7 @@ const describe = (prefix: string, value: unknown): OperationProvider => ({
       description: "Fixture",
       permission: `${prefix}.read`,
       mode: "read",
-      inputSchema: { parse: (v) => v },
+      inputSchema: idSchema,
       handler: () => Promise.resolve(value),
     },
   ],

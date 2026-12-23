@@ -3,11 +3,6 @@ import { normalizeTranslationLanguages, parseOptionalContentLanguage } from "./l
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-export function parseEmpty(input: unknown): Record<string, never> {
-  if (input === undefined || (isRecord(input) && Object.keys(input).length === 0)) return {};
-  throw new Error("Expected empty object");
-}
-
 function parseStringList(value: unknown, field: string): readonly string[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error(`Invalid ${field}`);
