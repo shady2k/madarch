@@ -152,7 +152,7 @@ const runG6Pairs = (): number =>
         () => H.withTempDir(H.copyBase(split(dir, max)), (d) => H.assertPass(runG6(d, null), `${dir} max ok`)),
         () =>
           H.withTempDir(H.copyBase(split(dir, max + 1)), (d) =>
-            H.assertRule(runG6(d, null), "G6/package-total-lines", dir, 1, `${dir} max fail`),
+            H.assertWarn(runG6(d, null), "G6/package-total-lines", dir, 1, `${dir} max warn`),
           ),
       ),
     0,

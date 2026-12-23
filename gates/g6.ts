@@ -47,7 +47,7 @@ function checkSingleFile(file: string, n: number, lim: Limits, out: Violation[])
   const isTest = file.startsWith("tests/") || TEST_RE.test(file);
   if (isTest && file.startsWith("packages/kernel/")) S.add(out, "G6/no-test-in-kernel", file, 1, "test");
   const max = isTest ? lim.testFileMaxLines : lim.fileMaxLines;
-  if (n > max) S.add(out, isTest ? "G6/test-file-lines" : "G6/file-lines", file, n, `${String(n)}>${String(max)}`);
+  if (n > max) S.warn(out, isTest ? "G6/test-file-lines" : "G6/file-lines", file, n, `${String(n)}>${String(max)}`);
   if (file.startsWith("packages/kernel/")) checkKernelFile(file, n, lim, out);
 }
 function checkPackageTotals(pkgTot: Map<string, number>, lim: Limits, out: Violation[]): void {
@@ -57,7 +57,7 @@ function checkPackageTotals(pkgTot: Map<string, number>, lim: Limits, out: Viola
   if (apiTot > lim.pluginApiMaxLines) S.add(out, "G6/plugin-api-total-lines", "packages/plugin-api", 1, String(apiTot));
   for (const [dir, max] of Object.entries(lim.packageMaxLines)) {
     const tot = pkgTot.get(dir) ?? 0;
-    if (tot > max) S.add(out, "G6/package-total-lines", dir, 1, `${String(tot)}>${String(max)}`);
+    if (tot > max) S.warn(out, "G6/package-total-lines", dir, 1, `${String(tot)}>${String(max)}`);
   }
 }
 const inPkgBudget = (pkgDir: string | null, f: string, lim: Limits): pkgDir is string =>

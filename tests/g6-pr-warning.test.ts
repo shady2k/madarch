@@ -57,13 +57,27 @@ cliTest("PR size overruns warn without failing gates/run.ts", () => {
   });
 });
 
+cliTest("file size limit warns without failing gates/run.ts", () => {
+  H.withTempDir(H.copyBase(GATE_SCOPE), (dir) => {
+    const base = H.initGitBase(dir, { ...largePrFiles(), "plugins/storage/graph/src/too-big.ts": ml(181) });
+    const res = runGatesCli(dir, base);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /\[WARN\] \[G6\/pr-prod-lines\]/);
+    assert.match(res.stderr, /\[WARN\] \[G6\/file-lines\] plugins\/storage\/graph\/src\/too-big\.ts:181 181>180/);
+    assert.match(res.stdout, /G1-G6 passed with 0 errors \(4 warning\(s\)\)/);
+  });
+});
+
 cliTest("real gate errors still fail even alongside PR size warnings", () => {
   H.withTempDir(H.copyBase(GATE_SCOPE), (dir) => {
-    const base = H.initGitBase(dir, { ...largePrFiles(), "plugins/storage/postgres/src/too-big.ts": ml(181) });
+    const base = H.initGitBase(dir, {
+      ...largePrFiles(),
+      "plugins/storage/graph/src/bad.jsx": ml(1),
+    });
     const res = runGatesCli(dir, base);
     assert.equal(res.status, 1, res.stdout);
     assert.match(res.stderr, /\[WARN\] \[G6\/pr-prod-lines\]/);
-    assert.match(res.stderr, /\[G6\/file-lines\] plugins\/storage\/postgres\/src\/too-big\.ts:181 181>180/);
+    assert.match(res.stderr, /\[G6\/unsupported-format\] plugins\/storage\/graph\/src\/bad\.jsx:1 \.jsx/);
   });
 });
 

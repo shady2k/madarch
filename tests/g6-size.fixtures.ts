@@ -54,21 +54,33 @@ function runG6SizeAndDepPairs(): number {
   const [kernelOk, kernelOver] = buildKernelTotalCase();
   const api = (b: number) => ({ [`${API}/a.ts`]: ml(180), [`${API}/b.ts`]: ml(b) });
   const dBad = '{"devDependencies":{"lodash":"4.17.21"}}\n';
-  const rows: Array<[Record<string, string>, Record<string, string>, string, string, number]> = [
-    [{ [`${API}/ok.ts`]: ml(180) }, { [`${API}/big.mts`]: ml(181) }, "G6/file-lines", `${API}/big.mts`, 181],
-    [{ [`${PA}/ok.tsx`]: jsx(180) }, { [`${PA}/big.tsx`]: jsx(181) }, "G6/file-lines", `${PA}/big.tsx`, 181],
+  const rows: Array<[Record<string, string>, Record<string, string>, string, string, number, boolean?]> = [
+    [{ [`${API}/ok.ts`]: ml(180) }, { [`${API}/big.mts`]: ml(181) }, "G6/file-lines", `${API}/big.mts`, 181, true],
+    [{ [`${PA}/ok.tsx`]: jsx(180) }, { [`${PA}/big.tsx`]: jsx(181) }, "G6/file-lines", `${PA}/big.tsx`, 181, true],
     [{ [`${PA}/ok.tsx`]: jsx(1) }, { [`${PA}/bad.jsx`]: jsx(1) }, "G6/unsupported-format", `${PA}/bad.jsx`, 1],
-    [{ "tests/ok.test.ts": ml(240) }, { "tests/big.test.ts": ml(241) }, "G6/test-file-lines", "tests/big.test.ts", 241],
+    [
+      { "tests/ok.test.ts": ml(240) },
+      { "tests/big.test.ts": ml(241) },
+      "G6/test-file-lines",
+      "tests/big.test.ts",
+      241,
+      true,
+    ],
     [{ [`${K}/health.ts`]: ml(50) }, { [`${K}/health.ts`]: ml(51) }, "G6/kernel-file-lines", `${K}/health.ts`, 51],
     [kernelOk, kernelOver, "G6/kernel-total-lines", "packages/kernel", 1],
     [api(70), api(71), "G6/plugin-api-total-lines", "packages/plugin-api", 1],
     [{ [PKG]: '{"dependencies":{}}\n' }, { [PKG]: dBad }, "G6/dep-whitelist", PKG, 1],
   ];
   let pairs = 0;
-  for (const [pf, ff, r, f, l] of rows) {
+  for (const [pf, ff, r, f, l, warn] of rows) {
     pairs += H.runPair(
       () => H.withTempDir(H.copyBase(pf), (d) => H.assertPass(runG6(d, null), `${r} pass`)),
-      () => H.withTempDir(H.copyBase(ff), (d) => H.assertRule(runG6(d, null), r, f, l, `${r} fail`)),
+      () =>
+        H.withTempDir(H.copyBase(ff), (d) =>
+          warn
+            ? H.assertWarn(runG6(d, null), r, f, l, `${r} warn`)
+            : H.assertRule(runG6(d, null), r, f, l, `${r} fail`),
+        ),
     );
   }
   const ok = { "tests/ok.test.ts": "export const x = 1;\n" };
@@ -109,7 +121,7 @@ function runG6JsxBudgetPairs(): number {
     () => H.withTempDir(H.copyBase({ [`${PA}/ok.jsx`]: jsx(180) }), (d) => H.assertPass(nf(runG6(d, null)), "jsx 180")),
     () =>
       H.withTempDir(H.copyBase({ [`${PA}/big.jsx`]: jsx(181) }), (d) =>
-        H.assertRule(runG6(d, null), "G6/file-lines", `${PA}/big.jsx`, 181, "jsx 181"),
+        H.assertWarn(nf(runG6(d, null)), "G6/file-lines", `${PA}/big.jsx`, 181, "jsx 181"),
       ),
   );
   const diff = H.runPair(

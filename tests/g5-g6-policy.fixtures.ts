@@ -7,10 +7,21 @@ const ml = (n: number): string =>
 const sql = (n: number): string => Array.from({ length: n }, (_, i) => `-- q${String(i)}`).join("\n") + "\n";
 const pkgJson = (n: number): string => (n <= 1 ? "{}\n" : `{\n${"\n".repeat(n - 2)}}\n`);
 const dep = (o: Record<string, string>): string => JSON.stringify({ dependencies: o });
-const g6Pair = (ok: Record<string, string>, bad: Record<string, string>, rule: string, file: string): number =>
+const g6Pair = (
+  ok: Record<string, string>,
+  bad: Record<string, string>,
+  rule: string,
+  file: string,
+  warn = false,
+): number =>
   H.runPair(
     () => H.withTempDir(H.copyBase(ok), (d) => H.assertPass(runG6(d, null), `${rule} ok`)),
-    () => H.withTempDir(H.copyBase(bad), (d) => H.assertRule(runG6(d, null), rule, file, 1, `${rule} bad`)),
+    () =>
+      H.withTempDir(H.copyBase(bad), (d) =>
+        warn
+          ? H.assertWarn(runG6(d, null), rule, file, 1, `${rule} warn`)
+          : H.assertRule(runG6(d, null), rule, file, 1, `${rule} bad`),
+      ),
   );
 function splitFiles(dir: string, total: number, lastExt = ".ts", pkgLines = 2): Record<string, string> {
   const out: Record<string, string> = { [`${dir}/package.json`]: pkgJson(pkgLines) };
@@ -38,7 +49,7 @@ function runPackageLimitPairs(): number {
   ];
   const cs = "packages/contracts/storage";
   const n = pkgs.reduce(
-    (a, [d, m, e]) => a + g6Pair(splitFiles(d, m, e), splitFiles(d, m + 1, e), "G6/package-total-lines", d),
+    (a, [d, m, e]) => a + g6Pair(splitFiles(d, m, e), splitFiles(d, m + 1, e), "G6/package-total-lines", d, true),
     0,
   );
   const telemetry = "plugins/platform/telemetry/package.json";
@@ -49,7 +60,7 @@ function runPackageLimitPairs(): number {
     "G6/dep-whitelist",
     telemetry,
   );
-  const man = g6Pair(splitFiles(cs, 80, ".ts", 2), splitFiles(cs, 81, ".ts", 3), "G6/package-total-lines", cs);
+  const man = g6Pair(splitFiles(cs, 80, ".ts", 2), splitFiles(cs, 81, ".ts", 3), "G6/package-total-lines", cs, true);
   return (
     n +
     npm +
