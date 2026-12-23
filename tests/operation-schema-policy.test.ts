@@ -327,3 +327,87 @@ export interface Op { inputSchema: Unchecked; }`),
     "operation-schema/legacy-parse",
   ]);
 });
+
+test("expands spread closed() calls", () => {
+  const runtime =
+    "export const closed = (properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, properties });";
+  expect(
+    scanFiles({
+      "plugins/demo/src/runtime.ts": runtime,
+      "plugins/demo/src/index.ts": `import { closed } from "./runtime.ts";
+export const op = { inputSchema: { ...closed({ settings: { type: "object" } }), definitions: {} } };`,
+    }),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scanFiles({
+      "plugins/demo/src/runtime.ts": runtime,
+      "plugins/demo/src/index.ts": `import { closed } from "./runtime.ts";
+export const op = { inputSchema: { ...closed({ settings: { type: "object", additionalProperties: false } }), definitions: {} } };`,
+    }),
+  ).toEqual([]);
+  expect(
+    scanFiles({
+      "plugins/demo/src/runtime.ts": runtime,
+      "plugins/demo/src/index.ts": `import { closed } from "./runtime.ts";
+export const op = { inputSchema: { ...closed({ id: { type: "string" } }), additionalProperties: true } };`,
+    }),
+  ).toEqual(["operation-schema/open-schema"]);
+});
+
+test("follows JS object spread assignment order and checks emptiness after spread", () => {
+  expect(
+    scan(`const base = { type: "object", additionalProperties: true } as const;
+export const op = { inputSchema: { ...base, additionalProperties: false, ...base } };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const defaults = { field: { type: "object", additionalProperties: true } } as const;
+export const op = { inputSchema: { type: "object", additionalProperties: false, properties: { ...defaults, field: { type: "string" } } } };`),
+  ).toEqual([]);
+  expect(
+    scan(`const empty = {} as const;
+export const op = { inputSchema: { ...empty } };`),
+  ).toEqual(["operation-schema/empty-schema"]);
+});
+
+test("checks conditional and property-access schemas while ignoring MCP tool descriptors", () => {
+  expect(
+    scan(`const bad = { type: "object", additionalProperties: true } as const;
+const good = { type: "object", additionalProperties: false } as const;
+export function op(flag: boolean) {
+  return { name: "demo.cond", inputSchema: flag ? bad : good };
+}`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const table = {
+  ok: { type: "object", additionalProperties: false },
+  update: { type: "object", properties: { name: { type: "string" } } },
+} as const;
+export const op = { name: "demo.prop", inputSchema: table.update };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const table = {
+  ok: { type: "object", additionalProperties: false },
+  update: { type: "object", properties: { name: { type: "string" } } },
+} as const;
+export const op = { name: "demo.prop", inputSchema: table.ok };`),
+  ).toEqual([]);
+  expect(
+    scanFiles({
+      "plugins/interface/mcp/src/tools.ts": `import { fromJsonSchema } from "@modelcontextprotocol/server";
+const generic = { type: "object" as const, additionalProperties: true };
+export function listTools() {
+  return { tools: [{ name: "graph.search", description: "graph.search", inputSchema: generic }] };
+}
+export { fromJsonSchema };`,
+    }),
+  ).toEqual([]);
+});
+
+test("rejects any-typed nested schemas passed inside properties", () => {
+  expect(
+    scan(`const child: any = { type: "string" };
+export const op = {
+  inputSchema: { type: "object", additionalProperties: false, properties: { child } },
+};`),
+  ).toEqual(["operation-schema/any-schema"]);
+});

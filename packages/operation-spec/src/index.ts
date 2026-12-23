@@ -14,6 +14,10 @@ const assertStr = (v: unknown, l: string, n: string, ns = false) => {
   if (typeof v !== "string" || !v.trim() || (ns && /\s/.test(v))) throw new Error(`Invalid operation ${l}: ${n}`);
 };
 type Compile = (schema: unknown) => (input: unknown) => void;
+function snapshotInput(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  return structuredClone(value);
+}
 function compileValidator(spec: OperationSpec, compile?: Compile): (input: unknown) => unknown {
   const { name, validate } = spec;
   const schema: unknown = spec.inputSchema;
@@ -22,7 +26,7 @@ function compileValidator(spec: OperationSpec, compile?: Compile): (input: unkno
   if (!compile) throw new Error(`Invalid input schema for operation: ${name}; configure a contract validator`);
   const assert = compileDeclaration(name, schema, compile);
   return (input) => {
-    const value = input === undefined && spec.optionalInput ? {} : input;
+    const value = snapshotInput(input === undefined && spec.optionalInput ? {} : input);
     assert(value);
     if (validate && !validate(value)) throw new Error(`Input rejected by operation: ${name}`);
     return value;

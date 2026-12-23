@@ -11,6 +11,7 @@ const RULE_OPEN = "operation-schema/open-schema";
 const RULE_ANY = "operation-schema/any-schema";
 const MAP_KEYS = new Set(["properties", "patternProperties", "definitions", "$defs"]);
 const ARRAY_SCHEMA_KEYS = new Set(["anyOf", "oneOf", "allOf"]);
+const MCP_TOOL_KEYS = new Set(["name", "title", "description", "inputSchema", "outputSchema", "annotations"]);
 
 interface PolicyContext {
   readonly root: string;
@@ -19,12 +20,14 @@ interface PolicyContext {
   readonly seen: Set<string>;
   readonly visited: Set<string>;
   readonly tableSymbols: Set<ts.Symbol>;
+  readonly mcpFiles: Set<ts.SourceFile>;
 }
 
 interface EffectiveMember {
   readonly sf: ts.SourceFile;
-  readonly prop: ts.ObjectLiteralElementLike;
+  readonly prop: ts.Node;
   readonly expr: ts.Expression | undefined;
+  readonly literalValue?: string | boolean;
 }
 
 function isAnyAssertion(node: ts.Expression): boolean {
@@ -122,7 +125,9 @@ function isClosedHelperCall(ctx: PolicyContext, node: ts.Expression): ts.Express
 }
 
 function isObjectSchemaType(ctx: PolicyContext, entry: EffectiveMember | undefined): boolean {
-  if (!entry?.expr) return false;
+  if (!entry) return false;
+  if (typeof entry.literalValue === "string") return entry.literalValue === "object";
+  if (!entry.expr) return false;
   const val = resolveStaticExpression(ctx.checker, entry.expr);
   if (ts.isStringLiteralLike(val)) return val.text === "object";
   if (!ts.isArrayLiteralExpression(val) || val.elements.length !== 2) return false;
@@ -132,7 +137,9 @@ function isObjectSchemaType(ctx: PolicyContext, entry: EffectiveMember | undefin
 }
 
 function resolveBoolean(ctx: PolicyContext, entry: EffectiveMember | undefined): boolean | undefined {
-  if (!entry?.expr) return undefined;
+  if (!entry) return undefined;
+  if (typeof entry.literalValue === "boolean") return entry.literalValue;
+  if (!entry.expr) return undefined;
   const val = resolveStaticExpression(ctx.checker, entry.expr);
   if (val.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (val.kind === ts.SyntaxKind.TrueKeyword) return true;
@@ -145,6 +152,13 @@ function memberExpr(prop: ts.ObjectLiteralElementLike): ts.Expression | undefine
   return undefined;
 }
 
+function recordClosedSpread(target: ts.Expression, closedArg: ts.Expression, out: Map<string, EffectiveMember>): void {
+  const targetSf = target.getSourceFile();
+  out.set("type", { sf: targetSf, prop: target, expr: undefined, literalValue: "object" });
+  out.set("additionalProperties", { sf: targetSf, prop: target, expr: undefined, literalValue: false });
+  out.set("properties", { sf: targetSf, prop: closedArg, expr: closedArg });
+}
+
 function recordEffectiveMember(
   ctx: PolicyContext,
   sf: ts.SourceFile,
@@ -154,7 +168,12 @@ function recordEffectiveMember(
 ): void {
   if (ts.isSpreadAssignment(prop)) {
     const target = resolveStaticExpression(ctx.checker, prop.expression);
-    if (ts.isObjectLiteralExpression(target)) collectEffectiveMembers(ctx, target.getSourceFile(), target, out, seen);
+    if (ts.isObjectLiteralExpression(target)) {
+      collectEffectiveMembers(ctx, target.getSourceFile(), target, out, seen);
+      return;
+    }
+    const closedArg = isClosedHelperCall(ctx, target);
+    if (closedArg) recordClosedSpread(target, closedArg, out);
     return;
   }
   if (!ts.isMethodDeclaration(prop) && !ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) {
@@ -173,31 +192,27 @@ function collectEffectiveMembers(
 ): void {
   if (seen.has(obj)) return;
   seen.add(obj);
-  for (const prop of obj.properties) recordEffectiveMember(ctx, sf, prop, out, seen);
+  try {
+    for (const prop of obj.properties) recordEffectiveMember(ctx, sf, prop, out, seen);
+  } finally {
+    seen.delete(obj);
+  }
 }
 
-function inspectPropertyMapMember(ctx: PolicyContext, sf: ts.SourceFile, prop: ts.ObjectLiteralElementLike): void {
-  if (ts.isPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.initializer);
-  else if (ts.isShorthandPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.name);
-  else if (ts.isSpreadAssignment(prop)) inspectPropertyMap(ctx, sf, prop.expression);
+function inspectEffectiveMapEntries(ctx: PolicyContext, expr: ts.Expression): void {
+  const val = resolveStaticExpression(ctx.checker, expr);
+  if (!ts.isObjectLiteralExpression(val)) return;
+  const effective = new Map<string, EffectiveMember>();
+  collectEffectiveMembers(ctx, val.getSourceFile(), val, effective, new Set());
+  for (const entry of effective.values()) {
+    if (entry.expr) inspectSchemaExpression(ctx, entry.sf, entry.expr);
+  }
 }
 
 function inspectPropertyMap(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
   const val = unwrapExpression(expr);
-  if (ts.isIdentifier(val)) {
-    if (!once(ctx, "map", sf, val)) return;
-    const init = resolveVarInitializer(ctx.checker, val);
-    if (init) inspectPropertyMap(ctx, init.getSourceFile(), init);
-    return;
-  }
-  if (!ts.isObjectLiteralExpression(val)) return;
-  for (const prop of val.properties) inspectPropertyMapMember(ctx, sf, prop);
-}
-
-function inspectSchemaTableMember(ctx: PolicyContext, sf: ts.SourceFile, prop: ts.ObjectLiteralElementLike): void {
-  if (ts.isPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.initializer);
-  else if (ts.isShorthandPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.name);
-  else if (ts.isSpreadAssignment(prop)) inspectSchemaTable(ctx, sf, prop.expression);
+  if (ts.isIdentifier(val) && !once(ctx, "map", sf, val)) return;
+  inspectEffectiveMapEntries(ctx, expr);
 }
 
 function inspectSchemaTable(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
@@ -206,12 +221,17 @@ function inspectSchemaTable(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expr
     const symbol = resolveValueSymbol(ctx.checker, val);
     if (symbol) ctx.tableSymbols.add(symbol);
     if (!once(ctx, "table", sf, val)) return;
-    const init = resolveVarInitializer(ctx.checker, val);
-    if (init) inspectSchemaTable(ctx, init.getSourceFile(), init);
-    return;
   }
+  inspectEffectiveMapEntries(ctx, expr);
+}
+
+function inspectSchemaTableProperty(ctx: PolicyContext, expr: ts.Expression, key: string): void {
+  const val = resolveStaticExpression(ctx.checker, expr);
   if (!ts.isObjectLiteralExpression(val)) return;
-  for (const prop of val.properties) inspectSchemaTableMember(ctx, sf, prop);
+  const effective = new Map<string, EffectiveMember>();
+  collectEffectiveMembers(ctx, val.getSourceFile(), val, effective, new Set());
+  const entry = effective.get(key);
+  if (entry?.expr) inspectSchemaExpression(ctx, entry.sf, entry.expr);
 }
 
 function inspectElements(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
@@ -294,12 +314,12 @@ function inspectEffectiveEntry(ctx: PolicyContext, key: string, entry: Effective
 }
 
 function inspectSchemaObject(ctx: PolicyContext, sf: ts.SourceFile, obj: ts.ObjectLiteralExpression): void {
-  if (obj.properties.length === 0) {
+  const effective = new Map<string, EffectiveMember>();
+  collectEffectiveMembers(ctx, sf, obj, effective, new Set());
+  if (effective.size === 0) {
     report(ctx, sf, RULE_EMPTY, obj, "Empty object literal {} is forbidden in operation inputSchema");
     return;
   }
-  const effective = new Map<string, EffectiveMember>();
-  collectEffectiveMembers(ctx, sf, obj, effective, new Set());
   for (const [key, entry] of effective) inspectEffectiveEntry(ctx, key, entry);
   checkClosedness(ctx, sf, obj, effective);
 }
@@ -314,26 +334,39 @@ function checkAnyAtPosition(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expr
   }
 }
 
-function inspectSchemaExpression(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
-  if (isAnyAssertion(expr)) {
-    report(ctx, sf, RULE_ANY, expr, "any type assertion is forbidden in operation inputSchema");
+function inspectSchemaAccess(ctx: PolicyContext, sf: ts.SourceFile, val: ts.Expression): boolean {
+  if (ts.isPropertyAccessExpression(val)) {
+    inspectSchemaTableProperty(ctx, val.expression, val.name.text);
+    return true;
   }
+  if (!ts.isElementAccessExpression(val)) return false;
+  if (ts.isStringLiteralLike(val.argumentExpression)) {
+    inspectSchemaTableProperty(ctx, val.expression, val.argumentExpression.text);
+  } else {
+    inspectSchemaTable(ctx, sf, val.expression);
+  }
+  return true;
+}
+
+function inspectSchemaExpression(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
+  checkAnyAtPosition(ctx, sf, expr);
   const val = unwrapExpression(expr);
   if (ts.isObjectLiteralExpression(val)) {
     inspectSchemaObject(ctx, sf, val);
     return;
   }
-  if (ts.isElementAccessExpression(val)) {
-    inspectSchemaTable(ctx, sf, val.expression);
+  if (ts.isConditionalExpression(val)) {
+    inspectSchemaExpression(ctx, sf, val.whenTrue);
+    inspectSchemaExpression(ctx, sf, val.whenFalse);
     return;
   }
+  if (inspectSchemaAccess(ctx, sf, val)) return;
   const closedArg = isClosedHelperCall(ctx, val);
   if (closedArg) {
     inspectPropertyMap(ctx, sf, closedArg);
     return;
   }
-  if (!ts.isIdentifier(val)) return;
-  if (!once(ctx, "schema", sf, val)) return;
+  if (!ts.isIdentifier(val) || !once(ctx, "schema", sf, val)) return;
   const init = resolveVarInitializer(ctx.checker, val);
   if (init) inspectSchemaExpression(ctx, init.getSourceFile(), init);
 }
@@ -390,6 +423,34 @@ function checkInputSchemaSignature(ctx: PolicyContext, sf: ts.SourceFile, node: 
   }
 }
 
+function fileImportsMcp(sf: ts.SourceFile): boolean {
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteralLike(stmt.moduleSpecifier)) continue;
+    if (stmt.moduleSpecifier.text.startsWith("@modelcontextprotocol/")) return true;
+  }
+  return false;
+}
+
+function hasOnlyMcpToolKeys(ctx: PolicyContext, obj: ts.ObjectLiteralExpression): boolean {
+  for (const prop of obj.properties) {
+    if (ts.isSpreadAssignment(prop)) return false;
+    if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) return false;
+    const key = propertyName(ctx.checker, prop.name);
+    if (!key || !MCP_TOOL_KEYS.has(key)) return false;
+  }
+  return true;
+}
+
+function isMcpToolDescriptor(ctx: PolicyContext, sf: ts.SourceFile, node: ts.Node): boolean {
+  const obj = node.parent;
+  if (!ts.isObjectLiteralExpression(obj)) return false;
+  if (ts.isCallExpression(obj.parent) && obj.parent.arguments[1] === obj) {
+    const callee = obj.parent.expression;
+    if (ts.isPropertyAccessExpression(callee) && callee.name.text === "registerTool") return true;
+  }
+  return ctx.mcpFiles.has(sf) && hasOnlyMcpToolKeys(ctx, obj);
+}
+
 function checkInputSchemaProperty(ctx: PolicyContext, sf: ts.SourceFile, node: ts.Node): boolean {
   if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node) && !ts.isPropertySignature(node)) {
     return false;
@@ -399,8 +460,8 @@ function checkInputSchemaProperty(ctx: PolicyContext, sf: ts.SourceFile, node: t
     checkInputSchemaSignature(ctx, sf, node);
     return true;
   }
+  if (isMcpToolDescriptor(ctx, sf, node)) return true;
   const expr = ts.isPropertyAssignment(node) ? node.initializer : node.name;
-  checkAnyAtPosition(ctx, sf, expr);
   inspectSchemaExpression(ctx, sf, expr);
   return true;
 }
@@ -431,12 +492,14 @@ export function checkOperationSchemaPolicy(root: string): Violation[] {
     seen: new Set(),
     visited: new Set(),
     tableSymbols: new Set(),
+    mcpFiles: new Set(),
   };
   const sources = files
     .map((file) => program.getSourceFile(path.resolve(realRoot, file)))
     .filter((sf) => sf !== undefined);
   for (const sf of sources) {
     if (sf.fileName.endsWith(".operation-schemas.ts")) markSchemaTablesInFile(ctx, sf);
+    if (fileImportsMcp(sf)) ctx.mcpFiles.add(sf);
   }
   for (const sf of sources) checkFile(ctx, sf);
   return ctx.violations;

@@ -269,10 +269,13 @@ void test("workspace.update-navigation returns the stored frozen snapshot", asyn
   try {
     const pages = ["catalog", "docs"];
     const views = [{ operation: "task.list", view: "board" }];
-    const committed = await env.call<{ outcome: string; value: { pages: string[]; views: unknown[] } }>(
+    const pending = env.call<{ outcome: string; value: { pages: string[]; views: unknown[] } }>(
       "workspace.update-navigation",
       { pages, views },
     );
+    pages.push("mutated-before-await");
+    views.push({ operation: "task.list", view: "mutated-before-await" });
+    const committed = await pending;
     assert.equal(committed.outcome, "committed");
     pages.push("mutated");
     views.push({ operation: "task.list", view: "mutated" });
