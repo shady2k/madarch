@@ -811,8 +811,10 @@
     "plugins/interface/web": {
       "name": "@madarch/plugin-web",
       "dependencies": {
+        "@madarch/contract-auth": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-localization": "workspace:*",
+        "@madarch/contract-mcp": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",

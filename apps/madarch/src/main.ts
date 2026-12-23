@@ -86,7 +86,8 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   ];
   const isUiSlotEnabled = (owner: string): boolean =>
     !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
-  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled, host);
+  const pg = !!pgUrl;
+  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled, host, pg);
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
