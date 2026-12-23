@@ -1,4 +1,4 @@
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 export type Capability = Plugin["manifest"]["provides"][number];
 type Versions = ReadonlyMap<string, string>;
 type Refs = readonly Capability[];
@@ -84,4 +84,16 @@ export function requireCapability(caps: FrozenCaps, ref: Capability, mode: "read
   if (!declared || (mode === "provide" && declared !== service.version))
     throw new Error(`Undeclared ${mode} service: ${service.key}`);
   return atLeast(service.version, declared) ? service : { ...service, version: declared };
+}
+
+function readMember(value: unknown, key: string): unknown {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return undefined;
+  return Reflect.get(value, key);
+}
+
+export function requireMethods<T>(token: ServiceToken<T>, value: T): void {
+  for (const method of token.contract?.requiredMethods ?? []) {
+    const member = method.split(".").reduce<unknown>(readMember, value);
+    if (typeof member !== "function") throw new Error(`Incomplete service: ${token.name}.${method}`);
+  }
 }
