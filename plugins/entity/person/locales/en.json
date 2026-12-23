@@ -1,4 +1,5 @@
 {
+  "assignee-unlinked": "Assignee is not linked to this record.",
   "description": "Roles and areas of responsibility",
   "field-contacts": "Contacts",
   "field-email": "Email",
@@ -8,7 +9,10 @@
   "field-responsibility": "Responsibility",
   "field-role": "Role",
   "field-uid": "UID",
+  "loading": "Loading…",
   "menu": "People",
+  "my-tasks-block": "My tasks",
+  "no-tasks": "No tasks assigned.",
   "rel-approvedBy:forward": "Outgoing: Approved by",
   "rel-approvedBy:inverse": "Approved by",
   "rel-approves:forward": "Approves",
@@ -28,5 +32,7 @@
   "rel-owns:forward": "Owns",
   "rel-owns:inverse": "Incoming: Owns",
   "space": "Entities",
+  "task-progress": "{{done}} of {{total}} tasks done",
+  "tasks-unavailable": "Tasks are unavailable.",
   "title": "Person"
 }

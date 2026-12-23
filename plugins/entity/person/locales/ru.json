@@ -1,4 +1,5 @@
 {
+  "assignee-unlinked": "Исполнитель не связан с карточкой.",
   "description": "Роли и зоны ответственности",
   "field-contacts": "Контакты",
   "field-email": "Почта",
@@ -8,7 +9,10 @@
   "field-responsibility": "Ответственность",
   "field-role": "Роль",
   "field-uid": "UID",
+  "loading": "Загрузка…",
   "menu": "Люди",
+  "my-tasks-block": "Мои задачи",
+  "no-tasks": "Назначенных задач нет.",
   "rel-approvedBy:forward": "Исходящая: Утверждено",
   "rel-approvedBy:inverse": "Утверждено",
   "rel-approves:forward": "Утверждает",
@@ -28,5 +32,7 @@
   "rel-owns:forward": "Владеет",
   "rel-owns:inverse": "Входящая: Владеет",
   "space": "Сущности",
+  "task-progress": "Выполнено {{done}} из {{total}} задач",
+  "tasks-unavailable": "Задачи недоступны.",
   "title": "Человек"
 }
