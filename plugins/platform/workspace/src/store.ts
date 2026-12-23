@@ -1,4 +1,10 @@
-import type { RawWorkspaceRecord, WorkspaceDiskState, WorkspaceStateStore } from "@madarch/contract-workspace-state";
+import {
+  parseNavigation,
+  type RawWorkspaceRecord,
+  type WorkspaceDiskState,
+  type WorkspaceNavigation,
+  type WorkspaceStateStore,
+} from "@madarch/contract-workspace-state";
 import { slugify, uniqueId } from "./file-state.ts";
 import {
   normalizeTranslationLanguages,
@@ -16,6 +22,7 @@ export interface WorkspaceRecord {
   readonly plugins: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly navigation?: WorkspaceNavigation;
   readonly compositionVersion?: 1;
   readonly disabledPlugins?: readonly string[];
 }
@@ -26,6 +33,7 @@ export interface CreateWorkspaceInput {
   readonly template?: string;
   readonly contentLanguage?: string;
   readonly translationLanguages?: readonly string[];
+  readonly navigation?: WorkspaceNavigation;
   readonly plugins?: readonly string[];
 }
 
@@ -39,6 +47,7 @@ export interface UpdatePluginsInput {
 export interface UpdateSettingsInput {
   readonly contentLanguage?: string;
   readonly translationLanguages?: readonly string[];
+  readonly navigation?: WorkspaceNavigation;
 }
 
 export interface WorkspaceStore {
@@ -89,6 +98,7 @@ function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
     translationLanguages,
     plugins: Object.freeze([...r.plugins]),
     ...frozenOptOuts(r.disabledPlugins),
+    ...(r.navigation !== undefined ? { navigation: parseNavigation(r.navigation) } : {}),
   });
 }
 

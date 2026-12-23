@@ -227,8 +227,16 @@ void test("workspace.update-settings requires workspace.write permission", async
   );
   const env = await bootWorkspace(dir, ["workspace.read"], "madarch");
   try {
-    assert.ok(!(await env.kernel.use(operations, (api) => api.list())).includes("workspace.update-settings"));
+    const list = await env.kernel.use(operations, (api) => api.list());
+    assert.ok(!list.includes("workspace.update-settings"));
+    assert.ok(!list.includes("workspace.update-navigation"));
     await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "ru" }), /Operation not found/);
+    await assert.rejects(
+      () => env.call("workspace.update-navigation", { pages: [], views: [] }),
+      /Operation not found/,
+    );
+    const result = await env.call<{ navigation: unknown }>("workspace.navigation", {});
+    assert.equal(result.navigation, null);
   } finally {
     await env.kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });
