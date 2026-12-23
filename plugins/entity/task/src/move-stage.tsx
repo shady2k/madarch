@@ -35,7 +35,7 @@ async function runMove(ctx: UiComponentContext, card: UiObjectCardContext, toSta
 
 function StagePickerBody({ ctx, card, stages }: { ctx: UiComponentContext; card: UiObjectCardContext; stages: readonly Row[] }): ReactElement {
   const [Alert, Button] = [ctx.component<UiAlertProps>("ui.alert"), ctx.component<UiButtonProps>("ui.button")];
-  const [st, setSt] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const [st, setSt] = useState<{ busy: boolean; error?: string | undefined }>({ busy: false });
   const move = async (id: string) => {
     if (st.busy || card.revision === undefined) return;
     setSt({ busy: true });
