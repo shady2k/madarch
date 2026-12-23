@@ -30,10 +30,32 @@ function pickProv(data: JsonRecord): JsonRecord {
 }
 export const stripProv = (data: JsonRecord): JsonRecord =>
   Object.fromEntries(Object.entries(data).filter(([k]) => !(PROV_KEYS as readonly string[]).includes(k)));
-function buildMeta(id: string, entityType: string, title: string, summary: string | undefined, body: string | undefined, prov: JsonRecord, tags: readonly string[], version: number, createdAt: string, updatedAt: string, updatedBy: string): EntityBase {
-  return { id, entityType, title, ...(summary !== undefined ? { summary } : {}), ...(body !== undefined ? { body } : {}), ...prov, tags, version, createdAt, updatedAt, updatedBy };
-}
-export const makeMeta = (id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase =>
-  buildMeta(id, entityType, reqString(data, "title"), optString(data, "summary", true), optString(data, "body", true), pickProv(data), optStringArray(data, "tags") ?? [], 1, now, now, actor);
-export const patchMeta = (e: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase =>
-  buildMeta(e.id, e.entityType, optString(patch, "title") ?? e.title, optString(patch, "summary", true) ?? e.summary, optString(patch, "body", true) ?? e.body, { ...pickProv({ ...e }), ...pickProv(patch) }, optStringArray(patch, "tags") ?? e.tags, e.version + 1, e.createdAt, now, actor);
+const textFields = (summary: string | undefined, body: string | undefined) => ({
+  ...(summary !== undefined ? { summary } : {}),
+  ...(body !== undefined ? { body } : {}),
+});
+export const makeMeta = (id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase => ({
+  id,
+  entityType,
+  title: reqString(data, "title"),
+  ...textFields(optString(data, "summary", true), optString(data, "body", true)),
+  ...pickProv(data),
+  tags: optStringArray(data, "tags") ?? [],
+  version: 1,
+  createdAt: now,
+  updatedAt: now,
+  updatedBy: actor,
+});
+export const patchMeta = (e: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase => ({
+  id: e.id,
+  entityType: e.entityType,
+  title: optString(patch, "title") ?? e.title,
+  ...textFields(optString(patch, "summary", true) ?? e.summary, optString(patch, "body", true) ?? e.body),
+  ...pickProv({ ...e }),
+  ...pickProv(patch),
+  tags: optStringArray(patch, "tags") ?? e.tags,
+  version: e.version + 1,
+  createdAt: e.createdAt,
+  updatedAt: now,
+  updatedBy: actor,
+});

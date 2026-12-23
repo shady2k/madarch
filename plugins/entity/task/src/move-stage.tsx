@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { createRequestId, record, type UiAlertProps, type UiButtonProps, type UiComponentContext, type UiObjectCardContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { createRequestId, record } from "@madarch/contract-ui";
+import type { UiAlertProps, UiButtonProps, UiComponentContext, UiObjectCardContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 type Row = Record<string, unknown>;
@@ -19,6 +20,19 @@ async function loadStages(ctx: UiComponentContext, id: string, signal: AbortSign
   return [...items].sort((a, b) => ord(a) - ord(b) || labelOf(a).localeCompare(labelOf(b)));
 }
 
+async function runMove(ctx: UiComponentContext, card: UiObjectCardContext, toStageId: string) {
+  const input = { taskId: card.id, toStageId, expectedVersion: card.revision, requestId: createRequestId() };
+  try {
+    await ctx.invoke("task.move-stage", input, ctx.signal);
+    card.reload();
+    return undefined;
+  } catch {
+    ctx.invalidateDiscovery?.();
+    card.reload();
+    return t("move-failed");
+  }
+}
+
 function StagePickerBody({ ctx, card, stages }: { ctx: UiComponentContext; card: UiObjectCardContext; stages: readonly Row[] }): ReactElement {
   const [Alert, Button] = [ctx.component<UiAlertProps>("ui.alert"), ctx.component<UiButtonProps>("ui.button")];
   const [busy, setBusy] = useState(false);
@@ -26,17 +40,8 @@ function StagePickerBody({ ctx, card, stages }: { ctx: UiComponentContext; card:
   const move = async (toStageId: string) => {
     if (busy || card.revision === undefined) return;
     setBusy(true);
-    setError(undefined);
-    try {
-      await ctx.invoke("task.move-stage", { taskId: card.id, toStageId, expectedVersion: card.revision, requestId: createRequestId() }, ctx.signal);
-      card.reload();
-    } catch {
-      ctx.invalidateDiscovery?.();
-      card.reload();
-      setError(t("move-failed"));
-    } finally {
-      setBusy(false);
-    }
+    setError(await runMove(ctx, card, toStageId));
+    setBusy(false);
   };
   if (card.revision === undefined) return <Alert variant="problem">{t("revision-required")}</Alert>;
   if (!stages.length) return <p className="m-0 text-small text-muted">{t("no-stages")}</p>;
@@ -65,10 +70,16 @@ export default function MoveStageAction({ context }: UiReactComponentProps): Rea
     if (!ok || !card) return;
     const ctrl = new AbortController();
     void loadStages(context, card.id, ctrl.signal).then(
-      (s) => !ctrl.signal.aborted && setStages(s),
-      () => !ctrl.signal.aborted && setStages(null),
+      (s) => {
+        if (!ctrl.signal.aborted) setStages(s);
+      },
+      () => {
+        if (!ctrl.signal.aborted) setStages(null);
+      },
     );
-    return () => ctrl.abort();
+    return () => {
+      ctrl.abort();
+    };
   }, [context, card?.id, card?.revision, ok]);
   if (!ok || !card || !stages) return null;
   const [Button, Dialog] = [context.component<UiButtonProps>("ui.button"), context.component("ui.dialog")];
