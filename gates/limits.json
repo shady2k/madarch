@@ -164,6 +164,7 @@
     "plugins/ui/file-card": ["react@19.3.0"],
     "plugins/ui/log-viewer": ["react@19.3.0"],
     "plugins/view/collection": ["react@19.3.0"],
+    "plugins/page/object": ["react@19.3.0"],
     "plugins/view/object-page": ["react@19.3.0"],
     "plugins/view/relations": ["react@19.3.0"],
     "plugins/view/onboarding": ["react@19.3.0"],

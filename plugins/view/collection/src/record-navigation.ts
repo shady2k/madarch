@@ -36,11 +36,13 @@ function clickedCollectionLink(root: HTMLDivElement, target: EventTarget | null)
   return null;
 }
 
+const isRecordHref = (href: string | null | undefined): href is string =>
+  Boolean(href && (href.startsWith("#object/") || href.startsWith("#collection/")));
+
 export function followRecord(event: MouseEvent<HTMLDivElement>, scroll?: ScrollController): void {
   if (event.defaultPrevented || event.button || hasModifier(event)) return;
-  const link = clickedCollectionLink(event.currentTarget, event.target);
-  const href = link?.getAttribute("href");
-  if (!href?.startsWith("#collection/")) return;
+  const href = clickedCollectionLink(event.currentTarget, event.target)?.getAttribute("href");
+  if (!isRecordHref(href)) return;
   event.preventDefault();
   location.hash = recordHref(href, scroll);
 }

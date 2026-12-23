@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import {
-  hashHref,
+  objectHrefForOperation,
   type UiAlertProps,
   type UiComponentContext,
   type UiPageHeaderProps,
@@ -55,7 +55,10 @@ function MilestoneLinks(p: {
   const op = p.op;
   const items = p.milestones
     .filter((row): row is Row & { id: string } => typeof row.id === "string" && row.id.length > 0)
-    .map((row) => ({ label: rowLabel(row, p.titles), href: hashHref("collection", op, row.id) }));
+    .flatMap((row) => {
+      const href = objectHrefForOperation(p.context.operations, op, row.id);
+      return href ? [{ label: rowLabel(row, p.titles), href }] : [];
+    });
   return items.length ? <Card title={t("milestones")} variant="reading" items={items} /> : null;
 }
 

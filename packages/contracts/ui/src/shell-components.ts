@@ -1,4 +1,5 @@
 import type { UiCollectionBinding, UiPageDefinition } from "./page.ts";
+import type { UiActiveTab, UiTarget } from "./object.ts";
 import type { UiComponentContext } from "./runtime.ts";
 
 export interface UiShellLabels {
@@ -21,8 +22,12 @@ export interface UiShellLabels {
 export interface UiShellProps {
   readonly children?: unknown;
   readonly route?: readonly string[];
+  readonly activeTarget?: UiTarget;
+  readonly activeTab?: UiActiveTab;
   readonly activePage?: { readonly pageId: string; readonly route: readonly string[]; readonly page: UiPageDefinition };
   readonly pageTitles?: Readonly<Record<string, string>>;
+  readonly onSelectTab?: (href: string) => void;
+  readonly onCloseTab?: (key: string) => void;
   readonly title?: string;
   readonly locale?: string;
   readonly buildSha?: string;

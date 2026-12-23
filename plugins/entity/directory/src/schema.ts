@@ -32,4 +32,5 @@ export const schema = {
       ],
     },
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

@@ -35,4 +35,5 @@ export const schema = {
     endpoints: { implements: [["task"], ["requirement"]] },
     legacyIds: ["implements"],
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

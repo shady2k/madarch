@@ -10,7 +10,7 @@ export interface OperationContext {
   readonly runPrincipal?: RunPrincipal;
   readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
-  readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
+  readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
 }
 export type OperationSchema = { parse(input: unknown): unknown };
 interface CollectionPresentation {

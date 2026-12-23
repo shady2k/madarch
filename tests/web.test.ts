@@ -103,7 +103,6 @@ void test("serves separately configured canonical slots and omits the disabled r
       "component:view.collection",
       "page:collection",
       "component:view.object",
-      "page:object",
       "component:view.relations",
       "renderer:",
     ],

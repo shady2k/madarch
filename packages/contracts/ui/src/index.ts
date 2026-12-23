@@ -135,3 +135,24 @@ export {
   type UiRelationDirection,
   type UiRelationSourceMap,
 } from "./type-presentation.ts";
+
+export {
+  objectHrefForOperation,
+  parseTarget,
+  resolveObjectBinding,
+  targetHref,
+  targetKey,
+  type UiActiveTab,
+  type UiBodyItem,
+  type UiLayout,
+  type UiObjectBinding,
+  type UiObjectModel,
+  type UiObjectSchema,
+  type UiRelation,
+  type UiTabState,
+  type UiTarget,
+} from "./object.ts";
+
+export { selectLayout, validateLayout, type LayoutAvailable } from "./layout.ts";
+
+export type { JsonValue, LayoutNode, ObjectRef } from "@madarch/contract-object";

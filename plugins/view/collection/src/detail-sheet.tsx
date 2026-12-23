@@ -1,6 +1,12 @@
 import { enumLabel } from "@madarch/contract-i18n";
 import type { MouseEvent, ReactElement, ReactNode } from "react";
-import { hashHref, text, type UiBadgeProps, type UiComponentContext, type UiSheetProps } from "@madarch/contract-ui";
+import {
+  objectHrefForOperation,
+  text,
+  type UiBadgeProps,
+  type UiComponentContext,
+  type UiSheetProps,
+} from "@madarch/contract-ui";
 import { orderedFieldItems, parseTags, recordId, recordTitle, type LoadedDetail } from "./detail-data.ts";
 import { t } from "./messages.ts";
 import { recordHref } from "./record-navigation.ts";
@@ -10,16 +16,19 @@ import { useDetailRecord, type RecordSelection } from "./use-detail-record.ts";
 export type { RecordSelection };
 
 function OpenFullLink({
+  context,
   target,
   id,
   scroll,
 }: {
+  readonly context: UiComponentContext;
   readonly target: ResolvedCollection;
   readonly id?: string;
   readonly scroll?: UiComponentContext["scroll"];
 }): ReactElement | null {
   if (!id) return null;
-  const fullHref = hashHref("collection", target.operation, id);
+  const fullHref = objectHrefForOperation(context.operations, target.operation, id);
+  if (!fullHref) return null;
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if ([e.defaultPrevented, e.button !== 0, e.metaKey, e.ctrlKey, e.shiftKey, e.altKey].some(Boolean)) return;
     e.preventDefault();
@@ -81,7 +90,7 @@ function SheetHeaderRow({ context, target, selection }: SheetBodyProps): ReactEl
           {selectedText || selection.column}
         </Badge>
       </div>
-      <OpenFullLink target={target} scroll={context.scroll} {...(id ? { id } : {})} />
+      <OpenFullLink context={context} target={target} scroll={context.scroll} {...(id ? { id } : {})} />
     </div>
   );
 }

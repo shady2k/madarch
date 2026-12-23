@@ -111,12 +111,13 @@ void test("relation label resolution shares owner conflict handling across catal
 
 void test("ADR labels do not rename a rule's incoming partOf link on a milestone", async () => {
   const sources = relationSources(loadOwnerOperations(join(import.meta.dir, "..", "plugins", "entity")));
+  const preset = PRODUCT_MANAGEMENT_PRESET.views.catalog.presentation;
   for (const [lang, generic, adr] of [
     ["en", "Incoming: Part of", "Includes ADR"],
     ["ru", "Входящая: Часть", "Включает решение"],
   ] as const) {
     await withLocale(lang, () => {
-      const opts = { direction: "inverse" as const, owner: "milestone", sources };
+      const opts = { direction: "inverse" as const, owner: "milestone", sources, preset };
       assert.equal(relationsViewLabel("partOf", opts, "rule"), generic);
       assert.equal(relationsViewLabel("partOf", opts, "adr"), adr);
       assert.equal(relationsViewLabel("partOf", opts), generic);

@@ -107,6 +107,7 @@
         "@madarch/plugin-open-question": "workspace:*",
         "@madarch/plugin-operation-receipts": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
+        "@madarch/plugin-page-object": "workspace:*",
         "@madarch/plugin-person": "workspace:*",
         "@madarch/plugin-pg-boss": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
@@ -254,6 +255,9 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/object": {
+      "name": "@madarch/contract-object",
+    },
     "packages/contracts/operation-receipt": {
       "name": "@madarch/contract-operation-receipt",
       "dependencies": {
@@ -295,6 +299,7 @@
     "packages/contracts/ui": {
       "name": "@madarch/contract-ui",
       "dependencies": {
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -817,6 +822,15 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/page/object": {
+      "name": "@madarch/plugin-page-object",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },

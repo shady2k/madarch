@@ -1,5 +1,5 @@
 import { translateDefault } from "@madarch/contract-i18n";
-import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
 import { str, type HomeConfig, type HomeSectionConfig, type ListItem, type Row } from "./config.ts";
 import { label as tKey, t } from "./messages.ts";
 
@@ -20,17 +20,21 @@ const optRead = (ctx: UiComponentContext, r: Row | undefined, cfg: HomeConfig) =
   r ? read(ctx, cfg.strOf(r, "operation"), record(r.input) ?? {}) : Promise.resolve(undefined);
 const firstStr = (row: Row | undefined, keys: readonly string[]) =>
   keys.map((k) => str(row?.[k])).find((v): v is string => v !== undefined);
-function entry(name: string, raw: unknown, cfg: HomeConfig): Item[] {
+function entryHref(ctx: UiComponentContext, name: string, row: Row | undefined): string | undefined {
+  return typeof row?.id === "string" ? objectHrefForOperation(ctx.operations, name, row.id) : undefined;
+}
+function entry(ctx: UiComponentContext, name: string, raw: unknown, cfg: HomeConfig): Item[] {
   const row = record(raw);
   const label = firstStr(row, cfg.titleFields);
-  if (!row || typeof row.id !== "string" || !label) return [];
+  const href = entryHref(ctx, name, row);
+  if (!row || !label || !href) return [];
   const d = firstStr(row, cfg.summaryFields);
   const date = cfg.dateField ? (str(row[cfg.dateField]) ?? "") : "";
-  return [{ label, date, href: hashHref("collection", name, row.id), ...(d && d !== label ? { description: d } : {}) }];
+  return [{ label, date, href, ...(d && d !== label ? { description: d } : {}) }];
 }
 async function list(ctx: UiComponentContext, name: string, cfg: HomeConfig, input: object = {}) {
   const page = await read(ctx, name, input);
-  return Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(name, r, cfg)) : undefined;
+  return Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(ctx, name, r, cfg)) : undefined;
 }
 function linkHref(op: string, q: Readonly<Record<string, string>>) {
   const qs = new URLSearchParams(q).toString();

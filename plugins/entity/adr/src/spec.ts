@@ -67,6 +67,7 @@ export const ADR_TYPE_RULE = Object.freeze({
   statuses: ADR_STATUSES,
   relationTypes: RELATION_TYPES,
   relations: RELATION_RULES,
+  presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: Object.freeze([]), acceptsBlocks: true }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 function optCompat(

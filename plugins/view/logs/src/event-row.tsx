@@ -1,5 +1,5 @@
 import { messages } from "@madarch/contract-i18n";
-import { hashHref, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
+import { objectHrefForOperation, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { edgeOf, isRelation } from "./names.ts";
 
@@ -49,9 +49,7 @@ function entityTitle(i: EventItem, names?: Names) {
 }
 function entityHref(ctx: UiComponentContext, item: EventItem) {
   const op = item.entityType ? `${item.entityType}.list` : "";
-  return item.entityId && op && ctx.operations.some((o) => o.name === op)
-    ? hashHref("collection", op, item.entityId)
-    : undefined;
+  return item.entityId && op ? objectHrefForOperation(ctx.operations, op, item.entityId) : undefined;
 }
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names) {
   const href = entityHref(ctx, item);

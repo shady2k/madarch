@@ -1,4 +1,4 @@
-import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
+import { objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
 
 export interface ResolvedLink {
   readonly href: string;
@@ -67,7 +67,10 @@ async function resolveOne(
     const { detail } = op.collection;
     const raw = await context.invoke(detail.operation, { [detail.inputField]: id }, signal).catch(() => null);
     const entity = extractEntity(raw, op, id);
-    if (entity) return { href: hashHref("collection", op.name, id), owner: op.owner, title: entityTitle(entity, op) };
+    if (entity) {
+      const href = objectHrefForOperation(context.operations, op.name, id);
+      if (href) return { href, owner: op.owner, title: entityTitle(entity, op) };
+    }
   }
   return undefined;
 }

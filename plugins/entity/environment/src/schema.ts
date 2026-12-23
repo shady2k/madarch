@@ -32,4 +32,5 @@ export const schema = {
     in: ["deployedTo", "hosts", "hasHost", "owns", "partOf", "describes", "documents", "contains"],
     keyOnly: ["deployedTo"],
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
