@@ -29,7 +29,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const Provenance = context.component("ui.provenance-badge");
-  const prov = actions ? provenanceProps(readProvenance(actions.loaded.rawEntity)) : undefined;
+  const prov = actions ? provenanceProps(readProvenance([actions.loaded.rawEntity])) : undefined;
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
     <div data-region="title">

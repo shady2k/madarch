@@ -25,21 +25,13 @@ const KEYS = [
   "criterionField",
   "dueDateField",
 ] as const;
-
 type WorkFields = Partial<Record<(typeof KEYS)[number] | "entityKind", string>>;
-type WorkProps = WorkFields & {
-  readonly context: UiComponentContext;
-  readonly id: string;
-  readonly titleFields?: readonly string[];
-  readonly revision?: number;
-};
-
+type WorkProps = WorkFields & { readonly context: UiComponentContext; readonly id: string; readonly titleFields?: readonly string[]; readonly revision?: number };
 interface MilestoneState {
   readonly tasks?: readonly Row[] | null;
   readonly entity?: Row | null;
   readonly stages?: readonly Row[];
 }
-
 const str = (v: string | undefined) => v ?? "";
 
 function useMilestoneData(p: WorkProps): MilestoneState {
@@ -85,21 +77,21 @@ function useStageTasks(p: WorkProps, selectedStage: string) {
   );
 }
 
-function TasksList(p: { readonly context: UiComponentContext; readonly taskOp: string; readonly statusField: string; readonly tasks: readonly Row[] }): ReactElement {
+function TasksList(p: {
+  readonly context: UiComponentContext;
+  readonly taskOp: string;
+  readonly statusField: string;
+  readonly tasks: readonly Row[];
+}): ReactElement {
   const CollectionView = p.context.component<UiCollectionViewProps>("ui.collection-view");
   const fields = buildRowFields(p.context, p.taskOp);
   const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
+  const limit = rows.length || 50;
+  const data = { format: "row-set" as const, version: "1.0.0" as const, rows, total: rows.length, offset: 0, limit, fields, source: { entityKind: "task", id: p.taskOp } };
   return (
     <>
       <TaskProgress context={p.context} tasks={p.tasks} statusField={p.statusField} />
-      <CollectionView
-        data={{ rows, total: rows.length, fields }}
-        views={[]}
-        fields={fields}
-        state={{ search: "", offset: 0, limit: rows.length || 50, busy: false }}
-        allowed={[]}
-        onIntent={() => {}}
-      />
+      <CollectionView data={data} views={[]} fields={fields} state={{ search: "", offset: 0, limit, busy: false }} allowed={[]} onIntent={() => {}} />
     </>
   );
 }

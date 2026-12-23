@@ -1,5 +1,6 @@
 import type { EntityBase } from "./store.ts";
 import { optString, optStringArray, reqString, type JsonRecord } from "./validators.ts";
+
 const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
 const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"] as const;
 const isEv = (v: JsonRecord) =>
@@ -29,38 +30,10 @@ function pickProv(data: JsonRecord): JsonRecord {
 }
 export const stripProv = (data: JsonRecord): JsonRecord =>
   Object.fromEntries(Object.entries(data).filter(([k]) => !(PROV_KEYS as readonly string[]).includes(k)));
-export function makeMeta(id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase {
-  const summary = optString(data, "summary", true);
-  const body = optString(data, "body", true);
-  return {
-    id,
-    entityType,
-    title: reqString(data, "title"),
-    ...(summary !== undefined ? { summary } : {}),
-    ...(body !== undefined ? { body } : {}),
-    ...pickProv(data),
-    tags: optStringArray(data, "tags") ?? [],
-    version: 1,
-    createdAt: now,
-    updatedAt: now,
-    updatedBy: actor,
-  };
+function buildMeta(id: string, entityType: string, title: string, summary: string | undefined, body: string | undefined, prov: JsonRecord, tags: readonly string[], version: number, createdAt: string, updatedAt: string, updatedBy: string): EntityBase {
+  return { id, entityType, title, ...(summary !== undefined ? { summary } : {}), ...(body !== undefined ? { body } : {}), ...prov, tags, version, createdAt, updatedAt, updatedBy };
 }
-export function patchMeta(existing: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase {
-  const summary = optString(patch, "summary", true) ?? existing.summary;
-  const body = optString(patch, "body", true) ?? existing.body;
-  return {
-    id: existing.id,
-    entityType: existing.entityType,
-    title: optString(patch, "title") ?? existing.title,
-    ...(summary !== undefined ? { summary } : {}),
-    ...(body !== undefined ? { body } : {}),
-    ...pickProv({ ...existing }),
-    ...pickProv(patch),
-    tags: optStringArray(patch, "tags") ?? existing.tags,
-    version: existing.version + 1,
-    createdAt: existing.createdAt,
-    updatedAt: now,
-    updatedBy: actor,
-  };
-}
+export const makeMeta = (id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase =>
+  buildMeta(id, entityType, reqString(data, "title"), optString(data, "summary", true), optString(data, "body", true), pickProv(data), optStringArray(data, "tags") ?? [], 1, now, now, actor);
+export const patchMeta = (e: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase =>
+  buildMeta(e.id, e.entityType, optString(patch, "title") ?? e.title, optString(patch, "summary", true) ?? e.summary, optString(patch, "body", true) ?? e.body, { ...pickProv({ ...e }), ...pickProv(patch) }, optStringArray(patch, "tags") ?? e.tags, e.version + 1, e.createdAt, now, actor);

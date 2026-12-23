@@ -59,18 +59,9 @@ function ProjectMap(props: Props) {
 function headerOf(context: UiComponentContext, data: HomeData) {
   const label = [data.project?.trim().split(/\s+/)[0], data.rev].filter(Boolean).join(" · ");
   const Badge = label ? context.component<UiBadgeProps>("ui.badge") : null;
-  const actions = Badge ? (
-    <Badge variant="neutral" className="tabular-nums">
-      {label}
-    </Badge>
-  ) : null;
-  return { title: data.project ? t("project-map") : data.title, actions };
+  return { title: data.project ? t("project-map") : data.title, actions: Badge ? <Badge variant="neutral" className="tabular-nums">{label}</Badge> : null };
 }
-const homeTabs = () => [
-  { id: "map", label: t("project-map") },
-  { id: "changes", label: t("changes") },
-  { id: "work", label: t("work") },
-];
+const homeTabs = () => [{ id: "map", label: t("project-map") }, { id: "changes", label: t("changes") }, { id: "work", label: t("work") }];
 
 function HomePage(props: Props) {
   const [Header, Tabs] = [props.context.component("ui.page-header"), props.context.component("ui.tabs")];
@@ -87,18 +78,13 @@ function HomePage(props: Props) {
     <div className="ui-home-view home-project-map">
       <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
       <Header titleScale="project" {...headerOf(props.context, props.data)} />
-      <div role="tabpanel" aria-label={label}>
-        {panel}
-      </div>
+      <div role="tabpanel" aria-label={label}>{panel}</div>
     </div>
   );
 }
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
   if (!changes) return readingGroup(context, t("work"), data.sections.filter((s) => s.hasLinks).flatMap(combinedItems));
-  const items = bodySections(data.sections)
-    .flatMap((s) => s.cards.flatMap((c) => c.items))
-    .filter((i) => i.date)
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const items = bodySections(data.sections).flatMap((s) => s.cards.flatMap((c) => c.items)).filter((i) => i.date).sort((a, b) => b.date.localeCompare(a.date));
   const evOp = config.evn ? config.strOf(config.evn, "operation") : "";
   if (config.evn && has(context, evOp) && (data.hasEvents || !items.length)) {
     const Events = context.component<UiEventsProps>("page.events");
@@ -106,16 +92,9 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
   }
   return readingGroup(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
-export default function HomeView({
-  context,
-  props,
-}: {
-  readonly context: UiComponentContext;
-  readonly props?: unknown;
-}) {
+export default function HomeView({ context, props }: { readonly context: UiComponentContext; readonly props?: unknown }) {
   const raw = props ?? context.props;
-  const cfgKey = JSON.stringify(raw ?? null);
-  const config = useMemo(() => parseHomeConfig(raw), [cfgKey]);
+  const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const [data, save] = useState<HomeData>();
   useEffect(() => {
     void loadHome(context, config).then((next) => {

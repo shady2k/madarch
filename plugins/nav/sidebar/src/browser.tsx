@@ -147,24 +147,16 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const { isHome, activeHref } = routeInfo(route);
   const visible = visibleGroups(groups, raw.selectedSpace);
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
-
+  const navProp = raw.onNavigate ? { onNavigate: raw.onNavigate } : {};
   return (
     <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1 overflow-hidden">
       <div className={TOP_CLASS} data-section="top">
-        <HomeLink context={context} isHome={isHome} {...(raw.onNavigate ? { onNavigate: raw.onNavigate } : {})} />
-        <PageLinks
-          context={context}
-          section="top"
-          route={route}
-          counts={counts}
-          pageCountOps={sidebarConfig.pageCountOps}
-          onNavigate={raw.onNavigate}
-          {...pageLinksExtra}
-        />
+        <HomeLink context={context} isHome={isHome} {...navProp} />
+        <PageLinks context={context} section="top" route={route} counts={counts} pageCountOps={sidebarConfig.pageCountOps} onNavigate={raw.onNavigate} {...pageLinksExtra} />
       </div>
       <div className={SCROLL_CLASS} data-section="groups">
-        {visible.map((group) => (
-          <SpaceSection key={group.key} context={context} group={group} counts={counts} queryHrefs={queryHrefs} {...navExtra} />
+        {visible.map((g) => (
+          <SpaceSection key={g.key} context={context} group={g} counts={counts} queryHrefs={queryHrefs} {...navExtra} />
         ))}
       </div>
       <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />

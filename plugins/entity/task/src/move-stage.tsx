@@ -20,25 +20,30 @@ async function loadStages(ctx: UiComponentContext, card: UiObjectCardContext, si
   return [...items].sort((a, b) => ord(a) - ord(b) || labelOf(a).localeCompare(labelOf(b)));
 }
 
-function StagePickerBody(p: { context: UiComponentContext; card: UiObjectCardContext; stages: readonly Row[] }): ReactElement {
-  const [Alert, Button] = [p.context.component<UiAlertProps>("ui.alert"), p.context.component<UiButtonProps>("ui.button")];
+function useMoveStage(ctx: UiComponentContext, card: UiObjectCardContext) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const move = async (toStageId: string) => {
-    if (busy || p.card.revision === undefined) return;
+    if (busy || card.revision === undefined) return;
     setBusy(true);
     setError(undefined);
     try {
-      await p.context.invoke("task.move-stage", { taskId: p.card.id, toStageId, expectedVersion: p.card.revision, requestId: createRequestId() }, p.context.signal);
-      p.card.reload();
+      await ctx.invoke("task.move-stage", { taskId: card.id, toStageId, expectedVersion: card.revision, requestId: createRequestId() }, ctx.signal);
+      card.reload();
     } catch {
-      p.context.invalidateDiscovery?.();
-      p.card.reload();
+      ctx.invalidateDiscovery?.();
+      card.reload();
       setError(t("move-failed"));
     } finally {
       setBusy(false);
     }
   };
+  return { busy, error, move };
+}
+
+function StagePickerBody(p: { context: UiComponentContext; card: UiObjectCardContext; stages: readonly Row[] }): ReactElement {
+  const [Alert, Button] = [p.context.component<UiAlertProps>("ui.alert"), p.context.component<UiButtonProps>("ui.button")];
+  const { busy, error, move } = useMoveStage(p.context, p.card);
   if (p.card.revision === undefined) return <Alert variant="problem">{t("revision-required")}</Alert>;
   if (!p.stages.length) return <p className="m-0 text-small text-muted">{t("no-stages")}</p>;
   return (

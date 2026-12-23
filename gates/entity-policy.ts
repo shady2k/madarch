@@ -27,44 +27,33 @@ const viewEntitySpecs = (contracts: string, runtime: string) =>
       ] as const,
   );
 
+const WITH_KIND = new Set("Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "));
+const WITH_UI = new Set(["Milestone", "Person"]);
+const REACT_DEP: Record<string, string> = { react: "19.3.0" };
+const NO_DEP: Record<string, string> = {};
+
+function declaredSpec(name: string, contracts: string, runtime: string) {
+  const prefix = entityDir(name);
+  const lower = `${name.slice(0, 1).toLowerCase()}${name.slice(1)}`;
+  const syms = `entity${name},createEntity${name}${WITH_KIND.has(name) ? `,${lower}Kind` : ""}${WITH_UI.has(name) ? `,${lower}Ui,create${name}Ui` : ""}${name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : ""}`;
+  const deps = name === "Block" ? `${contracts},${runtime}` : WITH_UI.has(name) ? `${runtime},packages/contracts/ui` : runtime;
+  return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, syms, deps, WITH_UI.has(name) ? REACT_DEP : NO_DEP] as const;
+}
+
 export function entityPluginSpecs(contracts: string, runtime: string) {
-  const react: Record<string, string> = { react: "19.3.0" };
-  const none: Record<string, string> = {};
   const existing = ["Adr", "Component", "Diagram", "Task"].map((name) => {
     const prefix = name.toLowerCase();
-    const uiSym = name === "Task" ? ",taskUi,createTaskUi" : "";
-    const symbols = `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}${uiSym}`;
-    const dependencies = `${contracts},${runtime}${name === "Task" ? ",packages/contracts/ui" : ""}`;
-    return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies, name === "Task" ? react : none] as const;
-  });
-  const withKind = new Set(
-    "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
-  );
-  const withUi = new Set(["Milestone", "Person"]);
-  const declared = entityNames.map((name) => {
-    const prefix = entityDir(name);
-    const lower = `${name.slice(0, 1).toLowerCase()}${name.slice(1)}`;
-    const kindSym = withKind.has(name) ? `,${lower}Kind` : "";
-    const uiSym = withUi.has(name) ? `,${lower}Ui,create${name}Ui` : "";
-    const relSym = name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : "";
-    const deps = name === "Block" ? `${contracts},${runtime}` : withUi.has(name) ? `${runtime},packages/contracts/ui` : runtime;
-    return [
-      `plugins/entity/${prefix}`,
-      `@madarch/plugin-${prefix}`,
-      `entity${name},createEntity${name}${kindSym}${uiSym}${relSym}`,
-      deps,
-      withUi.has(name) ? react : none,
-    ] as const;
+    const syms =
+      name === "Task"
+        ? "TaskEntity,entityTask,createEntityTask,taskUi,createTaskUi"
+        : `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}`;
+    const deps = `${contracts},${runtime}${name === "Task" ? ",packages/contracts/ui" : ""}`;
+    return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, syms, deps, name === "Task" ? REACT_DEP : NO_DEP] as const;
   });
   return [
     ...existing,
-    ...declared,
-    [
-      "plugins/entity/statement",
-      "@madarch/plugin-statement",
-      "entityStatement,createEntityStatement",
-      `${contracts},${runtime}`,
-    ] as const,
+    ...entityNames.map((n) => declaredSpec(n, contracts, runtime)),
+    ["plugins/entity/statement", "@madarch/plugin-statement", "entityStatement,createEntityStatement", `${contracts},${runtime}`] as const,
     ...viewEntitySpecs(contracts, runtime),
   ];
 }

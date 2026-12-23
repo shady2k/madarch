@@ -15,6 +15,17 @@ import { fieldLabel, t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
 import { buildInitialDraft, buildPatch, parseEditSchema, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
 
+function ChoiceField(p: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly onChange: (next: string) => void;
+}): ReactElement {
+  const Choice = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
+  return <Choice label={p.label} value={p.value} options={p.options} onChange={p.onChange} />;
+}
+
 function FieldInput(p: {
   readonly context: UiComponentContext;
   readonly field: EditableField;
@@ -23,23 +34,15 @@ function FieldInput(p: {
 }): ReactElement {
   const { context, field, value, onChange } = p;
   if (field.kind === "enum" && field.values?.length) {
-    const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
-    return (
-      <Choice
-        label={field.name}
-        value={value}
-        options={field.values.map((v) => ({ value: v, label: v }))}
-        onChange={onChange}
-      />
-    );
+    const options = field.values.map((v) => ({ value: v, label: v }));
+    return <ChoiceField context={context} label={field.name} value={value} options={options} onChange={onChange} />;
   }
   if (field.kind === "boolean") {
-    const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
     const options = [
       { value: "true", label: t("bool-true") },
       { value: "false", label: t("bool-false") },
     ];
-    return <Choice label={field.name} value={value || "false"} options={options} onChange={onChange} />;
+    return <ChoiceField context={context} label={field.name} value={value || "false"} options={options} onChange={onChange} />;
   }
   if (field.kind === "multiline") {
     const Textarea = context.component<UiTextareaProps>("ui.textarea");
@@ -65,12 +68,7 @@ function FieldInput(p: {
   );
 }
 
-function useEditState(
-  context: UiComponentContext,
-  loaded: LoadedObjectModel,
-  schema: ParsedEditSchema,
-  onSaved: () => void,
-) {
+function useEditState(ctx: UiComponentContext, loaded: LoadedObjectModel, schema: ParsedEditSchema, onSaved: () => void) {
   const original = useRef(loaded.rawEntity).current;
   const [draft, setDraft] = useState(() => buildInitialDraft(schema, original));
   const [busy, setBusy] = useState(false);
@@ -84,7 +82,7 @@ function useEditState(
     setBusy(true);
     setError(null);
     const input = { id: loaded.model.ref.id, expectedVersion: loaded.model.revision, patch, requestId: createRequestId() };
-    const outcome = await invokeFormWrite(() => context.invoke(`${loaded.prefix}.update`, input, context.signal));
+    const outcome = await invokeFormWrite(() => ctx.invoke(`${loaded.prefix}.update`, input, ctx.signal));
     setBusy(false);
     if (outcome === "committed") onSaved();
     else setError(outcome === "rejected" ? t("update-conflict") : t("update-failed"));
@@ -101,23 +99,13 @@ function EditFields(p: {
   readonly onField: (name: string, next: string) => void;
   readonly onCancel: () => void;
 }): ReactElement {
-  const [FieldLabel, Button] = [
-    p.context.component<UiFieldLabelProps>("ui.field-label"),
-    p.context.component<UiButtonProps>("ui.button"),
-  ];
+  const [FieldLabel, Button] = [p.context.component<UiFieldLabelProps>("ui.field-label"), p.context.component<UiButtonProps>("ui.button")];
   return (
     <div className="flex flex-col gap-3">
       {p.fields.map((field) => (
         <FieldLabel key={field.name} stacked small emphasis>
           {fieldLabel(field.name, p.loaded.binding.owner, p.loaded.binding.collection.locales)}
-          <FieldInput
-            context={p.context}
-            field={field}
-            value={p.draft[field.name] ?? ""}
-            onChange={(next) => {
-              p.onField(field.name, next);
-            }}
-          />
+          <FieldInput context={p.context} field={field} value={p.draft[field.name] ?? ""} onChange={(next) => p.onField(field.name, next)} />
         </FieldLabel>
       ))}
       <div className="flex flex-wrap items-center gap-2">
@@ -138,11 +126,13 @@ function EditFormInner(p: {
   readonly onCancel: () => void;
   readonly onSaved: () => void;
 }): ReactElement {
-  const { context, loaded, onCancel, onSaved } = p;
-  const schema = parseEditSchema(loaded.rawSchema, loaded.binding.collection.fields);
+  const schema = parseEditSchema(p.loaded.rawSchema, p.loaded.binding.collection.fields);
   const editable = schema.fields.filter((f) => !f.immutable);
-  const s = useEditState(context, loaded, schema, onSaved);
-  const [Form, Alert] = [context.component<UiFormProps>("ui.form"), context.component<UiAlertProps>("ui.alert")];
+  const s = useEditState(p.context, p.loaded, schema, p.onSaved);
+  const [Form, Alert] = [p.context.component<UiFormProps>("ui.form"), p.context.component<UiAlertProps>("ui.alert")];
+  const onField = (name: string, next: string) => {
+    if (!s.busy) s.setDraft((prev) => ({ ...prev, [name]: next }));
+  };
   return (
     <div className="flex flex-col gap-3">
       {s.error ? <Alert variant="problem">{s.error}</Alert> : null}
@@ -152,17 +142,7 @@ function EditFormInner(p: {
           if (!s.busy) void s.submit();
         }}
       >
-        <EditFields
-          context={context}
-          loaded={loaded}
-          fields={editable}
-          draft={s.draft}
-          busy={s.busy}
-          onField={(name, next) => {
-            if (!s.busy) s.setDraft((prev) => ({ ...prev, [name]: next }));
-          }}
-          onCancel={onCancel}
-        />
+        <EditFields context={p.context} loaded={p.loaded} fields={editable} draft={s.draft} busy={s.busy} onField={onField} onCancel={p.onCancel} />
       </Form>
     </div>
   );

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import type { UiComponentContext, UiModule, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
@@ -22,27 +23,17 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function collectModules(plugin: { setup: (ctx: unknown) => unknown }): readonly UiModule[] {
+function collectModules(plugin: Plugin): readonly UiModule[] {
   let mods: readonly UiModule[] = [];
   void plugin.setup({
     provide: (_t: unknown, v: unknown) => {
       mods = Array.isArray(v) ? (v as UiModule[]) : [v as UiModule];
     },
-  });
+  } as never);
   return mods;
 }
 
-void test("plugins/view directory is completely removed", () => {
-  assert.equal(existsSync(join(import.meta.dir, "..", "plugins", "view")), false);
-});
-
-void test("ui.relations registers only a component without a route and accepts external data and actions", () => {
-  const mods = collectModules(createRelations());
-  assert.equal(mods.length, 1);
-  assert.equal(mods[0]?.slot, "component");
-  assert.equal(mods[0]?.componentId, "ui.relations");
-
-  const unlinked: string[] = [];
+function makeRelationsCtx(unlinked: string[]): UiComponentContext {
   const lookup = createComponentLookup(
     new Map<string, { render: UiReactComponent; framework: "react" }>([
       ["ui.card", { render: CardPlugin, framework: "react" }],
@@ -50,7 +41,7 @@ void test("ui.relations registers only a component without a route and accepts e
       ["ui.button", { render: ButtonPlugin as UiReactComponent, framework: "react" }],
     ]),
   );
-  const ctx: UiComponentContext = {
+  return {
     instanceId: "rel-ext",
     componentId: "ui.relations",
     operations: [],
@@ -78,9 +69,52 @@ void test("ui.relations registers only a component without a route and accepts e
       unlinkLabel: "Remove",
     },
   };
+}
+
+function makeReturnCtx(): UiComponentContext {
+  return {
+    instanceId: "obj-1",
+    componentId: "page.object",
+    operations: [
+      {
+        name: "data-query.list",
+        owner: "data-query",
+        entityKind: "view.query",
+        description: "",
+        collection: {
+          space: "Views",
+          label: "Queries",
+          columns: ["title"],
+          schemaOperation: "data-query.schema",
+          detail: { operation: "data-query.get", idField: "id", inputField: "id" },
+        },
+      },
+      { name: "data-query.schema", owner: "data-query", entityKind: "view.query", description: "" },
+      { name: "data-query.get", owner: "data-query", entityKind: "view.query", description: "" },
+    ],
+    pages: [{ pageId: "catalog", href: "#catalog", page: { id: "catalog", route: { prefix: "catalog" }, nodes: [] } }],
+    invoke: () => Promise.resolve({}),
+    signal: new AbortController().signal,
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+    component: () => () => null,
+  };
+}
+
+void test("plugins/view directory is completely removed", () => {
+  assert.equal(existsSync(join(import.meta.dir, "..", "plugins", "view")), false);
+});
+
+void test("ui.relations registers only a component without a route and accepts external data and actions", () => {
+  const mods = collectModules(createRelations());
+  assert.equal(mods.length, 1);
+  assert.equal(mods[0]?.slot, "component");
+  assert.equal(mods[0]?.slot === "component" ? mods[0].componentId : undefined, "ui.relations");
+
+  const unlinked: string[] = [];
   let host: HTMLElement | undefined;
   void SharedReact.act(() => {
-    host = mountReactComponent(RelationsView, ctx);
+    host = mountReactComponent(RelationsView, makeRelationsCtx(unlinked));
   });
   assert.ok(host);
   const link = host.querySelector<HTMLAnchorElement>('a[href="#object/demo/obj-2"]');
@@ -109,43 +143,15 @@ void test("system pages preserve logs/events registration and onboarding/home st
   assert.ok(logMods.some((m) => m.slot === "page" && m.pageId === "logs"));
   assert.ok(logMods.some((m) => m.slot === "page" && m.pageId === "events"));
 
-  const onboardMods = collectModules(createOnboarding());
-  const onboardPage = onboardMods.find((m) => m.slot === "page");
+  const onboardPage = collectModules(createOnboarding()).find((m) => m.slot === "page");
   assert.equal(onboardPage?.slot === "page" ? onboardPage.page.defaultRoute?.priority : undefined, 10);
 
-  const homeMods = collectModules(createHome());
-  const homePage = homeMods.find((m) => m.slot === "page");
+  const homePage = collectModules(createHome()).find((m) => m.slot === "page");
   assert.equal(homePage?.slot === "page" ? homePage.page.defaultRoute?.priority : undefined, 1);
 });
 
 void test("page.object returnHref preserves safe object/query return with params and rejects unsafe URLs", () => {
-  const ctx: UiComponentContext = {
-    instanceId: "obj-1",
-    componentId: "page.object",
-    operations: [
-      {
-        name: "data-query.list",
-        owner: "data-query",
-        entityKind: "view.query",
-        description: "",
-        collection: {
-          space: "Views",
-          label: "Queries",
-          columns: ["title"],
-          schemaOperation: "data-query.schema",
-          detail: { operation: "data-query.get", idField: "id", inputField: "id" },
-        },
-      },
-      { name: "data-query.schema", owner: "data-query", entityKind: "view.query", description: "" },
-      { name: "data-query.get", owner: "data-query", entityKind: "view.query", description: "" },
-    ],
-    pages: [{ pageId: "catalog", href: "#catalog", page: { id: "catalog", route: { prefix: "catalog" }, nodes: [] } }],
-    invoke: () => Promise.resolve({}),
-    signal: new AbortController().signal,
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-    component: () => () => null,
-  };
+  const ctx = makeReturnCtx();
   assert.equal(isSafeReturnHref("#object/view.query/qry-glossary?q=term&offset=20", ctx), true);
   assert.equal(isSafeReturnHref("#catalog?area=domain", ctx), true);
   assert.equal(isSafeReturnHref("https://evil.test", ctx), false);

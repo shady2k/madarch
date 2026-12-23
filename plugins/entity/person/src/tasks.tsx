@@ -79,14 +79,24 @@ function ReadyTasks(p: { readonly context: UiComponentContext; readonly tasks: r
   const fields: readonly RowFieldMeta[] = cols.map((key) => ({ key, label: key, format: "text", sortable: true }));
   const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
   const CollectionView = p.context.component<UiCollectionViewProps>("ui.collection-view");
+  const limit = rows.length || 50;
   return (
     <>
       <TaskProgress context={p.context} tasks={p.tasks} />
       <CollectionView
-        data={{ rows, total: rows.length, fields }}
+        data={{
+          format: "row-set",
+          version: "1.0.0",
+          rows,
+          total: rows.length,
+          offset: 0,
+          limit,
+          fields,
+          source: { entityKind: "task", id: "task.list" },
+        }}
         views={[]}
         fields={fields}
-        state={{ search: "", offset: 0, limit: rows.length || 50, busy: false }}
+        state={{ search: "", offset: 0, limit, busy: false }}
         allowed={[]}
         onIntent={() => {}}
       />
