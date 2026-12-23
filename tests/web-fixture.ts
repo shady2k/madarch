@@ -1,13 +1,10 @@
 import "./dom.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { idSchema } from "../plugins/platform/automation-operations/src/automation.operation-schemas.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
-
-const testValidator = {
-  compile: () => () => {},
-  assertInput: () => {},
-};
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -50,7 +47,7 @@ export const sample: OperationProvider = {
       name: "sample.show",
       permission: "read",
       description: "Read a document",
-      inputSchema: emptySchema,
+      inputSchema: idSchema,
       handler: (input) =>
         Promise.resolve({
           input,
@@ -148,7 +145,7 @@ function sampleOperations(onAvailabilityRead: () => void): Plugin {
       }),
       subscribe: () => () => {},
     },
-    validator: testValidator,
+    validator: createContractValidator(),
     providers: [{ token: provider, owner: "sample", prefix: "sample" }],
   });
 }

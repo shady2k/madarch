@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { resolveSymbol } from "./fill-values.ts";
+import { propertyName, resolveSymbol } from "./fill-values.ts";
 import { loadTsOptions, TS_EXTS, walkFiles, type Violation } from "./scan.ts";
 
 const TARGET_ROOTS = ["packages", "plugins", "apps"];
@@ -18,18 +18,24 @@ interface PolicyContext {
   readonly violations: Violation[];
   readonly seen: Set<string>;
   readonly visited: Set<string>;
-  readonly mapSymbols: Set<ts.Symbol>;
+  readonly tableSymbols: Set<ts.Symbol>;
 }
 
-function propName(name: ts.PropertyName): string | undefined {
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text;
-  return undefined;
+interface EffectiveMember {
+  readonly sf: ts.SourceFile;
+  readonly prop: ts.ObjectLiteralElementLike;
+  readonly expr: ts.Expression | undefined;
 }
 
 function isAnyAssertion(node: ts.Expression): boolean {
   if (ts.isParenthesizedExpression(node)) return isAnyAssertion(node.expression);
   if (!ts.isAsExpression(node) && !ts.isTypeAssertionExpression(node)) return false;
   return node.type.kind === ts.SyntaxKind.AnyKeyword || isAnyAssertion(node.expression);
+}
+
+function isAnyType(type: ts.Type): boolean {
+  if ((type.flags & ts.TypeFlags.Any) === 0) return false;
+  return (type as { intrinsicName?: string }).intrinsicName !== "error";
 }
 
 function unwrapExpression(node: ts.Expression): ts.Expression {
@@ -57,6 +63,18 @@ function resolveVarInitializer(checker: ts.TypeChecker, node: ts.Node): ts.Expre
   return decl && ts.isVariableDeclaration(decl) ? decl.initializer : undefined;
 }
 
+function resolveStaticExpression(
+  checker: ts.TypeChecker,
+  expr: ts.Expression,
+  seen = new Set<ts.Node>(),
+): ts.Expression {
+  const val = unwrapExpression(expr);
+  if (!ts.isIdentifier(val) || seen.has(val)) return val;
+  seen.add(val);
+  const init = resolveVarInitializer(checker, val);
+  return init ? resolveStaticExpression(checker, init, seen) : val;
+}
+
 function relFile(root: string, sf: ts.SourceFile): string {
   return path.relative(root, sf.fileName).split(path.sep).join("/");
 }
@@ -70,41 +88,92 @@ function report(ctx: PolicyContext, sf: ts.SourceFile, rule: string, node: ts.No
   ctx.violations.push({ rule, file, line: lineNum, message });
 }
 
-function markMapSpreads(ctx: PolicyContext, obj: ts.ObjectLiteralExpression, seen: Set<ts.Symbol>): void {
-  for (const prop of obj.properties) {
-    if (ts.isSpreadAssignment(prop)) markMapTarget(ctx, prop.expression, seen);
+function once(ctx: PolicyContext, prefix: string, sf: ts.SourceFile, node: ts.Node): boolean {
+  const key = `${prefix}\0${sf.fileName}\0${String(node.getStart(sf))}`;
+  if (ctx.visited.has(key)) return false;
+  ctx.visited.add(key);
+  return true;
+}
+
+function isObjectValuesCall(node: ts.Expression): ts.Expression | undefined {
+  const val = unwrapExpression(node);
+  if (!ts.isCallExpression(val) || val.arguments.length !== 1) return undefined;
+  const callee = val.expression;
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    callee.expression.text === "Object" &&
+    callee.name.text === "values"
+  ) {
+    return val.arguments[0];
   }
+  return undefined;
 }
 
-function markMapSymbol(ctx: PolicyContext, symbol: ts.Symbol | undefined, seen: Set<ts.Symbol>): void {
-  if (!symbol || seen.has(symbol)) return;
-  seen.add(symbol);
-  ctx.mapSymbols.add(symbol);
-  const decl = symbol.valueDeclaration;
-  if (decl && ts.isVariableDeclaration(decl) && decl.initializer) markMapTarget(ctx, decl.initializer, seen);
+function isClosedHelperCall(ctx: PolicyContext, node: ts.Expression): ts.Expression | undefined {
+  const val = unwrapExpression(node);
+  if (!ts.isCallExpression(val) || val.arguments.length < 1) return undefined;
+  const callee = val.expression;
+  if (!ts.isIdentifier(callee)) return undefined;
+  const symbol = resolveValueSymbol(ctx.checker, callee);
+  const name = symbol?.getName() ?? callee.text;
+  if (name === "closed") return val.arguments[0];
+  return undefined;
 }
 
-function markMapTarget(ctx: PolicyContext, expr: ts.Expression, seen = new Set<ts.Symbol>()): void {
-  const val = unwrapExpression(expr);
-  if (ts.isObjectLiteralExpression(val)) {
-    markMapSpreads(ctx, val, seen);
+function isObjectSchemaType(ctx: PolicyContext, entry: EffectiveMember | undefined): boolean {
+  if (!entry?.expr) return false;
+  const val = resolveStaticExpression(ctx.checker, entry.expr);
+  if (ts.isStringLiteralLike(val)) return val.text === "object";
+  if (!ts.isArrayLiteralExpression(val) || val.elements.length !== 2) return false;
+  const parts = val.elements.map((el) => resolveStaticExpression(ctx.checker, el));
+  const texts = parts.map((p) => (ts.isStringLiteralLike(p) ? p.text : undefined));
+  return texts.includes("null") && texts.includes("object");
+}
+
+function resolveBoolean(ctx: PolicyContext, entry: EffectiveMember | undefined): boolean | undefined {
+  if (!entry?.expr) return undefined;
+  const val = resolveStaticExpression(ctx.checker, entry.expr);
+  if (val.kind === ts.SyntaxKind.FalseKeyword) return false;
+  if (val.kind === ts.SyntaxKind.TrueKeyword) return true;
+  return undefined;
+}
+
+function memberExpr(prop: ts.ObjectLiteralElementLike): ts.Expression | undefined {
+  if (ts.isPropertyAssignment(prop)) return prop.initializer;
+  if (ts.isShorthandPropertyAssignment(prop)) return prop.name;
+  return undefined;
+}
+
+function recordEffectiveMember(
+  ctx: PolicyContext,
+  sf: ts.SourceFile,
+  prop: ts.ObjectLiteralElementLike,
+  out: Map<string, EffectiveMember>,
+  seen: Set<ts.Node>,
+): void {
+  if (ts.isSpreadAssignment(prop)) {
+    const target = resolveStaticExpression(ctx.checker, prop.expression);
+    if (ts.isObjectLiteralExpression(target)) collectEffectiveMembers(ctx, target.getSourceFile(), target, out, seen);
     return;
   }
-  if (ts.isIdentifier(val)) markMapSymbol(ctx, resolveValueSymbol(ctx.checker, val), seen);
+  if (!ts.isMethodDeclaration(prop) && !ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) {
+    return;
+  }
+  const key = propertyName(ctx.checker, prop.name);
+  if (key) out.set(key, { sf, prop, expr: memberExpr(prop) });
 }
 
-function collectMapSymbols(ctx: PolicyContext, sf: ts.SourceFile): void {
-  const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAssignment(node)) {
-      const key = propName(node.name);
-      if (key && MAP_KEYS.has(key)) markMapTarget(ctx, node.initializer);
-    } else if (ts.isShorthandPropertyAssignment(node)) {
-      const key = propName(node.name);
-      if (key && MAP_KEYS.has(key)) markMapTarget(ctx, node.name);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
+function collectEffectiveMembers(
+  ctx: PolicyContext,
+  sf: ts.SourceFile,
+  obj: ts.ObjectLiteralExpression,
+  out: Map<string, EffectiveMember>,
+  seen: Set<ts.Node>,
+): void {
+  if (seen.has(obj)) return;
+  seen.add(obj);
+  for (const prop of obj.properties) recordEffectiveMember(ctx, sf, prop, out, seen);
 }
 
 function inspectPropertyMapMember(ctx: PolicyContext, sf: ts.SourceFile, prop: ts.ObjectLiteralElementLike): void {
@@ -116,9 +185,7 @@ function inspectPropertyMapMember(ctx: PolicyContext, sf: ts.SourceFile, prop: t
 function inspectPropertyMap(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
   const val = unwrapExpression(expr);
   if (ts.isIdentifier(val)) {
-    const visitKey = `map\0${sf.fileName}\0${String(val.getStart(sf))}\0${val.text}`;
-    if (ctx.visited.has(visitKey)) return;
-    ctx.visited.add(visitKey);
+    if (!once(ctx, "map", sf, val)) return;
     const init = resolveVarInitializer(ctx.checker, val);
     if (init) inspectPropertyMap(ctx, init.getSourceFile(), init);
     return;
@@ -127,12 +194,35 @@ function inspectPropertyMap(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expr
   for (const prop of val.properties) inspectPropertyMapMember(ctx, sf, prop);
 }
 
-function inspectElements(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
+function inspectSchemaTableMember(ctx: PolicyContext, sf: ts.SourceFile, prop: ts.ObjectLiteralElementLike): void {
+  if (ts.isPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.initializer);
+  else if (ts.isShorthandPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.name);
+  else if (ts.isSpreadAssignment(prop)) inspectSchemaTable(ctx, sf, prop.expression);
+}
+
+function inspectSchemaTable(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
   const val = unwrapExpression(expr);
   if (ts.isIdentifier(val)) {
-    const visitKey = `arr\0${sf.fileName}\0${String(val.getStart(sf))}\0${val.text}`;
-    if (ctx.visited.has(visitKey)) return;
-    ctx.visited.add(visitKey);
+    const symbol = resolveValueSymbol(ctx.checker, val);
+    if (symbol) ctx.tableSymbols.add(symbol);
+    if (!once(ctx, "table", sf, val)) return;
+    const init = resolveVarInitializer(ctx.checker, val);
+    if (init) inspectSchemaTable(ctx, init.getSourceFile(), init);
+    return;
+  }
+  if (!ts.isObjectLiteralExpression(val)) return;
+  for (const prop of val.properties) inspectSchemaTableMember(ctx, sf, prop);
+}
+
+function inspectElements(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
+  const valuesArg = isObjectValuesCall(expr);
+  if (valuesArg) {
+    inspectSchemaTable(ctx, sf, valuesArg);
+    return;
+  }
+  const val = unwrapExpression(expr);
+  if (ts.isIdentifier(val)) {
+    if (!once(ctx, "arr", sf, val)) return;
     const init = resolveVarInitializer(ctx.checker, val);
     if (init) inspectElements(ctx, init.getSourceFile(), init);
     return;
@@ -144,69 +234,63 @@ function inspectElements(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Express
   }
 }
 
-function inspectChildSchemas(
-  ctx: PolicyContext,
-  sf: ts.SourceFile,
-  key: string,
-  init: ts.Expression,
-  val: ts.Expression,
-): void {
+function inspectChildSchemas(ctx: PolicyContext, sf: ts.SourceFile, key: string, expr: ts.Expression): void {
+  const val = unwrapExpression(expr);
   if (MAP_KEYS.has(key)) {
-    inspectPropertyMap(ctx, sf, init);
+    inspectPropertyMap(ctx, sf, expr);
     return;
   }
   if (key === "items") {
     if (ts.isArrayLiteralExpression(val)) inspectElements(ctx, sf, val);
-    else inspectSchemaExpression(ctx, sf, init);
+    else inspectSchemaExpression(ctx, sf, expr);
     return;
   }
-  if (ARRAY_SCHEMA_KEYS.has(key)) inspectElements(ctx, sf, init);
+  if (ARRAY_SCHEMA_KEYS.has(key)) inspectElements(ctx, sf, expr);
 }
 
-function inspectSchemaPropertyValue(
+function checkClosedness(
   ctx: PolicyContext,
   sf: ts.SourceFile,
-  key: string | undefined,
-  prop: ts.PropertyAssignment,
+  obj: ts.ObjectLiteralExpression,
+  effective: Map<string, EffectiveMember>,
 ): void {
-  if (isAnyAssertion(prop.initializer)) {
-    report(ctx, sf, RULE_ANY, prop.initializer, "any type assertion is forbidden in operation inputSchema");
-  }
-  const val = unwrapExpression(prop.initializer);
-  if (key === "additionalProperties" && val.kind === ts.SyntaxKind.TrueKeyword) {
-    report(ctx, sf, RULE_OPEN, prop, "additionalProperties: true is forbidden in operation inputSchema");
-  }
-  if (key === "type" && ts.isStringLiteral(val) && val.text === "any") {
-    report(ctx, sf, RULE_ANY, prop, 'type: "any" is forbidden in operation inputSchema');
-  }
-  if (key) inspectChildSchemas(ctx, sf, key, prop.initializer, val);
-}
-
-function inspectSchemaMemberValue(
-  ctx: PolicyContext,
-  sf: ts.SourceFile,
-  key: string | undefined,
-  prop: ts.MethodDeclaration | ts.PropertyAssignment | ts.ShorthandPropertyAssignment,
-): void {
-  if (ts.isPropertyAssignment(prop)) {
-    inspectSchemaPropertyValue(ctx, sf, key, prop);
+  const addProp = effective.get("additionalProperties");
+  const addBool = resolveBoolean(ctx, addProp);
+  if (isObjectSchemaType(ctx, effective.get("type"))) {
+    if (addBool !== false) {
+      const target = addProp ?? { sf, prop: obj };
+      const message =
+        addBool === true
+          ? "additionalProperties: true is forbidden in operation inputSchema"
+          : "Object schema must set additionalProperties: false";
+      report(ctx, target.sf, RULE_OPEN, target.prop, message);
+    }
     return;
   }
-  if (ts.isShorthandPropertyAssignment(prop) && key) {
-    if (MAP_KEYS.has(key)) inspectPropertyMap(ctx, sf, prop.name);
-    else if (ARRAY_SCHEMA_KEYS.has(key)) inspectElements(ctx, sf, prop.name);
+  if (addBool === true && addProp) {
+    report(
+      ctx,
+      addProp.sf,
+      RULE_OPEN,
+      addProp.prop,
+      "additionalProperties: true is forbidden in operation inputSchema",
+    );
   }
 }
 
-function inspectSchemaMember(ctx: PolicyContext, sf: ts.SourceFile, prop: ts.ObjectLiteralElementLike): void {
-  if (!ts.isMethodDeclaration(prop) && !ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) {
-    return;
-  }
-  const key = propName(prop.name);
+function inspectEffectiveEntry(ctx: PolicyContext, key: string, entry: EffectiveMember): void {
   if (key === "parse") {
-    report(ctx, sf, RULE_PARSE, prop, "Legacy { parse } validator is forbidden in operation inputSchema");
+    report(ctx, entry.sf, RULE_PARSE, entry.prop, "Legacy { parse } validator is forbidden in operation inputSchema");
   }
-  inspectSchemaMemberValue(ctx, sf, key, prop);
+  if (!entry.expr) return;
+  if (isAnyAssertion(entry.expr)) {
+    report(ctx, entry.sf, RULE_ANY, entry.expr, "any type assertion is forbidden in operation inputSchema");
+  }
+  const resolved = resolveStaticExpression(ctx.checker, entry.expr);
+  if (key === "type" && ts.isStringLiteralLike(resolved) && resolved.text === "any") {
+    report(ctx, entry.sf, RULE_ANY, entry.prop, 'type: "any" is forbidden in operation inputSchema');
+  }
+  inspectChildSchemas(ctx, entry.sf, key, entry.expr);
 }
 
 function inspectSchemaObject(ctx: PolicyContext, sf: ts.SourceFile, obj: ts.ObjectLiteralExpression): void {
@@ -214,7 +298,20 @@ function inspectSchemaObject(ctx: PolicyContext, sf: ts.SourceFile, obj: ts.Obje
     report(ctx, sf, RULE_EMPTY, obj, "Empty object literal {} is forbidden in operation inputSchema");
     return;
   }
-  for (const prop of obj.properties) inspectSchemaMember(ctx, sf, prop);
+  const effective = new Map<string, EffectiveMember>();
+  collectEffectiveMembers(ctx, sf, obj, effective, new Set());
+  for (const [key, entry] of effective) inspectEffectiveEntry(ctx, key, entry);
+  checkClosedness(ctx, sf, obj, effective);
+}
+
+function checkAnyAtPosition(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
+  if (isAnyAssertion(expr)) {
+    report(ctx, sf, RULE_ANY, expr, "any type assertion is forbidden in operation inputSchema");
+    return;
+  }
+  if (isAnyType(ctx.checker.getTypeAtLocation(expr))) {
+    report(ctx, sf, RULE_ANY, expr, "any type is forbidden in operation inputSchema");
+  }
 }
 
 function inspectSchemaExpression(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
@@ -226,32 +323,69 @@ function inspectSchemaExpression(ctx: PolicyContext, sf: ts.SourceFile, expr: ts
     inspectSchemaObject(ctx, sf, val);
     return;
   }
+  if (ts.isElementAccessExpression(val)) {
+    inspectSchemaTable(ctx, sf, val.expression);
+    return;
+  }
+  const closedArg = isClosedHelperCall(ctx, val);
+  if (closedArg) {
+    inspectPropertyMap(ctx, sf, closedArg);
+    return;
+  }
   if (!ts.isIdentifier(val)) return;
-  const visitKey = `schema\0${sf.fileName}\0${String(val.getStart(sf))}\0${val.text}`;
-  if (ctx.visited.has(visitKey)) return;
-  ctx.visited.add(visitKey);
+  if (!once(ctx, "schema", sf, val)) return;
   const init = resolveVarInitializer(ctx.checker, val);
   if (init) inspectSchemaExpression(ctx, init.getSourceFile(), init);
 }
 
-function checkSchemaDecl(ctx: PolicyContext, sf: ts.SourceFile, decl: ts.VariableDeclaration): void {
-  if (!decl.initializer) return;
-  const symbol = ctx.checker.getSymbolAtLocation(decl.name);
-  if (symbol && ctx.mapSymbols.has(symbol)) return;
-  const val = unwrapExpression(decl.initializer);
-  if (ts.isObjectLiteralExpression(val)) inspectSchemaExpression(ctx, sf, decl.initializer);
-  else if (ts.isArrayLiteralExpression(val)) inspectElements(ctx, sf, val);
+function isExported(stmt: ts.VariableStatement): boolean {
+  return stmt.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword) ?? false;
 }
 
-function checkSchemaFileTopLevel(ctx: PolicyContext, sf: ts.SourceFile): void {
+function exportedDeclarations(sf: ts.SourceFile): ts.VariableDeclaration[] {
+  const out: ts.VariableDeclaration[] = [];
   for (const stmt of sf.statements) {
-    if (!ts.isVariableStatement(stmt)) continue;
-    for (const decl of stmt.declarationList.declarations) checkSchemaDecl(ctx, sf, decl);
+    if (ts.isVariableStatement(stmt) && isExported(stmt)) out.push(...stmt.declarationList.declarations);
+  }
+  return out;
+}
+
+function markSchemaTableDecl(ctx: PolicyContext, decl: ts.VariableDeclaration): void {
+  const valuesArg = decl.initializer ? isObjectValuesCall(decl.initializer) : undefined;
+  const target = valuesArg ? unwrapExpression(valuesArg) : undefined;
+  if (!target || !ts.isIdentifier(target)) return;
+  const symbol = resolveValueSymbol(ctx.checker, target);
+  if (symbol) ctx.tableSymbols.add(symbol);
+}
+
+function markSchemaTablesInFile(ctx: PolicyContext, sf: ts.SourceFile): void {
+  for (const decl of exportedDeclarations(sf)) markSchemaTableDecl(ctx, decl);
+}
+
+function checkExportedSchemaDecl(ctx: PolicyContext, sf: ts.SourceFile, decl: ts.VariableDeclaration): void {
+  if (!decl.initializer) return;
+  const name = ts.isIdentifier(decl.name) ? decl.name.text : undefined;
+  if (name === "operationSchemas") {
+    inspectElements(ctx, sf, decl.initializer);
+    return;
+  }
+  const symbol = ctx.checker.getSymbolAtLocation(decl.name);
+  if (symbol && ctx.tableSymbols.has(symbol)) {
+    inspectSchemaTable(ctx, sf, decl.initializer);
+    return;
+  }
+  const val = unwrapExpression(decl.initializer);
+  if (ts.isObjectLiteralExpression(val) || isClosedHelperCall(ctx, val)) {
+    inspectSchemaExpression(ctx, sf, decl.initializer);
   }
 }
 
+function checkSchemaFileExports(ctx: PolicyContext, sf: ts.SourceFile): void {
+  for (const decl of exportedDeclarations(sf)) checkExportedSchemaDecl(ctx, sf, decl);
+}
+
 function checkInputSchemaSignature(ctx: PolicyContext, sf: ts.SourceFile, node: ts.PropertySignature): void {
-  if (node.type?.kind === ts.SyntaxKind.AnyKeyword) {
+  if (node.type && isAnyType(ctx.checker.getTypeFromTypeNode(node.type))) {
     report(ctx, sf, RULE_ANY, node.type, "any type annotation is forbidden");
   }
 }
@@ -260,14 +394,19 @@ function checkInputSchemaProperty(ctx: PolicyContext, sf: ts.SourceFile, node: t
   if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node) && !ts.isPropertySignature(node)) {
     return false;
   }
-  if (propName(node.name) !== "inputSchema") return false;
-  if (ts.isPropertySignature(node)) checkInputSchemaSignature(ctx, sf, node);
-  else inspectSchemaExpression(ctx, sf, ts.isPropertyAssignment(node) ? node.initializer : node.name);
+  if (propertyName(ctx.checker, node.name) !== "inputSchema") return false;
+  if (ts.isPropertySignature(node)) {
+    checkInputSchemaSignature(ctx, sf, node);
+    return true;
+  }
+  const expr = ts.isPropertyAssignment(node) ? node.initializer : node.name;
+  checkAnyAtPosition(ctx, sf, expr);
+  inspectSchemaExpression(ctx, sf, expr);
   return true;
 }
 
 function checkFile(ctx: PolicyContext, sf: ts.SourceFile): void {
-  if (sf.fileName.endsWith(".operation-schemas.ts")) checkSchemaFileTopLevel(ctx, sf);
+  if (sf.fileName.endsWith(".operation-schemas.ts")) checkSchemaFileExports(ctx, sf);
   const visit = (node: ts.Node): void => {
     if (checkInputSchemaProperty(ctx, sf, node)) return;
     ts.forEachChild(node, visit);
@@ -291,12 +430,14 @@ export function checkOperationSchemaPolicy(root: string): Violation[] {
     violations: [],
     seen: new Set(),
     visited: new Set(),
-    mapSymbols: new Set(),
+    tableSymbols: new Set(),
   };
   const sources = files
     .map((file) => program.getSourceFile(path.resolve(realRoot, file)))
     .filter((sf) => sf !== undefined);
-  for (const sf of sources) collectMapSymbols(ctx, sf);
+  for (const sf of sources) {
+    if (sf.fileName.endsWith(".operation-schemas.ts")) markSchemaTablesInFile(ctx, sf);
+  }
   for (const sf of sources) checkFile(ctx, sf);
   return ctx.violations;
 }

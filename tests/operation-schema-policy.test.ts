@@ -254,3 +254,76 @@ test("updateNavigationSchema accepts internal newlines matching trim() contract"
     validate({ pages: ["a"], views: [], extra: true });
   }).toThrow("Invalid input");
 });
+
+test("enforces object closedness across missing, constant, and spread additionalProperties", () => {
+  expect(
+    scan(
+      `export const op = { inputSchema: { type: "object", additionalProperties: false, properties: { nested: { type: "object", properties: { a: { type: "string" } } } } } };`,
+    ),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const ALLOW = true;
+export const op = { inputSchema: { type: "object", additionalProperties: ALLOW } };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const CLOSED = false;
+export const op = { inputSchema: { type: "object", additionalProperties: CLOSED } };`),
+  ).toEqual([]);
+  expect(
+    scan(`const openBase = { type: "object", additionalProperties: true } as const;
+export const op = { inputSchema: { ...openBase, properties: { a: { type: "string" } } } };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const openBase = { type: "object", additionalProperties: true } as const;
+export const op = { inputSchema: { ...openBase, additionalProperties: false, properties: { a: { type: "string" } } } };`),
+  ).toEqual([]);
+  expect(scan(`export const op = { inputSchema: { type: ["object", "null"] } };`)).toEqual([
+    "operation-schema/open-schema",
+  ]);
+});
+
+test("checks schema tables via indexed access and Object.values without misclassifying enum constants", () => {
+  expect(
+    scanFiles({
+      "plugins/demo/src/demo.operation-schemas.ts": `export const placementInputs = {
+  ok: { type: "object", additionalProperties: false },
+  bad: { type: "object", additionalProperties: false, properties: { x: { type: "object", additionalProperties: true } } },
+} as const;
+export const operationSchemas = Object.values(placementInputs);`,
+    }),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scanFiles({
+      "plugins/demo/src/tables.ts": `export const placementInputs = {
+  ok: { type: "object", additionalProperties: false },
+  bad: { type: "object", additionalProperties: false, properties: { x: { type: "object" } } },
+} as const;`,
+      "plugins/demo/src/index.ts": `import { placementInputs } from "./tables.ts";
+export function op(action: "ok" | "bad") {
+  return { name: "demo.table", inputSchema: placementInputs[action] };
+}`,
+    }),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(
+      `const enumValues = [{}] as const;
+export const s = { type: "object", additionalProperties: false, enum: enumValues } as const;`,
+      "plugins/demo/src/demo.operation-schemas.ts",
+    ),
+  ).toEqual([]);
+});
+
+test("checks resolved any types and computed literal inputSchema property names", () => {
+  expect(
+    scan(`type Unchecked = any;
+const schema: Unchecked = { type: "string" };
+export const op = { name: "demo.anyAlias", inputSchema: schema };`),
+  ).toEqual(["operation-schema/any-schema"]);
+  expect(
+    scan(`type Unchecked = any;
+export interface Op { inputSchema: Unchecked; }`),
+  ).toEqual(["operation-schema/any-schema"]);
+  expect(scan(`export const op = { ["inputSchema"]: { parse: (x: unknown) => x } };`)).toEqual([
+    "operation-schema/legacy-parse",
+  ]);
+});

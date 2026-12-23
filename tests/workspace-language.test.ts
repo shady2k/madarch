@@ -253,3 +253,36 @@ void test("workspace.update-settings requires workspace.write permission", async
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+void test("workspace.update-navigation returns the stored frozen snapshot", async () => {
+  const dir = makeTempDir("madarch-nav-snapshot-");
+  fs.writeFileSync(
+    path.join(dir, "workspaces.json"),
+    JSON.stringify({
+      lastWorkspaceId: "madarch",
+      workspaces: [
+        { id: "madarch", name: "madarch", contentLanguage: "en", plugins: [], createdAt: "t1", updatedAt: "t1" },
+      ],
+    }),
+  );
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"], "madarch");
+  try {
+    const pages = ["catalog", "docs"];
+    const views = [{ operation: "task.list", view: "board" }];
+    const committed = await env.call<{ outcome: string; value: { pages: string[]; views: unknown[] } }>(
+      "workspace.update-navigation",
+      { pages, views },
+    );
+    assert.equal(committed.outcome, "committed");
+    pages.push("mutated");
+    views.push({ operation: "task.list", view: "mutated" });
+    assert.deepEqual(committed.value.pages, ["catalog", "docs"]);
+    assert.deepEqual(committed.value.views, [{ operation: "task.list", view: "board" }]);
+    const read = await env.call<{ navigation: { pages: string[]; views: unknown[] } }>("workspace.navigation", {});
+    assert.deepEqual(committed.value, read.navigation);
+    assert.equal(Object.isFrozen(committed.value), true);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

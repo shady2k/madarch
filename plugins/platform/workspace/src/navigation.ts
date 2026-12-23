@@ -52,8 +52,9 @@ function writeNavigation({ store }: NavigationOptions): OperationSpec {
     inputExample: { pages: ["catalog"], views: [{ operation: "task.list", view: "board" }] },
     handler(input, ctx) {
       ctx.signal.throwIfAborted();
-      const navigation = input as WorkspaceNavigation;
-      store.updateSettings(ctx.workspaceId, { navigation });
+      const inputNav = input as WorkspaceNavigation;
+      const updated = store.updateSettings(ctx.workspaceId, { navigation: inputNav });
+      const navigation = updated.navigation ?? parseNavigation(inputNav);
       return Promise.resolve({ outcome: "committed" as const, value: navigation });
     },
   };
