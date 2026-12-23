@@ -5,8 +5,9 @@ import type {
   UiFieldLabelProps,
   UiFormProps,
   UiInputProps,
+  UiPageHeaderProps,
 } from "@madarch/contract-ui";
-import { SECTION_CLS, SECTION_TITLE_CLS } from "./layout.ts";
+import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 
 export function PairingForm({ context }: { readonly context: UiComponentContext }): ReactElement {
@@ -14,6 +15,7 @@ export function PairingForm({ context }: { readonly context: UiComponentContext 
   const Form = context.component<UiFormProps>("ui.form");
   const Label = context.component<UiFieldLabelProps>("ui.field-label");
   const Input = context.component<UiInputProps>("ui.input");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const [status, setStatus] = useState("");
   const [code, setCode] = useState("");
   const onCode = (e: { target: { value: string } }) => {
@@ -30,7 +32,7 @@ export function PairingForm({ context }: { readonly context: UiComponentContext 
   };
   return (
     <section className={SECTION_CLS}>
-      <h2 className={SECTION_TITLE_CLS}>{t("pairing-title")}</h2>
+      <PageHeader variant="section" title={t("pairing-title")} />
       <Form onSubmit={(e) => void submit(e)}>
         <Label stacked small>
           {t("pairing-code")}
@@ -40,7 +42,7 @@ export function PairingForm({ context }: { readonly context: UiComponentContext 
           {t("pairing-approve")}
         </Button>
         {status ? (
-          <p role="status" className="m-0 text-[var(--fs-small)] text-secondary">
+          <p role="status" className="m-0 text-small text-secondary">
             {status}
           </p>
         ) : null}

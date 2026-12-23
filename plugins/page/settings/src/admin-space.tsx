@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
-import type { UiComponentContext } from "@madarch/contract-ui";
+import type { UiComponentContext, UiPageHeaderProps } from "@madarch/contract-ui";
 import { LanguageControls } from "./language-controls.tsx";
-import { SECTION_CLS, SECTION_TITLE_CLS } from "./layout.ts";
+import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 import { templateDisplayName, type TemplateInfo, type WorkspaceInfo } from "./model.ts";
 import { TemplateEditor } from "./template-editor.tsx";
@@ -12,8 +12,8 @@ const ROW_CLS =
 function DetailRow({ label, value }: { readonly label: string; readonly value: string }): ReactElement {
   return (
     <div className={ROW_CLS}>
-      <span className="text-[var(--fs-small)] text-secondary">{label}</span>
-      <span className="text-[var(--fs-body)] text-ink">{value}</span>
+      <span className="text-small text-secondary">{label}</span>
+      <span className="text-body text-ink">{value}</span>
     </div>
   );
 }
@@ -41,11 +41,12 @@ function WorkspaceLanguages({
   readonly canEdit: boolean;
 }): ReactElement | null {
   if (!p.workspace) return null;
+  const PageHeader = p.context.component<UiPageHeaderProps>("ui.page-header");
   const { id, contentLanguage, translationLanguages } = p.workspace;
   const props = { context: p.context, canEdit, onSaved: p.onSaved };
   return (
     <section className={SECTION_CLS}>
-      <h2 className={SECTION_TITLE_CLS}>{t("languages")}</h2>
+      <PageHeader variant="section" title={t("languages")} />
       <LanguageControls
         key={JSON.stringify([id, "single", contentLanguage])}
         mode="single"
@@ -63,18 +64,16 @@ function WorkspaceLanguages({
 }
 
 export function WorkspaceSection(p: SectionProps): ReactElement {
+  const PageHeader = p.context.component<UiPageHeaderProps>("ui.page-header");
   const f = workspaceFlags(p.context, p.workspace, p.template);
   return (
     <>
       <section className="min-w-0">
-        <h2 className={SECTION_TITLE_CLS}>{t("space")}</h2>
-        <p className="mb-2.5 mt-1 text-[var(--fs-body)] text-secondary">{t("admin-scope")}</p>
-        {!p.workspace ? <p className="text-[var(--fs-small)] text-muted">{t("workspace-unavailable")}</p> : null}
+        <PageHeader variant="section" title={t("space")} description={t("admin-scope")} className="mb-2.5" />
+        {!p.workspace ? <p className="text-small text-muted">{t("workspace-unavailable")}</p> : null}
         <DetailRow label={t("name")} value={p.workspace?.name ?? "—"} />
         <DetailRow label={t("template")} value={templateDisplayName(p.workspace?.template, p.template)} />
-        {!f.canEditLang ? (
-          <p className="mb-0 mt-2 text-[var(--fs-small)] text-secondary">{t("admin-readonly")}</p>
-        ) : null}
+        {!f.canEditLang ? <p className="mb-0 mt-2 text-small text-secondary">{t("admin-readonly")}</p> : null}
         {f.canEditTemplate && p.template ? (
           <TemplateEditor context={p.context} template={p.template} onSaved={p.onSaved} />
         ) : null}

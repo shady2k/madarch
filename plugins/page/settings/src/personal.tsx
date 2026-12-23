@@ -1,6 +1,12 @@
 import { localization } from "@madarch/contract-i18n";
 import { useSyncExternalStore, type ReactElement } from "react";
-import { colorTheme, type UiButtonProps, type UiColorTheme, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  colorTheme,
+  type UiButtonProps,
+  type UiColorTheme,
+  type UiComponentContext,
+  type UiPageHeaderProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 const emptySubscribe = () => () => {};
 const defaultLanguage = () => "en";
@@ -32,7 +38,7 @@ function ChoiceRow({
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className={ROW_CLS}>
-      <span className="text-[var(--fs-small)] text-secondary">{label}</span>
+      <span className="text-small text-secondary">{label}</span>
       <div className="flex flex-wrap items-center gap-1.5">
         {options.map(([code, text]) => (
           <Button
@@ -54,6 +60,7 @@ function ChoiceRow({
   );
 }
 export function PersonalSettings({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const runtime = localization();
   const language = useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
   const theme = useSyncExternalStore(colorTheme.subscribe, colorTheme.read, defaultTheme);
@@ -63,10 +70,7 @@ export function PersonalSettings({ context }: { readonly context: UiComponentCon
   };
   return (
     <div role="tabpanel" className="pref-personal mt-5 max-w-[630px]">
-      <h2 className="m-0 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
-        {t("interface")}
-      </h2>
-      <p className="mb-2.5 mt-1 text-[var(--fs-body)] text-secondary">{t("personal-note")}</p>
+      <PageHeader variant="section" title={t("interface")} description={t("personal-note")} className="mb-2.5" />
       <ChoiceRow
         context={context}
         label={t("theme")}
@@ -86,7 +90,7 @@ export function PersonalSettings({ context }: { readonly context: UiComponentCon
         disabled={!runtime}
         onPick={(code) => runtime?.select(code)}
       />
-      {!runtime ? <p className="mt-3 text-[var(--fs-small)] text-secondary">{t("locale-unavailable")}</p> : null}
+      {!runtime ? <p className="mt-3 text-small text-secondary">{t("locale-unavailable")}</p> : null}
     </div>
   );
 }

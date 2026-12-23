@@ -79,7 +79,7 @@ function EditorForm(p: {
         {t("save")}
       </Button>
       {p.status ? (
-        <p role="status" className="m-0 text-[var(--fs-small)] text-secondary">
+        <p role="status" className="m-0 text-small text-secondary">
           {p.status}
         </p>
       ) : null}

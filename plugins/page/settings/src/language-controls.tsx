@@ -73,7 +73,7 @@ function LanguageField({ p, helpId, state: s }: FieldProps): ReactElement {
           }}
         />
       </Label>
-      <p id={helpId} className="m-0 mt-1.5 text-[var(--fs-small)] text-secondary [overflow-wrap:anywhere]">
+      <p id={helpId} className="m-0 mt-1.5 text-small text-secondary [overflow-wrap:anywhere]">
         {single ? t("content-language-help") : t("translation-languages-help")}
       </p>
     </div>
@@ -107,7 +107,7 @@ export function LanguageControls(p: Props): ReactElement {
       <LanguageField p={p} helpId={useId()} state={s} />
       {p.canEdit && s.dirty ? <EditorActions context={p.context} state={s} /> : null}
       {s.status ? (
-        <p role="status" className="m-0 text-[var(--fs-small)] text-secondary">
+        <p role="status" className="m-0 text-small text-secondary">
           {s.status}
         </p>
       ) : null}

@@ -30,7 +30,7 @@ export default function BadgePlugin({ context, props }: UiReactComponentProps<Ui
       "data-status": String(status),
       ...(wrap ? { "data-wrap": "true" } : {}),
       className: cn(
-        "ui-badge inline-flex items-center rounded-[var(--radius-pill)] border px-[6px] text-[var(--fs-badge)] font-medium",
+        "ui-badge inline-flex items-center rounded-[var(--radius-pill)] border px-[6px] text-badge font-medium",
         wrap
           ? "h-auto min-w-0 max-w-full shrink whitespace-normal [overflow-wrap:anywhere] py-0.5 leading-[1.35]"
           : "h-5 shrink-0 whitespace-nowrap leading-none",
