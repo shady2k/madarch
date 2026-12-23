@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import { messages } from "@madarch/contract-i18n";
 import type {
   UiButtonProps,
@@ -31,6 +31,7 @@ function SelectionTitle({ context, item }: { readonly context: Ctx; readonly ite
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   const { label, aboutHref, onAbout } = item;
+  const trigger = useRef<HTMLButtonElement>(null);
   const about = t("about", { name: label });
   return (
     <span className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
@@ -41,13 +42,14 @@ function SelectionTitle({ context, item }: { readonly context: Ctx; readonly ite
         </Button>
       ) : onAbout ? (
         <Button
+          ref={trigger}
           size="icon-sm"
           variant="ghost"
           aria-label={about}
           title={about}
           className="shrink-0"
-          onClick={(event) => {
-            onAbout(event.currentTarget);
+          onClick={() => {
+            if (trigger.current) onAbout(trigger.current);
           }}
         >
           <Icon name="info" size={16} />

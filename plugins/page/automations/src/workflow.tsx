@@ -16,7 +16,6 @@ import {
   labelOf,
   RunRow,
   workflowTitle,
-  type Bindings,
   type Row,
 } from "./rows.tsx";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";

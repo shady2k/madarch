@@ -1,24 +1,9 @@
 import type * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import { CronExpressionParser } from "cron-parser";
-import {
-  emptySchema,
-  idSchema,
-  revisionSchema,
-  ruleSchema,
-  schedulePreviewSchema,
-  updateSchema,
-} from "./automation.operation-schemas.ts";
+import { idSchema, schedulePreviewSchema } from "./automation.operation-schemas.ts";
 import { AUTO_LOC, listOp, operation } from "./operations-factory.ts";
-import {
-  parseEmpty,
-  parseId,
-  parseRevision,
-  parseRule,
-  parseSchedulePreview,
-  parseUpdate,
-  validateRule,
-} from "./rule-input.ts";
+import { parseId, parseSchedulePreview } from "./rule-input.ts";
 
 export function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
   return [

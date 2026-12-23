@@ -44,7 +44,7 @@ function SelectionControls({
         }}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="secondary" onClick={onSelectAll} disabled={totalCount === 0}>
+        <Button size="sm" variant="outline" onClick={onSelectAll} disabled={totalCount === 0}>
           {t("select-all")}
         </Button>
         <Button size="sm" variant="ghost" onClick={onClear} disabled={selectedCount === 0}>

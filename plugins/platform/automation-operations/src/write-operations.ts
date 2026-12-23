@@ -78,7 +78,7 @@ function deleteRule(store: A.AutomationStore): O.OperationSpec {
     },
   );
 }
-export export function writes(
+export function writes(
   store: A.AutomationStore,
   resolvePermissions: ResolvePermissions,
   workflows: ResolveWorkflows,
@@ -111,25 +111,4 @@ export export function writes(
     ensureDefaults(store, resolvePermissions, workflows),
     deleteRule(store),
   ];
-}
-export function createAutomationOperations(
-  resolvePermissions: ResolvePermissions,
-  workflows: ResolveWorkflows = () => [],
-): Plugin {
-  return {
-    manifest: {
-      version: "0.1.0",
-      id: "automation-operations",
-      requires: [A.automationStore],
-      provides: [automationOperations],
-    },
-    setup(ctx) {
-      const store = ctx.get(A.automationStore);
-      if (!store) throw new Error("Automation storage unavailable");
-      ctx.provide(automationOperations, {
-        ...binding,
-        operations: [...reads(store), ...writes(store, resolvePermissions, workflows)],
-      });
-    },
-  };
 }
