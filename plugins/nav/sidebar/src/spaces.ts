@@ -90,6 +90,10 @@ function getSharedCounts(
       return new Map<string, number>();
     });
     byInvoke.set(invoke, pending);
+    const cached = pending;
+    void cached.then(() => {
+      if (byInvoke.get(invoke) === cached) byInvoke.delete(invoke);
+    });
   }
   return pending;
 }
@@ -115,7 +119,7 @@ export function useSectionCounts(
     return () => {
       active = false;
     };
-  }, [operations, invoke, groups, config, signal]);
+  }, [operations, invoke, groups, config, signal, context.route]);
 
   return result?.operations === operations ? result.counts : new Map();
 }

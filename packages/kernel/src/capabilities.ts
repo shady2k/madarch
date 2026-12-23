@@ -155,3 +155,15 @@ export function admitProvide<T>(caps: FrozenCaps, token: ServiceToken<T>, value:
   }
   return service;
 }
+
+function readMember(value: unknown, key: string): unknown {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return undefined;
+  return Reflect.get(value, key);
+}
+
+export function requireMethods<T>(token: ServiceToken<T>, value: T): void {
+  for (const method of token.contract?.requiredMethods ?? []) {
+    const member = method.split(".").reduce<unknown>(readMember, value);
+    if (typeof member !== "function") throw new Error(`Incomplete service: ${token.name}.${method}`);
+  }
+}

@@ -1,3 +1,11 @@
+export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
+export type {
+  UiPluginDependency,
+  UiPluginDirectoryItem,
+  UiPluginDirectoryProps,
+  UiPluginSwitchProps,
+  UiPluginSwitchState,
+} from "./plugin-directory.ts";
 export type {
   RelationReference,
   Renderer,
@@ -22,6 +30,7 @@ export {
   readProvenance,
   provenanceProps,
   createRequestId,
+  fillTarget,
   invokeFormWrite,
   FACET_CLASSES,
   facetForGroup,

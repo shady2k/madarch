@@ -70,6 +70,9 @@ function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin"
   };
 }
 
+const catalogVisibility = (meta: Record<string, unknown>) =>
+  meta.catalogService === true ? { catalogService: true } : {};
+
 function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirName: string): CatalogItem {
   const meta = isRecord(raw.madarch) ? raw.madarch : {};
   const kind = category === "preset" || meta.kind === "template" ? "template" : "plugin";
@@ -84,6 +87,7 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
     category,
     source: "builtin",
     builtin: true,
+    ...catalogVisibility(meta),
     ...optionalMeta(meta, kind),
   });
 }

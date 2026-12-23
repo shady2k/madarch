@@ -14,8 +14,10 @@ type Item = { label: string; description?: string; date: string; href: string };
 export const has = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
 const read = async (ctx: UiComponentContext, name: string, input: object) =>
   has(ctx, name) ? record(await ctx.invoke(name, input, ctx.signal).catch(() => null)) : undefined;
-const optRead = (ctx: UiComponentContext, r: Row | undefined) =>
-  r ? read(ctx, strOf(r, "operation"), record(r.input) ?? {}) : Promise.resolve(undefined);
+const optRead = (ctx: UiComponentContext, r: Row | undefined, counts?: Row) =>
+  r && counts?.[strOf(r, "operation")] !== 0
+    ? read(ctx, strOf(r, "operation"), record(r.input) ?? {})
+    : Promise.resolve(undefined);
 const firstStr = (row: Row | undefined, keys: readonly string[]) =>
   keys.map((k) => str(row?.[k])).find((v): v is string => v !== undefined);
 const optDesc = (d: string | undefined, label: string) => (d && d !== label ? { description: d } : {});
@@ -39,7 +41,7 @@ async function loadCard(ctx: UiComponentContext, item: ListItem, cfg: HomeConfig
     title,
     href,
     items: items ?? [],
-    emptyMessage: items ? t("empty-section") : t("unavailable-section"),
+    unavailable: items === undefined,
   };
 }
 async function loadSection(
@@ -47,11 +49,13 @@ async function loadSection(
   sec: HomeSectionConfig,
   cfg: HomeConfig,
   hrefs: ReadonlyMap<string, string>,
+  counts: Row | undefined,
 ) {
   const hrefOf = (op: string) => hrefs.get(op) ?? hashHref("catalog");
   const hasLinks = sec.items.some((i) => i.kind === "link");
+  const visible = (op: string) => has(ctx, op) && counts?.[op] !== 0;
   const links = sec.items.flatMap((i) => {
-    if (i.kind !== "link" || !has(ctx, i.operation)) return [];
+    if (i.kind !== "link" || !visible(i.operation)) return [];
     const qs = new URLSearchParams(i.query).toString();
     return [{ label: tKey(i.labelKey), href: qs ? `${hrefOf(i.operation)}?${qs}` : hrefOf(i.operation) }];
   });
@@ -61,9 +65,17 @@ async function loadSection(
     (!hasLinks && listItems.length > 1 ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ??
     fallback;
   const cards = await Promise.all(
-    listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), hrefOf(i.operation))),
+    listItems
+      .filter((i) => visible(i.operation))
+      .map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), hrefOf(i.operation))),
   );
-  return { key: sec.key, labelKey: sec.labelKey, hasLinks, links, cards };
+  return {
+    key: sec.key,
+    labelKey: sec.labelKey,
+    hasLinks,
+    links,
+    cards: cards.filter((c) => c.items.length || c.unavailable),
+  };
 }
 function parseStmt(raw: unknown, field: string): Stmt[] {
   const [r, e] = [record(raw), record(record(raw)?.entity)];
@@ -98,12 +110,39 @@ function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig)
     project: wsName ?? (cfg.rev ? firstStr(r0, [strOf(cfg.rev, "titleField")]) : undefined),
   };
 }
+async function readCounts(ctx: UiComponentContext) {
+  // View metadata is provisioned automatically and is not a workspace record.
+  const viewKinds = new Set(ctx.operations.filter((op) => op.objectRole && op.entityKind).map((op) => op.entityKind));
+  const collections = ctx.operations.filter((op) => op.collection && op.name.endsWith(".list"));
+  const batches = [];
+  for (let i = 0; i < collections.length; i += 256) {
+    batches.push(read(ctx, "graph.counts", { collections: collections.slice(i, i + 256).map((op) => op.name) }));
+  }
+  if (!batches.length) batches.push(read(ctx, "graph.counts", { collections: [] }));
+  const results = await Promise.all(batches);
+  const counts: Row = Object.fromEntries(results.flatMap((result) => Object.entries(result ?? {})));
+  const empty =
+    results.every((result) => result !== undefined) &&
+    collections.filter((op) => !op.entityKind || !viewKinds.has(op.entityKind)).every((op) => counts[op.name] === 0);
+  return { counts, empty };
+}
+
 export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
-  const hrefs = await loadQueryHrefs(ctx.operations, ctx.invoke, ctx.signal);
-  const [[raw, ws, src, ev], stmts, sections] = await Promise.all([
-    Promise.all([cfg.template, cfg.ws, cfg.rev, cfg.evn].map((r) => optRead(ctx, r))),
-    readStmts(ctx, cfg),
-    Promise.all(cfg.sections.map((s) => loadSection(ctx, s, cfg, hrefs))),
+  const metadata = Promise.all([cfg.template, cfg.ws, cfg.evn].map((r) => optRead(ctx, r)));
+  const statements = readStmts(ctx, cfg);
+  const { counts, empty } = await readCounts(ctx);
+  const hrefs = empty
+    ? new Map<string, string>()
+    : await loadQueryHrefs(
+        ctx.operations.filter((op) => !op.collection || counts[op.name] !== 0),
+        ctx.invoke,
+        ctx.signal,
+      );
+  const [[raw, ws, ev], stmts, src, sections] = await Promise.all([
+    metadata,
+    statements,
+    optRead(ctx, cfg.rev, counts),
+    empty ? [] : Promise.all(cfg.sections.map((s) => loadSection(ctx, s, cfg, hrefs, counts))),
   ]);
   return {
     title: titleOf(raw, cfg),
@@ -111,6 +150,7 @@ export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
     stmts,
     hasEvents: Boolean(Array.isArray(ev?.items) && ev.items.length),
     sections,
+    empty,
   };
 }
 export type HomeData = Awaited<ReturnType<typeof loadHome>>;

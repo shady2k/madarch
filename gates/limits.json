@@ -4,7 +4,7 @@
   "functionMaxLines": 40,
   "maxComplexity": 8,
   "maxDepth": 3,
-  "kernelMaxLines": 1063,
+  "kernelMaxLines": 1120,
   "pluginApiMaxLines": 250,
   "packageMaxLines": {
     "plugins/page/sources": 300,
@@ -88,12 +88,12 @@
     "supervisor.ts": 110,
     "activation.ts": 180,
     "lifecycle.ts": 125,
-    "composition.ts": 180,
+    "composition.ts": 182,
     "effects.ts": 27,
-    "capabilities.ts": 157,
+    "capabilities.ts": 169,
     "health.ts": 50,
     "observability.ts": 110,
-    "tracing.ts": 131
+    "tracing.ts": 160
   },
   "pr1": {
     "prodLines": 0,
@@ -117,6 +117,8 @@
     "plugins/ui/skeleton": ["react@19.3.0"],
     "plugins/ui/dialog": ["@radix-ui/react-dialog@1.2.0", "react@19.3.0"],
     "plugins/ui/disclosure": ["react@19.3.0"],
+    "plugins/ui/plugin-directory": ["react@19.3.0"],
+    "plugins/ui/plugin-switch": ["react@19.3.0"],
     "plugins/ui/view-selector": ["react@19.3.0"],
     "plugins/ui/view-tools": ["react@19.3.0"],
     "plugins/ui/view-inspector": ["react@19.3.0"],

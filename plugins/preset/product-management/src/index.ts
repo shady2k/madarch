@@ -18,6 +18,7 @@ interface ProductManagementOptions {
 const describeOp: OperationSpec = {
   name: "template.describe",
   description: t("return-the-declarative-product-management-template-definition"),
+  locales: { en: { title: "Describe template" }, ru: { title: "Описание шаблона" } },
   permission: "template.read",
   inputSchema: schemas.empty,
   mode: "read",
