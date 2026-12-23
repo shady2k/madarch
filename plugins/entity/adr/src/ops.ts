@@ -20,6 +20,7 @@ import { relationId } from "./relation-id.ts";
 const schemaOp = (): OperationSpec => ({
   name: "adr.schema",
   description: "Return adr schema",
+  locales: { en: { title: "ADR schema" }, ru: { title: "Схема ADR" } },
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
@@ -28,6 +29,7 @@ const schemaOp = (): OperationSpec => ({
 const getOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.get",
   description: "Get adr",
+  locales: { en: { title: "Read ADR" }, ru: { title: "Чтение ADR" } },
   permission: "adr.read",
   inputSchema: idSchema,
   mode: "read",
@@ -46,6 +48,7 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
 const listOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.list",
   description: "List adrs filtered by type-specific fields or tag",
+  locales: { en: { title: "List ADRs" }, ru: { title: "Список ADR" } },
   permission: "adr.read",
   inputSchema: listAdrsSchema,
   mode: "read",
@@ -75,6 +78,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
 const searchOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.search",
   description: "Search adrs",
+  locales: { en: { title: "Search ADRs" }, ru: { title: "Поиск ADR" } },
   permission: "adr.read",
   inputSchema: searchSchema,
   mode: "read",
@@ -88,6 +92,7 @@ const searchOp = (rt: EntityRuntime): OperationSpec => ({
 const summaryOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.summary",
   description: "Summarize ADRs",
+  locales: { en: { title: "ADR summary" }, ru: { title: "Сводка ADR" } },
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
@@ -97,6 +102,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.create",
     description: "Create adr",
+    locales: { en: { title: "Create ADR" }, ru: { title: "Создание ADR" } },
     permission: "adr.write",
     inputSchema: createSchema,
     mode: "write",
@@ -117,6 +123,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.update",
     description: "Update adr",
+    locales: { en: { title: "Update ADR" }, ru: { title: "Изменение ADR" } },
     permission: "adr.write",
     inputSchema: updateSchema,
     mode: "write",

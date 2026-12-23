@@ -10,6 +10,7 @@ export interface RawWorkspaceRecord {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly compositionVersion?: 1;
+  readonly disabledPlugins?: readonly string[];
 }
 
 export interface WorkspaceDiskState {

@@ -5,14 +5,18 @@ import {
   type UiInputChangeEvent,
   type UiInputProps,
 } from "@madarch/contract-ui";
-import type { FacetGroup } from "./facets.ts";
+import { isFacetActive, type FacetGroup } from "./facets.ts";
 import { t } from "./messages.ts";
 
 const strProp = (raw: Readonly<Record<string, unknown>> | undefined, key: string): string =>
   typeof raw?.[key] === "string" ? raw[key] : "";
 
 const countActive = (groups: readonly FacetGroup[], selected: Readonly<Record<string, string>>): number =>
-  groups.filter((group) => Boolean(selected[group.id])).length;
+  groups.reduce((total, group) => {
+    const val = selected[group.id] ?? "";
+    if (!val) return total;
+    return total + (group.multi ? val.split(",").filter(Boolean).length : 1);
+  }, 0);
 
 function CollapsibleGroup({
   context,
@@ -29,7 +33,7 @@ function CollapsibleGroup({
   return (
     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={group.label}>
       {group.options.map(({ value, label }) => {
-        const active = activeValue === value;
+        const active = isFacetActive(activeValue, value, group.multi);
         return (
           <Button
             key={value}

@@ -12,6 +12,13 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.catalog"
+    "id": "page.catalog",
+    "requires": [
+      "ui.plugin-directory",
+      "ui.plugin-switch",
+      "ui-choice-menu",
+      "card",
+      "ui-alert"
+    ]
   }
 }

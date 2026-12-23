@@ -45,9 +45,12 @@ function CardContent({ context, card, elements }: BodyProps): ReactElement {
   };
   return (
     <>
-      {card.items ? <CardItems context={context} items={card.items} {...items} /> : null}
+      {card.items ? (
+        <CardItems context={context} items={card.items} ordered={card.ordered === true} {...items} />
+      ) : null}
       {card.rows ? <CardRows rows={card.rows} /> : null}
       {card.content ?? null}
+      {card.actions ? <div className="flex min-w-0 flex-wrap gap-2">{card.actions}</div> : null}
       <ChildHost elements={elements} />
     </>
   );
@@ -88,9 +91,13 @@ function TileCard({ context, card, elements }: BodyProps): ReactElement {
   );
 }
 
+function hasCardBody(card: BodyProps["card"], elements: BodyProps["elements"]): boolean {
+  return Boolean(card.items || card.rows || card.content || card.actions || elements.length);
+}
+
 function DefaultCard({ context, card, elements }: BodyProps): ReactElement {
   const hasHead = hasCardHead(card);
-  const hasBody = Boolean(card.items || card.rows || card.content || elements.length);
+  const hasBody = hasCardBody(card, elements);
   const cls = cn(
     "ui-card min-w-0 max-w-full rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] shadow-[var(--shadow-low)]",
     card.className,
