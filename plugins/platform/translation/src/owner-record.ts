@@ -1,5 +1,6 @@
 import type { RunPrincipal } from "@madarch/contract-ai";
 import { isInt, isObj, isStr, storedField, type Stored } from "./owner-codec.ts";
+export type { Stored } from "./owner-codec.ts";
 import type { WriteInput } from "./owner-parse.ts";
 type Scope = { readonly graphId: string; readonly subject: string; readonly revision: string };
 export type Invoke = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;

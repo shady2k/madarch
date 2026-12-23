@@ -11,8 +11,8 @@ import {
   schemaFields,
   scopeOf,
   sourceRecord,
-  type Stored,
 } from "./owner-record.ts";
+import type { Stored } from "./owner-codec.ts";
 function writeFields(input: WriteInput, origin: "ai" | "manual", now: string): Record<string, Stored> {
   return Object.fromEntries(
     Object.entries(input.fields).map(([field, entry]: [string, FieldInput]) => [

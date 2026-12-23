@@ -28,7 +28,9 @@ const schemaOp: OperationSpec = {
 };
 const taskPlugin: Plugin = {
   manifest: { id: "task-fixture", requires: [], provides: [taskOps.name] },
-  setup: (ctx) => ctx.provide(taskOps, { owner: "task", prefix: "task", operations: [schemaOp] }),
+  setup: (ctx) => {
+    ctx.provide(taskOps, { owner: "task", prefix: "task", operations: [schemaOp] });
+  },
 };
 const resolveScope = (c: OperationContext) => ({
   graphId: c.workspaceId,
@@ -48,13 +50,8 @@ function host(permissions: string[]) {
     subscribe: () => () => {},
   };
 }
-async function withOps<T>(
-  permissions: string[],
-  nodes: readonly Record<string, unknown>[],
-  fn: (ops: Operations) => Promise<T>,
-): Promise<T> {
-  const h = host(permissions);
-  const kernel = createKernel({
+function testKernel(h: ReturnType<typeof host>) {
+  return createKernel({
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
@@ -68,7 +65,14 @@ async function withOps<T>(
         translation,
         ownerPrefixes: ["task"],
       }),
-      createOperations({ host: h, providers: [graphOperations, taskOps], allowRegistration: true }),
+      createOperations({
+        host: h,
+        providers: [
+          { token: graphOperations, owner: "graph-operations", prefix: "graph" },
+          { token: taskOps, owner: "task", prefix: "task" },
+        ],
+        allowRegistration: true,
+      }),
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: ["graph.storage"] },
@@ -80,6 +84,13 @@ async function withOps<T>(
       operations: { read: [graphOperations.name, taskOps.name], provide: ["operations", "operations.registry"] },
     },
   });
+}
+async function withOps<T>(
+  permissions: string[],
+  nodes: readonly Record<string, unknown>[],
+  fn: (ops: Operations) => Promise<T>,
+): Promise<T> {
+  const kernel = testKernel(host(permissions));
   await kernel.start();
   try {
     if (nodes.length > 0) {
@@ -115,8 +126,9 @@ void test("owner translation ops register and write/read overlays through the gr
       fields: Record<string, { value: string; origin: string }>;
     };
     assert.equal(read.revision, 1);
-    assert.equal(read.fields["title"]?.value, "Привет");
-    assert.equal(read.fields["title"]?.origin, "manual");
+    const title = read.fields["title"];
+    assert.equal(title?.value, "Привет");
+    assert.equal(title?.origin, "manual");
     const write2 = (await ops.invoke("task.translation.write", writeInput({
       requestId: "w2",
       expectedOverlayRevision: 1,

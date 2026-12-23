@@ -12,18 +12,15 @@ export function canonicalLocale(tag: string): string {
   if (!canonical) throw new Error(`Invalid BCP 47 locale tag: ${tag}`);
   return canonical;
 }
+const validText = (e: Record<string, unknown>): boolean =>
+  isStr(e["lang"]) &&
+  typeof e["value"] === "string" &&
+  isInt(e["sourceVersion"]) &&
+  isStr(e["sourceDigest"]);
+const validMeta = (e: Record<string, unknown>): boolean =>
+  isStatus(e["status"]) && isOrigin(e["origin"]) && isStr(e["updatedAt"]);
 export function storedField(field: string, entry: unknown): Stored {
-  if (
-    !isObj(entry) ||
-    !isStr(entry["lang"]) ||
-    typeof entry["value"] !== "string" ||
-    !isInt(entry["sourceVersion"]) ||
-    !isStr(entry["sourceDigest"]) ||
-    !isStatus(entry["status"]) ||
-    !isOrigin(entry["origin"]) ||
-    !isStr(entry["updatedAt"]) ||
-    !field.trim()
-  )
+  if (!isObj(entry) || !field.trim() || !validText(entry) || !validMeta(entry))
     throw new Error(`Invalid stored translation: ${field}`);
   return { ...entry };
 }

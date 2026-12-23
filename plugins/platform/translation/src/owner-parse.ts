@@ -48,26 +48,38 @@ export function parseRead(raw: unknown): { id: string; locale?: string } {
   const locale = localeOf(value);
   return { id: value["id"], ...(locale ? { locale } : {}) };
 }
+function checkFieldLang(value: unknown, locale: string): void {
+  if (value === undefined) return;
+  if (!isStr(value) || canonicalLocale(value) !== locale) throw new Error("Invalid translation field lang");
+}
+function fieldSourceLang(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (!isStr(value) || canonicalLocale(value) !== value) throw new Error("Invalid sourceLang");
+  return value;
+}
+function fieldVersion(value: unknown): number {
+  if (!isInt(value) || value < 1) throw new Error("Invalid sourceVersion");
+  return value;
+}
+function fieldDigest(value: unknown): string {
+  if (!isStr(value) || !DIGEST.test(value)) throw new Error("Invalid sourceDigest");
+  return value;
+}
+function fieldStatus(value: unknown): "fresh" | "stale" {
+  if (value !== "fresh" && value !== "stale") throw new Error("Invalid status");
+  return value;
+}
 function fieldOf(field: string, raw: unknown, locale: string): FieldInput {
   const value = onlyKeys(raw, FIELD_KEYS, "field");
   if (typeof value["value"] !== "string" || !field.trim()) throw new Error(`Invalid translation field: ${field}`);
-  if (value["lang"] !== undefined && (!isStr(value["lang"]) || canonicalLocale(value["lang"]) !== locale))
-    throw new Error("Invalid translation field lang");
-  const sv = value["sourceVersion"];
-  const digest = value["sourceDigest"];
-  const status = value["status"];
-  const sourceLang = value["sourceLang"];
-  if (!isInt(sv) || sv < 1) throw new Error("Invalid sourceVersion");
-  if (!isStr(digest) || !DIGEST.test(digest)) throw new Error("Invalid sourceDigest");
-  if (status !== "fresh" && status !== "stale") throw new Error("Invalid status");
-  if (sourceLang !== undefined && (!isStr(sourceLang) || canonicalLocale(sourceLang) !== sourceLang))
-    throw new Error("Invalid sourceLang");
+  checkFieldLang(value["lang"], locale);
+  const sourceLang = fieldSourceLang(value["sourceLang"]);
   return {
     value: value["value"],
-    sourceVersion: sv,
-    sourceDigest: digest,
-    status,
-    ...(typeof sourceLang === "string" ? { sourceLang } : {}),
+    sourceVersion: fieldVersion(value["sourceVersion"]),
+    sourceDigest: fieldDigest(value["sourceDigest"]),
+    status: fieldStatus(value["status"]),
+    ...(sourceLang ? { sourceLang } : {}),
   };
 }
 function numberField(value: Record<string, unknown>, keys: readonly string[], min: number, label: string): number {
