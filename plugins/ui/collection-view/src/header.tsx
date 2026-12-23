@@ -26,10 +26,18 @@ export function InspectorSlot(p: {
       visibleColumns={p.columns}
       display={p.settings.display ?? "table"}
       density={p.settings.density ?? "normal"}
-      onChangeColumns={(columns) => { p.onPreview({ columns }); }}
-      onDisplayChange={(display) => { p.onPreview({ display }); }}
-      onDensityChange={(density) => { p.onPreview({ density }); }}
-      onReset={() => { p.raw.onIntent({ kind: "preview", settings: {} }); }}
+      onChangeColumns={(columns) => {
+        p.onPreview({ columns });
+      }}
+      onDisplayChange={(display) => {
+        p.onPreview({ display });
+      }}
+      onDensityChange={(density) => {
+        p.onPreview({ density });
+      }}
+      onReset={() => {
+        p.raw.onIntent({ kind: "preview", settings: {} });
+      }}
       onClose={p.onClose}
     />
   );
@@ -43,7 +51,9 @@ function ToolsRow(p: {
   readonly onTogglePanel: (next: Exclude<ToolPanel, null>) => void;
 }): ReactElement {
   const ViewTools = p.context.component<UiViewToolsProps>("ui.view-tools");
-  const onSearch = (text: string) => { p.raw.onIntent({ kind: "search", text }); };
+  const onSearch = (text: string) => {
+    p.raw.onIntent({ kind: "search", text });
+  };
   return (
     <ViewTools
       search={p.raw.state.search}
@@ -73,11 +83,24 @@ export function CollectionHeader(p: {
     p.onToggleSave();
     p.raw.onIntent({ kind: "save-as", title, settings: { ...p.settings, columns: p.columns } });
   };
-  const onSelect = (ref: UiCollectionViewProps["views"][number]["ref"]) => { p.raw.onIntent({ kind: "select-view", ref }); };
-  const onAbout = () => { p.raw.onIntent({ kind: "about" }); };
+  const onSelect = (ref: UiCollectionViewProps["views"][number]["ref"]) => {
+    p.raw.onIntent({ kind: "select-view", ref });
+  };
+  const onAbout = () => {
+    p.raw.onIntent({ kind: "about" });
+  };
   return (
     <>
-      <ViewSelector views={p.raw.views} {...(p.raw.active ? { active: p.raw.active } : {})} canSave={p.raw.allowed.includes("save-as")} canAbout={p.raw.allowed.includes("about")} busy={p.raw.state.busy} onSelect={onSelect} onSaveAs={p.onToggleSave} onAbout={onAbout} />
+      <ViewSelector
+        views={p.raw.views}
+        {...(p.raw.active ? { active: p.raw.active } : {})}
+        canSave={p.raw.allowed.includes("save-as")}
+        canAbout={p.raw.allowed.includes("about")}
+        busy={p.raw.state.busy}
+        onSelect={onSelect}
+        onSaveAs={p.onToggleSave}
+        onAbout={onAbout}
+      />
       {p.saving ? <SaveAsBar context={p.context} onSave={onSave} onCancel={p.onToggleSave} /> : null}
       <ToolsRow context={p.context} raw={p.raw} settings={p.settings} panel={p.panel} onTogglePanel={p.onTogglePanel} />
     </>

@@ -78,10 +78,7 @@ export function TableHeaderRow(p: {
   );
 }
 
-export function CopyableKeyCell(p: {
-  readonly context: UiComponentContext;
-  readonly value: string;
-}): ReactElement {
+export function CopyableKeyCell(p: { readonly context: UiComponentContext; readonly value: string }): ReactElement {
   const [copied, setCopied] = useState(false);
   const Button = p.context.component<UiButtonProps>("ui.button");
   const Icon = p.context.component<UiIconProps>("ui.icon");
@@ -95,7 +92,10 @@ export function CopyableKeyCell(p: {
     }, 1200);
   };
   return (
-    <span className="inline-flex items-center gap-1 font-mono text-meta text-muted" data-copied={copied ? "true" : undefined}>
+    <span
+      className="inline-flex items-center gap-1 font-mono text-meta text-muted"
+      data-copied={copied ? "true" : undefined}
+    >
       <span className="whitespace-nowrap">{p.value}</span>
       <Button
         type="button"

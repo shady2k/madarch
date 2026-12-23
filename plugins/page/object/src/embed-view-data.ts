@@ -78,7 +78,12 @@ interface LoadResult {
   readonly error: string | null;
 }
 
-function fetchEmbedCycle(p: EmbedDataArgs, q: EmbedQueryState, limit: number, signal: AbortSignal): Promise<LoadResult> {
+function fetchEmbedCycle(
+  p: EmbedDataArgs,
+  q: EmbedQueryState,
+  limit: number,
+  signal: AbortSignal,
+): Promise<LoadResult> {
   const loadViews = p.viewsOpName
     ? p.context.invoke(p.viewsOpName, { source: p.source }, signal).then(parseViewsResponse, () => [])
     : Promise.resolve<readonly SavedViewItem[]>([]);

@@ -148,12 +148,28 @@ test("milestone scoped query filters by partOf + status OR empty, refuses unscop
 test("standalone query pagination/sort reversal and idempotent defaults", async () => {
   const env = await bootEnv();
   try {
-    for (const title of ["A-task", "B-task", "C-task"]) await createNode(env, "task", { title, status: "todo", priority: "low" });
-    const qId = await createNode(env, "query", { key: "all:tasks", title: "All", sourceOperation: "task.list", sourceKind: "task" });
-    const asc = await env.call<RowsResult>("query.rows", { id: qId, offset: 0, limit: 2, settings: { sort: { field: "title", direction: "asc" } } });
+    for (const title of ["A-task", "B-task", "C-task"])
+      await createNode(env, "task", { title, status: "todo", priority: "low" });
+    const qId = await createNode(env, "query", {
+      key: "all:tasks",
+      title: "All",
+      sourceOperation: "task.list",
+      sourceKind: "task",
+    });
+    const asc = await env.call<RowsResult>("query.rows", {
+      id: qId,
+      offset: 0,
+      limit: 2,
+      settings: { sort: { field: "title", direction: "asc" } },
+    });
     assert.equal(asc.total, 3);
     assert.equal(asc.rows[0]?.["title"], "A-task");
-    const desc = await env.call<RowsResult>("query.rows", { id: qId, offset: 0, limit: 2, settings: { sort: { field: "title", direction: "desc" } } });
+    const desc = await env.call<RowsResult>("query.rows", {
+      id: qId,
+      offset: 0,
+      limit: 2,
+      settings: { sort: { field: "title", direction: "desc" } },
+    });
     assert.equal(desc.rows[0]?.["title"], "C-task");
     const d1 = await env.call<{ queries: readonly { created: boolean }[] }>("query.ensure-defaults", { space: "ws" });
     assert.ok(d1.queries.some((q) => q.created));
@@ -167,13 +183,21 @@ test("standalone query pagination/sort reversal and idempotent defaults", async 
 test("saved-view optimistic concurrency rejects stale version", async () => {
   const env = await bootEnv();
   try {
-    const qId = await createNode(env, "query", { key: "all:tasks", title: "All", sourceOperation: "task.list", sourceKind: "task" });
-    const source = { entityKind: "query", id: qId };
-    const saved = await env.call<{ view: { ref: { id: string }; version: number }; created: boolean }>("saved-view.save", {
-      source,
-      title: "Compact board",
-      settings: { display: "board", density: "compact", columns: ["title", "status"] },
+    const qId = await createNode(env, "query", {
+      key: "all:tasks",
+      title: "All",
+      sourceOperation: "task.list",
+      sourceKind: "task",
     });
+    const source = { entityKind: "query", id: qId };
+    const saved = await env.call<{ view: { ref: { id: string }; version: number }; created: boolean }>(
+      "saved-view.save",
+      {
+        source,
+        title: "Compact board",
+        settings: { display: "board", density: "compact", columns: ["title", "status"] },
+      },
+    );
     assert.equal(saved.created, true);
     const updated = await env.call<{ view: { version: number } }>("saved-view.save", {
       source,
@@ -194,7 +218,12 @@ test("query.rows enforces source read permission when access is revoked", async 
   const storage = createMemoryGraphStorage();
   const env = await bootEnv(undefined, "alice", storage);
   try {
-    const qId = await createNode(env, "query", { key: "all:tasks", title: "All", sourceOperation: "task.list", sourceKind: "task" });
+    const qId = await createNode(env, "query", {
+      key: "all:tasks",
+      title: "All",
+      sourceOperation: "task.list",
+      sourceKind: "task",
+    });
     const restricted = await bootEnv(["query.read", "saved-view.read"], "bob", storage);
     try {
       await assert.rejects(() => restricted.call("query.rows", { id: qId }), /Operation failed/);

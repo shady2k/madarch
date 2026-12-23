@@ -37,8 +37,11 @@ function parseInput(raw: unknown) {
   };
 }
 
-const fieldLabelOf = (key: string, labels: Readonly<Record<string, string>>, fields: Readonly<Record<string, string>>) =>
-  labels[`field-${key}`] ?? fields[key] ?? key;
+const fieldLabelOf = (
+  key: string,
+  labels: Readonly<Record<string, string>>,
+  fields: Readonly<Record<string, string>>,
+) => labels[`field-${key}`] ?? fields[key] ?? key;
 
 const localeLabels = (col: OperationDescriptor["collection"]): Readonly<Record<string, string>> =>
   col?.locales?.ru ?? col?.locales?.en ?? {};
@@ -119,9 +122,9 @@ async function runCollectionRows(
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
   const input = parseInput(raw);
-  const node = (await readSnapshot(backend, resolveScope(context), signal, 50, { ids: [`node:${input.id}`] })).nodes.get(
-    input.id,
-  );
+  const node = (
+    await readSnapshot(backend, resolveScope(context), signal, 50, { ids: [`node:${input.id}`] })
+  ).nodes.get(input.id);
   if (!node || node.entityType !== "collection") throw new Error("Collection not found");
   const { desc, invoke } = resolveSourceDesc(node, context);
   return buildRowsResult(node, desc, await invoke(desc.name, { limit: 200 }, signal), input);

@@ -7,12 +7,7 @@ import {
   type UiComponentContext,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import {
-  badgeVariant,
-  displayValue,
-  type TableInspectEvent,
-  type TablePresentation,
-} from "./table-config.ts";
+import { badgeVariant, displayValue, type TableInspectEvent, type TablePresentation } from "./table-config.ts";
 
 export function renderBadgeOrText(
   context: UiComponentContext,

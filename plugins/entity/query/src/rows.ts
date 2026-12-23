@@ -40,7 +40,10 @@ async function verifyParentAccess(
 ): Promise<void> {
   const detail = reads.find((d) => d.entityKind === ref.entityKind && d.collection?.detail)?.collection?.detail;
   if (!detail || !reads.some((d) => d.name === detail.operation)) throw new Error("Parent context unavailable");
-  const inner = unwrapDetail(await invoke(detail.operation, { [detail.inputField]: ref.id }, signal), detail.entityField);
+  const inner = unwrapDetail(
+    await invoke(detail.operation, { [detail.inputField]: ref.id }, signal),
+    detail.entityField,
+  );
   if (!inner || inner[detail.idField] !== ref.id) throw new Error("Parent context not found");
 }
 
@@ -84,7 +87,9 @@ function filterAndOrder(
 ) {
   const filter = combineFilters(parseJsonField(node["filterJson"], parseQueryFilter), input.settings?.filter);
   const sort = input.settings?.sort ?? parseJsonField(node["sortJson"], parseQuerySort);
-  const scoped = parentIds ? allRows.filter((r) => typeof r[idField] === "string" && parentIds.has(r[idField])) : allRows;
+  const scoped = parentIds
+    ? allRows.filter((r) => typeof r[idField] === "string" && parentIds.has(r[idField]))
+    : allRows;
   const matched = scoped.filter((r) => (!filter || matchFilter(r, filter)) && matchSearch(r, input.search));
   return { ordered: sort ? [...matched].sort((a, b) => compareRows(a, b, sort)) : matched, sort };
 }

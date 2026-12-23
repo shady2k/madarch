@@ -116,9 +116,15 @@ function useCollectionUiState(raw: UiCollectionViewProps) {
   const replace = (next: ViewSpec) => {
     raw.onIntent({ kind: "preview", settings: next });
   };
-  const toggleSave = () => { setSaving((v) => !v); };
-  const togglePanel = (n: Exclude<ToolPanel, null>) => { setPanel((c) => (c === n ? null : n)); };
-  const closePanel = () => { setPanel(null); };
+  const toggleSave = () => {
+    setSaving((v) => !v);
+  };
+  const togglePanel = (n: Exclude<ToolPanel, null>) => {
+    setPanel((c) => (c === n ? null : n));
+  };
+  const closePanel = () => {
+    setPanel(null);
+  };
   return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
 }
 
@@ -131,9 +137,26 @@ export default function CollectionViewComponent({
   const showInspector = s.panel === "columns" || s.panel === "view";
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
-      <CollectionHeader context={context} raw={raw} settings={s.settings} columns={s.columns} panel={s.panel} saving={s.saving} onToggleSave={s.toggleSave} onTogglePanel={s.togglePanel} />
+      <CollectionHeader
+        context={context}
+        raw={raw}
+        settings={s.settings}
+        columns={s.columns}
+        panel={s.panel}
+        saving={s.saving}
+        onToggleSave={s.toggleSave}
+        onTogglePanel={s.togglePanel}
+      />
       <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
-      <CollectionBody context={context} raw={raw} settings={s.settings} columns={s.columns} showInspector={showInspector} emit={s.emit} onClose={s.closePanel} />
+      <CollectionBody
+        context={context}
+        raw={raw}
+        settings={s.settings}
+        columns={s.columns}
+        showInspector={showInspector}
+        emit={s.emit}
+        onClose={s.closePanel}
+      />
     </div>
   );
 }

@@ -3,7 +3,12 @@ import { afterEach, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { RowsResult, UiCollectionViewProps, UiComponentContext, UiIntent } from "../packages/contracts/ui/src/index.ts";
+import type {
+  RowsResult,
+  UiCollectionViewProps,
+  UiComponentContext,
+  UiIntent,
+} from "../packages/contracts/ui/src/index.ts";
 import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
 import CollectionViewComponent from "../plugins/ui/collection-view/src/browser.tsx";
 import { createCollectionView } from "../plugins/ui/collection-view/src/index.ts";
@@ -104,7 +109,15 @@ const BASE_PROPS: Omit<UiCollectionViewProps, "onIntent" | "allowed"> = {
   fields: SAMPLE_FIELDS,
   state: { search: "", offset: 0, limit: 25, busy: false },
 };
-const ALL_ALLOWED: UiCollectionViewProps["allowed"] = ["open", "select-view", "search", "page", "preview", "save-as", "about"];
+const ALL_ALLOWED: UiCollectionViewProps["allowed"] = [
+  "open",
+  "select-view",
+  "search",
+  "page",
+  "preview",
+  "save-as",
+  "about",
+];
 
 function mountTwoInstances(intentsA: UiIntent[], intentsB: UiIntent[]) {
   const host = document.createElement("div");
@@ -112,8 +125,12 @@ function mountTwoInstances(intentsA: UiIntent[], intentsB: UiIntent[]) {
   const root = createRoot(host);
   roots.push(root);
   const ctx = makeContext();
-  const pushA = (e: UiIntent) => { intentsA.push(e); };
-  const pushB = (e: UiIntent) => { intentsB.push(e); };
+  const pushA = (e: UiIntent) => {
+    intentsA.push(e);
+  };
+  const pushB = (e: UiIntent) => {
+    intentsB.push(e);
+  };
   act(() => {
     root.render(
       <div>
@@ -121,7 +138,10 @@ function mountTwoInstances(intentsA: UiIntent[], intentsB: UiIntent[]) {
           <CollectionViewComponent context={ctx} props={{ ...BASE_PROPS, allowed: ALL_ALLOWED, onIntent: pushA }} />
         </div>
         <div data-testid="inst-b">
-          <CollectionViewComponent context={ctx} props={{ ...BASE_PROPS, allowed: ["open", "search", "about"], onIntent: pushB }} />
+          <CollectionViewComponent
+            context={ctx}
+            props={{ ...BASE_PROPS, allowed: ["open", "search", "about"], onIntent: pushB }}
+          />
         </div>
       </div>,
     );
@@ -146,7 +166,13 @@ test("collection-view renders selector, tools, inspector, sortable table, and is
     (instA.querySelector('[data-testid="view-mode-board"]') as HTMLElement).click();
     (instA.querySelector('[data-testid="table-sort-title"]') as HTMLElement).click();
   });
-  assert.equal(intentsA.some((i) => i.kind === "preview" && i.settings.display === "board"), true);
-  assert.equal(intentsA.some((i) => i.kind === "preview" && i.settings.sort?.field === "title"), true);
+  assert.equal(
+    intentsA.some((i) => i.kind === "preview" && i.settings.display === "board"),
+    true,
+  );
+  assert.equal(
+    intentsA.some((i) => i.kind === "preview" && i.settings.sort?.field === "title"),
+    true,
+  );
   assert.equal(intentsB.length, 0);
 });

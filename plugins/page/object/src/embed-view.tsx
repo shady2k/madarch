@@ -46,7 +46,10 @@ function resolveRowSetView(context: UiComponentContext) {
 function AboutBanner(p: { readonly source: ObjectRef; readonly show: boolean }): ReactElement | null {
   if (!p.show) return null;
   return (
-    <div className="rounded-[var(--radius-control)] border border-line p-2 text-meta text-muted" data-testid="embed-about">
+    <div
+      className="rounded-[var(--radius-control)] border border-line p-2 text-meta text-muted"
+      data-testid="embed-about"
+    >
       {`${p.source.entityKind}/${p.source.id}`}
     </div>
   );
@@ -63,8 +66,16 @@ function LoadedRowsBody(p: {
   const [showAbout, setShowAbout] = useState(false);
   const View = resolveRowSetView(p.context);
   const { query, views, busy, limit } = p.state;
-  const toggleAbout = () => { setShowAbout((v) => !v); };
-  const intentCtx = { context: p.context, source: p.item.ref.source, ...(p.saveOpName ? { saveOpName: p.saveOpName } : {}), state: p.state, toggleAbout };
+  const toggleAbout = () => {
+    setShowAbout((v) => !v);
+  };
+  const intentCtx = {
+    context: p.context,
+    source: p.item.ref.source,
+    ...(p.saveOpName ? { saveOpName: p.saveOpName } : {}),
+    state: p.state,
+    toggleAbout,
+  };
   const viewProps: UiCollectionViewProps = {
     data: p.data,
     views: views.map((v) => ({ ref: v.ref, title: v.title })),
@@ -72,7 +83,9 @@ function LoadedRowsBody(p: {
     fields: p.data.fields ?? [],
     state: { search: query.search, offset: query.offset, limit, busy },
     allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName)),
-    onIntent: (event) => { dispatchIntent(event, intentCtx); },
+    onIntent: (event) => {
+      dispatchIntent(event, intentCtx);
+    },
   };
   return (
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">

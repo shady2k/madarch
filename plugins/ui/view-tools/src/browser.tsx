@@ -50,17 +50,11 @@ function ToolButtons({
   );
 }
 
-export default function ViewToolsComponent({
-  context,
-  props,
-}: UiReactComponentProps<UiViewToolsProps>): ReactElement {
+export default function ViewToolsComponent({ context, props }: UiReactComponentProps<UiViewToolsProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewToolsProps;
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <div
-      className="ui-view-tools flex min-w-0 flex-wrap items-center justify-between gap-2"
-      data-testid="view-tools"
-    >
+    <div className="ui-view-tools flex min-w-0 flex-wrap items-center justify-between gap-2" data-testid="view-tools">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Input
           type="search"

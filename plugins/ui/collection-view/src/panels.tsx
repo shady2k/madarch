@@ -89,9 +89,20 @@ export function FilterPanel(p: {
     p.onApply(undefined);
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-line p-2" data-testid="collection-filter-panel">
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-line p-2"
+      data-testid="collection-filter-panel"
+    >
       <ChoiceMenu label={t("field")} value={field} options={fieldOpts} onChange={setField} testId="filter-field" />
-      <ChoiceMenu label={t("operator")} value={op} options={opOptions()} onChange={(n) => { setOp(n as FilterOp); }} testId="filter-op" />
+      <ChoiceMenu
+        label={t("operator")}
+        value={op}
+        options={opOptions()}
+        onChange={(n) => {
+          setOp(n as FilterOp);
+        }}
+        testId="filter-op"
+      />
       {needsVal ? <FilterValueInput context={p.context} value={val} onChange={setVal} /> : null}
       <FilterActions context={p.context} onApply={apply} onClear={clear} />
     </div>
@@ -120,7 +131,10 @@ export function SortPanel(p: {
     p.onChange(undefined);
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-line p-2" data-testid="collection-sort-panel">
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-line p-2"
+      data-testid="collection-sort-panel"
+    >
       <ChoiceMenu label={t("field")} value={field} options={fieldOpts} onChange={onField} testId="sort-field" />
       <Button type="button" variant="outline" size="sm" data-testid="sort-direction" onClick={onToggle}>
         {dir === "asc" ? t("ascending") : t("descending")}

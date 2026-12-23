@@ -82,7 +82,14 @@ function BoardView(p: GroupedProps): ReactElement {
           </div>
           {rows.map((row, idx) => (
             <div key={String(idx)} className={`rounded-[var(--radius-control)] border border-line ${pad}`}>
-              <RowLink context={p.context} row={row} data={p.data} columns={p.columns} canOpen={p.canOpen} onOpen={p.onOpen} />
+              <RowLink
+                context={p.context}
+                row={row}
+                data={p.data}
+                columns={p.columns}
+                canOpen={p.canOpen}
+                onOpen={p.onOpen}
+              />
             </div>
           ))}
         </div>
@@ -106,7 +113,14 @@ function TreeView(p: GroupedProps): ReactElement {
           <ul className="m-0 list-none space-y-0.5 pl-4">
             {rows.map((row, idx) => (
               <li key={String(idx)} className={gap}>
-                <RowLink context={p.context} row={row} data={p.data} columns={p.columns} canOpen={p.canOpen} onOpen={p.onOpen} />
+                <RowLink
+                  context={p.context}
+                  row={row}
+                  data={p.data}
+                  columns={p.columns}
+                  canOpen={p.canOpen}
+                  onOpen={p.onOpen}
+                />
               </li>
             ))}
           </ul>
@@ -152,7 +166,9 @@ export function ContentView(p: ContentProps): ReactElement {
     groupField: p.settings.groupBy ?? p.columns[1] ?? p.columns[0] ?? "id",
     density: p.settings.density ?? "normal",
     canOpen: p.raw.allowed.includes("open"),
-    onOpen: (ref: ObjectRef) => { p.raw.onIntent({ kind: "open", ref }); },
+    onOpen: (ref: ObjectRef) => {
+      p.raw.onIntent({ kind: "open", ref });
+    },
   };
   return display === "board" ? <BoardView {...shared} /> : <TreeView {...shared} />;
 }

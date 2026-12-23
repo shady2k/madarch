@@ -11,7 +11,14 @@ function SaveButtons(p: {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <>
-      <Button type="button" variant="default" size="sm" disabled={p.disabled} data-testid="save-as-submit" onClick={p.onSave}>
+      <Button
+        type="button"
+        variant="default"
+        size="sm"
+        disabled={p.disabled}
+        data-testid="save-as-submit"
+        onClick={p.onSave}
+      >
         {t("save")}
       </Button>
       <Button type="button" variant="ghost" size="sm" data-testid="save-as-cancel" onClick={p.onCancel}>
@@ -35,8 +42,19 @@ export function SaveAsBar(p: {
     setTitle(e.target.value);
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-line p-2" data-testid="collection-save-as-bar">
-      <Input type="text" aria-label={t("save-title-placeholder")} placeholder={t("save-title-placeholder")} value={title} className="w-56" data-testid="save-as-title" onChange={onInput} />
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-line p-2"
+      data-testid="collection-save-as-bar"
+    >
+      <Input
+        type="text"
+        aria-label={t("save-title-placeholder")}
+        placeholder={t("save-title-placeholder")}
+        value={title}
+        className="w-56"
+        data-testid="save-as-title"
+        onChange={onInput}
+      />
       <SaveButtons context={p.context} disabled={!title.trim()} onSave={submit} onCancel={p.onCancel} />
     </div>
   );
@@ -52,10 +70,24 @@ function PageNavButtons(p: {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex items-center gap-1.5">
-      <Button type="button" variant="outline" size="sm" disabled={p.prevDisabled} data-testid="collection-page-prev" onClick={p.onPrev}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={p.prevDisabled}
+        data-testid="collection-page-prev"
+        onClick={p.onPrev}
+      >
         {t("prev")}
       </Button>
-      <Button type="button" variant="outline" size="sm" disabled={p.nextDisabled} data-testid="collection-page-next" onClick={p.onNext}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={p.nextDisabled}
+        data-testid="collection-page-next"
+        onClick={p.onNext}
+      >
         {t("next")}
       </Button>
     </div>
@@ -79,8 +111,12 @@ export function PaginationBar(p: {
         context={p.context}
         prevDisabled={p.busy || p.offset <= 0}
         nextDisabled={p.busy || p.offset + p.limit >= p.total}
-        onPrev={() => { p.onPage(Math.max(0, p.offset - p.limit)); }}
-        onNext={() => { p.onPage(p.offset + p.limit); }}
+        onPrev={() => {
+          p.onPage(Math.max(0, p.offset - p.limit));
+        }}
+        onNext={() => {
+          p.onPage(p.offset + p.limit);
+        }}
       />
     </div>
   );
