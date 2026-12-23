@@ -1,0 +1,158 @@
+import type { ReactElement } from "react";
+import {
+  text,
+  type JsonValue,
+  type ObjectRef,
+  type RowsResult,
+  type UiButtonProps,
+  type UiCollectionViewProps,
+  type UiComponentContext,
+  type ViewDensity,
+  type ViewSpec,
+} from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+
+type Row = Readonly<Record<string, JsonValue>>;
+
+const rowRef = (row: Row, data: RowsResult): ObjectRef | undefined => {
+  const idVal = row[data.idField ?? "id"];
+  return typeof idVal === "string" && idVal && data.entityKind ? { entityKind: data.entityKind, id: idVal } : undefined;
+};
+const rowLabel = (row: Row, data: RowsResult, cols: readonly string[]): string =>
+  text(row[data.titleField ?? cols[0] ?? data.idField ?? "id"]) || text(row[data.idField ?? "id"]);
+
+function groupRows(rows: readonly Row[], groupField: string): readonly (readonly [string, readonly Row[]])[] {
+  const map = new Map<string, Row[]>();
+  for (const row of rows) {
+    const k = text(row[groupField]) || t("ungrouped");
+    const bucket = map.get(k) ?? [];
+    bucket.push(row);
+    map.set(k, bucket);
+  }
+  return [...map.entries()];
+}
+
+function RowLink(p: {
+  readonly context: UiComponentContext;
+  readonly row: Row;
+  readonly data: RowsResult;
+  readonly columns: readonly string[];
+  readonly canOpen: boolean;
+  readonly onOpen: (ref: ObjectRef) => void;
+}): ReactElement {
+  const ref = rowRef(p.row, p.data);
+  const label = rowLabel(p.row, p.data, p.columns);
+  if (!ref || !p.canOpen) return <span className="text-small text-ink">{label}</span>;
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      type="button"
+      variant="link"
+      size="content"
+      className="text-left text-small text-ink"
+      onClick={() => {
+        p.onOpen(ref);
+      }}
+    >
+      {label}
+    </Button>
+  );
+}
+
+interface GroupedProps {
+  readonly context: UiComponentContext;
+  readonly data: RowsResult;
+  readonly columns: readonly string[];
+  readonly groupField: string;
+  readonly density: ViewDensity;
+  readonly canOpen: boolean;
+  readonly onOpen: (ref: ObjectRef) => void;
+}
+
+export function BoardView(p: GroupedProps): ReactElement {
+  if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
+  const pad = p.density === "compact" ? "p-2" : "p-3";
+  return (
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-3" data-testid="collection-board" data-density={p.density}>
+      {groupRows(p.data.rows, p.groupField).map(([group, rows]) => (
+        <div key={group} className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line p-2">
+          <div className="flex items-center justify-between text-meta font-semibold text-muted">
+            <span>{group}</span>
+            <span>{rows.length}</span>
+          </div>
+          {rows.map((row, idx) => (
+            <div key={String(idx)} className={`rounded-[var(--radius-control)] border border-line ${pad}`}>
+              <RowLink context={p.context} row={row} data={p.data} columns={p.columns} canOpen={p.canOpen} onOpen={p.onOpen} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function TreeView(p: GroupedProps): ReactElement {
+  if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
+  const gap = p.density === "compact" ? "py-0.5" : "py-1.5";
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line p-3"
+      data-testid="collection-tree"
+      data-density={p.density}
+    >
+      {groupRows(p.data.rows, p.groupField).map(([group, rows]) => (
+        <div key={group} className="flex flex-col gap-1">
+          <div className="text-meta font-semibold text-muted">{`${group} (${String(rows.length)})`}</div>
+          <ul className="m-0 list-none space-y-0.5 pl-4">
+            {rows.map((row, idx) => (
+              <li key={String(idx)} className={gap}>
+                <RowLink context={p.context} row={row} data={p.data} columns={p.columns} canOpen={p.canOpen} onOpen={p.onOpen} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface ContentProps {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionViewProps;
+  readonly settings: ViewSpec;
+  readonly columns: readonly string[];
+  readonly onSort: (field: string) => void;
+}
+
+function TableSlot(p: ContentProps): ReactElement {
+  const Table = p.context.component("ui.table");
+  const { raw, settings } = p;
+  return (
+    <Table
+      rows={raw.data.rows}
+      columns={p.columns}
+      columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
+      idField={raw.data.idField ?? "id"}
+      keyColumn={raw.data.keyField}
+      density={settings.density ?? "normal"}
+      sort={settings.sort}
+      sortableColumns={raw.fields.filter((f) => f.sortable).map((f) => f.key)}
+      onSort={raw.allowed.includes("preview") ? p.onSort : undefined}
+    />
+  );
+}
+
+export function ContentView(p: ContentProps): ReactElement {
+  const display = p.settings.display ?? "table";
+  if (display === "table") return <TableSlot {...p} />;
+  const shared = {
+    context: p.context,
+    data: p.raw.data,
+    columns: p.columns,
+    groupField: p.settings.groupBy ?? p.columns[1] ?? p.columns[0] ?? "id",
+    density: p.settings.density ?? "normal",
+    canOpen: p.raw.allowed.includes("open"),
+    onOpen: (ref: ObjectRef) => { p.raw.onIntent({ kind: "open", ref }); },
+  };
+  return display === "board" ? <BoardView {...shared} /> : <TreeView {...shared} />;
+}

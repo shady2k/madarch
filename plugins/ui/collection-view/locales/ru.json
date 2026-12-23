@@ -1,0 +1,22 @@
+{
+  "apply": "Применить",
+  "ascending": "По возрастанию",
+  "cancel": "Отмена",
+  "clear": "Очистить",
+  "descending": "По убыванию",
+  "empty": "Нет подходящих записей",
+  "field": "Поле",
+  "next": "Далее",
+  "op-contains": "Содержит",
+  "op-eq": "Равно",
+  "op-is-empty": "Пусто",
+  "op-neq": "Не равно",
+  "op-not-empty": "Не пусто",
+  "operator": "Условие",
+  "page-info": "{{from}}–{{to}} из {{total}}",
+  "prev": "Назад",
+  "save": "Сохранить",
+  "save-title-placeholder": "Название вида…",
+  "ungrouped": "Без группы",
+  "value": "Значение"
+}
