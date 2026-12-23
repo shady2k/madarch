@@ -1,3 +1,5 @@
+import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+
 const nonBlank = { type: "string", pattern: "\\S" } as const;
 
 export const emptySchema = {
@@ -19,4 +21,36 @@ export const revisionSchema = {
   properties: { id: nonBlank, revision: nonBlank },
 } as const;
 
-export const operationSchemas = [emptySchema, idSchema, revisionSchema] as const;
+const trigger = {
+  anyOf: [
+    { ...emptySchema, required: ["manual"], properties: { manual: { type: "boolean", enum: [true] } } },
+    { ...emptySchema, required: ["topic"], properties: { topic: nonBlank } },
+    { ...emptySchema, required: ["cron", "timeZone"], properties: { cron: nonBlank, timeZone: nonBlank } },
+  ],
+} as const;
+const definitions = jsonValueDefinitions();
+export const ruleSchema = {
+  ...emptySchema,
+  required: ["name", "enabled", "trigger", "operation"],
+  properties: { name: nonBlank, enabled: { type: "boolean" }, trigger, operation: nonBlank, input: jsonValueRef() },
+  definitions,
+} as const;
+export const updateSchema = {
+  ...ruleSchema,
+  required: [...revisionSchema.required, ...ruleSchema.required],
+  properties: { ...revisionSchema.properties, ...ruleSchema.properties },
+} as const;
+export const dispatchSchema = {
+  ...revisionSchema,
+  properties: { ...revisionSchema.properties, input: jsonValueRef() },
+  definitions,
+} as const;
+
+export const operationSchemas = [
+  emptySchema,
+  idSchema,
+  revisionSchema,
+  ruleSchema,
+  updateSchema,
+  dispatchSchema,
+] as const;

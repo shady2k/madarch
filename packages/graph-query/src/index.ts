@@ -1,7 +1,6 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { Page, Query, Scope } from "@madarch/contract-graph";
-import { z } from "zod";
-import { emptySchema, showSchema, textSchema } from "./graph-query.operation-schemas.ts";
+import { emptySchema, searchSchema, showSchema, textSchema } from "./graph-query.operation-schemas.ts";
 import { readText, schemaFor, showNode } from "./inspect.ts";
 import { record, snapshotOf, summary, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
@@ -14,15 +13,13 @@ interface Access {
   readonly signal: AbortSignal;
 }
 type Load = (context: OperationContext) => Promise<Access>;
-const nonempty = z.string().min(1);
-const line = z.number().int().positive();
-const searchInput = z.strictObject({
-  query: nonempty.optional(),
-  type: nonempty.optional(),
-  fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
-  cursor: nonempty.optional(),
-  limit: line.max(100).default(20),
-});
+type SearchInput = {
+  query?: string;
+  type?: string;
+  fields?: Readonly<Record<string, string | number | boolean | null>>;
+  cursor?: string;
+  limit?: number;
+};
 type ShowInput = {
   id: string;
   include: ("fields" | "edges" | "backlinks" | "evidence")[];
@@ -51,7 +48,7 @@ const READS = Object.freeze({
     "graph.search",
     "Search nodes with query, type, fields, limit and cursor (all optional).",
     { en: { title: "Search graph" }, ru: { title: "Поиск по графу" } },
-    z.toJSONSchema(searchInput, { io: "input" }),
+    searchSchema,
   ),
   show: define(
     "graph.show",
@@ -76,7 +73,7 @@ function snippet(text: string, query: string): string {
   const fragment = text.slice(start, start + 120);
   return (start ? "…" : "") + fragment + (start + fragment.length < text.length ? "…" : "");
 }
-function matches(snapshot: Snapshot, input: z.infer<typeof searchInput>) {
+function matches(snapshot: Snapshot, input: SearchInput) {
   const query = input.query?.toLowerCase() ?? "";
   const filters = Object.entries(input.fields ?? {});
   return [...snapshot.nodes.values()].flatMap((node) => {
@@ -92,7 +89,7 @@ function matches(snapshot: Snapshot, input: z.infer<typeof searchInput>) {
 }
 const compareId = (a: string, b: string): number => (a < b ? -1 : Number(a !== b));
 
-function continuation(access: Access, input: z.infer<typeof searchInput>, cursors: CursorStore) {
+function continuation(access: Access, input: SearchInput, cursors: CursorStore) {
   const { cursor, query, type, fields } = input;
   const filter = JSON.stringify([query, type, Object.entries(fields ?? {}).sort(([a], [b]) => a.localeCompare(b))]);
   const token = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
@@ -101,11 +98,11 @@ function continuation(access: Access, input: z.infer<typeof searchInput>, cursor
   return { prefix, after: token?.slice(prefix.length) };
 }
 
-function search(access: Access, input: z.infer<typeof searchInput>, cursors: CursorStore) {
+function search(access: Access, input: SearchInput, cursors: CursorStore) {
   const { prefix, after } = continuation(access, input, cursors);
   const found = matches(access.snapshot, input).sort((a, b) => compareId(String(a.id), String(b.id)));
   const remaining = after === undefined ? found : found.filter((item) => compareId(String(item.id), after) > 0);
-  const items = remaining.slice(0, input.limit);
+  const items = remaining.slice(0, input.limit ?? 20);
   const last = items.at(-1);
   const more = remaining.length > items.length;
   const page = cursors.save(
@@ -168,9 +165,7 @@ function validTextLines(raw: unknown): boolean {
 export function progressiveReads(load: Load, cursors: CursorStore): OperationSpec[] {
   return [
     readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot)),
-    readOp<z.infer<typeof searchInput>>(load, READS.search, searchInput, (access, input) =>
-      search(access, input, cursors),
-    ),
+    readOp<SearchInput>(load, READS.search, searchSchema, (access, input) => search(access, input, cursors)),
     readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), { parse: normalizeShow }),
     readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
       parse: normalizeText,

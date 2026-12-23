@@ -165,6 +165,8 @@ const BAD_CALLS: Array<[string, Record<string, unknown>]> = [
   ["graph.apply", { requestId: "1", changes: [{ kind: "node", value: { id: "1" } }] }],
   ["graph.apply", { requestId: "1", changes: [{ kind: "edge", value: { id: "1" } }] }],
   ["graph.apply", { requestId: "1", changes: [{ kind: "support", value: { id: "j1", fact: "f1" } }] }],
+  ["graph.apply", { requestId: "1", changes: [{ kind: "support", value: { id: "j1", validFrom: T0 } }] }],
+  ["graph.apply", { requestId: "1", changes: [sup("j1", null, "not-a-date")] }],
   [
     "graph.apply",
     { requestId: "1", changes: [{ kind: "support", value: { id: "j1", fact: "f1", validFrom: T0, revokedAt: T0 } }] },
@@ -218,8 +220,13 @@ void test("graph operations handle canonical retry after unknown and in-flight a
   });
   await kernel.start();
   await kernel.use(operations, async (ops) => {
-    const first = [sup("j1", { z: 1, nested: { b: 2, a: 3 } }, T0)];
-    const reordered = [{ kind: "support", value: { validFrom: T0, fact: { nested: { a: 3, b: 2 }, z: 1 }, id: "j1" } }];
+    const first = [sup("j1", { z: 1, nested: { b: [null, false, { "custom:key": 2 }], a: 3 } }, T0)];
+    const reordered = [
+      {
+        kind: "support",
+        value: { validFrom: T0, fact: { nested: { a: 3, b: [null, false, { "custom:key": 2 }] }, z: 1 }, id: "j1" },
+      },
+    ];
     assert.deepEqual(await ops.invoke("graph.apply", { requestId: "r1", changes: first }), { outcome: "unknown" });
     assert.deepEqual(await ops.invoke("graph.apply", { requestId: "r1", changes: reordered }), {
       outcome: "committed",

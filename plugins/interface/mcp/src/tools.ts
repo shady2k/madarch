@@ -1,3 +1,5 @@
+import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+import { fromJsonSchema } from "@modelcontextprotocol/server";
 import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
 type McpOperations = {
   list(): readonly string[] | Promise<readonly string[]>;
@@ -12,6 +14,12 @@ const describeInput = {
   required: ["name"],
   properties: { name: { type: "string" as const, minLength: 1 } },
 };
+const invokeInput = {
+  ...describeInput,
+  properties: { ...describeInput.properties, input: jsonValueRef() },
+  definitions: jsonValueDefinitions(),
+};
+const checkInvoke = fromJsonSchema(invokeInput)["~standard"].validate;
 const discovery = [
   { name: "operations.list", description: "List permitted operations.", inputSchema: noInput },
   {
@@ -19,7 +27,11 @@ const discovery = [
     description: "Describe a permitted operation using {name}.",
     inputSchema: describeInput,
   },
-  { name: "operations.invoke", description: "Call a permitted operation using {name, input}.", inputSchema: generic },
+  {
+    name: "operations.invoke",
+    description: "Call a permitted operation using {name, input}.",
+    inputSchema: invokeInput,
+  },
 ];
 const graphNames = ["graph.schema", "graph.search", "graph.show", "graph.text"];
 export async function listTools(ops: McpOperations) {
@@ -50,8 +62,10 @@ export async function invokeTool(
   if (name === "operations.list") return { operations: await ops.list() };
   if (name !== "operations.describe" && name !== "operations.invoke") return ops.invoke(name, args, signal);
   if (name === "operations.invoke") {
-    if (typeof args.name !== "string") throw new Error("Expected operation name");
-    return ops.invoke(args.name, args.input ?? {}, signal);
+    const checked = await checkInvoke(args);
+    if (checked.issues) throw new Error("Invalid input");
+    const { name, input } = checked.value as { name: string; input?: unknown };
+    return ops.invoke(name, input ?? {}, signal);
   }
   const descriptor = await ops.describe(validateDescribeArgs(args));
   if (!descriptor) throw new Error("Operation not found");

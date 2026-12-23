@@ -1,3 +1,4 @@
+import { JSON_DICTIONARY_PATTERN } from "@madarch/plugin-api";
 import { assertJsonData } from "../src/json-data.ts";
 import { createReferences } from "./schema-references.ts";
 
@@ -5,7 +6,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 type ChildSchema = (schema: unknown, path: string) => void;
-const DICTIONARY_PATTERN = String.raw`^(?!(?:__proto__|constructor|prototype)(?![\s\S]))[\s\S]*$`;
 
 type SchemaType = "object" | "array" | "string" | "integer" | "number" | "boolean" | "null";
 
@@ -123,9 +123,9 @@ function assertDictionary(record: Record<string, unknown>, path: string, child: 
   if (atRoot) fail(path, " must not use a dictionary at the operation root");
   if (record.type !== "object" || Object.hasOwn(record, "properties") || Object.hasOwn(record, "required"))
     fail(path, " must declare a dictionary without properties, required, or a nullable type");
-  if (!isRecord(patterns) || Object.keys(patterns).length !== 1 || !Object.hasOwn(patterns, DICTIONARY_PATTERN))
+  if (!isRecord(patterns) || Object.keys(patterns).length !== 1 || !Object.hasOwn(patterns, JSON_DICTIONARY_PATTERN))
     fail(`${path}.patternProperties`, " must contain only the closed dictionary pattern");
-  child(patterns[DICTIONARY_PATTERN], `${path}.patternProperties[${JSON.stringify(DICTIONARY_PATTERN)}]`);
+  child(patterns[JSON_DICTIONARY_PATTERN], `${path}.patternProperties[${JSON.stringify(JSON_DICTIONARY_PATTERN)}]`);
 }
 
 function assertObjectProfile(record: Record<string, unknown>, path: string, child: ChildSchema, atRoot: boolean): void {

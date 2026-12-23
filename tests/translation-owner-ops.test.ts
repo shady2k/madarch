@@ -134,11 +134,15 @@ const writeInput = (overrides: Record<string, unknown> = {}) => ({
   fields: { title: field },
   ...overrides,
 });
+function legacyWriteInput() {
+  const { locale, ...write } = writeInput();
+  return { ...write, lang: locale.toUpperCase(), fields: { title: { ...field, sourceLang: "en", lang: locale } } };
+}
 void test("owner translation ops register and write/read overlays through the graph owner", async () => {
   await withOps(["task.read", "task.write"], [TASK], async (ops) => {
     assert.ok(ops.list().includes("task.translation.read"));
     assert.ok(ops.list().includes("task.translation.write"));
-    const write1 = (await ops.invoke("task.translation.write", writeInput())) as { outcome: string };
+    const write1 = (await ops.invoke("task.translation.write", legacyWriteInput())) as { outcome: string };
     assert.equal(write1.outcome, "committed");
     const read = (await ops.invoke("task.translation.read", { id: "t1", locale: "ru" })) as {
       revision: number;

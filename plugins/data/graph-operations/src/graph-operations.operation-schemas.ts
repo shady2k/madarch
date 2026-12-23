@@ -1,3 +1,5 @@
+import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+
 const nonEmpty = { type: "string", minLength: 1 } as const;
 
 export const eventsListSchema = {
@@ -37,4 +39,44 @@ export const readSchema = {
   },
 } as const;
 
-export const operationSchemas = [eventsListSchema, countsSchema, readSchema] as const;
+const closed = { type: "object", additionalProperties: false } as const;
+const support = {
+  ...closed,
+  required: ["kind", "value"],
+  properties: {
+    kind: { type: "string", enum: ["support"] },
+    value: {
+      ...closed,
+      required: ["id", "fact", "validFrom"],
+      properties: { id: nonEmpty, fact: jsonValueRef(), validFrom: nonEmpty },
+    },
+  },
+} as const;
+const revoke = {
+  ...closed,
+  required: ["kind", "value"],
+  properties: {
+    kind: { type: "string", enum: ["revoke"] },
+    value: { ...closed, required: ["id", "revokedAt"], properties: { id: nonEmpty, revokedAt: nonEmpty } },
+  },
+} as const;
+const definitions = jsonValueDefinitions();
+function applySchema(items: typeof support | typeof revoke | { anyOf: readonly [typeof support, typeof revoke] }) {
+  return {
+    ...closed,
+    required: ["requestId", "changes"],
+    properties: { requestId: nonEmpty, changes: { type: "array", items } },
+  } as const;
+}
+const supportOnly = { ...applySchema(support), definitions };
+const revokeOnly = applySchema(revoke);
+const both = { ...applySchema({ anyOf: [support, revoke] }), definitions };
+
+export function makeApplySchema(allowedKinds: readonly string[] = ["support", "revoke"]) {
+  if (!allowedKinds.length || allowedKinds.some((kind) => kind !== "support" && kind !== "revoke"))
+    throw new Error("Invalid allowedKinds");
+  if (allowedKinds.includes("support")) return allowedKinds.includes("revoke") ? both : supportOnly;
+  return revokeOnly;
+}
+
+export const operationSchemas = [eventsListSchema, countsSchema, readSchema, supportOnly, revokeOnly, both] as const;

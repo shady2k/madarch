@@ -1,3 +1,11 @@
+export {
+  JSON_DICTIONARY_PATTERN,
+  MAX_JSON_DEPTH,
+  jsonDictionary,
+  jsonValueDefinitions,
+  jsonValueRef,
+} from "./json-schema.ts";
+
 export type Disposable = () => void | Promise<void>;
 type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | "client-grant" | readonly string[];
 
