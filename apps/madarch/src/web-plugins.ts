@@ -176,6 +176,8 @@ const uiCatalogId = (slot: Slot): string =>
 const DOTTED_UI_IDS = new Set(
   [
     languageSwitcherUi,
+    pluginDirectoryUi,
+    pluginSwitchUi,
     diagramFrameUi,
     sequenceViewUi,
     evidencePanelUi,

@@ -21,13 +21,17 @@ export interface UiPluginSwitchProps {
   readonly retainsRecords?: boolean;
 }
 
-export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange"> {
+export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange" | "state"> {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
   readonly icon?: string;
   readonly href?: string;
   readonly aboutHref?: string;
+  readonly onAbout?: (trigger: HTMLButtonElement) => void;
+  readonly state?: UiPluginSwitchState;
+  readonly meta?: unknown;
+  readonly testId?: string;
 }
 
 export interface UiPluginDirectoryProps {

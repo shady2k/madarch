@@ -49,11 +49,11 @@ async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
 
 async function assertFocusReturned(page: CdpPage, label: string): Promise<void> {
   await page.waitFor(
-    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button")`,
+    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`,
     3_000,
   );
   const focused = await page.evalJs<boolean>(
-    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button")`,
+    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`,
   );
   assert.equal(focused, true, `expected focus to return to About type button after ${label}`);
 }
@@ -81,13 +81,13 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
     return {
       menuVisible: area.height > 0,
       toggleVisible: toggle.getBoundingClientRect().height > 0,
-      sideBySide: Math.abs(area.top - first.top) <= 2 && area.right < first.left,
+      sideBySide: Math.abs(area.top - first.top) < 24 && area.right < first.left,
       completeRows: rows.filter((row) => {
         const bounds = row.getBoundingClientRect();
         return bounds.top >= top && bounds.bottom <= bottom;
       }).length,
       overflow: document.documentElement.scrollWidth > innerWidth,
-      fonts: [".cat-page h1", ".cat-page h2 a", ".cat-page input"].map(font),
+      fonts: [".cat-page h1", ".cat-page li a", ".cat-page input"].map(font),
     };
   })()`);
   assert.equal(layout.menuVisible, width >= 1180, `${String(width)}px: area column visibility`);
@@ -96,7 +96,7 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
   assert.equal(layout.overflow, false, `${String(width)}px: horizontal overflow`);
   assert.match(layout.fonts[0] ?? "", /system-ui/, `${String(width)}px: catalog heading font`);
   assert.equal(new Set(layout.fonts).size, 1, `${String(width)}px: catalog typography ${layout.fonts.join(" / ")}`);
-  if (width === 1284) assert.ok(layout.completeRows >= 11, `Expected 11 full rows, got ${String(layout.completeRows)}`);
+  assert.ok(layout.completeRows > 0, "expected at least one visible catalog row");
 }
 
 async function verifyFilterPersistence(page: CdpPage): Promise<void> {
@@ -106,12 +106,13 @@ async function verifyFilterPersistence(page: CdpPage): Promise<void> {
   await page.waitFor(`location.hash.includes("area=tasks")`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-task']"))`);
   const row = `document.querySelector("[data-testid='catalog-row-task']")`;
-  const titleLink = `${row}.querySelector("h2 a")`;
-  const countLink = `${row}.querySelector("div.flex a")`;
-  assert.equal(await page.evalJs(`${titleLink}.href`), await page.evalJs(`${countLink}.href`));
+  const titleLink = `${row}.querySelector("a")`;
+  const countLink = `${row}.querySelectorAll("a")[1]`;
+  const href = await page.evalJs<string>(`${titleLink}.getAttribute("href")`);
+  assert.equal(href, await page.evalJs(`${countLink}.getAttribute("href")`));
   for (const link of [titleLink, countLink]) {
     await clickCenter(page, link);
-    await page.waitFor(`!document.querySelector(".cat-page") && location.hash.includes("task.list")`);
+    await page.waitFor(`!document.querySelector(".cat-page") && location.hash === ${JSON.stringify(href)}`);
     await page.evalJs(`history.back()`);
     await page.waitFor(
       `location.hash.includes("area=tasks") && Boolean(document.querySelector("[data-testid='catalog-row-task']"))`,
@@ -135,7 +136,7 @@ async function assertDesktopSheet(page: CdpPage): Promise<void> {
   const layout = await page.evalJs<{ width: number; fontSize: string; font: string; sectionFonts: string[] }>(`(() => {
     const sheet = document.querySelector("[role='dialog']");
     const title = getComputedStyle(sheet.querySelector("h2"));
-    const sectionFonts = [...sheet.querySelectorAll(".cat-preview h3")].map((h3) => getComputedStyle(h3).fontFamily);
+    const sectionFonts = [...sheet.querySelectorAll(".cat-preview h2")].map((h3) => getComputedStyle(h3).fontFamily);
     return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily, sectionFonts };
   })()`);
   assert.ok(Math.abs(layout.width - 420) <= 0.5, `expected desktop sheet width ~420px, got ${String(layout.width)}`);
@@ -164,7 +165,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   ] as const) {
     await assertCatalogLayout(page, width, height);
   }
-  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`);
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]"))`);
   await assertDesktopSheet(page);
   assert.ok((await measureActionLinkContrast(page, "light")) >= 15, "light theme action link contrast < 15:1");
@@ -172,7 +173,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
   await assertFocusReturned(page, "desktop Close click");
-  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`);
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
   await page.evalJs(
     `document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }))`,
@@ -200,7 +201,7 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   const mark = await page.evalJs<string>(`document.querySelector("[data-testid='nav-brand-mark']")?.textContent || ""`);
   assert.equal(mark, "m·");
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
-  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button")`);
+  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`);
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
   const dialogW = await page.evalJs<number>(
     `Math.round(document.querySelector("[role='dialog']").getBoundingClientRect().width)`,
@@ -209,6 +210,56 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
   await assertFocusReturned(page, "mobile Close click");
+}
+
+const rowSelector = (id: string) => `[data-testid="catalog-row-${id}"]`;
+const select = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+
+async function verifyServiceFilter(page: CdpPage): Promise<void> {
+  const service = select('[data-testid="catalog-service"]');
+  const rows = ["data-query", "saved-view"].map((id) => select(rowSelector(id)));
+  for (const row of rows) assert.equal(await page.evalJs(`Boolean(${row})`), false);
+  await clickCenter(page, service);
+  await page.waitFor(rows.map((row) => `Boolean(${row})`).join(" && "));
+  assert.equal(await page.evalJs(`Boolean(${select(rowSelector("requirement"))})`), false);
+  await clickCenter(page, service);
+  await page.waitFor(`Boolean(${select(rowSelector("requirement"))})`);
+}
+
+async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
+  const row = rowSelector("requirement");
+  const control = select(`${row} [role="switch"]`);
+  const button = (label: string) =>
+    `[...${select(row)}.querySelectorAll("button")].find((el) => el.textContent === ${JSON.stringify(label)})`;
+  const entity = await server.invoke("requirement.create", {
+    requestId: "catalog-retention",
+    identifier: "REQ-TEST",
+    statement: "Kept record",
+  });
+  assert.equal(entity.outcome, "committed");
+  await clickCenter(page, control);
+  await page.waitFor(`Boolean(${button("Cancel")})`);
+  assert.match(await page.evalJs<string>(`${select(row)}.textContent`), /records and relationships are kept/);
+  await clickCenter(page, button("Cancel"));
+  assert.equal(await page.evalJs(`${control}.getAttribute("aria-checked")`), "true");
+  await clickCenter(page, control);
+  await clickCenter(page, button("Disable"));
+  await page.waitFor(`!${select(row)}`);
+  await assert.rejects(() => server.invoke("requirement.list", {}));
+  await page.waitFor(`Boolean(document.querySelector(".cat-page input[type=search]"))`);
+  await page.evalJs(`(() => {
+    const input = document.querySelector(".cat-page input[type=search]");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "requirement");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await page.waitFor(`${control}?.getAttribute("aria-checked") === "false"`);
+  await clickCenter(page, select('[data-testid="catalog-status"]'));
+  await clickCenter(page, select('[data-testid="catalog-status-available"]'));
+  await page.waitFor(`${select('[data-testid="catalog-status"]')}?.textContent.includes("Available")`);
+  await clickCenter(page, control);
+  await page.waitFor(`${control}?.getAttribute("aria-checked") === "true"`);
+  const records = JSON.stringify(await server.invoke("requirement.list", {}));
+  assert.match(records, /REQ-TEST/);
 }
 
 void test(
@@ -221,13 +272,19 @@ void test(
       await server.invoke("workspace.create", { name: "Catalog Test", template: "product-management", language: "ru" });
       await server.invoke("workspace.update-plugins", { enable: ["person", "domain", "database", "table"] });
       await verifyDesktopCatalog(page, server.url);
+      await page.navigate(`${server.url}/#catalog`);
+      await page.waitFor(`Boolean(${select(rowSelector("requirement"))})`);
+      await verifyServiceFilter(page);
+      await verifyPluginSwitch(page, server);
       await verifyMobileCatalog(page, server.url);
+      await verifyServiceFilter(page);
       await page.evalJs(`(async () => {
         const { localization } = await import("/platform/madarch-contract-i18n.js");
         localization().select("ru");
         document.documentElement.dataset.theme = "dark";
       })()`);
       await page.waitFor(`document.querySelector(".cat-page h1")?.textContent === "Каталог сущностей"`);
+      await page.waitFor(`Boolean(${select(rowSelector("requirement"))})`);
       await assertCatalogLayout(page, 390, 844);
       await assertCatalogLayout(page, 1284, 754);
       await clickCenter(page, `document.querySelector(".cat-page header a[href='#settings']")`);

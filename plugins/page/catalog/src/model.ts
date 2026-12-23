@@ -21,6 +21,8 @@ export interface FieldEntry {
 }
 
 export interface CatalogEntry {
+  readonly pluginId: string;
+  readonly enabled: boolean;
   readonly listOp: string;
   readonly prefix: string;
   readonly label: string;
@@ -91,6 +93,8 @@ function toEntry(
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
   return {
+    pluginId: op.owner,
+    enabled: true,
     listOp: op.name,
     prefix,
     label: translate(presentation, "menu", op.collection?.label ?? prefix),
