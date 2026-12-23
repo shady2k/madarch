@@ -74,15 +74,19 @@ async function prepare(
   context?: GraphCallContext,
   signal?: AbortSignal,
 ): Promise<Prepared> {
-  if (!contextLanguageAllowed(context, lang)) return { outcome: emptyRecordOutcome("skipped_language", input.entityId, lang) };
+  if (!contextLanguageAllowed(context, lang))
+    return { outcome: emptyRecordOutcome("skipped_language", input.entityId, lang) };
   const graph = requireGraphPort(deps);
   const record = await graph.readRecord(input.entityId, context);
   if (!record) return { outcome: emptyRecordOutcome("not_found", input.entityId, lang) };
-  if (!languageAllowed(record, lang, context)) return { outcome: emptyRecordOutcome("skipped_language", input.entityId, lang) };
-  if (!deps.ai.isEnabled(context?.principal)) return { outcome: emptyRecordOutcome("skipped_ai_disabled", input.entityId, lang) };
+  if (!languageAllowed(record, lang, context))
+    return { outcome: emptyRecordOutcome("skipped_language", input.entityId, lang) };
+  if (!deps.ai.isEnabled(context?.principal))
+    return { outcome: emptyRecordOutcome("skipped_ai_disabled", input.entityId, lang) };
   const existing = await graph.readTranslations(input.entityId, lang, context);
   const plan = await planRecordFields(record, existing, input);
-  if (Object.keys(plan.items).length === 0) return { outcome: emptyRecordOutcome("up_to_date", input.entityId, lang, plan) };
+  if (Object.keys(plan.items).length === 0)
+    return { outcome: emptyRecordOutcome("up_to_date", input.entityId, lang, plan) };
   abortIfNeeded(signal);
   return { graph, record, existing, plan };
 }

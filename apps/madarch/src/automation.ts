@@ -50,11 +50,7 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
       principalId,
       automationId: ruleId,
       expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-      allowedOperations: [
-        ...writeOperations,
-        ...(isFill ? fillReads : []),
-        ...(isTranslation ? translationReads : []),
-      ],
+      allowedOperations: [...writeOperations, ...(isFill ? fillReads : []), ...(isTranslation ? translationReads : [])],
       writeOperations,
     };
     const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };

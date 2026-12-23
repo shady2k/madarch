@@ -1,6 +1,5 @@
-import { canonicalizeLocale } from "./digest.ts";
+import { canonicalizeLocale, sha256Hex, sourceLanguage } from "./digest.ts";
 import type { GraphCallContext } from "./call.ts";
-import { sha256Hex, sourceLanguage } from "./digest.ts";
 import { validateGraphTranslation } from "./field-guard.ts";
 import type {
   EntityTextRecord,

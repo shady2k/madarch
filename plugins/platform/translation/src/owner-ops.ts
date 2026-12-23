@@ -104,4 +104,3 @@ function writeSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
 export function createOwnerTranslationOps(prefix: string, backend: OwnerBackend): readonly OwnerOpSpec[] {
   return [readSpec(prefix, backend), writeSpec(prefix, backend)];
 }
-

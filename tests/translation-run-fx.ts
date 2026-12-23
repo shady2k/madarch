@@ -62,7 +62,8 @@ function workspacePlugin(settings: { languages: string[] }): Plugin {
   };
   return {
     manifest: { id: "workspace-fixture", requires: [], provides: [workspaceOps.name] },
-    setup: (ctx) => void ctx.provide(workspaceOps, { owner: "workspace", prefix: "workspace", operations: [settingsOp] }),
+    setup: (ctx) =>
+      void ctx.provide(workspaceOps, { owner: "workspace", prefix: "workspace", operations: [settingsOp] }),
   };
 }
 function makeHost() {
@@ -164,7 +165,13 @@ function makeSeed(kernel: ReturnType<typeof makeKernel>) {
 function makeRun(kernel: ReturnType<typeof makeKernel>, payload: Record<string, unknown>, signal: AbortSignal) {
   const version = typeof payload["version"] === "number" ? payload["version"] : 1;
   const rp = runPrincipal(`tr-${String(version)}`);
-  const authority = { ruleId: "translation", workspaceId: "ws", principalId: "alice", runId: rp.runId, runPrincipal: rp };
+  const authority = {
+    ruleId: "translation",
+    workspaceId: "ws",
+    principalId: "alice",
+    runId: rp.runId,
+    runPrincipal: rp,
+  };
   return kernel.use(scopedOperations, (scoped) =>
     scoped.invoke(authority, PERMISSIONS, "translation.run", payload, signal, () => undefined),
   );

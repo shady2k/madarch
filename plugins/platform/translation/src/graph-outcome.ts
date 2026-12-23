@@ -1,13 +1,7 @@
 import { sourceLanguage } from "./digest.ts";
 import { extractProtectedTextTokens } from "./field-guard.ts";
 import type { AppliedFields, FieldPlan } from "./graph-commit.ts";
-import type {
-  EntityTextRecord,
-  Glossary,
-  LocaleTag,
-  TranslateRecordInput,
-  TranslateRecordOutcome,
-} from "./types.ts";
+import type { EntityTextRecord, Glossary, LocaleTag, TranslateRecordInput, TranslateRecordOutcome } from "./types.ts";
 
 export function buildProtectedTokens(glossary: Glossary, items: Readonly<Record<string, string>>): readonly string[] {
   const tokens = new Set<string>(glossary.protectedTerms());
@@ -17,12 +11,7 @@ export function buildProtectedTokens(glossary: Glossary, items: Readonly<Record<
   return [...tokens];
 }
 
-export function buildAiRequest(
-  glossary: Glossary,
-  record: EntityTextRecord,
-  lang: LocaleTag,
-  plan: FieldPlan,
-) {
+export function buildAiRequest(glossary: Glossary, record: EntityTextRecord, lang: LocaleTag, plan: FieldPlan) {
   return {
     sourceLang: sourceLanguage(record.sourceLang),
     targetLang: lang,

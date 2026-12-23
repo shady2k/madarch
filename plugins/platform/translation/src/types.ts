@@ -36,11 +36,7 @@ export interface AiTranslateResult {
 }
 export interface TranslationAiPort {
   isEnabled(principal?: RunPrincipal): boolean;
-  translate(
-    request: AiTranslateRequest,
-    signal?: AbortSignal,
-    principal?: RunPrincipal,
-  ): Promise<AiTranslateResult>;
+  translate(request: AiTranslateRequest, signal?: AbortSignal, principal?: RunPrincipal): Promise<AiTranslateResult>;
 }
 export type UiPluralForms = Readonly<Partial<Record<Intl.LDMLPluralRule, string>>>;
 export type UiCatalogEntry = string | UiPluralForms;
@@ -146,11 +142,7 @@ export interface TranslationService {
   ): Promise<TranslateRecordOutcome>;
   markStale(entityId: string, langs: readonly LocaleTag[], context?: GraphCallContext): Promise<MarkStaleOutcome>;
   saveManualEdit(input: ManualEditInput, context?: GraphCallContext): Promise<FieldTranslation>;
-  readRecordForLang(
-    entityId: string,
-    lang: LocaleTag,
-    context?: GraphCallContext,
-  ): Promise<ResolvedRecord | undefined>;
+  readRecordForLang(entityId: string, lang: LocaleTag, context?: GraphCallContext): Promise<ResolvedRecord | undefined>;
   canonicalizeLocale(tag: string): LocaleTag;
   requiredPluralCategories(lang: LocaleTag): readonly Intl.LDMLPluralRule[];
   extractPlaceholders(text: string): readonly string[];

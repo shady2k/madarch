@@ -29,7 +29,13 @@ function triggerAccess(host: Host, event: TranslateEvent) {
   if (!access.workspaceId || access.workspaceId !== event.workspaceId || !access.principal.id) return undefined;
   return { workspaceId: access.workspaceId, principalId: access.principal.id, permissions: access.permissions };
 }
-function translationAuthority(workspaceId: string, principalId: string, eventId: string, allowed: string[], writes: string[]) {
+function translationAuthority(
+  workspaceId: string,
+  principalId: string,
+  eventId: string,
+  allowed: string[],
+  writes: string[],
+) {
   const runId = `translation:${eventId}`;
   return {
     ruleId: "translation",

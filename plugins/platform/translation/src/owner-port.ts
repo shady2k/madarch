@@ -57,7 +57,9 @@ async function readRecord(entityId: string, context?: GraphCallContext): Promise
   const found = await invokeRead({ id: entityId }, context, catalog);
   if (!found || !present(found.value)) return undefined;
   const record = parseSource(found.value, entityId);
-  const settings = await settingsOf(context, () => invokeChecked("workspace.translation-settings", {}, context, catalog));
+  const settings = await settingsOf(context, () =>
+    invokeChecked("workspace.translation-settings", {}, context, catalog),
+  );
   return { ...record, sourceLang: settings.sourceLang, translationLanguages: settings.translationLanguages };
 }
 async function readTranslations(

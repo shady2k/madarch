@@ -85,7 +85,13 @@ async function translateAll(svc: RunService, input: RunInput, context: Ctx, call
   if (settings.translationLanguages.length === 0)
     return {
       outcome: "committed" as const,
-      value: { status: "skipped", reason: "no_languages", entityType: input.entityType, entityId: input.entityId, results: [] },
+      value: {
+        status: "skipped",
+        reason: "no_languages",
+        entityType: input.entityType,
+        entityId: input.entityId,
+        results: [],
+      },
     };
   const ctx = callContext(input, settings, context, call);
   await svc.markStale(input.entityId, settings.translationLanguages, ctx);
