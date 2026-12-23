@@ -1,6 +1,7 @@
 import { workspaceState } from "../packages/contracts/workspace-state/src/index.ts";
 import { network } from "../packages/contracts/network/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
@@ -77,6 +78,7 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
       storage.plugin,
       workspace.plugin,
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
         providerAvailability: (id) => {
@@ -236,8 +238,16 @@ void test("workspace.update-settings requires workspace.write permission", async
   );
   const env = await bootWorkspace(dir, ["workspace.read"], "madarch");
   try {
-    assert.ok(!(await env.kernel.use(operations, (api) => api.list())).includes("workspace.update-settings"));
+    const list = await env.kernel.use(operations, (api) => api.list());
+    assert.ok(!list.includes("workspace.update-settings"));
+    assert.ok(!list.includes("workspace.update-navigation"));
     await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "ru" }), /Operation not found/);
+    await assert.rejects(
+      () => env.call("workspace.update-navigation", { pages: [], views: [] }),
+      /Operation not found/,
+    );
+    const result = await env.call<{ navigation: unknown }>("workspace.navigation", {});
+    assert.equal(result.navigation, null);
   } finally {
     await env.kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

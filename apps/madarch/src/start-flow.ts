@@ -9,6 +9,7 @@ import { createMarketplace, marketplaceOperations } from "@madarch/plugin-market
 import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
+import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
 import type { Host } from "./host.ts";
 
@@ -96,6 +97,9 @@ type StartOptions = {
   initializeWorkspace?: (() => Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
 };
+const navigationDefaults = (template: string | undefined) =>
+  template === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.views.navigation : undefined;
+
 export function buildStartWiring(
   host: Host,
   env: NodeJS.ProcessEnv,
@@ -104,8 +108,7 @@ export function buildStartWiring(
 ) {
   const { builtinCatalog, initializeWorkspace, policy } = options ?? {};
   const stateDir = resolveStateDir(env);
-  const workspaceStorage = createWorkspaceStorage();
-  const marketplaceStorage = createMarketplaceStorage();
+  const [workspaceStorage, marketplaceStorage] = [createWorkspaceStorage(), createMarketplaceStorage()];
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
@@ -116,6 +119,7 @@ export function buildStartWiring(
     available,
     ...(policy ? { policy } : {}),
     onActiveChange: workspaceActivation(host, initializeWorkspace),
+    navigationDefaults,
   });
   const plugins = [
     createNetwork(),

@@ -1,6 +1,7 @@
 import { workspaceState } from "../packages/contracts/workspace-state/src/index.ts";
 import { network } from "../packages/contracts/network/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
@@ -77,6 +78,7 @@ async function bootRecovery(dir: string, workspaceId: string) {
       storage.plugin,
       workspace.plugin,
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
         providerAvailability: (id) => {

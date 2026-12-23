@@ -324,6 +324,7 @@
       "dependencies": {
         "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -874,6 +875,7 @@
         "@madarch/contract-mcp": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "react": "19.3.0",
         "react-dom": "19.3.0",

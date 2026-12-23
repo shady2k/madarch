@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { marketplaceFiles } from "../packages/contracts/marketplace-files/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
@@ -92,7 +93,7 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
       marketplaceStorage.plugin,
       workspace.plugin,
       marketplace.plugin,
-      createOperations({ host, providers: START_PROVIDERS }),
+      createOperations({ host, providers: START_PROVIDERS, validator: createContractValidator() }),
     ],
     grants: {
       network: { read: [], provide: [{ name: "network", version: "1.0.0" }] },
@@ -128,6 +129,9 @@ void test("operations separates app-scope from workspace-scope and keeps workspa
       };
       assert.deepEqual({ o: created.outcome, id: created.value.id }, { o: "committed", id: "alpha" });
       assert.ok(ops.list().includes("workspace.update-plugins"));
+      assert.ok(
+        Array.isArray(((await ops.invoke("workspace.list", undefined)) as { workspaces: unknown[] }).workspaces),
+      );
       host.setPrincipal("");
       assert.deepEqual(ops.list(), []);
       await assert.rejects(ops.invoke("workspace.list", {}), /Operation not found/);
@@ -199,7 +203,7 @@ void test("marketplace reads metadata without executing disabled plugin code and
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      const cat = (await ops.invoke("marketplace.list", {})) as {
+      const cat = (await ops.invoke("marketplace.list", undefined)) as {
         templates: { id: string }[];
         plugins: { id: string }[];
       };
@@ -213,7 +217,7 @@ void test("marketplace reads metadata without executing disabled plugin code and
       );
       assert.equal(fs.existsSync(poisonFile), false);
       await ops.invoke("marketplace.add-source", { id: "community", url: extIndex, label: "Community" });
-      assert.ok(JSON.stringify(await ops.invoke("marketplace.list", {})).includes("ext-plugin"));
+      assert.ok(JSON.stringify(await ops.invoke("marketplace.list", { kind: null })).includes("ext-plugin"));
       const ws = store.create({ name: "Catalog Space" });
       host.setWorkspace(ws.id);
       await assert.rejects(ops.invoke("workspace.update-plugins", { template: "starter" }), /Operation failed/);

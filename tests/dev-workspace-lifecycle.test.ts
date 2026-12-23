@@ -1,4 +1,5 @@
 import { describe, it } from "node:test";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
@@ -35,7 +36,7 @@ async function setup() {
       createEntityDiagram({ resolveScope }),
       createEntityComponent({ resolveScope }),
       createDevWorkspace({ resolveScope }),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
       "memory-graph": { read: [], provide: [{ name: "graph", version: "1.0.0" }] },

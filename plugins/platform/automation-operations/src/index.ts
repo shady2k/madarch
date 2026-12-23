@@ -1,6 +1,7 @@
 import * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import { emptySchema, idSchema, revisionSchema } from "./automation.operation-schemas.ts";
 import { parseDispatch, parseEmpty, parseId, parseRevision, parseRule, parseUpdate } from "./rule-input.ts";
 
 export const automationOperations: ServiceToken<O.OperationProvider> = {
@@ -16,19 +17,23 @@ function operation<T>(
   description: string,
   locales: O.OperationLocales,
   mode: "read" | "write",
+  inputSchema: O.OperationSpec["inputSchema"],
   parse: (input: unknown) => T,
   handler: (value: T, context: O.OperationContext) => Promise<unknown>,
+  optionalInput?: true,
 ): O.OperationSpec {
+  const isDeclarative = !("parse" in inputSchema);
   return {
     name,
     description,
     locales,
     mode,
     permission: `automation.${mode}`,
-    inputSchema: { parse },
+    inputSchema,
+    ...(optionalInput ? { optionalInput } : {}),
     handler: (input, context) => {
       if (mode === "write" && context.runPrincipal) throw new Error("Automation management requires direct access");
-      return handler(input as T, context);
+      return handler(isDeclarative ? parse(input) : (input as T), context);
     },
   };
 }
@@ -40,29 +45,31 @@ const AUTO_LOC = {
   runStart: { en: { title: "Start automation run" }, ru: { title: "Запуск автоматизации" } },
   runCancel: { en: { title: "Cancel automation run" }, ru: { title: "Отмена запуска автоматизации" } },
 };
+function listOp(
+  name: string,
+  description: string,
+  locales: O.OperationLocales,
+  run: (ctx: O.OperationContext) => Promise<unknown>,
+) {
+  return operation(name, description, locales, "read", emptySchema, parseEmpty, (_, ctx) => run(ctx), true);
+}
 function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
   return [
-    operation(
-      "automation.rule.list",
-      "List automation rules",
-      AUTO_LOC.ruleList,
-      "read",
-      parseEmpty,
-      async (_, ctx) => ({
-        items: await store.listRules(ctx.workspaceId, ctx.signal),
-      }),
-    ),
+    listOp("automation.rule.list", "List automation rules", AUTO_LOC.ruleList, async (ctx) => ({
+      items: await store.listRules(ctx.workspaceId, ctx.signal),
+    })),
     operation(
       "automation.rule.get",
       "Read an automation rule",
       AUTO_LOC.ruleGet,
       "read",
+      idSchema,
       parseId,
       async ({ id }, ctx) => ({
         rule: (await store.getRule(ctx.workspaceId, id, ctx.signal)) ?? null,
       }),
     ),
-    operation("automation.run.list", "List automation runs", AUTO_LOC.runList, "read", parseEmpty, async (_, ctx) => ({
+    listOp("automation.run.list", "List automation runs", AUTO_LOC.runList, async (ctx) => ({
       items: await store.listRuns(ctx.workspaceId, ctx.signal),
     })),
     operation(
@@ -70,6 +77,7 @@ function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
       "Read an automation run and its progress",
       AUTO_LOC.runGet,
       "read",
+      idSchema,
       parseId,
       async ({ id }, ctx) => {
         const run = await store.getRun(ctx.workspaceId, id, ctx.signal);
@@ -95,6 +103,7 @@ function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermiss
     "Update an automation rule",
     { en: { title: "Update automation rule" }, ru: { title: "Обновление правила автоматизации" } },
     "write",
+    { parse: parseUpdate },
     parseUpdate,
     async (input, ctx) => {
       const { id, revision, ...patch } = input;
@@ -112,6 +121,7 @@ function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePer
     "Install declared workspace workflows",
     { en: { title: "Install workspace workflows" }, ru: { title: "Установка процессов пространства" } },
     "write",
+    emptySchema,
     parseEmpty,
     async (_, ctx) => {
       for (const { id, ...workflow } of workflows(ctx.workspaceId)) {
@@ -129,6 +139,7 @@ function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePer
       }
       return { outcome: "committed" };
     },
+    true,
   );
 }
 function deleteRule(store: A.AutomationStore): O.OperationSpec {
@@ -137,6 +148,7 @@ function deleteRule(store: A.AutomationStore): O.OperationSpec {
     "Delete an automation rule",
     { en: { title: "Delete automation rule" }, ru: { title: "Удаление правила автоматизации" } },
     "write",
+    revisionSchema,
     parseRevision,
     async ({ id, revision }, ctx) => {
       await ownedRule(store, id, ctx);
@@ -157,6 +169,7 @@ function writes(
       "Create an automation rule",
       { en: { title: "Create automation rule" }, ru: { title: "Создание правила автоматизации" } },
       "write",
+      { parse: parseRule },
       parseRule,
       (input, ctx) =>
         save(
@@ -199,6 +212,30 @@ export function createAutomationOperations(
     },
   };
 }
+function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonly O.OperationSpec[] {
+  const start = async ({ id, revision, dispatch }: ReturnType<typeof parseDispatch>, context: O.OperationContext) => {
+    const rule = await ownedRule(store, id, context);
+    if (rule.revision !== revision) throw new Error("Automation rule changed");
+    return { outcome: "committed", value: await runtime.start(rule, context.signal, dispatch) };
+  };
+  const cancel = async ({ id }: ReturnType<typeof parseId>, context: O.OperationContext) => {
+    if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
+      throw new Error("Automation run cannot be cancelled");
+    return { outcome: "committed", value: { id } };
+  };
+  return [
+    operation(
+      "automation.run.start",
+      "Queue a run",
+      AUTO_LOC.runStart,
+      "write",
+      { parse: parseDispatch },
+      parseDispatch,
+      start,
+    ),
+    operation("automation.run.cancel", "Cancel a run", AUTO_LOC.runCancel, "write", idSchema, parseId, cancel),
+  ];
+}
 export function createAutomationRunOperations(): Plugin {
   return {
     manifest: {
@@ -212,24 +249,7 @@ export function createAutomationRunOperations(): Plugin {
       const runtime = ctx.get(A.automationRuntime);
       const store = ctx.get(A.automationStore);
       if (!registry || !runtime || !store) throw new Error("Automation services unavailable");
-      const start = async (
-        { id, revision, dispatch }: ReturnType<typeof parseDispatch>,
-        context: O.OperationContext,
-      ) => {
-        const rule = await ownedRule(store, id, context);
-        if (rule.revision !== revision) throw new Error("Automation rule changed");
-        return { outcome: "committed", value: await runtime.start(rule, context.signal, dispatch) };
-      };
-      const cancel = async ({ id }: ReturnType<typeof parseId>, context: O.OperationContext) => {
-        if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
-          throw new Error("Automation run cannot be cancelled");
-        return { outcome: "committed", value: { id } };
-      };
-      const operations = [
-        operation("automation.run.start", "Queue a run", AUTO_LOC.runStart, "write", parseDispatch, start),
-        operation("automation.run.cancel", "Cancel a run", AUTO_LOC.runCancel, "write", parseId, cancel),
-      ];
-      ctx.effect(() => registry.register({ ...binding, operations }, binding));
+      ctx.effect(() => registry.register({ ...binding, operations: runOps(store, runtime) }, binding));
     },
   };
 }

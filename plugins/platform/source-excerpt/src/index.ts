@@ -1,3 +1,4 @@
+import { excerptSchema } from "./excerpt.operation-schemas.ts";
 import { excerptInput } from "./input.ts";
 import type { Plugin } from "@madarch/plugin-api";
 import { evidenceLines, gitSource, type SourceProvider } from "@madarch/contract-source";
@@ -78,12 +79,16 @@ function excerptProvider(git: SourceProvider, ops: Operations): OperationProvide
     permission: "file.read",
     entityKind: "code.file",
     mode: "read" as const,
-    inputSchema: { parse: excerptInput },
+    inputSchema: excerptSchema,
+    validate: (input: unknown) => {
+      excerptInput(input);
+      return true;
+    },
     async handler(input: unknown, context: OperationContext) {
       const names = ["file.get", "statement.get"];
       const readable = context.describeWorkspaceReads?.(names);
       if (!names.every((name) => readable?.some((entry) => entry.name === name))) throw new Error("Forbidden");
-      const request = input as Request;
+      const request = excerptInput(input);
       return read(git, request, await authorizedRead(ops, request, context.signal), context.signal);
     },
   };

@@ -177,6 +177,8 @@ const uiCatalogId = (slot: Slot): string =>
 const DOTTED_UI_IDS = new Set(
   [
     languageSwitcherUi,
+    pluginDirectoryUi,
+    pluginSwitchUi,
     diagramFrameUi,
     sequenceViewUi,
     evidencePanelUi,
@@ -208,6 +210,11 @@ export const essentialUiIds = [
   textareaUi,
   formUi,
   disclosureUi,
+  pluginDirectoryUi,
+  pluginSwitchUi,
+  cardUi,
+  filterBarUi,
+  alertUi,
 ].map(uiCatalogId);
 
 export function workspaceUiPlugins() {

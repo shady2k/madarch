@@ -5,6 +5,7 @@ import { storage } from "../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 const grants = {
   "auth-local": { read: [authStore], provide: [auth, authOperations] },
   "test-auth-store": { read: [], provide: [authStore] },
@@ -97,6 +98,32 @@ const operationStore: Partial<AuthStore> = {
   rejectPairing: () => Promise.resolve(true),
   createPairing: () => Promise.resolve("2099-01-01"),
 };
+function authInputs(code: string) {
+  return [
+    { name: "Test", types: ["note"], actions: ["read"] },
+    {},
+    { id: "token-id" },
+    { code, name: "Test", types: ["note"], actions: ["read"] },
+    { code },
+  ];
+}
+function checkAuthOp(
+  op: NonNullable<typeof authOperations.type>["operations"][number],
+  input: Record<string, unknown>,
+  checkExpiry: boolean,
+) {
+  const assertInput = createContractValidator().compile(op.inputSchema);
+  const parse = (raw: unknown) => {
+    assertInput(raw);
+    if (op.validate && !op.validate(raw)) throw new Error("Invalid input");
+    return raw;
+  };
+  if (checkExpiry) {
+    expect(() => parse({ ...input, expiresAt: "invalid" })).toThrow("Invalid token expiry");
+    expect(() => parse({ ...input, expiresAt: "2000-01-01" })).toThrow("Invalid token expiry");
+  }
+  return parse(input);
+}
 test("auth operations delegate only for a direct principal and validate expiry during parsing", async () => {
   const { plugin } = fakeStore(operationStore);
   const kernel = createKernel({ plugins: [plugin, createLocalAuth()], grants });
@@ -105,7 +132,7 @@ test("auth operations delegate only for a direct principal and validate expiry d
     const signal = new AbortController().signal;
     const { code } = await kernel.use(auth, (svc) => svc.createPairing(signal));
     const ctx = { principal: { id: "owner" }, workspaceId: "test-ws", revision: "r", opaque: null, signal };
-    const input = { name: "Test", types: ["note"], actions: ["read"], code, id: "token-id" };
+    const inputs = authInputs(code);
     await kernel.use(authOperations, async ({ operations }) => {
       expect(operations.map((op) => op.name)).toEqual([
         "auth.tokens.issue",
@@ -120,14 +147,9 @@ test("auth operations delegate only for a direct principal and validate expiry d
         ...Array.from({ length: 3 }, () => ({ outcome: "committed", value: true })),
       ];
       for (const [i, op] of operations.entries()) {
-        const schema = op.inputSchema;
-        if (typeof schema.parse !== "function") throw new Error("Expected legacy schema");
-        const parse = schema.parse.bind(schema) as (input: unknown) => unknown;
-        if (i === 0 || i === 3) {
-          expect(() => parse({ ...input, expiresAt: "invalid" })).toThrow("Invalid token expiry");
-          expect(() => parse({ ...input, expiresAt: "2000-01-01" })).toThrow("Invalid token expiry");
-        }
-        const parsed = parse(input);
+        const input = inputs[i];
+        assert.ok(input);
+        const parsed = checkAuthOp(op, input, i === 0 || i === 3);
         assert.partialDeepStrictEqual(await op.handler(parsed, ctx), outputs[i]);
         await assert.rejects(async () => op.handler(parsed, { ...ctx, runPrincipal }), /requires direct access/);
       }

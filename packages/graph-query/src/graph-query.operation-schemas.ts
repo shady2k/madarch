@@ -1,0 +1,36 @@
+const nonEmpty = { type: "string", minLength: 1 } as const;
+const positiveInt = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
+
+export const emptySchema = {
+  type: "object",
+  additionalProperties: false,
+} as const;
+
+export const showSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id"],
+  properties: {
+    id: nonEmpty,
+    include: {
+      type: "array",
+      items: { type: "string", enum: ["fields", "edges", "backlinks", "evidence"] },
+    },
+    depth: { type: "integer", minimum: 1, maximum: 3 },
+    direction: { type: "string", enum: ["in", "out", "both"] },
+  },
+} as const;
+
+export const textSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id"],
+  properties: {
+    id: nonEmpty,
+    field: nonEmpty,
+    lineStart: positiveInt,
+    lineEnd: positiveInt,
+  },
+} as const;
+
+export const operationSchemas = [emptySchema, showSchema, textSchema] as const;

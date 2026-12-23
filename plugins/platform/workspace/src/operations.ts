@@ -1,12 +1,19 @@
-import { parseEmpty, parseCreate, parseOpen, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
+import { parseCreate, parseOpen, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
+import {
+  createSchema,
+  emptySchema,
+  openSchema,
+  updatePluginsSchema,
+  updateSettingsSchema,
+} from "./workspace.operation-schemas.ts";
 import type { MarketplaceCatalog } from "@madarch/contract-marketplace";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { readCatalog, recordPlugins, resolveComposition, selectedPlugins } from "./composition.ts";
 import { listPlugins, type PluginPolicy } from "./plugin-policy.ts";
-import type { WorkspaceRecord, WorkspaceStore } from "./store.ts";
+import { navigationOps, type NavigationOptions } from "./navigation.ts";
+import type { WorkspaceRecord } from "./store.ts";
 
-export interface WorkspaceOptions {
-  readonly store: WorkspaceStore;
+export interface WorkspaceOptions extends NavigationOptions {
   readonly policy?: PluginPolicy;
   readonly available: ReadonlySet<string>;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
@@ -30,7 +37,8 @@ const readOp = (
   permission: "workspace.read",
   scope,
   mode: "read",
-  inputSchema: { parse: parseEmpty },
+  inputSchema: emptySchema,
+  optionalInput: true,
   handler,
 });
 function pluginsOp({ store, available, policy = {} }: WorkspaceOptions, catalog: CatalogLookup) {
@@ -57,6 +65,7 @@ export function readOps(options: WorkspaceOptions, catalog: CatalogLookup): read
   const { store } = options;
   return [
     pluginsOp(options, catalog),
+    navigationOps(options).read,
     readOp("workspace.list", "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
       Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
     ),
@@ -90,7 +99,7 @@ function createSelection(request: ReturnType<typeof parseCreate>) {
 }
 
 function createOp(
-  { store, available, policy, onActiveChange }: WorkspaceOptions,
+  { store, available, policy, onActiveChange, navigationDefaults }: WorkspaceOptions,
   catalog: CatalogLookup,
 ): OperationSpec {
   return {
@@ -100,14 +109,23 @@ function createOp(
     permission: "workspace.write",
     scope: "app",
     mode: "write",
-    inputSchema: { parse: parseCreate },
+    inputSchema: createSchema,
+    validate: (input) => {
+      parseCreate(input);
+      return true;
+    },
     inputDescription: "Object with name and optional id, template, contentLanguage, translationLanguages, plugins",
     inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en", translationLanguages: ["ru"] },
     handler: async (input, ctx) => {
-      const request = input as ReturnType<typeof parseCreate>;
+      const request = parseCreate(input);
       const create = async (selection: { enable?: readonly string[] }) => {
         ctx.signal.throwIfAborted();
-        const record = store.create({ ...request, plugins: selection.enable ?? [] });
+        const navigation = navigationDefaults?.(request.template);
+        const record = store.create({
+          ...request,
+          plugins: selection.enable ?? [],
+          ...(navigation ? { navigation } : {}),
+        });
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       };
@@ -127,12 +145,16 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
     permission: "workspace.write",
     scope: "app",
     mode: "write",
-    inputSchema: { parse: parseOpen },
+    inputSchema: openSchema,
+    validate: (input) => {
+      parseOpen(input);
+      return true;
+    },
     inputDescription: "Object with workspaceId",
     inputExample: { workspaceId: "my-space" },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async () => {
-        const record = store.open((input as ReturnType<typeof parseOpen>).workspaceId);
+        const record = store.open(parseOpen(input).workspaceId);
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       }),
@@ -150,14 +172,18 @@ function updatePluginsOp(
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
-    inputSchema: { parse: parseUpdatePlugins },
+    inputSchema: updatePluginsSchema,
+    validate: (input) => {
+      parseUpdatePlugins(input);
+      return true;
+    },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async (snapshot) => {
         const record = store.updatePlugins(ctx.workspaceId, (current) =>
           resolveComposition(
             { catalog: snapshot, available, policy },
             { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
-            input as ReturnType<typeof parseUpdatePlugins>,
+            parseUpdatePlugins(input),
           ),
         );
         await onActiveChange?.(record);
@@ -174,12 +200,16 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
-    inputSchema: { parse: parseUpdateSettings },
+    inputSchema: updateSettingsSchema,
+    validate: (input) => {
+      parseUpdateSettings(input);
+      return true;
+    },
     inputDescription: "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), or both",
     inputExample: { contentLanguage: "en", translationLanguages: ["ru"] },
     async handler(input, ctx) {
       ctx.signal.throwIfAborted();
-      const record = store.updateSettings(ctx.workspaceId, input as ReturnType<typeof parseUpdateSettings>);
+      const record = store.updateSettings(ctx.workspaceId, parseUpdateSettings(input));
       await onActiveChange?.(record);
       return { outcome: "committed" as const, value: record };
     },
@@ -191,4 +221,5 @@ export const writeOps = (options: WorkspaceOptions, catalog: CatalogLookup): rea
   openOp(options, catalog),
   updatePluginsOp(options, catalog),
   updateSettingsOp(options),
+  navigationOps(options).write,
 ];

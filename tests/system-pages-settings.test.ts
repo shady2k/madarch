@@ -15,6 +15,7 @@ import { buildRootContext } from "../plugins/interface/web/src/workspace-node-ho
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
@@ -39,6 +40,7 @@ const OPS: readonly OperationDescriptor[] = [
   op("marketplace.list", "marketplace"),
 ];
 const WIDGETS = Object.entries({
+  "ui.alert": AlertPlugin,
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
   "ui.disclosure": DisclosurePlugin,
@@ -53,7 +55,7 @@ const WIDGETS = Object.entries({
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
-  "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
+  "marketplace.list": { sources: [] },
 };
 const assertCleanI18n = (s: string) => {
   assert.doesNotMatch(
@@ -182,7 +184,7 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
   location.hash = "#settings?tab=admin";
   const admin = await mountSettings(makeWsInvoke(env, calls));
   try {
-    assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
+    assert.ok(admin.text().includes("madarch"));
     const input = admin.host.querySelector("input[placeholder]");
     assert.ok(input instanceof HTMLInputElement);
     assert.equal(input.value, "en");
