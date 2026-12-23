@@ -4,6 +4,7 @@ export interface FacetGroup {
   readonly id: string;
   readonly label: string;
   readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly multi?: boolean;
 }
 
 export type FilterState = { readonly query: string; readonly facets: Readonly<Record<string, string>> };
@@ -20,7 +21,20 @@ function parseFacetGroup(raw: unknown): FacetGroup | undefined {
   const row: Partial<Record<keyof FacetGroup, unknown>> | undefined = record(raw);
   if (!row || typeof row.id !== "string" || typeof row.label !== "string") return undefined;
   const options = Array.isArray(row.options) ? row.options.flatMap(parseOption) : [];
-  return { id: row.id, label: row.label, options };
+  return { id: row.id, label: row.label, options, ...(row.multi === true ? { multi: true } : {}) };
+}
+
+export function isFacetActive(value: string | undefined, option: string, multi?: boolean): boolean {
+  if (!value) return false;
+  return multi ? value.split(",").filter(Boolean).includes(option) : value === option;
+}
+
+export function toggleFacetValue(value: string | undefined, option: string, multi?: boolean): string {
+  if (!multi) return value === option ? "" : option;
+  const set = new Set((value ?? "").split(",").filter(Boolean));
+  if (set.has(option)) set.delete(option);
+  else set.add(option);
+  return [...set].join(",");
 }
 
 export function readGroups(raw: unknown): readonly FacetGroup[] {

@@ -92,7 +92,7 @@ function selectSectionPages(
 }
 
 function PageCountBadge({ context, total }: { readonly context: UiComponentContext; readonly total?: number }) {
-  if (total === undefined) return null;
+  if (total === undefined || total <= 0) return null;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
     <Badge variant="key" className="nav-count">

@@ -95,6 +95,7 @@ export function createEnsureDefaultsOp(
   return {
     name: "data-query.ensure-defaults",
     description: "Idempotently create default queries and saved views for active entity sources",
+    locales: { en: { title: "Ensure default queries" }, ru: { title: "Создание запросов по умолчанию" } },
     permission: "data-query.write",
     entityKind: schema.kind,
     mode: "write",

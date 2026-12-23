@@ -72,6 +72,7 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.state",
     description: t("read-the-applied-workspace-template-state-and-settings"),
+    locales: { en: { title: "Read template state" }, ru: { title: "Чтение состояния шаблона" } },
     permission: "template.read",
     inputSchema: schemas.empty,
     mode: "read",
@@ -92,6 +93,7 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.apply",
     description: t("idempotently-apply-the-product-management-template-without-demo-records"),
+    locales: { en: { title: "Apply template" }, ru: { title: "Применение шаблона" } },
     permission: "template.write",
     inputSchema: schemas.apply,
     mode: "write",
@@ -125,6 +127,7 @@ export function configureOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.configure",
     description: t("update-workspace-template-settings-while-preserving-existing-records-and-applied-state"),
+    locales: { en: { title: "Configure template" }, ru: { title: "Настройка шаблона" } },
     permission: "template.write",
     inputSchema: schemas.configure,
     mode: "write",

@@ -4,7 +4,7 @@ import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
-import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
+import { uiPluginIds } from "./web-plugins.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
@@ -38,18 +38,23 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
   return kernel;
 }
-function webhooksWiring(raw: string | undefined) {
+function webhooksWiring(raw: string | undefined, enabled: (workspaceId: string) => boolean) {
   if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
   return {
     enabled: true,
-    plugins: [createWebhooks({ routes: {}, subscriptions: [] })],
+    plugins: [createWebhooks({ routes: {}, subscriptions: [], workspaceEnabled: enabled })],
     grants: { webhooks: { read: ["network"], provide: [webhooks.name] } },
   };
 }
-function optionalWiring(host: Host, pgUrl: string | undefined, env: NodeJS.ProcessEnv) {
+function optionalWiring(
+  host: Host,
+  pgUrl: string | undefined,
+  env: NodeJS.ProcessEnv,
+  webhooksEnabled: (workspace: string) => boolean,
+) {
   const telemetry = telemetryWiring(env.MADARCH_TELEMETRY_FILE);
   const ai = buildAiWiring(host, pgUrl, env);
-  const hook = webhooksWiring(env.MADARCH_WEBHOOKS);
+  const hook = webhooksWiring(env.MADARCH_WEBHOOKS, webhooksEnabled);
   const base = {
     plugins: [...telemetry.plugins, ...ai.plugins, ...hook.plugins],
     grants: { ...telemetry.grants, ...ai.grants, ...hook.grants },
@@ -68,14 +73,18 @@ const postgresPlugins = (pgUrl: string | undefined) =>
   pgUrl
     ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
     : [];
-async function ensureWorkspaceViews(kernel: AppKernel): Promise<void> {
+async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
     await kernel.use(operations, async (api) => {
-      const name = "data-query.ensure-defaults";
-      if (api.describe(name)) await api.invoke(name, {});
+      for (const name of ["data-query.ensure-defaults", "automation.rule.ensure-defaults"]) {
+        if (api.describe(name))
+          await api.invoke(name, {}).catch((error: unknown) => {
+            console.warn(`Could not run ${name}`, error);
+          });
+      }
     });
   } catch (error) {
-    console.warn("Could not prepare default workspace views", error);
+    console.warn("Could not prepare workspace defaults", error);
   }
 }
 function runtimePlugins(
@@ -95,6 +104,31 @@ function runtimePlugins(
     ...postgresPlugins(pgUrl),
   ];
 }
+function composeWeb(
+  serve: boolean,
+  getKernel: () => AppKernel,
+  host: Host,
+  plugins: ReturnType<typeof runtimePlugins>,
+  enabled: (workspace: string, id: string) => boolean,
+  pg: boolean,
+) {
+  const isUiSlotEnabled = (owner: string): boolean => {
+    const id = uiPluginIds.get(owner);
+    const ws = host.current().workspaceId;
+    return !id || !ws || enabled(ws, id);
+  };
+  return webForServe(
+    serve,
+    COMPILED_WEB,
+    getKernel,
+    (l) => host.subscribe(l),
+    plugins,
+    isUiSlotEnabled,
+    host,
+    pg,
+    () => enabled(host.current().workspaceId, "mcp"),
+  );
+}
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -102,16 +136,13 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const runtimeOptions = {
     ...BUILTIN_CATALOG_OPT,
     ...seed.options,
-    initializeWorkspace: () => ensureWorkspaceViews(getKernel()),
+    initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
   };
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;
-  const extra = optionalWiring(host, pgUrl, process.env);
+  const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
   const plugins = runtimePlugins(runtime, extra, serve, pgUrl);
-  const isUiSlotEnabled = (owner: string): boolean =>
-    !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
-  const pg = !!pgUrl;
-  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled, host, pg);
+  const web = composeWeb(serve, getKernel, host, plugins, runtime.pluginEnabled, Boolean(pgUrl));
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
@@ -180,7 +211,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     restoreWorkspace(host, start.workspace);
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await seed();
-    await ensureWorkspaceViews(kernel);
+    await ensureWorkspaceDefaults(kernel);
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);

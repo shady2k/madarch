@@ -11,6 +11,7 @@ function schemaOp(): OperationSpec {
   return {
     name: "task.schema",
     description: "Return task entity type descriptor, allowed fields, enums, and relation rules",
+    locales: { en: { title: "Task schema" }, ru: { title: "Схема задачи" } },
     permission: "task.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -21,6 +22,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.get",
     description: "Get one task entity with outgoing and incoming graph relations",
+    locales: { en: { title: "Read task" }, ru: { title: "Чтение задачи" } },
     permission: "task.read",
     inputSchema: idSchema,
     mode: "read",
@@ -42,6 +44,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
     name: "task.list",
     description:
       "List tasks filtered by fields, tag, or outgoing relation (relatedTo and relationType, partOf, or milestone)",
+    locales: { en: { title: "List tasks" }, ru: { title: "Список задач" } },
     permission: "task.read",
     inputSchema: listTasksSchema,
     inputExample: { partOf: "milestone-id", limit: 20, offset: 0 },
@@ -73,6 +76,7 @@ function searchOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.search",
     description: "Search tasks by case-insensitive substring match",
+    locales: { en: { title: "Search tasks" }, ru: { title: "Поиск задач" } },
     permission: "task.read",
     inputSchema: searchSchema,
     mode: "read",
@@ -86,6 +90,7 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.summary",
     description: "Summarize Tasks counts and active relations touching them",
+    locales: { en: { title: "Task summary" }, ru: { title: "Сводка задач" } },
     permission: "task.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -97,6 +102,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.create",
     description: "Create a new task entity in the current graph",
+    locales: { en: { title: "Create task" }, ru: { title: "Создание задачи" } },
     permission: "task.write",
     inputSchema: createSchema,
     mode: "write",
@@ -116,6 +122,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.update",
     description: "Update fields of an existing task entity while preserving identity and history",
+    locales: { en: { title: "Update task" }, ru: { title: "Изменение задачи" } },
     permission: "task.write",
     inputSchema: updateSchema,
     mode: "write",

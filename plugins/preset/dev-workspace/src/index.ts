@@ -24,6 +24,7 @@ function presetOp(): OperationSpec {
   return {
     name: "dev.preset",
     description: t("return-the-dev-workspace-preset-config-for-enabling-the-four-entity-plugins-together"),
+    locales: { en: { title: "Read dev preset" }, ru: { title: "Чтение учебного шаблона" } },
     permission: "dev.read",
     inputSchema: emptySchema,
     mode: "read",
