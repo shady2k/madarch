@@ -97,7 +97,7 @@ function SheetHeaderRow({ context, target, selection }: SheetBodyProps): ReactEl
 
 function DetailSheetBody(p: SheetBodyProps): ReactElement {
   const DefinitionList = p.context.component("ui.definition-list");
-  const Relations = p.context.component("view.relations");
+  const Relations = p.context.component("ui.relations");
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <SheetHeaderRow {...p} />

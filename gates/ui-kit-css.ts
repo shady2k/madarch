@@ -8,7 +8,6 @@ export const ROOT_HOOKS: Readonly<Record<string, string>> = {
   "plugins/view/home": "ui-home-view",
   "plugins/view/object-page": "ui-object-page",
   "plugins/view/onboarding": "ui-onboarding-view",
-  "plugins/view/relations": "ui-relations-view",
 };
 
 export function themeClasses(root: string, files: readonly string[]): Set<string> {

@@ -62,7 +62,7 @@
     "@madarch/plugin-collection": "workspace:*",
     "@madarch/plugin-object-page": "workspace:*",
     "@madarch/plugin-page-object": "workspace:*",
-    "@madarch/plugin-relations": "workspace:*",
+    "@madarch/plugin-ui-relations": "workspace:*",
     "@madarch/plugin-onboarding": "workspace:*",
     "@madarch/plugin-markdown": "workspace:*",
     "@madarch/plugin-deployment": "workspace:*",

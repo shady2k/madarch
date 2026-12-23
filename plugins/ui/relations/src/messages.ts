@@ -15,7 +15,7 @@ export type RelationPresentation = UiPresentation;
 export type RelationDirection = UiRelationDirection;
 export type RelationSourceMap = UiRelationSourceMap;
 
-export const t = messages("view.relations", { en, ru });
+export const t = messages("ui.relations", { en, ru });
 
 function lookup(source: UiPresentation, key: string): string | undefined {
   const label = messages(source.namespace, source.locales)(key);

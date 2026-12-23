@@ -25,6 +25,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/page-header": ["ui.page-header"],
   "plugins/ui/provenance-badge": ["ui.provenance-badge"],
   "plugins/ui/reading-content": ["ui.reading-content"],
+  "plugins/ui/relations": ["ui.relations"],
   "plugins/ui/search": ["ui.search"],
   "plugins/ui/sequence-view": ["ui.sequence-view"],
   "plugins/ui/sheet": ["ui.sheet"],
@@ -53,7 +54,6 @@ const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> =
   "plugins/page/object": ["page.object"],
   "plugins/view/object-page": ["view.object"],
   "plugins/view/onboarding": ["view.onboarding"],
-  "plugins/view/relations": ["view.relations"],
   "plugins/view/settings": ["view.settings"],
   "plugins/view/sources": ["view.sources"],
   "plugins/view/tracker": [

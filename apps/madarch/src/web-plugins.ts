@@ -53,7 +53,7 @@ import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
 import { createCollection, collectionUi } from "@madarch/plugin-collection";
 import { createPageObject, pageObjectUi } from "@madarch/plugin-page-object";
 import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
-import { createRelations, relationsUi } from "@madarch/plugin-relations";
+import { createRelations, relationsUi } from "@madarch/plugin-ui-relations";
 import { createOnboarding, onboardingUi } from "@madarch/plugin-onboarding";
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";

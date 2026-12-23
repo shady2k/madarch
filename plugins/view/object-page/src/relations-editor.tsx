@@ -94,8 +94,8 @@ export function RelationsEditor(p: EditorProps): ReactElement {
   const canUnlink = !unlink.locked && hasOp(context, `${prefix}.relation.unlink`);
   const outEdges = useMemo(() => parseEdges(outgoing, "toId"), [outgoing]);
   const inEdges = useMemo(() => parseEdges(incoming, "fromId"), [incoming]);
-  const hasRelations = Boolean(context.hasReactComponent?.("view.relations"));
-  const Relations = context.component("view.relations");
+  const hasRelations = Boolean(context.hasReactComponent?.("ui.relations"));
+  const Relations = context.component("ui.relations");
   const fallbackProps = { context, outEdges, inEdges, canUnlink, onUnlink: handleUnlink };
   const relProps = relationListProps(context, prefix, outEdges, inEdges, canUnlink, handleUnlink);
   return (
