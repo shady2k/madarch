@@ -74,9 +74,9 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
     check();
     const parsed = await A.parseInput(e.parse, input, sig, check);
     const { workspaceId, revision, opaque } = access;
-    const describeWorkspaceReads = (ns: readonly string[]) => (
+    const describeWorkspaceReads = (ns?: readonly string[]) => (
       check(),
-      discover(opt.host, opt.providerAvailability, state, ns, true, ic.client)
+      discover(opt.host, opt.providerAvailability, state, ns ?? state.table.keys(), true, ic.client)
     );
     const ctx = Object.freeze({
       ...{ principal: Object.freeze({ ...access.principal }), workspaceId, revision, opaque },

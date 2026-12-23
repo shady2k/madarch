@@ -16,6 +16,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
@@ -56,9 +57,6 @@ const REPLIES: Readonly<Record<string, unknown>> = {
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
 };
-
-const findBtn = (root: Element, label: string) =>
-  [...root.querySelectorAll("button")].find((b) => b.textContent === label);
 const assertCleanI18n = (s: string) => {
   assert.doesNotMatch(
     s,
@@ -66,7 +64,6 @@ const assertCleanI18n = (s: string) => {
   );
   assert.doesNotMatch(s, /\{\{[^}]+\}\}/);
 };
-
 function makeI18n(lang: "ru" | "en"): Localization {
   return {
     language: () => lang,
@@ -143,6 +140,7 @@ function makeHost(workspaceId = "") {
 
 async function bootWorkspace(stateFile: string, workspaceId = "") {
   const host = makeHost(workspaceId);
+  const storage = createWorkspaceStorage();
   const workspace = createWorkspace({
     stateFile,
     available: new Set(["graph"]),
@@ -154,6 +152,7 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
     plugins: [
       createNetwork(),
       createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      storage.plugin,
       workspace.plugin,
       createOperations({
         host,
@@ -164,7 +163,8 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
     grants: {
       network: { provide: ["network"] },
       marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      "workspace-storage": { provide: ["workspace.state"] },
+      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });
@@ -188,14 +188,15 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
   const admin = await mountSettings(makeWsInvoke(env, calls));
   try {
     assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
-    assert.equal(findBtn(admin.host, "English")?.getAttribute("aria-pressed"), "true");
-    assert.ok(admin.text().includes("Система управления продуктом"));
+    const input = admin.host.querySelector("input[placeholder]");
+    assert.ok(input instanceof HTMLInputElement);
+    assert.equal(input.value, "en");
     assertCleanI18n(admin.text());
     await SharedReact.act(() => {
-      findBtn(admin.host, "Русский")?.click();
+      input.value = "ru";
     });
     await SharedReact.act(async () => {
-      findBtn(admin.host, "Сохранить")?.click();
+      input.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 15));
     });
     assert.ok(calls.some((c) => c.op === "workspace.update-settings"));
@@ -211,8 +212,7 @@ async function verifyPersistedRussian(stateFile: string): Promise<void> {
     assert.equal(reloaded.workspace.contentLanguage, "ru");
     const fresh = await mountSettings(makeWsInvoke(second));
     try {
-      assert.equal(findBtn(fresh.host, "Русский")?.getAttribute("aria-pressed"), "true");
-      assert.equal(findBtn(fresh.host, "English")?.getAttribute("aria-pressed"), "false");
+      assert.equal(fresh.host.querySelector<HTMLInputElement>("input[placeholder]")?.value, "ru");
     } finally {
       await fresh.stop();
     }

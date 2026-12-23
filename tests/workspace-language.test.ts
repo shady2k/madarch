@@ -10,6 +10,7 @@ import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
@@ -44,6 +45,7 @@ function makeWorkspaceHost(permissions: string[], workspaceId = "") {
 
 async function bootWorkspace(dir: string, permissions: string[], workspaceId = "") {
   const host = makeWorkspaceHost(permissions, workspaceId);
+  const storage = createWorkspaceStorage();
   const workspace = createWorkspace({
     stateFile: path.join(dir, "workspaces.json"),
     available: new Set(["graph"]),
@@ -55,6 +57,7 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
     plugins: [
       createNetwork(),
       createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      storage.plugin,
       workspace.plugin,
       createOperations({
         host,
@@ -68,7 +71,8 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
     grants: {
       network: { provide: ["network"] },
       marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      "workspace-storage": { provide: ["workspace.state"] },
+      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });
@@ -153,6 +157,29 @@ void test("legacy workspaces default contentLanguage to en and preserve it on pl
       {},
     );
     assert.deepEqual([after.workspace.contentLanguage, after.workspace.plugins], ["en", []]);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("translation languages are canonical, distinct, persisted, and exclude the source", async () => {
+  const dir = makeTempDir("madarch-translations-");
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  const read = async () =>
+    (await env.call<{ workspace: { translationLanguages: string[] } }>("workspace.current", {})).workspace
+      .translationLanguages;
+  try {
+    await env.call("workspace.create", { name: "Example" });
+    assert.deepEqual(await read(), []);
+    await env.call("workspace.update-settings", { translationLanguages: [" RU ", "ru", "EN", "pt-br", "iw", "he"] });
+    assert.deepEqual(await read(), ["ru", "pt-BR", "he"]);
+    await assert.rejects(() => env.call("workspace.update-settings", { translationLanguages: ["bad tag"] }));
+    await assert.rejects(() => env.call("workspace.update-settings", { translationLanguages: null }));
+    await env.call("workspace.update-settings", { contentLanguage: "ru" });
+    assert.deepEqual(await read(), ["pt-BR", "he"]);
+    await env.call("workspace.update-settings", { translationLanguages: [] });
+    assert.deepEqual(await read(), []);
   } finally {
     await env.kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

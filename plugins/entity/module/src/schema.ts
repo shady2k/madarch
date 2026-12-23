@@ -27,4 +27,5 @@ export const schema = {
       "code.module-folder": [["module"], ["directory"]],
     },
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

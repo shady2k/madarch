@@ -36,4 +36,5 @@ export const schema = {
     out: ["hasPart", "realises", "refines", "partOf"],
     in: ["documents", "refines"],
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

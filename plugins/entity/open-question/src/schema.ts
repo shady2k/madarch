@@ -47,4 +47,5 @@ export const schema = {
       partOf: [["open-question"], ["milestone"]],
     },
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
