@@ -13,7 +13,7 @@ flowchart TD
     C_OP["contract-operations: Operations, OperationSpec, operations"]
     C_AI["contract-ai: Ai, AiStore, ai.store"]
     C_UI["contract-ui: UI Kit, страницы и компоненты"]
-    C_AUTH["contract-auth: AuthStore, auth.store — active"]
+    C_AUTH["contract-auth: Auth/AuthStore, auth/auth.store, AuthAction — active"]
     C_MCP["contract-mcp: MCP HTTP — план ALX-5285"]
     C_OTHER["event-log, queue, automation, fill, renderer, network, i18n, operation-receipt"]
   end
@@ -31,7 +31,7 @@ flowchart TD
     QUEUE_PG["plugins/queue/pg-boss: очередь и задания"]
   end
   subgraph AuthLayer["Авторизация"]
-    AUTH_LOCAL["plugins/auth/local: правила доступа, операции auth.* — план ALX-5284/5285"]
+    AUTH_LOCAL["plugins/auth/local: auth-local, auth и операции auth.* — active"]
   end
   subgraph Platform["Платформа и AI"]
     P_OPS["plugins/platform/operations: реестр и диспетчер операций"]
@@ -81,7 +81,8 @@ flowchart TD
   DATA_GRAPH --> C_GR
   DATA_OPS --> C_GR
   DATA_OPS --> C_OP
-  AUTH_LOCAL -.-> C_AUTH
+  AUTH_LOCAL --> C_AUTH
+  AUTH_LOCAL --> C_OP
   P_OPS --> C_OP
   P_OPS --> C_OTHER
   P_EVENTS --> C_OTHER
