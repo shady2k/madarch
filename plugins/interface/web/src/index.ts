@@ -7,6 +7,7 @@ import type { Operations } from "@madarch/contract-operations";
 import { auth } from "@madarch/contract-auth";
 import { mcp as mcpToken } from "@madarch/contract-mcp";
 import type { McpRoute } from "./mcp-route.ts";
+import type { OAuthRoute } from "./oauth-route.ts";
 import { handler, type Assets, type WebHost } from "./http.ts";
 import { FACET_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
@@ -98,12 +99,13 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
       const hostname = listenerHost(host);
       const origin = bindOrigin(host, hostname, host.port);
       const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
+      const oauthRoute = route ? oauthRouting(route, ctx) : undefined;
       ctx.effect(() => {
         const server = Bun.serve({
           port: host.port,
           hostname,
           maxRequestBodySize: 1024 * 1024,
-          fetch: handler(host, assets, ops, origin, ui, hasLocalization, route),
+          fetch: handler(host, assets, ops, origin, ui, hasLocalization, route, oauthRoute),
         });
         ctx.log.log("web.listening", { origin });
         return () => {
@@ -112,6 +114,21 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
         };
       });
     },
+  };
+}
+
+function entityTypes(ops: Operations): readonly string[] {
+  const descriptors = ops.describeAll?.() ?? ops.list().map((name) => ops.describe(name));
+  const kinds = descriptors.flatMap((descriptor) => (descriptor?.entityKind ? [descriptor.entityKind] : []));
+  return [...new Set(kinds)].filter((kind) => kind.trim().length > 0).sort();
+}
+
+function oauthRouting(route: McpRoute, ctx: PluginContext): OAuthRoute {
+  return {
+    auth: () => ctx.get(auth),
+    ...(route.scope ? { scope: route.scope } : {}),
+    types: () => entityTypes(route.ops),
+    resource: route.resource,
   };
 }
 
