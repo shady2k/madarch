@@ -1,0 +1,53 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import { mcp } from "../packages/contracts/mcp/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createMcp } from "../plugins/interface/mcp/src/index.ts";
+
+const kernel = createKernel({ plugins: [createMcp()], grants: { mcp: { read: [], provide: [mcp.name] } } });
+beforeAll(() => kernel.start());
+afterAll(() => kernel.stop());
+const handle = (request: Request, ops: Operations) => kernel.use(mcp, ({ http }) => http.handle(request, ops));
+
+const headers = { accept: "application/json, text/event-stream", "content-type": "application/json" };
+const request = (method: string, params?: object) =>
+  new Request("https://example.test/mcp", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+const operations = (names: readonly string[]): Operations => ({
+  list: () => names,
+  describe: () => undefined,
+  invoke: (name) => (names.includes(name) ? Promise.resolve({ name }) : Promise.reject(new Error("Not available"))),
+});
+
+test("stateless MCP negotiates without issuing a session ID", async () => {
+  const reply = await handle(
+    request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1" },
+    }),
+    operations([]),
+  );
+  expect(reply.status).toBe(200);
+  expect(reply.headers.get("mcp-session-id")).toBeNull();
+  expect(await reply.json()).toMatchObject({ result: { serverInfo: { name: "madarch-mcp" } } });
+});
+
+test("list and call use the operations supplied for each request", async () => {
+  const list = async (names: readonly string[]) => {
+    const res = await handle(request("tools/list"), operations(names));
+    const payload = (await res.json()) as { result: { tools: { name: string }[] } };
+    return payload.result.tools.map(({ name }) => name);
+  };
+  const [allowed, denied] = await Promise.all([list(["graph.schema"]), list([])]);
+  expect(allowed).toContain("graph.schema");
+  expect(denied).not.toContain("graph.schema");
+  const call = (ops: Operations) => handle(request("tools/call", { name: "graph.schema" }), ops);
+  expect(await (await call(operations(["graph.schema"]))).json()).toMatchObject({
+    result: { structuredContent: { name: "graph.schema" } },
+  });
+  expect(await (await call(operations([]))).json()).toMatchObject({ result: { isError: true } });
+});
