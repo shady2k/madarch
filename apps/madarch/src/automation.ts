@@ -13,6 +13,7 @@ import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
+import { createTranslationTrigger } from "./translation.ts";
 
 import { scopedOperations, type RuleAuthority, type ScopedOperations } from "@madarch/contract-operations";
 
@@ -70,7 +71,7 @@ function committedStatus(value?: { status?: unknown }) {
 }
 
 const stopStatus = (revoked: boolean, aborted: boolean) => (revoked ? "revoked" : aborted ? "cancelled" : undefined);
-function statusOf(result: unknown, revoked: boolean, aborted: boolean) {
+export function statusOf(result: unknown, revoked: boolean, aborted: boolean) {
   const stopped = stopStatus(revoked, aborted);
   const receipt = result as { outcome?: unknown; value?: { status?: unknown } } | null | undefined;
   if (receipt?.outcome === "unknown") return "unknown";
@@ -99,59 +100,13 @@ async function invokeRule(
     if (rule.operation === "fill.run") await recordUsage(result, report);
     return statusOf(result, revoked.signal.aborted, signal.aborted);
   } catch (error) {
-    if (revoked.signal.aborted) return "revoked";
-    if (signal.aborted) return "cancelled";
-    return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
+    return failureStatus(error, revoked.signal.aborted, signal.aborted);
   }
 }
-
-type TranslationExecution = Parameters<typeof createQueuedAutomation>[1];
-function translateWith(host: Host, entityPrefixes: readonly string[]): TranslationExecution {
-  const translationReads = [
-    "workspace.translation-settings",
-    ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.translation.read`]),
-  ];
-  const translationWrites = entityPrefixes.map((prefix) => `${prefix}.translation.write`);
-  const allowedOperations = ["translation.run", ...translationWrites, ...translationReads];
-  return async (event, signal, scoped) => {
-    const access = host.current();
-    if (!access.workspaceId || access.workspaceId !== event.workspaceId || !access.principal.id) return "skipped";
-    const ruleId = "translation";
-    const runId = `translation:${event.id}`;
-    const runPrincipal = {
-      runId,
-      workspaceId: access.workspaceId,
-      principalId: access.principal.id,
-      automationId: ruleId,
-      expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-      allowedOperations,
-      writeOperations: ["translation.run", ...translationWrites],
-    };
-    const authority = {
-      runId,
-      workspaceId: access.workspaceId,
-      principalId: access.principal.id,
-      ruleId,
-      runPrincipal,
-    };
-    const revoked = new AbortController();
-    const combined = AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]);
-    try {
-      const result = await scoped.invoke(
-        authority,
-        access.permissions,
-        "translation.run",
-        event.payload,
-        combined,
-        () => revoked.abort(),
-      );
-      return statusOf(result, revoked.signal.aborted, signal.aborted);
-    } catch (error) {
-      if (revoked.signal.aborted) return "revoked";
-      if (signal.aborted) return "cancelled";
-      return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
-    }
-  };
+export function failureStatus(error: unknown, revoked: boolean, aborted: boolean) {
+  if (revoked) return "revoked";
+  if (aborted) return "cancelled";
+  return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
 }
 
 export function automationWiring(host: Host, enabled: boolean, worker: boolean, fillPrefixes: readonly string[]) {
@@ -172,7 +127,7 @@ export function automationWiring(host: Host, enabled: boolean, worker: boolean, 
       }),
       createQueuedAutomation(
         worker ? executeWith(fillPrefixes) : undefined,
-        worker ? translateWith(host, fillPrefixes) : undefined,
+        worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
       ),
       createAutomationRunOperations(),
     ],

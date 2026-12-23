@@ -23,8 +23,8 @@ export type TranslateEvent = (
 ) => Promise<AutomationOutcome>;
 type Worker = {
   broker: Broker;
-  execute?: Execute;
-  translate?: TranslateEvent;
+  execute: Execute | undefined;
+  translate: TranslateEvent | undefined;
   scoped: ScopedOperations;
   context: PluginContext;
 };
@@ -88,14 +88,12 @@ function finish({ broker, context }: Worker, run: AutomationRun, status: Automat
   return broker.store.finishRun({ ...run, status, finishedAt: new Date().toISOString() }, context.signal);
 }
 
-async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: number) {
-  if (job.subscriptionId === TRANSLATION_RUN && job.event.topic === TRANSLATION_RUN) {
-    if (!w.translate) return;
-    const combined = AbortSignal.any([signal, w.context.signal]);
-    await w.translate(job.event, combined, w.scoped);
-    return;
-  }
-  if (job.subscriptionId !== RUN || job.event.topic !== RUN) return dispatchTrigger(w.broker, job, signal);
+async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal): Promise<void> {
+  if (!w.translate) return;
+  await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+}
+
+async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt: number): Promise<void> {
   const { id, workspaceId } = job.event;
   const { store } = w.broker;
   const run = await store.claimRun(workspaceId, id, signal);
@@ -121,6 +119,13 @@ async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: n
     stop.abort();
     await cleanup();
   }
+}
+
+async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: number) {
+  if (job.subscriptionId === TRANSLATION_RUN && job.event.topic === TRANSLATION_RUN)
+    return consumeTranslation(w, job, signal);
+  if (job.subscriptionId !== RUN || job.event.topic !== RUN) return dispatchTrigger(w.broker, job, signal);
+  return consumeRun(w, job, signal, attempt);
 }
 
 function discover(broker: Broker, signal: AbortSignal) {

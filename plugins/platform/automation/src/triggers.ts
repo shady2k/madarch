@@ -62,25 +62,26 @@ async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonl
   const next = nextOccurrence(rule, new Date(Math.max(Date.parse(at), Date.now())).toISOString());
   if (next) await b.queue.enqueue([next], signal);
 }
+async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
+  if (!b.translations) return;
+  const job: Delivery = {
+    channel: "automation",
+    subscriptionId: TRANSLATION_RUN,
+    retryLimit: 3,
+    event: {
+      id: JSON.stringify(["translation", d.event.id]),
+      workspaceId: d.event.workspaceId,
+      topic: TRANSLATION_RUN,
+      payload: d.event.payload,
+    },
+  };
+  await b.queue.enqueue([job], signal);
+}
 export async function dispatchTrigger(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   const { workspaceId, topic, payload } = d.event;
   if (d.subscriptionId === CRON && d.notBefore && Array.isArray(payload))
     return dispatchCron(b, d, d.notBefore, payload, signal);
-  if (d.subscriptionId === TRANSLATION_EVENT) {
-    if (!b.translations) return;
-    const job: Delivery = {
-      channel: "automation",
-      subscriptionId: TRANSLATION_RUN,
-      retryLimit: 3,
-      event: {
-        id: JSON.stringify(["translation", d.event.id]),
-        workspaceId,
-        topic: TRANSLATION_RUN,
-        payload,
-      },
-    };
-    return b.queue.enqueue([job], signal);
-  }
+  if (d.subscriptionId === TRANSLATION_EVENT) return dispatchTranslation(b, d, signal);
   if (d.subscriptionId !== "automation.event") return;
   for (const rule of await b.store.schedules(workspaceId, signal)) {
     if ("topic" in rule.trigger && rule.trigger.topic === topic) await enqueueRun(b, rule, signal, d);

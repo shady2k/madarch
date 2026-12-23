@@ -4,7 +4,8 @@ import { createAiTranslationPort } from "./ai-port.ts";
 import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { createGlossary } from "./glossary.ts";
 import { markEntityStale, readEntityForLang, saveManualFieldEdit } from "./graph-state.ts";
-import { createOwnerTranslationOps, createTranslationRunOp } from "./owner-ops.ts";
+import { createOwnerTranslationOps } from "./owner-ops.ts";
+import { createTranslationRunOp } from "./owner-run.ts";
 import { createOwnerGraphPort } from "./owner-port.ts";
 import { translateEntityRecord } from "./graph-translate.ts";
 import type {
