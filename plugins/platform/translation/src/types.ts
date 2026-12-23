@@ -1,3 +1,5 @@
+import type { OwnerBackend, OwnerOpSpec } from "./owner-record.ts";
+
 export type LocaleTag = string;
 
 export interface GlossaryEntry {
@@ -166,4 +168,8 @@ export interface TranslationService {
   requiredPluralCategories(lang: LocaleTag): readonly Intl.LDMLPluralRule[];
   extractPlaceholders(text: string): readonly string[];
   sha256Hex(input: string): Promise<string>;
+  ownerOperations(
+    backend: OwnerBackend,
+    prefixes: readonly string[],
+  ): readonly { readonly owner: string; readonly operations: readonly OwnerOpSpec[] }[];
 }

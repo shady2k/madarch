@@ -4,6 +4,7 @@ import { createAiTranslationPort } from "./ai-port.ts";
 import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { createGlossary } from "./glossary.ts";
 import { markEntityStale, readEntityForLang, saveManualFieldEdit } from "./graph-state.ts";
+import { createOwnerTranslationOps } from "./owner-ops.ts";
 import { translateEntityRecord } from "./graph-translate.ts";
 import type { Glossary, TranslationAiPort, TranslationOptions, TranslationService } from "./types.ts";
 import { resolveUiMessage, translateUiCatalog } from "./ui-translate.ts";
@@ -33,6 +34,8 @@ function createTranslationService(options: TranslationOptions, ai: TranslationAi
     requiredPluralCategories,
     extractPlaceholders,
     sha256Hex,
+    ownerOperations: (backend, prefixes) =>
+      prefixes.map((prefix) => ({ owner: prefix, operations: createOwnerTranslationOps(prefix, backend) })),
   };
 }
 
