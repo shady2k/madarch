@@ -1,0 +1,119 @@
+import { graph, type Scope } from "@madarch/contract-graph";
+import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
+import type { PluginContext } from "@madarch/plugin-api";
+import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
+import { isRec, nonEmpty } from "./eval.ts";
+import { schema } from "./schema.ts";
+
+type ResolveScope = (c: OperationContext) => Scope;
+
+const SKIP_OWNERS = new Set(["collection", "query", "saved-view", "block"]);
+
+function parseDefaultsInput(raw: unknown) {
+  const obj = isRec(raw) ? raw : {};
+  const space = nonEmpty(obj["space"]) ?? "workspace";
+  const requestId = nonEmpty(obj["requestId"]) ?? `qdef-${crypto.randomUUID()}`;
+  return { space, requestId };
+}
+
+function buildDefaultQueryNode(
+  id: string,
+  key: string,
+  title: string,
+  desc: OperationDescriptor,
+  now: string,
+  actor: string,
+) {
+  return {
+    id,
+    entityType: "query",
+    key,
+    title,
+    sourceOperation: desc.name,
+    sourceKind: desc.entityKind ?? desc.owner,
+    columns: desc.collection?.columns ?? [],
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+    updatedBy: actor,
+  };
+}
+
+async function ensureOneQuery(
+  ctx: PluginContext,
+  scope: Scope,
+  desc: OperationDescriptor,
+  space: string,
+  requestId: string,
+  now: string,
+  actor: string,
+  signal: AbortSignal,
+): Promise<{ readonly id: string; readonly created: boolean; readonly title: string }> {
+  const backend = ctx.get(graph);
+  if (!backend) throw new Error("Missing graph");
+  const key = `${space}:${desc.owner}`;
+  const id = await entityId(schema.idPrefix, "query", key);
+  const existing = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${id}`] })).nodes.get(id);
+  const title = desc.collection?.label ?? desc.owner;
+  if (existing?.entityType === "query") return { id, created: false, title };
+  const node = buildDefaultQueryNode(id, key, title, desc, now, actor);
+  await safeApply(backend, scope, `${requestId}:${desc.owner}`, [{ kind: "node", id, value: node }], signal);
+  return { id, created: true, title };
+}
+
+async function maybeEnsureDefaultView(
+  context: OperationContext,
+  queryId: string,
+  title: string,
+  space: string,
+  owner: string,
+  requestId: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const invoke = context.scopedInvoke ?? context.invoke;
+  if (!invoke) return;
+  await invoke(
+    "saved-view.save",
+    {
+      requestId: `${requestId}:sv:${owner}`,
+      source: { entityKind: schema.kind, id: queryId },
+      key: `${space}:${owner}:default`,
+      title,
+      isDefault: true,
+      settings: { display: "table", density: "normal" },
+    },
+    signal,
+  ).catch(() => undefined);
+}
+
+export function createEnsureDefaultsOp(
+  ctx: PluginContext,
+  resolveScope: ResolveScope,
+  now: () => string,
+): OperationSpec {
+  return {
+    name: "query.ensure-defaults",
+    description: "Idempotently create default queries and saved views for active entity sources",
+    permission: "query.write",
+    entityKind: schema.kind,
+    mode: "write",
+    scope: "workspace",
+    inputSchema: { parse: parseDefaultsInput },
+    async handler(raw, context) {
+      const signal = AbortSignal.any([ctx.signal, context.signal]);
+      signal.throwIfAborted();
+      const { space, requestId } = parseDefaultsInput(raw);
+      const reads = context.describeWorkspaceReads?.() ?? [];
+      const sources = reads.filter((d) => d.collection?.detail !== undefined && !SKIP_OWNERS.has(d.owner));
+      const scope = resolveScope(context);
+      const ts = now();
+      const queries: { readonly id: string; readonly owner: string; readonly created: boolean }[] = [];
+      for (const desc of sources) {
+        const res = await ensureOneQuery(ctx, scope, desc, space, requestId, ts, context.principal.id, signal);
+        await maybeEnsureDefaultView(context, res.id, res.title, space, desc.owner, requestId, signal);
+        queries.push({ id: res.id, owner: desc.owner, created: res.created });
+      }
+      return { queries };
+    },
+  };
+}

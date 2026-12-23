@@ -1,0 +1,16 @@
+{
+  "description": "Reusable entity query with optional parent context and filter",
+  "field-columns": "Columns",
+  "field-description": "Description",
+  "field-filterJson": "Filter",
+  "field-key": "Key",
+  "field-requiredParentKind": "Required parent kind",
+  "field-requiredParentRelation": "Required parent relation",
+  "field-sortJson": "Sort",
+  "field-sourceKind": "Source kind",
+  "field-sourceOperation": "Source operation",
+  "field-title": "Title",
+  "menu": "Queries",
+  "space": "Entities",
+  "title": "Query"
+}
