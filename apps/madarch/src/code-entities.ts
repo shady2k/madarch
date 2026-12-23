@@ -6,6 +6,9 @@ import { createEntityModule, entityModule } from "@madarch/plugin-module";
 import { createEntitySymbol, entitySymbol } from "@madarch/plugin-symbol";
 import { createEntityDatabase, entityDatabase } from "@madarch/plugin-database";
 import { createEntityTable, entityTable } from "@madarch/plugin-table";
+import { createEntityCollection, entityCollection } from "@madarch/plugin-entity-collection";
+import { createEntityQuery, entityQuery } from "@madarch/plugin-entity-query";
+import { createEntitySavedView, entitySavedView } from "@madarch/plugin-entity-saved-view";
 type Options = Parameters<typeof createEntityFile>[0];
 
 const codeEntities = [
@@ -17,6 +20,9 @@ const codeEntities = [
   ["symbol", entitySymbol, createEntitySymbol],
   ["database", entityDatabase, createEntityDatabase],
   ["table", entityTable, createEntityTable],
+  ["collection", entityCollection, createEntityCollection],
+  ["query", entityQuery, createEntityQuery],
+  ["saved-view", entitySavedView, createEntitySavedView],
 ] as const;
 
 export const CODE_ENTITY_PERMISSIONS = Object.freeze(
