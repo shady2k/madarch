@@ -3,6 +3,7 @@ import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
 import { automationWiring, resolveAutomationHost } from "./automation.ts";
+import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { createOperations } from "@madarch/plugin-operations";
 import { buildStartWiring } from "./start-flow.ts";
 import { createGraph } from "@madarch/plugin-graph";
@@ -161,8 +162,12 @@ export function buildRuntimeWiring(
   for (const id of ids.values()) available.add(id);
   for (const id of OPTIONAL_UI_SLOTS) available.add(id);
   const allowRegistration = graphMode !== "none";
+  const validator = createContractValidator({
+    mode: process.env.MADARCH_CONTRACT_MODE === "strict" ? "strict" : "boundary",
+  });
   const ops = createOperations({
     host,
+    validator,
     startup,
     providers: [...g.providers, ...start.providers, ...auto.providers],
     allowRegistration,
@@ -171,5 +176,5 @@ export function buildRuntimeWiring(
     providerAvailability: (workspaceId) =>
       availability(ids, start.workspace.enabledPlugins(workspaceId), serve, g.legacyOwners),
   });
-  return { g, start, ops, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
+  return { g, start, ops, validator, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
 }
