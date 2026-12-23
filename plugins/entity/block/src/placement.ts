@@ -4,7 +4,7 @@ import type { PluginContext } from "@madarch/plugin-api";
 import { schema } from "./schema.ts";
 
 type Data = Readonly<Record<string, unknown>>;
-type RelType = keyof typeof schema.relations.endpoints;
+type RelType = "has-block" | "has-statement";
 type Placement = NonNullable<OrderedEdge["placement"]>;
 type ResolveScope = (c: OperationContext) => Scope;
 
@@ -36,8 +36,8 @@ const checkKeys = (input: Data, allowed: ReadonlySet<string>): void => {
 };
 const parseRelType = (v: unknown): RelType => {
   const rel = nonEmpty(v, "relationType");
-  if (!Object.hasOwn(schema.relations.endpoints, rel)) throw new Error("Relation not permitted by entity schema");
-  return rel as RelType;
+  if (rel !== "has-block" && rel !== "has-statement") throw new Error("Relation not permitted by entity schema");
+  return rel;
 };
 function parsePlacement(raw: unknown): Placement {
   const p = record(raw);
@@ -72,13 +72,31 @@ async function edgeId(rel: string, fromId: string, toId: string): Promise<string
 }
 function makeCanRead(context: OperationContext): OrderedEdge["canRead"] {
   const describe = context.describeWorkspaceReads;
-  return (node) => !describe || describe([`${node.entityType}.get`]).some((d) => d.name === `${node.entityType}.get`);
+  return (node) =>
+    typeof describe === "function" &&
+    describe([`${node.entityType}.get`]).some((d) => d.name === `${node.entityType}.get`);
 }
-function makeAccepts(rel: RelType): OrderedEdge["accepts"] {
-  const [fromTypes, toTypes] = schema.relations.endpoints[rel];
-  return (from, to) =>
-    (fromTypes as readonly string[]).includes(from.entityType) &&
-    (toTypes as readonly string[]).includes(to.entityType);
+async function resolveBlockOwners(context: OperationContext, signal: AbortSignal): Promise<ReadonlySet<string>> {
+  const describe = context.describeWorkspaceReads;
+  const invoke = context.invoke;
+  if (!describe || !invoke) return new Set();
+  const reads = describe();
+  const schemaOps = new Set(reads.filter((d) => d.name.endsWith(".schema")).map((d) => d.name));
+  const allowed = new Set<string>();
+  await Promise.all(
+    [...schemaOps].map(async (opName) => {
+      const res = await invoke(opName, {}, signal).catch(() => undefined);
+      if (!isRecord(res) || !isRecord(res["presentation"])) return;
+      if (res["presentation"]["acceptsBlocks"] === true && typeof res["entityType"] === "string") {
+        allowed.add(res["entityType"]);
+      }
+    }),
+  );
+  return allowed;
+}
+function makeAccepts(rel: RelType, allowedOwners: ReadonlySet<string>): OrderedEdge["accepts"] {
+  if (rel === "has-statement") return (from, to) => from.entityType === "block" && to.entityType === "statement";
+  return (from, to) => allowedOwners.has(from.entityType) && to.entityType === "block";
 }
 function optionalFields(action: OrderedEdge["action"], input: Data): Partial<OrderedEdge> {
   if (action === "move") {
@@ -92,7 +110,13 @@ function optionalFields(action: OrderedEdge["action"], input: Data): Partial<Ord
   const metadata = extractMetadata(input);
   return { ...(placement ? { placement } : {}), ...(metadata ? { metadata } : {}) };
 }
-function buildOrdered(action: OrderedEdge["action"], input: Data, id: string, context: OperationContext): OrderedEdge {
+function buildOrdered(
+  action: OrderedEdge["action"],
+  input: Data,
+  id: string,
+  context: OperationContext,
+  allowedOwners: ReadonlySet<string>,
+): OrderedEdge {
   const relationType = parseRelType(input["relationType"]);
   return {
     id,
@@ -103,7 +127,7 @@ function buildOrdered(action: OrderedEdge["action"], input: Data, id: string, co
     ...optionalFields(action, input),
     singleOwner: action === "link" && relationType === "has-block",
     canRead: makeCanRead(context),
-    accepts: makeAccepts(relationType),
+    accepts: makeAccepts(relationType, allowedOwners),
   };
 }
 const allowedKeys = (action: OrderedEdge["action"]) =>
@@ -126,9 +150,11 @@ function placementOp(ctx: PluginContext, resolveScope: ResolveScope, action: Ord
       checkKeys(input, allowedKeys(action));
       const requestId = nonEmpty(input["requestId"], "requestId");
       const relationType = parseRelType(input["relationType"]);
+      const allowedOwners =
+        relationType === "has-block" ? await resolveBlockOwners(context, signal) : new Set<string>();
       const id = await edgeId(relationType, checkId(input["fromId"], "fromId"), checkId(input["toId"], "toId"));
       return backend.apply(resolveScope(context), requestId, [], signal, {
-        ordered: buildOrdered(action, input, id, context),
+        ordered: buildOrdered(action, input, id, context, allowedOwners),
       });
     },
   };
