@@ -1,5 +1,5 @@
 import type { Plugin, ServiceCall } from "@madarch/plugin-api";
-import { validators } from "../vendor/generated.mjs";
+import { validators } from "../../../../vendor/contract-validator/generated.mjs";
 import { assertCallbackRecord, assertJsonData } from "./json-data.ts";
 import { schemaKey } from "./schema-key.ts";
 

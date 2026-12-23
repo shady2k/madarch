@@ -13,7 +13,7 @@ import { bundleSchemas, renderGeneratedSource } from "../tools/contract-validato
 
 const compile = createContractValidator().compile;
 const validatorDir = resolve(import.meta.dirname, "../plugins/platform/contract-validator");
-const artifact = join(validatorDir, "vendor/generated.mjs");
+const artifact = join(resolve(import.meta.dirname, ".."), "vendor/contract-validator/generated.mjs");
 const closed = { type: "object", additionalProperties: false } as const;
 const string = { type: "string" } as const;
 const payloadSchema = {

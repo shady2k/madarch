@@ -4,7 +4,7 @@ import { compileStandalone } from "../../plugins/platform/contract-validator/too
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const COMPILER_DIR = join(ROOT, "plugins/platform/contract-validator");
-const GENERATED_FILE = join(COMPILER_DIR, "vendor/generated.mjs");
+const GENERATED_FILE = join(ROOT, "vendor/contract-validator/generated.mjs");
 const MODULE = "*.operation-schemas.ts";
 
 function declarationEntry(files: readonly string[]): string {
