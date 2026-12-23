@@ -180,10 +180,24 @@ export type {
 } from "./collection-view.ts";
 export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
 export type {
+  UiNavigationPinScope,
+  UiNavigationStorage,
   UiWorkspaceNavigationPageOption,
   UiWorkspaceNavigationProps,
   UiWorkspaceNavigationStatus,
   UiWorkspaceNavigationViewOption,
+} from "./workspace-navigation.ts";
+export {
+  NAVIGATION_PINS_EVENT,
+  defaultWorkspaceNavigation,
+  navigationPinsStorageKey,
+  navigationViewKey,
+  parseNavigationPins,
+  readNavigationPins,
+  resolveNavigationPages,
+  resolveNavigationViews,
+  toggledNavigationPins,
+  writeNavigationPins,
 } from "./workspace-navigation.ts";
 export type { WorkspaceNavigation, WorkspaceNavigationView } from "@madarch/contract-workspace-state";
 export { resolveObjectBinding } from "./object.ts";

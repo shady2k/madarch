@@ -1,13 +1,15 @@
 import type { ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiIconProps,
-  UiReactComponentProps,
-  UiWorkspaceNavigationPageOption,
-  UiWorkspaceNavigationViewOption,
-  WorkspaceNavigation,
+import {
+  navigationViewKey,
+  resolveNavigationPages,
+  resolveNavigationViews,
+  type UiButtonProps,
+  type UiIconProps,
+  type UiReactComponentProps,
+  type UiWorkspaceNavigationPageOption,
+  type UiWorkspaceNavigationViewOption,
+  type WorkspaceNavigation,
 } from "@madarch/contract-ui";
-import { orderedPages, previewViews, type PreviewView } from "./model.ts";
 import { t } from "./messages.ts";
 type Context = UiReactComponentProps["context"];
 interface PreviewProps {
@@ -16,6 +18,13 @@ interface PreviewProps {
   readonly pages: readonly UiWorkspaceNavigationPageOption[];
   readonly views: readonly UiWorkspaceNavigationViewOption[];
   readonly pinnedViews: readonly UiWorkspaceNavigationViewOption[];
+  readonly counts?: ReadonlyMap<string, number>;
+}
+
+interface PreviewView {
+  readonly key: string;
+  readonly option: UiWorkspaceNavigationViewOption;
+  readonly pinned: boolean;
 }
 
 function MenuButton({
@@ -87,11 +96,20 @@ function MenuGroup({
   );
 }
 
-function PreviewMenu({ context, value, pages, views, pinnedViews }: PreviewProps): ReactElement {
-  const ordered = orderedPages(pages, value);
-  const top = ordered.filter((page) => page.section !== "bottom");
+function PreviewMenu({ context, value, pages, views, pinnedViews, counts }: PreviewProps): ReactElement {
+  const ordered = resolveNavigationPages(pages, context.operations, value);
+  const top = ordered.filter((page) => (page.section ?? "top") !== "bottom");
   const bottom = ordered.filter((page) => page.section === "bottom");
-  const menuViews = previewViews(views, value, pinnedViews);
+  const pinnedKeys = new Set(pinnedViews.map(navigationViewKey));
+  const resolved = resolveNavigationViews(views, {
+    navigation: value,
+    pins: pinnedKeys,
+    ...(counts ? { counts } : {}),
+  });
+  const menuViews = resolved.map((option): PreviewView => {
+    const key = navigationViewKey(option);
+    return { key, option, pinned: pinnedKeys.has(key) };
+  });
   if (top.length + bottom.length + menuViews.length === 0) {
     return <p className="m-0 text-small text-muted">{t("preview-empty")}</p>;
   }
@@ -120,9 +138,9 @@ function PreviewBars(): ReactElement {
   );
 }
 
-function DesktopFrame({ context, value, pages, views, pinnedViews }: PreviewProps): ReactElement {
+function DesktopFrame({ context, value, pages, views, pinnedViews, counts }: PreviewProps): ReactElement {
   const Card = context.component("ui.card");
-  const menu = { context, value, pages, views, pinnedViews };
+  const menu = { context, value, pages, views, pinnedViews, ...(counts ? { counts } : {}) };
   return (
     <div className="min-w-0" data-testid="workspace-navigation-desktop">
       <p className="m-0 mb-2 text-small font-medium text-secondary">{t("preview-desktop")}</p>
@@ -144,9 +162,9 @@ function DesktopFrame({ context, value, pages, views, pinnedViews }: PreviewProp
   );
 }
 
-function PhoneFrame({ context, value, pages, views, pinnedViews }: PreviewProps): ReactElement {
+function PhoneFrame({ context, value, pages, views, pinnedViews, counts }: PreviewProps): ReactElement {
   const Icon = context.component<UiIconProps>("ui.icon");
-  const menu = { context, value, pages, views, pinnedViews };
+  const menu = { context, value, pages, views, pinnedViews, ...(counts ? { counts } : {}) };
   return (
     <div className="mx-auto w-full max-w-[196px]" data-testid="workspace-navigation-phone">
       <p className="m-0 mb-2 text-small font-medium text-secondary">{t("preview-phone")}</p>

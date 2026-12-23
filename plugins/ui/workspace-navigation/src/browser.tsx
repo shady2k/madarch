@@ -51,8 +51,9 @@ function NavigationActions({ context, input }: EditorProps): ReactElement {
 
 function WorkspaceNavigationEditor({ context, input }: EditorProps): ReactElement {
   const disabled = Boolean(input.disabled);
+  const locked = disabled || Boolean(input.saving);
   const onChange = (next: UiWorkspaceNavigationProps["value"]): void => {
-    if (!disabled) input.onChange(next);
+    if (!locked) input.onChange(next);
   };
   return (
     <div
@@ -60,8 +61,8 @@ function WorkspaceNavigationEditor({ context, input }: EditorProps): ReactElemen
       className="grid min-w-0 gap-4 wide:grid-cols-[minmax(0,1.08fr)_minmax(320px,0.92fr)] wide:items-start"
     >
       <div className="flex min-w-0 flex-col gap-4">
-        <PageEditor context={context} value={input.value} pages={input.pages} disabled={disabled} onChange={onChange} />
-        <ViewEditor context={context} value={input.value} views={input.views} disabled={disabled} onChange={onChange} />
+        <PageEditor context={context} value={input.value} pages={input.pages} disabled={locked} onChange={onChange} />
+        <ViewEditor context={context} value={input.value} views={input.views} disabled={locked} onChange={onChange} />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <NavigationActions context={context} input={input} />
         </div>
@@ -73,6 +74,7 @@ function WorkspaceNavigationEditor({ context, input }: EditorProps): ReactElemen
         pages={input.pages}
         views={input.views}
         pinnedViews={input.pinnedViews ?? []}
+        {...(input.counts ? { counts: input.counts } : {})}
       />
     </div>
   );

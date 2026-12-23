@@ -1,54 +1,58 @@
 import { messages } from "@madarch/contract-i18n";
 import {
   DEFAULT_COLLECTION_VIEW,
+  navigationViewKey,
   navigationViewLabel,
   readNavigationViews,
   type UiComponentContext,
   type UiWorkspaceNavigationPageOption,
   type UiWorkspaceNavigationViewOption,
+  type WorkspaceNavigation,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import type { NavigationInfo } from "./navigation-data.ts";
 
 type Operation = UiComponentContext["operations"][number];
-
-const viewKey = (view: { readonly operation: string; readonly view: string }): string =>
-  JSON.stringify([view.operation, view.view]);
 
 interface NavigationOptions {
   readonly pages: readonly UiWorkspaceNavigationPageOption[];
   readonly views: readonly UiWorkspaceNavigationViewOption[];
-  readonly pinned: readonly UiWorkspaceNavigationViewOption[];
 }
 
-type HasOperation = (name: string) => boolean;
-type Page = NonNullable<UiComponentContext["pages"]>[number];
+type PageEntry = NonNullable<UiComponentContext["pages"]>[number];
 
-function anyPresent(names: readonly string[] | undefined, has: HasOperation): boolean {
-  if (!names?.length) return true;
-  return names.some(has);
+function pageSection(nav: PageEntry["page"]["nav"]): "top" | "bottom" {
+  return nav?.section === "bottom" ? "bottom" : "top";
 }
 
-function pageAvailable(page: Page, has: HasOperation): boolean {
+function pageOptionRules(
+  page: PageEntry,
+  nav: PageEntry["page"]["nav"],
+): Pick<UiWorkspaceNavigationPageOption, "hidden" | "requiresAll" | "anyOperation"> {
+  const requiresAll = page.page.requiresAll?.length ? { requiresAll: page.page.requiresAll } : {};
+  const anyOperation = nav?.anyOperation?.length ? { anyOperation: nav.anyOperation } : {};
+  return {
+    hidden: Boolean(nav?.hidden),
+    ...requiresAll,
+    ...anyOperation,
+  };
+}
+
+function pageNavigationOption(page: PageEntry): UiWorkspaceNavigationPageOption {
   const nav = page.page.nav;
-  if (nav?.hidden || !page.href) return false;
-  return (page.page.requiresAll ?? []).every(has) && anyPresent(nav?.anyOperation, has);
+  return {
+    id: page.pageId,
+    label: page.page.title ?? page.pageId,
+    icon: nav?.icon ?? "file-text",
+    section: pageSection(nav),
+    available: Boolean(page.href),
+    hasNav: Boolean(nav),
+    ...pageOptionRules(page, nav),
+  };
 }
 
 function pageOptions(context: UiComponentContext): readonly UiWorkspaceNavigationPageOption[] {
-  const has = (name: string): boolean => context.operations.some((operation) => operation.name === name);
-  const linked = (context.pages ?? []).filter((page) => pageAvailable(page, has));
-  const pages = linked
-    .filter((page) => page.pageId !== "home")
-    .map(
-      (page): UiWorkspaceNavigationPageOption => ({
-        id: page.pageId,
-        label: page.page.title ?? page.pageId,
-        icon: page.page.nav?.icon ?? "file-text",
-        section: page.page.nav?.section === "bottom" ? "bottom" : "top",
-      }),
-    );
-  return [{ id: "home", label: t("page-home"), icon: "home", section: "top" }, ...pages];
+  const pages = (context.pages ?? []).filter((page) => page.pageId !== "home").map(pageNavigationOption);
+  return [{ id: "home", label: t("page-home"), icon: "home", section: "top", available: true, hasNav: true }, ...pages];
 }
 
 function presentationLabel(context: UiComponentContext, labelKey: string): string | undefined {
@@ -92,22 +96,33 @@ function viewOptions(context: UiComponentContext): readonly UiWorkspaceNavigatio
 
 function appendMissingPages(
   options: readonly UiWorkspaceNavigationPageOption[],
-  navigation: NavigationInfo["navigation"],
+  navigation: WorkspaceNavigation | null,
 ): readonly UiWorkspaceNavigationPageOption[] {
+  if (!navigation) return options;
   const known = new Set(options.map((option) => option.id));
   const missing = navigation.pages
     .filter((id) => !known.has(id))
-    .map((id): UiWorkspaceNavigationPageOption => ({ id, label: id, icon: "file-text", section: "top" }));
+    .map(
+      (id): UiWorkspaceNavigationPageOption => ({
+        id,
+        label: id,
+        icon: "file-text",
+        section: "top",
+        available: false,
+        hasNav: false,
+      }),
+    );
   return [...options, ...missing];
 }
 
 function appendMissingViews(
   options: readonly UiWorkspaceNavigationViewOption[],
-  navigation: NavigationInfo["navigation"],
+  navigation: WorkspaceNavigation | null,
 ): readonly UiWorkspaceNavigationViewOption[] {
-  const known = new Set(options.map(viewKey));
+  if (!navigation) return options;
+  const known = new Set(options.map(navigationViewKey));
   const missing = navigation.views
-    .filter((view) => !known.has(viewKey(view)))
+    .filter((view) => !known.has(navigationViewKey(view)))
     .map(
       (view): UiWorkspaceNavigationViewOption => ({
         operation: view.operation,
@@ -119,13 +134,12 @@ function appendMissingViews(
   return [...options, ...missing];
 }
 
-export function buildNavigationOptions(context: UiComponentContext, info: NavigationInfo): NavigationOptions {
-  const pages = appendMissingPages(pageOptions(context), info.navigation);
-  const views = appendMissingViews(viewOptions(context), info.navigation);
-  const byKey = new Map(views.map((option) => [viewKey(option), option]));
-  const pinned = info.pinnedViews.flatMap((view) => {
-    const option = byKey.get(viewKey(view));
-    return option ? [option] : [];
-  });
-  return { pages, views, pinned };
+export function buildNavigationOptions(
+  context: UiComponentContext,
+  navigation: WorkspaceNavigation | null,
+): NavigationOptions {
+  return {
+    pages: appendMissingPages(pageOptions(context), navigation),
+    views: appendMissingViews(viewOptions(context), navigation),
+  };
 }

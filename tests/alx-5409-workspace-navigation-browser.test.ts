@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { navigationPinsStorageKey } from "../packages/contracts/ui/src/index.ts";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 type Server = Awaited<ReturnType<typeof startMemoryWebServer>>;
@@ -11,8 +12,10 @@ const COPY = {
     pin: "Закреплено лично",
     tasks: ["Задачи", "Доска задач", "Главная"],
     pageToToggle: "Каталог сущностей",
+    homeDown: "Ниже: Главная",
     save: "Сохранить",
     saved: "Навигация пространства сохранена.",
+    previewEmpty: "В меню пока ничего не выбрано.",
   },
   en: {
     headings: ["Pages", "Collection views", "Menu preview"],
@@ -20,8 +23,10 @@ const COPY = {
     pin: "Pinned personally",
     tasks: ["Tasks", "Task board", "Home"],
     pageToToggle: "Entity catalog",
+    homeDown: "Move Home down",
     save: "Save",
     saved: "Workspace navigation saved.",
+    previewEmpty: "No menu items are selected.",
   },
 } as const;
 
@@ -39,6 +44,12 @@ interface Layout {
   readonly pinCount: number;
   readonly pinLabels: number;
   readonly text: string;
+}
+
+interface SidebarMenu {
+  readonly top: readonly string[];
+  readonly bottom: readonly string[];
+  readonly groups: readonly string[];
 }
 
 async function readLayout(page: CdpPage, width: number, pinLabel: string): Promise<Layout> {
@@ -95,9 +106,14 @@ function assertCopy(layout: Layout, language: Language): void {
 }
 
 async function openAdmin(page: CdpPage, server: Server, language: Language): Promise<void> {
+  const origin = JSON.stringify(server.url);
+  if (!(await page.evalJs<boolean>(`location.origin === ${origin}`))) {
+    await page.navigate(`${server.url}/`);
+    await page.waitFor(`location.origin === ${origin} && Boolean(document.body)`);
+  }
   await page.evalJs(`localStorage.setItem("madarch.language", ${JSON.stringify(language)})`);
   await page.navigate(`${server.url}/?ui=${language}#settings`);
-  await page.waitFor(`location.origin === ${JSON.stringify(server.url)} && Boolean(document.body)`);
+  await page.waitFor(`location.origin === ${origin} && Boolean(document.body)`);
   await page.evalJs(`location.hash = "#settings?tab=admin"; void 0`);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="workspace-navigation"]'))`, 15_000);
 }
@@ -112,22 +128,35 @@ async function verifyLanguage(page: CdpPage, server: Server, language: Language)
   }
 }
 
-async function removeCatalogAndSave(page: CdpPage, server: Server, language: Language): Promise<void> {
-  const copy = COPY[language];
-  await page.setViewport(1440, 900);
+function previewIncludes(page: CdpPage, text: string): Promise<boolean> {
+  return page.evalJs<boolean>(`(() => {
+    const preview = document.querySelector('[data-testid="workspace-navigation-preview"]');
+    return Boolean(preview && (preview.textContent || "").includes(${JSON.stringify(text)}));
+  })()`);
+}
+
+async function setPins(page: CdpPage, key: string, views: readonly object[]): Promise<void> {
+  await page.evalJs(`(() => {
+    localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(JSON.stringify(views))});
+    window.dispatchEvent(new Event("storage"));
+  })()`);
+}
+
+async function clickAria(page: CdpPage, label: string): Promise<void> {
   const clicked = await page.evalJs<boolean>(`(() => {
-    const button = [...document.querySelectorAll('button[aria-pressed]')].find(
-      (el) => el.textContent.trim() === ${JSON.stringify(copy.pageToToggle)} && el.getAttribute("aria-pressed") === "true",
+    const button = [...document.querySelectorAll("button")].find(
+      (el) => el.getAttribute("aria-label") === ${JSON.stringify(label)},
     );
-    if (!button) return false;
+    if (!button || button.disabled) return false;
     button.click();
     return true;
   })()`);
-  assert.equal(clicked, true, "selected catalog page option");
-  await page.waitFor(
-    `!document.querySelector('[data-testid="workspace-navigation-preview"]').textContent.includes(${JSON.stringify(copy.pageToToggle)})`,
-  );
-  const saveEnabled = await page.evalJs<boolean>(`(() => {
+  assert.equal(clicked, true, `enabled button: ${label}`);
+}
+
+async function clickSave(page: CdpPage, language: Language): Promise<void> {
+  const copy = COPY[language];
+  const clicked = await page.evalJs<boolean>(`(() => {
     const button = [...document.querySelectorAll("button")].find(
       (el) => el.textContent.trim() === ${JSON.stringify(copy.save)},
     );
@@ -135,45 +164,190 @@ async function removeCatalogAndSave(page: CdpPage, server: Server, language: Lan
     button.click();
     return true;
   })()`);
-  assert.equal(saveEnabled, true, "save enabled after editing");
+  assert.equal(clicked, true, "save enabled after editing");
   await page.waitFor(
     `[...document.querySelectorAll('[role="alert"]')].some((el) => el.textContent.includes(${JSON.stringify(copy.saved)}))`,
   );
+}
+
+async function readSidebar(page: CdpPage, server: Server, language: Language): Promise<SidebarMenu> {
+  await page.navigate(`${server.url}/?ui=${language}`);
+  await page.waitFor(
+    `location.origin === ${JSON.stringify(server.url)} && Boolean(document.querySelector(".ui-sidebar"))`,
+    15_000,
+  );
+  await page.evalJs(`new Promise((resolve) => setTimeout(resolve, 350))`);
+  return page.evalJs<SidebarMenu>(`(() => {
+    const sidebar = document.querySelector(".ui-sidebar");
+    if (!sidebar) throw new Error("sidebar missing");
+    const labels = (section) => [...sidebar.querySelectorAll(section + " a")].map((link) => {
+      const truncate = link.querySelector("span.truncate");
+      return (truncate ? truncate.textContent : link.textContent || "").trim();
+    });
+    return {
+      top: labels('[data-section="top"]'),
+      bottom: labels('[data-section="bottom"]'),
+      groups: labels('[data-section="groups"]'),
+    };
+  })()`);
+}
+
+async function moveHomeDownAndSave(page: CdpPage, server: Server, language: Language): Promise<void> {
+  const copy = COPY[language];
+  await page.setViewport(1440, 900);
+  await clickAria(page, copy.homeDown);
+  await page.waitFor(`(() => {
+    const preview = document.querySelector('[data-testid="workspace-navigation-preview"]');
+    const text = preview ? preview.textContent || "" : "";
+    return text.indexOf(${JSON.stringify(copy.pageToToggle)}) >= 0 &&
+      text.indexOf(${JSON.stringify(copy.tasks[2])}) >= 0 &&
+      text.indexOf(${JSON.stringify(copy.pageToToggle)}) < text.indexOf(${JSON.stringify(copy.tasks[2])});
+  })()`);
+  await clickSave(page, language);
   const result = (await server.invoke("workspace.navigation", {})) as {
     navigation: { pages: string[]; views: { operation: string; view: string }[] };
   };
-  assert.ok(!result.navigation.pages.includes("catalog"), "catalog page saved as removed");
-  assert.ok(result.navigation.pages.includes("home"), "other template pages kept");
+  assert.equal(result.navigation.pages[0], "catalog", "reordered page saved first");
+  assert.ok(result.navigation.pages.includes("home"), "home page kept");
   assert.ok(
-    result.navigation.views.some(({ operation, view }) => operation === "task.list" && view === "board"),
-    "task board view kept",
+    result.navigation.views.some(({ operation, view }) => operation === "task.list" && view === "default"),
+    "task default view kept",
   );
 }
 
+async function clearSelectedOptions(page: CdpPage): Promise<void> {
+  for (let step = 0; step < 40; step += 1) {
+    const clicked = await page.evalJs<boolean>(`(() => {
+      const selected = [...document.querySelectorAll('button[aria-pressed="true"]')];
+      if (!selected.length) return false;
+      selected[0].click();
+      return true;
+    })()`);
+    if (!clicked) return;
+    await page.evalJs(`new Promise((resolve) => setTimeout(resolve, 30))`);
+  }
+  assert.fail("selected navigation options were not cleared");
+}
+
+const BOARD_PIN = [{ operation: "task.list", view: "board" }];
+
+async function verifyPinStorageSync(page: CdpPage, pinKey: string): Promise<void> {
+  await setPins(page, pinKey, []);
+  await page.waitFor(`(() => {
+    const preview = document.querySelector('[data-testid="workspace-navigation-preview"]');
+    return Boolean(preview && !(preview.textContent || "").includes("Task board"));
+  })()`);
+  await setPins(page, pinKey, BOARD_PIN);
+  await page.waitFor(`(() => {
+    const preview = document.querySelector('[data-testid="workspace-navigation-preview"]');
+    return Boolean(preview && (preview.textContent || "").includes("Task board"));
+  })()`);
+  assert.equal(await previewIncludes(page, COPY.en.tasks[1]), true, "pin follows shared storage events");
+}
+
+async function assertParticipantMenu(page: CdpPage, server: Server, pinKey: string): Promise<void> {
+  await moveHomeDownAndSave(page, server, "en");
+  const withPin = await readSidebar(page, server, "en");
+  assert.ok(withPin.top.includes(COPY.en.pageToToggle), "participant sees catalog page");
+  assert.ok(withPin.top.includes(COPY.en.tasks[2]), "participant sees home page");
+  assert.ok(
+    withPin.top.indexOf(COPY.en.pageToToggle) < withPin.top.indexOf(COPY.en.tasks[2]),
+    "saved page order reaches participant sidebar",
+  );
+  assert.ok(withPin.groups.includes(COPY.en.tasks[1]), "pinned board is visible without tasks");
+  assert.ok(!withPin.groups.includes(COPY.en.tasks[0]), "unpinned empty default view stays hidden");
+
+  await setPins(page, pinKey, []);
+  const withoutPin = await readSidebar(page, server, "en");
+  assert.ok(!withoutPin.groups.includes(COPY.en.tasks[1]), "participant without pin sees no board");
+  assert.ok(!withoutPin.groups.includes(COPY.en.tasks[0]), "participant without pin sees no empty default view");
+  assert.ok(
+    withoutPin.top.indexOf(COPY.en.pageToToggle) < withoutPin.top.indexOf(COPY.en.tasks[2]),
+    "page order remains shared without personal pin",
+  );
+}
+
+async function verifyAdminSizesAndPins(page: CdpPage, server: Server): Promise<void> {
+  await server.invoke("workspace.create", {
+    name: "Navigation screen",
+    template: "product-management",
+    plugins: ["task", "person"],
+  });
+  const info = (await server.invoke("workspace.navigation", {})) as { workspaceId: string; principalId: string };
+  await page.navigate(server.url);
+  await page.waitFor(`location.origin === ${JSON.stringify(server.url)} && Boolean(document.body)`);
+  const pinKey = navigationPinsStorageKey(info);
+  await page.evalJs(`localStorage.setItem(${JSON.stringify(pinKey)}, ${JSON.stringify(JSON.stringify(BOARD_PIN))})`);
+  await verifyLanguage(page, server, "ru");
+  await verifyLanguage(page, server, "en");
+  await verifyPinStorageSync(page, pinKey);
+  await assertParticipantMenu(page, server, pinKey);
+}
+
+async function verifyDefaultAndEmptyMenu(page: CdpPage, server: Server): Promise<void> {
+  await server.invoke("workspace.create", { name: "Fresh navigation", plugins: ["task"] });
+  const initialNavigation = (await server.invoke("workspace.navigation", {})) as { navigation: unknown };
+  assert.equal(initialNavigation.navigation, null, "fresh workspace has no saved navigation config");
+  await openAdmin(page, server, "en");
+  const initial = await page.evalJs<{ text: string; saveDisabled: boolean }>(`(() => {
+    const preview = document.querySelector('[data-testid="workspace-navigation-preview"]');
+    const button = [...document.querySelectorAll("button")].find((el) => el.textContent.trim() === "Save");
+    return {
+      text: preview ? preview.textContent || "" : "",
+      saveDisabled: Boolean(button && button.disabled),
+    };
+  })()`);
+  assert.ok(initial.text.includes(COPY.en.tasks[2]), "empty preview shows default home");
+  assert.ok(initial.text.includes(COPY.en.pageToToggle), "empty preview shows default catalog");
+  assert.equal(initial.saveDisabled, true, "unchanged default menu is not dirty");
+  await moveHomeDownAndSave(page, server, "en");
+  const saved = (await server.invoke("workspace.navigation", {})) as {
+    navigation: { pages: string[]; views: { operation: string; view: string }[] };
+  };
+  assert.ok(saved.navigation.pages.includes("home"), "saving keeps default home page");
+  assert.ok(saved.navigation.pages.includes("catalog"), "saving keeps catalog page");
+  assert.ok(
+    saved.navigation.views.some(({ operation, view }) => operation === "task.list" && view === "default"),
+    "saving keeps existing default view",
+  );
+  await openAdmin(page, server, "en");
+  await clearSelectedOptions(page);
+  await clickSave(page, "en");
+  const empty = (await server.invoke("workspace.navigation", {})) as {
+    navigation: { pages: string[]; views: unknown[] };
+  };
+  assert.deepEqual(empty.navigation, { pages: [], views: [] }, "explicitly empty menu is stored");
+  await openAdmin(page, server, "en");
+  assert.equal(await previewIncludes(page, COPY.en.previewEmpty), true, "empty config is not refilled with defaults");
+  const selected = await page.evalJs<number>(`document.querySelectorAll('button[aria-pressed="true"]').length`);
+  assert.equal(selected, 0, "empty config keeps no selected pages or views");
+  const menu = await readSidebar(page, server, "en");
+  assert.deepEqual(menu, { top: [], bottom: [], groups: [] }, "intentionally empty menu hides pages and views");
+}
+
 void test(
-  "workspace navigation admin screen works at desktop and phone sizes in Russian and English",
-  { timeout: 90_000 },
+  "workspace navigation admin screen works at desktop and phone sizes in Russian and English with participant menu rules",
+  { timeout: 120_000 },
   async () => {
     const server = await startMemoryWebServer();
     const page = await launchCdpPage();
     try {
-      await server.invoke("workspace.create", {
-        name: "Navigation screen",
-        template: "product-management",
-        plugins: ["task", "person"],
-      });
-      const info = (await server.invoke("workspace.navigation", {})) as {
-        workspaceId: string;
-        principalId: string;
-      };
-      await page.navigate(server.url);
-      await page.waitFor(`location.origin === ${JSON.stringify(server.url)} && Boolean(document.body)`);
-      const pins = JSON.stringify([{ operation: "task.list", view: "board" }]);
-      const pinKey = `madarch.sidebar.pins:${JSON.stringify([info.workspaceId, info.principalId])}`;
-      await page.evalJs(`localStorage.setItem(${JSON.stringify(pinKey)}, ${JSON.stringify(pins)})`);
-      await verifyLanguage(page, server, "ru");
-      await verifyLanguage(page, server, "en");
-      await removeCatalogAndSave(page, server, "en");
+      await verifyAdminSizesAndPins(page, server);
+    } finally {
+      await page.close();
+      await server.stop();
+    }
+  },
+);
+
+void test(
+  "workspace navigation starts from the real default menu and distinguishes an intentionally empty menu",
+  { timeout: 120_000 },
+  async () => {
+    const server = await startMemoryWebServer();
+    const page = await launchCdpPage();
+    try {
+      await verifyDefaultAndEmptyMenu(page, server);
     } finally {
       await page.close();
       await server.stop();

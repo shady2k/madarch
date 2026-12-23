@@ -70,6 +70,7 @@ const INITIAL: WorkspaceNavigation = {
 
 interface HarnessProps {
   readonly pinnedViews?: readonly UiWorkspaceNavigationViewOption[];
+  readonly counts?: ReadonlyMap<string, number>;
   readonly disabled?: boolean;
   readonly saving?: boolean;
   readonly status?: UiWorkspaceNavigationProps["status"];
@@ -89,6 +90,7 @@ function Harness(props: HarnessProps) {
         views: TASK_VIEWS,
         value,
         pinnedViews: props.pinnedViews ?? [],
+        ...(props.counts ? { counts: props.counts } : {}),
         ...(props.disabled ? { disabled: true } : {}),
         ...(props.saving ? { saving: true } : {}),
         ...(props.status ? { status: props.status } : {}),
@@ -264,12 +266,41 @@ test("shows save, reset, saving, readonly and status states", () => {
     expect([saves, resets]).toEqual([1, 1]);
     view.rerender({ saving: true, status: { tone: "error", message: "Не удалось" } });
     expect(byText(view.host, "Сохранение…").disabled).toBe(true);
+    expect(optionButton(view.host, "События").disabled).toBe(true);
+    expect(byLabel(view.host, "Выше: Настройки").disabled).toBe(true);
     expect(view.host.querySelector('[role="alert"]')?.getAttribute("data-variant")).toBe("problem");
     expect(view.host.querySelector('[role="alert"]')?.textContent).toContain("Не удалось");
     view.rerender({ disabled: true });
     expect(view.host.textContent).toContain("Изменение навигации недоступно в этой сессии.");
     expect(optionButton(view.host, "Настройки").disabled).toBe(true);
     expect([...view.host.querySelectorAll("button")].some((b) => b.textContent.trim() === "Сохранить")).toBe(false);
+  } finally {
+    view.stop();
+  }
+});
+
+test("preview shares availability and ordering rules with the sidebar", () => {
+  language = "ru";
+  const counts = new Map([["task.list", 0]]);
+  const view = mount({ counts, pinnedViews: [] });
+  try {
+    const preview = (): Element => {
+      const node = view.host.querySelector('[data-testid="workspace-navigation-preview"]');
+      if (!node) throw new Error("Missing preview");
+      return node;
+    };
+    expect(preview().textContent).not.toContain("Задачи");
+    expect(preview().textContent).not.toContain("Доска задач");
+    act(() => {
+      byLabel(view.host, "Ниже: Главная").click();
+    });
+    expect(preview().textContent.indexOf("Каталог сущностей")).toBeLessThan(preview().textContent.indexOf("Главная"));
+    view.rerender({ counts, pinnedViews: [BOARD_VIEW] });
+    expect(preview().textContent).toContain("Доска задач");
+    expect(preview().textContent).not.toContain("Задачи");
+    view.rerender({ counts: new Map([["task.list", 2]]), pinnedViews: [] });
+    expect(preview().textContent).toContain("Задачи");
+    expect(preview().textContent).not.toContain("Доска задач");
   } finally {
     view.stop();
   }

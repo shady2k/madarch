@@ -1,14 +1,14 @@
-import type {
-  UiWorkspaceNavigationPageOption,
-  UiWorkspaceNavigationViewOption,
-  WorkspaceNavigation,
+import {
+  navigationViewKey,
+  type UiWorkspaceNavigationPageOption,
+  type UiWorkspaceNavigationViewOption,
+  type WorkspaceNavigation,
 } from "@madarch/contract-ui";
 
 type PageOption = UiWorkspaceNavigationPageOption;
 type ViewOption = UiWorkspaceNavigationViewOption;
 
-export const viewKey = (view: { readonly operation: string; readonly view: string }): string =>
-  JSON.stringify([view.operation, view.view]);
+export const viewKey = navigationViewKey;
 
 export function orderedPages(options: readonly PageOption[], value: WorkspaceNavigation): PageOption[] {
   const byId = new Map(options.map((option) => [option.id, option]));
@@ -89,30 +89,4 @@ export function moveView(
   const keys = value.views.map(viewKey);
   const target = index < 0 ? -1 : neighbor(keys, index, delta, known);
   return target < 0 ? value : { ...value, views: swap(value.views, index, target) };
-}
-
-export interface PreviewView {
-  readonly key: string;
-  readonly option: ViewOption;
-  readonly pinned: boolean;
-}
-
-export function previewViews(
-  options: readonly ViewOption[],
-  value: WorkspaceNavigation,
-  pinnedOptions: readonly ViewOption[],
-): PreviewView[] {
-  const byKey = new Map(options.map((option) => [viewKey(option), option]));
-  const pinned = new Set(pinnedOptions.map(viewKey));
-  const selected = value.views.flatMap((view) => {
-    const key = viewKey(view);
-    const option = byKey.get(key);
-    return option ? [{ key, option, pinned: pinned.has(key) }] : [];
-  });
-  const selectedKeys = new Set(selected.map((entry) => entry.key));
-  const extra = pinnedOptions.flatMap((option) => {
-    const key = viewKey(option);
-    return !selectedKeys.has(key) && byKey.has(key) ? [{ key, option, pinned: true }] : [];
-  });
-  return [...selected, ...extra];
 }
