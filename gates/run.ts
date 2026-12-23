@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { checkAiBoundary } from "./ai-policy.ts";
 import { checkEntityRuntimeBoundary } from "./entity-runtime-boundary.ts";
+import { checkFileIo } from "./file-io-gate.ts";
 import { checkOwnerBoundary } from "./owner-boundary.ts";
 import { runG1G2 } from "./g1-g2.ts";
 import { runG3G4 } from "./g3-g4.ts";
@@ -32,6 +33,7 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
 }
 export const runAllGates = async (root: string, base?: string): Promise<Violation[]> => [
   ...runG1G2(root, true),
+  ...checkFileIo(root, walkFiles(root, TS_EXTS)),
   ...checkAiBoundary(root, walkFiles(root, TS_EXTS)),
   ...checkMermaidBoundary(root, walkFiles(root, TS_EXTS)),
   ...checkTokenBoundary(root),

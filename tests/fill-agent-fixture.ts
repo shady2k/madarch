@@ -1,4 +1,3 @@
-import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import {
   aiFor,
   aiProvider,
@@ -54,6 +53,7 @@ import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { storageFixture, workspaceSlotGrants } from "../test-support/storage-fixture.ts";
 import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 export type MockRunFn = (ctx: {
@@ -113,7 +113,7 @@ function mockDriverPlugin(runFn: MockRunFn, close = () => Promise.resolve()): Pl
 }
 const grantsOf = (hasWs: boolean) => ({
   "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
-  ...(hasWs ? { workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] } } : {}),
+  ...(hasWs ? workspaceSlotGrants : {}),
   "fill.agent": { read: [], provide: [fillAgent.name] },
   "ai-storage-memory": { read: [], provide: [aiStore.name] },
   "ai.mock": { read: [], provide: [MOCK_DRIVER.name] },
@@ -182,9 +182,10 @@ const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profile
 const NOW = () => "2026-12-20T00:00:00.000Z";
 const makeWs = (file?: string) => {
   if (!file) return { plugins: [] as Plugin[], providers: [], has: false, lang: undefined };
+  const storage = storageFixture();
   const ws = createWorkspace({ stateFile: file, available: new Set() });
   const providers = [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }];
-  return { plugins: [ws.plugin], providers, has: true, lang: ws.contentLanguage };
+  return { plugins: [storage.workspaceStorage.plugin, ws.plugin], providers, has: true, lang: ws.contentLanguage };
 };
 const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plugin: Plugin) => Plugin) => [
   createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
