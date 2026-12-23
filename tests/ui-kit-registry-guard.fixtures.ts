@@ -85,7 +85,7 @@ const LOGS_TOK = `${IMP}export const logsUi: UiToken = { name: "page.logs", vers
 const LOGS_POS = `${LOGS_TOK}export const p = uiPlugin(logsUi, [{ slot: "component", componentId: "page.logs" }, { slot: "component", componentId: "page.events" }]);`;
 const LOGS_HELPER = `${LOGS_TOK}const pair = (id: string) => ({ slot: "component", componentId: \`view.\${id}\` });\nexport const p = uiPlugin(logsUi, [pair("logs"), pair("secret")]);`;
 const LOGS_DUP = `${LOGS_TOK}export const p = uiPlugin(logsUi, [\n  { slot: "component", componentId: "page.logs" },\n  { slot: "component", componentId: "page.logs" },\n]);`;
-const LOGS_CONST_POS = `${LOGS_TOK}const P = "view";\nexport const p = uiPlugin(logsUi, [{ slot: "component", componentId: \`\${P}.logs\` }, { slot: "component", componentId: \`\${P}.events\` }]);`;
+const LOGS_CONST_POS = `${LOGS_TOK}const P = "page";\nexport const p = uiPlugin(logsUi, [{ slot: "component", componentId: \`\${P}.logs\` }, { slot: "component", componentId: \`\${P}.events\` }]);`;
 
 const PAIRS: readonly FixturePair[] = [
   {
