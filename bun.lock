@@ -75,6 +75,9 @@
         "@madarch/plugin-directory": "workspace:*",
         "@madarch/plugin-document": "workspace:*",
         "@madarch/plugin-domain": "workspace:*",
+        "@madarch/plugin-entity-collection": "workspace:*",
+        "@madarch/plugin-entity-query": "workspace:*",
+        "@madarch/plugin-entity-saved-view": "workspace:*",
         "@madarch/plugin-environment": "workspace:*",
         "@madarch/plugin-external-system": "workspace:*",
         "@madarch/plugin-file": "workspace:*",
@@ -157,6 +160,7 @@
         "@madarch/plugin-ui-card": "workspace:*",
         "@madarch/plugin-ui-charts": "workspace:*",
         "@madarch/plugin-ui-choice-menu": "workspace:*",
+        "@madarch/plugin-ui-collection-view": "workspace:*",
         "@madarch/plugin-ui-definition-list": "workspace:*",
         "@madarch/plugin-ui-diagram-frame": "workspace:*",
         "@madarch/plugin-ui-dialog": "workspace:*",
@@ -178,6 +182,10 @@
         "@madarch/plugin-ui-statement-link": "workspace:*",
         "@madarch/plugin-ui-table": "workspace:*",
         "@madarch/plugin-ui-textarea": "workspace:*",
+        "@madarch/plugin-ui-view-inspector": "workspace:*",
+        "@madarch/plugin-ui-view-options": "workspace:*",
+        "@madarch/plugin-ui-view-selector": "workspace:*",
+        "@madarch/plugin-ui-view-tools": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
         "@madarch/plugin-webhooks": "workspace:*",
@@ -489,6 +497,28 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/data-collection": {
+      "name": "@madarch/plugin-entity-collection",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/entity/data-query": {
+      "name": "@madarch/plugin-entity-query",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/entity/database": {
       "name": "@madarch/plugin-database",
       "dependencies": {
@@ -651,6 +681,17 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/saved-view": {
+      "name": "@madarch/plugin-entity-saved-view",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/entity/scenario-step": {
@@ -1179,6 +1220,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/collection-view": {
+      "name": "@madarch/plugin-ui-collection-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/definition-list": {
       "name": "@madarch/plugin-ui-definition-list",
       "version": "0.1.0",
@@ -1409,6 +1459,42 @@
       "name": "@madarch/plugin-theme-default",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/ui/view-inspector": {
+      "name": "@madarch/plugin-ui-view-inspector",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/view-options": {
+      "name": "@madarch/plugin-ui-view-options",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/view-selector": {
+      "name": "@madarch/plugin-ui-view-selector",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/view-tools": {
+      "name": "@madarch/plugin-ui-view-tools",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
       },
     },
     "plugins/view/automations": {
@@ -1772,6 +1858,12 @@
 
     "@madarch/plugin-domain": ["@madarch/plugin-domain@workspace:plugins/entity/domain"],
 
+    "@madarch/plugin-entity-collection": ["@madarch/plugin-entity-collection@workspace:plugins/entity/data-collection"],
+
+    "@madarch/plugin-entity-query": ["@madarch/plugin-entity-query@workspace:plugins/entity/data-query"],
+
+    "@madarch/plugin-entity-saved-view": ["@madarch/plugin-entity-saved-view@workspace:plugins/entity/saved-view"],
+
     "@madarch/plugin-environment": ["@madarch/plugin-environment@workspace:plugins/entity/environment"],
 
     "@madarch/plugin-events": ["@madarch/plugin-events@workspace:plugins/platform/events"],
@@ -1938,6 +2030,8 @@
 
     "@madarch/plugin-ui-choice-menu": ["@madarch/plugin-ui-choice-menu@workspace:plugins/ui/choice-menu"],
 
+    "@madarch/plugin-ui-collection-view": ["@madarch/plugin-ui-collection-view@workspace:plugins/ui/collection-view"],
+
     "@madarch/plugin-ui-definition-list": ["@madarch/plugin-ui-definition-list@workspace:plugins/ui/definition-list"],
 
     "@madarch/plugin-ui-diagram-frame": ["@madarch/plugin-ui-diagram-frame@workspace:plugins/ui/diagram-frame"],
@@ -1979,6 +2073,14 @@
     "@madarch/plugin-ui-table": ["@madarch/plugin-ui-table@workspace:plugins/ui/table"],
 
     "@madarch/plugin-ui-textarea": ["@madarch/plugin-ui-textarea@workspace:plugins/ui/textarea"],
+
+    "@madarch/plugin-ui-view-inspector": ["@madarch/plugin-ui-view-inspector@workspace:plugins/ui/view-inspector"],
+
+    "@madarch/plugin-ui-view-options": ["@madarch/plugin-ui-view-options@workspace:plugins/ui/view-options"],
+
+    "@madarch/plugin-ui-view-selector": ["@madarch/plugin-ui-view-selector@workspace:plugins/ui/view-selector"],
+
+    "@madarch/plugin-ui-view-tools": ["@madarch/plugin-ui-view-tools@workspace:plugins/ui/view-tools"],
 
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
 
