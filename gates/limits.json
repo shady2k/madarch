@@ -107,7 +107,7 @@
   },
   "depWhitelist": {
     "plugins/page/sources": ["react@19.3.0"],
-    "plugins/page/logs": ["react@19.3.0"],
+    "plugins/page/logs": ["@madarch/contract-audit@workspace:*", "react@19.3.0"],
     "plugins/page/automations": ["react@19.3.0"],
     "plugins/ui/diagram-frame": ["react@19.3.0"],
     "plugins/ui/sequence-view": ["react@19.3.0"],

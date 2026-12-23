@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-audit": "workspace:*",
     "@madarch/contract-automation": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "@madarch/contract-queue": "workspace:*",

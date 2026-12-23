@@ -6,8 +6,9 @@ const digest = async (value: string) =>
   new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).toHex();
 
 type Identity = { workspaceId: string; revision: string; ownerId: string };
-type Pending = { code: string; expires: number; access?: Identity };
-type Grant = Identity & { principalId: string; expires: number };
+type Adapter = "cli" | "mcp";
+type Pending = { adapter: Adapter; code: string; expires: number; access?: Identity };
+type Grant = Identity & { adapter: Adapter; principalId: string; expires: number };
 const same = (a: Identity, b?: Identity) =>
   b?.workspaceId === a.workspaceId && b.revision === a.revision && b.ownerId === a.ownerId;
 
@@ -18,12 +19,12 @@ function prune(map: Map<string, { expires: number }>) {
 export function pairingStore(identity: () => Identity | undefined) {
   const [pending, grants] = [new Map<string, Pending>(), new Map<string, Grant>()];
   return {
-    start() {
+    start(adapter: Adapter = "cli") {
       prune(pending);
       if (!identity() || pending.size >= 32) return undefined;
       const claim = key();
       const code = mint();
-      pending.set(claim, { code, expires: Date.now() + pendingMs });
+      pending.set(claim, { adapter, code, expires: Date.now() + pendingMs });
       return { code, claim };
     },
     approve(code: string) {
@@ -43,7 +44,7 @@ export function pairingStore(identity: () => Identity | undefined) {
       if (!entry?.access || !same(entry.access, identity()) || grants.size >= 128) return undefined;
       pending.delete(claim);
       const expires = Date.now() + grantMs;
-      grants.set(hash, { ...entry.access, principalId: `cli:${mint()}`, expires });
+      grants.set(hash, { ...entry.access, principalId: `${entry.adapter}:${mint()}`, adapter: entry.adapter, expires });
       return { token, expiresAt: new Date(expires).toISOString() };
     },
     async authenticate(token: string) {

@@ -40,6 +40,14 @@ const AUTO_LOC = {
   runStart: { en: { title: "Start automation run" }, ru: { title: "Запуск автоматизации" } },
   runCancel: { en: { title: "Cancel automation run" }, ru: { title: "Отмена запуска автоматизации" } },
 };
+function visibleRun({ audit, trigger, safeParams: _safeParams, ...run }: A.AutomationRun) {
+  void _safeParams;
+  return {
+    ...run,
+    ...(audit && { audit: { actor: audit.actor, via: audit.via } }),
+    ...(trigger?.kind === "schedule" && { trigger }),
+  };
+}
 function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
   return [
     operation(
@@ -63,7 +71,7 @@ function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
       }),
     ),
     operation("automation.run.list", "List automation runs", AUTO_LOC.runList, "read", parseEmpty, async (_, ctx) => ({
-      items: await store.listRuns(ctx.workspaceId, ctx.signal),
+      items: (await store.listRuns(ctx.workspaceId, ctx.signal)).map(visibleRun),
     })),
     operation(
       "automation.run.get",
@@ -73,7 +81,9 @@ function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
       parseId,
       async ({ id }, ctx) => {
         const run = await store.getRun(ctx.workspaceId, id, ctx.signal);
-        return run ? { run, progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) } : { run: null };
+        return run
+          ? { run: visibleRun(run), progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) }
+          : { run: null };
       },
     ),
   ];
@@ -216,7 +226,13 @@ export function createAutomationRunOperations(): Plugin {
       ) => {
         const rule = await ownedRule(store, id, context);
         if (rule.revision !== revision) throw new Error("Automation rule changed");
-        return { outcome: "committed", value: await runtime.start(rule, context.signal, dispatch) };
+        const initiator =
+          context.audit && context.eventId
+            ? { eventId: context.eventId, actor: context.audit.actor, via: context.audit.via }
+            : undefined;
+        const safeParams = context.safeArgsFor?.(rule.operation, dispatch ? dispatch.input : rule.input);
+        const run = await runtime.start(rule, context.signal, dispatch, initiator, safeParams);
+        return { outcome: "committed", value: visibleRun(run) };
       };
       const cancel = async ({ id }: ReturnType<typeof parseId>, context: O.OperationContext) => {
         if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))

@@ -44,6 +44,12 @@ const OPS = [
     locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
   },
   {
+    name: "automation.run.list",
+    owner: "automation-run-operations",
+    description: "List automation runs",
+    locales: { en: { title: "List automation runs" }, ru: { title: "Список запусков автоматизации" } },
+  },
+  {
     name: "translation.run",
     owner: "translation",
     description: "Run translation",

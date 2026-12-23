@@ -1,3 +1,4 @@
+import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 type AutomationTrigger =
@@ -45,7 +46,16 @@ export interface AutomationProgress {
   readonly value: unknown;
 }
 
+type RunTrigger =
+  | { readonly kind: "manual" }
+  | { readonly kind: "event"; readonly topic: string; readonly eventId: string }
+  | { readonly kind: "schedule"; readonly cron: string; readonly timeZone: string; readonly scheduledAt: string };
+
 export interface AutomationRun {
+  readonly audit?: Audit;
+  readonly trigger?: RunTrigger;
+  readonly safeParams?: SafeJson;
+  readonly queuedAt?: string;
   readonly workspaceId: string;
   readonly runId: string;
   readonly ruleId: string;
@@ -88,7 +98,13 @@ export interface AutomationStore {
 }
 
 export interface AutomationRuntime {
-  start(rule: AutomationRule, signal: AbortSignal, dispatch?: { readonly input: unknown }): Promise<AutomationRun>;
+  start(
+    rule: AutomationRule,
+    signal: AbortSignal,
+    dispatch?: { readonly input: unknown },
+    initiator?: NonNullable<Audit["causedBy"]>,
+    safeParams?: SafeJson,
+  ): Promise<AutomationRun>;
   cancel(workspaceId: string, runId: string, principalId: string, signal: AbortSignal): Promise<boolean>;
 }
 

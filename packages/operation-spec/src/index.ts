@@ -5,6 +5,7 @@ export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & 
   mode: "read" | "write";
   parse: (i: unknown) => unknown;
   descriptor: D;
+  schema: OperationSpec["inputSchema"];
 };
 const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/];
 export const assertBindingId = (b: OperationBase): void => {
@@ -102,5 +103,13 @@ export function compileSpec(b: OperationBase, s: OperationSpec, compile?: Compil
   checkObjectRole(s, mode, scope);
   const parse = compileValidator(s, compile);
   const descriptor = buildDescriptor(b, s);
-  return Object.freeze({ permission: s.permission, scope, mode, parse, handler: s.handler, descriptor });
+  return Object.freeze({
+    permission: s.permission,
+    scope,
+    mode,
+    parse,
+    schema: s.inputSchema,
+    handler: s.handler,
+    descriptor,
+  });
 }

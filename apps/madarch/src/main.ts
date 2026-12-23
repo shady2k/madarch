@@ -38,12 +38,12 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
   if (!kernel) throw new Error("Kernel not initialized");
   return kernel;
 }
-function webhooksWiring(raw: string | undefined, enabled: (workspaceId: string) => boolean) {
+function webhooksWiring(raw: string | undefined, journal: boolean, enabled: (workspaceId: string) => boolean) {
   if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
   return {
     enabled: true,
-    plugins: [createWebhooks({ routes: {}, subscriptions: [], workspaceEnabled: enabled })],
-    grants: { webhooks: { read: ["network"], provide: [webhooks.name] } },
+    plugins: [createWebhooks({ routes: {}, subscriptions: [], journal, workspaceEnabled: enabled })],
+    grants: { webhooks: { read: ["network", ...(journal ? ["eventLog"] : [])], provide: [webhooks.name] } },
   };
 }
 function optionalWiring(
@@ -54,7 +54,7 @@ function optionalWiring(
 ) {
   const telemetry = telemetryWiring(env.MADARCH_TELEMETRY_FILE);
   const ai = buildAiWiring(host, pgUrl, env);
-  const hook = webhooksWiring(env.MADARCH_WEBHOOKS, webhooksEnabled);
+  const hook = webhooksWiring(env.MADARCH_WEBHOOKS, Boolean(pgUrl), webhooksEnabled);
   const base = {
     plugins: [...telemetry.plugins, ...ai.plugins, ...hook.plugins],
     grants: { ...telemetry.grants, ...ai.grants, ...hook.grants },

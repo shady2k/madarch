@@ -11,6 +11,7 @@ import type { PackagePolicy, Spec } from "./auth-policy.ts";
 export type { PackagePolicy } from "./auth-policy.ts";
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
+const CA = "packages/contracts/audit";
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
 const [CG, CO, CR] = ["packages/contracts/graph", "packages/contracts/operations", "packages/contracts/renderer"];
 const [CR_REC, OR_PG] = ["packages/contracts/operation-receipt", "plugins/storage/operation-receipts"];
@@ -46,8 +47,9 @@ const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
 const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable,ServiceCall";
 const OP_S =
-  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
-const OSCOPE_S = "bindAuthority,isLive,canOp,scopedHost,buildReceipt,clientOperation,clientHost,awaitWithSignal";
+  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry";
+const OSCOPE_S =
+  "bindAuthority,isLive,canOp,scopedHost,buildReceipt,safeArgsFrom,clientOperation,clientHost,awaitWithSignal";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
 const WEB_CONTRACTS = `${API},${CO},${UI},${LOCALIZATION},packages/contracts/auth,packages/contracts/mcp`;
@@ -56,11 +58,19 @@ const SPECS: readonly Spec[] = [
   [API, "@madarch/plugin-api", API_S, ""],
   [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
   ...queuePluginSpecs(API, CS, CO, TO),
-  [CG, "@madarch/contract-graph", CG_S, API, {}, TO],
+  [CA, "@madarch/contract-audit", "Actor,Via,GrantedScope,Audit,SafeJson", "", {}, TO],
+  [CG, "@madarch/contract-graph", CG_S, `${API},${CA}`, {}, TO],
   ...authPluginSpecs(API, CS, CO, TO),
   ["packages/contracts/mcp", "@madarch/contract-mcp", "mcp", `${API},${CO}`, {}, TO],
-  [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
-  [CR_REC, "@madarch/contract-operation-receipt", "OperationReceipt,ReceiptSink,operationReceipts", API, {}, TO],
+  [CO, "@madarch/contract-operations", OP_S, `${API},${CA}`, {}, TO],
+  [
+    CR_REC,
+    "@madarch/contract-operation-receipt",
+    "OperationReceipt,ReceiptSink,operationReceipts",
+    `${API},${CA}`,
+    {},
+    TO,
+  ],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
   [COB, "@madarch/contract-object", COB_S, "", {}, TO],
   [UI, "@madarch/contract-ui", UI_S, `${API},${CO},${COB}`, {}, UI_EX],
@@ -69,8 +79,8 @@ const SPECS: readonly Spec[] = [
   [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],
   [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
   [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
-  [OSCOPE, "@madarch/operation-scope", OSCOPE_S, `${CO},${CR_REC}`, {}, TO],
-  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE}`, {}],
+  [OSCOPE, "@madarch/operation-scope", OSCOPE_S, `${CO},${CR_REC},${CA}`, {}, TO],
+  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE},${CA}`, {}],
   [CV, "@madarch/plugin-contract-validator", "createContractValidator", API, { ajv: "8.17.1" }, TO],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...aiPluginSpecs(API, CS, TO),

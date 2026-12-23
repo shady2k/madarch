@@ -1,3 +1,4 @@
+import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
 export type Principal = Readonly<{ id: string; types?: readonly string[] }>;
@@ -6,10 +7,14 @@ export interface OperationContext {
   readonly workspaceId: string;
   readonly revision: string;
   readonly opaque: unknown;
+  readonly audit?: Audit;
+  readonly eventId?: string;
+  readonly can?: (permission: string) => boolean;
   readonly signal: AbortSignal;
   readonly runPrincipal?: RunPrincipal;
   readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
+  readonly safeArgsFor?: (name: string, input: unknown) => SafeJson;
   readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
 }
 type DispatchChoice = { readonly value: string; readonly label: string };
@@ -79,6 +84,8 @@ export interface OperationProvider {
 }
 type ClientGrant = Readonly<Record<string, unknown>>;
 export interface Operations {
+  forWeb?(grant?: ClientGrant): Operations;
+  auditDenied?(name: string): Promise<void>;
   forClient?(grant: ClientGrant): Operations;
   list(): readonly string[];
   describeAll?(): readonly OperationDescriptor[];
@@ -100,8 +107,10 @@ export interface RunPrincipal {
 export interface RuleAuthority extends Pick<RunPrincipal, "workspaceId" | "principalId" | "runId"> {
   readonly ruleId: string;
   readonly runPrincipal: RunPrincipal;
+  readonly audit?: Pick<Audit, "actor" | "via" | "causedBy">;
 }
 export interface ScopedOperations {
+  safeArgsFor?(name: string, input: unknown): SafeJson;
   invoke(
     authority: RuleAuthority,
     permissions: readonly string[],
@@ -121,8 +130,14 @@ export const operations: ServiceToken<Operations> = {
   version: "1.0.0",
   contract: {
     requiredMethods: ["list", "describe", "invoke"],
-    facades: ["forClient"],
-    controls: { forClient: { 0: "client-grant" }, invoke: { 2: "signal" }, "forClient().invoke": { 2: "signal" } },
+    facades: ["forClient", "forWeb"],
+    controls: {
+      forClient: { 0: "client-grant" },
+      forWeb: { 0: "client-grant" },
+      invoke: { 2: "signal" },
+      "forClient().invoke": { 2: "signal" },
+      "forWeb().invoke": { 2: "signal" },
+    },
   },
 };
 export const operationRegistry: ServiceToken<OperationRegistry> = {
