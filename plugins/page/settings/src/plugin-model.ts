@@ -1,36 +1,31 @@
 import { localization } from "@madarch/contract-i18n";
-import type { WorkspacePlugin } from "@madarch/contract-marketplace";
 import {
   record,
   type UiComponentContext,
+  type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
   type UiPluginSwitchState,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const categories = [
-  "entities",
-  "fill-and-sources",
-  "interface-and-pages",
-  "platform-and-storage",
-] as const satisfies readonly WorkspacePlugin["category"][];
+const categories = ["entities", "fill-and-sources", "interface-and-pages", "platform-and-storage"] as const;
 export const pluginWriteOperation = "workspace.update-plugins";
 const listPlugins = "workspace.plugins";
 
-type Category = WorkspacePlugin["category"];
-export type PluginEntry = Pick<
-  WorkspacePlugin,
-  | "id"
-  | "title"
-  | "description"
-  | "category"
-  | "available"
-  | "enabled"
-  | "required"
-  | "requiredReason"
-  | "enables"
-  | "dependents"
->;
+type Category = (typeof categories)[number];
+/** Validated projection of workspace.plugins; catalog-only fields are not used here. */
+export interface PluginEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly category: Category;
+  readonly available: boolean;
+  readonly enabled: boolean;
+  readonly required: boolean;
+  readonly requiredReason?: Readonly<{ en: string; ru: string }>;
+  readonly enables: readonly string[];
+  readonly dependents: readonly string[];
+}
 
 const isCategory = (value: unknown): value is Category => categories.some((category) => category === value);
 const isStringList = (value: unknown): value is string[] =>
@@ -121,14 +116,16 @@ export function pluginGroups(
     title: categoryLabel(id),
     items: visible
       .filter((plugin) => plugin.category === id)
-      .map((plugin) => ({
-        id: plugin.id,
-        label: plugin.title || plugin.id,
-        description: plugin.description,
-        state: switchState(plugin, canWrite, pending),
-        dependenciesToEnable: labels(plugin.enables),
-        dependents: { mode: "blocking", plugins: labels(plugin.dependents) },
-        retainsRecords: plugin.category === "entities",
-      })),
+      .map(
+        (plugin): UiPluginDirectoryItem => ({
+          id: plugin.id,
+          label: plugin.title || plugin.id,
+          description: plugin.description,
+          state: switchState(plugin, canWrite, pending),
+          dependenciesToEnable: labels(plugin.enables),
+          dependents: { mode: "blocking", plugins: labels(plugin.dependents) },
+          retainsRecords: plugin.category === "entities",
+        }),
+      ),
   }));
 }
