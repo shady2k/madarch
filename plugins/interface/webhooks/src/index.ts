@@ -1,3 +1,4 @@
+import { eventLog } from "@madarch/contract-event-log";
 import { network, type NetworkGateway } from "@madarch/contract-network";
 import type { Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { WebhookDeliveryStore } from "./delivery-store.ts";
@@ -19,6 +20,7 @@ interface WebhooksService {
 }
 
 interface WebhooksPluginOptions {
+  readonly journal?: boolean;
   readonly workspaceEnabled?: (workspaceId: string) => boolean;
   readonly routes: Readonly<Record<string, InboundWebhookRoute>>;
   readonly subscriptions: readonly WebhookSubscription[];
@@ -100,13 +102,47 @@ function gateWorkspace(service: WebhooksService, options: WebhooksPluginOptions)
   };
 }
 
+function inboundOptions(options: WebhooksPluginOptions, ctx: Parameters<Plugin["setup"]>[0]) {
+  const journal = options.journal ? ctx.get(eventLog) : undefined;
+  if (options.journal && !journal) throw new Error("Missing event journal");
+  return buildInboundOptions(
+    {
+      ...options,
+      async onEvent(event) {
+        const { workspaceId, sourceId, deliveryId, eventType, audit, receivedAt } = event;
+        if (journal)
+          await journal.append(
+            [
+              {
+                id: JSON.stringify(["webhook", sourceId, deliveryId]),
+                workspaceId,
+                topic: "webhook.received",
+                audit,
+                summary: eventType,
+                payload: null,
+                occurredAt: receivedAt,
+              },
+            ],
+            ctx.signal,
+          );
+        await options.onEvent?.(event);
+      },
+    },
+    ctx.log,
+  );
+}
 export function createWebhooks(options: WebhooksPluginOptions): Plugin {
   return {
-    manifest: { version: "0.1.0", id: "webhooks", requires: [network], provides: [webhooks] },
+    manifest: {
+      version: "0.1.0",
+      id: "webhooks",
+      requires: [network, ...(options.journal ? [eventLog] : [])],
+      provides: [webhooks],
+    },
     setup(ctx) {
       const gateway = ctx.get(network);
       if (!gateway) throw new Error("Missing network gateway");
-      const inbound = createInboundWebhookHandler(buildInboundOptions(options, ctx.log));
+      const inbound = createInboundWebhookHandler(inboundOptions(options, ctx));
       const outbound = createOutboundWebhookService(buildOutboundOptions(options, gateway, ctx.log));
       ctx.provide(webhooks, Object.freeze(gateWorkspace({ inbound, outbound }, options)));
     },

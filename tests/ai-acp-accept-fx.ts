@@ -49,14 +49,13 @@ const toEvent = (r: OperationReceipt) => ({
   id: r.id,
   workspaceId: r.workspaceId,
   topic: "operation.receipt",
-  entityType: "automation.run",
-  entityId: r.runId,
-  actor: r.actorId,
+  ...(r.runId && { entityType: "automation.run", entityId: r.runId }),
+  ...(r.audit && { audit: r.audit }),
   summary: `${r.operation} (${r.outcome})`,
   payload: {
     runId: r.runId,
     automationId: r.automationId,
-    actorId: r.actorId,
+
     operation: r.operation,
     mode: r.mode,
     args: r.safeArgs,

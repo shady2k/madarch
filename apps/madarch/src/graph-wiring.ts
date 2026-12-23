@@ -31,8 +31,14 @@ function mergeEntityWiring(a: ReturnType<typeof buildEntityWiring>, b: ReturnTyp
     opReads: [...new Set([...a.opReads, ...b.opReads])],
   };
 }
-const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+const resolveScope = (
+  ctx: Pick<
+    import("@madarch/contract-operations").OperationContext,
+    "workspaceId" | "principal" | "revision" | "audit"
+  >,
+) => ({
   graphId: ctx.workspaceId,
+  ...(ctx.audit && { audit: ctx.audit }),
   subject: ctx.principal.id,
   revision: ctx.revision,
 });

@@ -1,3 +1,4 @@
+import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
@@ -60,6 +61,7 @@ function createPgEventsKernel(workspaceId: string) {
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,

@@ -13,7 +13,7 @@ import {
   type RunPrincipal,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { buildReceipt } from "../packages/operation-scope/src/index.ts";
+import { buildReceipt, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
@@ -185,7 +185,7 @@ void test("audit failure and post-commit abort preserve committed outcome, never
   }
 });
 
-void test("failed handler emits rolled_back receipt with redacted secrets and preserved token counts", async () => {
+void test("failed handler emits rolled_back receipt without data from opaque parsers", async () => {
   const seen: OperationReceipt[] = [];
   const host = makeHost();
   const k = makeKernel(
@@ -205,25 +205,24 @@ void test("failed handler emits rolled_back receipt with redacted secrets and pr
     assert.deepEqual([seen.length, seen[0]?.outcome], [1, "rolled_back"]);
     const raw = JSON.stringify(seen[0]);
     assert.doesNotMatch(raw, /pw1|tok1/);
-    assert.match(raw, /"maxTokens":50/);
+    assert.equal(seen[0]?.safeArgs, null);
   } finally {
     await k.stop();
   }
 });
 
-void test("buildReceipt redacts nested JSON strings, Basic auth, and result secrets", async () => {
+void test("audit projects declared nested fields and drops secrets and unknown keys", async () => {
+  const schema = {
+    type: "object",
+    additionalProperties: false,
+    properties: { nested: { type: "object", properties: { api_key: { type: "string" }, note: { type: "string" } } } },
+  } as const;
+  const safeArgs = safeArgsFrom(schema, undefined, { nested: { api_key: "hidden", note: "ok", unknown: "omit" } });
+  assert.deepEqual(safeArgs, { nested: { note: "ok" } });
   const built = await buildReceipt(
-    makeAuth("r-redact"),
-    "pol.write",
-    {
-      nested: JSON.stringify({ api_key: "sk-1234567890abcdef", note: "ok", totalTokens: 7 }),
-      hdr: "Basic dXNlcjpwYXNz",
-    },
+    { id: "audit", workspaceId: "ws", operation: "pol.write", mode: "write", outcome: "committed", safeArgs },
     { secret: "res-secret" },
-    "committed",
   );
-  const s = JSON.stringify(built);
-  assert.doesNotMatch(s, /sk-1234567890abcdef|dXNlcjpwYXNz|res-secret/);
-  assert.match(s, /totalTokens/);
+  assert.doesNotMatch(JSON.stringify(built), /hidden|omit|res-secret/);
   assert.match(built.resultDigest, /^[a-f0-9]{64}$/);
 });

@@ -51,7 +51,20 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
       allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
       writeOperations,
     };
-    const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };
+    const authority = {
+      runId,
+      workspaceId,
+      principalId,
+      ruleId,
+      runPrincipal,
+      ...(run.audit && {
+        audit: {
+          actor: run.audit.actor,
+          via: run.audit.via,
+          ...(run.audit.causedBy && { causedBy: run.audit.causedBy }),
+        },
+      }),
+    };
     await report({ at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } });
     return invokeRule(scoped, authority, rule, AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]), report);
   };

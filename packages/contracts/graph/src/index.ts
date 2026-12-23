@@ -1,8 +1,10 @@
+import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 /** graphId is the isolation boundary. */
 export interface Scope {
   readonly graphId: string;
+  readonly audit?: Audit;
   readonly subject: string;
   readonly revision: string;
 }
@@ -41,6 +43,7 @@ export interface Page {
   readonly cursor?: string;
 }
 interface GraphEventQuery {
+  readonly id?: string | undefined;
   readonly topic?: string | undefined;
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
@@ -56,6 +59,7 @@ interface GraphEventEntry {
   readonly entityType?: string;
   readonly entityId?: string;
   readonly actor?: string;
+  readonly audit?: Audit;
   readonly summary?: string;
   readonly payload: unknown;
   readonly occurredAt: string;
