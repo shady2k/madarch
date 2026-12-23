@@ -8,6 +8,7 @@ import { createEntityMilestone, entityMilestone } from "../plugins/entity/milest
 import { createEntityOpenQuestion, entityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
 import { createEntityRule, entityRule } from "../plugins/entity/rule/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { TASK_TYPE_RULE } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
@@ -150,7 +151,10 @@ async function bootLegacyEdgeHarness() {
     grants: {
       "memory-graph": { read: [], provide: [graph] },
       operations: { read: providers.map(({ token }) => token), provide: [operations] },
-      "system.entity.task": { read: [graph], provide: [entityTask] },
+      "system.entity.task": {
+        read: [graph],
+        provide: [{ ...entityTask, extensions: [{ slot: "entity", id: TASK_TYPE_RULE.kind }] }],
+      },
       "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
     },
   });
