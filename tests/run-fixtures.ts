@@ -11,6 +11,7 @@ import { runTokenBoundaryFixtures } from "./token-boundary.fixtures.ts";
 import { runUiArchitectureFixtures } from "./ui-architecture.fixtures.ts";
 import { runUiImportBoundaryFixtures } from "./ui-import-boundary.fixtures.ts";
 import { runUiKitVisualGuardFixtures } from "./ui-kit-visual-guard.fixtures.ts";
+import { runUiTypographyFixtures } from "./ui-typography.fixtures.ts";
 import { runWorkspacePolicyFixtures } from "./workspace-policy.fixtures.ts";
 
 const g1ToG4Pairs = await runG1ToG4Fixtures();
@@ -26,6 +27,7 @@ console.log(`AI boundary fixtures passed (${String(runAiBoundaryFixtures())} neg
 
 console.log(`UI import boundary fixtures passed (${String(runUiImportBoundaryFixtures())} pairs)`);
 console.log(`UI Kit visual guard fixtures passed (${String(runUiKitVisualGuardFixtures())} pairs)`);
+console.log(`UI typography fixtures passed (${String(runUiTypographyFixtures())} cases)`);
 runAppsBoundaryFixtures();
 runEntityRuntimeBoundaryFixtures();
 const sdk = runSdkBoundaryFixtures();
