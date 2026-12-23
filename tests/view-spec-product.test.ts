@@ -36,7 +36,9 @@ async function checkRoundTrip(origin: string) {
   const common = { sourceOperation: "task.list", sourceKind: "task" };
   const create = async (kind: string, input: object) => {
     const { value } = await invoke<{ value: { entity: { id: string } } }>(`${kind}.create`, {
-      requestId: `${kind}-create`, ...common, ...input,
+      requestId: `${kind}-create`,
+      ...common,
+      ...input,
     });
     return value.entity.id;
   };
@@ -50,16 +52,26 @@ async function checkRoundTrip(origin: string) {
   assert.equal(read.ref.id, saved.ref.id);
   assert.deepEqual(read.settings, settings);
   const { view: updated } = await invoke<{ view: View }>("saved-view.save", {
-    source, id: read.ref.id, title: "Custom", expectedVersion: read.version, settings: read.settings,
+    source,
+    id: read.ref.id,
+    title: "Custom",
+    expectedVersion: read.version,
+    settings: read.settings,
   });
   assert.equal(updated.version, read.version + 1);
   assert.deepEqual(updated.settings, settings);
-  for (const [op, id] of [["data-query.rows", query], ["data-collection.rows", collection]] as const) {
-    const rows = await invoke<RowsResult>(op, { id, settings: read.settings });
+  for (const [op, id] of [
+    ["data-query.rows", query],
+    ["data-collection.rows", collection],
+  ] as const) {
+    const rows: RowsResult = await invoke<RowsResult>(op, { id, settings: read.settings });
     assert.equal(rows.format, "row-set");
   }
 }
 
-serveTest("compiled product preserves nested view settings across save, list, resave and both rows operations", async () => {
-  await withAppServer(env, ({ origin }) => checkRoundTrip(origin), { compiled: true, workspace });
-});
+serveTest(
+  "compiled product preserves nested view settings across save, list, resave and both rows operations",
+  async () => {
+    await withAppServer(env, ({ origin }) => checkRoundTrip(origin), { compiled: true, workspace });
+  },
+);
