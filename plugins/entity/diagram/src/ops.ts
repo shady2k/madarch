@@ -84,7 +84,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) =>
       filterDiagrams(
         (await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot,
-        withPage<DiagramListInput>(raw),
+        withPage(raw as Partial<DiagramListInput>),
       ),
   };
 }

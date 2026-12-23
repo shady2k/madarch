@@ -50,6 +50,9 @@ void it("uses ordered placement, enforces singleOwner on has-block, and supports
     const [posA, posB] = [await env.readPos(idA), await env.readPos(idB)];
     assert.ok(posA < posB);
     assert.deepEqual(await env.link("has-block", svcId, blockA), { outcome: "rolled_back", conflict: "placement" });
+    await assert.rejects(() => env.move("has-block", compId, blockB, 1, { at: "first", edgeId: idA }), /Invalid input/);
+    await assert.rejects(() => env.move("has-block", compId, blockB, 1, { at: "before" }), /Invalid input/);
+    assert.equal(await env.readPos(idB), posB);
     const moved = await env.move("has-block", compId, blockB, 1, { at: "before", edgeId: idA });
     assert.equal(moved.outcome, "committed");
     assert.equal(moved.value?.entity.version, 2);

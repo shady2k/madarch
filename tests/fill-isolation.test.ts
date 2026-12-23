@@ -77,6 +77,13 @@ function fillGrants(tokens: readonly { name: string }[]) {
     operations: { read: ENTITIES.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
   };
 }
+const fillOperations = (host: Parameters<typeof createOperations>[0]["host"]) =>
+  createOperations({
+    validator: createContractValidator(),
+    host,
+    providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
+    allowRegistration: true,
+  });
 function makeKernel() {
   const perms = ["graph.read", "fill.read", "fill.write", ...ENTITIES.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
   const host = {
@@ -105,12 +112,7 @@ function makeKernel() {
       createMemoryGraphStorage(),
       createGraph(),
       ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
-      createOperations({
-        validator: createContractValidator(),
-        host,
-        providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
-        allowRegistration: true,
-      }),
+      fillOperations(host),
       createFillRepo({ kinds: rk, relations: { moduleFolder: moduleFolderRelation } }),
       createFillDbSchema({ kinds: dk, relations: { writesTable: writesTableRelation } }),
       createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),

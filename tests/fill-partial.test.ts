@@ -1,5 +1,5 @@
-import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { fill, type FillProducer } from "../packages/contracts/fill/src/index.ts";
 import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";

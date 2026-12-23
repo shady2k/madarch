@@ -7,11 +7,12 @@ const COMPILER_DIR = join(ROOT, "plugins/platform/contract-validator");
 const GENERATED_FILE = join(ROOT, "vendor/contract-validator/generated.mjs");
 const MODULE = "*.operation-schemas.ts";
 
-function declarationEntry(files: readonly string[]): string {
+function declarationEntry(files: readonly string[], entityFiles: readonly string[]): string {
   const imports = files.map((file, index) => `import * as m${String(index)} from ${JSON.stringify(`./${file}`)};`);
-  const modules = files.map((file, index) => `[${JSON.stringify(file)}, m${String(index)}.operationSchemas]`);
+  const declarations = files.map((file, index) => `[${JSON.stringify(file)}, m${String(index)}.operationSchemas]`);
   const profile = join(COMPILER_DIR, "tools/schema-profile.ts");
-  return `import { assertClosedSchema } from ${JSON.stringify(profile)};\n${imports.join("\n")}\nconst modules = [${modules.join(",")}];
+  const modules = [...entityModules(entityFiles), ...declarations];
+  return `${entityImports(entityFiles)}import { assertClosedSchema } from ${JSON.stringify(profile)};\n${imports.join("\n")}\nconst modules = [${modules.join(",")}];
 for (const [file, schemas] of modules) {
   if (!Array.isArray(schemas) || !schemas.length)
     throw new Error(file + "#operationSchemas must be a non-empty array");
@@ -20,28 +21,34 @@ for (const [file, schemas] of modules) {
 console.log(JSON.stringify(modules));`;
 }
 
+function entityImports(files: readonly string[]): string {
+  if (!files.length) return "";
+  const runtime = join(ROOT, "packages/entity-runtime/src");
+  const builders = [
+    `import { entityInputs } from ${JSON.stringify(join(runtime, "entity-inputs.ts"))};`,
+    `import { relationInputs } from ${JSON.stringify(join(runtime, "relation-inputs.ts"))};`,
+  ];
+  return [
+    ...builders,
+    ...files.map((file, i) => `import { schema as entity${String(i)} } from ${JSON.stringify(`./${file}`)};`),
+    "",
+  ].join("\n");
+}
+
+function entityModules(files: readonly string[]): string[] {
+  return files.map((file, i) => {
+    const entity = `entity${String(i)}`;
+    return `[${JSON.stringify(file)}, [...Object.values(entityInputs(${entity})), ...Object.values(relationInputs(${entity}))]]`;
+  });
+}
+
 function readDeclarations(root: string) {
   const files = [...new Bun.Glob(`{packages,plugins}/**/${MODULE}`).scanSync({ cwd: root })].sort();
-  // The generic entity runtime and the catalog derive validators from the same entity descriptors.
+  // Generate the same contracts the runtime derives from the registered entity descriptors.
   const entityFiles = [...new Bun.Glob("plugins/entity/*/src/schema.ts").scanSync({ cwd: root })].sort();
-  const entityImports = entityFiles.map(
-    (file, i) => `import { schema as e${String(i)} } from ${JSON.stringify(`./${file}`)};`,
-  );
-  const entityModules = entityFiles.map(
-    (file, i) =>
-      `[${JSON.stringify(file)}, [...Object.values(entityInputs(e${String(i)})), ...Object.values(relationInputs(e${String(i)}))]]`,
-  );
-  const runtime = join(ROOT, "packages/entity-runtime/src");
-  const entries = declarationEntry(files).replace(
-    "const modules = [",
-    `const modules = [${entityModules.map((module) => `${module},`).join("")}`,
-  );
-  const entityCode = entityFiles.length
-    ? `import { entityInputs } from ${JSON.stringify(join(runtime, "entity-inputs.ts"))};\nimport { relationInputs } from ${JSON.stringify(join(runtime, "relation-inputs.ts"))};\n${entityImports.join("\n")}\n`
-    : "";
   const result = Bun.spawnSync([process.execPath, "run", "-"], {
     cwd: root,
-    stdin: Buffer.from(entityCode + entries),
+    stdin: Buffer.from(declarationEntry(files, entityFiles)),
   });
   if (result.exitCode !== 0) throw new Error(`Cannot load operation schemas: ${result.stderr.toString()}`);
   const modules = JSON.parse(result.stdout.toString()) as [string, unknown[]][];

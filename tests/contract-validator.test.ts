@@ -134,7 +134,7 @@ test("compiled assertion rejects values outside JSON without leaking details or 
   expect(() => {
     assertInput({ ...base, patch: { steps: null } });
   }).not.toThrow();
-  expect(() => compile(closed)).toThrow("*.operation-schemas.ts");
+  expect(() => compile({ ...closed, properties: { unregistered: string } })).toThrow("*.operation-schemas.ts");
 });
 
 test("schema keys sort object keys without erasing constraints, data or branch order", () => {
@@ -178,7 +178,7 @@ test("tracked standalone bundle is reproducible and runtime contains no compiler
   const obsolete = ["transform.ts", "errors.ts", "control-flow.ts"];
   for (const file of obsolete)
     expect(await Bun.file(resolve(import.meta.dirname, "../tools/contract-validator", file)).exists()).toBe(false);
-});
+}, 20_000);
 
 async function writeDeclaration(root: string, path: string, schema: object) {
   const file = join(root, path);

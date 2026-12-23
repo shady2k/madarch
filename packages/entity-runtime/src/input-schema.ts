@@ -61,7 +61,6 @@ export function unpackCreate(raw: unknown) {
   return { requestId: data.requestId, id: data.id, data };
 }
 
-export function withPage<T extends { limit: number; offset: number }>(raw: unknown): T {
-  const input = raw as Omit<T, "limit" | "offset"> & Partial<Pick<T, "limit" | "offset">>;
-  return { ...input, limit: input.limit ?? 100, offset: input.offset ?? 0 } as T;
+export function withPage<T extends { limit?: number; offset?: number }>(input: T) {
+  return { ...input, limit: input.limit ?? 100, offset: input.offset ?? 0 };
 }

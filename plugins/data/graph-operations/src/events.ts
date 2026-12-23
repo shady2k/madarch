@@ -2,22 +2,43 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
 import { operationRegistry, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { z } from "zod";
-const opt = z.string().min(1).optional();
+import { eventsListSchema } from "./graph-operations.operation-schemas.ts";
+const isoOffset = z.iso.datetime({ offset: true });
 const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
-const okSince = (v: string) => Number.isFinite(Date.parse(v));
-const schema = z
-  .object({
-    topic: opt,
-    entityType: opt,
-    entityId: opt,
-    search: z.string().max(200).optional(),
-    since: z.iso.datetime({ offset: true }).refine(okSince).optional(),
-    cursor: z.string().refine(okCur).optional(),
-    limit: z.number().int().positive().max(200).optional(),
-  })
-  .strict();
+const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
+type EventsListInput = {
+  topic?: string;
+  entityType?: string;
+  entityId?: string;
+  search?: string;
+  since?: string;
+  cursor?: string;
+  limit?: number;
+};
+function validateEventsList(raw: unknown): boolean {
+  const input = raw as EventsListInput;
+  if (input.since !== undefined && !okSince(input.since)) return false;
+  if (input.cursor !== undefined && !okCur(input.cursor)) return false;
+  return true;
+}
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
 export type TranslationHost = { ownerOperations: (g: Graph, p: readonly string[]) => readonly Group[] };
+const EVENTS_META = {
+  name: "events.list",
+  description: "List workspace events",
+  permission: "graph.read",
+  locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
+};
+function makeEventsOp(handler: OperationSpec["handler"]) {
+  const op = Object.freeze({
+    ...EVENTS_META,
+    mode: "read" as const,
+    inputSchema: eventsListSchema,
+    validate: validateEventsList,
+    handler,
+  });
+  return Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze([op]) });
+}
 export const createEventsOperationsPlugin = (
   resolveScope: (c: OperationContext) => Scope,
   translation?: ServiceToken<TranslationHost>,
@@ -35,17 +56,9 @@ export const createEventsOperationsPlugin = (
         sig.throwIfAborted();
         const sc = resolveScope(context);
         if (!sc.graphId || !sc.subject || !sc.revision) throw new Error("Forbidden");
-        return backend.listEvents?.(sc, raw as z.infer<typeof schema>, sig) ?? Promise.resolve({ items: [] });
+        return backend.listEvents?.(sc, raw as EventsListInput, sig) ?? Promise.resolve({ items: [] });
       };
-      const meta = {
-        name: "events.list",
-        description: "List workspace events",
-        permission: "graph.read",
-        locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
-      };
-      const op = Object.freeze({ ...meta, mode: "read" as const, inputSchema: schema, handler });
-      const provider = Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze([op]) });
-      const off = reg.register(provider, { owner: "events-operations", prefix: "events" });
+      const off = reg.register(makeEventsOp(handler), { owner: "events-operations", prefix: "events" });
       const host = translation ? ctx.get(translation) : undefined;
       for (const { owner, operations } of host?.ownerOperations(backend, ownerPrefixes) ?? []) {
         ctx.effect(() => reg.register({ owner, prefix: owner, operations: [...operations] }, { owner, prefix: owner }));

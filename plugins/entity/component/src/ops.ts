@@ -112,7 +112,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) =>
       filterComponents(
         (await loadSnapshot<ComponentEntity>(rt, ctx, "component", true)).snapshot,
-        withPage<ComponentListInput>(raw),
+        withPage(raw as Partial<ComponentListInput>),
       ),
   };
 }

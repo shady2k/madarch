@@ -90,7 +90,7 @@ function parseRelationFilter(obj: JsonRecord): Pick<TaskListInput, "relatedTo" |
   return {};
 }
 export function normalizeTaskList(raw: unknown): TaskListInput {
-  const input = withPage<TaskListInput & JsonRecord>(raw);
+  const input = withPage(raw as Partial<TaskListInput> & JsonRecord);
   return { ...input, ...parseRelationFilter(input) };
 }
 const buildTask = (
