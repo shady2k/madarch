@@ -51,7 +51,12 @@ export function createEntityTask(options: EntityPluginOptions): Plugin {
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
   const now = options.now ?? (() => new Date().toISOString());
   return {
-    manifest: { version: "0.1.0", id: "system.entity.task", requires: [graph], provides: [entityTask] },
+    manifest: {
+      version: "0.1.0",
+      id: "system.entity.task",
+      requires: [graph],
+      provides: [{ ...entityTask, extensions: [{ slot: "entity", id: TASK_TYPE_RULE.kind }] }],
+    },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

@@ -1,14 +1,15 @@
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { graph } from "../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
-import type { AdrEntity } from "../plugins/entity/adr/src/spec.ts";
+import { ADR_TYPE_RULE, type AdrEntity } from "../plugins/entity/adr/src/spec.ts";
 import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
-import type { DiagramEntity } from "../plugins/entity/diagram/src/spec.ts";
+import { DIAGRAM_TYPE_RULE, type DiagramEntity } from "../plugins/entity/diagram/src/spec.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
-import type { TaskEntity } from "../plugins/entity/task/src/spec.ts";
+import { TASK_TYPE_RULE, type TaskEntity } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -22,6 +23,9 @@ interface ListView<T> {
 }
 
 const PERMS = ["task.read", "task.write", "adr.read", "adr.write", "diagram.read", "diagram.write"];
+const taskExtensions = [{ slot: "entity", id: TASK_TYPE_RULE.kind }];
+const adrExtensions = [{ slot: "entity", id: ADR_TYPE_RULE.kind }];
+const diagramExtensions = [{ slot: "entity", id: DIAGRAM_TYPE_RULE.kind }];
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,
   subject: ctx.principal.id,
@@ -50,10 +54,10 @@ async function setup() {
       }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [{ name: "graph", version: "1.0.0" }] },
-      "system.entity.task": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityTask] },
-      "system.entity.adr": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityAdr] },
-      "system.entity.diagram": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityDiagram] },
+      "memory-graph": { read: [], provide: [graph] },
+      "system.entity.task": { read: [graph], provide: [{ ...entityTask, extensions: taskExtensions }] },
+      "system.entity.adr": { read: [graph], provide: [{ ...entityAdr, extensions: adrExtensions }] },
+      "system.entity.diagram": { read: [graph], provide: [{ ...entityDiagram, extensions: diagramExtensions }] },
       operations: { read: [entityTask, entityAdr, entityDiagram], provide: [operations] },
     },
   });
