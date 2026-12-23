@@ -14,7 +14,7 @@ const categories = [
   "interface-and-pages",
   "platform-and-storage",
 ] as const satisfies readonly WorkspacePlugin["category"][];
-export const updatePlugins = "workspace.update-plugins";
+export const pluginWriteOperation = "workspace.update-plugins";
 const listPlugins = "workspace.plugins";
 
 type Category = WorkspacePlugin["category"];
@@ -43,7 +43,7 @@ function parseReason(value: unknown): PluginEntry["requiredReason"] {
   return typeof en === "string" && typeof ru === "string" ? { en, ru } : undefined;
 }
 
-function parseIdentity(row: Readonly<Record<string, unknown>>) {
+function parseIdentity(row: Partial<Record<keyof PluginEntry, unknown>>) {
   const { id, title, description, category } = row;
   if (typeof id !== "string" || typeof title !== "string" || typeof description !== "string" || !isCategory(category))
     return null;
@@ -95,12 +95,18 @@ function switchState(plugin: PluginEntry, canWrite: boolean, pending: string | u
   return { status: plugin.enabled ? "enabled" : "disabled" };
 }
 
-const categoryLabel = {
-  entities: () => t("plugin-category-entities"),
-  "fill-and-sources": () => t("plugin-category-fill-and-sources"),
-  "interface-and-pages": () => t("plugin-category-interface-and-pages"),
-  "platform-and-storage": () => t("plugin-category-platform-and-storage"),
-} satisfies Record<Category, () => string>;
+function categoryLabel(category: Category): string {
+  switch (category) {
+    case "entities":
+      return t("plugin-category-entities");
+    case "fill-and-sources":
+      return t("plugin-category-fill-and-sources");
+    case "interface-and-pages":
+      return t("plugin-category-interface-and-pages");
+    case "platform-and-storage":
+      return t("plugin-category-platform-and-storage");
+  }
+}
 
 export function pluginGroups(
   visible: readonly PluginEntry[],
@@ -112,7 +118,7 @@ export function pluginGroups(
   const labels = (ids: readonly string[]) => ids.map((id) => ({ id, label: names.get(id) || id }));
   return categories.map((id) => ({
     id,
-    title: categoryLabel[id](),
+    title: categoryLabel(id),
     items: visible
       .filter((plugin) => plugin.category === id)
       .map((plugin) => ({

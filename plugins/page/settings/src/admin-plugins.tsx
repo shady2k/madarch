@@ -8,7 +8,7 @@ import {
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
-import { pluginGroups, readWorkspacePlugins, updatePlugins, type PluginEntry } from "./plugin-model.ts";
+import { pluginGroups, readWorkspacePlugins, pluginWriteOperation, type PluginEntry } from "./plugin-model.ts";
 
 type Props = {
   readonly context: UiComponentContext;
@@ -24,14 +24,14 @@ function usePluginUpdate({ context, onSaved, plugins }: Props) {
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState(false);
   const [inventory, setInventory] = useState<{ previous: Props["plugins"]; current: Props["plugins"] }>();
-  const canWrite = context.operations.some(({ name }) => name === updatePlugins);
+  const canWrite = context.operations.some(({ name }) => name === pluginWriteOperation);
   const change = async (id: string, enabled: boolean) => {
     if (!canWrite || saving.current || isAborted(context.signal)) return;
     saving.current = true;
     setPending(id);
     setError(false);
     const outcome = await invokeFormWrite(() =>
-      context.invoke(updatePlugins, enabled ? { enable: [id] } : { disable: [id] }, context.signal),
+      context.invoke(pluginWriteOperation, enabled ? { enable: [id] } : { disable: [id] }, context.signal),
     );
     if (!isAborted(context.signal)) {
       // Even a lost receipt may mean the operation committed; re-read authoritative metadata.
