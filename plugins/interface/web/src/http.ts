@@ -28,6 +28,7 @@ export interface WebHost {
   readonly uiWatchIntervalMs?: number;
   readonly uiInputStamp?: InputStamp;
   readonly buildSha?: string;
+  readonly isMcpEnabled?: () => boolean;
   readonly mcpScope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
 }
 export interface Assets {
@@ -89,10 +90,21 @@ export function handler(
   const file = (path: string) =>
     path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
   const pairing = host.pairingIdentity && pairingStore(host.pairingIdentity);
+  const gateway = (request: Request, url: URL) => {
+    const enabled = host.isMcpEnabled?.() ?? true;
+    return routeGateway(
+      request,
+      url,
+      enabled ? oauthRoute : undefined,
+      enabled ? mcpRoute : undefined,
+      headers,
+      hasLocalization,
+    );
+  };
   return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
-    const routed = await routeGateway(request, url, oauthRoute, mcpRoute, headers, hasLocalization);
+    const routed = await gateway(request, url);
     if (routed) return routed;
     const api = await clientRoute(request, url, { origin, pairing, approval: host.pairingApproval, ops, invoke });
     if (api instanceof Response) return api;

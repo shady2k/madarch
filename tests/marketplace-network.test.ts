@@ -162,7 +162,9 @@ function invokeAddSource(kernel: ReturnType<typeof createKernel>, input: unknown
       opaque: undefined,
       signal: new AbortController().signal,
     };
-    return spec.handler(spec.inputSchema.parse(input), ctx);
+    const schema = spec.inputSchema;
+    if (typeof schema.parse !== "function") throw new Error("Expected legacy schema");
+    return spec.handler((schema.parse as (input: unknown) => unknown).call(schema, input), ctx);
   });
 }
 

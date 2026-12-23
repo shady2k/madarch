@@ -132,7 +132,12 @@ export interface FillProducerReport {
   readonly problems: readonly FillProblem[];
   readonly error?: string;
 }
-export type FillRunInput = FillProducerInput & { readonly scope: FillScope; readonly producers?: Ss };
+export type FillRunInput = FillProducerInput & {
+  readonly scope: FillScope;
+  readonly producers?: Ss;
+  readonly mode?: FillMode;
+  readonly kinds?: Ss;
+};
 export interface FillRunReport {
   readonly usage?: { readonly status: "complete" | "partial" | "unknown"; readonly totalTokens: number | null };
   readonly runId: string;

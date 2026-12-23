@@ -1,0 +1,10 @@
+{
+  "pending": "Applying…",
+  "enable-dependencies": "These dependencies will also be enabled:",
+  "disable-blocked": "Cannot disable while these plugins are active:",
+  "disable-warning": "Disabling affects these active plugins:",
+  "retained-records": "Existing records and relationships are kept when this type is disabled.",
+  "enable": "Enable",
+  "disable": "Disable",
+  "cancel": "Cancel"
+}

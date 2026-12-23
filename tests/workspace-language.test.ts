@@ -188,6 +188,32 @@ void test("translation languages are canonical, distinct, persisted, and exclude
   }
 });
 
+void test("workspace creation validates and stores translation languages with the content language", async () => {
+  const dir = makeTempDir("madarch-create-languages-");
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  try {
+    for (const translationLanguages of [null, ["bad tag"], [42]]) {
+      await assert.rejects(() => env.call("workspace.create", { name: "Invalid", translationLanguages }));
+    }
+    await env.call("workspace.create", {
+      name: "Example",
+      contentLanguage: "ru",
+      translationLanguages: [" RU ", "EN", "en", "pt-br"],
+    });
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, "workspaces.json"), "utf8")) as {
+      workspaces: { contentLanguage: string; translationLanguages: string[] }[];
+    };
+    assert.equal(saved.workspaces.length, 1);
+    const [workspace] = saved.workspaces;
+    assert.ok(workspace);
+    assert.equal(workspace.contentLanguage, "ru");
+    assert.deepEqual(workspace.translationLanguages, ["en", "pt-BR"]);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("workspace.update-settings requires workspace.write permission", async () => {
   const dir = makeTempDir("madarch-lang-perm-");
   fs.writeFileSync(
@@ -201,8 +227,16 @@ void test("workspace.update-settings requires workspace.write permission", async
   );
   const env = await bootWorkspace(dir, ["workspace.read"], "madarch");
   try {
-    assert.ok(!(await env.kernel.use(operations, (api) => api.list())).includes("workspace.update-settings"));
+    const list = await env.kernel.use(operations, (api) => api.list());
+    assert.ok(!list.includes("workspace.update-settings"));
+    assert.ok(!list.includes("workspace.update-navigation"));
     await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "ru" }), /Operation not found/);
+    await assert.rejects(
+      () => env.call("workspace.update-navigation", { pages: [], views: [] }),
+      /Operation not found/,
+    );
+    const result = await env.call<{ navigation: unknown }>("workspace.navigation", {});
+    assert.equal(result.navigation, null);
   } finally {
     await env.kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

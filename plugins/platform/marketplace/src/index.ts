@@ -66,6 +66,7 @@ function listOp(opts: MarketOpts, src: MarketplaceSourceRecord[], net: GetNetwor
   return {
     name: "marketplace.list",
     description: "List built-in and external templates and plugins without executing plugin code",
+    locales: { en: { title: "List marketplace items" }, ru: { title: "Список каталога расширений" } },
     permission: "marketplace.read",
     scope: "app",
     mode: "read",
@@ -89,6 +90,7 @@ function addSource(opts: MarketOpts, src: MarketplaceSourceRecord[], net: GetNet
   return {
     name: "marketplace.add-source",
     description: "Register an external JSON plugin index or repository",
+    locales: { en: { title: "Add marketplace source" }, ru: { title: "Добавление источника расширений" } },
     permission: "marketplace.write",
     scope: "app",
     mode: "write",

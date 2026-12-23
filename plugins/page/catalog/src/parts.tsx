@@ -1,5 +1,12 @@
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiIconProps, UiSheetProps } from "@madarch/contract-ui";
+import type {
+  UiBadgeProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiIconProps,
+  UiPageHeaderProps,
+  UiSheetProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
@@ -35,20 +42,23 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   );
 }
 
-const DETAIL_H3 = "mt-5 text-h2 font-semibold text-ink";
 function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const href = entryHref(entry);
   return (
     <section className="cat-preview min-w-0">
       <p className="m-0 text-body text-secondary">{entry.about}</p>
-      <div className="mt-3">
-        <Button href={entryHref(entry)} className="shrink-0">
-          {openEntryLabel(entry)}
-        </Button>
-      </div>
-      <h3 className={`mb-1.5 ${DETAIL_H3}`}>{t("fields")}</h3>
+      {href ? (
+        <div className="mt-3">
+          <Button href={href} className="shrink-0">
+            {openEntryLabel(entry)}
+          </Button>
+        </div>
+      ) : null}
+      <Header variant="section" titleStyle="sans" title={t("fields")} className="mt-5 mb-1.5" />
       <FieldsList fields={entry.fields} />
-      <h3 className={`mb-2 ${DETAIL_H3}`}>{t("relations")}</h3>
+      <Header variant="section" titleStyle="sans" title={t("relations")} className="mt-5 mb-2" />
       <RelationsBadges context={context} relations={entry.relations} />
     </section>
   );
