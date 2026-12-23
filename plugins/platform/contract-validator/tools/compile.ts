@@ -11,6 +11,7 @@ const AJV_OPTIONS = {
   useDefaults: false,
   removeAdditional: false as const,
   ownProperties: true,
+  inlineRefs: false,
   code: { source: true, esm: true, lines: true },
 };
 

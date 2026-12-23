@@ -1,4 +1,5 @@
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -47,11 +48,16 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   subject: ctx.principal.id,
   revision: ctx.revision,
 });
-function buildGrants(): Record<string, { read: readonly string[]; provide: readonly string[] }> {
-  const entries: Array<readonly [string, { read: readonly string[]; provide: readonly string[] }]> = [
-    ["memory-graph", { read: [], provide: [graph.name] }],
-    ...ENTITIES.map(([p, token]) => [`system.entity.${p}`, { read: [graph.name], provide: [token.name] }] as const),
-    ["operations", { read: ENTITIES.map(([, token]) => token.name), provide: [operations.name] }],
+function buildGrants(): Record<
+  string,
+  { read: Plugin["manifest"]["provides"]; provide: Plugin["manifest"]["provides"] }
+> {
+  const entries: Array<
+    readonly [string, { read: Plugin["manifest"]["provides"]; provide: Plugin["manifest"]["provides"] }]
+  > = [
+    ["memory-graph", { read: [], provide: [graph] }],
+    ...ENTITIES.map(([p, token]) => [`system.entity.${p}`, { read: [graph], provide: [token] }] as const),
+    ["operations", { read: ENTITIES.map(([, token]) => token), provide: [operations] }],
   ];
   return Object.fromEntries(entries);
 }

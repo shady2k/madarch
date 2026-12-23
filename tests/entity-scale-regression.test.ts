@@ -102,7 +102,7 @@ function makeIndexedGraph(fileCount: number, edgeCount: number) {
     stats,
     resetStats: () => Object.assign(stats, { byIds: 0, byType: 0, fullScans: 0 }),
     plugin: {
-      manifest: { id: "indexed-graph", requires: [], provides: [graph.name] },
+      manifest: { version: "0.1.0", id: "indexed-graph", requires: [], provides: [graph] },
       setup(ctx: { provide: (t: typeof graph, v: Graph) => void }): void {
         ctx.provide(graph, backend);
       },
@@ -146,11 +146,9 @@ async function boot() {
       }),
     ],
     grants: {
-      "indexed-graph": { read: [], provide: [graph.name] },
-      ...Object.fromEntries(
-        ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }]),
-      ),
-      operations: { read: ENTITIES.map(([, t]) => t.name), provide: [operations.name] },
+      "indexed-graph": { read: [], provide: [graph] },
+      ...Object.fromEntries(ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+      operations: { read: ENTITIES.map(([, t]) => t), provide: [operations] },
     },
   });
   await kernel.start();

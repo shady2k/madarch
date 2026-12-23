@@ -48,12 +48,12 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
-      "system.entity.milestone": { read: [graph.name], provide: [entityMilestone.name] },
-      "system.entity.block": { read: [graph.name], provide: [entityBlock.name] },
-      "system.entity.statement": { read: [graph.name], provide: [entityStatement.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
+      "system.entity.block": { read: [graph], provide: [entityBlock] },
+      "system.entity.statement": { read: [graph], provide: [entityStatement] },
     },
   });
   await kernel.start();

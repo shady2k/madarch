@@ -67,7 +67,7 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
   const plugin = createMermaid();
   const kernel = createKernel({
     plugins: [plugin],
-    grants: { mermaid: { read: [], provide: [mermaidRenderer.name] } },
+    grants: { mermaid: { read: [], provide: [mermaidRenderer] } },
   });
   await kernel.start();
   try {

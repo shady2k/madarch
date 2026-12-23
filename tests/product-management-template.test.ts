@@ -82,10 +82,10 @@ export function createProductManagementRuntime(
       createOperations({ host: hostOf(permissions), providers: wiring.providers, validator: createContractValidator() }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
       ...wiring.grants,
-      operations: { read: wiring.opReads, provide: [operations.name] },
+      operations: { read: wiring.opReads, provide: [operations] },
     },
   });
   const call = <T>(name: string, input: unknown = {}) =>

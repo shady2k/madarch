@@ -32,11 +32,11 @@ const taskOperations: OperationSpec[] = [
 const store = new MemoryStore() as unknown as AuthStore;
 const authSvc = createService(store);
 const storePlugin: Plugin = {
-  manifest: { id: "test-auth-store", requires: [], provides: [authStore.name] },
+  manifest: { version: "0.1.0", id: "test-auth-store", requires: [], provides: [authStore] },
   setup: (ctx) => void ctx.provide(authStore, store),
 };
 const taskProvider: Plugin = {
-  manifest: { id: "task", requires: [], provides: [taskToken.name] },
+  manifest: { version: "0.1.0", id: "task", requires: [], provides: [taskToken] },
   setup: (ctx) => void ctx.provide(taskToken, { owner: "task-owner", prefix: "task", operations: taskOperations }),
 };
 const permissions = ["task.read"];
@@ -86,12 +86,12 @@ beforeAll(async () => {
       ),
     ],
     grants: {
-      "test-auth-store": { read: [], provide: [authStore.name] },
-      "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
-      mcp: { read: [], provide: [mcp.name] },
-      task: { read: [], provide: [taskToken.name] },
-      operations: { read: [taskToken.name], provide: [operations.name] },
-      web: { read: [operations.name, auth.name, mcp.name], provide: [] },
+      "test-auth-store": { read: [], provide: [authStore] },
+      "auth-local": { read: [authStore], provide: [auth, authOperations] },
+      mcp: { read: [], provide: [mcp] },
+      task: { read: [], provide: [taskToken] },
+      operations: { read: [taskToken], provide: [operations] },
+      web: { read: [operations, auth, mcp], provide: [] },
     },
   });
   await kernel.start();

@@ -1,3 +1,4 @@
+import { graph } from "@madarch/contract-graph";
 import { fillWorkflow } from "./profiles.ts";
 import { views } from "./views.ts";
 import { entitySectionLabel, hasEntitySection, t } from "./messages.ts";
@@ -34,7 +35,7 @@ function sectionOf({ entityType, sectionLabel }: (typeof ENTITIES)[number]) {
 const readPermissions = Object.freeze([...ENTITIES.map((e) => e.readPermission), "template.read"]);
 const writePermissions = Object.freeze([...ENTITIES.map((e) => e.writePermission), "template.write"]);
 const entityGrants = Object.fromEntries(
-  ENTITIES.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),
+  ENTITIES.map((e) => [e.id, Object.freeze({ read: [graph], provide: [{ name: e.tokenName, version: "1.0.0" }] })]),
 );
 const summary = { title: t("title"), description: t("description") };
 export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
@@ -54,6 +55,6 @@ export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
   permissions: Object.freeze([...readPermissions, ...writePermissions]),
   grants: Object.freeze({
     ...entityGrants,
-    "product-management": Object.freeze({ read: ["graph"], provide: [productManagement.name] }),
+    "product-management": Object.freeze({ read: [graph], provide: [productManagement] }),
   }),
 });

@@ -137,7 +137,7 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   const applySchema = makeApplySchema(options.allowedKinds ?? DEFAULT_KINDS);
   const maxCursors = options.maxCursors ?? 1024;
   return {
-    manifest: { id: "graph-operations", requires: [graph.name], provides: [graphOperations.name] },
+    manifest: { version: "0.1.0", id: "graph-operations", requires: [graph], provides: [graphOperations] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

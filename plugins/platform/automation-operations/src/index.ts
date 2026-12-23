@@ -197,9 +197,10 @@ export function createAutomationOperations(
 ): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "automation-operations",
-      requires: [A.automationStore.name],
-      provides: [automationOperations.name],
+      requires: [A.automationStore],
+      provides: [automationOperations],
     },
     setup(ctx) {
       const store = ctx.get(A.automationStore);
@@ -238,8 +239,9 @@ function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonl
 export function createAutomationRunOperations(): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "automation-run-operations",
-      requires: [O.operationRegistry.name, A.automationRuntime.name, A.automationStore.name],
+      requires: [O.operationRegistry, A.automationRuntime, A.automationStore],
       provides: [],
     },
     setup(ctx) {

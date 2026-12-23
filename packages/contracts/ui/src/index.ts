@@ -110,6 +110,7 @@ function overridePage(definition: UiPageDefinition, overrides: PageOverrides): U
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
+  version = "0.1.0",
 ): Plugin & {
   withNodeProps(componentId: string, props: NonNullable<UiComponentNode["props"]>, page?: PageOverrides): Plugin;
 } {
@@ -127,9 +128,10 @@ export function uiPlugin(
           const updated = page ? overridePage(definition, page) : definition;
           return { ...item, pageId: page?.id ?? item.pageId, page: updated };
         }),
+        version,
       );
     },
-    manifest: { id: token.name, requires: [], provides: [token] },
+    manifest: { version, id: token.name, requires: [], provides: [token] },
     setup(context) {
       context.provide(token, module);
     },

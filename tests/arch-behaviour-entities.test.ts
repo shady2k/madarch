@@ -74,11 +74,9 @@ async function bootSubset(entries: readonly Entry[]) {
   const perms = entries.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
   const host = createTestHost("owner:arch-behaviour", "arch-behaviour", perms);
   const grants = {
-    "memory-graph": { read: [], provide: [graph.name] },
-    operations: { read: providers.map((p) => p.token.name), provide: [operations.name] },
-    ...Object.fromEntries(
-      providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph.name], provide: [p.token.name] }]),
-    ),
+    "memory-graph": { read: [], provide: [graph] },
+    operations: { read: providers.map((p) => p.token), provide: [operations] },
+    ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
   };
   const kernel = createKernel({
     plugins: [

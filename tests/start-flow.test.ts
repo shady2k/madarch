@@ -96,15 +96,15 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
       createOperations({ host, providers: START_PROVIDERS, validator: createContractValidator() }),
     ],
     grants: {
-      network: { read: [], provide: ["network"] },
-      "workspace-storage": { read: [], provide: [workspaceState.name] },
-      "marketplace-storage": { read: [], provide: [marketplaceFiles.name] },
-      workspace: { read: [marketplaceCatalog.name, workspaceState.name], provide: [workspaceOperations.name] },
+      network: { read: [], provide: [{ name: "network", version: "1.0.0" }] },
+      "workspace-storage": { read: [], provide: [workspaceState] },
+      "marketplace-storage": { read: [], provide: [marketplaceFiles] },
+      workspace: { read: [marketplaceCatalog, workspaceState], provide: [workspaceOperations] },
       marketplace: {
-        read: ["network", marketplaceFiles.name],
-        provide: [marketplaceOperations.name, marketplaceCatalog.name],
+        read: [{ name: "network", version: "1.0.0" }, marketplaceFiles],
+        provide: [marketplaceOperations, marketplaceCatalog],
       },
-      operations: { read: [workspaceOperations.name, marketplaceOperations.name], provide: [operations.name] },
+      operations: { read: [workspaceOperations, marketplaceOperations], provide: [operations] },
     },
   });
   return { kernel, store };

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { operations, operationRegistry } from "../packages/contracts/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -62,11 +62,20 @@ function makeKernel(host: ReturnType<typeof makeHost>) {
       }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: ["graph.storage"] },
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
-      operations: { read: [graphOperations.name], provide: ["operations", "operations.registry"] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": {
+        read: [graphStorage],
+        provide: [graph],
+      },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
+      "events-operations": {
+        read: [graph, operationRegistry],
+        provide: [],
+      },
+      operations: {
+        read: [graphOperations],
+        provide: [operations, operationRegistry],
+      },
     },
   });
 }

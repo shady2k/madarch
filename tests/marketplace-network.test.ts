@@ -28,7 +28,7 @@ const encoder = new TextEncoder();
 
 function gatewayPlugin(gateway: NetworkGateway): Plugin {
   return {
-    manifest: { id: "network", requires: [], provides: [network.name] },
+    manifest: { version: "0.1.0", id: "network", requires: [], provides: [network] },
     setup(ctx) {
       ctx.provide(network, gateway);
     },
@@ -45,11 +45,11 @@ function marketplaceKernel(networkPlugin: Plugin, url: string) {
   return createKernel({
     plugins: [networkPlugin, storage.plugin, marketplace.plugin],
     grants: {
-      network: { provide: [network.name] },
-      "marketplace-storage": { provide: [marketplaceFiles.name] },
+      network: { provide: [network] },
+      "marketplace-storage": { provide: [marketplaceFiles] },
       marketplace: {
-        read: [network.name, "marketplace.files"],
-        provide: [marketplaceCatalog.name, marketplaceOperations.name],
+        read: [network, { name: "marketplace.files", version: "1.0.0" }],
+        provide: [marketplaceCatalog, marketplaceOperations],
       },
     },
   });
@@ -125,7 +125,7 @@ function memoryMarketplaceFixture() {
         : { templates: [], plugins: [] },
   };
   const provider: Plugin = {
-    manifest: { id: "marketplace-storage", requires: [], provides: [marketplaceFiles.name] },
+    manifest: { version: "0.1.0", id: "marketplace-storage", requires: [], provides: [marketplaceFiles] },
     setup(ctx) {
       dispose = ctx.provide(marketplaceFiles, files);
     },
@@ -142,11 +142,11 @@ function memoryMarketplaceKernel(provider: Plugin) {
   return createKernel({
     plugins: [createNetwork(), provider, marketplace.plugin],
     grants: {
-      network: { provide: [network.name] },
-      "marketplace-storage": { provide: [marketplaceFiles.name] },
+      network: { provide: [network] },
+      "marketplace-storage": { provide: [marketplaceFiles] },
       marketplace: {
-        read: [network.name, marketplaceFiles.name],
-        provide: [marketplaceCatalog.name, marketplaceOperations.name],
+        read: [network, marketplaceFiles],
+        provide: [marketplaceCatalog, marketplaceOperations],
       },
     },
   });

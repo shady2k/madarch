@@ -50,11 +50,11 @@ async function setup() {
       }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: ["graph"] },
-      "system.entity.task": { read: ["graph"], provide: [entityTask.name] },
-      "system.entity.adr": { read: ["graph"], provide: [entityAdr.name] },
-      "system.entity.diagram": { read: ["graph"], provide: [entityDiagram.name] },
-      operations: { read: [entityTask.name, entityAdr.name, entityDiagram.name], provide: [operations.name] },
+      "memory-graph": { read: [], provide: [{ name: "graph", version: "1.0.0" }] },
+      "system.entity.task": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityTask] },
+      "system.entity.adr": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityAdr] },
+      "system.entity.diagram": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityDiagram] },
+      operations: { read: [entityTask, entityAdr, entityDiagram], provide: [operations] },
     },
   });
   await kernel.start();

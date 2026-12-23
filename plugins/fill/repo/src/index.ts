@@ -28,7 +28,7 @@ export function createFillRepo(options: FillRepoOptions): Plugin {
   };
   Object.freeze(producer);
   return {
-    manifest: { id: "fill.repo", requires: [], provides: [fillRepo.name] },
+    manifest: { version: "0.1.0", id: "fill.repo", requires: [], provides: [fillRepo] },
     setup(ctx) {
       ctx.provide(fillRepo, producer);
     },

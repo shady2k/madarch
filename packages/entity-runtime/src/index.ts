@@ -18,7 +18,7 @@ export function defineEntity(
   const { prefix } = validateSchema(def);
   const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}`, version: "1.0.0" };
   const create = (o: Options): Plugin => ({
-    manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },
+    manifest: { version: "0.1.0", id: `system.entity.${prefix}`, requires: [graph], provides: [token] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

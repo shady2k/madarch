@@ -1,4 +1,3 @@
-import { t } from "./messages.ts";
 import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { localizationAssets, localizationAssetPath } from "@madarch/contract-localization";
@@ -72,8 +71,8 @@ async function collectInto(
 }
 
 function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boolean) {
-  const localized = localization ? [localizationAssets.name] : [];
-  const mcpTokens = mcp ? [auth.name, mcpToken.name] : [];
+  const localized = localization ? [localizationAssets] : [];
+  const mcpTokens = mcp ? [auth, mcpToken] : [];
   return [...tokens, ...localized, ...mcpTokens];
 }
 
@@ -81,9 +80,9 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
   const tokens = [...slots];
   return {
     manifest: {
+      version: "0.1.0",
       id: "web",
-      description: t("operations-browser-and-http-gateway"),
-      requires: [operations.name],
+      requires: [operations],
       optional: webOptional(tokens, localization, mcp),
       provides: [],
     },
