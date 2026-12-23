@@ -1,0 +1,14 @@
+{
+  "description": "Named entity collection definition",
+  "field-defaultColumns": "Default columns",
+  "field-defaultFilterJson": "Default filter",
+  "field-defaultSortJson": "Default sort",
+  "field-description": "Description",
+  "field-key": "Key",
+  "field-name": "Name",
+  "field-sourceKind": "Source kind",
+  "field-sourceOperation": "Source operation",
+  "menu": "Collections",
+  "space": "Entities",
+  "title": "Collection"
+}
