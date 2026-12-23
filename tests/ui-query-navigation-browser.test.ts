@@ -20,7 +20,17 @@ void test("a workspace template makes People open its own list from the sidebar"
       const href = await page.evalJs<string>(`(${people}).getAttribute('href')`);
       await page.evalJs(`(${people}).click()`);
       assert.equal(await page.evalJs("location.hash"), href);
-      await page.waitFor(`document.querySelector('main')?.textContent?.includes('Ada Example')`);
+      for (const [width, records] of [
+        [1200, ".ui-collection-view table tbody"],
+        [390, '.ui-collection-view [data-testid="mobile-record-list"]'],
+      ] as const) {
+        await page.setViewport(width, 850);
+        await page.navigate(`${server.url}/${href}`);
+        const record = `[...document.querySelectorAll(${JSON.stringify(`${records} button, ${records} a`)})].find((el) => el.textContent === 'Ada Example')`;
+        await page.waitFor(`Boolean((${record}))`, 5000);
+        await page.evalJs(`(${record}).click()`);
+        await page.waitFor(`location.hash.startsWith('#object/org.person/')`);
+      }
     } finally {
       await page.close();
     }

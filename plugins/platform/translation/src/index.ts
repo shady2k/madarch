@@ -18,7 +18,17 @@ import type {
 import { resolveUiMessage, translateUiCatalog } from "./ui-translate.ts";
 import { extractPlaceholders, requiredPluralCategories } from "./validate.ts";
 
-export const translation: ServiceToken<TranslationService> = { name: "translation", version: "1.0.0" };
+export const translation: ServiceToken<TranslationService> = {
+  name: "translation",
+  version: "1.0.0",
+  contract: {
+    controls: {
+      ownerOperations: { 0: ["read", "apply"] },
+      translateUi: { 1: "signal" },
+      translateRecord: { 1: "signal" },
+    },
+  },
+};
 
 function resolveGlossary(glossary: TranslationOptions["glossary"]): Glossary {
   if (!glossary) return createGlossary();
