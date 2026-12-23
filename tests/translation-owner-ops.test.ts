@@ -106,6 +106,11 @@ async function withOps<T>(
 const TASK = { id: "t1", entityType: "task", title: "Hello", description: "World", version: 1 };
 const DOC = { id: "doc1", entityType: "document", title: "Doc", version: 1 };
 const field = { value: "Привет", sourceVersion: 1, sourceDigest: "a".repeat(64), status: "fresh" };
+const fieldOf = (fields: Record<string, { value: string; origin: string }>, name: string) => {
+  const entry = fields[name];
+  assert.ok(entry, name);
+  return entry;
+};
 const writeInput = (overrides: Record<string, unknown> = {}) => ({
   id: "t1",
   locale: "ru",
@@ -126,9 +131,9 @@ void test("owner translation ops register and write/read overlays through the gr
       fields: Record<string, { value: string; origin: string }>;
     };
     assert.equal(read.revision, 1);
-    const title = read.fields["title"];
-    assert.equal(title?.value, "Привет");
-    assert.equal(title ? title.origin : undefined, "manual");
+    const title = fieldOf(read.fields, "title");
+    assert.equal(title.value, "Привет");
+    assert.equal(title.origin, "manual");
     const write2 = (await ops.invoke("task.translation.write", writeInput({
       requestId: "w2",
       expectedOverlayRevision: 1,
