@@ -7,7 +7,7 @@ import type {
 import type { Delivery } from "@madarch/contract-queue";
 import type { ScopedOperations } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { CRON, RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
+import { CRON, RUN, TRANSLATION_RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
 
 export type Execute = (
   rule: AutomationRule,
@@ -16,7 +16,18 @@ export type Execute = (
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
   scoped: ScopedOperations,
 ) => Promise<AutomationOutcome>;
-type Worker = { broker: Broker; execute: Execute; scoped: ScopedOperations; context: PluginContext };
+export type TranslateEvent = (
+  event: Delivery["event"],
+  signal: AbortSignal,
+  scoped: ScopedOperations,
+) => Promise<AutomationOutcome>;
+type Worker = {
+  broker: Broker;
+  execute?: Execute;
+  translate?: TranslateEvent;
+  scoped: ScopedOperations;
+  context: PluginContext;
+};
 
 function monitor(
   context: PluginContext,
@@ -47,6 +58,8 @@ const validRule = (rule: AutomationRule | undefined, run: AutomationRun): rule i
 const inputFor = (rule: AutomationRule, job: Delivery) =>
   rule.input === undefined && job.event.payload !== null ? job.event.payload : rule.input;
 async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal: AbortSignal, stop: AbortController) {
+  const execute = w.execute;
+  if (!execute) return "skipped";
   const { store } = w.broker;
   const { workspaceId, runId } = run;
   const life = w.context.signal;
@@ -56,7 +69,7 @@ async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal
     if (!validRule(rule, run)) return "skipped";
     if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return "cancelled";
     const input = inputFor(rule, job);
-    return await w.execute(
+    return await execute(
       { ...rule, input },
       run,
       signal,
@@ -76,6 +89,12 @@ function finish({ broker, context }: Worker, run: AutomationRun, status: Automat
 }
 
 async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: number) {
+  if (job.subscriptionId === TRANSLATION_RUN && job.event.topic === TRANSLATION_RUN) {
+    if (!w.translate) return;
+    const combined = AbortSignal.any([signal, w.context.signal]);
+    await w.translate(job.event, combined, w.scoped);
+    return;
+  }
   if (job.subscriptionId !== RUN || job.event.topic !== RUN) return dispatchTrigger(w.broker, job, signal);
   const { id, workspaceId } = job.event;
   const { store } = w.broker;
@@ -115,8 +134,14 @@ function discover(broker: Broker, signal: AbortSignal) {
   };
 }
 
-export function startWorker(context: PluginContext, broker: Broker, execute: Execute, scoped: ScopedOperations) {
-  const w = { broker, execute, scoped, context };
+export function startWorker(
+  context: PluginContext,
+  broker: Broker,
+  execute: Execute | undefined,
+  scoped: ScopedOperations,
+  translate?: TranslateEvent,
+) {
+  const w = { broker, execute, translate, scoped, context };
   context.effect(() => broker.queue.consume("automation", (job, signal, attempt) => consume(w, job, signal, attempt)));
   context.effect(() =>
     monitor(context, discover(broker, context.signal), 1000, () => {

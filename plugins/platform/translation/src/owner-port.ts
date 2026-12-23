@@ -1,4 +1,5 @@
 import type { GraphCallContext, OperationCatalog } from "./call.ts";
+import { sourceLanguage } from "./digest.ts";
 import { canonicalLocale, isInt, isObj, isStr, overlayFromOutcome, parseOverlay, parseSource } from "./owner-codec.ts";
 import type {
   EntityTextRecord,
@@ -31,12 +32,15 @@ function parseSettings(raw: unknown): { sourceLang: string; translationLanguages
   if (!isObj(raw) || !isStr(raw["contentLanguage"])) throw new Error("Invalid workspace translation settings");
   const list = raw["translationLanguages"] ?? [];
   if (!Array.isArray(list) || !list.every(isStr)) throw new Error("Invalid workspace translation settings");
-  return { sourceLang: canonicalLocale(raw["contentLanguage"]), translationLanguages: list.map(canonicalLocale) };
+  return {
+    sourceLang: sourceLanguage(raw["contentLanguage"]),
+    translationLanguages: list.map(canonicalLocale),
+  };
 }
 async function settingsOf(context?: GraphCallContext, catalog?: OperationCatalog) {
   if (context?.sourceLang && context.translationLanguages)
     return {
-      sourceLang: canonicalLocale(context.sourceLang),
+      sourceLang: sourceLanguage(context.sourceLang),
       translationLanguages: context.translationLanguages.map(canonicalLocale),
     };
   return parseSettings(await invokeChecked("workspace.translation-settings", {}, context, catalog));

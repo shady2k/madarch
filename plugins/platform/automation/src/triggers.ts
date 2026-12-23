@@ -2,9 +2,11 @@ import type { AutomationRule, AutomationStore } from "@madarch/contract-automati
 import type { Delivery, Queue } from "@madarch/contract-queue";
 import { CronExpressionParser } from "cron-parser";
 
-export type Broker = { store: AutomationStore; queue: Queue };
+export type Broker = { store: AutomationStore; queue: Queue; translations?: boolean };
 export const RUN = "automation.run";
 export const CRON = "automation.schedule";
+export const TRANSLATION_EVENT = "translation.event";
+export const TRANSLATION_RUN = "translation.run";
 const identity = (rule: AutomationRule) => [rule.ruleId, rule.revision];
 
 export function nextOccurrence(rule: AutomationRule, after: string): Delivery | undefined {
@@ -64,6 +66,21 @@ export async function dispatchTrigger(b: Broker, d: Delivery, signal: AbortSigna
   const { workspaceId, topic, payload } = d.event;
   if (d.subscriptionId === CRON && d.notBefore && Array.isArray(payload))
     return dispatchCron(b, d, d.notBefore, payload, signal);
+  if (d.subscriptionId === TRANSLATION_EVENT) {
+    if (!b.translations) return;
+    const job: Delivery = {
+      channel: "automation",
+      subscriptionId: TRANSLATION_RUN,
+      retryLimit: 3,
+      event: {
+        id: JSON.stringify(["translation", d.event.id]),
+        workspaceId,
+        topic: TRANSLATION_RUN,
+        payload,
+      },
+    };
+    return b.queue.enqueue([job], signal);
+  }
   if (d.subscriptionId !== "automation.event") return;
   for (const rule of await b.store.schedules(workspaceId, signal)) {
     if ("topic" in rule.trigger && rule.trigger.topic === topic) await enqueueRun(b, rule, signal, d);

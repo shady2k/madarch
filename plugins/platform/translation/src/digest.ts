@@ -12,3 +12,12 @@ export function canonicalizeLocale(tag: string): LocaleTag {
   if (!canonical) throw new Error(`Invalid BCP 47 locale tag: ${tag}`);
   return canonical;
 }
+
+export function sourceLanguage(tag: string): LocaleTag {
+  try {
+    return canonicalizeLocale(tag);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return tag; // Workspace settings also accept legacy BCP 47 tags outside Intl's subset.
+  }
+}

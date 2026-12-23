@@ -16,10 +16,10 @@ export function createAiTranslationPort(
   getPrincipal?: () => RunPrincipal | undefined,
 ): TranslationAiPort {
   return {
-    isEnabled: () => Boolean(ai && getPrincipal?.()),
-    async translate(request, signal) {
+    isEnabled: (principal) => Boolean(ai && (principal ?? getPrincipal?.())),
+    async translate(request, signal, suppliedPrincipal) {
       if (!ai) throw new Error("AI translation port is disabled");
-      const principal = requirePrincipal(getPrincipal);
+      const principal = requirePrincipal(() => suppliedPrincipal ?? getPrincipal?.());
       const ac = signal ?? new AbortController().signal;
       const session = await ai.open(
         {

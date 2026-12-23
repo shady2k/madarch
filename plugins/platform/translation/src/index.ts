@@ -4,7 +4,7 @@ import { createAiTranslationPort } from "./ai-port.ts";
 import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { createGlossary } from "./glossary.ts";
 import { markEntityStale, readEntityForLang, saveManualFieldEdit } from "./graph-state.ts";
-import { createOwnerTranslationOps } from "./owner-ops.ts";
+import { createOwnerTranslationOps, createTranslationRunOp } from "./owner-ops.ts";
 import { createOwnerGraphPort } from "./owner-port.ts";
 import { translateEntityRecord } from "./graph-translate.ts";
 import type {
@@ -33,21 +33,27 @@ function createTranslationService(
   const now = options.now ?? (() => new Date().toISOString());
   const uiDeps = { ai, glossary, now, ...(options.uiOverlay ? { uiOverlay: options.uiOverlay } : {}) };
   const graphDeps = { ai, glossary, now, ...(graph ? { graph } : {}) };
-  return {
+  const service: TranslationService = {
     glossary,
     translateUi: (input, signal) => translateUiCatalog(uiDeps, input, signal),
     resolveUiMessage: (lang, key, fallback) => resolveUiMessage(options.uiOverlay, lang, key, fallback),
-    translateRecord: (input, signal) => translateEntityRecord(graphDeps, input, signal),
-    markStale: (entityId, langs) => markEntityStale(graphDeps, entityId, langs),
-    saveManualEdit: (input) => saveManualFieldEdit(graphDeps, input),
-    readRecordForLang: (entityId, lang) => readEntityForLang(graphDeps, entityId, lang),
+    translateRecord: (input, signal, context) => translateEntityRecord(graphDeps, input, signal, context),
+    markStale: (entityId, langs, context) => markEntityStale(graphDeps, entityId, langs, context),
+    saveManualEdit: (input, context) => saveManualFieldEdit(graphDeps, input, context),
+    readRecordForLang: (entityId, lang, context) => readEntityForLang(graphDeps, entityId, lang, context),
     canonicalizeLocale,
     requiredPluralCategories,
     extractPlaceholders,
     sha256Hex,
-    ownerOperations: (backend, prefixes) =>
-      prefixes.map((prefix) => ({ owner: prefix, operations: createOwnerTranslationOps(prefix, backend) })),
+    ownerOperations: (backend, prefixes) => [
+      ...prefixes.map((prefix) => ({
+        owner: prefix,
+        operations: createOwnerTranslationOps(prefix, backend),
+      })),
+      { owner: "translation", operations: [createTranslationRunOp(service)] },
+    ],
   };
+  return service;
 }
 
 export function createTranslation(

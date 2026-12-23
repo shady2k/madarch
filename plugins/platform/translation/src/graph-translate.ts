@@ -1,4 +1,6 @@
-import { canonicalizeLocale, sha256Hex } from "./digest.ts";
+import { AiError } from "@madarch/contract-ai";
+import type { GraphCallContext } from "./call.ts";
+import { canonicalizeLocale, sha256Hex, sourceLanguage } from "./digest.ts";
 import { extractProtectedTextTokens, isTranslatableField } from "./field-guard.ts";
 import { commitTranslatedFields, type AppliedFields, type FieldPlan } from "./graph-commit.ts";
 import { requireGraphPort } from "./graph-state.ts";
@@ -41,7 +43,7 @@ async function classifyField(
     plan.preservedManualFields.push(field);
     return;
   }
-  if (!input.force && isFreshUnchanged(current, digest, canonicalizeLocale(record.sourceLang))) {
+  if (!input.force && isFreshUnchanged(current, digest, sourceLanguage(record.sourceLang))) {
     plan.skippedUnchangedFields.push(field);
     return;
   }
@@ -95,7 +97,7 @@ function emptyRecordOutcome(
 
 function buildAiRequest(deps: GraphTranslateDeps, record: EntityTextRecord, lang: LocaleTag, plan: FieldPlan) {
   return {
-    sourceLang: canonicalizeLocale(record.sourceLang),
+    sourceLang: sourceLanguage(record.sourceLang),
     targetLang: lang,
     items: plan.items,
     glossary: deps.glossary.formatHints(lang),
@@ -105,7 +107,7 @@ function buildAiRequest(deps: GraphTranslateDeps, record: EntityTextRecord, lang
 }
 
 function languageAllowed(record: EntityTextRecord, lang: LocaleTag): boolean {
-  if (lang === canonicalizeLocale(record.sourceLang)) return false;
+  if (lang === sourceLanguage(record.sourceLang)) return false;
   const configured = record.translationLanguages;
   return configured === undefined || configured.some((tag) => canonicalizeLocale(tag) === lang);
 }
@@ -134,17 +136,22 @@ export async function translateEntityRecord(
   deps: GraphTranslateDeps,
   input: TranslateRecordInput,
   signal?: AbortSignal,
+  context?: GraphCallContext,
 ): Promise<TranslateRecordOutcome> {
   const lang = canonicalizeLocale(input.targetLang);
+  if (!contextLanguageAllowed(context, lang)) return emptyRecordOutcome("skipped_language", input.entityId, lang);
   const graph = requireGraphPort(deps);
-  const record = await graph.readRecord(input.entityId);
+  const record = await graph.readRecord(input.entityId, context);
   if (!record) return emptyRecordOutcome("not_found", input.entityId, lang);
-  if (!languageAllowed(record, lang)) return emptyRecordOutcome("skipped_language", input.entityId, lang);
-  if (!deps.ai.isEnabled()) return emptyRecordOutcome("skipped_ai_disabled", input.entityId, lang);
-  const existing = await graph.readTranslations(input.entityId, lang);
+  if (!languageAllowed(record, lang, context)) return emptyRecordOutcome("skipped_language", input.entityId, lang);
+  if (!deps.ai.isEnabled(context?.principal)) return emptyRecordOutcome("skipped_ai_disabled", input.entityId, lang);
+  const existing = await graph.readTranslations(input.entityId, lang, context);
   const plan = await planRecordFields(record, existing, input);
   if (Object.keys(plan.items).length === 0) return emptyRecordOutcome("up_to_date", input.entityId, lang, plan);
-  const { translations } = await deps.ai.translate(buildAiRequest(deps, record, lang, plan), signal);
+  abortIfNeeded(signal);
+  const translations = await aiTranslate(deps, buildAiRequest(deps, record, lang, plan), signal, context);
+  if (!translations) return emptyRecordOutcome("skipped_ai_disabled", input.entityId, lang);
+  abortIfNeeded(signal);
   const applied = await commitTranslatedFields({
     glossary: deps.glossary,
     now: deps.now,
@@ -155,6 +162,7 @@ export async function translateEntityRecord(
     raw: translations,
     initial: existing,
     force: Boolean(input.force),
+    context: { ...context, sourceVersion: record.sourceVersion, signal: signal ?? context?.signal },
   });
   const preserved = [...new Set([...plan.preservedManualFields, ...applied.preservedManualFields])];
   const stopped = stopOutcome(input, lang, plan, applied, preserved);

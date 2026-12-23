@@ -32,14 +32,28 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
     const { workspaceId, principalId, ruleId } = rule;
     const { runId } = run;
     const isFill = rule.operation === "fill.run";
-    const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
+    const isTranslation = rule.operation === "translation.run";
+    const translationReads = [
+      "workspace.translation-settings",
+      ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.translation.read`]),
+    ];
+    const translationWrites = entityPrefixes.map((prefix) => `${prefix}.translation.write`);
+    const writeOperations = [
+      rule.operation,
+      ...(isFill ? fillWrites : []),
+      ...(isTranslation ? translationWrites : []),
+    ];
     const runPrincipal = {
       runId,
       workspaceId,
       principalId,
       automationId: ruleId,
       expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-      allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
+      allowedOperations: [
+        ...writeOperations,
+        ...(isFill ? fillReads : []),
+        ...(isTranslation ? translationReads : []),
+      ],
       writeOperations,
     };
     const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };
@@ -50,7 +64,9 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
 
 function committedStatus(value?: { status?: unknown }) {
   const status = value?.status;
-  return status === "failed" || status === "partial" || status === "cancelled" ? status : "completed";
+  return status === "failed" || status === "partial" || status === "cancelled" || status === "skipped"
+    ? status
+    : "completed";
 }
 
 const stopStatus = (revoked: boolean, aborted: boolean) => (revoked ? "revoked" : aborted ? "cancelled" : undefined);
@@ -89,6 +105,55 @@ async function invokeRule(
   }
 }
 
+type TranslationExecution = Parameters<typeof createQueuedAutomation>[1];
+function translateWith(host: Host, entityPrefixes: readonly string[]): TranslationExecution {
+  const translationReads = [
+    "workspace.translation-settings",
+    ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.translation.read`]),
+  ];
+  const translationWrites = entityPrefixes.map((prefix) => `${prefix}.translation.write`);
+  const allowedOperations = ["translation.run", ...translationWrites, ...translationReads];
+  return async (event, signal, scoped) => {
+    const access = host.current();
+    if (!access.workspaceId || access.workspaceId !== event.workspaceId || !access.principal.id) return "skipped";
+    const ruleId = "translation";
+    const runId = `translation:${event.id}`;
+    const runPrincipal = {
+      runId,
+      workspaceId: access.workspaceId,
+      principalId: access.principal.id,
+      automationId: ruleId,
+      expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
+      allowedOperations,
+      writeOperations: ["translation.run", ...translationWrites],
+    };
+    const authority = {
+      runId,
+      workspaceId: access.workspaceId,
+      principalId: access.principal.id,
+      ruleId,
+      runPrincipal,
+    };
+    const revoked = new AbortController();
+    const combined = AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]);
+    try {
+      const result = await scoped.invoke(
+        authority,
+        access.permissions,
+        "translation.run",
+        event.payload,
+        combined,
+        () => revoked.abort(),
+      );
+      return statusOf(result, revoked.signal.aborted, signal.aborted);
+    } catch (error) {
+      if (revoked.signal.aborted) return "revoked";
+      if (signal.aborted) return "cancelled";
+      return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
+    }
+  };
+}
+
 export function automationWiring(host: Host, enabled: boolean, worker: boolean, fillPrefixes: readonly string[]) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
   return {
@@ -105,7 +170,10 @@ export function automationWiring(host: Host, enabled: boolean, worker: boolean, 
           throw new Error("Automation authority changed");
         return access.permissions;
       }),
-      createQueuedAutomation(worker ? executeWith(fillPrefixes) : undefined),
+      createQueuedAutomation(
+        worker ? executeWith(fillPrefixes) : undefined,
+        worker ? translateWith(host, fillPrefixes) : undefined,
+      ),
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],

@@ -1,5 +1,6 @@
 import type { ServiceToken } from "@madarch/plugin-api";
-import type { OperationCatalog } from "./call.ts";
+import type { RunPrincipal } from "@madarch/contract-ai";
+import type { GraphCallContext, OperationCatalog } from "./call.ts";
 import type { OwnerBackend, OwnerOpSpec } from "./owner-record.ts";
 import type { FieldTranslation, GraphTranslationPort, LocaleTag } from "./record-types.ts";
 
@@ -34,8 +35,12 @@ export interface AiTranslateResult {
   readonly translations: Readonly<Record<string, string>>;
 }
 export interface TranslationAiPort {
-  isEnabled(): boolean;
-  translate(request: AiTranslateRequest, signal?: AbortSignal): Promise<AiTranslateResult>;
+  isEnabled(principal?: RunPrincipal): boolean;
+  translate(
+    request: AiTranslateRequest,
+    signal?: AbortSignal,
+    principal?: RunPrincipal,
+  ): Promise<AiTranslateResult>;
 }
 export type UiPluralForms = Readonly<Partial<Record<Intl.LDMLPluralRule, string>>>;
 export type UiCatalogEntry = string | UiPluralForms;
@@ -134,10 +139,18 @@ export interface TranslationService {
     key: string,
     fallback: Readonly<Record<string, UiCatalogEntry>>,
   ): Promise<UiCatalogEntry | undefined>;
-  translateRecord(input: TranslateRecordInput, signal?: AbortSignal): Promise<TranslateRecordOutcome>;
-  markStale(entityId: string, langs: readonly LocaleTag[]): Promise<MarkStaleOutcome>;
-  saveManualEdit(input: ManualEditInput): Promise<FieldTranslation>;
-  readRecordForLang(entityId: string, lang: LocaleTag): Promise<ResolvedRecord | undefined>;
+  translateRecord(
+    input: TranslateRecordInput,
+    signal?: AbortSignal,
+    context?: GraphCallContext,
+  ): Promise<TranslateRecordOutcome>;
+  markStale(entityId: string, langs: readonly LocaleTag[], context?: GraphCallContext): Promise<MarkStaleOutcome>;
+  saveManualEdit(input: ManualEditInput, context?: GraphCallContext): Promise<FieldTranslation>;
+  readRecordForLang(
+    entityId: string,
+    lang: LocaleTag,
+    context?: GraphCallContext,
+  ): Promise<ResolvedRecord | undefined>;
   canonicalizeLocale(tag: string): LocaleTag;
   requiredPluralCategories(lang: LocaleTag): readonly Intl.LDMLPluralRule[];
   extractPlaceholders(text: string): readonly string[];

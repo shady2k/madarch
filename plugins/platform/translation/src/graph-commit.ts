@@ -1,4 +1,5 @@
-import { canonicalizeLocale, sha256Hex } from "./digest.ts";
+import type { GraphCallContext } from "./call.ts";
+import { sha256Hex, sourceLanguage } from "./digest.ts";
 import { validateGraphTranslation } from "./field-guard.ts";
 import type {
   EntityTextRecord,
@@ -38,6 +39,7 @@ interface CommitParams {
   readonly raw: Readonly<Record<string, string>>;
   readonly initial: EntityTranslationRecord | undefined;
   readonly force: boolean;
+  readonly context?: GraphCallContext;
 }
 
 function validateCandidate(
@@ -81,7 +83,7 @@ async function applyTranslatedFields(
       status: "fresh",
       origin: "ai",
       updatedAt,
-      sourceLang: canonicalizeLocale(params.record.sourceLang),
+      sourceLang: sourceLanguage(params.record.sourceLang),
     };
     translatedFields.push(field);
   }
@@ -108,12 +110,16 @@ export async function commitTranslatedFields(params: CommitParams): Promise<Appl
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
     const applied = await applyTranslatedFields(params, snapshotFields(snapshot));
     if (applied.translatedFields.length === 0) return applied;
-    const res = await params.graph.writeTranslations({
-      entityId: params.record.entityId,
-      lang: params.lang,
-      fields: applied.fields,
-      expectedRevision: snapshotRevision(snapshot),
-    });
+    const res = await params.graph.writeTranslations(
+      {
+        entityId: params.record.entityId,
+        lang: params.lang,
+        fields: applied.fields,
+        expectedRevision: snapshotRevision(snapshot),
+        ...(params.context?.requestId ? { requestId: params.context.requestId } : {}),
+      },
+      { ...params.context, sourceVersion: params.record.sourceVersion },
+    );
     if (res.applied) return applied;
     const reason = stopReason(res);
     if (reason !== undefined) return { ...applied, stop: reason };

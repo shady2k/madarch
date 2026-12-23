@@ -2,25 +2,26 @@ import { automationRuntime, automationStore, type AutomationRuntime } from "@mad
 import { queue } from "@madarch/contract-queue";
 import { scopedOperations } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
-import { startWorker, type Execute } from "./worker.ts";
+import { startWorker, type Execute, type TranslateEvent } from "./worker.ts";
 import { enqueueRun } from "./triggers.ts";
 
-export function createQueuedAutomation(execute?: Execute): Plugin {
+export function createQueuedAutomation(execute?: Execute, translate?: TranslateEvent): Plugin {
+  const needsWorker = Boolean(execute || translate);
   return {
     manifest: {
       id: "automation-runtime",
-      requires: [automationStore.name, queue.name, ...(execute ? [scopedOperations.name] : [])],
+      requires: [automationStore.name, queue.name, ...(needsWorker ? [scopedOperations.name] : [])],
       provides: [automationRuntime.name],
     },
     setup(ctx) {
       const store = ctx.get(automationStore);
       const queueService = ctx.get(queue);
       if (!store || !queueService) throw new Error("Automation services unavailable");
-      const broker = { store, queue: queueService };
-      if (execute) {
+      const broker = { store, queue: queueService, translations: Boolean(translate) };
+      if (needsWorker) {
         const scoped = ctx.get(scopedOperations);
         if (!scoped) throw new Error("Scoped operations unavailable");
-        startWorker(ctx, broker, execute, scoped);
+        startWorker(ctx, broker, execute, scoped, translate);
       }
       const runtime: AutomationRuntime = {
         async start(rule, signal) {
