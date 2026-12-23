@@ -13,7 +13,11 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createTranslation, translation } from "../plugins/platform/translation/src/index.ts";
+import {
+  createOwnerTranslations,
+  createTranslation,
+  translation,
+} from "../plugins/platform/translation/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 const taskOps: ServiceToken<OperationProvider> = { name: "task.fixture.ops", version: "1.0.0" };
@@ -58,13 +62,8 @@ function testKernel(h: ReturnType<typeof host>) {
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
       taskPlugin,
       createTranslation({ ai: { isEnabled: () => false, translate: () => Promise.resolve({ translations: {} }) } }),
-      createGraphOperations({
-        resolveScope,
-        onAccessChange: () => () => {},
-        mode: "events",
-        translation,
-        ownerPrefixes: ["task"],
-      }),
+      createOwnerTranslations(["task"]),
+      createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
       createOperations({
         host: h,
         providers: [
@@ -78,7 +77,11 @@ function testKernel(h: ReturnType<typeof host>) {
       "graph-storage-memory": { read: [], provide: ["graph.storage"] },
       "system.graph": { read: ["graph.storage"], provide: ["graph"] },
       "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
+      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
+      "translation-owner-operations": {
+        read: ["graph", "operations.registry", translation.name],
+        provide: [],
+      },
       "task-fixture": { read: [], provide: [taskOps.name] },
       translation: { read: [], provide: [translation.name] },
       operations: { read: [graphOperations.name, taskOps.name], provide: ["operations", "operations.registry"] },

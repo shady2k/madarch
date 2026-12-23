@@ -5,7 +5,7 @@ import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
-import { createEventsOperationsPlugin, type TranslationHost } from "./events.ts";
+import { createEventsOperationsPlugin } from "./events.ts";
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations", version: "1.0.0" };
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
@@ -13,8 +13,6 @@ interface GraphOperationsOptions {
   readonly allowedKinds?: readonly string[];
   readonly maxCursors?: number;
   readonly mode?: "graph" | "events";
-  readonly translation?: ServiceToken<TranslationHost> | undefined;
-  readonly ownerPrefixes?: readonly string[] | undefined;
 }
 interface OpRuntime {
   readonly backend: Graph;
@@ -121,7 +119,7 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
   return { runtime, stop };
 }
 export function createGraphOperations(options: GraphOperationsOptions): Plugin {
-  if (options.mode === "events") return createEventsOperationsPlugin(options);
+  if (options.mode === "events") return createEventsOperationsPlugin(options.resolveScope);
   if (typeof options.onAccessChange !== "function") throw new Error("Missing onAccessChange subscription");
   const applySchema = makeApplySchema(options.allowedKinds ?? DEFAULT_KINDS);
   const maxCursors = options.maxCursors ?? 1024;
