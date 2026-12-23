@@ -7,7 +7,7 @@ import type {
 import type { Delivery } from "@madarch/contract-queue";
 import type { ScopedOperations } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { CRON, RUN, TRANSLATION_RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
+import { CRON, DISPATCH, RUN, TRANSLATION_RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
 
 export type Execute = (
   rule: AutomationRule,
@@ -56,7 +56,9 @@ function monitor(
 const validRule = (rule: AutomationRule | undefined, run: AutomationRun): rule is AutomationRule =>
   rule?.enabled === true && rule.revision === run.ruleRevision && rule.principalId === run.principalId;
 const inputFor = (rule: AutomationRule, job: Delivery) =>
-  rule.input === undefined && job.event.payload !== null ? job.event.payload : rule.input;
+  job.subscriptionId === DISPATCH || (rule.input === undefined && job.event.payload !== null)
+    ? job.event.payload
+    : rule.input;
 async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal: AbortSignal, stop: AbortController) {
   const execute = w.execute;
   if (!execute) return "skipped";
@@ -124,7 +126,8 @@ async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt
 async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: number) {
   if (job.subscriptionId === TRANSLATION_RUN && job.event.topic === TRANSLATION_RUN)
     return consumeTranslation(w, job, signal);
-  if (job.subscriptionId !== RUN || job.event.topic !== RUN) return dispatchTrigger(w.broker, job, signal);
+  if ((job.subscriptionId !== RUN && job.subscriptionId !== DISPATCH) || job.event.topic !== RUN)
+    return dispatchTrigger(w.broker, job, signal);
   return consumeRun(w, job, signal, attempt);
 }
 

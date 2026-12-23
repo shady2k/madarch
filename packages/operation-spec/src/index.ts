@@ -56,6 +56,7 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
     inputDescription: s.inputDescription,
     inputExample: ex,
     collection: col,
+    dispatch: "parse" in s.inputSchema && s.inputSchema.dispatch ? cloneEx(s.name, s.inputSchema.dispatch) : undefined,
   };
   const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
   return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });

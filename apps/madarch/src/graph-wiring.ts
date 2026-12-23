@@ -1,3 +1,4 @@
+import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import type { RuleAuthority } from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
@@ -155,7 +156,10 @@ export function buildRuntimeWiring(
   const graph =
     graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
   const isPg = graphMode === "postgres";
-  const auto = automationWiring(host, isPg, worker, fillPrefixes(graph.providers));
+  const presets = [PRODUCT_MANAGEMENT_PRESET];
+  const workflows = (id: string) =>
+    presets.find(({ id: key }) => key === start.workspace.template(id))?.workflows ?? [];
+  const auto = automationWiring(host, isPg, worker, fillPrefixes(graph.providers), workflows);
   const ruleHost = resolveRuleHost(host, isPg, override);
   const g = mergeAutomation(graph, auto);
   const ids = new Map(g.providers.map(({ owner }) => [owner, owner === "graph-operations" ? "graph" : owner]));

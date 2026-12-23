@@ -12,5 +12,6 @@
   "questions": "Открытые вопросы",
   "board": "Доска задач",
   "empty-section": "Записей пока нет.",
-  "unavailable-section": "Не удалось загрузить записи."
+  "unavailable-section": "Не удалось загрузить записи.",
+  "fill-action": "Заполнить…"
 }

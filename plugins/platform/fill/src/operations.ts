@@ -19,16 +19,54 @@ const emptyS: O.OperationSchema = {
 const planS: O.OperationSchema = {
   parse: (i) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input")),
 };
+const dispatch: O.OperationDispatch = {
+  fields: [
+    { path: ["source", "revision"], label: "source", type: "string", required: true },
+    {
+      path: ["mode"],
+      label: "mode",
+      type: "choice",
+      options: [
+        { value: "deterministic", label: "deterministic" },
+        { value: "agent", label: "agent" },
+      ],
+    },
+    { path: ["kinds"], label: "kinds", type: "entity-kinds" },
+  ],
+  locales: {
+    en: {
+      source: "Source (Git revision)",
+      mode: "Mode",
+      deterministic: "Without AI (0 tokens)",
+      agent: "With AI",
+      kinds: "Entity types",
+    },
+    ru: {
+      source: "Источник (ревизия Git)",
+      mode: "Режим",
+      deterministic: "Без ИИ (0 токенов)",
+      agent: "С ИИ",
+      kinds: "Типы сущностей",
+    },
+  },
+};
+function runMode(value: unknown): F.FillMode | undefined {
+  if (value === undefined || value === "deterministic" || value === "agent") return value;
+  return bad("mode");
+}
 const runS = (sourceRoot?: string): O.OperationSchema => ({
+  ...(sourceRoot ? { dispatch } : {}),
   parse(i) {
     if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
     const r = i as Rec;
+    const mode = runMode(r.mode);
     const b = isRec(r.budget)
       ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
       : undefined;
     return {
       source: sourceInput(r.source, sourceRoot, cStr, cList),
-      ...pick(r, ["producers"], cList),
+      ...pick(r, ["producers", "kinds"], cList),
+      ...(mode !== undefined ? { mode } : {}),
       ...(b ? { budget: b } : {}),
       ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
     };
@@ -54,7 +92,7 @@ export function buildFillProvider(svc: ReturnType<typeof createFillService>, sou
     permission: "fill.write",
     mode: "write",
     inputSchema: runS(sourceRoot),
-    inputDescription: "{ source: { revision?, include?, exclude? }, producers?, budget? }",
+    inputDescription: "{ source: { revision?, include?, exclude? }, producers?, mode?, kinds?, budget? }",
     inputExample: { source: { revision: "HEAD" } },
     async handler(r, c) {
       const inp = { ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };

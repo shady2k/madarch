@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { record, type UiBadgeProps, type UiComponentContext, type UiEventsProps } from "@madarch/contract-ui";
+import {
+  defaultWorkflowHref,
+  record,
+  type UiButtonProps,
+  type UiBadgeProps,
+  type UiComponentContext,
+  type UiEventsProps,
+} from "@madarch/contract-ui";
 import { num, parseHomeConfig, smap, str, strOf, type HomeConfig } from "./config.ts";
 import { bodySections, combinedItems, has, loadHome, type HomeData, type SectionData } from "./data.ts";
 import { label as tKey, t } from "./messages.ts";
@@ -78,6 +85,25 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
   }
   return group(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
+function homeActions(context: UiComponentContext, data: HomeData, Badge: React.ComponentType<UiBadgeProps>) {
+  const badge = badgeOf(data);
+  const href =
+    !data.stmts.lead.length &&
+    !data.stmts.body.length &&
+    !data.sections.some((s) => s.cards.some((c) => c.items.length))
+      ? defaultWorkflowHref(context)
+      : undefined;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return href ? (
+    <Button href={href} size="sm">
+      {t("fill-action")}
+    </Button>
+  ) : badge ? (
+    <Badge variant="neutral" className="tabular-nums">
+      {badge}
+    </Badge>
+  ) : null;
+}
 function HomePage(props: Props) {
   const { context, data } = props;
   const [Header, Tabs, Badge] = [
@@ -91,12 +117,7 @@ function HomePage(props: Props) {
     history.replaceState(history.state, "", `${hashBase()}?tab=${id}`);
     select(id);
   };
-  const badge = badgeOf(data);
-  const actions = badge ? (
-    <Badge variant="neutral" className="tabular-nums">
-      {badge}
-    </Badge>
-  ) : null;
+  const actions = homeActions(context, data, Badge);
   const label = items.find((i) => i.id === tab)?.label ?? t("project-map");
   return (
     <div className="ui-home-view home-project-map">

@@ -82,7 +82,11 @@ interface MemoryWebServer {
   stop(): Promise<void>;
 }
 
-export async function startMemoryWebServer(): Promise<MemoryWebServer> {
+export function startMemoryWebServer(): Promise<MemoryWebServer> {
+  return startBrowserServer();
+}
+
+export async function startBrowserServer(pgUrl?: string): Promise<MemoryWebServer> {
   const port = await getFreePort();
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-browser-"));
   const url = `http://127.0.0.1:${String(port)}`;
@@ -94,7 +98,10 @@ export async function startMemoryWebServer(): Promise<MemoryWebServer> {
     MADARCH_NO_OPEN: "1",
     MADARCH_HOME: homeDir,
   };
-  delete env.MADARCH_PG_URL;
+  if (pgUrl) {
+    env.MADARCH_PG_URL = pgUrl;
+    delete env.MADARCH_GRAPH;
+  } else delete env.MADARCH_PG_URL;
   delete env.MADARCH_HOST_ACCESS;
   const proc = spawn(process.execPath, ["apps/madarch/src/main.ts", "serve", "--no-open"], {
     env,

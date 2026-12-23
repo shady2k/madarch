@@ -1,13 +1,14 @@
 import * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { parseEmpty, parseId, parseRevision, parseRule, parseUpdate } from "./rule-input.ts";
+import { parseDispatch, parseEmpty, parseId, parseRevision, parseRule, parseUpdate } from "./rule-input.ts";
 
 export const automationOperations: ServiceToken<O.OperationProvider> = {
   name: "operations.provider.automation",
   version: "1.0.0",
 };
 
+type ResolveWorkflows = (workspaceId: string) => readonly A.AutomationWorkflow[];
 type ResolvePermissions = (context: O.OperationContext) => readonly string[];
 const binding = { owner: "automation-operations", prefix: "automation" };
 function operation<T>(
@@ -67,7 +68,35 @@ function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermiss
     return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
   });
 }
-function writes(store: A.AutomationStore, resolvePermissions: ResolvePermissions): readonly O.OperationSpec[] {
+function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePermissions, workflows: ResolveWorkflows) {
+  return operation(
+    "automation.rule.ensure-defaults",
+    "Install declared workspace workflows",
+    "write",
+    parseEmpty,
+    async (_, ctx) => {
+      for (const { id, ...workflow } of workflows(ctx.workspaceId)) {
+        const rule: A.AutomationRule = {
+          ...workflow,
+          ruleId: id,
+          workspaceId: ctx.workspaceId,
+          principalId: ctx.principal.id,
+          revision: crypto.randomUUID(),
+          enabled: true,
+          trigger: { manual: true },
+          permissions: resolvePermissions(ctx),
+        };
+        await store.saveRule(rule, null, ctx.signal);
+      }
+      return { outcome: "committed" };
+    },
+  );
+}
+function writes(
+  store: A.AutomationStore,
+  resolvePermissions: ResolvePermissions,
+  workflows: ResolveWorkflows,
+): readonly O.OperationSpec[] {
   return [
     operation("automation.rule.create", "Create an automation rule", "write", parseRule, (input, ctx) =>
       save(
@@ -85,6 +114,7 @@ function writes(store: A.AutomationStore, resolvePermissions: ResolvePermissions
       ),
     ),
     updateRule(store, resolvePermissions),
+    ensureDefaults(store, resolvePermissions, workflows),
     operation(
       "automation.rule.delete",
       "Delete an automation rule",
@@ -99,7 +129,10 @@ function writes(store: A.AutomationStore, resolvePermissions: ResolvePermissions
     ),
   ];
 }
-export function createAutomationOperations(resolvePermissions: ResolvePermissions): Plugin {
+export function createAutomationOperations(
+  resolvePermissions: ResolvePermissions,
+  workflows: ResolveWorkflows = () => [],
+): Plugin {
   return {
     manifest: {
       id: "automation-operations",
@@ -111,7 +144,7 @@ export function createAutomationOperations(resolvePermissions: ResolvePermission
       if (!store) throw new Error("Automation storage unavailable");
       ctx.provide(automationOperations, {
         ...binding,
-        operations: [...reads(store), ...writes(store, resolvePermissions)],
+        operations: [...reads(store), ...writes(store, resolvePermissions, workflows)],
       });
     },
   };
@@ -128,10 +161,13 @@ export function createAutomationRunOperations(): Plugin {
       const runtime = ctx.get(A.automationRuntime);
       const store = ctx.get(A.automationStore);
       if (!registry || !runtime || !store) throw new Error("Automation services unavailable");
-      const start = async ({ id, revision }: ReturnType<typeof parseRevision>, context: O.OperationContext) => {
+      const start = async (
+        { id, revision, dispatch }: ReturnType<typeof parseDispatch>,
+        context: O.OperationContext,
+      ) => {
         const rule = await ownedRule(store, id, context);
         if (rule.revision !== revision) throw new Error("Automation rule changed");
-        return { outcome: "committed", value: await runtime.start(rule, context.signal) };
+        return { outcome: "committed", value: await runtime.start(rule, context.signal, dispatch) };
       };
       const cancel = async ({ id }: ReturnType<typeof parseId>, context: O.OperationContext) => {
         if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
@@ -139,7 +175,7 @@ export function createAutomationRunOperations(): Plugin {
         return { outcome: "committed", value: { id } };
       };
       const operations = [
-        operation("automation.run.start", "Queue a run", "write", parseRevision, start),
+        operation("automation.run.start", "Queue a run", "write", parseDispatch, start),
         operation("automation.run.cancel", "Cancel a run", "write", parseId, cancel),
       ];
       ctx.effect(() => registry.register({ ...binding, operations }, binding));

@@ -1,3 +1,4 @@
+import { fillWorkflow } from "./profiles.ts";
 import { views } from "./views.ts";
 import { t } from "./messages.ts";
 import type { OperationProvider } from "@madarch/contract-operations";
@@ -74,6 +75,7 @@ const entityGrants = Object.fromEntries(
 const summary = { title: t("title"), description: t("description") };
 export const PRODUCT_MANAGEMENT_PRESET = Object.freeze({
   views,
+  workflows: [fillWorkflow],
   id: "product-management",
   ...summary,
   sections,

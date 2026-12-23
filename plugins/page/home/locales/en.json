@@ -12,5 +12,6 @@
   "questions": "Open questions",
   "board": "Task board",
   "empty-section": "No records yet.",
-  "unavailable-section": "Couldn't load records."
+  "unavailable-section": "Couldn't load records.",
+  "fill-action": "Fill…"
 }
