@@ -7,17 +7,14 @@ import { label as tKey, t } from "./messages.ts";
 type Props = { readonly context: UiComponentContext; readonly config: HomeConfig; readonly data: HomeData };
 type GroupItem = { label: string; href: string; description?: string };
 type GroupOpts = { key?: string; href?: string; emptyMessage?: string };
-
 const badgeOf = (d: HomeData) => [d.project?.trim().split(/\s+/)[0], d.rev].filter(Boolean).join(" · ");
 const tabIds = ["map", "changes", "work"] as const;
 const hashBase = () => (location.hash || "#").split("?")[0] ?? "#";
 const initialTab = () => new URLSearchParams((location.hash || "#").split("?")[1]).get("tab") ?? "map";
-
 function group(ctx: UiComponentContext, title: string, items: readonly GroupItem[], opts: GroupOpts = {}) {
   const Card = ctx.component("ui.card");
   return <Card {...opts} variant="reading" className="home-reading-group" title={title} items={items} />;
 }
-
 function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number) {
   if (!sec.hasLinks) {
     return sec.cards.map((c) =>
@@ -27,26 +24,15 @@ function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number) {
   const items = combinedItems(sec);
   return items.length ? group(ctx, tKey(sec.labelKey), items, { key: sec.key }) : null;
 }
-
 function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode: "lead" | "body" }) {
   const rows = mode === "lead" ? data.stmts.lead : data.stmts.body;
   if (!config.ev || !rows.length) return null;
   const [Evidence, Link] = [context.component("ui.evidence-panel"), context.component("ui.statement-link")];
   const sections = Object.fromEntries(Object.entries(smap(config.ev.sections)).map(([k, v]) => [k, tKey(v)]));
   const extra = mode === "body" ? { indexStart: data.stmts.lead.length } : {};
-  return (
-    <Evidence
-      page={str(record(config.ev.input)?.page) ?? ""}
-      Link={Link}
-      bindings={context.props?.evidencePanel}
-      sections={sections}
-      sectionMode={mode}
-      rows={rows}
-      {...extra}
-    />
-  );
+  const page = str(record(config.ev.input)?.page) ?? "";
+  return <Evidence page={page} Link={Link} bindings={context.props?.evidencePanel} sections={sections} sectionMode={mode} rows={rows} {...extra} />;
 }
-
 function ProjectMap(props: Props) {
   const { context, config, data } = props;
   const body = bodySections(data.sections);
@@ -67,13 +53,9 @@ function ProjectMap(props: Props) {
     </div>
   );
 }
-
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
   if (!changes) return group(context, t("work"), data.sections.filter((s) => s.hasLinks).flatMap(combinedItems));
-  const items = bodySections(data.sections)
-    .flatMap((s) => s.cards.flatMap((c) => c.items))
-    .filter((i) => i.date)
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const items = bodySections(data.sections).flatMap((s) => s.cards.flatMap((c) => c.items)).filter((i) => i.date).sort((a, b) => b.date.localeCompare(a.date));
   const evOp = config.evn ? strOf(config.evn, "operation") : "";
   if (config.evn && has(context, evOp) && (data.hasEvents || !items.length)) {
     const Events = context.component<UiEventsProps>("page.events");
@@ -81,7 +63,6 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
   }
   return group(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
-
 function HomePage(props: Props) {
   const { context, data } = props;
   const [Header, Tabs, Badge] = [context.component("ui.page-header"), context.component("ui.tabs"), context.component<UiBadgeProps>("ui.badge")];
@@ -104,7 +85,6 @@ function HomePage(props: Props) {
     </div>
   );
 }
-
 export default function HomeView({ context, props }: { readonly context: UiComponentContext; readonly props?: unknown }) {
   const raw = props ?? context.props;
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
