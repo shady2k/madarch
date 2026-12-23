@@ -128,6 +128,9 @@ function minimalProps(componentId: string): Record<string, unknown> {
   }
   if (componentId === "ui.collection-view") {
     base.data = { format: "rows", version: 1, items: [], total: 0, offset: 0, limit: 50, source: "test" };
+    base.fields = [];
+    base.allowed = [];
+    base.onIntent = (): undefined => undefined;
   }
   if (componentId === "ui.sequence-view") {
     base.participants = [
