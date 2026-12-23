@@ -49,6 +49,7 @@ async function verifiedGrant(
     return undefined;
   }
 }
+const resourceAllowed = (g: AuthGrant, r: string) => g.resource === undefined || g.resource === r;
 const validScope = (scope: Scope | undefined): scope is Scope =>
   Boolean(scope && text(scope.workspaceId) && text(scope.revision));
 type McpTarget = Readonly<{ mcp: McpService; scope: Scope }>;
@@ -74,7 +75,7 @@ async function postMcp(request: Request, route: McpRoute): Promise<Response> {
   if (!auth) return unauthorized(route.metadataUrl);
   const grant = await verifiedGrant(request, auth);
   if (!grant) return unauthorized(route.metadataUrl);
-  if (grant.resource !== undefined && grant.resource !== route.resource) return unauthorized(route.metadataUrl);
+  if (!resourceAllowed(grant, route.resource)) return unauthorized(route.metadataUrl);
   const target = mcpTarget(route);
   if (!target) return json("Not found", 404);
   const scoped = route.ops.forClient?.(clientGrant(grant, target.scope, request.signal));

@@ -28,16 +28,13 @@ const newMem = () => ({
   codes: new Map<string, { input: A.OAuthCodeInput; used: boolean }>(),
   access: new Map<string, AccessRec>(),
   refresh: new Map<string, RefreshRec>(),
-  hashes: [] as string[],
 });
 type Mem = ReturnType<typeof newMem>;
 const revokeAll = (st: Mem, gid: string): boolean => {
   const rows = [...st.access.values(), ...st.refresh.values()].filter((r) => r.grantId === gid);
-  for (const r of rows) r.revoked = true;
-  return rows.length > 0;
+  return rows.map((r) => (r.revoked = true)).length > 0;
 };
 function putPair(st: Mem, aHash: string, rHash: string, r: Omit<RefreshRec, "used" | "revoked">) {
-  st.hashes.push(aHash, rHash);
   st.access.set(aHash, { ...r, ...ACCESS_GRANT });
   st.refresh.set(rHash, { ...r, used: false, revoked: false });
   return { grantId: r.grantId, expiresIn: 900, actions: r.actions, types: r.types };
@@ -75,7 +72,6 @@ function memoryOAuthStore() {
     createOAuthCode: (h: string, input: A.OAuthCodeInput) => {
       const c = st.clients.get(input.clientId);
       if (!c?.redirectUris.includes(input.redirectUri)) return Promise.reject(new Error("Invalid OAuth client"));
-      st.hashes.push(h);
       st.codes.set(h, { input, used: false });
       return Promise.resolve();
     },
@@ -91,7 +87,7 @@ function memoryOAuthStore() {
     manifest: { id: "mem-auth-store", requires: [], provides: [authStore.name] },
     setup: (ctx: { provide: (t: typeof authStore, v: A.AuthStore) => unknown }) => void ctx.provide(authStore, store),
   };
-  return { plugin, hashes: st.hashes };
+  return { plugin, hashes: [...st.codes.keys(), ...st.access.keys(), ...st.refresh.keys()] };
 }
 const REQ_BASE = { principalId: PRINCIPAL, workspaceId: "ws-1", resource: RES, redirectUri: REDIR };
 const REQ_CLAIM = { actions: ["read", "create"] as const, types: ["adr", "task"], codeChallenge: s256(VER) };
@@ -100,8 +96,9 @@ async function issueFlow(svc: A.Auth, sig: AbortSignal) {
   expect(await svc.getOAuthClient(client.id, sig)).toEqual(client);
   expect(await svc.getOAuthClient("not-a-uuid", sig)).toBeUndefined();
   const req = { ...REQ_BASE, ...REQ_CLAIM, clientId: client.id };
-  for (const bad of [{ redirectUri: "https://evil.example/cb" }, { resource: "http://m.example/mcp" }, { resource: "https://m.example/other" }])
-    await assert.rejects(svc.issueOAuthCode({ ...req, ...bad }, sig), /Invalid OAuth/);
+  await assert.rejects(svc.issueOAuthCode({ ...req, redirectUri: "https://evil.example/cb" }, sig), /Invalid OAuth/);
+  await assert.rejects(svc.issueOAuthCode({ ...req, resource: "http://m.example/mcp" }, sig), /Invalid OAuth/);
+  await assert.rejects(svc.issueOAuthCode({ ...req, resource: "https://m.example/other" }, sig), /Invalid OAuth/);
   const code = await svc.issueOAuthCode(req, sig);
   const ex = { code, clientId: client.id, redirectUri: REDIR, resource: RES, codeVerifier: VER };
   expect(await svc.exchangeOAuthCode({ ...ex, codeVerifier: "x".repeat(48) }, sig)).toBeUndefined();
@@ -117,8 +114,9 @@ async function issueFlow(svc: A.Auth, sig: AbortSignal) {
 async function rotationFlow(svc: A.Auth, sig: AbortSignal, f: Awaited<ReturnType<typeof issueFlow>>, hashes: string[]) {
   const { client, t1, code } = f;
   const rot = { refreshToken: t1.refreshToken, clientId: client.id, resource: RES };
-  for (const bad of [{ actions: ["delete"] as const }, { resource: "https://other.example/mcp" }, { clientId: crypto.randomUUID() }])
-    expect(await svc.rotateOAuthToken({ ...rot, ...bad }, sig)).toBeUndefined();
+  expect(await svc.rotateOAuthToken({ ...rot, actions: ["delete"] as const }, sig)).toBeUndefined();
+  expect(await svc.rotateOAuthToken({ ...rot, resource: "https://other.example/mcp" }, sig)).toBeUndefined();
+  expect(await svc.rotateOAuthToken({ ...rot, clientId: crypto.randomUUID() }, sig)).toBeUndefined();
   const t2 = await svc.rotateOAuthToken({ ...rot, actions: ["read"], types: ["adr"] }, sig);
   if (!t2) throw new Error("Expected rotated tokens");
   expect(t2.grantId).toBe(t1.grantId);
