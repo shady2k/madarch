@@ -11,6 +11,8 @@ export interface CatalogItem {
   readonly builtin: boolean;
   readonly plugins?: readonly string[];
   readonly requires?: readonly string[];
+  /** Hide service types from the ordinary entity directory. */
+  readonly catalogService?: boolean;
 }
 
 /** Runtime-aware entry returned by workspace.plugins; marketplace.list remains the installation catalog. */
