@@ -53,7 +53,8 @@ import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
-import { storageFixture, workspaceSlotGrants } from "../test-support/storage-fixture.ts";
+import { workspaceSlotGrants } from "../test-support/storage-fixture.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import { createMemoryAiStorage } from "../plugins/storage/ai/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 export type MockRunFn = (ctx: {
@@ -182,10 +183,10 @@ const DEFAULT_POLICY: AiPolicy = { workspaceId: "g-fill", enabled: true, profile
 const NOW = () => "2026-12-20T00:00:00.000Z";
 const makeWs = (file?: string) => {
   if (!file) return { plugins: [] as Plugin[], providers: [], has: false, lang: undefined };
-  const storage = storageFixture();
+  const storage = createWorkspaceStorage();
   const ws = createWorkspace({ stateFile: file, available: new Set() });
   const providers = [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }];
-  return { plugins: [storage.workspaceStorage.plugin, ws.plugin], providers, has: true, lang: ws.contentLanguage };
+  return { plugins: [storage.plugin, ws.plugin], providers, has: true, lang: ws.contentLanguage };
 };
 const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plugin: Plugin) => Plugin) => [
   createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
