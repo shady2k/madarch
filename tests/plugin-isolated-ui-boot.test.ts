@@ -27,7 +27,7 @@ const NON_COMPONENT_BROWSER = new Set(
 const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "ui.language-switcher": "returns null when @madarch/contract-i18n localization() is not installed",
   "ui.sheet": "closed Radix DialogPrimitive.Portal renders nothing in host until opened",
-  "view.tracker.task-move-stage": "returns null when move/stage operations are absent or stages have not loaded",
+  "entity.task.move-stage": "returns null when move/stage operations are absent or stages have not loaded",
 };
 
 type RegisteredComponent = { readonly componentId: string; readonly entry: string };
@@ -149,7 +149,7 @@ const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentCon
   route: [""],
   pages: [],
   props: minimalProps(componentId),
-  ...(componentId.startsWith("view.tracker.")
+  ...(componentId.startsWith("entity.")
     ? { objectCard: { entityKind: "task", id: "iso-1", availableOperations: [], reload: () => undefined } }
     : {}),
 });

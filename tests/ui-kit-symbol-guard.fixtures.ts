@@ -149,7 +149,7 @@ const PAIRS: readonly FixturePair[] = [
     pos: {
       [H]: `${HOME_TOK}export const p = (ok: boolean) => uiPlugin(homeUi, ok ? { slot: "component", componentId: "page.home" } : { slot: "component", componentId: "page.home" });`,
     },
-    expect: [{ rule: REG, file: L, line: 3, match: "duplicate provider for view.logs" }],
+    expect: [{ rule: REG, file: L, line: 3, match: "duplicate provider for page.logs" }],
   },
   {
     name: "array with conditional duplicate vs disjoint branches",
@@ -159,7 +159,7 @@ const PAIRS: readonly FixturePair[] = [
     pos: {
       [L]: `${LOGS_TOK}export const p = (ok: boolean) => uiPlugin(logsUi, ok ? [{ slot: "component", componentId: "page.logs" }] : [{ slot: "component", componentId: "page.logs" }, { slot: "component", componentId: "page.events" }]);`,
     },
-    expect: [{ rule: REG, file: L, line: 3, match: "duplicate provider for view.logs" }],
+    expect: [{ rule: REG, file: L, line: 3, match: "duplicate provider for page.logs" }],
   },
   {
     name: "slot page literal with componentId does not consume provider",
