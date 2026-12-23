@@ -1,67 +1,149 @@
-import { useMemo, type ReactElement } from "react";
-import { isJsonValue, type ObjectLayout, type Region } from "@madarch/contract-object";
+import { useCallback, useMemo, useState, type ReactElement } from "react";
 import {
-  resolveObjectBinding,
   selectLayout,
-  validateLayout,
-  type JsonValue,
-  type LayoutNode,
-  type ObjectRef,
+  type LayoutAvailable,
   type UiAlertProps,
-  type UiBodyItem,
-  type UiLayout,
-  type UiObjectBinding,
-  type UiObjectModel,
-  type UiObjectSchema,
+  type UiComponentContext,
+  type UiObjectCardContext,
   type UiReactComponentProps,
-  type UiRelation,
 } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
 import { BaseLayoutView, CustomLayoutView, LayoutErrorBoundary, PageFallbackAlert } from "./layout-renderer.tsx";
 import { t } from "./messages.ts";
+import type { LoadedObjectModel } from "./model.ts";
 import { computeAvailable, useObjectLoader, useTitleSync } from "./use-object-model.ts";
 
-type ObjectPageContractTypes = {
-  readonly ref: ObjectRef;
-  readonly region: Region;
-  readonly objectLayout: ObjectLayout;
-  readonly node: LayoutNode;
-  readonly value: JsonValue;
-  readonly binding: UiObjectBinding;
-  readonly schema: UiObjectSchema;
-  readonly layout: UiLayout;
-  readonly body: UiBodyItem;
-  readonly relation: UiRelation;
-  readonly model: UiObjectModel;
-  readonly editActions: ObjectEditActions;
-};
+function layoutCacheKey(loaded: LoadedObjectModel, available: LayoutAvailable): string {
+  const { model } = loaded;
+  const exts = [...available.extensions].sort().join(",");
+  const fmts = [...available.formats].sort().join(",");
+  return `${model.ref.entityKind}:${model.ref.id}:${String(model.revision)}:${model.schema.layout?.version ?? "base"}:${exts}:${fmts}`;
+}
 
-const OBJECT_PAGE_HELPERS = {
-  isJsonValue,
-  selectLayout,
-  validateLayout,
-  BaseLayoutView,
-  CustomLayoutView,
-  LayoutErrorBoundary,
-  PageFallbackAlert,
-  computeAvailable,
-  useObjectLoader,
-  useTitleSync,
-};
+function makeCardContext(
+  loaded: LoadedObjectModel,
+  operations: UiComponentContext["operations"],
+  reload: () => void,
+): UiObjectCardContext {
+  const { model } = loaded;
+  return {
+    entityKind: model.ref.entityKind,
+    id: model.ref.id,
+    revision: model.revision,
+    availableOperations: operations.map((o) => o.name),
+    reload,
+  };
+}
+
+function LayoutSwitch(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly available: LayoutAvailable;
+  readonly layoutKey: string;
+  readonly failedKey: string | null;
+  readonly card: UiObjectCardContext;
+  readonly actions: ObjectEditActions;
+  readonly onFallback: () => void;
+}): ReactElement {
+  const { context, loaded, available, layoutKey, failedKey, card, actions, onFallback } = p;
+  const selection = useMemo(() => selectLayout(loaded.model.schema, available), [loaded.model.schema, available]);
+  const baseView = <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} />;
+  if (selection.kind !== "custom" || failedKey === layoutKey) return baseView;
+  return (
+    <LayoutErrorBoundary resetKey={layoutKey} onError={onFallback} fallback={baseView}>
+      <CustomLayoutView
+        layout={selection.layout}
+        available={available}
+        context={context}
+        model={loaded.model}
+        binding={loaded.binding}
+        card={card}
+        actions={actions}
+        onFallback={onFallback}
+      />
+    </LayoutErrorBoundary>
+  );
+}
+
+function useEditActions(
+  context: UiComponentContext,
+  loaded: LoadedObjectModel,
+  onReload: () => void,
+): ObjectEditActions {
+  const [editing, setEditing] = useState(false);
+  const canEdit = Boolean(
+    context.hasReactComponent?.("view.object") &&
+    context.operations.some((op) => op.name === `${loaded.prefix}.update`),
+  );
+  return useMemo(
+    () => ({
+      loaded,
+      canEdit,
+      editing,
+      onToggleEdit: () => {
+        setEditing((v) => !v);
+      },
+      onCloseEdit: () => {
+        setEditing(false);
+      },
+      onChanged: onReload,
+    }),
+    [loaded, canEdit, editing, onReload],
+  );
+}
+
+function RenderedObject(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly onReload: () => void;
+}): ReactElement {
+  const { context, loaded, onReload } = p;
+  const available = useMemo(
+    () => computeAvailable(context, loaded.model.ref.entityKind),
+    [context, loaded.model.ref.entityKind],
+  );
+  const layoutKey = layoutCacheKey(loaded, available);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const triggerFallback = useCallback(() => {
+    setFailedKey(layoutKey);
+  }, [layoutKey]);
+  const card = useMemo(
+    () => makeCardContext(loaded, context.operations, onReload),
+    [loaded, context.operations, onReload],
+  );
+  const actions = useEditActions(context, loaded, onReload);
+  return (
+    <LayoutErrorBoundary
+      resetKey={`base:${layoutKey}`}
+      onError={() => {}}
+      fallback={<PageFallbackAlert context={context} />}
+    >
+      <LayoutSwitch
+        context={context}
+        loaded={loaded}
+        available={available}
+        layoutKey={layoutKey}
+        failedKey={failedKey}
+        card={card}
+        actions={actions}
+        onFallback={triggerFallback}
+      />
+    </LayoutErrorBoundary>
+  );
+}
 
 export default function ObjectPage({ context }: UiReactComponentProps): ReactElement {
-  const Alert = context.component<UiAlertProps>("ui.alert");
-  const target = context.activeTarget;
-  const binding = useMemo(
-    () => (target?.kind === "object" ? resolveObjectBinding(context.operations, target.ref.entityKind) : undefined),
-    [context.operations, target],
-  );
-  const _contract: Partial<ObjectPageContractTypes> = binding ? { binding } : {};
-  void _contract;
-  void OBJECT_PAGE_HELPERS;
-  return (
-    <Alert variant="warning" title={t("object")}>
-      {binding?.detail.operation ?? t("notFound")}
-    </Alert>
-  );
+  const ref = context.activeTarget?.kind === "object" ? context.activeTarget.ref : undefined;
+  const [reloadTick, setReloadTick] = useState(0);
+  const onReload = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
+  const { loaded, error } = useObjectLoader(context, ref, reloadTick);
+  useTitleSync(context, ref, loaded?.model.title, error);
+  if (!ref || error) {
+    const Alert = context.component<UiAlertProps>("ui.alert");
+    return <Alert variant="problem">{error ?? t("object-unavailable")}</Alert>;
+  }
+  if (!loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  return <RenderedObject context={context} loaded={loaded} onReload={onReload} />;
 }
