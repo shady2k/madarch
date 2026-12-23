@@ -26,4 +26,5 @@ export interface MarketplaceCatalog {
 export const marketplaceCatalog: ServiceToken<MarketplaceCatalog> = {
   name: "marketplace.catalog",
   version: "1.0.0",
+  contract: { requiredMethods: ["catalog", "builtin"], controls: { catalog: { 0: "signal" } } },
 };
