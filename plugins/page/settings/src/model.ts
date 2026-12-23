@@ -1,5 +1,6 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { parseNavigationInfo, type NavigationInfo } from "./navigation-data.ts";
 export interface WorkspaceInfo {
   readonly id: string;
   readonly name: string;
@@ -29,6 +30,7 @@ export interface SettingsData {
   readonly template: TemplateInfo | null;
   readonly plugins: readonly PluginEntry[];
   readonly sources: readonly CatalogSource[];
+  readonly navigation: NavigationInfo | null;
 }
 const optStr = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -96,16 +98,18 @@ async function readOp(context: UiComponentContext, op: string, input: object): P
   return context.invoke(op, input, context.signal).catch(() => null);
 }
 export async function loadSettingsData(context: UiComponentContext): Promise<SettingsData> {
-  const [wsRaw, tplRaw, catRaw] = await Promise.all([
+  const [wsRaw, tplRaw, catRaw, navRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
     readOp(context, "template.state", {}),
     readOp(context, "marketplace.list", { kind: "plugins" }),
+    readOp(context, "workspace.navigation", {}),
   ]);
   return {
     workspace: parseWorkspace(wsRaw),
     template: parseTemplate(tplRaw),
     plugins: parsePlugins(context, catRaw),
     sources: parseSources(catRaw),
+    navigation: parseNavigationInfo(navRaw),
   };
 }
 const templateLabels = new Map([

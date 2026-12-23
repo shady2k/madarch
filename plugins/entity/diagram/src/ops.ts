@@ -18,6 +18,7 @@ function schemaOp(): OperationSpec {
   return {
     name: "diagram.schema",
     description: "Return diagram entity type descriptor, allowed fields, enums, and relation rules",
+    locales: { en: { title: "Diagram schema" }, ru: { title: "Схема диаграммы" } },
     permission: "diagram.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -28,6 +29,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.get",
     description: "Get one diagram entity with outgoing and incoming graph relations",
+    locales: { en: { title: "Read diagram" }, ru: { title: "Чтение диаграммы" } },
     permission: "diagram.read",
     inputSchema: idSchema,
     mode: "read",
@@ -48,6 +50,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.list",
     description: "List diagrams filtered by type-specific fields or tag",
+    locales: { en: { title: "List diagrams" }, ru: { title: "Список диаграмм" } },
     permission: "diagram.read",
     inputSchema: listDiagramsSchema,
     mode: "read",
@@ -79,6 +82,7 @@ function searchOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.search",
     description: "Search diagrams by case-insensitive substring match",
+    locales: { en: { title: "Search diagrams" }, ru: { title: "Поиск диаграмм" } },
     permission: "diagram.read",
     inputSchema: searchSchema,
     mode: "read",
@@ -92,6 +96,7 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.summary",
     description: "Summarize Diagrams counts and active relations touching them",
+    locales: { en: { title: "Diagram summary" }, ru: { title: "Сводка диаграмм" } },
     permission: "diagram.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -102,6 +107,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.create",
     description: "Create a new diagram entity in the current graph",
+    locales: { en: { title: "Create diagram" }, ru: { title: "Создание диаграммы" } },
     permission: "diagram.write",
     inputSchema: createSchema,
     mode: "write",
@@ -120,6 +126,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.update",
     description: "Update fields of an existing diagram entity while preserving identity and history",
+    locales: { en: { title: "Update diagram" }, ru: { title: "Изменение диаграммы" } },
     permission: "diagram.write",
     inputSchema: updateSchema,
     mode: "write",

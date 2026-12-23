@@ -1,6 +1,7 @@
 {
   "action-failed": "Не удалось выполнить действие.",
   "an-empty-workspace-with-no-preset-entities": "Пустое пространство без преднастроенных сущностей.",
+  "content-language": "На каком языке будете писать?",
   "create-a-workspace": "Создать новое",
   "create-from-template": "Создать по шаблону",
   "from-scratch": "С нуля",
@@ -14,6 +15,7 @@
   "open-existing-workspace": "Открыть существующее",
   "open-name": "Открыть: {{name}}",
   "template": "Шаблон",
+  "translate-into": "Язык перевода (необязательно): {{language}}",
   "working": "Выполняется",
   "workspace": "Рабочее пространство",
   "workspace-name": "Название пространства"

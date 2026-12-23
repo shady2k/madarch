@@ -42,7 +42,17 @@ export interface TableSort {
   readonly direction: "asc" | "desc";
 }
 
-interface TableConfig {
+export interface TableRowActions {
+  readonly onInspect?: (selection: TableInspectEvent) => void;
+  readonly onOpen?: (id: string) => void;
+}
+
+export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {
+  const id = idField ? row[idField] : undefined;
+  return typeof id === "string" && id ? id : undefined;
+}
+
+interface TableConfig extends TableRowActions {
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
   readonly rows: readonly Record<string, unknown>[];
@@ -56,7 +66,6 @@ interface TableConfig {
   readonly emptyMessage: string;
   readonly stickyHeader: boolean;
   readonly presentation: TablePresentation;
-  readonly onInspect?: (selection: TableInspectEvent) => void;
 }
 
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -151,8 +160,10 @@ function parseSortProps(props: Readonly<Record<string, unknown>>) {
 function parseExtraProps(props: Readonly<Record<string, unknown>>) {
   const columnLabels = parseLabels(props.columnLabels);
   const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
+  const onOpen = typeof props.onOpen === "function" ? (props.onOpen as TableConfig["onOpen"]) : undefined;
   const keyColumn = optStr(props.keyColumn);
   return {
+    ...(onOpen ? { onOpen } : {}),
     ...(columnLabels ? { columnLabels } : {}),
     ...(keyColumn ? { keyColumn } : {}),
     ...(onInspect ? { onInspect } : {}),

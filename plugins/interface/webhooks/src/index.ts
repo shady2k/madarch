@@ -19,6 +19,7 @@ interface WebhooksService {
 }
 
 interface WebhooksPluginOptions {
+  readonly workspaceEnabled?: (workspaceId: string) => boolean;
   readonly routes: Readonly<Record<string, InboundWebhookRoute>>;
   readonly subscriptions: readonly WebhookSubscription[];
   readonly authorizer?: InboundWebhookAuthorizer;
@@ -64,6 +65,41 @@ function buildOutboundOptions(
   };
 }
 
+function gateWorkspace(service: WebhooksService, options: WebhooksPluginOptions): WebhooksService {
+  const { workspaceEnabled } = options;
+  if (!workspaceEnabled) return service;
+  return {
+    inbound: {
+      handle: (request) => {
+        const route = Object.hasOwn(options.routes, request.routeKey) ? options.routes[request.routeKey] : undefined;
+        if (route && !workspaceEnabled(route.workspaceId))
+          return Promise.resolve({
+            ok: false,
+            status: 404,
+            code: "ROUTE_NOT_FOUND",
+            message: "Webhook route not found",
+          });
+        return service.inbound.handle(request);
+      },
+    },
+    outbound: {
+      enqueueEvent: (event) =>
+        workspaceEnabled(event.workspaceId)
+          ? service.outbound.enqueueEvent(event)
+          : Promise.resolve({ enqueued: 0, deduplicated: 0, skipped: 1, jobKeys: [] }),
+      deliverJob: (job) =>
+        workspaceEnabled(job.workspaceId)
+          ? service.outbound.deliverJob(job)
+          : Promise.resolve({
+              status: "failed",
+              idempotencyKey: job.idempotencyKey,
+              attempts: job.attempt,
+              reason: "PLUGIN_DISABLED",
+            }),
+    },
+  };
+}
+
 export function createWebhooks(options: WebhooksPluginOptions): Plugin {
   return {
     manifest: { id: "webhooks", requires: [network.name], provides: [webhooks.name] },
@@ -72,7 +108,7 @@ export function createWebhooks(options: WebhooksPluginOptions): Plugin {
       if (!gateway) throw new Error("Missing network gateway");
       const inbound = createInboundWebhookHandler(buildInboundOptions(options, ctx.log));
       const outbound = createOutboundWebhookService(buildOutboundOptions(options, gateway, ctx.log));
-      ctx.provide(webhooks, Object.freeze({ inbound, outbound }));
+      ctx.provide(webhooks, Object.freeze(gateWorkspace({ inbound, outbound }, options)));
     },
   };
 }

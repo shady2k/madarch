@@ -79,6 +79,7 @@ function listForSourceOp(ctx: PluginContext, resolveScope: ResolveScope): Operat
   return {
     name: "saved-view.list-for-source",
     description: "List saved views attached to a collection or query source",
+    locales: { en: { title: "List saved views" }, ru: { title: "Список сохранённых представлений" } },
     permission: "saved-view.read",
     entityKind: schema.kind,
     mode: "read",
@@ -110,6 +111,7 @@ function saveViewOp(ctx: PluginContext, resolveScope: ResolveScope, now: () => s
   return {
     name: "saved-view.save",
     description: "Create or update a saved view with optimistic version check",
+    locales: { en: { title: "Save view" }, ru: { title: "Сохранение представления" } },
     permission: "saved-view.write",
     entityKind: schema.kind,
     mode: "write",

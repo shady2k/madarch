@@ -33,6 +33,9 @@ export function createOp(rt: EntityRuntime, upsert = false): OperationSpec {
   return {
     name: upsert ? "component.upsert" : "component.create",
     description: upsert ? "Fill a missing component" : "Create a new component entity in the current graph",
+    locales: upsert
+      ? { en: { title: "Save component" }, ru: { title: "Сохранение компонента" } }
+      : { en: { title: "Create component" }, ru: { title: "Создание компонента" } },
     permission: "component.write",
     inputSchema: createSchema,
     mode: "write",

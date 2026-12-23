@@ -15,6 +15,7 @@
   },
   "madarch": {
     "id": "saved-view",
+    "catalogService": true,
     "requires": [
       "graph"
     ]

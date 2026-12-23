@@ -133,10 +133,17 @@ function buildOrdered(
 const allowedKeys = (action: OrderedEdge["action"]) =>
   action === "link" ? LINK_KEYS : action === "move" ? MOVE_KEYS : UNLINK_KEYS;
 
+const PLACEMENT_TITLES: Readonly<Record<OrderedEdge["action"], readonly [string, string]>> = {
+  link: ["Link block", "Привязка блока"],
+  move: ["Move block", "Перемещение блока"],
+  unlink: ["Unlink block", "Отвязка блока"],
+};
 function placementOp(ctx: PluginContext, resolveScope: ResolveScope, action: OrderedEdge["action"]): OperationSpec {
+  const [en, ru] = PLACEMENT_TITLES[action];
   return {
     name: `block.relation.${action}`,
     description: `${action} ordered block relation`,
+    locales: { en: { title: en }, ru: { title: ru } },
     permission: "block.write",
     entityKind: schema.kind,
     mode: "write",

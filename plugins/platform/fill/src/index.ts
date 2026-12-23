@@ -17,6 +17,7 @@ type Opts = {
   agentToken?: ServiceToken<FillAgentProducer>;
   producers?: readonly AnyProducer[];
   now?: () => string;
+  producerEnabled?: (workspaceId: string, producerId: string) => boolean;
   resolveContentLanguage?: (ws: string) => string | undefined;
 };
 function sourceResolver(o: Opts, ctx: PluginContext): ResolveSrc | undefined {
@@ -46,7 +47,17 @@ export function createFill(o: Opts = {}): Plugin {
       const producers = collectProducers(o, ctx);
       const resolveSource = sourceResolver(o, ctx);
       const [lang, readTools] = [o.resolveContentLanguage, o.readTools ?? []];
-      const svc = createFillService({ ops, producers, lifecycle: ac.signal, now, ai, readTools, lang, resolveSource });
+      const svc = createFillService({
+        ops,
+        producers,
+        lifecycle: ac.signal,
+        now,
+        ai,
+        readTools,
+        lang,
+        resolveSource,
+        producerEnabled: o.producerEnabled,
+      });
       const off = reg.register(buildFillProvider(svc, o.sourceRoot), { owner: "fill", prefix: "fill" });
       ctx.effect(() => () => {
         ac.abort(new Error("Fill plugin stopped"));

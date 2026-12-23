@@ -1,44 +1,75 @@
 import { parseEmpty, parseCreate, parseOpen, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import type { MarketplaceCatalog } from "@madarch/contract-marketplace";
 import type { OperationSpec } from "@madarch/contract-operations";
-import { readCatalog, resolveComposition, selectedPlugins } from "./composition.ts";
-import type { WorkspaceRecord, WorkspaceStore } from "./store.ts";
+import { readCatalog, recordPlugins, resolveComposition, selectedPlugins } from "./composition.ts";
+import { listPlugins, type PluginPolicy } from "./plugin-policy.ts";
+import { navigationOps, type NavigationOptions } from "./navigation.ts";
+import type { WorkspaceRecord } from "./store.ts";
 
-export interface WorkspaceOptions {
-  readonly store: WorkspaceStore;
+export interface WorkspaceOptions extends NavigationOptions {
+  readonly policy?: PluginPolicy;
   readonly available: ReadonlySet<string>;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
 }
 
-export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
+const WS_LOC = {
+  list: { en: { title: "List workspaces" }, ru: { title: "Список пространств" } },
+  current: { en: { title: "Current workspace" }, ru: { title: "Текущее пространство" } },
+  trSettings: { en: { title: "Read translation settings" }, ru: { title: "Настройки перевода" } },
+};
+const readOp = (
+  name: string,
+  description: string,
+  locales: NonNullable<OperationSpec["locales"]>,
+  scope: "app" | "workspace",
+  handler: OperationSpec["handler"],
+): OperationSpec => ({
+  name,
+  description,
+  locales,
+  permission: "workspace.read",
+  scope,
+  mode: "read",
+  inputSchema: { parse: parseEmpty },
+  handler,
+});
+function pluginsOp({ store, available, policy = {} }: WorkspaceOptions, catalog: CatalogLookup) {
+  return readOp(
+    "workspace.plugins",
+    "List built-in plugins and their availability in the current workspace",
+    {
+      en: { title: "List workspace plugins" },
+      ru: { title: "Список плагинов пространства" },
+    },
+    "workspace",
+    (_input, ctx) => {
+      ctx.signal.throwIfAborted();
+      const record = store.get(ctx.workspaceId);
+      if (!record) throw new Error("Workspace not found");
+      const snapshot = catalog().builtin();
+      return Promise.resolve({
+        plugins: listPlugins(snapshot, recordPlugins(record, snapshot, policy), available, policy),
+      });
+    },
+  );
+}
+export function readOps(options: WorkspaceOptions, catalog: CatalogLookup): readonly OperationSpec[] {
+  const { store } = options;
   return [
-    {
-      name: "workspace.list",
-      description: "List workspaces and the last opened workspace id",
-      permission: "workspace.read",
-      scope: "app",
-      mode: "read",
-      inputSchema: { parse: parseEmpty },
-      handler: () => Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
-    },
-    {
-      name: "workspace.current",
-      description: "Return the currently open workspace or null",
-      permission: "workspace.read",
-      scope: "app",
-      mode: "read",
-      inputSchema: { parse: parseEmpty },
-      handler: (_input, ctx) =>
-        Promise.resolve({ workspace: ctx.workspaceId ? (store.get(ctx.workspaceId) ?? null) : null }),
-    },
-    {
-      name: "workspace.translation-settings",
-      description: "Read the source language and configured translation languages of the current workspace",
-      permission: "workspace.read",
-      scope: "workspace",
-      mode: "read",
-      inputSchema: { parse: parseEmpty },
-      handler: (_input, ctx) => {
+    pluginsOp(options, catalog),
+    navigationOps(options).read,
+    readOp("workspace.list", "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
+      Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
+    ),
+    readOp("workspace.current", "Return the currently open workspace or null", WS_LOC.current, "app", (_i, ctx) =>
+      Promise.resolve({ workspace: ctx.workspaceId ? (store.get(ctx.workspaceId) ?? null) : null }),
+    ),
+    readOp(
+      "workspace.translation-settings",
+      "Read the source language and configured translation languages of the current workspace",
+      WS_LOC.trSettings,
+      "workspace",
+      (_input, ctx) => {
         const record = store.get(ctx.workspaceId);
         if (!record) throw new Error("Workspace not found");
         return Promise.resolve({
@@ -46,38 +77,49 @@ export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
           translationLanguages: [...record.translationLanguages],
         });
       },
-    },
+    ),
   ];
 }
 
 export type CatalogLookup = () => MarketplaceCatalog;
 
-function createOp({ store, available, onActiveChange }: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
+function createSelection(request: ReturnType<typeof parseCreate>) {
+  return {
+    ...(request.template ? { template: request.template } : {}),
+    ...(request.plugins ? { enable: request.plugins } : {}),
+  };
+}
+
+function createOp(
+  { store, available, policy, onActiveChange, navigationDefaults }: WorkspaceOptions,
+  catalog: CatalogLookup,
+): OperationSpec {
   return {
     name: "workspace.create",
     description: "Create a workspace, remember it on disk, and open it",
+    locales: { en: { title: "Create workspace" }, ru: { title: "Создание пространства" } },
     permission: "workspace.write",
     scope: "app",
     mode: "write",
     inputSchema: { parse: parseCreate },
-    inputDescription: "Object with name and optional id, template, contentLanguage, plugins",
-    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en" },
+    inputDescription: "Object with name and optional id, template, contentLanguage, translationLanguages, plugins",
+    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en", translationLanguages: ["ru"] },
     handler: async (input, ctx) => {
       const request = input as ReturnType<typeof parseCreate>;
       const create = async (selection: { enable?: readonly string[] }) => {
         ctx.signal.throwIfAborted();
-        const record = store.create({ ...request, plugins: selection.enable ?? [] });
+        const navigation = navigationDefaults?.(request.template);
+        const record = store.create({
+          ...request,
+          plugins: selection.enable ?? [],
+          ...(navigation ? { navigation } : {}),
+        });
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       };
       if (!request.template && !request.plugins?.length) return create({});
       return readCatalog(catalog, ctx.signal, (snapshot) =>
-        create(
-          resolveComposition(snapshot, available, [], {
-            ...(request.template ? { template: request.template } : {}),
-            ...(request.plugins ? { enable: request.plugins } : {}),
-          }),
-        ),
+        create(resolveComposition({ catalog: snapshot, available, policy }, { plugins: [] }, createSelection(request))),
       );
     },
   };
@@ -87,6 +129,7 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
   return {
     name: "workspace.open",
     description: "Open an existing workspace and remember it as last opened",
+    locales: { en: { title: "Open workspace" }, ru: { title: "Открытие пространства" } },
     permission: "workspace.write",
     scope: "app",
     mode: "write",
@@ -103,12 +146,13 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
 }
 
 function updatePluginsOp(
-  { store, available, onActiveChange }: WorkspaceOptions,
+  { store, available, policy, onActiveChange }: WorkspaceOptions,
   catalog: CatalogLookup,
 ): OperationSpec {
   return {
     name: "workspace.update-plugins",
     description: "Enable or disable plugins and template in the current workspace",
+    locales: { en: { title: "Update workspace plugins" }, ru: { title: "Обновление плагинов пространства" } },
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
@@ -117,11 +161,9 @@ function updatePluginsOp(
       readCatalog(catalog, ctx.signal, async (snapshot) => {
         const record = store.updatePlugins(ctx.workspaceId, (current) =>
           resolveComposition(
-            snapshot,
-            available,
-            selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)),
+            { catalog: snapshot, available, policy },
+            { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
             input as ReturnType<typeof parseUpdatePlugins>,
-            current.template,
           ),
         );
         await onActiveChange?.(record);
@@ -134,6 +176,7 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
   return {
     name: "workspace.update-settings",
     description: "Update the source language and configured translation languages for the current workspace",
+    locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
@@ -154,4 +197,5 @@ export const writeOps = (options: WorkspaceOptions, catalog: CatalogLookup): rea
   openOp(options, catalog),
   updatePluginsOp(options, catalog),
   updateSettingsOp(options),
+  navigationOps(options).write,
 ];

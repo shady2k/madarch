@@ -41,13 +41,14 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/view-options": ["ui.view-options"],
   "plugins/ui/view-selector": ["ui.view-selector"],
   "plugins/ui/view-tools": ["ui.view-tools"],
+  "plugins/ui/workspace-navigation": ["ui.workspace-navigation"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
   "plugins/entity/milestone": ["entity.milestone.work"],
   "plugins/entity/person": ["entity.person.tasks"],
   "plugins/entity/task": ["entity.task.move-stage"],
-  "plugins/nav/sidebar": ["nav.sidebar"],
+  "plugins/nav/sidebar": ["nav.sidebar", "nav.sidebar.pin"],
   "plugins/page/automations": ["page.automations"],
   "plugins/page/catalog": ["page.catalog"],
   "plugins/page/home": ["page.home"],

@@ -8,9 +8,27 @@ import { writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
 type Owner = Pick<S.EntitySchema, "prefix" | "kind">;
+const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
+  schema: ["Schema", "Схема"],
+  resolve: ["Resolve", "Поиск по ключу"],
+  get: ["Read", "Чтение"],
+  list: ["List", "Список"],
+  search: ["Search", "Поиск"],
+  create: ["Create", "Создание"],
+  upsert: ["Save", "Сохранение"],
+  update: ["Update", "Изменение"],
+  delete: ["Delete", "Удаление"],
+  "relation.link": ["Link relation", "Добавление связи"],
+  "relation.unlink": ["Unlink relation", "Удаление связи"],
+};
+const opLocales = (prefix: string, action: string) => {
+  const [en, ru] = OP_TITLES[action] ?? [action, action];
+  return { en: { title: `${en} ${prefix}` }, ru: { title: `${ru} (${prefix})` } };
+};
 const op = (rt: G.Runtime, s: Owner, n: string, mode: "read" | "write", fn: Direct): OperationSpec => ({
   name: `${s.prefix}.${n}`,
   description: `${n} for ${s.prefix}`,
+  locales: opLocales(s.prefix, n),
   permission: `${s.prefix}.${mode}`,
   entityKind: s.kind,
   inputSchema: { parse: (r) => S.record(r ?? {}) },
