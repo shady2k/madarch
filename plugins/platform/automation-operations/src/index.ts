@@ -13,6 +13,7 @@ const binding = { owner: "automation-operations", prefix: "automation" };
 function operation<T>(
   name: string,
   description: string,
+  locales: O.OperationLocales,
   mode: "read" | "write",
   parse: (input: unknown) => T,
   handler: (value: T, context: O.OperationContext) => Promise<unknown>,
@@ -20,6 +21,7 @@ function operation<T>(
   return {
     name,
     description,
+    locales,
     mode,
     permission: `automation.${mode}`,
     inputSchema: { parse },
@@ -29,21 +31,50 @@ function operation<T>(
     },
   };
 }
+const AUTO_LOC = {
+  ruleList: { en: { title: "List automation rules" }, ru: { title: "Список правил автоматизации" } },
+  ruleGet: { en: { title: "Read automation rule" }, ru: { title: "Чтение правила автоматизации" } },
+  runList: { en: { title: "List automation runs" }, ru: { title: "Список запусков автоматизации" } },
+  runGet: { en: { title: "Read automation run" }, ru: { title: "Чтение запуска автоматизации" } },
+  runStart: { en: { title: "Start automation run" }, ru: { title: "Запуск автоматизации" } },
+  runCancel: { en: { title: "Cancel automation run" }, ru: { title: "Отмена запуска автоматизации" } },
+};
 function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
   return [
-    operation("automation.rule.list", "List automation rules", "read", parseEmpty, async (_, ctx) => ({
-      items: await store.listRules(ctx.workspaceId, ctx.signal),
-    })),
-    operation("automation.rule.get", "Read an automation rule", "read", parseId, async ({ id }, ctx) => ({
-      rule: (await store.getRule(ctx.workspaceId, id, ctx.signal)) ?? null,
-    })),
-    operation("automation.run.list", "List automation runs", "read", parseEmpty, async (_, ctx) => ({
+    operation(
+      "automation.rule.list",
+      "List automation rules",
+      AUTO_LOC.ruleList,
+      "read",
+      parseEmpty,
+      async (_, ctx) => ({
+        items: await store.listRules(ctx.workspaceId, ctx.signal),
+      }),
+    ),
+    operation(
+      "automation.rule.get",
+      "Read an automation rule",
+      AUTO_LOC.ruleGet,
+      "read",
+      parseId,
+      async ({ id }, ctx) => ({
+        rule: (await store.getRule(ctx.workspaceId, id, ctx.signal)) ?? null,
+      }),
+    ),
+    operation("automation.run.list", "List automation runs", AUTO_LOC.runList, "read", parseEmpty, async (_, ctx) => ({
       items: await store.listRuns(ctx.workspaceId, ctx.signal),
     })),
-    operation("automation.run.get", "Read an automation run and its progress", "read", parseId, async ({ id }, ctx) => {
-      const run = await store.getRun(ctx.workspaceId, id, ctx.signal);
-      return run ? { run, progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) } : { run: null };
-    }),
+    operation(
+      "automation.run.get",
+      "Read an automation run and its progress",
+      AUTO_LOC.runGet,
+      "read",
+      parseId,
+      async ({ id }, ctx) => {
+        const run = await store.getRun(ctx.workspaceId, id, ctx.signal);
+        return run ? { run, progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) } : { run: null };
+      },
+    ),
   ];
 }
 
@@ -58,36 +89,50 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
   return { outcome: "committed" as const, value: rule };
 }
 function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions): O.OperationSpec {
-  return operation("automation.rule.update", "Update an automation rule", "write", parseUpdate, async (input, ctx) => {
-    const { id, revision, ...patch } = input;
-    const { input: previousInput, ...current } = await ownedRule(store, id, ctx);
-    void previousInput;
-    const live = new Set(resolvePermissions(ctx));
-    const permissions = current.permissions.filter((permission) => live.has(permission));
-    return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
-  });
+  return operation(
+    "automation.rule.update",
+    "Update an automation rule",
+    { en: { title: "Update automation rule" }, ru: { title: "Обновление правила автоматизации" } },
+    "write",
+    parseUpdate,
+    async (input, ctx) => {
+      const { id, revision, ...patch } = input;
+      const { input: previousInput, ...current } = await ownedRule(store, id, ctx);
+      void previousInput;
+      const live = new Set(resolvePermissions(ctx));
+      const permissions = current.permissions.filter((permission) => live.has(permission));
+      return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
+    },
+  );
 }
 function writes(store: A.AutomationStore, resolvePermissions: ResolvePermissions): readonly O.OperationSpec[] {
   return [
-    operation("automation.rule.create", "Create an automation rule", "write", parseRule, (input, ctx) =>
-      save(
-        store,
-        {
-          ...input,
-          workspaceId: ctx.workspaceId,
-          principalId: ctx.principal.id,
-          ruleId: crypto.randomUUID(),
-          revision: crypto.randomUUID(),
-          permissions: resolvePermissions(ctx),
-        },
-        null,
-        ctx.signal,
-      ),
+    operation(
+      "automation.rule.create",
+      "Create an automation rule",
+      { en: { title: "Create automation rule" }, ru: { title: "Создание правила автоматизации" } },
+      "write",
+      parseRule,
+      (input, ctx) =>
+        save(
+          store,
+          {
+            ...input,
+            workspaceId: ctx.workspaceId,
+            principalId: ctx.principal.id,
+            ruleId: crypto.randomUUID(),
+            revision: crypto.randomUUID(),
+            permissions: resolvePermissions(ctx),
+          },
+          null,
+          ctx.signal,
+        ),
     ),
     updateRule(store, resolvePermissions),
     operation(
       "automation.rule.delete",
       "Delete an automation rule",
+      { en: { title: "Delete automation rule" }, ru: { title: "Удаление правила автоматизации" } },
       "write",
       parseRevision,
       async ({ id, revision }, ctx) => {
@@ -139,8 +184,8 @@ export function createAutomationRunOperations(): Plugin {
         return { outcome: "committed", value: { id } };
       };
       const operations = [
-        operation("automation.run.start", "Queue a run", "write", parseRevision, start),
-        operation("automation.run.cancel", "Cancel a run", "write", parseId, cancel),
+        operation("automation.run.start", "Queue a run", AUTO_LOC.runStart, "write", parseRevision, start),
+        operation("automation.run.cancel", "Cancel a run", AUTO_LOC.runCancel, "write", parseId, cancel),
       ];
       ctx.effect(() => registry.register({ ...binding, operations }, binding));
     },

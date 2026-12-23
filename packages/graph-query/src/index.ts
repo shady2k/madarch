@@ -39,23 +39,35 @@ const textInput = z
     lineEnd: line.optional(),
   })
   .refine((input) => input.lineEnd === undefined || input.lineEnd >= input.lineStart);
-const define = <T>(name: string, description: string, schema: z.ZodType<T>) =>
-  Object.freeze({ name, description, schema });
+const define = <T>(
+  name: string,
+  description: string,
+  locales: NonNullable<OperationSpec["locales"]>,
+  schema: z.ZodType<T>,
+) => Object.freeze({ name, description, locales, schema });
 const READS = Object.freeze({
-  schema: define("graph.schema", "List observed node types, fields, counts and relation types. Takes {}.", schemaInput),
+  schema: define(
+    "graph.schema",
+    "List observed node types, fields, counts and relation types. Takes {}.",
+    { en: { title: "Graph schema" }, ru: { title: "Схема графа" } },
+    schemaInput,
+  ),
   search: define(
     "graph.search",
     "Search nodes with query, type, fields, limit and cursor (all optional).",
+    { en: { title: "Search graph" }, ru: { title: "Поиск по графу" } },
     searchInput,
   ),
   show: define(
     "graph.show",
     "Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction.",
+    { en: { title: "Show record" }, ru: { title: "Просмотр записи" } },
     showInput,
   ),
   text: define(
     "graph.text",
     "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). If supplied, lineEnd must be at least lineStart (defaults to 1).",
+    { en: { title: "Read record text" }, ru: { title: "Чтение текста записи" } },
     textInput,
   ),
 });
@@ -121,12 +133,13 @@ function search(access: Access, input: z.infer<typeof searchInput>, cursors: Cur
 
 function read<T>(
   load: Load,
-  { name, description, schema }: ReturnType<typeof define<T>>,
+  { name, description, locales, schema }: ReturnType<typeof define<T>>,
   run: (access: Access, input: T) => unknown,
 ): OperationSpec {
   return Object.freeze({
     name,
     description,
+    locales,
     permission: "graph.read",
     mode: "read",
     inputSchema: schema,
