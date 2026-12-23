@@ -10,6 +10,23 @@ const entityNames = [
   ...extendedEntities,
 ];
 
+const VIEW_ENTITIES = [
+  ["collection", "Collection"],
+  ["query", "Query"],
+  ["saved-view", "SavedView"],
+] as const;
+
+const viewEntitySpecs = (contracts: string, runtime: string) =>
+  VIEW_ENTITIES.map(
+    ([d, n]) =>
+      [
+        `plugins/entity/${d}`,
+        `@madarch/plugin-entity-${d}`,
+        `entity${n},createEntity${n}`,
+        `${contracts},${runtime},packages/contracts/object`,
+      ] as const,
+  );
+
 export function entityPluginSpecs(contracts: string, runtime: string) {
   const existing = ["Adr", "Component", "Diagram", "Task"].map((name) => {
     const prefix = name.toLowerCase();
@@ -40,6 +57,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
       "entityStatement,createEntityStatement",
       `${contracts},${runtime}`,
     ] as const,
+    ...viewEntitySpecs(contracts, runtime),
   ];
 }
 
@@ -63,31 +81,13 @@ export function startPluginSpecs(api: string, ui: string) {
   ] as const;
 }
 
-const COMPOSITE_UI_PLUGINS = [
-  ["button", "Button", "buttonUi"],
-  ["badge", "Badge", "badgeUi"],
-  ["input", "Input", "inputUi"],
-  ["textarea", "Textarea", "textareaUi"],
-  ["form", "Form", "formUi"],
-  ["alert", "Alert", "alertUi"],
-  ["page-header", "PageHeader", "pageHeaderUi"],
-  ["table", "Table", "tableUi"],
-  ["card", "Card", "cardUi"],
-  ["filter-bar", "FilterBar", "filterBarUi"],
-  ["master-detail", "MasterDetail", "masterDetailUi"],
-  ["charts", "Charts", "chartsUi"],
-  ["reading-content", "ReadingContent", "readingContentUi"],
-  ["breadcrumb", "Breadcrumb", "breadcrumbUi"],
-  ["file-card", "FileCard", "fileCardUi"],
-  ["log-viewer", "LogViewer", "logViewerUi"],
-  ["sequence-view", "SequenceView", "sequenceViewUi"],
-  ["diagram-frame", "DiagramFrame", "diagramFrameUi"],
-  ["definition-list", "DefinitionList", "definitionListUi"],
-  ["evidence-panel", "EvidencePanel", "evidencePanelUi"],
-  ["statement-link", "StatementLink", "statementLinkUi"],
-  ["skeleton", "Skeleton", "skeletonUi"],
-  ["disclosure", "Disclosure", "disclosureUi"],
-] as const;
+const COMPOSITE_UI_NAMES =
+  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure view-selector view-tools view-inspector view-options collection-view".split(
+    " ",
+  );
+const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c.toUpperCase());
+const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+const COMPOSITE_UI_PLUGINS = COMPOSITE_UI_NAMES.map((dir) => [dir, pascal(dir), `${camel(dir)}Ui`] as const);
 
 function wave2PluginSpecs(ui: string, cob: string, react: { react: string }) {
   return [
@@ -148,7 +148,7 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view";
+  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/view-options,plugins/ui/collection-view";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",

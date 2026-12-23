@@ -14,7 +14,7 @@ import type {
 import { resolveBinding } from "./binding.ts";
 import { alert, element } from "./dom-host.ts";
 import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
-import type { ComponentEntry } from "./react-registry.tsx";
+import { resolveRenderer, type ComponentEntry } from "./react-registry.tsx";
 
 export type { ComponentEntry };
 export const MAX_COMPOSE_DEPTH = 16;
@@ -70,8 +70,7 @@ export async function renderNodeChildren(
   active: ReadonlySet<string>,
 ): Promise<HTMLElement[] | undefined> {
   if (!node.children?.length) return undefined;
-  const next = new Set(active);
-  next.add(node.instanceId);
+  const next = new Set([...active, node.instanceId]);
   return Promise.all(node.children.map((child) => renderNode(child, env, signal, depth + 1, next)));
 }
 const EXTRA_KEYS = [
@@ -112,6 +111,7 @@ function buildContext(
     renderComponent: (child, sig) => renderNode(child, env, sig ?? signal, depth + 1, next),
     component: env.component,
     hasReactComponent: (id) => env.components.get(id)?.framework === "react",
+    dataRenderer: (format, version) => resolveRenderer(env.components, format, version),
     ...envExtras(env),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),

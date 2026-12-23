@@ -44,6 +44,7 @@ export interface UiComponentContext {
   readonly objectExtensions?: readonly Readonly<{ extensionId: string; extension: UiObjectExtension }>[];
   readonly objectCardOptions?: UiPageDefinition["objectCard"];
   readonly hasReactComponent?: (id: string) => boolean;
+  readonly dataRenderer?: (format: string, version: string) => string | undefined;
   readonly rendererFormats?: ReadonlySet<string>;
   readonly discoveryCurrent?: boolean;
   readonly invalidateDiscovery?: () => void;

@@ -8,6 +8,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/card": ["ui.card"],
   "plugins/ui/charts": ["ui.charts"],
   "plugins/ui/choice-menu": ["ui.choice-menu"],
+  "plugins/ui/collection-view": ["ui.collection-view"],
   "plugins/ui/definition-list": ["ui.definition-list"],
   "plugins/ui/diagram-frame": ["ui.diagram-frame"],
   "plugins/ui/dialog": ["ui.dialog"],
@@ -35,6 +36,10 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/tabs": ["ui.tabs"],
   "plugins/ui/textarea": ["ui.textarea"],
   "plugins/ui/theme-default": [],
+  "plugins/ui/view-inspector": ["ui.view-inspector"],
+  "plugins/ui/view-options": ["ui.view-options"],
+  "plugins/ui/view-selector": ["ui.view-selector"],
+  "plugins/ui/view-tools": ["ui.view-tools"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {

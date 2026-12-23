@@ -162,7 +162,11 @@ export function createVersionBus() {
   };
 }
 
-function resolveRenderer(components: Map<string, ComponentEntry>, format: string, version: string): string | undefined {
+export function resolveRenderer(
+  components: ReadonlyMap<string, ComponentEntry>,
+  format: string,
+  version: string,
+): string | undefined {
   const matches = [...components].filter(
     ([, entry]) => entry.renders?.format === format && entry.renders.version === version,
   );

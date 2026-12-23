@@ -145,7 +145,26 @@ export {
   type UiTabState,
   type UiTarget,
 } from "./target.ts";
-export type { JsonValue, LayoutNode, ObjectRef } from "@madarch/contract-object";
+export type {
+  JsonValue,
+  LayoutNode,
+  ObjectRef,
+  QueryFilter,
+  QuerySort,
+  RowFieldMeta,
+  RowsResult,
+  ViewDensity,
+  ViewDisplayMode,
+  ViewSpec,
+} from "@madarch/contract-object";
+export type {
+  UiCollectionViewProps,
+  UiIntent,
+  UiViewInspectorProps,
+  UiViewOptionsProps,
+  UiViewSelectorProps,
+  UiViewToolsProps,
+} from "./collection-view.ts";
 export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";
