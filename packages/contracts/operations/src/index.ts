@@ -12,7 +12,13 @@ export interface OperationContext {
   readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
 }
-export type OperationSchema = { parse(input: unknown): unknown };
+export type OperationSchema =
+  | { parse(input: unknown): unknown }
+  | { readonly type: "object"; readonly additionalProperties: false; readonly [keyword: string]: unknown }
+  | {
+      readonly type: "array" | "string" | "integer" | "number" | "boolean" | "null";
+      readonly [keyword: string]: unknown;
+    };
 interface CollectionPresentation {
   readonly space: string;
   readonly label: string;
@@ -32,6 +38,7 @@ export interface OperationSpec extends OperationMetadata {
   readonly permission: string;
   readonly scope?: OperationScope;
   readonly inputSchema: OperationSchema;
+  readonly validate?: (input: unknown) => boolean;
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
@@ -84,6 +91,22 @@ export interface ScopedOperations {
     onRevoked: () => void,
   ): Promise<unknown>;
 }
-export const scopedOperations: ServiceToken<ScopedOperations> = { name: "operations.scoped", version: "1.0.0" };
-export const operations: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
-export const operationRegistry: ServiceToken<OperationRegistry> = { name: "operations.registry", version: "1.0.0" };
+export const scopedOperations: ServiceToken<ScopedOperations> = {
+  name: "operations.scoped",
+  version: "1.0.0",
+  contract: { requiredMethods: ["invoke"], controls: { invoke: { 4: "signal", 5: "callback" } } },
+};
+export const operations: ServiceToken<Operations> = {
+  name: "operations",
+  version: "1.0.0",
+  contract: {
+    requiredMethods: ["list", "describe", "invoke"],
+    facades: ["forClient"],
+    controls: { forClient: { 0: "client-grant" }, invoke: { 2: "signal" }, "forClient().invoke": { 2: "signal" } },
+  },
+};
+export const operationRegistry: ServiceToken<OperationRegistry> = {
+  name: "operations.registry",
+  version: "1.0.0",
+  contract: { requiredMethods: ["register"], controls: { register: { 0: "operation-provider" } } },
+};
