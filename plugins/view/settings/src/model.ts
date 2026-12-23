@@ -5,6 +5,7 @@ export interface WorkspaceInfo {
   readonly name: string;
   readonly template?: string;
   readonly contentLanguage: string;
+  readonly translationLanguages: readonly string[];
   readonly plugins: readonly string[];
 }
 export interface TemplateInfo {
@@ -37,12 +38,13 @@ function parseWorkspace(raw: unknown): WorkspaceInfo | null {
   const ws: Partial<Record<keyof WorkspaceInfo, unknown>> | undefined = record(record(raw)?.workspace);
   if (!ws || typeof ws.id !== "string") return null;
   const template = optStr(ws.template);
-  const plugins = Array.isArray(ws.plugins) ? ws.plugins.filter((p): p is string => typeof p === "string") : [];
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : []);
   return {
     id: ws.id,
     name: optStr(ws.name) ?? ws.id,
     contentLanguage: optStr(ws.contentLanguage) ?? "en",
-    plugins,
+    translationLanguages: strings(ws.translationLanguages),
+    plugins: strings(ws.plugins),
     ...(template ? { template } : {}),
   };
 }

@@ -1,4 +1,4 @@
-import { normalizeContentLanguage, parseOptionalContentLanguage } from "./language.ts";
+import { normalizeTranslationLanguages, parseOptionalContentLanguage } from "./language.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -50,8 +50,15 @@ export function parseUpdatePlugins(input: unknown) {
   return { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}), ...(template ? { template } : {}) };
 }
 
-export function parseUpdateSettings(input: unknown): { readonly contentLanguage: string } {
+export function parseUpdateSettings(input: unknown) {
   if (!isRecord(input)) throw new Error("Expected object");
-  if (Object.keys(input).some((key) => key !== "contentLanguage")) throw new Error("Unexpected settings field");
-  return { contentLanguage: normalizeContentLanguage(input.contentLanguage) };
+  const allowed = ["contentLanguage", "translationLanguages"];
+  if (Object.keys(input).some((key) => !allowed.includes(key))) throw new Error("Unexpected settings field");
+  const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
+  const raw = parseStringList(input.translationLanguages, "translationLanguages");
+  if (contentLanguage === undefined && raw === undefined) throw new Error("Expected at least one setting");
+  return {
+    ...(contentLanguage === undefined ? {} : { contentLanguage }),
+    ...(raw === undefined ? {} : { translationLanguages: normalizeTranslationLanguages(raw, "") }),
+  };
 }

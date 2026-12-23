@@ -57,8 +57,6 @@ const REPLIES: Readonly<Record<string, unknown>> = {
   "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
 };
 
-const findBtn = (root: Element, label: string) =>
-  [...root.querySelectorAll("button")].find((b) => b.textContent === label);
 const assertCleanI18n = (s: string) => {
   assert.doesNotMatch(
     s,
@@ -188,14 +186,15 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
   const admin = await mountSettings(makeWsInvoke(env, calls));
   try {
     assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
-    assert.equal(findBtn(admin.host, "English")?.getAttribute("aria-pressed"), "true");
-    assert.ok(admin.text().includes("Система управления продуктом"));
+    const input = admin.host.querySelector("input[placeholder]");
+    assert.ok(input instanceof HTMLInputElement);
+    assert.equal(input.value, "en");
     assertCleanI18n(admin.text());
     await SharedReact.act(() => {
-      findBtn(admin.host, "Русский")?.click();
+      input.value = "ru";
     });
     await SharedReact.act(async () => {
-      findBtn(admin.host, "Сохранить")?.click();
+      input.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 15));
     });
     assert.ok(calls.some((c) => c.op === "workspace.update-settings"));
@@ -211,8 +210,7 @@ async function verifyPersistedRussian(stateFile: string): Promise<void> {
     assert.equal(reloaded.workspace.contentLanguage, "ru");
     const fresh = await mountSettings(makeWsInvoke(second));
     try {
-      assert.equal(findBtn(fresh.host, "Русский")?.getAttribute("aria-pressed"), "true");
-      assert.equal(findBtn(fresh.host, "English")?.getAttribute("aria-pressed"), "false");
+      assert.equal(fresh.host.querySelector<HTMLInputElement>("input[placeholder]")?.value, "ru");
     } finally {
       await fresh.stop();
     }

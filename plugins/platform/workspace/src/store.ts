@@ -1,11 +1,17 @@
 import { readState, slugify, uniqueId, writeLocked, writeState, type RawWorkspaceRecord } from "./file-state.ts";
-import { normalizeContentLanguage, readContentLanguage, readStrictContentLanguage } from "./language.ts";
+import {
+  normalizeTranslationLanguages,
+  normalizeTranslationLanguagesLenient,
+  readContentLanguage,
+  readStrictContentLanguage,
+} from "./language.ts";
 
 export interface WorkspaceRecord {
   readonly id: string;
   readonly name: string;
   readonly template?: string;
   readonly contentLanguage: string;
+  readonly translationLanguages: readonly string[];
   readonly plugins: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -27,7 +33,8 @@ export interface UpdatePluginsInput {
 }
 
 export interface UpdateSettingsInput {
-  readonly contentLanguage: string;
+  readonly contentLanguage?: string;
+  readonly translationLanguages?: readonly string[];
 }
 
 export interface WorkspaceStore {
@@ -58,7 +65,13 @@ function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
   const contentLanguage = strict
     ? readStrictContentLanguage(r.contentLanguage)
     : readContentLanguage(r.contentLanguage);
-  return Object.freeze({ ...r, contentLanguage, plugins: Object.freeze([...r.plugins]) });
+  const rawLanguages = Array.isArray(r.translationLanguages)
+    ? r.translationLanguages.filter((tag): tag is string => typeof tag === "string" && Boolean(tag.trim()))
+    : [];
+  const translationLanguages = strict
+    ? normalizeTranslationLanguages(rawLanguages, contentLanguage)
+    : normalizeTranslationLanguagesLenient(rawLanguages, contentLanguage);
+  return Object.freeze({ ...r, contentLanguage, translationLanguages, plugins: Object.freeze([...r.plugins]) });
 }
 
 function mergePlugins(current: readonly string[], update: UpdatePluginsInput): readonly string[] {
@@ -133,10 +146,7 @@ function updateSettingsRecord(
   const idx = state.workspaces.findIndex((w) => w.id === workspaceId);
   const current = idx >= 0 ? state.workspaces[idx] : undefined;
   if (!current) throw new Error("Workspace not found");
-  const updated = freezeRecord(
-    { ...current, contentLanguage: normalizeContentLanguage(update.contentLanguage), updatedAt: now() },
-    true,
-  );
+  const updated = freezeRecord({ ...current, ...update, updatedAt: now() }, true);
   state.workspaces[idx] = updated;
   writeState(file, state);
   return updated;

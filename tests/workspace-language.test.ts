@@ -159,6 +159,29 @@ void test("legacy workspaces default contentLanguage to en and preserve it on pl
   }
 });
 
+void test("translation languages are canonical, distinct, persisted, and exclude the source", async () => {
+  const dir = makeTempDir("madarch-translations-");
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  const read = async () =>
+    (await env.call<{ workspace: { translationLanguages: string[] } }>("workspace.current", {})).workspace
+      .translationLanguages;
+  try {
+    await env.call("workspace.create", { name: "Example" });
+    assert.deepEqual(await read(), []);
+    await env.call("workspace.update-settings", { translationLanguages: [" RU ", "ru", "EN", "pt-br", "iw", "he"] });
+    assert.deepEqual(await read(), ["ru", "pt-BR", "he"]);
+    await assert.rejects(() => env.call("workspace.update-settings", { translationLanguages: ["bad tag"] }));
+    await assert.rejects(() => env.call("workspace.update-settings", { translationLanguages: null }));
+    await env.call("workspace.update-settings", { contentLanguage: "ru" });
+    assert.deepEqual(await read(), ["pt-BR", "he"]);
+    await env.call("workspace.update-settings", { translationLanguages: [] });
+    assert.deepEqual(await read(), []);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("workspace.update-settings requires workspace.write permission", async () => {
   const dir = makeTempDir("madarch-lang-perm-");
   fs.writeFileSync(
