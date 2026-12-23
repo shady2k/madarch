@@ -1,0 +1,17 @@
+{
+  "description": "Runtime environments and boundaries",
+  "field-name": "Name",
+  "field-status": "Status",
+  "field-type": "Type",
+  "field-url": "URL",
+  "menu": "Environments",
+  "rel-hostedOn:forward": "Hosted on",
+  "rel-hostedOn:inverse": "Incoming: Hosted on",
+  "rel-runs:forward": "Runs",
+  "rel-runs:inverse": "Incoming: Runs",
+  "space": "Entities",
+  "title": "Environment",
+  "value-local": "Local",
+  "value-prod": "Production",
+  "value-staging": "Staging"
+}

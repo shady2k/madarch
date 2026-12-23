@@ -1,0 +1,12 @@
+{
+  "description": "Responsibility boundaries in code",
+  "field-name": "Name",
+  "field-responsibility": "Responsibility",
+  "menu": "Modules",
+  "rel-code.module-folder:forward": "Module folder",
+  "rel-code.module-folder:inverse": "Incoming: Module folder",
+  "rel-code.module.contains:forward": "Module contains",
+  "rel-code.module.contains:inverse": "Incoming: Module contains",
+  "space": "Entities",
+  "title": "Module"
+}

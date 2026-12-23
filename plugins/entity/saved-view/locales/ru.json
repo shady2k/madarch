@@ -1,0 +1,12 @@
+{
+  "description": "Сохранённый вид коллекции или запроса",
+  "field-isDefault": "Вид по умолчанию",
+  "field-slug": "Ключ",
+  "field-settingsJson": "Настройки вида",
+  "field-ownerRefId": "Идентификатор источника",
+  "field-sourceKind": "Тип источника",
+  "field-title": "Название",
+  "menu": "Сохранённые виды",
+  "space": "Сущности",
+  "title": "Сохранённый вид"
+}

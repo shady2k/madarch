@@ -1,0 +1,14 @@
+{
+  "description": "Именованная коллекция сущностей",
+  "field-defaultColumns": "Столбцы по умолчанию",
+  "field-defaultFilterJson": "Фильтр по умолчанию",
+  "field-defaultSortJson": "Сортировка по умолчанию",
+  "field-description": "Описание",
+  "field-slug": "Ключ",
+  "field-name": "Название",
+  "field-sourceKind": "Тип источника",
+  "field-sourceOperation": "Операция источника",
+  "menu": "Коллекции",
+  "space": "Сущности",
+  "title": "Коллекция"
+}

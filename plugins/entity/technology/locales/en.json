@@ -1,0 +1,13 @@
+{
+  "description": "Language, framework, runtime or platform the product builds on",
+  "field-name": "Name",
+  "field-purpose": "Purpose",
+  "field-techVersion": "Version",
+  "menu": "Technologies",
+  "rel-dependsOn:forward": "Depends on",
+  "rel-dependsOn:inverse": "Depended on by",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "space": "Entities",
+  "title": "Technology"
+}

@@ -1,0 +1,239 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { auth, authStore, type AuthGrant, type AuthStore } from "../packages/contracts/auth/src/index.ts";
+import { mcp } from "../packages/contracts/mcp/src/index.ts";
+import { operations, type OperationProvider, type OperationSpec } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
+import { createMcp } from "../plugins/interface/mcp/src/index.ts";
+import { createWeb } from "../plugins/interface/web/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+
+const TOKEN = `client.${"a".repeat(43)}`;
+const TOKEN_HASH = createHash("sha256").update(TOKEN).digest("hex");
+const OAUTH = `oauth.${"c".repeat(43)}`;
+const OAUTH_HASH = createHash("sha256").update(OAUTH).digest("hex");
+const FAR_FUTURE = 3_600_000;
+let currentGrant: AuthGrant | undefined = {
+  grantId: "grant-1",
+  principalId: "cli",
+  workspaceId: "ws-a",
+  actions: ["read"],
+  types: ["task"],
+  expiresAt: new Date(Date.now() + FAR_FUTURE).toISOString(),
+};
+const fail = () => Promise.reject(new Error("Unexpected auth store call"));
+const store: AuthStore = {
+  createLoginCode: fail,
+  createSession: fail,
+  consumeLoginCode: fail,
+  revokeSession: fail,
+  findSession: fail,
+  findToken: (hash) => Promise.resolve(hash === TOKEN_HASH ? currentGrant : undefined),
+  issueToken: fail,
+  listTokens: fail,
+  revokeToken: fail,
+  createPairing: fail,
+  approvePairing: fail,
+  rejectPairing: fail,
+  claimPairing: fail,
+  registerOAuthClient: fail,
+  findOAuthClient: fail,
+  createOAuthCode: fail,
+  exchangeOAuthCode: fail,
+  rotateRefreshToken: fail,
+  findAccessToken: (hash) => Promise.resolve(hash === OAUTH_HASH ? currentGrant : undefined),
+  revokeOAuthToken: fail,
+};
+const storePlugin: Plugin = {
+  manifest: { id: "test-auth-store", requires: [], provides: [authStore.name] },
+  setup: (ctx) => void ctx.provide(authStore, store),
+};
+const schema = { parse: (input: unknown) => input ?? {} };
+const spec = (name: string, mode: "read" | "write", permission: string, handler?: OperationSpec["handler"]) => ({
+  name,
+  description: name,
+  mode,
+  permission,
+  inputSchema: schema,
+  handler: handler ?? (() => Promise.resolve("ok")),
+});
+const taskToken: ServiceToken<OperationProvider> = { name: "task.operations", version: "1.0.0" };
+const adrToken: ServiceToken<OperationProvider> = { name: "adr.operations", version: "1.0.0" };
+const provider = (token: ServiceToken<OperationProvider>, owner: string, prefix: string, list: OperationSpec[]) =>
+  ({
+    manifest: { id: owner, requires: [], provides: [token.name] },
+    setup: (ctx) => void ctx.provide(token, { owner, prefix, operations: list }),
+  }) satisfies Plugin;
+let writes = 0;
+const task = [
+  spec("task.list", "read", "task.read", () => Promise.resolve({ items: ["task-1"] })),
+  spec("task.create", "write", "task.write", () => {
+    writes += 1;
+    return Promise.resolve({ id: "task-new" });
+  }),
+];
+const adr = [spec("adr.list", "read", "adr.read", () => Promise.resolve({ items: ["adr-1"] }))];
+const permissions = ["task.read", "task.write"];
+const host = {
+  current: () => ({
+    principal: { id: "alice" },
+    workspaceId: "ws-a",
+    revision: "1",
+    permissions,
+    opaque: {},
+    signal: new AbortController().signal,
+  }),
+  subscribe: () => () => {},
+  permissionsFor: (id: string) => (id === "cli" ? permissions : undefined),
+};
+const bindings = [
+  { token: taskToken, owner: "task-owner", prefix: "task" },
+  { token: adrToken, owner: "adr-owner", prefix: "adr" },
+];
+async function freePort(): Promise<number> {
+  const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = probe.port ?? 0;
+  await probe.stop(true);
+  return port;
+}
+let kernel: ReturnType<typeof createKernel>;
+let origin = "";
+beforeAll(async () => {
+  const port = await freePort();
+  origin = `http://127.0.0.1:${String(port)}`;
+  const webHost = {
+    health: () => ({ live: true, ready: true }),
+    plugins: () => [],
+    port,
+    origin,
+    mcpScope: () => ({ workspaceId: "ws-a", revision: "1" }),
+  };
+  kernel = createKernel({
+    plugins: [
+      storePlugin,
+      createLocalAuth(),
+      createMcp(),
+      provider(taskToken, "task-owner", "task", task),
+      provider(adrToken, "adr-owner", "adr", adr),
+      createOperations({ host, providers: bindings }),
+      createWeb(webHost, [], false, true),
+    ],
+    grants: {
+      "test-auth-store": { read: [], provide: [authStore.name] },
+      "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
+      mcp: { read: [], provide: [mcp.name] },
+      "task-owner": { read: [], provide: [taskToken.name] },
+      "adr-owner": { read: [], provide: [adrToken.name] },
+      operations: { read: [taskToken.name, adrToken.name], provide: [operations.name] },
+      web: { read: [operations.name, auth.name, mcp.name], provide: [] },
+    },
+  });
+  await kernel.start();
+});
+afterAll(() => kernel.stop());
+const metadata = (host: string) => `Bearer resource_metadata="https://${host}/.well-known/oauth-protected-resource"`;
+function activeGrant(): AuthGrant {
+  if (!currentGrant) throw new Error("Missing test grant");
+  return currentGrant;
+}
+const rpc = (method: string, params?: object, token: string | null = TOKEN, headers: Record<string, string> = {}) =>
+  fetch(`${origin}/mcp`, {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+      ...headers,
+      ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+type Result = { result?: { tools?: { name: string }[]; structuredContent?: unknown; isError?: boolean } };
+const invoke = async (name: string) => {
+  const res = await rpc("tools/call", { name: "operations.invoke", arguments: { name, input: {} } });
+  return { status: res.status, body: (await res.json()) as Result };
+};
+
+test("rejects missing and wrong bearer tokens with protected resource metadata", async () => {
+  const expected = metadata(new URL(origin).host);
+  for (const token of [null, `client.${"b".repeat(43)}`]) {
+    const res = await rpc("tools/list", undefined, token);
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBe(expected);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  }
+  const basic = await fetch(`${origin}/mcp`, {
+    method: "POST",
+    headers: {
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+      authorization: "Basic test",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  expect(basic.status).toBe(401);
+  expect(basic.headers.get("www-authenticate")).toBe(expected);
+});
+
+test("rejects non-POST /mcp requests with 405", async () => {
+  const res = await fetch(`${origin}/mcp`);
+  expect(res.status).toBe(405);
+  expect(res.headers.get("allow")).toBe("POST");
+});
+
+test("lists tools and calls scoped operations through MCP", async () => {
+  const listed = await rpc("tools/list");
+  expect(listed.status).toBe(200);
+  const payload = (await listed.json()) as Result;
+  const tools = payload.result?.tools?.map(({ name }) => name) ?? [];
+  expect(tools).toContain("operations.list");
+  expect(tools).toContain("operations.invoke");
+  const visible = await rpc("tools/call", { name: "operations.list", arguments: {} });
+  expect(((await visible.json()) as Result).result?.structuredContent).toEqual({ operations: ["task.list"] });
+});
+
+test("restricts client operations by grant actions and types", async () => {
+  const allowed = await invoke("task.list");
+  expect(allowed.status).toBe(200);
+  expect(allowed.body.result?.isError).toBeUndefined();
+  expect(allowed.body.result?.structuredContent).toEqual({ items: ["task-1"] });
+  expect((await invoke("task.create")).body.result?.isError).toBe(true);
+  expect((await invoke("adr.list")).body.result?.isError).toBe(true);
+  expect(writes).toBe(0);
+});
+
+test("grants writes only within allowed actions and types", async () => {
+  currentGrant = { ...activeGrant(), actions: ["read", "create"], types: ["task", "adr"] };
+  const created = await invoke("task.create");
+  expect(created.body.result?.structuredContent).toEqual({ id: "task-new" });
+  expect(writes).toBe(1);
+  expect((await invoke("adr.list")).body.result?.isError).toBe(true);
+  currentGrant = { ...activeGrant(), actions: ["read"], types: ["task"] };
+});
+
+test("rejects revoked and expired client tokens", async () => {
+  const valid = activeGrant();
+  currentGrant = { ...valid, expiresAt: new Date(Date.now() - 1000).toISOString() };
+  const expired = await rpc("tools/list");
+  expect(expired.status).toBe(401);
+  expect(expired.headers.get("www-authenticate")).toBe(metadata(new URL(origin).host));
+  currentGrant = undefined;
+  const revoked = await rpc("tools/list");
+  expect(revoked.status).toBe(401);
+  currentGrant = valid;
+  expect((await rpc("tools/list")).status).toBe(200);
+});
+
+test("binds OAuth tokens to the configured canonical resource", async () => {
+  const [host, valid] = [new URL(origin).host, activeGrant()];
+  currentGrant = { ...valid, resource: `https://${host}/mcp` };
+  expect((await rpc("tools/list", undefined, OAUTH)).status).toBe(200);
+  currentGrant = { ...valid, resource: "https://other.example/mcp" };
+  const wrong = await rpc("tools/list", undefined, OAUTH);
+  expect(wrong.status).toBe(401);
+  expect(wrong.headers.get("www-authenticate")).toBe(metadata(host));
+  currentGrant = { ...valid, resource: "https://evil.example/mcp" };
+  expect((await rpc("tools/list", undefined, OAUTH, { host: "evil.example" })).status).toBe(403);
+  currentGrant = valid;
+});

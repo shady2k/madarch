@@ -1,0 +1,16 @@
+{
+  "project-map": "Project Map",
+  "loading": "Loading…",
+  "tasks": "Tasks",
+  "architecture": "Architecture",
+  "storage": "Storage",
+  "domains": "Domains and scenarios",
+  "decisions": "Decisions",
+  "work": "Work",
+  "files": "Files",
+  "changes": "What changed",
+  "questions": "Open questions",
+  "board": "Task board",
+  "empty-section": "No records yet.",
+  "unavailable-section": "Couldn't load records."
+}

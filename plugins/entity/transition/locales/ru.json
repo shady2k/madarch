@@ -1,0 +1,20 @@
+{
+  "description": "Переход из одного состояния в другое по событию и условию",
+  "field-guard": "Условие",
+  "field-name": "Имя",
+  "menu": "Переходы",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-transition-event:forward": "Событие перехода",
+  "rel-transition-event:inverse": "Вызывает переход",
+  "rel-transition-from:forward": "Исходное состояние",
+  "rel-transition-from:inverse": "Исходящий переход",
+  "rel-transition-machine:forward": "Конечный автомат",
+  "rel-transition-machine:inverse": "Содержит переход",
+  "rel-transition-to:forward": "Целевое состояние",
+  "rel-transition-to:inverse": "Входящий переход",
+  "rel-triggers:forward": "Вызывает",
+  "rel-triggers:inverse": "Вызывается",
+  "space": "Сущности",
+  "title": "Переход"
+}

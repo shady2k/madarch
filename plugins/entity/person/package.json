@@ -1,0 +1,20 @@
+{
+  "name": "@madarch/plugin-person",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "@madarch/entity-runtime": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "person",
+    "requires": [
+      "graph"
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
+type McpOperations = {
+  list(): readonly string[] | Promise<readonly string[]>;
+  describe(name: string): OperationDescriptor | undefined | Promise<OperationDescriptor | undefined>;
+  invoke: Operations["invoke"];
+};
+const generic = { type: "object" as const, additionalProperties: true };
+const noInput = { type: "object" as const, additionalProperties: false };
+const discovery = [
+  { name: "operations.list", description: "List permitted operations.", inputSchema: noInput },
+  { name: "operations.describe", description: "Describe a permitted operation using {name}.", inputSchema: generic },
+  { name: "operations.invoke", description: "Call a permitted operation using {name, input}.", inputSchema: generic },
+];
+const graphNames = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+export async function listTools(ops: McpOperations) {
+  const names = new Set(await ops.list());
+  return {
+    tools: [
+      ...discovery,
+      ...graphNames
+        .filter((name) => names.has(name))
+        .map((name) => ({ name, description: name, inputSchema: name === "graph.schema" ? noInput : generic })),
+    ],
+  };
+}
+export async function invokeTool(
+  ops: McpOperations,
+  name: string,
+  args: Readonly<Record<string, unknown>> & { readonly name?: unknown; readonly input?: unknown },
+  signal: AbortSignal,
+): Promise<unknown> {
+  if (name === "operations.list") return { operations: await ops.list() };
+  if (name !== "operations.describe" && name !== "operations.invoke") return ops.invoke(name, args, signal);
+  if (typeof args.name !== "string") throw new Error("Expected operation name");
+  if (name === "operations.invoke") return ops.invoke(args.name, args.input ?? {}, signal);
+  const descriptor = await ops.describe(args.name);
+  if (!descriptor) throw new Error("Operation not found");
+  return descriptor;
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Saved view configuration for a collection or query",
+  "field-isDefault": "Default view",
+  "field-slug": "Key",
+  "field-settingsJson": "View settings",
+  "field-ownerRefId": "Source ID",
+  "field-sourceKind": "Source kind",
+  "field-title": "Title",
+  "menu": "Saved views",
+  "space": "Entities",
+  "title": "Saved view"
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Product or service seen from outside",
+  "field-description": "Description",
+  "field-name": "Name",
+  "menu": "Software systems",
+  "rel-architecture.serves-domain:forward": "Serves domain",
+  "rel-architecture.serves-domain:inverse": "Served by system",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-software-system.contains:forward": "Contains",
+  "rel-software-system.contains:inverse": "Contained in",
+  "space": "Entities",
+  "title": "Software system"
+}

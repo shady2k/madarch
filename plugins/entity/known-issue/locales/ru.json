@@ -1,0 +1,14 @@
+{
+  "description": "Понятый дефект или ограничение с рекомендациями для пользователей",
+  "field-fix": "Обходное решение",
+  "field-issueCommand": "Команда",
+  "field-name": "Имя",
+  "field-symptom": "Симптом",
+  "menu": "Известные проблемы",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-refines:forward": "Уточняет",
+  "rel-refines:inverse": "Уточняется",
+  "space": "Сущности",
+  "title": "Известная проблема"
+}

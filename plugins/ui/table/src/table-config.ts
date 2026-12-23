@@ -1,0 +1,177 @@
+import { enumLabel, messages } from "@madarch/contract-i18n";
+import { record, type UiBadgeVariant, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+
+const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
+  outline: "outline",
+  solid: "solid",
+  neutral: "neutral",
+  arch: "arch",
+  code: "code",
+  proc: "proc",
+  key: "key",
+  attention: "attention",
+};
+const isBadgeVariant = (v: unknown): v is UiBadgeVariant => typeof v === "string" && Object.hasOwn(VARIANTS, v);
+const EMPTY_SET: ReadonlySet<string> = new Set();
+
+export interface TablePresentation {
+  readonly badgeColumns: ReadonlySet<string>;
+  readonly mobileColumns: ReadonlySet<string>;
+  readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
+  readonly titleField?: string;
+}
+
+export function badgeVariant(value: string, variants?: Readonly<Record<string, UiBadgeVariant>>): UiBadgeVariant {
+  const mapped = variants?.[value.trim().toLowerCase()];
+  return isBadgeVariant(mapped) ? mapped : "neutral";
+}
+
+export function cellVisibility(column: string, colIdx: number, mobileColumns: ReadonlySet<string> = EMPTY_SET): string {
+  return colIdx === 0 || mobileColumns.has(column.toLowerCase()) ? "" : "hidden md:table-cell";
+}
+
+export interface TableInspectEvent {
+  readonly row: Record<string, unknown>;
+  readonly column: string;
+  readonly value: unknown;
+}
+
+export interface TableSort {
+  readonly field: string;
+  readonly direction: "asc" | "desc";
+}
+
+interface TableConfig {
+  readonly columns: readonly string[];
+  readonly columnLabels?: Readonly<Record<string, string>>;
+  readonly rows: readonly Record<string, unknown>[];
+  readonly operation?: string;
+  readonly idField?: string;
+  readonly keyColumn?: string;
+  readonly density: "normal" | "compact";
+  readonly sort?: TableSort;
+  readonly sortableColumns?: ReadonlySet<string>;
+  readonly onSort?: (field: string) => void;
+  readonly emptyMessage: string;
+  readonly stickyHeader: boolean;
+  readonly presentation: TablePresentation;
+  readonly onInspect?: (selection: TableInspectEvent) => void;
+}
+
+const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+
+function parseStringSet(raw: unknown): ReadonlySet<string> {
+  if (!Array.isArray(raw)) return EMPTY_SET;
+  return new Set(raw.filter((v): v is string => typeof v === "string" && v.length > 0).map((v) => v.toLowerCase()));
+}
+
+function parseVariants(raw: unknown): Readonly<Record<string, UiBadgeVariant>> {
+  const map = record(raw);
+  if (!map) return {};
+  const entries = Object.entries(map).filter((entry): entry is [string, UiBadgeVariant] => isBadgeVariant(entry[1]));
+  return Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
+}
+
+function parsePresentation(props: Readonly<Record<string, unknown>>): TablePresentation {
+  const titleField = optStr(props.titleField);
+  return {
+    badgeColumns: parseStringSet(props.badgeColumns),
+    mobileColumns: parseStringSet(props.mobileColumns),
+    statusVariants: parseVariants(props.statusVariants),
+    ...(titleField ? { titleField } : {}),
+  };
+}
+
+function parseRows(raw: unknown): readonly Record<string, unknown>[] {
+  const list: unknown = record(raw)?.items ?? raw;
+  return Array.isArray(list) ? list.map((item) => record(item) ?? { value: item }) : [];
+}
+
+function parseColumns(raw: unknown, rows: readonly Record<string, unknown>[]): readonly string[] {
+  const cols = Array.isArray(raw) ? raw.filter((c): c is string => typeof c === "string" && c.length > 0) : [];
+  return cols.length ? cols : rows[0] ? Object.keys(rows[0]) : [];
+}
+
+function parseLabels(raw: unknown): Readonly<Record<string, string>> | undefined {
+  const map = record(raw);
+  if (!map) return undefined;
+  const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+const optField = (key: "operation" | "idField", val: unknown) => {
+  const s = optStr(val);
+  return s ? { [key]: s } : {};
+};
+
+function entityFieldLabel(
+  context: UiComponentContext,
+  operation: string | undefined,
+  column: string,
+): string | undefined {
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  const locales = descriptor?.collection?.locales;
+  const fieldKey = `field-${column}`;
+  return descriptor && locales?.en?.[fieldKey] ? messages(`entity.${descriptor.owner}`, locales)(fieldKey) : undefined;
+}
+
+export function headerLabel(
+  context: UiComponentContext,
+  operation: string | undefined,
+  column: string,
+  overrides?: Readonly<Record<string, string>>,
+): string {
+  return overrides?.[column] ?? entityFieldLabel(context, operation, column) ?? column;
+}
+
+export function displayValue(context: UiComponentContext, operation: string | undefined, label: string): string {
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  return descriptor ? enumLabel(descriptor.owner, descriptor.collection?.locales, label) : label;
+}
+
+function parseSort(raw: unknown): TableSort | undefined {
+  const obj = record(raw);
+  const field = optStr(obj?.field);
+  const dir = obj?.direction;
+  return field && (dir === "asc" || dir === "desc") ? { field, direction: dir } : undefined;
+}
+
+function parseSortProps(props: Readonly<Record<string, unknown>>) {
+  const sort = parseSort(props.sort);
+  const sortableColumns = Array.isArray(props.sortableColumns) ? parseStringSet(props.sortableColumns) : undefined;
+  const onSort = typeof props.onSort === "function" ? (props.onSort as TableConfig["onSort"]) : undefined;
+  return {
+    ...(sort ? { sort } : {}),
+    ...(sortableColumns ? { sortableColumns } : {}),
+    ...(onSort ? { onSort } : {}),
+  };
+}
+
+function parseExtraProps(props: Readonly<Record<string, unknown>>) {
+  const columnLabels = parseLabels(props.columnLabels);
+  const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
+  const keyColumn = optStr(props.keyColumn);
+  return {
+    ...(columnLabels ? { columnLabels } : {}),
+    ...(keyColumn ? { keyColumn } : {}),
+    ...(onInspect ? { onInspect } : {}),
+    density: props.density === "compact" ? ("compact" as const) : ("normal" as const),
+  };
+}
+
+export function readConfig(context: UiReactComponentProps["context"]): TableConfig {
+  const props = context.props ?? {};
+  const rows = parseRows(props.rows ?? context.data);
+  return {
+    columns: parseColumns(props.columns, rows),
+    rows,
+    ...optField("operation", props.operation),
+    ...optField("idField", props.idField),
+    ...parseExtraProps(props),
+    ...parseSortProps(props),
+    emptyMessage: optStr(props.emptyMessage) ?? t("no-matching-records"),
+    stickyHeader: props.stickyHeader === true,
+    presentation: parsePresentation(props),
+  };
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@madarch/plugin-marketplace-storage",
+  "private": true,
+  "type": "module",
+  "madarch": {
+    "id": "marketplace-storage"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-marketplace-files": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}
