@@ -1,0 +1,91 @@
+import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
+import type { Host } from "./host.ts";
+
+export const RUN_TTL_MS = 60 * 60 * 1000;
+type TranslateFn = NonNullable<Parameters<typeof createQueuedAutomation>[1]>;
+type TranslateEvent = Parameters<TranslateFn>[0];
+type Status = "completed" | "failed" | "partial" | "cancelled" | "skipped" | "unknown" | "revoked" | "denied";
+
+function triggerAccess(host: Host, event: TranslateEvent) {
+  const access = host.current();
+  if (!access.workspaceId || access.workspaceId !== event.workspaceId || !access.principal.id) return undefined;
+  return { workspaceId: access.workspaceId, principalId: access.principal.id, permissions: access.permissions };
+}
+
+function translationAuthority(
+  workspaceId: string,
+  principalId: string,
+  eventId: string,
+  allowed: string[],
+  writes: string[],
+) {
+  const runId = `translation:${eventId}`;
+  return {
+    ruleId: "translation",
+    workspaceId,
+    principalId,
+    runId,
+    runPrincipal: {
+      runId,
+      workspaceId,
+      principalId,
+      automationId: "translation",
+      expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
+      allowedOperations: allowed,
+      writeOperations: ["translation.run", ...writes],
+    },
+  };
+}
+
+export function createTranslationTrigger(host: Host, entityPrefixes: readonly string[]): TranslateFn {
+  const reads = [
+    "workspace.translation-settings",
+    ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.translation.read`]),
+  ];
+  const writes = entityPrefixes.map((prefix) => `${prefix}.translation.write`);
+  const allowed = ["translation.run", ...writes, ...reads];
+  return async (event, signal, scoped) => {
+    const access = triggerAccess(host, event);
+    if (!access) return "skipped";
+    const revoked = new AbortController();
+    const authority = translationAuthority(access.workspaceId, access.principalId, event.id, allowed, writes);
+    const combined = AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]);
+    try {
+      const result = await scoped.invoke(
+        authority,
+        access.permissions,
+        "translation.run",
+        event.payload,
+        combined,
+        () => {
+          revoked.abort();
+        },
+      );
+      return statusOf(result, revoked.signal.aborted, signal.aborted);
+    } catch (error) {
+      return failureStatus(error, revoked.signal.aborted, signal.aborted);
+    }
+  };
+}
+
+function committedStatus(value?: { status?: unknown }): Status {
+  const status = value?.status;
+  return status === "failed" || status === "partial" || status === "cancelled" || status === "skipped"
+    ? status
+    : "completed";
+}
+
+const stopStatus = (revoked: boolean, aborted: boolean) => (revoked ? "revoked" : aborted ? "cancelled" : undefined);
+export function statusOf(result: unknown, revoked: boolean, aborted: boolean): Status {
+  const stopped = stopStatus(revoked, aborted);
+  const receipt = result as { outcome?: unknown; value?: { status?: unknown } } | null | undefined;
+  if (receipt?.outcome === "unknown") return "unknown";
+  if (stopped) return stopped;
+  if (receipt?.outcome === "committed") return committedStatus(receipt.value);
+  return receipt?.outcome === "rolled_back" ? "failed" : "completed";
+}
+export function failureStatus(error: unknown, revoked: boolean, aborted: boolean): Status {
+  if (revoked) return "revoked";
+  if (aborted) return "cancelled";
+  return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
+}

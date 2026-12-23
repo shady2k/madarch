@@ -13,7 +13,7 @@ import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
-import { createTranslationTrigger } from "./translation.ts";
+import { createTranslationTrigger, failureStatus, statusOf } from "./automation-trigger.ts";
 
 import { scopedOperations, type RuleAuthority, type ScopedOperations } from "@madarch/contract-operations";
 
@@ -24,7 +24,6 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const RUN_TTL_MS = 60 * 60 * 1000;
 const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
 function executeWith(entityPrefixes: readonly string[]): Parameters<typeof createQueuedAutomation>[0] {
   const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
@@ -33,47 +32,20 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
     const { workspaceId, principalId, ruleId } = rule;
     const { runId } = run;
     const isFill = rule.operation === "fill.run";
-    const isTranslation = rule.operation === "translation.run";
-    const translationReads = [
-      "workspace.translation-settings",
-      ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.translation.read`]),
-    ];
-    const translationWrites = entityPrefixes.map((prefix) => `${prefix}.translation.write`);
-    const writeOperations = [
-      rule.operation,
-      ...(isFill ? fillWrites : []),
-      ...(isTranslation ? translationWrites : []),
-    ];
+    const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
     const runPrincipal = {
       runId,
       workspaceId,
       principalId,
       automationId: ruleId,
       expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-      allowedOperations: [...writeOperations, ...(isFill ? fillReads : []), ...(isTranslation ? translationReads : [])],
+      allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
       writeOperations,
     };
     const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };
     await report({ at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } });
     return invokeRule(scoped, authority, rule, AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]), report);
   };
-}
-
-function committedStatus(value?: { status?: unknown }) {
-  const status = value?.status;
-  return status === "failed" || status === "partial" || status === "cancelled" || status === "skipped"
-    ? status
-    : "completed";
-}
-
-const stopStatus = (revoked: boolean, aborted: boolean) => (revoked ? "revoked" : aborted ? "cancelled" : undefined);
-export function statusOf(result: unknown, revoked: boolean, aborted: boolean) {
-  const stopped = stopStatus(revoked, aborted);
-  const receipt = result as { outcome?: unknown; value?: { status?: unknown } } | null | undefined;
-  if (receipt?.outcome === "unknown") return "unknown";
-  if (stopped) return stopped;
-  if (receipt?.outcome === "committed") return committedStatus(receipt.value);
-  return receipt?.outcome === "rolled_back" ? "failed" : "completed";
 }
 
 async function recordUsage(result: unknown, report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>) {
@@ -99,12 +71,6 @@ async function invokeRule(
     return failureStatus(error, revoked.signal.aborted, signal.aborted);
   }
 }
-export function failureStatus(error: unknown, revoked: boolean, aborted: boolean) {
-  if (revoked) return "revoked";
-  if (aborted) return "cancelled";
-  return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
-}
-
 export function automationWiring(host: Host, enabled: boolean, worker: boolean, fillPrefixes: readonly string[]) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
   return {
