@@ -8,3 +8,11 @@ export type {
   ObjectRef,
   Region,
 } from "./types.ts";
+export {
+  extractBodyFields,
+  extractFieldRules,
+  extractRelationMeta,
+  extractSchemaIdentity,
+  parseRawBodyItems,
+} from "./normalize.ts";
+export { isJsonValue } from "./validate.ts";

@@ -40,3 +40,11 @@ export interface ObjectBodyField {
   readonly field: string;
   readonly format: string;
 }
+
+export interface ObjectPresentation {
+  readonly version: "1.0.0";
+  readonly bodyFields: readonly ObjectBodyField[];
+  readonly acceptsBlocks: boolean;
+  readonly selfEmbed?: true;
+  readonly layout?: ObjectLayout;
+}
