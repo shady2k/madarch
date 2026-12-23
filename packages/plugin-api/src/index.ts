@@ -1,11 +1,11 @@
 export type Disposable = () => void | Promise<void>;
+type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | readonly string[];
+
 interface ServiceContract {
   readonly requiredMethods?: readonly string[];
   readonly nested?: readonly string[];
   readonly facades?: readonly string[];
-  readonly controls?: Readonly<
-    Record<string, Readonly<Record<number, "signal" | "callback" | "handle" | "operation-provider">>>
-  >;
+  readonly controls?: Readonly<Record<string, Readonly<Record<number, ControlArgument>>>>;
 }
 export type ServiceToken<T> = {
   readonly name: string;

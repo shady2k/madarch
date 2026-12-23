@@ -32,17 +32,23 @@ function compile(schema: unknown): (input: unknown) => void {
   };
 }
 
+function hasCallbacks(value: unknown, methods: readonly string[]): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return methods.every((method) => typeof Reflect.get(value, method) === "function");
+}
+
+// The registry validates this host-only declaration (which carries legacy parsers and handlers).
+function isOperationProvider(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return Array.isArray((value as { operations?: unknown }).operations);
+}
+
 function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown): boolean {
   if (kind === "signal") return value instanceof AbortSignal;
   if (kind === "callback") return typeof value === "function";
   if (kind === "handle") return typeof value === "symbol";
-  // The registry validates this host-only declaration (which carries legacy parsers and handlers).
-  return (
-    kind === "operation-provider" &&
-    !!value &&
-    typeof value === "object" &&
-    Array.isArray((value as { operations?: unknown }).operations)
-  );
+  if (kind && typeof kind !== "string") return hasCallbacks(value, kind);
+  return kind === "operation-provider" && isOperationProvider(value);
 }
 
 /** @public */
