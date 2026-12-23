@@ -4,9 +4,9 @@ import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-
 
 const LONG_MILESTONE =
   "Dogfooding madarch kernel-v2: verification milestone with an extremely long title that wraps inside menu";
-const MS_SEL = "main#workspace[data-page='object'][data-route='collection/milestone.list'] h1";
+const MS_SEL = "main#workspace[data-page='object'][data-route='object/milestone'] h1";
 const COL_SEL = "main#workspace[data-page='collection'][data-route='collection/milestone.list'] h1";
-const TASK_SEL = "main#workspace[data-page='object'][data-route='collection/task.list'] h1";
+const TASK_SEL = "main#workspace[data-page='object'][data-route='object/work.task'] h1";
 
 type Pt = { x: number; y: number };
 interface PageMetrics {
@@ -195,11 +195,11 @@ async function assertMobileViewport(page: CdpPage, url: string, ids: { milestone
   assert.equal(home.dividerDisplay, "none");
   assert.ok(home.switcherWidth >= 96 && home.switcherRight <= 390, `switcher ${String(home.switcherWidth)}px`);
   assert.ok(home.switcherLabelWidth >= 60, `switcher label unreadable: ${String(home.switcherLabelWidth)}px`);
-  await openRoute(page, url, `#collection/milestone.list/${ids.milestoneId}`, MS_SEL);
+  await openRoute(page, url, `#object/milestone/${ids.milestoneId}`, MS_SEL);
   assert.equal((await measurePage(page)).h1FontSize, "21px");
   await openRoute(page, url, "#collection/milestone.list", COL_SEL);
   assert.equal((await measurePage(page)).h1FontSize, "21px");
-  await openRoute(page, url, `#collection/task.list/${ids.taskId}`, TASK_SEL);
+  await openRoute(page, url, `#object/work.task/${ids.taskId}`, TASK_SEL);
   assert.equal((await measurePage(page)).h1FontSize, "21px");
   await measureOpenTargetMenu(page, 390);
 }
@@ -211,8 +211,9 @@ async function assertDesktopViewport(page: CdpPage, url: string, ids: { mileston
   assert.equal(home.h1FontSize, "26px");
   assert.ok(home.switcherLabelScrollWidth <= home.switcherLabelClientWidth + 1, "desktop switcher label truncated");
   await openRoute(page, url, `#collection/milestone.list/${ids.milestoneId}`, MS_SEL);
+  await page.waitFor(`location.hash === ${JSON.stringify(`#object/milestone/${ids.milestoneId}`)}`);
   assert.equal((await measurePage(page)).h1FontSize, "26px");
-  await openRoute(page, url, `#collection/task.list/${ids.taskId}`, TASK_SEL);
+  await openRoute(page, url, `#object/work.task/${ids.taskId}`, TASK_SEL);
   assert.equal((await measurePage(page)).h1FontSize, "26px");
   await measureOpenTargetMenu(page, 1440);
 }

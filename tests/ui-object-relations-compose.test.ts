@@ -47,6 +47,7 @@ const OPS: readonly OperationDescriptor[] = [
   {
     name: "task.list",
     owner: "task",
+    entityKind: "work.task",
     description: "Tasks",
     collection: {
       space: "Entities",
@@ -115,7 +116,7 @@ async function renderObjectViaCompose(withRelations: boolean): Promise<{
 void test("renderComponent wires hasReactComponent so object-page mounts view.relations when present and FallbackRelations when absent", async () => {
   const withRel = await renderObjectViaCompose(true);
   try {
-    const link = withRel.host.querySelector('a[href="#collection/task.list/task-2"]');
+    const link = withRel.host.querySelector('a[href="#object/work.task/task-2"]');
     assert.ok(link, "expected view.relations to resolve and render a link to task-2");
     assert.equal(link.textContent, "Target Task Title");
     assert.equal(withRel.host.textContent.includes("Component unavailable"), false);
@@ -126,7 +127,7 @@ void test("renderComponent wires hasReactComponent so object-page mounts view.re
   const withoutRel = await renderObjectViaCompose(false);
   try {
     assert.equal(
-      withoutRel.host.querySelector('a[href="#collection/task.list/task-2"]'),
+      withoutRel.host.querySelector('a[href="#object/work.task/task-2"]'),
       null,
       "expected FallbackRelations instead of view.relations link when view.relations is absent",
     );

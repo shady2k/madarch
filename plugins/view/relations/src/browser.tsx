@@ -1,7 +1,7 @@
 import { t } from "./messages.ts";
 import { type ReactElement } from "react";
 import {
-  hashHref,
+  objectHrefForOperation,
   record,
   text,
   type RelationReference,
@@ -36,11 +36,11 @@ function reference(value: unknown): RelationReference | undefined {
   };
 }
 
-function toCardItem(entry: unknown) {
+function toCardItem(entry: unknown, operations: UiComponentContext["operations"]) {
   const target = reference(entry);
   if (!target) return { label: text(entry) };
   const label = target.label ?? target.id;
-  const href = target.collection ? hashHref("collection", target.collection, target.id) : undefined;
+  const href = target.collection ? objectHrefForOperation(operations, target.collection, target.id) : undefined;
   const meta = target.relation ? `(${target.relation})` : undefined;
   return { label, ...(href ? { href } : {}), ...(meta ? { meta } : {}) };
 }
@@ -56,7 +56,9 @@ function RelationGroup({
 }): ReactElement {
   const Card = context.component("ui.card");
   const entries: unknown[] = Array.isArray(references) ? references : [];
-  return <Card title={label} items={entries.map(toCardItem)} emptyMessage={t("no-links")} />;
+  return (
+    <Card title={label} items={entries.map((e) => toCardItem(e, context.operations))} emptyMessage={t("no-links")} />
+  );
 }
 
 export default function RelationsView({

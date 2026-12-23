@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
-  hashHref,
+  objectHrefForOperation,
   record,
   type UiComponentContext,
   type UiInputProps,
@@ -108,9 +108,10 @@ function SourceList({ context, section, sources, query }: ListProps): ReactEleme
   if (!matches.length) return <p role="status">{t("no-match")}</p>;
   return (
     <div className="grid gap-2">
-      {matches.map(({ id, title, reference }) => (
-        <Card key={id} title={title} href={hashHref("collection", section.operation, id)} meta={reference} />
-      ))}
+      {matches.map(({ id, title, reference }) => {
+        const href = objectHrefForOperation(context.operations, section.operation, id);
+        return <Card key={id} title={title} {...(href ? { href } : {})} meta={reference} />;
+      })}
     </div>
   );
 }

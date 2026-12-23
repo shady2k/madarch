@@ -192,6 +192,7 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
     {
       name: "file.list",
       owner: "file",
+      entityKind: "code.file",
       description: "Files",
       collection: { space: "S", label: "Files", columns: ["path"] },
     },
@@ -212,7 +213,7 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
   assert.equal(revBadge.textContent, "madarch · ec082c0");
   const heading = homeEl.querySelector("section.home-reading-group h3");
   assert.ok(heading?.className.includes("--font-sans") && !heading.className.includes("--font-serif"));
-  const link = homeEl.querySelector(`section.home-reading-group a[href^="#collection/file.list/"]`);
+  const link = homeEl.querySelector(`section.home-reading-group a[href^="#object/code.file/"]`);
   assert.ok(link?.querySelector("span span span")?.className.includes("font-medium"));
   assert.ok(link?.querySelector(`svg[data-icon="arrow-right"]`));
 });
