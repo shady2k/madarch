@@ -13,13 +13,25 @@ import {
   type OAuthRoute,
 } from "./oauth-params.ts";
 
-const tokenResponse = (tokens: OAuthTokens): Response =>
-  json({
+const sameSet = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((value) => right.includes(value));
+
+function scopeOf(tokens: OAuthTokens, known: readonly string[]): string | undefined {
+  const defaultActions = tokens.actions.length === 1 && tokens.actions[0] === "read";
+  if (defaultActions && sameSet(tokens.types, known)) return undefined;
+  return [...tokens.actions, ...tokens.types].join(" ");
+}
+
+const tokenResponse = (tokens: OAuthTokens, known: readonly string[]): Response => {
+  const scope = scopeOf(tokens, known);
+  return json({
     access_token: tokens.accessToken,
     token_type: "Bearer",
     expires_in: tokens.expiresIn,
     refresh_token: tokens.refreshToken,
+    ...(scope !== undefined ? { scope } : {}),
   });
+};
 
 async function knownClient(fields: Fields, auth: Auth, signal: AbortSignal): Promise<string | undefined> {
   const clientId = field(fields, "client_id", "clientId");
@@ -67,7 +79,7 @@ async function exchangeCode(fields: Fields, route: OAuthRoute, auth: Auth, signa
   } catch {
     tokens = undefined;
   }
-  return tokens ? tokenResponse(tokens) : oauthError("invalid_grant", 400);
+  return tokens ? tokenResponse(tokens, route.types()) : oauthError("invalid_grant", 400);
 }
 
 function parseOptionalField<T>(
@@ -147,7 +159,7 @@ async function refreshToken(fields: Fields, route: OAuthRoute, auth: Auth, signa
   } catch {
     tokens = undefined;
   }
-  return tokens ? tokenResponse(tokens) : oauthError("invalid_grant", 400);
+  return tokens ? tokenResponse(tokens, route.types()) : oauthError("invalid_grant", 400);
 }
 
 export async function tokenRequest(request: Request, route: OAuthRoute, auth: Auth): Promise<Response> {

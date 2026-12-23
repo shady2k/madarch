@@ -6,6 +6,7 @@ export type OAuthRoute = Readonly<{
   readonly scope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
   readonly types: () => readonly string[];
   readonly resource: string;
+  readonly origin?: string;
 }>;
 const ACTION_NAMES = new Set(["read", "create", "update", "delete"]);
 const RESPONSE_CODE: string = "code";
@@ -61,18 +62,16 @@ export function parseTypes(value: unknown): string[] | undefined {
   return unique.every((item) => text(item) && !item.includes("*")) ? unique : undefined;
 }
 
-function fromSearch(params: URLSearchParams): Fields {
-  const fields: Record<string, string | string[]> = {};
+function fromSearch(params: URLSearchParams): Fields | undefined {
+  const fields: Record<string, string> = {};
   for (const [key, value] of params.entries()) {
-    const existing = fields[key];
-    if (existing === undefined) fields[key] = value;
-    else if (Array.isArray(existing)) existing.push(value);
-    else fields[key] = [existing, value];
+    if (Object.hasOwn(fields, key)) return undefined;
+    fields[key] = value;
   }
   return fields;
 }
 
-export function queryFields(url: URL): Fields {
+export function queryFields(url: URL): Fields | undefined {
   return fromSearch(url.searchParams);
 }
 
@@ -105,7 +104,8 @@ export async function readFields(request: Request): Promise<Fields | undefined> 
   return readForm(request);
 }
 
-export function mergeFields(query: Fields, body: Fields): Fields {
+export function mergeFields(query: Fields, body: Fields): Fields | undefined {
+  if (Object.keys(body).some((key) => Object.hasOwn(query, key))) return undefined;
   return { ...query, ...body };
 }
 

@@ -99,7 +99,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
       const hostname = listenerHost(host);
       const origin = bindOrigin(host, hostname, host.port);
       const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
-      const oauthRoute = route ? oauthRouting(route, ctx) : undefined;
+      const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
       ctx.effect(() => {
         const server = Bun.serve({
           port: host.port,
@@ -119,16 +119,21 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
 
 function entityTypes(ops: Operations): readonly string[] {
   const descriptors = ops.describeAll?.() ?? ops.list().map((name) => ops.describe(name));
-  const kinds = descriptors.flatMap((descriptor) => (descriptor?.entityKind ? [descriptor.entityKind] : []));
-  return [...new Set(kinds)].filter((kind) => kind.trim().length > 0).sort();
+  const types = descriptors.flatMap((descriptor) => {
+    if (!descriptor?.entityKind) return [];
+    const match = /^([a-z][a-z0-9-]*)\./.exec(descriptor.name);
+    return match?.[1] ? [match[1]] : [];
+  });
+  return [...new Set(types)].sort();
 }
 
-function oauthRouting(route: McpRoute, ctx: PluginContext): OAuthRoute {
+function oauthRouting(route: McpRoute, ctx: PluginContext, origin: string): OAuthRoute {
   return {
     auth: () => ctx.get(auth),
     ...(route.scope ? { scope: route.scope } : {}),
     types: () => entityTypes(route.ops),
     resource: route.resource,
+    origin,
   };
 }
 

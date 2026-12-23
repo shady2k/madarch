@@ -65,7 +65,13 @@ interface LoginAccess {
   readonly loginOnly?: Response;
 }
 
-async function loginOrExisting(request: Request, url: URL, body: Fields, auth: Auth): Promise<LoginAccess> {
+async function loginOrExisting(
+  request: Request,
+  url: URL,
+  body: Fields,
+  auth: Auth,
+  origin: string | undefined,
+): Promise<LoginAccess> {
   if (decisionOf(body) === "deny") return {};
   const loginCode = field(body, "login_code", "loginCode", "login");
   if (loginCode === undefined) {
@@ -79,7 +85,7 @@ async function loginOrExisting(request: Request, url: URL, body: Fields, auth: A
     session = undefined;
   }
   if (!session) return { error: oauthError("login_failed", 401) };
-  const cookie = sessionCookie(request, session);
+  const cookie = sessionCookie(request, session, origin);
   if (decisionOf(body) === undefined) return { cookie, loginOnly: loginSuccess(request, url, cookie) };
   const grant = await browserGrantFor(session, auth, request.signal);
   return grant ? { grant, cookie } : { error: oauthError("login_required", 401) };
@@ -135,11 +141,13 @@ function consentDecision(
 
 export async function postAuthorize(request: Request, url: URL, route: OAuthRoute, auth: Auth): Promise<Response> {
   const body = await readFields(request);
-  if (!body) return oauthError("invalid_request", 400);
-  const fields = mergeFields(queryFields(url), body);
+  const query = queryFields(url);
+  if (!body || !query) return oauthError("invalid_request", 400);
+  const fields = mergeFields(query, body);
+  if (!fields) return oauthError("invalid_request", 400);
   const result = await validateAuthorize(fields, route, auth, request.signal);
   if (!result.ok) return oauthError(result.error, result.status);
-  const access = await loginOrExisting(request, url, body, auth);
+  const access = await loginOrExisting(request, url, body, auth, route.origin);
   if (access.error) return access.error;
   if (access.loginOnly) return access.loginOnly;
   return consentDecision(request, result.value, access.grant, access.cookie, decisionOf(body), auth);

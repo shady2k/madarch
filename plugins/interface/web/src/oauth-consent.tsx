@@ -107,8 +107,7 @@ function ConsentView({
 function LoadingConsent({ error }: { readonly error: string | undefined }): ReactElement {
   return (
     <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-2 p-6">
-      <p role="status">{t("loading")}</p>
-      {error ? <p role="alert">{errorText(error)}</p> : null}
+      {error ? <p role="alert">{errorText(error)}</p> : <p role="status">{t("loading")}</p>}
     </main>
   );
 }
