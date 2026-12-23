@@ -45,6 +45,7 @@ const diag = () => ({
 
 const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/ai/acp": (m) => [call(m, "createAcpProvider", [{ profiles: [] }])],
+  "plugins/auth/local": (m) => [call(m, "createLocalAuth")],
   "plugins/data/graph": (m) => [call(m, "createGraph")],
   "plugins/data/graph-operations": (m) => [
     call(m, "createGraphOperations", [{ ...scope(), onAccessChange: () => noop }]),
@@ -82,6 +83,7 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/source/git": (m, dir) => [call(m, "createGitSource", [dir])],
   "plugins/source/worktree": (m, dir) => [call(m, "createWorktreeSource", [dir])],
   "plugins/storage/ai": (m) => [call(m, "createPostgresAiStorage")],
+  "plugins/storage/auth": (m) => [call(m, "createPostgresAuthStorage")],
   "plugins/storage/automation": (m) => [call(m, "createPostgresAutomationStorage")],
   "plugins/storage/graph": (m) => [call(m, "createPostgresGraphStorage")],
   "plugins/storage/graph-memory": (m) => [call(m, "createMemoryGraphStorage")],

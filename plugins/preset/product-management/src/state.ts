@@ -11,11 +11,13 @@ export interface TemplateRuntime {
   readonly pageSize: number;
   readonly now: () => string;
 }
+
+const isStateNode = (v: Record<string, unknown>): v is Record<string, unknown> & TemplateStateNode =>
+  v["id"] === STATE_ID && v["entityType"] === "workspace.template" && typeof v["version"] === "number";
 function asStateNode(item: unknown): TemplateStateNode | undefined {
   if (!isObj(item) || item["kind"] !== "node" || !isObj(item["value"])) return undefined;
   const v = item["value"];
-  if (v["id"] !== STATE_ID || v["entityType"] !== "workspace.template") return undefined;
-  return v as unknown as TemplateStateNode;
+  return isStateNode(v) ? v : undefined;
 }
 function latestState(latest: TemplateStateNode | null, item: unknown): TemplateStateNode | null {
   const node = asStateNode(item);

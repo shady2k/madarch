@@ -151,6 +151,8 @@
     "@madarch/plugin-settings": "workspace:*",
     "@madarch/plugin-tracker": "workspace:*",
     "@madarch/contract-operation-receipt": "workspace:*",
-    "@madarch/plugin-operation-receipts": "workspace:*"
+    "@madarch/plugin-operation-receipts": "workspace:*",
+    "@madarch/plugin-auth-local": "workspace:*",
+    "@madarch/plugin-auth-storage": "workspace:*"
   }
 }

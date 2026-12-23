@@ -56,6 +56,12 @@ export interface EntityRuntime {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function isEntity<T extends EntityBase>(
+  value: Record<string, unknown>,
+  expectedType: T["entityType"],
+): value is Record<string, unknown> & T {
+  return value["entityType"] === expectedType && typeof value["version"] === "number";
+}
 export function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
   rt.assertActive();
   const signal = AbortSignal.any([rt.lifecycle, context.signal]);
@@ -80,9 +86,7 @@ export async function loadSnapshot<T extends EntityBase>(
   const raw = await readSnapshot(rt.backend, scope, signal, filter === false ? rt.maxPages : 1, query);
   const entities = new Map<string, T>();
   for (const node of raw.nodes.values()) {
-    if (node.entityType === expectedType && typeof node["version"] === "number") {
-      entities.set(node.id, node as unknown as T);
-    }
+    if (isEntity<T>(node, expectedType)) entities.set(node.id, node);
   }
   rt.assertActive();
   return { scope, signal, snapshot: { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges: raw.edges } };
@@ -105,8 +109,7 @@ function foldNode<T extends EntityBase>(
   state.nodeIds.add(id);
   if (typeof val["entityType"] !== "string") return;
   if (isNewer(state.nodes.get(id), val)) state.nodes.set(id, val as Node);
-  const match = val["entityType"] === expectedType && typeof val["version"] === "number";
-  if (match && isNewer(state.entities.get(id), val)) state.entities.set(id, val as unknown as T);
+  if (isEntity<T>(val, expectedType) && isNewer(state.entities.get(id), val)) state.entities.set(id, val);
 }
 function foldEdge(edges: Map<string, Edge>, val: Record<string, unknown>): void {
   if (isEdgeLike(val) && isNewer(edges.get(val.id), val)) edges.set(val.id, val);

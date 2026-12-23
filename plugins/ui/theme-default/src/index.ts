@@ -17,6 +17,7 @@ export function createThemeDefault() {
     slot: "theme",
     version: "1.0.0",
     themeId: "default",
+    entry: new URL("./browser.ts", import.meta.url).pathname,
     css,
     stylesheets: { "./charts.css": charts, "./fonts.css": fonts, "./tokens.css": tokens },
     fonts: {

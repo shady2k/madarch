@@ -9,7 +9,7 @@ const body = (d: Readonly<Rec>) => Object.fromEntries(Object.entries(d).filter((
 const tidOf = (i: Raw) =>
   i.id ?? (typeof i.data["identifier"] === "string" ? derivedId("adr", [i.data["identifier"]]) : undefined);
 const same = (ex: AdrEntity | undefined, nx: AdrEntity, d: Readonly<Rec>) =>
-  !!ex && sameProps(ex as unknown as Rec, nx as unknown as Rec, [...ADR_TYPE_RULE.fields, ...Object.keys(pickProv(d))]);
+  !!ex && sameProps({ ...ex }, { ...nx }, [...ADR_TYPE_RULE.fields, ...Object.keys(pickProv(d))]);
 const checkSlot = (nodeIds: ReadonlySet<string>, tid: string | undefined, ex: AdrEntity | undefined) => {
   if (tid && nodeIds.has(tid) && !ex) throw new Error(`Entity type conflict: ${tid}`);
 };

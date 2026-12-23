@@ -173,11 +173,15 @@ async function verifyWorkingWebRoot(boot: WebBootFn, app: HTMLDivElement, querie
 }
 
 async function checkWebBoot(): Promise<void> {
+  const priorApps = [...document.querySelectorAll("#app")].map((n) => [n, n.parentNode, n.nextSibling] as const);
+  for (const [n] of priorApps) n.remove();
   const queries: string[] = [];
   const restoreDoc = trackDocQueries(queries);
   const origFetch = globalThis.fetch;
   const ok = () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
   globalThis.fetch = (() => Promise.resolve(ok())) as unknown as typeof fetch;
+  // A shared happy-dom document in this worker may still contain another test file's #app root.
+  for (const stale of document.querySelectorAll("#app")) stale.remove();
   const diagApp = document.body.appendChild(Object.assign(document.createElement("div"), { id: "app" }));
   let liveApp: HTMLDivElement | undefined;
   try {
@@ -195,6 +199,7 @@ async function checkWebBoot(): Promise<void> {
     restoreDoc();
     diagApp.remove();
     liveApp?.remove();
+    for (const [n, parent, next] of priorApps.reverse()) parent?.insertBefore(n, next);
   }
 }
 
@@ -212,7 +217,6 @@ void describe("isolated host and renderer browser entries", () => {
         process.off("unhandledRejection", onUnhandled);
       }
     }));
-
   void it("verifies web diagnostic, root replacement cleanup (not final unmount), and i18n runtime", () =>
     withDomEnv(async () => {
       const [prevLang, prevRt] = [document.documentElement.lang, localization()];
