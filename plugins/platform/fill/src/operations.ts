@@ -109,11 +109,11 @@ export function buildFillProvider(svc: ReturnType<typeof createFillService>, sou
     },
   });
   const ops = [
-    rd("fill.producers", "List installed fill producers", FILL_LOC.producers, emptyS, () => ({
-      items: svc.producers(),
+    rd("fill.producers", "List installed fill producers", FILL_LOC.producers, emptyS, (_r, c) => ({
+      items: svc.producers(c.workspaceId),
     })),
-    rd("fill.plan", "Build ordered fill execution plan", FILL_LOC.plan, planS, (r) =>
-      svc.plan((r as Rec).producers as string[]),
+    rd("fill.plan", "Build ordered fill execution plan", FILL_LOC.plan, planS, (r, c) =>
+      svc.plan((r as Rec).producers as string[], c.workspaceId),
     ),
     runOp,
     rd("fill.status", "Read fill status for current graph", FILL_LOC.status, emptyS, (_r, c) =>

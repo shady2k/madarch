@@ -90,6 +90,7 @@ export function automationWiring(
   worker: boolean,
   fillPrefixes: readonly string[],
   workflows: (workspace: string) => readonly AutomationWorkflow[] = () => [],
+  pluginEnabled?: (workspace: string, id: string) => boolean,
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
   return {
@@ -100,6 +101,7 @@ export function automationWiring(
       createQueuedAutomation(
         worker ? executeWith(fillPrefixes) : undefined,
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
+        pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
       ),
       createAutomationRunOperations(),
     ],

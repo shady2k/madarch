@@ -1,11 +1,13 @@
 import { parseEmpty, parseCreate, parseOpen, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import type { MarketplaceCatalog } from "@madarch/contract-marketplace";
 import type { OperationSpec } from "@madarch/contract-operations";
-import { readCatalog, resolveComposition, selectedPlugins } from "./composition.ts";
+import { readCatalog, recordPlugins, resolveComposition, selectedPlugins } from "./composition.ts";
+import { listPlugins, type PluginPolicy } from "./plugin-policy.ts";
 import type { WorkspaceRecord, WorkspaceStore } from "./store.ts";
 
 export interface WorkspaceOptions {
   readonly store: WorkspaceStore;
+  readonly policy?: PluginPolicy;
   readonly available: ReadonlySet<string>;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
 }
@@ -31,8 +33,30 @@ const readOp = (
   inputSchema: { parse: parseEmpty },
   handler,
 });
-export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
+function pluginsOp({ store, available, policy = {} }: WorkspaceOptions, catalog: CatalogLookup) {
+  return readOp(
+    "workspace.plugins",
+    "List built-in plugins and their availability in the current workspace",
+    {
+      en: { title: "List workspace plugins" },
+      ru: { title: "Список плагинов пространства" },
+    },
+    "workspace",
+    (_input, ctx) => {
+      ctx.signal.throwIfAborted();
+      const record = store.get(ctx.workspaceId);
+      if (!record) throw new Error("Workspace not found");
+      const snapshot = catalog().builtin();
+      return Promise.resolve({
+        plugins: listPlugins(snapshot, recordPlugins(record, snapshot, policy), available, policy),
+      });
+    },
+  );
+}
+export function readOps(options: WorkspaceOptions, catalog: CatalogLookup): readonly OperationSpec[] {
+  const { store } = options;
   return [
+    pluginsOp(options, catalog),
     readOp("workspace.list", "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
       Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
     ),
@@ -58,7 +82,17 @@ export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
 
 export type CatalogLookup = () => MarketplaceCatalog;
 
-function createOp({ store, available, onActiveChange }: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
+function createSelection(request: ReturnType<typeof parseCreate>) {
+  return {
+    ...(request.template ? { template: request.template } : {}),
+    ...(request.plugins ? { enable: request.plugins } : {}),
+  };
+}
+
+function createOp(
+  { store, available, policy, onActiveChange }: WorkspaceOptions,
+  catalog: CatalogLookup,
+): OperationSpec {
   return {
     name: "workspace.create",
     description: "Create a workspace, remember it on disk, and open it",
@@ -79,12 +113,7 @@ function createOp({ store, available, onActiveChange }: WorkspaceOptions, catalo
       };
       if (!request.template && !request.plugins?.length) return create({});
       return readCatalog(catalog, ctx.signal, (snapshot) =>
-        create(
-          resolveComposition(snapshot, available, [], {
-            ...(request.template ? { template: request.template } : {}),
-            ...(request.plugins ? { enable: request.plugins } : {}),
-          }),
-        ),
+        create(resolveComposition({ catalog: snapshot, available, policy }, { plugins: [] }, createSelection(request))),
       );
     },
   };
@@ -111,7 +140,7 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
 }
 
 function updatePluginsOp(
-  { store, available, onActiveChange }: WorkspaceOptions,
+  { store, available, policy, onActiveChange }: WorkspaceOptions,
   catalog: CatalogLookup,
 ): OperationSpec {
   return {
@@ -126,11 +155,9 @@ function updatePluginsOp(
       readCatalog(catalog, ctx.signal, async (snapshot) => {
         const record = store.updatePlugins(ctx.workspaceId, (current) =>
           resolveComposition(
-            snapshot,
-            available,
-            selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)),
+            { catalog: snapshot, available, policy },
+            { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
             input as ReturnType<typeof parseUpdatePlugins>,
-            current.template,
           ),
         );
         await onActiveChange?.(record);

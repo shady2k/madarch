@@ -2,7 +2,12 @@ import type { AutomationRule, AutomationStore } from "@madarch/contract-automati
 import type { Delivery, JsonValue, Queue } from "@madarch/contract-queue";
 import { CronExpressionParser } from "cron-parser";
 
-export type Broker = { store: AutomationStore; queue: Queue; translations?: boolean };
+export type Broker = {
+  store: AutomationStore;
+  queue: Queue;
+  translations?: boolean;
+  workspaceEnabled?: ((id: string) => boolean) | undefined;
+};
 export const RUN = "automation.run";
 export const DISPATCH = "automation.dispatch";
 export const CRON = "automation.schedule";
