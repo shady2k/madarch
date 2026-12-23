@@ -164,7 +164,7 @@ export const EXTRA_PAIRS: readonly Pair[] = [
     ],
     {
       "plugins/page/logs/src/index.ts":
-        'import { uiPlugin } from "@madarch/contract-ui";\nfunction pair(id: "logs" | "events", entry: string) {\n  const componentId = `view.${id}`;\n  return [{ slot: "component", componentId, entry }, { slot: "page", pageId: id }];\n}\nexport const p = uiPlugin("logs", [...pair("logs", new URL("./events.tsx", import.meta.url).pathname), ...pair("events", new URL("./events.tsx", import.meta.url).pathname)]);',
+        'import { uiPlugin } from "@madarch/contract-ui";\nfunction pair(id: "logs" | "events", entry: string) {\n  const componentId = `page.${id}`;\n  return [{ slot: "component", componentId, entry }, { slot: "page", pageId: id }];\n}\nexport const p = uiPlugin("logs", [...pair("logs", new URL("./events.tsx", import.meta.url).pathname), ...pair("events", new URL("./events.tsx", import.meta.url).pathname)]);',
       "plugins/page/logs/src/events.tsx":
         'import type { UiReactComponentProps } from "@madarch/contract-ui";\ntype Props = { readonly embedded?: boolean };\nexport default function EventsView(_p: UiReactComponentProps<Props>) { return null; }',
     },
