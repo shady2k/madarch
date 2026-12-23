@@ -114,12 +114,11 @@ export function buildStartWiring(
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
-  const grants = startGrants();
   return {
     workspace,
     plugins,
     providers,
-    grants,
+    grants: startGrants(),
     opReads: [workspaceOperations.name, marketplaceOperations.name],
   };
 }
