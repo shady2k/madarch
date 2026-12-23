@@ -34,7 +34,9 @@ function makeHost(perms: string[] = ["echo.read", "echo.write"]) {
   };
   return { host: { current, subscribe }, revoke };
 }
-const textSchema = (gate?: ReturnType<typeof deferred>): OperationSchema => ({
+const textSchema = (
+  gate?: ReturnType<typeof deferred>,
+): Extract<OperationSchema, { parse(input: unknown): unknown }> => ({
   parse: (input: unknown) => {
     const check = () => {
       const t = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
@@ -53,14 +55,14 @@ const spec = (name: string, handler: OperationSpec["handler"], description = `Ru
   handler,
 });
 const prov = (ops: readonly OperationSpec[]): Plugin => ({
-  manifest: { id: "echo-provider", requires: [], provides: [tok.name] },
+  manifest: { version: "0.1.0", id: "echo-provider", requires: [], provides: [tok] },
   setup: (ctx) => void ctx.provide(tok, { owner: "echo-provider", prefix: "echo", operations: ops }),
 });
 function mkKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
-  const grants: Record<string, { read?: string[]; provide?: string[] }> = {
-    operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
+  const grants: Record<string, { read?: Plugin["manifest"]["provides"]; provide?: Plugin["manifest"]["provides"] }> = {
+    operations: { read: bindings.map((b) => b.token), provide: [operations] },
   };
-  for (const b of bindings) grants[b.owner] = { provide: [b.token.name] };
+  for (const b of bindings) grants[b.owner] = { provide: [b.token] };
   return createKernel({ plugins: [...plugins, createOperations({ host, providers: bindings })], grants });
 }
 void test("rejected provider replacement leaves both pinned and new calls on the old registry", async () => {
@@ -152,11 +154,11 @@ void test("registry is independent of plugin order and requires selected provide
   const h = makeHost();
   const p = prov([spec("echo.read", async () => Promise.resolve("ok"))]);
   const opsPlugin = createOperations({ host: h.host, providers: [bind] });
-  assert.deepEqual(opsPlugin.manifest.requires, [tok.name]);
+  assert.deepEqual(opsPlugin.manifest.requires, [tok]);
   assert.equal(opsPlugin.manifest.optional, undefined);
   const grants = {
-    operations: { read: [tok.name], provide: [operations.name] },
-    "echo-provider": { provide: [tok.name] },
+    operations: { read: [tok], provide: [operations] },
+    "echo-provider": { provide: [tok] },
   };
   for (const plugins of [
     [p, createOperations({ host: h.host, providers: [bind] })],
@@ -186,7 +188,7 @@ void test("async parser completes before handler and mutations do not alter acti
   };
   const opsArr: OperationSpec[] = [mSpec];
   const p: Plugin = {
-    manifest: { id: "echo-provider", requires: [], provides: [tok.name] },
+    manifest: { version: "0.1.0", id: "echo-provider", requires: [], provides: [tok] },
     setup: (ctx) => void ctx.provide(tok, { owner: "echo-provider", prefix: "echo", operations: opsArr }),
   };
   const k = mkKernel([p], h.host, [bind]);

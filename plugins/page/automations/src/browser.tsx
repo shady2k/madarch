@@ -1,3 +1,4 @@
+import { WorkflowPage } from "./workflow.tsx";
 import type {
   UiAlertProps,
   UiSkeletonProps,
@@ -135,14 +136,12 @@ const createBtn = (ctx: UiComponentContext, b: Bindings | undefined, page: Page)
     </Button>
   );
 };
-export default function Automations({ context: ctx }: UiReactComponentProps) {
+function AutomationList({ ctx, b, page }: { ctx: UiComponentContext; b: Bindings | undefined; page: Page }) {
   const [Header, Tabs, Alert] = [
     ctx.component<UiPageHeaderProps>("ui.page-header"),
     ctx.component<UiTabsProps>("ui.tabs"),
     ctx.component<UiAlertProps>("ui.alert"),
   ];
-  const b = ctx.props?.automations;
-  const page = usePage(ctx, b);
   const items = [
     { id: "rules", label: t("rules") },
     { id: "runs", label: t("runs") },
@@ -170,5 +169,16 @@ export default function Automations({ context: ctx }: UiReactComponentProps) {
         />
       )}
     </section>
+  );
+}
+
+export default function Automations({ context: ctx }: UiReactComponentProps) {
+  const b = ctx.props?.automations;
+  const page = usePage(ctx, b);
+  const id = ctx.route?.[1];
+  return b && id ? (
+    <WorkflowPage key={id} ctx={ctx} b={b} page={page} id={id} />
+  ) : (
+    <AutomationList ctx={ctx} b={b} page={page} />
   );
 }

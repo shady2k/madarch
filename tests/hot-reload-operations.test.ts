@@ -13,7 +13,7 @@ const theme = (themeId: string) => uiPlugin(slot, { slot: "theme", version: "1.0
 
 function provider(handler: OperationProvider["operations"][number]["handler"], setup = () => {}): Plugin {
   return {
-    manifest: { id: "sample", requires: [], provides: [token] },
+    manifest: { version: "0.1.0", id: "sample", requires: [], provides: [token] },
     setup(ctx) {
       setup();
       ctx.provide(token, {

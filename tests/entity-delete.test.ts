@@ -8,6 +8,20 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
 
+function parseLegacy(schema: object, input: unknown): unknown {
+  if (!("parse" in schema) || typeof schema.parse !== "function") throw new Error("Expected legacy schema");
+  return (schema.parse as (input: unknown) => unknown).call(schema, input);
+}
+
+function exampleContext() {
+  return {
+    principal: { id: exampleScope.subject },
+    workspaceId: exampleScope.graphId,
+    revision: exampleScope.revision,
+    opaque: null,
+    signal: new AbortController().signal,
+  };
+}
 void test("use-case.delete is versioned, idempotent and hides the revoked record", () =>
   withOperations([["use-case", entityUseCase, createEntityUseCase({ resolveScope })]], async (invoke) => {
     const { value } = await invoke<{ value: { entity: { id: string } } }>("use-case.create", {
@@ -133,14 +147,9 @@ void test("use-case.delete publishes a writable example and ignores edge facts w
       assert.equal(op.permission, "use-case.write");
       assert.equal(op.mode, "write");
       assert.ok(op.inputDescription?.trim());
-      const context = {
-        principal: { id: exampleScope.subject },
-        workspaceId: exampleScope.graphId,
-        revision: exampleScope.revision,
-        opaque: null,
-        signal: new AbortController().signal,
-      };
-      assert.deepEqual(await op.handler(op.inputSchema.parse(op.inputExample), context), { outcome: "committed" });
+      assert.deepEqual(await op.handler(parseLegacy(op.inputSchema, op.inputExample), exampleContext()), {
+        outcome: "committed",
+      });
     });
   } finally {
     await kernel.stop();

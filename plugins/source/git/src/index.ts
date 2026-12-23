@@ -53,7 +53,7 @@ function repositoryUrl(raw: string | null): string | null {
 export function createGitSource(directory: string): Plugin {
   const root = resolve(directory);
   return {
-    manifest: { id: gitSource.name, requires: [], provides: [gitSource.name] },
+    manifest: { version: "0.1.0", id: gitSource.name, requires: [], provides: [gitSource] },
     setup(ctx) {
       const provider: SourceProvider = {
         async snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot> {

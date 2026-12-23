@@ -1,4 +1,5 @@
-import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { localization } from "@madarch/contract-i18n";
+import { hashHref, record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { t, tKey } from "./messages.ts";
 
 export type Row = Record<string, unknown>;
@@ -53,9 +54,23 @@ function RunBadge({ ctx, b, run }: { readonly ctx: UiComponentContext; readonly 
   const raw = runStatusOf(b, run);
   return <Badge variant={b.runStatus?.attention.includes(raw) ? "attention" : "neutral"}>{statusText(b, raw)}</Badge>;
 }
+export function workflowTitle(row: Row, b: Bindings) {
+  const locales = record(row.titles);
+  return fText(locales, localization()?.language().split("-")[0]) || fText(row, b.ruleFields?.name);
+}
 const canStart = (ctx: UiComponentContext, b: Bindings, on: boolean) => on && available(ctx, b.operations?.run?.start);
+const isTypedWorkflow = (ctx: UiComponentContext, b: Bindings, row: Row) =>
+  ctx.operations.some((op) => op.name === fText(row, b.ruleFields?.operation) && op.dispatch);
 function RuleTitle({ row, b, ctx, edit }: Pick<Base, "row" | "b" | "ctx"> & { readonly edit: (r: Row) => void }) {
-  const [Button, name] = [ctx.component<UiButtonProps>("ui.button"), fText(row, b.ruleFields?.name)];
+  const [Button, name] = [ctx.component<UiButtonProps>("ui.button"), workflowTitle(row, b)];
+  const typed = isTypedWorkflow(ctx, b, row);
+  const prefix = ctx.route?.[0];
+  if (typed && prefix)
+    return (
+      <Button variant="link" size="content" href={hashHref(prefix, fText(row, b.ruleFields?.id))}>
+        {name}
+      </Button>
+    );
   if (!available(ctx, b.operations?.rule?.update)) return <strong>{name}</strong>;
   return (
     <Button
@@ -99,7 +114,7 @@ export function RuleRow({
       </div>
       <RuleStatus b={b} on={on} latest={latest} />
       <div>{latest && <RunBadge ctx={ctx} b={b} run={latest} />}</div>
-      {canStart(ctx, b, on) && (
+      {canStart(ctx, b, on) && !isTypedWorkflow(ctx, b, row) && (
         <Button
           variant="outline"
           size="sm"

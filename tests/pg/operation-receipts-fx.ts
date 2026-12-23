@@ -1,3 +1,5 @@
+import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
+import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { access, withApp } from "./app-server.ts";
 import assert from "node:assert/strict";
 import { buildAiWiring } from "../../apps/madarch/src/ai.ts";
@@ -7,6 +9,8 @@ import {
   scopedOperations,
   type RuleAuthority,
   type RunPrincipal,
+  operationRegistry,
+  operations,
 } from "../../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createAcpProvider } from "../../plugins/ai/acp/src/index.ts";
@@ -83,13 +87,16 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
       ops,
     ],
     grants: {
-      postgres: { read: [], provide: ["storage", "eventLog"] },
+      postgres: {
+        read: [],
+        provide: [storage, eventLog],
+      },
       ...ai.grants,
       ...g.grants,
       ...start.grants,
       operations: {
         read: [...g.opReads, ...start.opReads],
-        provide: ["operations", "operations.registry", "operations.scoped"],
+        provide: [operations, operationRegistry, scopedOperations],
       },
     },
   });

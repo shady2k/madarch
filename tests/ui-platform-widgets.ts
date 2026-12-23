@@ -36,7 +36,7 @@ const emptyOps: Operations = {
 };
 
 const opsPlugin = {
-  manifest: { id: "ops-stub", requires: [], provides: [operations.name] },
+  manifest: { version: "0.1.0", id: "ops-stub", requires: [], provides: [operations] },
   setup(ctx: { provide: (token: typeof operations, value: Operations) => void }) {
     ctx.provide(operations, emptyOps);
   },
@@ -58,9 +58,9 @@ export function startWebServer(
       createWeb({ port, health: () => ({ live: true, ready: true }), plugins: () => [] }, slots),
     ],
     grants: {
-      "ops-stub": { read: [], provide: [operations.name] },
+      "ops-stub": { read: [], provide: [operations] },
       ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
-      web: { read: [operations.name, ...slots], provide: [] },
+      web: { read: [operations, ...slots], provide: [] },
     },
   });
   return { start: () => kernel.start(), stop: () => kernel.stop() };

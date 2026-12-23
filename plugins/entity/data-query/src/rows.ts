@@ -157,6 +157,7 @@ export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope
   return {
     name: "data-query.rows",
     description: "Execute query with optional required parent context and return row-set",
+    locales: { en: { title: "Run query" }, ru: { title: "Выполнение запроса" } },
     permission: "data-query.read",
     entityKind: schema.kind,
     mode: "read",
