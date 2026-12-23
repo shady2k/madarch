@@ -80,14 +80,14 @@ const REPORT_PAGES: readonly PageSpec[] = [
   pageSpec("reports-detail-only", {
     id: "reports-detail-only",
     title: "Detail Only",
-    route: { prefix: "broken", arity: 2 },
+    route: { prefix: "broken" },
     nav: { icon: "file-text", section: "top" },
   }),
   pageSpec("reports-primary", {
     id: "reports",
     title: "Reports fallback",
     locales: { en: { title: "Reports" } },
-    route: { prefix: "reports", arity: 1 },
+    route: { prefix: "reports" },
     nav: { icon: "file-text", section: "top" },
   }),
   pageSpec("reports-duplicate", {
@@ -100,7 +100,7 @@ const REPORT_PAGES: readonly PageSpec[] = [
   pageSpec("reports-item", {
     id: "reports-item",
     title: "Report Item",
-    route: { prefix: "reports", arity: 2 },
+    route: { prefix: "reports" },
     nav: { icon: "file-text", section: "top" },
   }),
 ];

@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
-import type { JsonValue, UiCollectionViewProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
-  buildRowFields,
   hasOperation,
   propString,
   propStringList,
@@ -12,7 +11,7 @@ import {
   useAsyncState,
   type Row,
 } from "./work-data.ts";
-import { Criteria, StagePicker, TaskProgress } from "./work-parts.tsx";
+import { Criteria, StagePicker, TasksList } from "./work-parts.tsx";
 
 const KEYS = [
   "taskOperation",
@@ -74,25 +73,6 @@ function useStageTasks(p: WorkProps, selectedStage: string) {
         ? readPagedRows(p.context, taskOp, rel ? { [rel]: selectedStage } : {}, s, p.taskEntityType || undefined)
         : Promise.resolve(undefined),
     () => null,
-  );
-}
-
-function TasksList(p: {
-  readonly context: UiComponentContext;
-  readonly taskOp: string;
-  readonly statusField: string;
-  readonly tasks: readonly Row[];
-}): ReactElement {
-  const CollectionView = p.context.component<UiCollectionViewProps>("ui.collection-view");
-  const fields = buildRowFields(p.context, p.taskOp);
-  const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
-  const limit = rows.length || 50;
-  const data = { format: "row-set" as const, version: "1.0.0" as const, rows, total: rows.length, offset: 0, limit, fields, source: { entityKind: "task", id: p.taskOp } };
-  return (
-    <>
-      <TaskProgress context={p.context} tasks={p.tasks} statusField={p.statusField} />
-      <CollectionView data={data} views={[]} fields={fields} state={{ search: "", offset: 0, limit, busy: false }} allowed={[]} onIntent={() => {}} />
-    </>
   );
 }
 

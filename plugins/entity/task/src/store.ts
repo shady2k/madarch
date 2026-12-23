@@ -47,46 +47,26 @@ interface MutableSnapshot<T extends EntityBase> {
   readonly entities: Map<string, T>;
   readonly edges: Map<string, RelationEdge>;
 }
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function shouldReplace(
-  current: { readonly version?: number } | undefined,
-  next: { readonly version?: number },
-): boolean {
-  return !current || (next.version ?? 0) >= (current.version ?? 0);
-}
-function isRelationEdge(val: Record<string, unknown>): val is Record<string, unknown> & RelationEdge {
-  const relationType = val["relationType"];
-  const version = val["version"];
-  return (
-    typeof val["id"] === "string" &&
-    typeof relationType === "string" &&
-    (RELATION_TYPES as readonly string[]).includes(relationType) &&
-    typeof val["fromId"] === "string" &&
-    typeof val["toId"] === "string" &&
-    typeof val["active"] === "boolean" &&
-    (version === undefined || typeof version === "number")
-  );
-}
-function isEntity<T extends EntityBase>(
-  val: Record<string, unknown>,
-  kind: T["entityType"],
-): val is Record<string, unknown> & T {
-  return val["entityType"] === kind && typeof val["version"] === "number";
-}
-function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
-  const id = val["id"];
-  if (typeof id !== "string") return;
-  state.nodeIds.add(id);
-  if (!isEntity<T>(val, kind)) return;
-  if (shouldReplace(state.entities.get(id), val)) state.entities.set(id, val);
-}
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const shouldReplace = (cur: { readonly version?: number } | undefined, next: { readonly version?: number }) =>
+  !cur || (next.version ?? 0) >= (cur.version ?? 0);
+const isRelationEdge = (v: Record<string, unknown>): v is Record<string, unknown> & RelationEdge =>
+  typeof v["id"] === "string" &&
+  typeof v["relationType"] === "string" &&
+  (RELATION_TYPES as readonly string[]).includes(v["relationType"]) &&
+  typeof v["fromId"] === "string" &&
+  typeof v["toId"] === "string" &&
+  typeof v["active"] === "boolean" &&
+  (v["version"] === undefined || typeof v["version"] === "number");
 function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown, expectedType: string): void {
   if (!isRecord(item) || !isRecord(item["value"])) return;
   const val = item["value"];
-  if (item["kind"] === "node") foldNode(state, val, expectedType);
-  else if (item["kind"] === "edge" && isRelationEdge(val) && shouldReplace(state.edges.get(val.id), val)) {
+  if (item["kind"] === "node" && typeof val["id"] === "string") {
+    state.nodeIds.add(val["id"]);
+    if (val["entityType"] === expectedType && typeof val["version"] === "number" && shouldReplace(state.entities.get(val["id"]), val as T)) {
+      state.entities.set(val["id"], val as T);
+    }
+  } else if (item["kind"] === "edge" && isRelationEdge(val) && shouldReplace(state.edges.get(val.id), val)) {
     state.edges.set(val.id, val);
   }
 }

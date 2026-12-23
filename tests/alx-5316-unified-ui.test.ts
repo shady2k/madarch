@@ -108,8 +108,9 @@ void test("plugins/view directory is completely removed", () => {
 void test("ui.relations registers only a component without a route and accepts external data and actions", () => {
   const mods = collectModules(createRelations());
   assert.equal(mods.length, 1);
-  assert.equal(mods[0]?.slot, "component");
-  assert.equal(mods[0]?.slot === "component" ? mods[0].componentId : undefined, "ui.relations");
+  const [first] = mods;
+  assert.ok(first && first.slot === "component");
+  assert.equal(first.componentId, "ui.relations");
 
   const unlinked: string[] = [];
   let host: HTMLElement | undefined;

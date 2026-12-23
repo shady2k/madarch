@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import type { JsonValue, UiButtonProps, UiCollectionViewProps, UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { rowLabel, type Row } from "./work-data.ts";
+import { buildRowFields, rowLabel, type Row } from "./work-data.ts";
 
 function readCriteria(criteria: unknown, criterion: unknown): string[] {
   if (Array.isArray(criteria)) {
@@ -69,7 +69,7 @@ export function StagePicker(p: {
   );
 }
 
-export function TaskProgress(p: {
+function TaskProgress(p: {
   readonly context: UiComponentContext;
   readonly tasks: readonly Row[];
   readonly statusField: string;
@@ -87,5 +87,40 @@ export function TaskProgress(p: {
         fallback()
       )}
     </div>
+  );
+}
+
+export function TasksList(p: {
+  readonly context: UiComponentContext;
+  readonly taskOp: string;
+  readonly statusField: string;
+  readonly tasks: readonly Row[];
+}): ReactElement {
+  const CollectionView = p.context.component<UiCollectionViewProps>("ui.collection-view");
+  const fields = buildRowFields(p.context, p.taskOp);
+  const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
+  const limit = rows.length || 50;
+  const data = {
+    format: "row-set" as const,
+    version: "1.0.0" as const,
+    rows,
+    total: rows.length,
+    offset: 0,
+    limit,
+    fields,
+    source: { entityKind: "task", id: p.taskOp },
+  };
+  return (
+    <>
+      <TaskProgress context={p.context} tasks={p.tasks} statusField={p.statusField} />
+      <CollectionView
+        data={data}
+        views={[]}
+        fields={fields}
+        state={{ search: "", offset: 0, limit, busy: false }}
+        allowed={[]}
+        onIntent={() => {}}
+      />
+    </>
   );
 }

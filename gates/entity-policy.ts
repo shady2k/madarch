@@ -61,19 +61,8 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
 export function startPluginSpecs(api: string, ui: string) {
   return [
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
-    [
-      "packages/contracts/marketplace",
-      "@madarch/contract-marketplace",
-      "CatalogItem,CatalogSnapshot,MarketplaceCatalog,marketplaceCatalog",
-      api,
-    ],
-    [
-      "plugins/platform/translation",
-      "@madarch/plugin-translation",
-      "translation,createTranslation",
-      `${api},packages/contracts/ai`,
-      {},
-    ],
+    ["packages/contracts/marketplace", "@madarch/contract-marketplace", "CatalogItem,CatalogSnapshot,MarketplaceCatalog,marketplaceCatalog", api],
+    ["plugins/platform/translation", "@madarch/plugin-translation", "translation,createTranslation", `${api},packages/contracts/ai`, {}],
     ["plugins/page/onboarding", "@madarch/plugin-page-onboarding", "createOnboarding,onboardingUi", ui, { react: "19.3.0" }],
   ] as const;
 }
@@ -86,22 +75,6 @@ const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 const COMPOSITE_UI_PLUGINS = COMPOSITE_UI_NAMES.map((dir) => [dir, pascal(dir), `${camel(dir)}Ui`] as const);
 
-function wave2PluginSpecs(ui: string, cob: string, react: { react: string }) {
-  return [
-    [
-      "plugins/ui/dialog",
-      "@madarch/plugin-ui-dialog",
-      "createDialog,dialogUi",
-      ui,
-      { "@radix-ui/react-dialog": "1.2.0", ...react },
-    ],
-    ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
-    ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
-    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
-    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
-  ] as const;
-}
-
 export function uiKitPluginSpecs(ui: string, cob: string) {
   const react = { react: "19.3.0" };
   return [
@@ -109,35 +82,18 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
     ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", ui, react],
     ["plugins/ui/search", "@madarch/plugin-search", "createSearch,searchUi", ui, react],
     ["plugins/ui/tabs", "@madarch/plugin-tabs", "createTabs,tabsUi", ui, react],
-    [
-      "plugins/ui/provenance-badge",
-      "@madarch/plugin-provenance-badge",
-      "createProvenanceBadge,provenanceBadgeUi",
-      ui,
-      react,
-    ],
+    ["plugins/ui/provenance-badge", "@madarch/plugin-provenance-badge", "createProvenanceBadge,provenanceBadgeUi", ui, react],
     ["plugins/ui/icon", "@madarch/plugin-ui-icon", "createIcon,iconUi", ui, { "lucide-react": "1.55.0", ...react }],
-    [
-      "plugins/ui/sheet",
-      "@madarch/plugin-ui-sheet",
-      "createSheet,sheetUi",
-      ui,
-      { "@radix-ui/react-dialog": "1.2.0", ...react },
-    ],
-    [
-      "plugins/ui/choice-menu",
-      "@madarch/plugin-ui-choice-menu",
-      "createChoiceMenu,choiceMenuUi",
-      ui,
-      { "@radix-ui/react-dropdown-menu": "2.1.25", ...react },
-    ],
-    ...wave2PluginSpecs(ui, cob, react),
+    ["plugins/ui/sheet", "@madarch/plugin-ui-sheet", "createSheet,sheetUi", ui, { "@radix-ui/react-dialog": "1.2.0", ...react }],
+    ["plugins/ui/choice-menu", "@madarch/plugin-ui-choice-menu", "createChoiceMenu,choiceMenuUi", ui, { "@radix-ui/react-dropdown-menu": "2.1.25", ...react }],
+    ["plugins/ui/dialog", "@madarch/plugin-ui-dialog", "createDialog,dialogUi", ui, { "@radix-ui/react-dialog": "1.2.0", ...react }],
+    ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
+    ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
+    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
+    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
     ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
-    ...COMPOSITE_UI_PLUGINS.map(
-      ([dir, pascal, token]) =>
-        [`plugins/ui/${dir}`, `@madarch/plugin-ui-${dir}`, `create${pascal},${token}`, ui, react] as const,
-    ),
+    ...COMPOSITE_UI_PLUGINS.map(([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const),
   ] as const;
 }
 

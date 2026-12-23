@@ -16,7 +16,7 @@ export interface EdgeRecord {
   readonly evidence?: string;
 }
 
-export interface CardProps {
+interface CardProps {
   readonly context: UiComponentContext;
   readonly owner?: string;
   readonly title: string;
