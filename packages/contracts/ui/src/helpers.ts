@@ -148,7 +148,7 @@ function workflowId(
 }
 
 /** The preset chooses the prominent workflow; consumers share its canonical route. */
-export function defaultWorkflowHref(context: UiComponentContext): string | undefined {
+export function fillTarget(context: UiComponentContext): string | undefined {
   const names = new Set(context.operations.map(({ name }) => name));
   for (const entry of context.pages ?? []) {
     for (const node of entry.page.nodes) {

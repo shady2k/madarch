@@ -29,6 +29,7 @@ async function run(rt: EntityRuntime, i: Raw, ctx: Parameters<OperationSpec["han
 export const upsertOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.upsert",
   description: "Upsert adr",
+  locales: { en: { title: "Save ADR" }, ru: { title: "Сохранение ADR" } },
   permission: "adr.write",
   inputSchema: createSchema,
   mode: "write",

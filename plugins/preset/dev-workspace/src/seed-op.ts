@@ -133,6 +133,7 @@ export function seedOp(rt: PresetRuntime): OperationSpec {
   return {
     name: "dev.seed",
     description: t("idempotently-seed-starter-kernel-v2-components-adrs-diagrams-tasks-and-links"),
+    locales: { en: { title: "Seed dev workspace" }, ru: { title: "Наполнение учебного пространства" } },
     permission: "dev.write",
     inputSchema: requestIdSchema,
     mode: "write",

@@ -77,18 +77,26 @@ const scopeOf = (c: O.OperationContext) =>
     ? bad("Forbidden")
     : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
 type RdFn = (r: unknown, c: O.OperationContext) => unknown;
-const rd = (name: string, description: string, inputSchema: O.OperationSchema, h: RdFn) =>
+const rd = (name: string, description: string, locales: O.OperationLocales, inputSchema: O.OperationSchema, h: RdFn) =>
   Object.freeze<O.OperationSpec>({
     name,
     description,
+    locales,
     permission: "fill.read",
     inputSchema,
     handler: (r, c) => Promise.resolve(h(r, c)),
   });
+const FILL_LOC = {
+  producers: { en: { title: "List fill producers" }, ru: { title: "Список источников заполнения" } },
+  plan: { en: { title: "Build fill plan" }, ru: { title: "План заполнения" } },
+  run: { en: { title: "Run fill" }, ru: { title: "Запуск заполнения" } },
+  status: { en: { title: "Fill status" }, ru: { title: "Статус заполнения" } },
+};
 export function buildFillProvider(svc: ReturnType<typeof createFillService>, sourceRoot?: string): O.OperationProvider {
   const runOp = Object.freeze<O.OperationSpec>({
     name: "fill.run",
     description: "Run deterministic or agent fill producers",
+    locales: FILL_LOC.run,
     permission: "fill.write",
     mode: "write",
     inputSchema: runS(sourceRoot),
@@ -101,10 +109,16 @@ export function buildFillProvider(svc: ReturnType<typeof createFillService>, sou
     },
   });
   const ops = [
-    rd("fill.producers", "List installed fill producers", emptyS, () => ({ items: svc.producers() })),
-    rd("fill.plan", "Build ordered fill execution plan", planS, (r) => svc.plan((r as Rec).producers as string[])),
+    rd("fill.producers", "List installed fill producers", FILL_LOC.producers, emptyS, () => ({
+      items: svc.producers(),
+    })),
+    rd("fill.plan", "Build ordered fill execution plan", FILL_LOC.plan, planS, (r) =>
+      svc.plan((r as Rec).producers as string[]),
+    ),
     runOp,
-    rd("fill.status", "Read fill status for current graph", emptyS, (_r, c) => svc.status(scopeOf(c).graphId)),
+    rd("fill.status", "Read fill status for current graph", FILL_LOC.status, emptyS, (_r, c) =>
+      svc.status(scopeOf(c).graphId),
+    ),
   ];
   return Object.freeze({ owner: "fill", prefix: "fill", operations: Object.freeze(ops) });
 }

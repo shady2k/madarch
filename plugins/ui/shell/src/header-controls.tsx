@@ -3,7 +3,7 @@ import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   colorTheme,
-  defaultWorkflowHref,
+  fillTarget,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
@@ -63,7 +63,7 @@ export function ToolbarActions({
 }
 
 function FillAction({ context }: { readonly context: UiComponentContext }): ReactElement | null {
-  const href = defaultWorkflowHref(context);
+  const href = fillTarget(context);
   if (!href) return null;
   const Icon = context.component<UiIconProps>("ui.icon");
   const Button = context.component<UiButtonProps>("ui.button");

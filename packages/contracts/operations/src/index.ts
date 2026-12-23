@@ -22,13 +22,20 @@ export interface OperationDispatch {
   readonly fields: readonly DispatchField[];
   readonly locales: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
+type SchemaType = "object" | "array" | "string" | "integer" | "number" | "boolean";
+type Nullable<T extends SchemaType> = readonly [T, "null"] | readonly ["null", T];
 export type OperationSchema =
   | { parse(input: unknown): unknown; readonly dispatch?: OperationDispatch }
-  | { readonly type: "object"; readonly additionalProperties: false; readonly [keyword: string]: unknown }
   | {
-      readonly type: "array" | "string" | "integer" | "number" | "boolean" | "null";
+      readonly type: "object" | Nullable<"object">;
+      readonly additionalProperties: false;
       readonly [keyword: string]: unknown;
-    };
+    }
+  | {
+      readonly type: Exclude<SchemaType, "object"> | "null" | Nullable<Exclude<SchemaType, "object">>;
+      readonly [keyword: string]: unknown;
+    }
+  | { readonly anyOf: readonly [OperationSchema, ...OperationSchema[]]; readonly [keyword: string]: unknown };
 interface CollectionPresentation {
   readonly space: string;
   readonly label: string;
@@ -52,12 +59,14 @@ export interface OperationSpec extends OperationMetadata {
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
+export type OperationLocales = Readonly<Record<string, Readonly<{ readonly title: string }>>>;
 interface OperationMetadata {
   readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
+  readonly locales?: OperationLocales;
 }
 export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;

@@ -64,15 +64,24 @@ const parseWrite = (raw: unknown, allowed: readonly string[], keys: readonly str
   return o;
 };
 type OpFn = OperationSpec["handler"];
-const mk = (r: RelationRule, n: string, mode: "read" | "write", p: (x: unknown) => unknown, handler: OpFn) => ({
-  name: `${r.prefix}.relation.${n}`,
-  description: `${n} relations for ${r.prefix}`,
-  permission: `${r.prefix}.${mode}`,
-  ...(r.kind ? { entityKind: r.kind } : {}),
-  mode,
-  inputSchema: { parse: p },
-  handler,
-});
+const REL_TITLES: Readonly<Record<string, readonly [string, string]>> = {
+  list: ["List relations", "Список связей"],
+  link: ["Link relation", "Добавление связи"],
+  unlink: ["Unlink relation", "Удаление связи"],
+};
+const mk = (r: RelationRule, n: string, mode: "read" | "write", p: (x: unknown) => unknown, handler: OpFn) => {
+  const [en, ru] = REL_TITLES[n] ?? [n, n];
+  return {
+    name: `${r.prefix}.relation.${n}`,
+    description: `${n} relations for ${r.prefix}`,
+    locales: { en: { title: `${en} (${r.prefix})` }, ru: { title: `${ru} (${r.prefix})` } },
+    permission: `${r.prefix}.${mode}`,
+    ...(r.kind ? { entityKind: r.kind } : {}),
+    mode,
+    inputSchema: { parse: p },
+    handler,
+  };
+};
 export function createRelationOps(rt: Runtime, r: RelationRule, opts?: Opts): OperationSpec[] {
   const allowed = relTypes(r);
   const run =

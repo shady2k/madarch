@@ -10,35 +10,41 @@ export interface WorkspaceOptions {
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
 }
 
+const WS_LOC = {
+  list: { en: { title: "List workspaces" }, ru: { title: "Список пространств" } },
+  current: { en: { title: "Current workspace" }, ru: { title: "Текущее пространство" } },
+  trSettings: { en: { title: "Read translation settings" }, ru: { title: "Настройки перевода" } },
+};
+const readOp = (
+  name: string,
+  description: string,
+  locales: NonNullable<OperationSpec["locales"]>,
+  scope: "app" | "workspace",
+  handler: OperationSpec["handler"],
+): OperationSpec => ({
+  name,
+  description,
+  locales,
+  permission: "workspace.read",
+  scope,
+  mode: "read",
+  inputSchema: { parse: parseEmpty },
+  handler,
+});
 export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
   return [
-    {
-      name: "workspace.list",
-      description: "List workspaces and the last opened workspace id",
-      permission: "workspace.read",
-      scope: "app",
-      mode: "read",
-      inputSchema: { parse: parseEmpty },
-      handler: () => Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
-    },
-    {
-      name: "workspace.current",
-      description: "Return the currently open workspace or null",
-      permission: "workspace.read",
-      scope: "app",
-      mode: "read",
-      inputSchema: { parse: parseEmpty },
-      handler: (_input, ctx) =>
-        Promise.resolve({ workspace: ctx.workspaceId ? (store.get(ctx.workspaceId) ?? null) : null }),
-    },
-    {
-      name: "workspace.translation-settings",
-      description: "Read the source language and configured translation languages of the current workspace",
-      permission: "workspace.read",
-      scope: "workspace",
-      mode: "read",
-      inputSchema: { parse: parseEmpty },
-      handler: (_input, ctx) => {
+    readOp("workspace.list", "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
+      Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
+    ),
+    readOp("workspace.current", "Return the currently open workspace or null", WS_LOC.current, "app", (_i, ctx) =>
+      Promise.resolve({ workspace: ctx.workspaceId ? (store.get(ctx.workspaceId) ?? null) : null }),
+    ),
+    readOp(
+      "workspace.translation-settings",
+      "Read the source language and configured translation languages of the current workspace",
+      WS_LOC.trSettings,
+      "workspace",
+      (_input, ctx) => {
         const record = store.get(ctx.workspaceId);
         if (!record) throw new Error("Workspace not found");
         return Promise.resolve({
@@ -46,7 +52,7 @@ export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
           translationLanguages: [...record.translationLanguages],
         });
       },
-    },
+    ),
   ];
 }
 
@@ -56,12 +62,13 @@ function createOp({ store, available, onActiveChange }: WorkspaceOptions, catalo
   return {
     name: "workspace.create",
     description: "Create a workspace, remember it on disk, and open it",
+    locales: { en: { title: "Create workspace" }, ru: { title: "Создание пространства" } },
     permission: "workspace.write",
     scope: "app",
     mode: "write",
     inputSchema: { parse: parseCreate },
-    inputDescription: "Object with name and optional id, template, contentLanguage, plugins",
-    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en" },
+    inputDescription: "Object with name and optional id, template, contentLanguage, translationLanguages, plugins",
+    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en", translationLanguages: ["ru"] },
     handler: async (input, ctx) => {
       const request = input as ReturnType<typeof parseCreate>;
       const create = async (selection: { enable?: readonly string[] }) => {
@@ -87,6 +94,7 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
   return {
     name: "workspace.open",
     description: "Open an existing workspace and remember it as last opened",
+    locales: { en: { title: "Open workspace" }, ru: { title: "Открытие пространства" } },
     permission: "workspace.write",
     scope: "app",
     mode: "write",
@@ -109,6 +117,7 @@ function updatePluginsOp(
   return {
     name: "workspace.update-plugins",
     description: "Enable or disable plugins and template in the current workspace",
+    locales: { en: { title: "Update workspace plugins" }, ru: { title: "Обновление плагинов пространства" } },
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
@@ -134,6 +143,7 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
   return {
     name: "workspace.update-settings",
     description: "Update the source language and configured translation languages for the current workspace",
+    locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",

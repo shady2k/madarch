@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { expect, test } from "bun:test";
-import { operations, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
+import {
+  operationRegistry,
+  operations,
+  type OperationProvider,
+  type OperationSpec,
+} from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { operationSchemas } from "../plugins/entity/use-case/src/update.operation-schemas.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 
 const token: ServiceToken<{ nested: { write(input: unknown): string }; open(): { write(input: unknown): string } }> = {
@@ -112,7 +118,11 @@ test("provide rejects a missing required method before publication", async () =>
   }
 });
 
-function operationProvider(token: ServiceToken<OperationProvider>, calls: string[]): Plugin {
+function operationProvider(
+  token: ServiceToken<OperationProvider>,
+  calls: string[],
+  inputSchema: OperationSpec["inputSchema"] = operationSchemas[0],
+): Plugin {
   return {
     manifest: { id: "example", requires: [], provides: [token.name] },
     setup(ctx) {
@@ -125,7 +135,7 @@ function operationProvider(token: ServiceToken<OperationProvider>, calls: string
             description: "Write example",
             permission: "example.write",
             mode: "write",
-            inputSchema: { type: "object", additionalProperties: false, description: "An empty input" },
+            inputSchema,
             validate: () => (calls.push("validate"), true),
             handler: () => (calls.push("handler"), Promise.resolve("ok")),
           },
@@ -135,24 +145,25 @@ function operationProvider(token: ServiceToken<OperationProvider>, calls: string
   };
 }
 
+const registryTestHost = {
+  current: () => ({
+    principal: { id: "example" },
+    workspaceId: "workspace",
+    revision: "1",
+    opaque: null,
+    signal: new AbortController().signal,
+    permissions: ["example.write"],
+  }),
+  subscribe: () => () => {},
+};
+
 test("boundary runs a declarative schema before additional validation and dispatch", async () => {
   const calls: string[] = [];
   const validator = createContractValidator();
   const providerToken: ServiceToken<OperationProvider> = { name: "example.operations", version: "1.0.0" };
   const provider = operationProvider(providerToken, calls);
-  const host = {
-    current: () => ({
-      principal: { id: "example" },
-      workspaceId: "workspace",
-      revision: "1",
-      opaque: null,
-      signal: new AbortController().signal,
-      permissions: ["example.write"],
-    }),
-    subscribe: () => () => {},
-  };
   const ops = createOperations({
-    host,
+    host: registryTestHost,
     validator,
     providers: [{ token: providerToken, owner: "example", prefix: "example" }],
   });
@@ -166,12 +177,53 @@ test("boundary runs a declarative schema before additional validation and dispat
   try {
     await kernel.start();
     await kernel.use(operations, async (service) => {
-      await assert.rejects(service.invoke("example.write", { unexpected: 42 }), /Invalid input/);
+      await assert.rejects(
+        service.invoke("example.write", { id: "one", requestId: "one", patch: { unexpected: 42 } }),
+        /Invalid input/,
+      );
       expect(calls).toEqual([]);
-      expect(await service.invoke("example.write", {})).toBe("ok");
+      expect(await service.invoke("example.write", { id: "one", requestId: "one", patch: { steps: null } })).toBe("ok");
       expect(calls).toEqual(["validate", "handler"]);
     });
   } finally {
     await kernel.stop();
+  }
+});
+
+function exampleProviderWithMissingSchema() {
+  const operation = {
+    name: "example.write",
+    description: "Write",
+    permission: "example.write",
+    mode: "write",
+    inputSchema: operationSchemas[0],
+    handler: () => Promise.resolve("ok"),
+  } as const;
+  const binding = { owner: "example", prefix: "example" };
+  const absent = { ...operation, name: "example.missing", inputSchema: { type: "string", maxLength: 777 } } as const;
+  return { ...binding, operations: [operation, absent] };
+}
+
+test("dynamic registration does not publish any part of a provider with an unavailable schema", async () => {
+  const options = { host: registryTestHost, allowRegistration: true };
+  for (const validator of [undefined, createContractValidator()]) {
+    const registered = createOperations(validator ? { ...options, validator } : options);
+    const kernel = createKernel({
+      plugins: [registered],
+      grants: { operations: { provide: registered.manifest.provides } },
+    });
+    try {
+      await kernel.start();
+      const provider = exampleProviderWithMissingSchema();
+      await kernel.use(operationRegistry, (registry) => {
+        const expected = validator ? /example\.missing;.*regenerate/ : /example\.write;.*configure/;
+        expect(() => registry.register(provider, provider)).toThrow(expected);
+      });
+      await kernel.use(operations, (api) => {
+        expect(api.list()).toEqual([]);
+      });
+    } finally {
+      await kernel.stop();
+    }
   }
 });

@@ -13,5 +13,11 @@
   "board": "Task board",
   "empty-section": "No records yet.",
   "unavailable-section": "Couldn't load records.",
-  "fill-action": "Fill…"
+  "start-title": "Start here",
+  "start-description": "Add records manually, use deterministic plugins to read a source, or fill through an agent, the CLI, or MCP.",
+  "start-step-types": "Check the types you need in the entity catalog.",
+  "start-step-method": "Choose how to fill: manually, from a source, or with an agent.",
+  "start-step-first": "Create your first record or start a fill.",
+  "start-catalog": "Open entity catalog",
+  "start-fill": "Set up source fill"
 }
