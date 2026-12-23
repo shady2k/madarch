@@ -1,4 +1,4 @@
-import type { Plugin, ServiceCall, ServiceToken } from "@madarch/plugin-api";
+import type { ExtensionResolver, Plugin, ServiceCall, ServiceToken } from "@madarch/plugin-api";
 import { health } from "./health.ts";
 import { observability } from "./observability.ts";
 import { createTracing } from "./tracing.ts";
@@ -16,6 +16,7 @@ function trusted(source: PluginSource): Plugin {
 interface KernelOptions {
   plugins?: readonly PluginSource[];
   interceptServiceCall?: (call: ServiceCall) => void;
+  inspectExtensions?: ExtensionResolver;
   grants?: HostGrants;
   requiredServices?: readonly Capability[];
   watchdog?: {
@@ -45,7 +46,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
     telemetry.increment.bind(null, "activation.cleanup_failure"),
     tracing,
     subscribeWhen,
-    freezeGrants(options.grants),
+    freezeGrants(options.grants, options.inspectExtensions),
   );
   let live = true;
   const supervisor = new Supervisor(

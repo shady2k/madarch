@@ -127,10 +127,13 @@ export function buildEntityWiring(
       : { token: productManagement, owner: "product-management", prefix: "template" };
   const code = buildCodeWiring(opts);
   const providers = [...entityProviders, ...code.providers, presetProvider];
+  const entityGrants = Object.fromEntries(
+    entityPlugins.map((plugin) => [plugin.manifest.id, { read: ["graph"], provide: plugin.manifest.provides }]),
+  );
   return {
     plugins: [...entityPlugins, ...code.plugins, presetPlugin],
     providers,
-    grants: { ...preset.grants, ...code.grants },
+    grants: { ...preset.grants, ...entityGrants, ...code.grants },
     opReads: providers.map(({ token }) => token.name),
   };
 }

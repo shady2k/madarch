@@ -56,11 +56,15 @@ import { createOnboarding, onboardingUi } from "@madarch/plugin-page-onboarding"
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
 
+import type { Plugin } from "@madarch/plugin-api";
 type Slot = (typeof UI_SLOTS)[number];
 
-function webGrants(slots: readonly Slot[]) {
+function webGrants(plugins: readonly Plugin[], slots: readonly Slot[]) {
+  const providesById = new Map(plugins.map((plugin) => [plugin.manifest.id, plugin.manifest.provides]));
   return {
-    ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
+    ...Object.fromEntries(
+      slots.map((slot) => [slot.name, { read: [], provide: providesById.get(slot.name) ?? [slot] }]),
+    ),
     web: { read: ["operations", ...slots], provide: [] },
   };
 }
@@ -212,5 +216,6 @@ export const essentialUiIds = [
 ].map(uiCatalogId);
 
 export function workspaceUiPlugins() {
-  return { plugins: UI_ENTRIES.map(([, create]) => create()), slots: UI_SLOTS, grants: webGrants(UI_SLOTS) };
+  const plugins = UI_ENTRIES.map(([, create]) => create());
+  return { plugins, slots: UI_SLOTS, grants: webGrants(plugins, UI_SLOTS) };
 }

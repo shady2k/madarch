@@ -125,10 +125,6 @@ export function uiExtensions(module: UiModule | readonly UiModule[]): readonly E
   );
 }
 
-function describeUiExtensions(value: unknown): readonly ExtensionDeclaration[] {
-  return uiExtensions(value as UiModule | readonly UiModule[]);
-}
-
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
@@ -136,7 +132,7 @@ export function uiPlugin(
   withNodeProps(componentId: string, props: NonNullable<UiComponentNode["props"]>, page?: PageOverrides): Plugin;
 } {
   const extensions = uiExtensions(module);
-  const serviceToken: UiToken = { name: token.name, version: token.version, describeExtensions: describeUiExtensions };
+  const serviceToken: UiToken = { name: token.name, version: token.version };
   return {
     withNodeProps(componentId, props, page) {
       const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];

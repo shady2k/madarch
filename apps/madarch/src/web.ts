@@ -1,5 +1,6 @@
 import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
+import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { localizationAssets } from "@madarch/contract-localization";
 import { createI18n } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
@@ -45,7 +46,7 @@ function workspaceWeb(
     true,
     mcp,
   );
-  return { plugins: [...plugins, createI18n(), webPlugin], grants: localizationGrants(grants, mcp) };
+  return { plugins: [...plugins, createI18n(), webPlugin], slots, grants: localizationGrants(grants, mcp) };
 }
 
 function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcp = false) {
@@ -73,9 +74,12 @@ export async function collectPrebuiltUi(): Promise<void> {
     slots,
     true,
   );
+  const uiSlotNames = new Set(slots.map((s) => s.name));
   const kernel = createKernel({
     plugins: [ops, ...plugins, createI18n(), web],
     grants: { ...localizationGrants(grants), operations: { read: [], provide: ["operations"] } },
+    inspectExtensions: ({ name }) =>
+      uiSlotNames.has(name) ? (value) => uiExtensions(value as UiModule | readonly UiModule[]) : undefined,
   });
   await kernel.start();
   await kernel.stop();

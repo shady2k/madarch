@@ -1,6 +1,6 @@
 import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export { entityId, keyRelation } from "./identity.ts";
@@ -9,6 +9,18 @@ export { countActiveRelations, createRelationOps, filterRelations } from "./rela
 interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;
+}
+const readProp = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+export function entityExtensions(value: unknown): readonly ExtensionDeclaration[] {
+  const raw = readProp(value, "operations");
+  if (!Array.isArray(raw)) throw new Error("Invalid entity provider: missing operations");
+  const kinds = new Set<string>();
+  for (const op of raw as readonly unknown[]) {
+    const kind = readProp(op, "entityKind");
+    if (typeof kind === "string" && kind.trim()) kinds.add(kind.trim());
+  }
+  return Object.freeze([...kinds].sort().map((id) => Object.freeze({ slot: "entity", id })));
 }
 export function defineEntity(
   schema: EntitySchema & { readonly deletable?: true },
@@ -20,7 +32,6 @@ export function defineEntity(
   const token: ServiceToken<OperationProvider> = {
     name: `entity.${prefix}`,
     version: "1.0.0",
-    describeExtensions: () => extensions,
   };
   const create = (o: Options): Plugin => ({
     manifest: {

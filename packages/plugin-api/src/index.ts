@@ -1,9 +1,22 @@
+export {
+  checkAllowedExtensions,
+  checkExtensionGrant,
+  checkRequiredMethods,
+  extensionKey,
+  extensionMap,
+  extensionsChecksum,
+  normalizeExtensions,
+  parseCapabilityRef,
+  parseCapabilityVersions,
+  readServiceMember,
+  verifyProvidedExtensions,
+  type ExtensionDeclaration,
+  type ExtensionInspector,
+  type ExtensionMap,
+  type ExtensionResolver,
+} from "./extensions.ts";
+import type { ExtensionDeclaration } from "./extensions.ts";
 export type Disposable = () => void | Promise<void>;
-export interface ExtensionDeclaration {
-  readonly slot: string;
-  readonly id?: string;
-  readonly formats?: readonly string[];
-}
 type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | "client-grant" | readonly string[];
 
 interface ServiceContract {
@@ -16,7 +29,6 @@ export type ServiceToken<T> = {
   readonly name: string;
   readonly version: string;
   readonly type?: T;
-  readonly describeExtensions?: (value: unknown) => readonly ExtensionDeclaration[];
   readonly contract?: ServiceContract;
 };
 export interface ServiceCall {
