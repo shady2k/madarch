@@ -122,6 +122,53 @@ const ALL_ALLOWED: UiCollectionViewProps["allowed"] = [
   "about",
 ];
 
+function stubDesktop(desktop: boolean): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = (query) =>
+    Object.defineProperty(original.call(window, query), "matches", { value: desktop });
+  return () => {
+    window.matchMedia = original;
+  };
+}
+
+for (const desktop of [true, false]) {
+  test(`collection table opens a record only when allowed (${desktop ? "desktop" : "mobile"})`, () => {
+    const restore = stubDesktop(desktop);
+    try {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      roots.push(root);
+      const ctx = makeContext();
+      const intents: UiIntent[] = [];
+      const onIntent = (intent: UiIntent) => {
+        intents.push(intent);
+      };
+      const render = (allowed: UiCollectionViewProps["allowed"]) => {
+        act(() => {
+          root.render(<CollectionViewComponent context={ctx} props={{ ...BASE_PROPS, allowed, onIntent }} />);
+        });
+        const records = host.querySelector(desktop ? "table tbody" : '[data-testid="mobile-record-list"]');
+        assert.ok(records);
+        return records;
+      };
+      const controls = (records: Element) => [...records.querySelectorAll("button, a[href]")];
+      const entry = controls(render(["open"])).find((control) => control.textContent === "Alpha");
+      assert.ok(entry instanceof HTMLButtonElement, "a record title should be actionable");
+      act(() => {
+        entry.click();
+      });
+      assert.deepEqual(intents, [{ kind: "open", ref: { entityKind: "task", id: "t-1" } }]);
+      const readOnly = render([]);
+      assert.match(readOnly.textContent, /Alpha/);
+      assert.equal(controls(readOnly).some((control) => control.textContent === "Alpha"), false);
+      assert.equal(intents.length, 1);
+    } finally {
+      restore();
+    }
+  });
+}
+
 function mountTwoInstances(intentsA: UiIntent[], intentsB: UiIntent[]) {
   const host = document.createElement("div");
   document.body.append(host);

@@ -1,7 +1,7 @@
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
-import { cellVisibility, readConfig, type TableInspectEvent, type TablePresentation } from "./table-config.ts";
-import { MobileRecordList, renderBadgeOrText } from "./table-views.tsx";
+import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
+import { MobileRecordList, RecordOpenButton, renderBadgeOrText } from "./table-views.tsx";
 import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
@@ -25,13 +25,12 @@ function subscribeDesktop(onChange: () => void): () => void {
 }
 const useIsDesktop = () => useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
 
-interface RowOpts {
+interface RowOpts extends TableRowActions {
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
   readonly density?: "normal" | "compact";
   readonly presentation: TablePresentation;
-  readonly onInspect?: (selection: TableInspectEvent) => void;
 }
 const tableOpt = (c: RowOpts): RowOpts => ({
   presentation: c.presentation,
@@ -40,6 +39,7 @@ const tableOpt = (c: RowOpts): RowOpts => ({
   ...(c.keyColumn ? { keyColumn: c.keyColumn } : {}),
   ...(c.density ? { density: c.density } : {}),
   ...(c.onInspect ? { onInspect: c.onInspect } : {}),
+  ...(c.onOpen ? { onOpen: c.onOpen } : {}),
 });
 const TABLE_SCROLL =
   "table-scroll w-full max-w-full min-w-0 overflow-x-auto overscroll-x-contain rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]";
@@ -83,17 +83,32 @@ function PrimaryCell(
     </div>
   );
 }
-const primaryId = (p: CellProps): string | undefined => {
-  if (!p.isPrimary || !p.operation || !p.idField) return undefined;
-  const raw = p.row[p.idField];
-  return typeof raw === "string" ? raw : undefined;
-};
+function renderPrimary(p: CellProps, label: string): ReactElement | undefined {
+  const id = p.isPrimary ? recordId(p.row, p.idField) : undefined;
+  if (!id) return undefined;
+  if (p.onOpen) return (
+    <RecordOpenButton
+      context={p.context}
+      id={id}
+      label={label}
+      className="max-w-full whitespace-normal break-words text-left text-ink"
+      onOpen={p.onOpen}
+    />
+  );
+  return p.operation ? <PrimaryCell {...p} id={id} op={p.operation} label={label} /> : undefined;
+}
 
 function TableCellValue(p: CellProps): ReactElement | string {
   const label = text(p.value);
-  if (p.keyColumn && p.column === p.keyColumn && label) return <CopyableKeyCell context={p.context} value={label} />;
-  const id = primaryId(p);
-  if (id && p.operation) return <PrimaryCell {...p} id={id} op={p.operation} label={label} />;
+  if (p.keyColumn && p.column === p.keyColumn && label) {
+    return (
+      <CopyableKeyCell context={p.context} value={label}>
+        {p.onOpen ? renderPrimary(p, label) : undefined}
+      </CopyableKeyCell>
+    );
+  }
+  const primary = renderPrimary(p, label);
+  if (primary) return primary;
   const content = renderBadgeOrText(p.context, p.operation, p.column, label, p.presentation);
   if (!p.onInspect || !label) return content;
   const Button = p.context.component<UiButtonProps>("ui.button");
@@ -118,6 +133,8 @@ interface TableRowProps extends RowOpts {
   readonly columns: readonly string[];
 }
 function TableDataRow({ context, row, columns, ...opt }: TableRowProps): ReactElement {
+  const title = opt.presentation.titleField;
+  const primary = opt.onOpen && title && columns.includes(title) ? title : columns[0];
   return (
     <tr className="transition-colors hover:bg-[var(--surface-hover)]">
       {columns.map((column, colIdx) => (
@@ -133,7 +150,7 @@ function TableDataRow({ context, row, columns, ...opt }: TableRowProps): ReactEl
             context={context}
             column={column}
             value={row[column]}
-            isPrimary={colIdx === 0}
+            isPrimary={column === primary}
             singleColumn={columns.length === 1}
             row={row}
             {...opt}
