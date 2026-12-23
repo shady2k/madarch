@@ -120,11 +120,14 @@ test("auth operations delegate only for a direct principal and validate expiry d
         ...Array.from({ length: 3 }, () => ({ outcome: "committed", value: true })),
       ];
       for (const [i, op] of operations.entries()) {
+        const schema = op.inputSchema;
+        if (typeof schema.parse !== "function") throw new Error("Expected legacy schema");
+        const parse = schema.parse.bind(schema) as (input: unknown) => unknown;
         if (i === 0 || i === 3) {
-          expect(() => op.inputSchema.parse({ ...input, expiresAt: "invalid" })).toThrow("Invalid token expiry");
-          expect(() => op.inputSchema.parse({ ...input, expiresAt: "2000-01-01" })).toThrow("Invalid token expiry");
+          expect(() => parse({ ...input, expiresAt: "invalid" })).toThrow("Invalid token expiry");
+          expect(() => parse({ ...input, expiresAt: "2000-01-01" })).toThrow("Invalid token expiry");
         }
-        const parsed = op.inputSchema.parse(input);
+        const parsed = parse(input);
         assert.partialDeepStrictEqual(await op.handler(parsed, ctx), outputs[i]);
         await assert.rejects(async () => op.handler(parsed, { ...ctx, runPrincipal }), /requires direct access/);
       }

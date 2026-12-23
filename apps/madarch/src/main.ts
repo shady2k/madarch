@@ -89,6 +89,7 @@ function runtimePlugins(
     ...runtime.g.plugins,
     ...runtime.start.plugins,
     runtime.ops,
+    runtime.validator,
     ...rendererPlugins(),
     ...(serve ? [createMcp()] : []),
     ...postgresPlugins(pgUrl),
@@ -114,7 +115,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
+    interceptServiceCall: runtime.validator.interceptServiceCall,
     grants: {
+      [runtime.validator.manifest.id]: {},
       ...extra.grants,
       ...g.grants,
       ...start.grants,
