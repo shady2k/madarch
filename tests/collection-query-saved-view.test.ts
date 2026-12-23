@@ -6,9 +6,9 @@ import { operations, type OperationContext } from "../packages/contracts/operati
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
-import { createEntityCollection, entityCollection } from "../plugins/entity/collection/src/index.ts";
+import { createEntityCollection, entityCollection } from "../plugins/entity/data-collection/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
-import { createEntityQuery, entityQuery } from "../plugins/entity/query/src/index.ts";
+import { createEntityQuery, entityQuery } from "../plugins/entity/data-query/src/index.ts";
 import { createEntitySavedView, entitySavedView } from "../plugins/entity/saved-view/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";

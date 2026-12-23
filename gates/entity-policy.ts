@@ -11,17 +11,17 @@ const entityNames = [
 ];
 
 const VIEW_ENTITIES = [
-  ["collection", "Collection"],
-  ["query", "Query"],
-  ["saved-view", "SavedView"],
+  ["data-collection", "Collection", "collection"],
+  ["data-query", "Query", "query"],
+  ["saved-view", "SavedView", "saved-view"],
 ] as const;
 
 const viewEntitySpecs = (contracts: string, runtime: string) =>
   VIEW_ENTITIES.map(
-    ([d, n]) =>
+    ([d, n, pkg]) =>
       [
         `plugins/entity/${d}`,
-        `@madarch/plugin-entity-${d}`,
+        `@madarch/plugin-entity-${pkg}`,
         `entity${n},createEntity${n}`,
         `${contracts},${runtime},packages/contracts/object`,
       ] as const,
