@@ -4,7 +4,7 @@ import { isTranslatableField } from "./field-guard.ts";
 import { resolveFields } from "./graph-resolve.ts";
 import { markAllStale } from "./graph-stale.ts";
 import { currentFields, currentRevision, rejectionReason } from "./graph-cas.ts";
-import type { EntityTextRecord, EntityTranslationRecord, FieldTranslation, GraphTranslationPort } from "./types.ts";
+import type { FieldTranslation, GraphTranslationPort } from "./types.ts";
 import type { LocaleTag, ManualEditInput, MarkStaleOutcome, ResolvedRecord } from "./types.ts";
 const MAX_CAS_ATTEMPTS = 4;
 

@@ -77,13 +77,19 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
   };
   await b.queue.enqueue([job], signal);
 }
-export async function dispatchTrigger(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
-  const { workspaceId, topic, payload } = d.event;
-  if (d.subscriptionId === CRON && d.notBefore && Array.isArray(payload))
-    return dispatchCron(b, d, d.notBefore, payload, signal);
-  if (d.subscriptionId === TRANSLATION_EVENT) return dispatchTranslation(b, d, signal);
-  if (d.subscriptionId !== "automation.event") return;
+async function dispatchIfCron(b: Broker, d: Delivery, signal: AbortSignal): Promise<boolean> {
+  if (d.subscriptionId !== CRON || !d.notBefore || !Array.isArray(d.event.payload)) return false;
+  await dispatchCron(b, d, d.notBefore, d.event.payload, signal);
+  return true;
+}
+async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
+  const { workspaceId, topic } = d.event;
   for (const rule of await b.store.schedules(workspaceId, signal)) {
     if ("topic" in rule.trigger && rule.trigger.topic === topic) await enqueueRun(b, rule, signal, d);
   }
+}
+export async function dispatchTrigger(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
+  if (await dispatchIfCron(b, d, signal)) return;
+  if (d.subscriptionId === TRANSLATION_EVENT) return dispatchTranslation(b, d, signal);
+  if (d.subscriptionId === "automation.event") await dispatchRules(b, d, signal);
 }

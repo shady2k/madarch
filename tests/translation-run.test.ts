@@ -34,7 +34,7 @@ async function saveManualTitle(fx: RunFixture, revision: number) {
   return result.outcome;
 }
 
-void test("auto translation commits overlay and passes the run principal", async () => {
+test("auto translation commits overlay and passes the run principal", async () => {
   await withFixture({}, async (fx) => {
     await fx.seed(SEED, "seed-1");
     const first = (await fx.runTranslation(taskEvent(1))) as {
@@ -50,7 +50,7 @@ void test("auto translation commits overlay and passes the run principal", async
   });
 });
 
-void test("auto translation marks stale before AI and preserves manual edits", async () => {
+test("auto translation marks stale before AI and preserves manual edits", async () => {
   let release: (() => void) | undefined;
   let started: (() => void) | undefined;
   const aiStarted = new Promise<void>((resolve) => (started = resolve));
@@ -83,7 +83,7 @@ void test("auto translation marks stale before AI and preserves manual edits", a
   });
 });
 
-void test("languages outside the configured list and empty list skip without AI", async () => {
+test("languages outside the configured list and empty list skip without AI", async () => {
   await withFixture({}, async (fx) => {
     await fx.seed(SEED, "seed-1");
     const outside = await fx.kernel.use(translation, (svc) =>
@@ -104,7 +104,7 @@ void test("languages outside the configured list and empty list skip without AI"
   });
 });
 
-void test("disabled AI and cancellation report honestly without writing overlays", async () => {
+test("disabled AI and cancellation report honestly without writing overlays", async () => {
   await withFixture({ enabled: () => false }, async (fx) => {
     await fx.seed(SEED, "seed-1");
     const disabled = (await fx.runTranslation(taskEvent(1))) as {
@@ -122,7 +122,14 @@ void test("disabled AI and cancellation report honestly without writing overlays
     expect(source?.status).toBe("source");
     const ac = new AbortController();
     ac.abort(abortError());
-    await expect(fx.translateAsUser("t1", "ru", ["ru"], ac.signal)).rejects.toThrow(/abort|cancel/i);
+    let failure: unknown;
+    try {
+      await fx.translateAsUser("t1", "ru", ["ru"], ac.signal);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure instanceof Error ? failure.message : "").toMatch(/abort|cancel/i);
     expect(fx.calls).toHaveLength(0);
     expect(await fx.readOverlay()).toBeNull();
   });

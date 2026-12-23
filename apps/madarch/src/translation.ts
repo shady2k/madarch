@@ -22,35 +22,55 @@ export function withTranslation(wiring: {
 }
 
 const RUN_TTL_MS = 60 * 60 * 1000;
-type TranslationTrigger = NonNullable<Parameters<typeof createQueuedAutomation>[1]>;
-export function createTranslationTrigger(host: Host, entityPrefixes: readonly string[]): TranslationTrigger {
+type TranslateFn = NonNullable<Parameters<typeof createQueuedAutomation>[1]>;
+type TranslateEvent = Parameters<TranslateFn>[0];
+function triggerAccess(host: Host, event: TranslateEvent) {
+  const access = host.current();
+  if (!access.workspaceId || access.workspaceId !== event.workspaceId || !access.principal.id) return undefined;
+  return { workspaceId: access.workspaceId, principalId: access.principal.id, permissions: access.permissions };
+}
+function translationAuthority(workspaceId: string, principalId: string, eventId: string, allowed: string[], writes: string[]) {
+  const runId = `translation:${eventId}`;
+  return {
+    ruleId: "translation",
+    workspaceId,
+    principalId,
+    runId,
+    runPrincipal: {
+      runId,
+      workspaceId,
+      principalId,
+      automationId: "translation",
+      expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
+      allowedOperations: allowed,
+      writeOperations: ["translation.run", ...writes],
+    },
+  };
+}
+export function createTranslationTrigger(host: Host, entityPrefixes: readonly string[]): TranslateFn {
   const reads = [
     "workspace.translation-settings",
     ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.translation.read`]),
   ];
   const writes = entityPrefixes.map((prefix) => `${prefix}.translation.write`);
-  const allowedOperations = ["translation.run", ...writes, ...reads];
+  const allowed = ["translation.run", ...writes, ...reads];
   return async (event, signal, scoped) => {
-    const access = host.current();
-    if (!access.workspaceId || access.workspaceId !== event.workspaceId || !access.principal.id) return "skipped";
-    const ruleId = "translation";
-    const runId = `translation:${event.id}`;
-    const runPrincipal = {
-      runId,
-      workspaceId: access.workspaceId,
-      principalId: access.principal.id,
-      automationId: ruleId,
-      expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-      allowedOperations,
-      writeOperations: ["translation.run", ...writes],
-    };
-    const authority = { runId, workspaceId: access.workspaceId, principalId: access.principal.id, ruleId, runPrincipal };
+    const access = triggerAccess(host, event);
+    if (!access) return "skipped";
     const revoked = new AbortController();
+    const authority = translationAuthority(access.workspaceId, access.principalId, event.id, allowed, writes);
     const combined = AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]);
     try {
-      const result = await scoped.invoke(authority, access.permissions, "translation.run", event.payload, combined, () => {
-        revoked.abort();
-      });
+      const result = await scoped.invoke(
+        authority,
+        access.permissions,
+        "translation.run",
+        event.payload,
+        combined,
+        () => {
+          revoked.abort();
+        },
+      );
       return statusOf(result, revoked.signal.aborted, signal.aborted);
     } catch (error) {
       return failureStatus(error, revoked.signal.aborted, signal.aborted);
