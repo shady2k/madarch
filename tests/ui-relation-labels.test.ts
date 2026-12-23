@@ -10,7 +10,7 @@ import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { parseRelations } from "../plugins/view/catalog/src/presentation.ts";
 import { relationLabel as objectPageRelationLabel } from "../plugins/view/object-page/src/messages.ts";
-import { edgeLabel as relationsViewLabel } from "../plugins/view/relations/src/messages.ts";
+import { edgeLabel as relationsViewLabel } from "../plugins/ui/relations/src/messages.ts";
 
 function extractRelTypes(src: string, out: Set<string>): void {
   for (const m of src.matchAll(/relationType:\s*"([^"]+)"/g)) if (m[1]) out.add(m[1]);

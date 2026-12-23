@@ -8,7 +8,7 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createSidebar, sidebarUi } from "../plugins/nav/sidebar/src/index.ts";
 import { createCollection, collectionUi } from "../plugins/view/collection/src/index.ts";
 import { createObjectPage, objectPageUi } from "../plugins/view/object-page/src/index.ts";
-import { createRelations, relationsUi } from "../plugins/view/relations/src/index.ts";
+import { createRelations, relationsUi } from "../plugins/ui/relations/src/index.ts";
 import { createMarkdown, markdownUi } from "../plugins/renderer/markdown/src/index.ts";
 import { createMermaidUi, mermaidUi } from "../plugins/renderer/mermaid/src/index.ts";
 

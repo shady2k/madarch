@@ -15,7 +15,7 @@ import Icon from "../plugins/ui/icon/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
-import RelationsView from "../plugins/view/relations/src/browser.tsx";
+import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -87,7 +87,7 @@ async function renderObjectViaCompose(withRelations: boolean): Promise<{
 }> {
   const contributions = [
     ...BASE_COMPONENTS.map(([id, render]) => toContribution(id, render)),
-    ...(withRelations ? [toContribution("view.relations", RelationsView)] : []),
+    ...(withRelations ? [toContribution("ui.relations", RelationsView)] : []),
   ];
   const slots = loadSlots(contributions);
   const controller = new AbortController();

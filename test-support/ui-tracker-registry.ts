@@ -3,7 +3,7 @@ import type { BrowserContribution } from "../plugins/interface/web/src/slots.ts"
 import { SharedReact } from "../tests/ui-platform-widgets.ts";
 import ObjectPage from "../plugins/view/object-page/src/browser.tsx";
 import Collection from "../plugins/view/collection/src/browser.tsx";
-import RelationsView from "../plugins/view/relations/src/browser.tsx";
+import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 import TrackerView from "../plugins/view/tracker/src/browser.tsx";
 import MilestoneWorkExtension from "../plugins/view/tracker/src/work.tsx";
 import MoveStageAction from "../plugins/view/tracker/src/move-stage.tsx";
@@ -36,7 +36,7 @@ export const BASE_COMPONENTS: Record<string, unknown> = {
   "ui.shell": Shell,
   "view.object": ObjectPage,
   "view.collection": Collection,
-  "view.relations": RelationsView,
+  "ui.relations": RelationsView,
   "ui.tabs": Tabs,
   "ui.page-header": Header,
   "ui.breadcrumb": Breadcrumb,

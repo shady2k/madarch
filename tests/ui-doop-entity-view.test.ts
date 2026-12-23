@@ -25,7 +25,7 @@ import { headerLabel } from "../plugins/ui/table/src/table-config.ts";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import CollectionView from "../plugins/view/collection/src/browser.tsx";
 import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
-import RelationsView from "../plugins/view/relations/src/browser.tsx";
+import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 import { entityDescriptors } from "../test-support/entity-descriptors.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,7 +43,7 @@ const UI_MAP = [
   ["ui.sheet", Sheet],
   ["ui.table", Table],
   ["ui.tabs", Tabs],
-  ["view.relations", RelationsView],
+  ["ui.relations", RelationsView],
 ] as const;
 const REGISTRY = createComponentLookup(new Map(UI_MAP.map(([n, render]) => [n, { render, framework: "react" }])));
 const OPS: UiComponentContext["operations"] = (

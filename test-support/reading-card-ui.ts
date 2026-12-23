@@ -14,7 +14,7 @@ import Input from "../plugins/ui/input/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Textarea from "../plugins/ui/textarea/src/browser.tsx";
-import Relations from "../plugins/view/relations/src/browser.tsx";
+import Relations from "../plugins/ui/relations/src/browser.tsx";
 
 const UI_MAP: Readonly<Record<string, unknown>> = {
   "ui.alert": Alert,
@@ -34,7 +34,7 @@ const UI_MAP: Readonly<Record<string, unknown>> = {
   "ui.page-header": PageHeader,
   "ui.tabs": Tabs,
   "ui.textarea": Textarea,
-  "view.relations": Relations,
+  "ui.relations": Relations,
 };
 
 export const cardComponentLookup = () =>

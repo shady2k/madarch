@@ -9,7 +9,7 @@ import { trackerUi } from "../plugins/view/tracker/src/index.ts";
 import MilestoneWorkExtension from "../plugins/view/tracker/src/work.tsx";
 import ObjectPage from "../plugins/view/object-page/src/browser.tsx";
 import Collection from "../plugins/view/collection/src/browser.tsx";
-import RelationsView from "../plugins/view/relations/src/browser.tsx";
+import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
@@ -49,7 +49,7 @@ const incoming = [...rows.map(({ id }) => id), ...other].map((fromId) => ({
 }));
 const registry = {
   "view.collection": Collection,
-  "view.relations": RelationsView,
+  "ui.relations": RelationsView,
   "view.tracker.milestone-work": MilestoneWorkExtension,
   "ui.tabs": Tabs,
   "ui.page-header": Header,

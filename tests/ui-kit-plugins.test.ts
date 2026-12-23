@@ -21,7 +21,7 @@ import HomeView from "../plugins/view/home/src/browser.tsx";
 import OnboardingView from "../plugins/view/onboarding/src/browser.tsx";
 import CollectionView from "../plugins/view/collection/src/browser.tsx";
 import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
-import RelationsView from "../plugins/view/relations/src/browser.tsx";
+import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -114,7 +114,7 @@ const KIT_COMPONENTS = [
   ["/ui/12.js", "view.onboarding", OnboardingView],
   ["/ui/13.js", "view.collection", CollectionView],
   ["/ui/14.js", "view.object", ObjectPageView],
-  ["/ui/15.js", "view.relations", RelationsView],
+  ["/ui/15.js", "ui.relations", RelationsView],
   ["/ui/16.js", "ui.badge", BadgeComponent],
   ["/ui/17.js", "ui.icon", IconComponent],
   ["/ui/18.js", "ui.page-header", PageHeaderComponent],
@@ -174,7 +174,7 @@ void test("renders composite UI Kit plugins and independent home/onboarding page
       signal,
     );
     const relNode = {
-      componentId: "view.relations",
+      componentId: "ui.relations",
       instanceId: "rel-1",
       props: { outgoing: [{ id: "d1", label: "ADR-1", collection: "docs.list" }], incoming: [] },
     };

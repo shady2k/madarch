@@ -15,8 +15,8 @@ import Card from "../plugins/ui/card/src/browser.tsx";
 import Definitions from "../plugins/ui/definition-list/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import { RecordDetailSheet } from "../plugins/view/collection/src/detail-sheet.tsx";
-import RelationsView from "../plugins/view/relations/src/browser.tsx";
-import { resolveRelatedLinks } from "../plugins/view/relations/src/resolve-links.ts";
+import RelationsView from "../plugins/ui/relations/src/browser.tsx";
+import { resolveRelatedLinks } from "../plugins/ui/relations/src/resolve-links.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,7 +27,7 @@ const UI_MAP = {
   "ui.card": Card,
   "ui.definition-list": Definitions,
   "ui.sheet": Sheet,
-  "view.relations": RelationsView,
+  "ui.relations": RelationsView,
 };
 const REGISTRY = createComponentLookup(
   new Map(Object.entries(UI_MAP).map(([k, r]) => [k, { render: r, framework: "react" as const }])),
@@ -51,7 +51,7 @@ const OPS: UiComponentContext["operations"] = [
 ];
 const makeCtx = (invoke: UiComponentContext["invoke"], signal = new AbortController().signal): UiComponentContext => ({
   instanceId: "test-rel",
-  componentId: "view.relations",
+  componentId: "ui.relations",
   route: ["collection", "task.list"],
   signal,
   component: REGISTRY,

@@ -18,7 +18,7 @@ import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import Shell from "../plugins/ui/shell/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import ObjectPageView from "../plugins/view/object-page/src/browser.tsx";
-import Relations from "../plugins/view/relations/src/browser.tsx";
+import Relations from "../plugins/ui/relations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,7 +43,7 @@ const UI_COMPONENTS = {
   "ui.tabs": Tabs,
   "nav.sidebar": stub,
   "view.object": ObjectPageView,
-  "view.relations": Relations,
+  "ui.relations": Relations,
 } as const;
 const TASK_LIST_OP: UiComponentContext["operations"][number] = {
   name: "task.list",

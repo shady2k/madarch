@@ -15,7 +15,7 @@ import { searchProps } from "../plugins/ui/shell/src/search-props.ts";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Home from "../plugins/view/home/src/browser.tsx";
-import { resolveRelatedLinks } from "../plugins/view/relations/src/resolve-links.ts";
+import { resolveRelatedLinks } from "../plugins/ui/relations/src/resolve-links.ts";
 import Sources from "../plugins/view/sources/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
