@@ -55,6 +55,7 @@ test("builds a live client grant and passes scoped operations to MCP", async () 
     ops,
     services: { auth: () => auth(baseGrant), mcp: () => mcp },
     scope: () => ({ workspaceId: "ws-a", revision: "7" }),
+    resource: "https://mcp.example/mcp",
     metadataUrl: META,
   };
   const res = await handleMcpRequest(request(), url, route);
@@ -92,6 +93,7 @@ test("expired grants and missing services fail closed before transport", async (
     ops,
     services: { auth: () => auth(baseGrant), mcp: () => mcp },
     scope: () => ({ workspaceId: "ws-a", revision: "1" }),
+    resource: "https://mcp.example/mcp",
     metadataUrl: META,
   };
   const expired = { ...baseGrant, expiresAt: new Date(Date.now() - 1000).toISOString() };

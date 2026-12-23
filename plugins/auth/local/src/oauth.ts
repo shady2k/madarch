@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type * as C from "@madarch/contract-auth";
 import { actions, text, types } from "./credentials.ts";
-
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,13 +28,8 @@ function validateClientInput(i: C.OAuthClientInput): C.OAuthClientInput {
 const validCore = (i: C.OAuthCodeInput) =>
   uuid(i.clientId) && uuid(i.principalId) && text(i.workspaceId) && validUri(i.redirectUri);
 function validateCodeInput(i: C.OAuthCodeInput): C.OAuthCodeInput {
-  const ok =
-    validCore(i) &&
-    validResource(i.resource) &&
-    actions(i.actions) &&
-    types(i.types) &&
-    CHALLENGE_RE.test(i.codeChallenge);
-  if (!ok) throw new Error("Invalid OAuth authorization request");
+  const ok = validCore(i) && validResource(i.resource) && actions(i.actions) && types(i.types);
+  if (!ok || !CHALLENGE_RE.test(i.codeChallenge)) throw new Error("Invalid OAuth authorization request");
   return i;
 }
 type Helpers = Readonly<{
@@ -62,14 +56,15 @@ async function exchangeCode(s: C.AuthStore, h: Helpers, i: C.OAuthCodeExchange, 
 }
 const rotateValid = (i: C.OAuthRefreshInput): boolean =>
   (i.actions === undefined || actions(i.actions)) && (i.types === undefined || types(i.types));
-function rotateReq(h: Helpers, i: C.OAuthRefreshInput, nextAccess: string, nextRefresh: string) {
-  const base = { refreshHash: h.hash(i.refreshToken), clientId: i.clientId, resource: i.resource };
-  const extras = {
-    ...(i.actions !== undefined && { actions: i.actions }),
-    ...(i.types !== undefined && { types: i.types }),
-  };
-  return { ...base, ...extras, nextAccessHash: h.hash(nextAccess), nextRefreshHash: h.hash(nextRefresh) };
-}
+const rotateReq = (h: Helpers, i: C.OAuthRefreshInput, nextAccess: string, nextRefresh: string) => ({
+  refreshHash: h.hash(i.refreshToken),
+  clientId: i.clientId,
+  resource: i.resource,
+  ...(i.actions !== undefined && { actions: i.actions }),
+  ...(i.types !== undefined && { types: i.types }),
+  nextAccessHash: h.hash(nextAccess),
+  nextRefreshHash: h.hash(nextRefresh),
+});
 async function rotateToken(s: C.AuthStore, h: Helpers, i: C.OAuthRefreshInput, sig: AbortSignal): Tokens {
   const ok = h.matches(i.refreshToken, "refresh") && uuid(i.clientId) && validResource(i.resource) && rotateValid(i);
   if (!ok) return undefined;

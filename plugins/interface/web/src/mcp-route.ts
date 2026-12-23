@@ -14,6 +14,7 @@ export type McpRoute = Readonly<{
   readonly ops: Operations;
   readonly services: McpServices;
   readonly scope?: () => Scope | undefined;
+  readonly resource: string;
   readonly metadataUrl: string;
 }>;
 const json = (message: string, status: number, extra: Record<string, string> = {}) =>
@@ -73,6 +74,7 @@ async function postMcp(request: Request, route: McpRoute): Promise<Response> {
   if (!auth) return unauthorized(route.metadataUrl);
   const grant = await verifiedGrant(request, auth);
   if (!grant) return unauthorized(route.metadataUrl);
+  if (grant.resource !== undefined && grant.resource !== route.resource) return unauthorized(route.metadataUrl);
   const target = mcpTarget(route);
   if (!target) return json("Not found", 404);
   const scoped = route.ops.forClient?.(clientGrant(grant, target.scope, request.signal));

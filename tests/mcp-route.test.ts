@@ -12,6 +12,8 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
 const TOKEN = `client.${"a".repeat(43)}`;
 const TOKEN_HASH = createHash("sha256").update(TOKEN).digest("hex");
+const OAUTH = `oauth.${"c".repeat(43)}`;
+const OAUTH_HASH = createHash("sha256").update(OAUTH).digest("hex");
 const FAR_FUTURE = 3_600_000;
 let currentGrant: AuthGrant | undefined = {
   grantId: "grant-1",
@@ -41,7 +43,7 @@ const store: AuthStore = {
   createOAuthCode: fail,
   exchangeOAuthCode: fail,
   rotateRefreshToken: fail,
-  findAccessToken: fail,
+  findAccessToken: (hash) => Promise.resolve(hash === OAUTH_HASH ? currentGrant : undefined),
   revokeOAuthToken: fail,
 };
 const storePlugin: Plugin = {
@@ -136,12 +138,13 @@ function activeGrant(): AuthGrant {
   if (!currentGrant) throw new Error("Missing test grant");
   return currentGrant;
 }
-const rpc = (method: string, params?: object, token: string | null = TOKEN) =>
+const rpc = (method: string, params?: object, token: string | null = TOKEN, headers: Record<string, string> = {}) =>
   fetch(`${origin}/mcp`, {
     method: "POST",
     headers: {
       accept: "application/json, text/event-stream",
       "content-type": "application/json",
+      ...headers,
       ...(token === null ? {} : { authorization: `Bearer ${token}` }),
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -220,4 +223,17 @@ test("rejects revoked and expired client tokens", async () => {
   expect(revoked.status).toBe(401);
   currentGrant = valid;
   expect((await rpc("tools/list")).status).toBe(200);
+});
+
+test("binds OAuth tokens to the configured canonical resource", async () => {
+  const [host, valid] = [new URL(origin).host, activeGrant()];
+  currentGrant = { ...valid, resource: `https://${host}/mcp` };
+  expect((await rpc("tools/list", undefined, OAUTH)).status).toBe(200);
+  currentGrant = { ...valid, resource: "https://other.example/mcp" };
+  const wrong = await rpc("tools/list", undefined, OAUTH);
+  expect(wrong.status).toBe(401);
+  expect(wrong.headers.get("www-authenticate")).toBe(metadata(host));
+  currentGrant = { ...valid, resource: "https://evil.example/mcp" };
+  expect((await rpc("tools/list", undefined, OAUTH, { host: "evil.example" })).status).toBe(403);
+  currentGrant = valid;
 });

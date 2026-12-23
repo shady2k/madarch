@@ -1,7 +1,6 @@
 import type * as C from "@madarch/contract-auth";
 import type { Storage } from "@madarch/contract-storage";
 import * as SQL from "./oauth-statements.ts";
-
 type Row = Readonly<Record<string, unknown>>;
 type Tx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 type Tokens = Promise<C.OAuthIssuedGrant | undefined>;
@@ -53,13 +52,13 @@ const activeBinding = (r: Row, i: C.OAuthRotateStoreInput): boolean =>
   String(r.client_id) === i.clientId &&
   String(r.resource) === i.resource &&
   r.revoked_at === null &&
-  r.grant_revoked_at === null &&
-  r.expired !== true;
+  r.grant_revoked_at === null;
 async function rotate(tx: Tx, i: C.OAuthRotateStoreInput): Tokens {
   const row = (await tx.query(SQL.LOCK_REFRESH, [i.refreshHash])).rows[0];
   if (!row || !activeBinding(row, i)) return undefined;
   const grantId = String(row.grant_id);
   if (row.used_at !== null) return (await revokeGrantChain(tx, grantId, String(row.family_id)), undefined);
+  if (row.expired === true) return undefined;
   const scope = nextScope(row, i);
   if (!scope) return undefined;
   if (scope.narrowed) await tx.query(SQL.NARROW_GRANT, [grantId, scope.actions, scope.types]);

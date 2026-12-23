@@ -120,6 +120,7 @@ function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: 
     ops,
     services: { auth: () => ctx.get(auth), mcp: () => ctx.get(mcpToken) },
     ...(host.mcpScope ? { scope: host.mcpScope } : {}),
+    resource: `https://${new URL(origin).host}/mcp`,
     metadataUrl: `https://${new URL(origin).host}/.well-known/oauth-protected-resource`,
   };
 }

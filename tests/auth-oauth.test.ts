@@ -5,7 +5,6 @@ import { auth, authStore } from "../packages/contracts/auth/src/index.ts";
 import type * as A from "../packages/contracts/auth/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
-
 const SHA_RE = /^[a-f0-9]{64}$/;
 const PRINCIPAL = "11111111-1111-4111-8111-111111111111";
 const RES = "https://m.example/mcp";
@@ -101,11 +100,7 @@ async function issueFlow(svc: A.Auth, sig: AbortSignal) {
   expect(await svc.getOAuthClient(client.id, sig)).toEqual(client);
   expect(await svc.getOAuthClient("not-a-uuid", sig)).toBeUndefined();
   const req = { ...REQ_BASE, ...REQ_CLAIM, clientId: client.id };
-  for (const bad of [
-    { redirectUri: "https://evil.example/cb" },
-    { resource: "http://m.example/mcp" },
-    { resource: "https://m.example/other" },
-  ])
+  for (const bad of [{ redirectUri: "https://evil.example/cb" }, { resource: "http://m.example/mcp" }, { resource: "https://m.example/other" }])
     await assert.rejects(svc.issueOAuthCode({ ...req, ...bad }, sig), /Invalid OAuth/);
   const code = await svc.issueOAuthCode(req, sig);
   const ex = { code, clientId: client.id, redirectUri: REDIR, resource: RES, codeVerifier: VER };
@@ -114,31 +109,21 @@ async function issueFlow(svc: A.Auth, sig: AbortSignal) {
   const t1 = await svc.exchangeOAuthCode(ex, sig);
   if (!t1) throw new Error("Expected tokens");
   expect(await svc.exchangeOAuthCode(ex, sig)).toBeUndefined();
-  expect(await svc.authenticate(t1.accessToken, "client", sig)).toMatchObject({
-    grantId: t1.grantId,
-    workspaceId: "ws-1",
-    resource: RES,
-  });
+  const grant = await svc.authenticate(t1.accessToken, "client", sig);
+  expect(grant).toMatchObject({ grantId: t1.grantId, workspaceId: "ws-1", resource: RES });
   expect(await svc.authenticate(t1.accessToken, "browser", sig)).toBeUndefined();
   return { code, client, t1 };
 }
 async function rotationFlow(svc: A.Auth, sig: AbortSignal, f: Awaited<ReturnType<typeof issueFlow>>, hashes: string[]) {
   const { client, t1, code } = f;
   const rot = { refreshToken: t1.refreshToken, clientId: client.id, resource: RES };
-  for (const bad of [
-    { actions: ["delete"] as const },
-    { resource: "https://other.example/mcp" },
-    { clientId: crypto.randomUUID() },
-  ])
+  for (const bad of [{ actions: ["delete"] as const }, { resource: "https://other.example/mcp" }, { clientId: crypto.randomUUID() }])
     expect(await svc.rotateOAuthToken({ ...rot, ...bad }, sig)).toBeUndefined();
   const t2 = await svc.rotateOAuthToken({ ...rot, actions: ["read"], types: ["adr"] }, sig);
   if (!t2) throw new Error("Expected rotated tokens");
   expect(t2.grantId).toBe(t1.grantId);
-  expect(await svc.authenticate(t2.accessToken, "client", sig)).toMatchObject({
-    grantId: t1.grantId,
-    actions: ["read"],
-    types: ["adr"],
-  });
+  const next = await svc.authenticate(t2.accessToken, "client", sig);
+  expect(next).toMatchObject({ grantId: t1.grantId, actions: ["read"], types: ["adr"] });
   expect(await svc.rotateOAuthToken(rot, sig)).toBeUndefined();
   expect(await svc.authenticate(t2.accessToken, "client", sig)).toBeUndefined();
   expect(await svc.rotateOAuthToken({ ...rot, refreshToken: t2.refreshToken }, sig)).toBeUndefined();
