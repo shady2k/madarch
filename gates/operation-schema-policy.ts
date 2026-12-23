@@ -70,15 +70,27 @@ function report(ctx: PolicyContext, sf: ts.SourceFile, rule: string, node: ts.No
   ctx.violations.push({ rule, file, line: lineNum, message });
 }
 
-function markMapTarget(ctx: PolicyContext, expr: ts.Expression, seen = new Set<ts.Symbol>()): void {
-  const val = unwrapExpression(expr);
-  if (!ts.isIdentifier(val)) return;
-  const symbol = resolveValueSymbol(ctx.checker, val);
+function markMapSpreads(ctx: PolicyContext, obj: ts.ObjectLiteralExpression, seen: Set<ts.Symbol>): void {
+  for (const prop of obj.properties) {
+    if (ts.isSpreadAssignment(prop)) markMapTarget(ctx, prop.expression, seen);
+  }
+}
+
+function markMapSymbol(ctx: PolicyContext, symbol: ts.Symbol | undefined, seen: Set<ts.Symbol>): void {
   if (!symbol || seen.has(symbol)) return;
   seen.add(symbol);
   ctx.mapSymbols.add(symbol);
   const decl = symbol.valueDeclaration;
   if (decl && ts.isVariableDeclaration(decl) && decl.initializer) markMapTarget(ctx, decl.initializer, seen);
+}
+
+function markMapTarget(ctx: PolicyContext, expr: ts.Expression, seen = new Set<ts.Symbol>()): void {
+  const val = unwrapExpression(expr);
+  if (ts.isObjectLiteralExpression(val)) {
+    markMapSpreads(ctx, val, seen);
+    return;
+  }
+  if (ts.isIdentifier(val)) markMapSymbol(ctx, resolveValueSymbol(ctx.checker, val), seen);
 }
 
 function collectMapSymbols(ctx: PolicyContext, sf: ts.SourceFile): void {
@@ -95,6 +107,12 @@ function collectMapSymbols(ctx: PolicyContext, sf: ts.SourceFile): void {
   visit(sf);
 }
 
+function inspectPropertyMapMember(ctx: PolicyContext, sf: ts.SourceFile, prop: ts.ObjectLiteralElementLike): void {
+  if (ts.isPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.initializer);
+  else if (ts.isShorthandPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.name);
+  else if (ts.isSpreadAssignment(prop)) inspectPropertyMap(ctx, sf, prop.expression);
+}
+
 function inspectPropertyMap(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
   const val = unwrapExpression(expr);
   if (ts.isIdentifier(val)) {
@@ -106,14 +124,24 @@ function inspectPropertyMap(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expr
     return;
   }
   if (!ts.isObjectLiteralExpression(val)) return;
-  for (const prop of val.properties) {
-    if (ts.isPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.initializer);
-    else if (ts.isShorthandPropertyAssignment(prop)) inspectSchemaExpression(ctx, sf, prop.name);
-  }
+  for (const prop of val.properties) inspectPropertyMapMember(ctx, sf, prop);
 }
 
-function inspectElements(ctx: PolicyContext, sf: ts.SourceFile, arr: ts.ArrayLiteralExpression): void {
-  for (const el of arr.elements) inspectSchemaExpression(ctx, sf, el);
+function inspectElements(ctx: PolicyContext, sf: ts.SourceFile, expr: ts.Expression): void {
+  const val = unwrapExpression(expr);
+  if (ts.isIdentifier(val)) {
+    const visitKey = `arr\0${sf.fileName}\0${String(val.getStart(sf))}\0${val.text}`;
+    if (ctx.visited.has(visitKey)) return;
+    ctx.visited.add(visitKey);
+    const init = resolveVarInitializer(ctx.checker, val);
+    if (init) inspectElements(ctx, init.getSourceFile(), init);
+    return;
+  }
+  if (!ts.isArrayLiteralExpression(val)) return;
+  for (const el of val.elements) {
+    if (ts.isSpreadElement(el)) inspectElements(ctx, sf, el.expression);
+    else inspectSchemaExpression(ctx, sf, el);
+  }
 }
 
 function inspectChildSchemas(
@@ -132,7 +160,7 @@ function inspectChildSchemas(
     else inspectSchemaExpression(ctx, sf, init);
     return;
   }
-  if (ARRAY_SCHEMA_KEYS.has(key) && ts.isArrayLiteralExpression(val)) inspectElements(ctx, sf, val);
+  if (ARRAY_SCHEMA_KEYS.has(key)) inspectElements(ctx, sf, init);
 }
 
 function inspectSchemaPropertyValue(
@@ -164,8 +192,9 @@ function inspectSchemaMemberValue(
     inspectSchemaPropertyValue(ctx, sf, key, prop);
     return;
   }
-  if (ts.isShorthandPropertyAssignment(prop) && key && MAP_KEYS.has(key)) {
-    inspectPropertyMap(ctx, sf, prop.name);
+  if (ts.isShorthandPropertyAssignment(prop) && key) {
+    if (MAP_KEYS.has(key)) inspectPropertyMap(ctx, sf, prop.name);
+    else if (ARRAY_SCHEMA_KEYS.has(key)) inspectElements(ctx, sf, prop.name);
   }
 }
 

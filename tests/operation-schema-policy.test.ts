@@ -179,6 +179,60 @@ export const s = { type: "object", additionalProperties: false, properties } as 
   ).toEqual([]);
 });
 
+test("checks extracted property maps attached via spread", () => {
+  expect(
+    scan(
+      `const sourceWithPath = { type: "object", additionalProperties: false, properties: { path: { type: "string" } } } as const;
+const runCommon = { bad: { type: "object", additionalProperties: true } } as const;
+export const runSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: { source: sourceWithPath, ...runCommon },
+} as const;`,
+      "plugins/demo/src/demo.operation-schemas.ts",
+    ),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(
+      `const runCommon = { parse: { type: "string" } } as const;
+export const runSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: { id: { type: "string" }, ...runCommon },
+} as const;`,
+      "plugins/demo/src/demo.operation-schemas.ts",
+    ),
+  ).toEqual([]);
+  expect(
+    scan(
+      `const base = { bad: { type: "object", additionalProperties: true } } as const;
+const extended = { ...base } as const;
+export const op = {
+  inputSchema: { type: "object", additionalProperties: false, properties: { ...extended } },
+};`,
+    ),
+  ).toEqual(["operation-schema/open-schema"]);
+});
+
+test("checks extracted branch arrays referenced by anyOf outside operation-schemas files", () => {
+  expect(
+    scan(`const branches = [{ type: "object", additionalProperties: true }] as const;
+export const op = { name: "demo.anyOfRef", inputSchema: { anyOf: branches } };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const anyOf = [{ type: "object", additionalProperties: true }] as const;
+export const op = { name: "demo.anyOfShorthand", inputSchema: { anyOf } };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const branches = [{ type: "object", additionalProperties: true }] as const;
+export const op = { name: "demo.anyOfSpread", inputSchema: { anyOf: [...branches] } };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const branches = [{ type: "object", additionalProperties: false, properties: { id: { type: "string" } } }] as const;
+export const op = { name: "demo.anyOfValid", inputSchema: { anyOf: branches } };`),
+  ).toEqual([]);
+});
+
 test("updateNavigationSchema accepts internal newlines matching trim() contract", () => {
   const validate = createContractValidator().compile(updateNavigationSchema);
   expect(() => {
