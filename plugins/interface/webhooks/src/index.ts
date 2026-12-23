@@ -134,9 +134,10 @@ function inboundOptions(options: WebhooksPluginOptions, ctx: Parameters<Plugin["
 export function createWebhooks(options: WebhooksPluginOptions): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "webhooks",
-      requires: [network.name, ...(options.journal ? [eventLog.name] : [])],
-      provides: [webhooks.name],
+      requires: [network, ...(options.journal ? [eventLog] : [])],
+      provides: [webhooks],
     },
     setup(ctx) {
       const gateway = ctx.get(network);

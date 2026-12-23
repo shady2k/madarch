@@ -47,7 +47,7 @@ function assertArgument(kind: NonNullable<ServiceCall["controls"]>[number] | und
 export function createContractValidator(options: { mode?: "strict" | "boundary" } = {}) {
   const mode = options.mode ?? "boundary";
   const plugin: Plugin = {
-    manifest: { id: "contract-validator", requires: [], provides: [], description: "Standalone contract validation" },
+    manifest: { version: "0.1.0", id: "contract-validator", requires: [], provides: [] },
     setup() {},
   };
   return {

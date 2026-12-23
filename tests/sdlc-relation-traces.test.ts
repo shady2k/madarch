@@ -36,13 +36,10 @@ async function boot() {
       createOperations({ host, providers }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
       ...Object.fromEntries(
-        providers.map(({ prefix, token }) => [
-          `system.entity.${prefix}`,
-          { read: [graph.name], provide: [token.name] },
-        ]),
+        providers.map(({ prefix, token }) => [`system.entity.${prefix}`, { read: [graph], provide: [token] }]),
       ),
     },
   });

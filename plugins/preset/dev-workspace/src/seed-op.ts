@@ -1,6 +1,7 @@
 import { t } from "./messages.ts";
 import type { Graph, Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationSchema, OperationSpec, Operations } from "@madarch/contract-operations";
+import type { OperationContext, OperationSpec, Operations } from "@madarch/contract-operations";
+import { seedSchema } from "./dev-workspace.operation-schemas.ts";
 import { buildSeedDataset } from "./seed.ts";
 import type { WorkspaceEdge, WorkspaceEntity } from "./seed-data.ts";
 export interface PresetRuntime {
@@ -10,14 +11,12 @@ export interface PresetRuntime {
   readonly maxPages: number;
   readonly pageSize: number;
 }
-const requestIdSchema: OperationSchema = {
-  parse(input) {
-    const data = record(input);
-    const id = data["requestId"];
-    if (Object.keys(data).length !== 1 || typeof id !== "string" || !id.trim()) throw new Error("Expected requestId");
-    return id;
-  },
-};
+function parseRequestId(input: unknown): string {
+  const data = record(input);
+  const id = data["requestId"];
+  if (Object.keys(data).length !== 1 || typeof id !== "string" || !id.trim()) throw new Error("Expected requestId");
+  return id;
+}
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
@@ -135,8 +134,8 @@ export function seedOp(rt: PresetRuntime): OperationSpec {
     description: t("idempotently-seed-starter-kernel-v2-components-adrs-diagrams-tasks-and-links"),
     locales: { en: { title: "Seed dev workspace" }, ru: { title: "Наполнение учебного пространства" } },
     permission: "dev.write",
-    inputSchema: requestIdSchema,
+    inputSchema: seedSchema,
     mode: "write",
-    handler: (raw, ctx) => seedWorkspace(rt, raw as string, ctx),
+    handler: (raw, ctx) => seedWorkspace(rt, parseRequestId(raw), ctx),
   };
 }

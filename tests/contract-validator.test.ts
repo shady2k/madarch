@@ -1,3 +1,6 @@
+import { jsonValueDefinitions, jsonValueRef } from "../packages/plugin-api/src/index.ts";
+import { makeApplySchema } from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
+import { dispatchSchema } from "../plugins/platform/automation-operations/src/automation.operation-schemas.ts";
 import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -134,7 +137,7 @@ test("compiled assertion rejects values outside JSON without leaking details or 
   expect(() => {
     assertInput({ ...base, patch: { steps: null } });
   }).not.toThrow();
-  expect(() => compile(closed)).toThrow("*.operation-schemas.ts");
+  expect(() => compile({ ...closed, properties: { unregistered: string } })).toThrow("*.operation-schemas.ts");
 });
 
 test("schema keys sort object keys without erasing constraints, data or branch order", () => {
@@ -238,4 +241,55 @@ test("closed recursive filter structure fits standalone with the saved-view dept
   expect(parseQueryFilter(oneTooDeep)).toBeUndefined();
   expect(validator?.(oneTooDeep)).toBe(false);
   expect(validator?.({ op: "and", items: [input], field: "status" })).toBe(false);
+});
+
+function nestedArrays(depth: number): unknown {
+  return Array.from({ length: depth }).reduce<unknown>((value) => [value], "leaf");
+}
+
+test("standalone declarations share JSON levels without changing local reference scope", async () => {
+  const definitions = jsonValueDefinitions();
+  const schema = (key: string) => ({ ...closed, required: [key], properties: { [key]: jsonValueRef() }, definitions });
+  const declarations = ["one", "two"].map((key) => ({ location: key, schema: schema(key) }));
+  const one = await bundleSchemas(declarations.slice(0, 1));
+  const two = await bundleSchemas(declarations);
+  const functions = (source: string) => [...source.matchAll(/function validate\d+\(/g)].length;
+  expect(functions(two) - functions(one)).toBe(1);
+  const localRef = { $ref: "#/definitions/value" };
+  const local = (type: "string" | "number") => ({
+    ...closed,
+    properties: { value: localRef },
+    definitions: { value: { type } },
+  });
+  const localBundle = await bundleSchemas(
+    ["string", "number"].map((type) => ({
+      location: type,
+      schema: local(type as "string" | "number"),
+    })),
+  );
+  const url = `data:text/javascript;base64,${Buffer.from(localBundle).toString("base64")}`;
+  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: unknown) => boolean> };
+  expect(validators.get(schemaKey(local("string")))?.({ value: 3 })).toBe(false);
+  expect(validators.get(schemaKey(local("number")))?.({ value: 3 })).toBe(true);
+});
+
+test("standalone declarations enforce the operation-root JSON budget", async () => {
+  const graph = makeApplySchema();
+  const schemas = [graph, dispatchSchema];
+  const source = await bundleSchemas(schemas.map((schema, index) => ({ location: String(index), schema })));
+  const url = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: unknown) => boolean> };
+  const graphInput = (depth: number) => ({
+    requestId: "r",
+    changes: [{ kind: "support", value: { id: "n", validFrom: "2026-01-01T00:00:00Z", fact: nestedArrays(depth) } }],
+  });
+  const dispatchInput = (depth: number) => ({ id: "r", revision: "1", input: nestedArrays(depth) });
+  for (const [schema, input, max] of [
+    [graph, graphInput, 60],
+    [dispatchSchema, dispatchInput, 63],
+  ] as const) {
+    const validate = validators.get(schemaKey(schema));
+    expect(validate?.(input(max))).toBe(true);
+    expect(validate?.(input(max + 1))).toBe(false);
+  }
 });

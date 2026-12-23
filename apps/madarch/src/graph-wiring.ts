@@ -1,5 +1,10 @@
+import { storageGrant } from "@madarch/plugin-postgres";
+import { graph, graphStorage } from "@madarch/contract-graph";
+import { queue } from "@madarch/contract-queue";
+import { eventLog } from "@madarch/contract-event-log";
+import type { ServiceToken } from "@madarch/plugin-api";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import type { RuleAuthority } from "@madarch/contract-operations";
+import { type RuleAuthority, operationRegistry, operations, scopedOperations } from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
@@ -42,17 +47,17 @@ function storageWiring(isPg: boolean) {
   if (!isPg) {
     return {
       plugins: [createMemoryGraphStorage()],
-      grants: { "graph-storage-memory": { read: [], provide: ["graph.storage"] } },
-      opReads: [] as string[],
+      grants: { "graph-storage-memory": { read: [], provide: [graphStorage] } },
+      opReads: [] as ServiceToken<unknown>[],
     };
   }
   return {
     plugins: [createPostgresGraphStorage(true), createPostgresOperationReceipts()],
     grants: {
-      "graph-storage-postgres": { read: ["storage", "queue"], provide: ["graph.storage"] },
-      "operation-receipts-postgres": { read: ["eventLog"], provide: [operationReceipts.name] },
+      "graph-storage-postgres": { read: [storageGrant, queue], provide: [graphStorage] },
+      "operation-receipts-postgres": { read: [eventLog], provide: [operationReceipts] },
     },
-    opReads: [operationReceipts.name],
+    opReads: [operationReceipts],
   };
 }
 const receiptOpt = (
@@ -89,13 +94,13 @@ function buildGraphWiring(
     ],
     grants: {
       ...sw.grants,
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
+      "events-operations": { read: [graph, operationRegistry, translation], provide: [] },
       ...entities.grants,
       ...fill.grants,
     },
-    opReads: [...sw.opReads, graphOperations.name, ...entities.opReads, ...fill.opReads],
+    opReads: [...sw.opReads, graphOperations, ...entities.opReads, ...fill.opReads],
     producerIds: fill.producerIds,
     legacyOwners: new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]),
   };
@@ -105,7 +110,7 @@ const EMPTY_WIRING = {
   plugins: [],
   providers: [],
   grants: {},
-  opReads: [] as string[],
+  opReads: [] as ServiceToken<unknown>[],
   legacyOwners: new Set<string>(),
   producerIds: [] as string[],
 };
@@ -126,7 +131,7 @@ function mergeAutomation(
   };
 }
 function operationsProvided(registration: boolean, scoped: boolean) {
-  return ["operations", ...(registration ? ["operations.registry"] : []), ...(scoped ? ["operations.scoped"] : [])];
+  return [operations, ...(registration ? [operationRegistry] : []), ...(scoped ? [scopedOperations] : [])];
 }
 
 const fillPrefixes = (providers: readonly { prefix: string }[]) =>

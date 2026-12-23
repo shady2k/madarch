@@ -49,7 +49,7 @@ const store: AuthStore = {
   revokeOAuthToken: fail,
 };
 const storePlugin: Plugin = {
-  manifest: { id: "test-auth-store", requires: [], provides: [authStore.name] },
+  manifest: { version: "0.1.0", id: "test-auth-store", requires: [], provides: [authStore] },
   setup: (ctx) => void ctx.provide(authStore, store),
 };
 const schema = { parse: (input: unknown) => input ?? {} };
@@ -65,7 +65,7 @@ const taskToken: ServiceToken<OperationProvider> = { name: "task.operations", ve
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.operations", version: "1.0.0" };
 const provider = (token: ServiceToken<OperationProvider>, owner: string, prefix: string, list: OperationSpec[]) =>
   ({
-    manifest: { id: owner, requires: [], provides: [token.name] },
+    manifest: { version: "0.1.0", id: owner, requires: [], provides: [token] },
     setup: (ctx) => void ctx.provide(token, { owner, prefix, operations: list }),
   }) satisfies Plugin;
 let writes = 0;
@@ -132,13 +132,13 @@ beforeAll(async () => {
       createWeb(webHost, [], false, true),
     ],
     grants: {
-      "test-auth-store": { read: [], provide: [authStore.name] },
-      "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
-      mcp: { read: [], provide: [mcp.name] },
-      "task-owner": { read: [], provide: [taskToken.name] },
-      "adr-owner": { read: [], provide: [adrToken.name] },
-      operations: { read: [taskToken.name, adrToken.name], provide: [operations.name] },
-      web: { read: [operations.name, auth.name, mcp.name], provide: [] },
+      "test-auth-store": { read: [], provide: [authStore] },
+      "auth-local": { read: [authStore], provide: [auth, authOperations] },
+      mcp: { read: [], provide: [mcp] },
+      "task-owner": { read: [], provide: [taskToken] },
+      "adr-owner": { read: [], provide: [adrToken] },
+      operations: { read: [taskToken, adrToken], provide: [operations] },
+      web: { read: [operations, auth, mcp], provide: [] },
     },
   });
   await kernel.start();

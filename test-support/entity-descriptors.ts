@@ -20,8 +20,8 @@ export async function entityDescriptors() {
     plugins: [createMemoryGraph().plugin, ...plugins, createOperations({ host, providers })],
     grants: {
       ...grants,
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: opReads, provide: [operations.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: opReads, provide: [operations] },
     },
   });
   await kernel.start();

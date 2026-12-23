@@ -30,6 +30,7 @@ interface Kernel {
   stop(): Promise<void>;
   health(): ReturnType<typeof health>;
   plugins: Activation["plugins"];
+  manifests: Activation["manifests"];
   replace(plugin: PluginSource): Promise<void>;
   recover(plugin: PluginSource, wait: (delay: number) => Promise<void>, limit: number): Promise<void>;
   recovery(): { recovering: boolean; failures: number; error?: unknown };
@@ -37,8 +38,8 @@ interface Kernel {
   observability: Omit<ReturnType<typeof observability>, "subscribeWhen">;
 }
 export function createKernel(options: KernelOptions = {}): Kernel {
-  const plugins = [...(options.plugins ?? [])];
-  const required = (options.requiredServices ?? []).map((ref) => (typeof ref === "string" ? ref : { ...ref }));
+  const sources = [...(options.plugins ?? [])],
+    required = (options.requiredServices ?? []).map((ref) => ({ ...ref }));
   const { subscribeWhen, ...telemetry } = observability();
   const tracing = createTracing(telemetry, options.interceptServiceCall);
   const activation = new Activation(
@@ -57,6 +58,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
   return {
     observability: telemetry,
     plugins: (view) => activation.plugins(view),
+    manifests: activation.manifests,
     replace: async (plugin) => activation.replace(trusted(plugin)),
     recover: async (plugin, wait, limit) => supervisor.recover(trusted(plugin), wait, limit),
     recovery: () => supervisor.state(),
@@ -64,15 +66,12 @@ export function createKernel(options: KernelOptions = {}): Kernel {
     async start() {
       const w = options.watchdog;
       const backup = w && trusted(w.plugin);
-      await activation.start(plugins.map(trusted));
+      await activation.start(sources.map(trusted));
       if (!live || started) return;
       started = true;
       if (w && backup) supervisor.watch(w.failure, backup, w.wait, w.limit);
     },
-    async stop() {
-      live = false;
-      await activation.stop();
-    },
+    stop: () => ((live = false), activation.stop()),
     health: () => health(live, started, activation.ready(), required, (name) => activation.hasService(name)),
   };
 }

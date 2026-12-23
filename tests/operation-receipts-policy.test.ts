@@ -43,7 +43,7 @@ const makeHost = (sig?: AbortSignal) => ({
   subscribe: () => () => {},
 });
 const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugin => ({
-  manifest: { id: "pol-prov", requires: [], provides: [tok.name] },
+  manifest: { version: "0.1.0", id: "pol-prov", requires: [], provides: [tok] },
   setup: (ctx) =>
     void ctx.provide(tok, {
       owner: "pol",
@@ -76,12 +76,17 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
       ],
     }),
 });
-const makeKernel = (opsPlugin: Plugin, prov: Plugin, extra: Plugin[] = [], sinkGrant: string[] = []) =>
+const makeKernel = (
+  opsPlugin: Plugin,
+  prov: Plugin,
+  extra: Plugin[] = [],
+  sinkGrant: Plugin["manifest"]["provides"] = [],
+) =>
   createKernel({
     plugins: [prov, ...extra, opsPlugin],
     grants: {
-      "pol-prov": { read: [], provide: [tok.name] },
-      operations: { read: [tok.name, ...sinkGrant], provide: [operations.name, scopedOperations.name] },
+      "pol-prov": { read: [], provide: [tok] },
+      operations: { read: [tok, ...sinkGrant], provide: [operations, scopedOperations] },
     },
   });
 const scInvoke = (k: ReturnType<typeof makeKernel>, auth: RuleAuthority, op: string, inp: unknown, sig?: AbortSignal) =>
@@ -100,7 +105,7 @@ void test("createOperations rejects mutually exclusive receiptSinkToken and onRe
     createOperations({ host, ruleHost: () => host, receiptSinkToken: operationReceipts }),
     makeOpsPlugin(() => undefined),
     [],
-    [operationReceipts.name],
+    [operationReceipts],
   );
   try {
     await k.start();

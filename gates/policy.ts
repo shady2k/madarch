@@ -38,14 +38,15 @@ const UI_EX = { ...TO, externalTypeOnly: { react: `${UI}/src/runtime.ts` } };
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
-const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
+const GQ = "packages/graph-query";
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const CV = "plugins/platform/contract-validator";
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `plugins/auth/local,plugins/storage/auth,packages/contracts/marketplace,packages/contracts/marketplace-files,packages/contracts/workspace-state,plugins/storage/workspace,plugins/storage/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${CV},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/page/object,plugins/page/home,plugins/page/onboarding,plugins/page/logs,plugins/page/sources,plugins/page/automations,plugins/page/catalog,plugins/page/settings,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/data-collection,plugins/entity/data-query,plugins/entity/saved-view,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/block,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${E.EXTENDED_ENTITIES},${DW},plugins/preset/product-management`;
+const APP_INT = `${CG},packages/contracts/auth,packages/contracts/event-log,packages/contracts/mcp,packages/contracts/network,packages/contracts/queue,plugins/auth/local,plugins/storage/auth,packages/contracts/marketplace,packages/contracts/marketplace-files,packages/contracts/workspace-state,plugins/storage/workspace,plugins/storage/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${CV},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/page/object,plugins/page/home,plugins/page/onboarding,plugins/page/logs,plugins/page/sources,plugins/page/automations,plugins/page/catalog,plugins/page/settings,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/data-collection,plugins/entity/data-query,plugins/entity/saved-view,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/block,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${E.EXTENDED_ENTITIES},${DW},plugins/preset/product-management`;
 const ER_S =
   "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
-const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable,ServiceCall";
+const API_S =
+  "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable,ServiceCall,isReleaseVersion,contractReference,snapshotManifest,requireMethods,JSON_DICTIONARY_PATTERN,MAX_JSON_DEPTH,jsonDictionary,jsonValueDefinitions,jsonValueRef";
 const OP_S =
   "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry";
 const OSCOPE_S =
@@ -72,12 +73,12 @@ const SPECS: readonly Spec[] = [
     TO,
   ],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
-  [COB, "@madarch/contract-object", COB_S, "", {}, TO],
+  [COB, "@madarch/contract-object", COB_S, API, {}, TO],
   [UI, "@madarch/contract-ui", UI_S, `${API},${CO},${COB},packages/contracts/workspace-state`, {}, UI_EX],
   [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, GR_NPM, GR_EX],
-  [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],
-  [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
+  [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, { zod: "4.6.7" }],
+  [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${API},${CG},${CO}`],
   [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
   [OSCOPE, "@madarch/operation-scope", OSCOPE_S, `${CO},${CR_REC},${CA}`, {}, TO],
   [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE},${CA}`, {}],
