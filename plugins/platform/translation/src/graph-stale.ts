@@ -59,7 +59,7 @@ async function writeStaleAttempt(
   return { applied: false, current: res.current };
 }
 
-export async function markLangStale(
+async function markLangStale(
   graph: GraphTranslationPort,
   record: EntityTextRecord,
   lang: LocaleTag,

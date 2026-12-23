@@ -5,7 +5,7 @@ import { CronExpressionParser } from "cron-parser";
 export type Broker = { store: AutomationStore; queue: Queue; translations?: boolean };
 export const RUN = "automation.run";
 export const CRON = "automation.schedule";
-export const TRANSLATION_EVENT = "translation.event";
+const TRANSLATION_EVENT = "translation.event";
 export const TRANSLATION_RUN = "translation.run";
 const identity = (rule: AutomationRule) => [rule.ruleId, rule.revision];
 

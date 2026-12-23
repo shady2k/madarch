@@ -40,7 +40,7 @@ function validEntryFields(obj: Readonly<Record<string, unknown>>):
   return { value, sourceDigest, sourceVersion, freshness };
 }
 
-export function parseEntry(raw: unknown, fallbackLang: string): FieldTranslationEntry | undefined {
+function parseEntry(raw: unknown, fallbackLang: string): FieldTranslationEntry | undefined {
   const obj = record(raw);
   const core = obj ? validEntryFields(obj) : undefined;
   if (!obj || !core) return undefined;

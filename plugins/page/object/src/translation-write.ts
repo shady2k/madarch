@@ -3,7 +3,7 @@ import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
 import { sha256Hex, type FieldTranslationEntry } from "./translation.ts";
 
-export interface WriteField {
+interface WriteField {
   readonly value: string;
   readonly sourceVersion: number;
   readonly sourceDigest: string;
