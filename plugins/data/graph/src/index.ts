@@ -1,6 +1,6 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { graph, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
-import type { Justification, Page, Query, Scope } from "@madarch/contract-graph";
+import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
@@ -11,7 +11,7 @@ const norm = (v: string, ic?: boolean) => (ic ? v.trim().toLowerCase() : v.trim(
 const badField = (p?: FieldSpec) =>
   !p || !nonempty(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
 const badFields = (fs: unknown) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
-const unwrap = (i: Justification): unknown => (i.id.startsWith("node:") || i.id.startsWith("edge:") ? i.fact : i);
+const unwrap = (i: J): unknown => (/^(node|edge|overlay):/.test(i.id) ? i.fact : i);
 function checkQuery(q: Query) {
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
   if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
@@ -35,11 +35,10 @@ function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   return st.read(sc, sig);
 }
 function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {
-  if (cur === undefined) return 0;
-  const saved = cs.get(cur);
-  cs.delete(cur);
-  if (saved?.scopeKey !== key) throw new Error("Invalid cursor");
-  return saved.offset;
+  const saved = cur === undefined ? undefined : cs.get(cur);
+  if (cur !== undefined) cs.delete(cur);
+  if (cur !== undefined && saved?.scopeKey !== key) throw new Error("Invalid cursor");
+  return saved?.offset ?? 0;
 }
 function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: readonly unknown[]): Page {
   if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit <= 0)) throw new Error("Invalid limit");
@@ -51,7 +50,10 @@ function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: reado
   cs.set(cursor, { scopeKey: key, offset: end });
   return { cursor, items: rows.slice(start, end) };
 }
-const matchAll = (f: Fact, q: Query) => mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
+const matchAll = (f: Fact, q: Query) =>
+  f?.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
+const bare = (q: Query) => q.nodeType === undefined && q.edgeEndpointId === undefined && q.nodeFields === undefined;
+const matchOverlay = (i: J, q: Query) => (i.fact as Fact)?.kind === "overlay" && q.ids?.includes(i.id) && bare(q);
 function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promise<T> {
   checkScope(sc);
   sig.throwIfAborted();
@@ -64,7 +66,7 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
       checkQuery(q);
       const items = await runScoped(sc, sig, () => readRows(st, sc, q, sig));
       const at = q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
-      const vis = items.filter((i) => isVisible(i, at) && matchAll(unwrap(i) as Fact, q));
+      const vis = items.filter((i) => isVisible(i, at) && (matchOverlay(i, q) || matchAll(unwrap(i) as Fact, q)));
       const page = paginate(cs, sc, q, q.includeJustifications ? vis : vis.map(unwrap));
       return Object.isFrozen(items) ? structuredClone(page) : page;
     },

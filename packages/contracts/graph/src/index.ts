@@ -71,7 +71,7 @@ interface GraphEventPage {
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
-  readonly conflict?: "version" | "relations" | "placement";
+  readonly conflict?: "version" | "relations" | "placement" | "source" | "overlay";
   readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
 type Placement = { readonly at: "first" | "last" } | { readonly at: "before" | "after"; readonly edgeId: string };
@@ -122,6 +122,11 @@ export interface GraphStorage {
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
+interface OverlayCondition {
+  readonly id: string;
+  readonly entityType: string;
+  readonly overlay: { readonly l: string; readonly s: number; readonly r: number; readonly f: Record<string, unknown> };
+}
 export interface Graph {
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,
@@ -133,6 +138,7 @@ export interface Graph {
     signal: AbortSignal,
     condition?:
       | { readonly ordered: OrderedEdge }
+      | OverlayCondition
       | ({ readonly id: string; readonly expectedVersion: number } & (
           | { readonly observedVersion: number | undefined; readonly patch: unknown }
           | { readonly entityType: string }

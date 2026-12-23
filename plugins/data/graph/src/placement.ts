@@ -98,14 +98,11 @@ async function change(tx: GraphTransaction, o: OrderedEdge, actor: string, at: n
   const position = rank(group, others, i, prev);
   if (position === undefined) return fail;
   if (prev?.position === position) return output(prev, false);
-  const stored = await previous(tx, o.id);
-  return output(build(o, actor, new Date(at).toISOString(), position, stored), true);
+  return output(build(o, actor, new Date(at).toISOString(), position, await previous(tx, o.id)), true);
 }
+const previous = async (tx: GraphTransaction, id: string) =>
+  ((await tx.getByIds([`edge:${id}`]))[0]?.fact as { value?: Edge } | undefined)?.value;
 const unlink = (o: OrderedEdge, actor: string, at: number, prev?: Edge) =>
   prev ? output(build(o, actor, new Date(at).toISOString(), prev.position, prev), true) : fail;
-async function previous(tx: GraphTransaction, id: string) {
-  const [row] = await tx.getByIds([`edge:${id}`]);
-  return (row?.fact as { value?: Edge } | undefined)?.value;
-}
 const keep = (o: OrderedEdge) => o.action === "link" && !o.placement;
 const stale = (o: OrderedEdge, prev?: Edge) => o.action === "move" && (!prev || prev.version !== o.expectedVersion);
