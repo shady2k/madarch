@@ -91,4 +91,13 @@ export function operatorLogin(
 const bearer = (raw: string | null) => /^Bearer ([a-f0-9-]{72})$/.exec(raw ?? "")?.[1];
 
 const scopeOperations = (ops: Operations, grant: Awaited<ReturnType<Pairing["authenticate"]>>) =>
-  grant && ops.forClient?.(grant.principalId, grant.workspaceId, grant.revision, grant.live);
+  grant &&
+  ops.forClient?.({
+    principalId: grant.ownerId,
+    grantId: grant.principalId,
+    workspaceId: grant.workspaceId,
+    revision: grant.revision,
+    actions: ["read", "create", "update", "delete"],
+    types: ["*"],
+    live: grant.live,
+  });

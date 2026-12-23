@@ -95,7 +95,7 @@ const EMPTY_WIRING = {
   opReads: [] as string[],
   legacyOwners: new Set<string>(),
 };
-function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWiring>["workspace"]): void {
+export function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWiring>["workspace"]): void {
   if (!host.current().workspaceId && !process.env.MADARCH_HOST_ACCESS?.trim())
     host.setWorkspace(workspace.lastWorkspaceId() ?? "");
 }
@@ -147,7 +147,6 @@ export function buildRuntimeWiring(
   const { worker = serve, ruleHost: override, onReceipt, startup, builtinCatalog } = options;
   const available = new Set<string>();
   const start = buildStartWiring(host, process.env, available, builtinCatalog);
-  if (serve) restoreWorkspace(host, start.workspace);
   const graph =
     graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
   const isPg = graphMode === "postgres";

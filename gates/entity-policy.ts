@@ -43,15 +43,15 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
   ];
 }
 
-export function startPluginSpecs(api: string, co: string, ui: string) {
-  const [market, net] = ["packages/contracts/marketplace", "packages/contracts/network"];
-  const ws = "createWorkspace,workspaceOperations";
-  const mp = "createMarketplace,marketplaceOperations";
+export function startPluginSpecs(api: string, ui: string) {
   return [
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
-    [market, "@madarch/contract-marketplace", "CatalogItem,CatalogSnapshot,MarketplaceCatalog,marketplaceCatalog", api],
-    ["plugins/platform/workspace", "@madarch/plugin-workspace", ws, `${api},${co},${market}`],
-    ["plugins/platform/marketplace", "@madarch/plugin-marketplace", mp, `${api},${co},${market},${net}`],
+    [
+      "packages/contracts/marketplace",
+      "@madarch/contract-marketplace",
+      "CatalogItem,CatalogSnapshot,MarketplaceCatalog,marketplaceCatalog",
+      api,
+    ],
     [
       "plugins/platform/translation",
       "@madarch/plugin-translation",
@@ -152,8 +152,8 @@ export const UI_KIT_APP_INT =
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
   "plugins/renderer/archify",
-  "plugins/platform/workspace",
-  "plugins/platform/marketplace",
+  "plugins/storage/workspace",
+  "plugins/storage/marketplace",
   "apps/madarch",
 ]);
 

@@ -13,6 +13,7 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { ObjectHeader } from "./sections.tsx";
+import { renderEmbeddedMode, type EmbeddedObjectProps } from "./embedded.tsx";
 import { cardExtensionView, useCardExtensions } from "./object-extensions.tsx";
 import { ObjectRecords } from "./object-records.tsx";
 import { resolveObject, useLoadedObject, useObjectSchema } from "./use-object.ts";
@@ -98,7 +99,7 @@ function renderRecords(props: Parameters<typeof ObjectRecords>[0]) {
   );
 }
 
-export default function ObjectPageView({ context }: UiReactComponentProps): ReactElement {
+function StandaloneObjectPage({ context }: { readonly context: UiComponentContext }): ReactElement {
   const target = useMemo(() => resolveObject(context), [context]);
   const [reloadTick, setReloadTick] = useState(0);
   const { detail, loaded, error } = useLoadedObject(context, target, reloadTick);
@@ -123,6 +124,10 @@ export default function ObjectPageView({ context }: UiReactComponentProps): Reac
       onChanged={onChanged}
     />
   );
+}
+
+export default function ObjectPageView({ context, props }: UiReactComponentProps<EmbeddedObjectProps>): ReactElement {
+  return renderEmbeddedMode(context, props) ?? <StandaloneObjectPage context={context} />;
 }
 
 function ObjectType({

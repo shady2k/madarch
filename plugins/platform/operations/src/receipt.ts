@@ -36,8 +36,11 @@ export async function recordReceipt(
     log.log("operation.receipt append failed", { operation: op, outcome, reason });
   }
 }
-const descFor = (host: A.Host, avail: Avail, e: Entry, en: Map<string, (o: string) => boolean>) => {
+const denyClient = (h: A.Host, e: Entry, c: boolean) =>
+  c && !clientOperation(e, A.readAuthorized(h, e.permission, e.scope).clientRights);
+const descFor = (host: A.Host, avail: Avail, e: Entry, en: Map<string, (o: string) => boolean>, client = false) => {
   try {
+    if (denyClient(host, e, client)) return [];
     const ws = A.readAuthorized(host, e.permission, e.scope).workspaceId;
     const ok = en.get(ws) ?? avail?.(ws) ?? (() => true);
     en.set(ws, ok);
@@ -46,20 +49,13 @@ const descFor = (host: A.Host, avail: Avail, e: Entry, en: Map<string, (o: strin
     return [];
   }
 };
-export function discover(
-  host: A.Host,
-  avail: Avail,
-  st: A.GenerationState,
-  names: Iterable<string>,
-  scoped = false,
-  client = false,
-) {
+export function discover(h: A.Host, v: Avail, st: A.GenerationState, ns: Iterable<string>, sc = false, cl = false) {
   A.assertActive(st);
   const en = new Map<string, (o: string) => boolean>();
-  return [...names].flatMap((n) => {
+  return [...ns].flatMap((n) => {
     const e = st.table.get(n);
-    if (!e || (client && !clientOperation(e)) || (scoped && (e.scope !== "workspace" || e.mode !== "read"))) return [];
-    return descFor(host, avail, e, en);
+    if (!e || (sc && (e.scope !== "workspace" || e.mode !== "read"))) return [];
+    return descFor(h, v, e, en, cl);
   });
 }
 export function requireReceipt(

@@ -35,10 +35,12 @@
         "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-marketplace": "workspace:*",
+        "@madarch/contract-marketplace-files": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/kernel": "workspace:*",
         "@madarch/plugin-acceptance-criterion": "workspace:*",
         "@madarch/plugin-adr": "workspace:*",
@@ -97,6 +99,7 @@
         "@madarch/plugin-logs": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
         "@madarch/plugin-marketplace": "workspace:*",
+        "@madarch/plugin-marketplace-storage": "workspace:*",
         "@madarch/plugin-mcp": "workspace:*",
         "@madarch/plugin-mermaid": "workspace:*",
         "@madarch/plugin-milestone": "workspace:*",
@@ -178,6 +181,7 @@
         "@madarch/plugin-web": "workspace:*",
         "@madarch/plugin-webhooks": "workspace:*",
         "@madarch/plugin-workspace": "workspace:*",
+        "@madarch/plugin-workspace-storage": "workspace:*",
       },
     },
     "packages/ai-run-support": {
@@ -241,6 +245,12 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/marketplace-files": {
+      "name": "@madarch/contract-marketplace-files",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "packages/contracts/mcp": {
       "name": "@madarch/contract-mcp",
       "dependencies": {
@@ -296,6 +306,12 @@
       "name": "@madarch/contract-ui",
       "dependencies": {
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/contracts/workspace-state": {
+      "name": "@madarch/contract-workspace-state",
+      "dependencies": {
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -880,6 +896,7 @@
       "name": "@madarch/plugin-marketplace",
       "dependencies": {
         "@madarch/contract-marketplace": "workspace:*",
+        "@madarch/contract-marketplace-files": "workspace:*",
         "@madarch/contract-network": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -928,6 +945,7 @@
       "dependencies": {
         "@madarch/contract-marketplace": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1054,6 +1072,13 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/storage/marketplace": {
+      "name": "@madarch/plugin-marketplace-storage",
+      "dependencies": {
+        "@madarch/contract-marketplace-files": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/storage/operation-receipts": {
       "name": "@madarch/plugin-operation-receipts",
       "dependencies": {
@@ -1069,6 +1094,13 @@
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "pg": "8.23.1",
+      },
+    },
+    "plugins/storage/workspace": {
+      "name": "@madarch/plugin-workspace-storage",
+      "dependencies": {
+        "@madarch/contract-workspace-state": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/ui/alert": {
@@ -1622,6 +1654,8 @@
 
     "@madarch/contract-marketplace": ["@madarch/contract-marketplace@workspace:packages/contracts/marketplace"],
 
+    "@madarch/contract-marketplace-files": ["@madarch/contract-marketplace-files@workspace:packages/contracts/marketplace-files"],
+
     "@madarch/contract-mcp": ["@madarch/contract-mcp@workspace:packages/contracts/mcp"],
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
@@ -1639,6 +1673,8 @@
     "@madarch/contract-storage": ["@madarch/contract-storage@workspace:packages/contracts/storage"],
 
     "@madarch/contract-ui": ["@madarch/contract-ui@workspace:packages/contracts/ui"],
+
+    "@madarch/contract-workspace-state": ["@madarch/contract-workspace-state@workspace:packages/contracts/workspace-state"],
 
     "@madarch/entity-runtime": ["@madarch/entity-runtime@workspace:packages/entity-runtime"],
 
@@ -1767,6 +1803,8 @@
     "@madarch/plugin-markdown": ["@madarch/plugin-markdown@workspace:plugins/renderer/markdown"],
 
     "@madarch/plugin-marketplace": ["@madarch/plugin-marketplace@workspace:plugins/platform/marketplace"],
+
+    "@madarch/plugin-marketplace-storage": ["@madarch/plugin-marketplace-storage@workspace:plugins/storage/marketplace"],
 
     "@madarch/plugin-mcp": ["@madarch/plugin-mcp@workspace:plugins/interface/mcp"],
 
@@ -1929,6 +1967,8 @@
     "@madarch/plugin-webhooks": ["@madarch/plugin-webhooks@workspace:plugins/interface/webhooks"],
 
     "@madarch/plugin-workspace": ["@madarch/plugin-workspace@workspace:plugins/platform/workspace"],
+
+    "@madarch/plugin-workspace-storage": ["@madarch/plugin-workspace-storage@workspace:plugins/storage/workspace"],
 
     "@mermaid-js/parser": ["@mermaid-js/parser@2.0.1", "", { "dependencies": { "@chevrotain/types": "~13.2.0" } }, "sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA=="],
 

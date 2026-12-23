@@ -1,6 +1,4 @@
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
-import { createNetwork } from "../plugins/platform/network/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,6 +14,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
@@ -56,7 +55,6 @@ const REPLIES: Readonly<Record<string, unknown>> = {
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
 };
-
 const assertCleanI18n = (s: string) => {
   assert.doesNotMatch(
     s,
@@ -64,7 +62,6 @@ const assertCleanI18n = (s: string) => {
   );
   assert.doesNotMatch(s, /\{\{[^}]+\}\}/);
 };
-
 function makeI18n(lang: "ru" | "en"): Localization {
   return {
     language: () => lang,
@@ -130,10 +127,10 @@ function makeHost(workspaceId = "") {
         signal,
       }),
     subscribe: (fn: (c?: { workspaceId?: string }) => void) => (listeners.add(fn), () => void listeners.delete(fn)),
-    setWorkspace: (next: string) => {
-      if (next === active) return;
+    setWorkspace: (ws: { id: string }) => {
+      if (ws.id === active) return;
       const prev = active;
-      active = next;
+      active = ws.id;
       for (const listener of listeners) listener({ workspaceId: prev });
     },
   };
@@ -141,17 +138,15 @@ function makeHost(workspaceId = "") {
 
 async function bootWorkspace(stateFile: string, workspaceId = "") {
   const host = makeHost(workspaceId);
+  const storage = createWorkspaceStorage();
   const workspace = createWorkspace({
     stateFile,
     available: new Set(["graph"]),
-    onActiveChange: (ws) => {
-      host.setWorkspace(ws.id);
-    },
+    onActiveChange: host.setWorkspace,
   });
   const kernel = createKernel({
     plugins: [
-      createNetwork(),
-      createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      storage.plugin,
       workspace.plugin,
       createOperations({
         host,
@@ -160,9 +155,8 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
       }),
     ],
     grants: {
-      network: { provide: ["network"] },
-      marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      "workspace-storage": { provide: ["workspace.state"] },
+      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
     },
   });
