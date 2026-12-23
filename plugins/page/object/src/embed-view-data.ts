@@ -4,7 +4,7 @@ import {
   type ObjectRef,
   type RowsResult,
   type UiComponentContext,
-  type UiIntent,
+  type UiIntentKind,
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -59,9 +59,9 @@ export function findRoleOps(context: UiComponentContext, sourceKind: string) {
   };
 }
 
-const BASE_INTENTS = new Set<UiIntent["kind"]>(["open", "search", "page", "preview", "about"]);
+const BASE_INTENTS = new Set<UiIntentKind>(["open", "search", "page", "preview", "about"]);
 
-export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIntent["kind"][] => [
+export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIntentKind[] => [
   ...BASE_INTENTS,
   ...(hasViews ? (["select-view"] as const) : []),
   ...(hasSave ? (["save-as"] as const) : []),

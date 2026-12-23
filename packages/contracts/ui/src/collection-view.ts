@@ -15,6 +15,8 @@ export type UiIntent =
   | { readonly kind: "save-as"; readonly title: string; readonly settings: ViewSpec }
   | { readonly kind: "about" };
 
+export type UiIntentKind = UiIntent["kind"];
+
 export interface UiCollectionViewProps {
   readonly data: RowsResult;
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];

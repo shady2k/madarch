@@ -171,9 +171,13 @@ test("standalone query pagination/sort reversal and idempotent defaults", async 
       settings: { sort: { field: "title", direction: "desc" } },
     });
     assert.equal(desc.rows[0]?.["title"], "C-task");
-    const d1 = await env.call<{ queries: readonly { created: boolean }[] }>("data-query.ensure-defaults", { space: "ws" });
+    const d1 = await env.call<{ queries: readonly { created: boolean }[] }>("data-query.ensure-defaults", {
+      space: "ws",
+    });
     assert.ok(d1.queries.some((q) => q.created));
-    const d2 = await env.call<{ queries: readonly { created: boolean }[] }>("data-query.ensure-defaults", { space: "ws" });
+    const d2 = await env.call<{ queries: readonly { created: boolean }[] }>("data-query.ensure-defaults", {
+      space: "ws",
+    });
     assert.ok(d2.queries.every((q) => !q.created));
   } finally {
     await env.stop();

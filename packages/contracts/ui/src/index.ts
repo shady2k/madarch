@@ -160,6 +160,7 @@ export type {
 export type {
   UiCollectionViewProps,
   UiIntent,
+  UiIntentKind,
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,

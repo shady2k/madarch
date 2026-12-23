@@ -3,7 +3,7 @@
   "field-isDefault": "Default view",
   "field-slug": "Key",
   "field-settingsJson": "View settings",
-  "field-targetId": "Source ID",
+  "field-ownerRefId": "Source ID",
   "field-sourceKind": "Source kind",
   "field-title": "Title",
   "menu": "Saved views",

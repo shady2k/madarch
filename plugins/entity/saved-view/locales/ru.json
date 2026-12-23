@@ -3,7 +3,7 @@
   "field-isDefault": "Вид по умолчанию",
   "field-slug": "Ключ",
   "field-settingsJson": "Настройки вида",
-  "field-targetId": "Идентификатор источника",
+  "field-ownerRefId": "Идентификатор источника",
   "field-sourceKind": "Тип источника",
   "field-title": "Название",
   "menu": "Сохранённые виды",

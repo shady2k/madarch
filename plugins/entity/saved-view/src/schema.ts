@@ -13,7 +13,7 @@ export const schema = {
     slug: { type: "text" },
     title: { type: "text" },
     sourceKind: { type: "text" },
-    targetId: { type: "text" },
+    ownerRefId: { type: "text" },
     settingsJson: { type: "text" },
     isDefault: { type: "boolean", nullable: true },
   },

@@ -53,8 +53,7 @@ export default function ViewSelectorComponent({
   return createElement(
     "div",
     {
-      className:
-        "ui-view-selector flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line pb-2",
+      className: "ui-view-selector flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line pb-2",
       "data-testid": "view-selector",
     },
     <Tabs

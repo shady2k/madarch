@@ -162,7 +162,7 @@ export function createVersionBus() {
   };
 }
 
-export function resolveRenderer(components: ReadonlyMap<string, ComponentEntry>, format: string, version: string) {
+function resolveRenderer(components: ReadonlyMap<string, ComponentEntry>, format: string, version: string) {
   const m = [...components].filter(([, e]) => e.renders?.format === format && e.renders.version === version);
   return m.length === 1 ? m[0]?.[0] : undefined;
 }
