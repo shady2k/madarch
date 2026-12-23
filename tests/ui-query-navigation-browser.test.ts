@@ -72,3 +72,69 @@ void test(
     }
   },
 );
+
+void test("template task list and board are separate links and separately pinned", { timeout: 60_000 }, async () => {
+  const server = await startMemoryWebServer();
+  try {
+    await server.invoke("workspace.create", {
+      name: "View navigation",
+      template: "product-management",
+      plugins: ["task"],
+    });
+    const defaults = await server.invoke("workspace.navigation", {});
+    const initial = defaults.navigation as { pages: string[]; views: { operation: string; view: string }[] };
+    assert.deepEqual(
+      initial.views.filter(({ operation }) => operation === "task.list").map(({ view }) => view),
+      ["default", "board"],
+    );
+    assert.ok(
+      initial.views.every(({ operation }) => operation !== "data-query.list" && operation !== "saved-view.list"),
+    );
+    await server.invoke("task.create", { title: "Sample task", status: "todo", requestId: "nav-task" });
+    const page = await launchCdpPage();
+    try {
+      await verifyTemplatePins(page, server, initial.pages);
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+async function verifyTemplatePins(
+  page: CdpPage,
+  server: Awaited<ReturnType<typeof startMemoryWebServer>>,
+  pages: readonly string[],
+) {
+  const groups = await openSidebar(page, server.url, 1200);
+  const board = `document.querySelector('${groups} a[href$="?view=board"]')`;
+  await page.waitFor(`Boolean(${board})`);
+  const boardHref = await page.evalJs<string>(`${board}.getAttribute('href')`);
+  const [listHref] = boardHref.split("?");
+  assert.ok(listHref);
+  const list = `document.querySelector(${JSON.stringify(`${groups} a[href="${listHref}"]`)})`;
+  await page.waitFor(`Boolean(${list})`);
+  await page.evalJs(`${board}.click()`);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="collection-board"]'))`);
+  const pin = `document.querySelector('main [aria-label="Pin Task board to sidebar"]')`;
+  await page.waitFor(`Boolean(${pin})`);
+  await page.evalJs(`${pin}.click()`);
+  await page.evalJs(`${list}.click()`);
+  await page.waitFor(
+    `Boolean(document.querySelector('.ui-collection-view table')) && !document.querySelector('[data-testid="collection-board"]')`,
+  );
+  const pinList = `document.querySelector('main [aria-label="Pin Tasks to sidebar"]')`;
+  await page.waitFor(`Boolean(${pinList})`);
+  await page.evalJs(`${pinList}.click()`);
+  await server.invoke("workspace.update-navigation", { pages, views: [] });
+  await openSidebar(page, server.url, 1200);
+  await page.waitFor(`Boolean(${board} && ${list})`);
+  await page.evalJs(`${board}.click()`);
+  const unpin = `document.querySelector('main [aria-label="Unpin Task board from sidebar"]')`;
+  await page.waitFor(`Boolean(${unpin})`);
+  await page.evalJs(`${unpin}.click()`);
+  await page.waitFor(`!${board} && Boolean(${list})`);
+  await page.navigate(`${server.url}/${boardHref}`);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="collection-board"]'))`);
+}

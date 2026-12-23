@@ -1,0 +1,50 @@
+import type { OperationSpec } from "@madarch/contract-operations";
+import { parseNavigation, type WorkspaceNavigation } from "@madarch/contract-workspace-state";
+import { parseEmpty } from "./input.ts";
+import type { WorkspaceOptions } from "./operations.ts";
+
+function readNavigation({ store, navigationDefaults }: WorkspaceOptions): OperationSpec {
+  return {
+    name: "workspace.navigation",
+    description: "Read the current workspace shared navigation and the personal pin scope",
+    locales: { en: { title: "Read workspace navigation" }, ru: { title: "Навигация пространства" } },
+    permission: "workspace.read",
+    scope: "workspace",
+    mode: "read",
+    inputSchema: { parse: parseEmpty },
+    handler(_input, ctx) {
+      ctx.signal.throwIfAborted();
+      const workspace = store.get(ctx.workspaceId);
+      if (!workspace) throw new Error("Workspace not found");
+      return Promise.resolve({
+        workspaceId: workspace.id,
+        principalId: ctx.principal.id,
+        navigation: workspace.navigation ?? navigationDefaults?.(workspace.template) ?? null,
+      });
+    },
+  };
+}
+
+function writeNavigation({ store }: WorkspaceOptions): OperationSpec {
+  return {
+    name: "workspace.update-navigation",
+    description: "Replace the ordered pages and collection view keys in the current workspace shared menu",
+    locales: { en: { title: "Update workspace navigation" }, ru: { title: "Изменение навигации пространства" } },
+    permission: "workspace.write",
+    scope: "workspace",
+    mode: "write",
+    inputSchema: { parse: parseNavigation },
+    inputDescription: "Object with ordered pages (page IDs) and views (operation and view key pairs)",
+    inputExample: { pages: ["catalog"], views: [{ operation: "task.list", view: "board" }] },
+    handler(input, ctx) {
+      ctx.signal.throwIfAborted();
+      const navigation = input as WorkspaceNavigation;
+      store.updateSettings(ctx.workspaceId, { navigation });
+      return Promise.resolve({ outcome: "committed" as const, value: navigation });
+    },
+  };
+}
+
+export function navigationOps(options: WorkspaceOptions) {
+  return { read: readNavigation(options), write: writeNavigation(options) };
+}

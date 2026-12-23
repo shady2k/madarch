@@ -1,5 +1,5 @@
 import { useRef, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import { DEFAULT_COLLECTION_VIEW, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, type CatalogEntry } from "./model.ts";
 
@@ -39,7 +39,7 @@ function EntryActions({ context, entry, onInspect }: EntryRowProps): ReactElemen
   return (
     <div className="flex items-center gap-2">
       {entry.count !== undefined ? <EntryCount context={context} count={entry.count} href={href} /> : null}
-      {canPin && Pin ? <Pin operation={entry.listOp} label={entry.label} /> : null}
+      {canPin && Pin ? <Pin operation={entry.listOp} view={DEFAULT_COLLECTION_VIEW} label={entry.label} /> : null}
       <Button
         ref={trigger}
         variant="ghost"

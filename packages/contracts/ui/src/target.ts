@@ -1,3 +1,5 @@
+import { record } from "./helpers.ts";
+import { resolveObjectBinding } from "./object.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { ObjectRef } from "@madarch/contract-object";
 
@@ -72,10 +74,10 @@ function extractQueryItems(raw: unknown): readonly unknown[] {
 
 function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], entityKind: string): void {
   for (const item of items) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
+    const rec = record(item);
+    if (!rec || rec["requiredParentRelation"]) continue;
     const [id, srcOp] = [rec["id"], rec["sourceOperation"]];
-    if (typeof id === "string" && typeof srcOp === "string" && !out.has(srcOp)) {
+    if (typeof id === "string" && id.trim() && typeof srcOp === "string" && !out.has(srcOp)) {
       out.set(srcOp, targetHref({ kind: "object", ref: { entityKind, id } }));
     }
   }
@@ -85,10 +87,16 @@ export async function loadQueryHrefs(
   operations: readonly OperationDescriptor[],
   invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
   signal: AbortSignal,
+  requireObjectBinding = false,
 ): Promise<ReadonlyMap<string, string>> {
   const rowsKinds = new Set(operations.filter((o) => o.objectRole === "rows" && o.entityKind).map((o) => o.entityKind));
   const lists = operations.flatMap(({ collection, entityKind, name }) =>
-    collection && entityKind && rowsKinds.has(entityKind) ? [{ name, entityKind }] : [],
+    collection &&
+    entityKind &&
+    rowsKinds.has(entityKind) &&
+    (!requireObjectBinding || resolveObjectBinding(operations, entityKind))
+      ? [{ name, entityKind }]
+      : [],
   );
   const results = await Promise.all(lists.map(({ name }) => invoke(name, { limit: 200 }, signal).catch(() => null)));
   const hrefs = new Map<string, string>();

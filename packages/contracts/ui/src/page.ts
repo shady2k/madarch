@@ -1,8 +1,16 @@
+import type { ViewSpec } from "@madarch/contract-object";
 import type { UiProfileNodeProps } from "./profile-bindings.ts";
+
+export interface UiNavigationView {
+  readonly key: string;
+  readonly labelKey: string;
+  readonly settings: ViewSpec;
+}
 
 export interface UiCollectionBinding {
   readonly navigation?: {
     readonly pageId?: string;
+    readonly views?: readonly UiNavigationView[];
     readonly searchGroup?: { readonly key: string; readonly labelKey: string };
   };
 }

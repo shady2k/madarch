@@ -3,12 +3,15 @@ import type { MarketplaceCatalog } from "@madarch/contract-marketplace";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { readCatalog, recordPlugins, resolveComposition, selectedPlugins } from "./composition.ts";
 import { listPlugins, type PluginPolicy } from "./plugin-policy.ts";
+import { navigationOps } from "./navigation.ts";
+import type { WorkspaceNavigation } from "@madarch/contract-workspace-state";
 import type { WorkspaceRecord, WorkspaceStore } from "./store.ts";
 
 export interface WorkspaceOptions {
   readonly store: WorkspaceStore;
   readonly policy?: PluginPolicy;
   readonly available: ReadonlySet<string>;
+  readonly navigationDefaults?: (template: string | undefined) => WorkspaceNavigation | undefined;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
 }
 
@@ -57,6 +60,7 @@ export function readOps(options: WorkspaceOptions, catalog: CatalogLookup): read
   const { store } = options;
   return [
     pluginsOp(options, catalog),
+    navigationOps(options).read,
     readOp("workspace.list", "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
       Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
     ),
@@ -90,7 +94,7 @@ function createSelection(request: ReturnType<typeof parseCreate>) {
 }
 
 function createOp(
-  { store, available, policy, onActiveChange }: WorkspaceOptions,
+  { store, available, policy, onActiveChange, navigationDefaults }: WorkspaceOptions,
   catalog: CatalogLookup,
 ): OperationSpec {
   return {
@@ -107,7 +111,12 @@ function createOp(
       const request = input as ReturnType<typeof parseCreate>;
       const create = async (selection: { enable?: readonly string[] }) => {
         ctx.signal.throwIfAborted();
-        const record = store.create({ ...request, plugins: selection.enable ?? [] });
+        const navigation = navigationDefaults?.(request.template);
+        const record = store.create({
+          ...request,
+          plugins: selection.enable ?? [],
+          ...(navigation ? { navigation } : {}),
+        });
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       };
@@ -191,4 +200,5 @@ export const writeOps = (options: WorkspaceOptions, catalog: CatalogLookup): rea
   openOp(options, catalog),
   updatePluginsOp(options, catalog),
   updateSettingsOp(options),
+  navigationOps(options).write,
 ];

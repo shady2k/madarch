@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
+import type { UiNavigationSnapshot } from "./navigation.ts";
 import type { UiActiveTab, UiTabState, UiTarget } from "./target.ts";
 import type { UiComponentNode, UiObjectCardContext, UiObjectExtension, UiPageDefinition } from "./page.ts";
 
@@ -35,6 +36,8 @@ export interface UiComponentContext {
   readonly activeTab?: UiActiveTab;
   readonly tabState?: UiTabState;
   readonly setTabState?: (patch: Partial<UiTabState>) => void;
+  readonly navigation?: UiNavigationSnapshot;
+  readonly objectRouteAvailable?: boolean;
   readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
   readonly reload?: () => void;
   readonly setPageTitle?: (routeKey: string, title: string) => void;
