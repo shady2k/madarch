@@ -2,6 +2,7 @@ import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
   readonly type: FieldType;
+  readonly translatable?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
 }
@@ -56,9 +57,8 @@ export const string = (v: unknown): string => {
   return v;
 };
 export function parseOwner(s: EntitySchema, input: unknown) {
-  if (input === undefined) return undefined;
-  if (!s.keyEdge) throw new Error("Unexpected ownerId");
-  return string(input);
+  if (input !== undefined && !s.keyEdge) throw new Error("Unexpected ownerId");
+  return input === undefined ? undefined : string(input);
 }
 export const integer = (v: unknown, fb: number, min: number, max: number, label = "pagination"): number => {
   if (v === undefined) return fb;
@@ -96,10 +96,11 @@ export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
 const validVal = (f: Field, v: unknown) =>
   v === null ? f.nullable === true : (!f.values || (typeof v === "string" && f.values.includes(v))) && types[f.type](v);
-function checkRequired(s: EntitySchema, fields: RecordData): void {
-  for (const [n, f] of Object.entries(s.fields))
-    if (!f.nullable && !Object.hasOwn(fields, n)) throw new Error(`Missing field: ${n}`);
-  for (const n of s.key) string(fields[n]);
+function requireFields({ fields: rules, key }: EntitySchema, fields: RecordData): RecordData {
+  const missing = Object.keys(rules).find((n) => !rules[n]?.nullable && !Object.hasOwn(fields, n));
+  if (missing !== undefined) throw new Error(`Missing field: ${missing}`);
+  for (const n of key) string(fields[n]);
+  return fields;
 }
 export function validateField(s: EntitySchema, n: string, v: unknown): void {
   const f = Object.hasOwn(s.fields, n) ? s.fields[n] : undefined;
@@ -110,40 +111,39 @@ export function validateFields(s: EntitySchema, fields: RecordData, patch: boole
     validateField(s, n, v);
     if (patch && s.key.includes(n)) throw new Error(`Immutable key: ${n}`);
   }
-  if (!patch) checkRequired(s, fields);
-  return fields;
+  return patch ? fields : requireFields(s, fields);
 }
 const SYSTEM = "id entityType version createdAt updatedAt updatedBy";
-const INPUT = "requestId ownerId ownerEvidence evidence validFrom producerId fillMode";
-const RESERVED = new Set(`${SYSTEM} ${INPUT}`.split(" "));
+const RESERVED = new Set(`${SYSTEM} requestId ownerId ownerEvidence evidence validFrom producerId fillMode`.split(" "));
 const okStrs = (v: unknown, one = false): v is readonly string[] =>
   Array.isArray(v) && (!one || v.length > 0) && v.every((x: unknown) => typeof x === "string" && x.trim());
-const checkPair = (k: string, p: unknown) => {
-  const pair: readonly unknown[] = Array.isArray(p) && p.length === 2 ? (p as readonly unknown[]) : [];
-  if (!k.trim() || !okStrs(pair[0], true) || !okStrs(pair[1], true)) throw new Error(`Invalid endpoint: ${k}`);
-};
-function checkField(n: string, f: Field): void {
-  const badEnum = Boolean(f.values && (!f.values.length || f.type !== "value-set-value"));
-  if (RESERVED.has(n) || !Object.hasOwn(types, f.type) || badEnum) throw new Error(`Invalid field: ${n}`);
+const validEndpoint = (p: unknown) => Array.isArray(p) && p.length === 2 && okStrs(p[0], true) && okStrs(p[1], true);
+const allowedEnum = (f: Field) => !f.values || (f.values.length > 0 && f.type === "value-set-value");
+function checkField(n: string, f: Field, keys: readonly string[]): void {
+  const allowedTranslation = !f.translatable || (f.type === "text" && !keys.includes(n));
+  if (RESERVED.has(n) || !Object.hasOwn(types, f.type) || !allowedEnum(f) || !allowedTranslation)
+    throw new Error(`Invalid field: ${n}`);
 }
-function checkRelations({ out, in: incoming, keyOnly = [], legacyIds = [], endpoints }: RelationRules): void {
-  if (![out, incoming, keyOnly, legacyIds].every((rules) => okStrs(rules))) throw new Error("Invalid relations");
-  if (endpoints !== undefined && !isRecord(endpoints)) throw new Error("Invalid endpoints");
-  for (const [key, pair] of Object.entries(endpoints ?? {})) checkPair(key, pair);
+function checkRelations(r: RelationRules): void {
+  if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? []].every((list) => okStrs(list)))
+    throw new Error("Invalid relations");
+  if (r.endpoints === undefined) return;
+  for (const [k, p] of Object.entries(record(r.endpoints)))
+    if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);
 }
-function checkKeyFields(s: EntitySchema): void {
-  const { legacyKey: lk, keyEdge, pathProjection, fields } = s;
+function checkKeyFields({ legacyKey: lk, keyEdge, pathProjection, fields }: EntitySchema): void {
   if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
     throw new Error("Invalid legacyKey");
   if (pathProjection && fields[string(pathProjection.path)]?.type !== "path") throw new Error("Invalid path field");
 }
 export function validateSchema(s: EntitySchema): EntitySchema {
-  if (!/^[a-z][a-z0-9-]*$/.test(s.prefix) || !s.key.length || new Set(s.key).size !== s.key.length)
+  if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
   checkKeyFields(s);
-  for (const f of [...s.key, ...(s.legacyKey ?? []), s.titleField, ...[s.summaryField].filter((f) => f !== undefined)])
+  const keys = [...s.key, ...(s.legacyKey ?? [])];
+  for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
-  for (const [n, f] of Object.entries(s.fields)) checkField(n, f);
+  for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
   checkRelations(s.relations);
   return s;
 }
@@ -154,6 +154,7 @@ export const schemaView = (s: EntitySchema) =>
     entityType: s.prefix,
     owner: s.prefix,
     category: "entity",
+    translatableFields: Object.keys(s.fields).filter((k) => s.fields[k]?.translatable),
     fieldRules: structuredClone(s.fields),
     fields: Object.keys(s.fields),
     content: { field: s.titleField, format: "text" },
