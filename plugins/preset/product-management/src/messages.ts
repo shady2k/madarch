@@ -15,3 +15,9 @@ export const presentation = {
   locales: { en: withInverse(en), ru: withInverse(ru) },
 };
 export const t = messages(presentation.namespace, presentation.locales);
+
+type EntitySection<Key> = Key extends `section-${infer Kind}` ? Kind : never;
+
+export function hasEntitySection(id: string): id is EntitySection<keyof typeof en> {
+  return Object.hasOwn(en, `section-${id}`);
+}
