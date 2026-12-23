@@ -3,7 +3,7 @@ import { extractProtectedTextTokens } from "./field-guard.ts";
 import type { AppliedFields, FieldPlan } from "./graph-commit.ts";
 import type { EntityTextRecord, Glossary, LocaleTag, TranslateRecordInput, TranslateRecordOutcome } from "./types.ts";
 
-export function buildProtectedTokens(glossary: Glossary, items: Readonly<Record<string, string>>): readonly string[] {
+function buildProtectedTokens(glossary: Glossary, items: Readonly<Record<string, string>>): readonly string[] {
   const tokens = new Set<string>(glossary.protectedTerms());
   for (const text of Object.values(items)) {
     for (const token of extractProtectedTextTokens(text)) tokens.add(token);

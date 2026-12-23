@@ -17,7 +17,7 @@ import { createTranslation, translation } from "../plugins/platform/translation/
 import type { TranslationAiPort } from "../plugins/platform/translation/src/types.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
-export type AiOptions = {
+type AiOptions = {
   readonly enabled?: () => boolean;
   readonly onTranslate?: (request: Parameters<TranslationAiPort["translate"]>[0]) => Promise<void>;
 };
@@ -140,7 +140,7 @@ function makeKernel(host: Host, settings: { languages: string[] }, ai: Translati
     grants,
   });
 }
-export function runPrincipal(runId: string): RunPrincipal {
+function runPrincipal(runId: string): RunPrincipal {
   return {
     runId,
     workspaceId: "ws",

@@ -20,7 +20,7 @@ export interface ObjectTranslationState {
   readonly staleFields: readonly string[];
 }
 
-export const NO_TRANSLATION: ObjectTranslationState = {
+const NO_TRANSLATION: ObjectTranslationState = {
   status: "none",
   contentLanguage: "",
   overlayRevision: 0,
@@ -30,7 +30,7 @@ export const NO_TRANSLATION: ObjectTranslationState = {
   staleFields: [],
 };
 
-export function canonicalLocale(tag: string | undefined): string | undefined {
+function canonicalLocale(tag: string | undefined): string | undefined {
   const trimmed = tag?.trim();
   if (!trimmed) return undefined;
   try {
@@ -40,7 +40,7 @@ export function canonicalLocale(tag: string | undefined): string | undefined {
   }
 }
 
-export function sameLocale(a: string | undefined, b: string | undefined): boolean {
+function sameLocale(a: string | undefined, b: string | undefined): boolean {
   const [ca, cb] = [canonicalLocale(a), canonicalLocale(b)];
   return Boolean(ca && cb && ca.toLowerCase() === cb.toLowerCase());
 }
