@@ -99,7 +99,9 @@ export function buildStartWiring(
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
     available,
-    onActiveChange: (record) => host.setWorkspace(record.id, true),
+    onActiveChange: (record) => {
+      host.setWorkspace(record.id, true);
+    },
   });
   const plugins = [
     createNetwork(),
