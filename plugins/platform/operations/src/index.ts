@@ -55,7 +55,8 @@ const allowedRun = (run: O.RunPrincipal, e: R.CompiledOperation) =>
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
-  if (!e || (ic.client && !S.clientOperation(e))) throw new Error(A.ERR_NOT_FOUND);
+  if (!e || (ic.client && !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights)))
+    throw new Error(A.ERR_NOT_FOUND);
   const run = ic.scope?.binding.runPrincipal;
   if (run && !allowedRun(run, e)) throw new Error(A.ERR_NOT_FOUND);
   requireReceipt(ic, e.mode);
@@ -81,10 +82,9 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
     check();
     const parsed = await parseInput(e.parse, input, sig, check);
     check();
-    const sc = scope ? { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke } : {};
     const describeWorkspaceReads = (ns: readonly string[]) => (
       check(),
-      discover(opt.host, opt.providerAvailability, state, ns, true)
+      discover(opt.host, opt.providerAvailability, state, ns, true, ic.client)
     );
     const ctx = Object.freeze({
       principal: Object.freeze({ id: access.principal.id }),
@@ -93,7 +93,8 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
       opaque: access.opaque,
       signal: sig,
       describeWorkspaceReads,
-      ...sc,
+      ...(scope ? { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke } : {}),
+      ...(access.clientRights ? { allowedTypes: access.clientRights.types } : {}),
     });
     return await invokeHandler(ic, e, parsed, ctx, { verify, check, caller: signal });
   } finally {
@@ -110,9 +111,7 @@ const makeApi = (opt: Opts, state: OpState, client = false): O.Operations => {
     invoke: (name: string, input: unknown, signal?: AbortSignal) =>
       execute({ opt, state, client }, name, input, signal),
   };
-  if (!client)
-    api.forClient = (principalId, workspaceId, revision, live) =>
-      makeApi({ ...opt, host: S.clientHost(opt.host, { principalId, workspaceId, revision, live }) }, state, true);
+  if (!client) api.forClient = (grant) => makeApi({ ...opt, host: S.clientHost(opt.host, grant) }, state, true);
   return Object.freeze(api);
 };
 function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {

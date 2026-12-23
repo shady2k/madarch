@@ -55,12 +55,21 @@ export function checkAccess(rt: Pick<Runtime, "scope" | "signal">, ctx: Operatio
   if (![scope.graphId, scope.subject, scope.revision].every(Boolean)) throw new Error("Forbidden");
   return { scope, signal };
 }
+const keepTypes = (a?: readonly string[]) => (a && !a.includes("*") ? new Set(a) : undefined);
+function prune(sn: Snapshot, keep: ReadonlySet<string>): void {
+  for (const [id, n] of sn.nodes) if (!keep.has(n.entityType)) sn.nodes.delete(id);
+  for (const [id, e] of sn.edges) if (!sn.nodes.has(e.fromId) || !sn.nodes.has(e.toId)) sn.edges.delete(id);
+  for (const id of sn.nodeIds) if (!sn.nodes.has(id)) sn.nodeIds.delete(id);
+}
 export const load = async (rt: Runtime, ctx: OperationContext, filter?: string | Query) => {
   const a = checkAccess(rt, ctx);
   const [pages, size] = [rt.maxPages ?? 200, rt.pageSize ?? 200];
   const base = typeof filter === "string" ? { nodeType: filter } : filter;
   const query = base === undefined ? size : { ...base, limit: pages * size };
-  return { ...a, snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query) };
+  const sn = await readSnapshot(rt.graph, a.scope, a.signal, base === undefined ? pages : 1, query);
+  const keep = keepTypes(ctx.allowedTypes);
+  if (keep) prune(sn, keep);
+  return { ...a, snapshot: sn };
 };
 const unknown = Object.freeze({ outcome: "unknown" as const });
 function receipt({ outcome, conflict, value }: ApplyOutcome, update: boolean): ApplyOutcome {

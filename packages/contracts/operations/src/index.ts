@@ -10,21 +10,19 @@ export interface OperationContext {
   readonly runPrincipal?: RunPrincipal;
   readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
+  readonly allowedTypes?: readonly string[];
 }
 export type OperationSchema = { parse(input: unknown): unknown };
-interface CollectionPresentation {
+type CollectionPresentation = {
   readonly space: string;
   readonly label: string;
   readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
   readonly schemaOperation?: string;
-  readonly titleField?: string;
-  readonly idPrefix?: string;
-  readonly summaryField?: string;
   readonly detail?: Record<"operation" | "idField" | "inputField", string> &
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
   readonly fields?: Readonly<Record<string, string>>;
-}
+} & Readonly<{ titleField?: string; idPrefix?: string; summaryField?: string }>;
 export interface OperationSpec extends OperationMetadata {
   readonly name: string;
   readonly description: string;
@@ -50,8 +48,10 @@ export interface OperationProvider {
   readonly prefix: string;
   readonly operations: readonly OperationSpec[];
 }
+type ClientGrant = Readonly<{ principalId: string; grantId: string; workspaceId: string | null }> &
+  Readonly<{ revision: string; actions: readonly string[]; types: readonly string[]; live: () => boolean }>;
 export interface Operations {
-  forClient?(principalId: string, workspaceId: string, revision: string, live: () => boolean): Operations;
+  forClient?(grant: ClientGrant): Operations;
   list(): readonly string[];
   describeAll?(): readonly OperationDescriptor[];
   describe(name: string): OperationDescriptor | undefined;

@@ -36,8 +36,11 @@ export async function recordReceipt(
     log.log("operation.receipt append failed", { operation: op, outcome, reason });
   }
 }
-const descFor = (host: A.Host, avail: Avail, e: Entry, en: Map<string, (o: string) => boolean>) => {
+const denyClient = (h: A.Host, e: Entry, c: boolean) =>
+  c && !clientOperation(e, A.readAuthorized(h, e.permission, e.scope).clientRights);
+const descFor = (host: A.Host, avail: Avail, e: Entry, en: Map<string, (o: string) => boolean>, client = false) => {
   try {
+    if (denyClient(host, e, client)) return [];
     const ws = A.readAuthorized(host, e.permission, e.scope).workspaceId;
     const ok = en.get(ws) ?? avail?.(ws) ?? (() => true);
     en.set(ws, ok);
@@ -58,11 +61,10 @@ export function discover(
   const en = new Map<string, (o: string) => boolean>();
   return [...names].flatMap((n) => {
     const e = st.table.get(n);
-    if (!e || (client && !clientOperation(e)) || (scoped && (e.scope !== "workspace" || e.mode !== "read"))) return [];
-    return descFor(host, avail, e, en);
+    if (!e || (scoped && (e.scope !== "workspace" || e.mode !== "read"))) return [];
+    return descFor(host, avail, e, en, client);
   });
 }
-
 export function requireReceipt(
   ic: { scope?: unknown; state: { receiptSink?: ReceiptSink | undefined } },
   mode: string,

@@ -98,6 +98,39 @@ function snapshotQuery(type: string, filter: boolean | Query, maxPages: number, 
   if (filter === false) return { limit: pageSize };
   return filter === true ? { nodeType: type, limit: maxPages * pageSize } : { ...filter, limit: maxPages * pageSize };
 }
+async function filterAllowed<T extends EntityBase>(
+  rt: EntityRuntime,
+  scope: Scope,
+  signal: AbortSignal,
+  state: MutableSnapshot<T>,
+  context: OperationContext,
+) {
+  const allowed = context.allowedTypes;
+  if (!allowed || allowed.includes("*")) return;
+  const keep = new Set(allowed);
+  const types = new Map<string, string>([...state.entities].map(([id, e]) => [id, e.entityType]));
+  const ids = [...new Set([...state.nodeIds, ...[...state.edges.values()].flatMap((e) => [e.fromId, e.toId])])];
+  const unknown = ids.filter((id) => !types.has(id)).map((id) => `node:${id}`);
+  if (unknown.length) {
+    const page = await rt.backend.read(scope, { ids: unknown }, signal);
+    signal.throwIfAborted();
+    const nodes = page.items.flatMap((i) =>
+      isRecord(i) && isRecord(i["value"]) && i["kind"] === "node" ? [i["value"]] : [],
+    );
+    for (const v of nodes)
+      if (typeof v["id"] === "string" && typeof v["entityType"] === "string") types.set(v["id"], v["entityType"]);
+  }
+  const ok = (id: string) => keep.has(types.get(id) ?? "");
+  const entities = [...state.entities].filter(([, e]) => keep.has(e.entityType));
+  const nodeIds = [...state.nodeIds].filter(ok);
+  const edges = [...state.edges].filter(([, e]) => ok(e.fromId) && ok(e.toId));
+  state.entities.clear();
+  entities.forEach(([id, e]) => state.entities.set(id, e));
+  state.nodeIds.clear();
+  nodeIds.forEach((id) => state.nodeIds.add(id));
+  state.edges.clear();
+  edges.forEach(([id, e]) => state.edges.set(id, e));
+}
 export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
   context: OperationContext,
@@ -115,6 +148,7 @@ export async function loadSnapshot<T extends EntityBase>(
     for (const item of items) foldItem(state, item, expectedType);
     if (cursor === undefined || seen.has(cursor)) {
       rt.assertActive();
+      await filterAllowed(rt, scope, signal, state, context);
       return { scope, signal, snapshot: state };
     }
     seen.add(cursor);
@@ -134,6 +168,7 @@ export async function loadByIds<T extends EntityBase>(
     foldItem(state, item, type);
   signal.throwIfAborted();
   rt.assertActive();
+  await filterAllowed(rt, scope, signal, state, ctx);
   return { scope, signal, snapshot: state };
 }
 export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {

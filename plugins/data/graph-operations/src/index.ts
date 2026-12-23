@@ -135,7 +135,7 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
         const page = await backend.read(scope, { includeJustifications: true }, signal);
         signal.throwIfAborted();
         if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
-        return { snapshot: snapshotOf(page.items), scope, signal };
+        return { snapshot: snapshotOf(page.items, context.allowedTypes), scope, signal };
       }, rt.searchCursors);
       const ops = Object.freeze([buildReadOp(rt), buildCountsOp(rt), buildApplyOp(rt, applySchema), ...reads]);
       ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));

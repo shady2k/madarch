@@ -70,6 +70,35 @@ export function checkedScope(rt: EntityRuntime, context: OperationContext): { sc
   if (!rawScope.graphId || !rawScope.subject || !rawScope.revision) throw new Error("Forbidden");
   return { scope: { graphId: rawScope.graphId, subject: rawScope.subject, revision: rawScope.revision }, signal };
 }
+const nv = (i: unknown) => (isRecord(i) && isRecord(i["value"]) && i["kind"] === "node" ? i["value"] : undefined);
+async function filterAllowed<T extends EntityBase>(
+  rt: EntityRuntime,
+  scope: Scope,
+  signal: AbortSignal,
+  snapshot: EntitySnapshot<T>,
+  context: OperationContext,
+): Promise<EntitySnapshot<T>> {
+  const allowed = context.allowedTypes;
+  if (!allowed || allowed.includes("*")) return snapshot;
+  const keep = new Set(allowed);
+  const types = new Map<string, string>([...snapshot.nodes].map(([id, n]) => [id, n.entityType]));
+  const ids = [...new Set([...snapshot.nodeIds, ...[...snapshot.edges.values()].flatMap((e) => [e.fromId, e.toId])])];
+  const unknown = ids.filter((id) => !types.has(id)).map((id) => `node:${id}`);
+  if (unknown.length) {
+    const page = await rt.backend.read(scope, { ids: unknown }, signal);
+    signal.throwIfAborted();
+    for (const i of page.items) {
+      const v = nv(i);
+      if (v && typeof v["id"] === "string" && typeof v["entityType"] === "string") types.set(v["id"], v["entityType"]);
+    }
+  }
+  const ok = (id: string) => keep.has(types.get(id) ?? "");
+  const nodes = new Map([...snapshot.nodes].filter(([id]) => ok(id)));
+  const entities = new Map([...snapshot.entities].filter(([id]) => ok(id)));
+  const edges = new Map([...snapshot.edges].filter(([, e]) => ok(e.fromId) && ok(e.toId)));
+  const nodeIds = new Set([...snapshot.nodeIds].filter(ok));
+  return { ...snapshot, nodeIds, nodes, entities, edges };
+}
 export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
   context: OperationContext,
@@ -89,7 +118,8 @@ export async function loadSnapshot<T extends EntityBase>(
     if (isEntity<T>(node, expectedType)) entities.set(node.id, node);
   }
   rt.assertActive();
-  return { scope, signal, snapshot: { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges: raw.edges } };
+  const base = { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges: raw.edges };
+  return { scope, signal, snapshot: await filterAllowed(rt, scope, signal, base, context) };
 }
 function isNewer(current: unknown, next: Record<string, unknown>): boolean {
   if (typeof current !== "object" || current === null || !("version" in current)) return true;
@@ -139,7 +169,8 @@ export async function loadByIds<T extends EntityBase>(
   const state = { nodeIds, nodes, entities, edges };
   for (const item of page.items) foldItem(state, item, expectedType);
   rt.assertActive();
-  return { scope, signal, snapshot: { nodeIds, nodes, entities, edges } };
+  const snapshot = await filterAllowed(rt, scope, signal, { nodeIds, nodes, entities, edges }, context);
+  return { scope, signal, snapshot };
 }
 export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {
   return outcome === "committed" ? Object.freeze({ outcome, value }) : Object.freeze({ outcome });

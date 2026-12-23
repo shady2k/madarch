@@ -7,13 +7,29 @@ const digest = async (value: string) =>
 
 type Identity = { workspaceId: string; revision: string; ownerId: string };
 type Pending = { code: string; expires: number; access?: Identity };
-type Grant = Identity & { principalId: string; expires: number };
+type Grant = Identity & {
+  grantId: string;
+  principalId: string;
+  expires: number;
+  actions: readonly string[];
+  types: readonly string[];
+};
 const same = (a: Identity, b?: Identity) =>
   b?.workspaceId === a.workspaceId && b.revision === a.revision && b.ownerId === a.ownerId;
 
 function prune(map: Map<string, { expires: number }>) {
   const now = Date.now();
   for (const [id, row] of map) if (row.expires <= now) map.delete(id);
+}
+function makeGrant(access: Identity, expires: number): Grant {
+  return {
+    ...access,
+    grantId: `pair:${mint()}`,
+    principalId: `cli:${mint()}`,
+    expires,
+    actions: ["read", "create", "update", "delete"],
+    types: ["*"],
+  };
 }
 export function pairingStore(identity: () => Identity | undefined) {
   const [pending, grants] = [new Map<string, Pending>(), new Map<string, Grant>()];
@@ -43,7 +59,7 @@ export function pairingStore(identity: () => Identity | undefined) {
       if (!entry?.access || !same(entry.access, identity()) || grants.size >= 128) return undefined;
       pending.delete(claim);
       const expires = Date.now() + grantMs;
-      grants.set(hash, { ...entry.access, principalId: `cli:${mint()}`, expires });
+      grants.set(hash, makeGrant(entry.access, expires));
       return { token, expiresAt: new Date(expires).toISOString() };
     },
     async authenticate(token: string) {
