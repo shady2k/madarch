@@ -16,6 +16,9 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { buildReceipt } from "../packages/operation-scope/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
+
+const testValidator = { compile: () => () => {}, assertInput: () => {} };
 
 const tok: ServiceToken<OperationProvider> = { name: "pol.ops", version: "1.0.0" };
 const makeAuth = (runId: string, over: Partial<RunPrincipal> = {}): RuleAuthority => {
@@ -54,7 +57,8 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           description: "read",
           permission: "pol.read",
           mode: "read",
-          inputSchema: { parse: (i) => i },
+          inputSchema: emptySchema,
+          optionalInput: true,
           handler: () => Promise.resolve({ ok: true }),
         },
         {
@@ -62,7 +66,8 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           description: "write",
           permission: "pol.write",
           mode: "write",
-          inputSchema: { parse: (i) => i },
+          inputSchema: emptySchema,
+          optionalInput: true,
           handler: () => (onWrite(), abortAfter?.abort(), Promise.resolve({ outcome: "committed", value: { ok: 1 } })),
         },
         {
@@ -70,7 +75,8 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           description: "fail",
           permission: "pol.write",
           mode: "write",
-          inputSchema: { parse: (i) => i },
+          inputSchema: emptySchema,
+          optionalInput: true,
           handler: () => Promise.reject(new Error("boom")),
         },
       ],
@@ -130,7 +136,12 @@ void test("without sink, plain ops and scoped reads work while scoped writes fai
   let writes = 0;
   const host = makeHost();
   const k = makeKernel(
-    createOperations({ host, ruleHost: () => host, providers: [{ token: tok, owner: "pol", prefix: "pol" }] }),
+    createOperations({
+      host,
+      validator: testValidator,
+      ruleHost: () => host,
+      providers: [{ token: tok, owner: "pol", prefix: "pol" }],
+    }),
     makeOpsPlugin(() => (writes += 1)),
   );
   await k.start();
@@ -161,6 +172,7 @@ void test("audit failure and post-commit abort preserve committed outcome, never
   const k = makeKernel(
     createOperations({
       host,
+      validator: testValidator,
       ruleHost: () => host,
       providers: [{ token: tok, owner: "pol", prefix: "pol" }],
       onReceipt: failingSink,
@@ -191,6 +203,7 @@ void test("failed handler emits rolled_back receipt with redacted secrets and pr
   const k = makeKernel(
     createOperations({
       host,
+      validator: testValidator,
       ruleHost: () => host,
       providers: [{ token: tok, owner: "pol", prefix: "pol" }],
       onReceipt: { append: (r) => void seen.push(r) },

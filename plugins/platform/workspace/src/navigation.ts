@@ -1,6 +1,6 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import { parseNavigation, type WorkspaceNavigation } from "@madarch/contract-workspace-state";
-import { parseEmpty } from "./input.ts";
+import { emptySchema, updateNavigationSchema } from "./workspace.operation-schemas.ts";
 import type { WorkspaceStore } from "./store.ts";
 
 export interface NavigationOptions {
@@ -16,7 +16,8 @@ function readNavigation({ store, navigationDefaults }: NavigationOptions): Opera
     permission: "workspace.read",
     scope: "workspace",
     mode: "read",
-    inputSchema: { parse: parseEmpty },
+    inputSchema: emptySchema,
+    optionalInput: true,
     handler(_input, ctx) {
       ctx.signal.throwIfAborted();
       const workspace = store.get(ctx.workspaceId);
@@ -38,7 +39,15 @@ function writeNavigation({ store }: NavigationOptions): OperationSpec {
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
-    inputSchema: { parse: parseNavigation },
+    inputSchema: updateNavigationSchema,
+    validate: (input) => {
+      try {
+        parseNavigation(input);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     inputDescription: "Object with ordered pages (page IDs) and views (operation and view key pairs)",
     inputExample: { pages: ["catalog"], views: [{ operation: "task.list", view: "board" }] },
     handler(input, ctx) {

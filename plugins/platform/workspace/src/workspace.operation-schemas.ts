@@ -46,10 +46,29 @@ export const updateSettingsSchema = {
   },
 } as const;
 
+const trimmedKey = { type: "string", minLength: 1, pattern: "^\\S(.*\\S)?$" } as const;
+const navigationViewSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["operation", "view"],
+  properties: { operation: trimmedKey, view: trimmedKey },
+} as const;
+
+export const updateNavigationSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["pages", "views"],
+  properties: {
+    pages: { type: "array", items: trimmedKey },
+    views: { type: "array", items: navigationViewSchema },
+  },
+} as const;
+
 export const operationSchemas = [
   emptySchema,
   createSchema,
   openSchema,
   updatePluginsSchema,
   updateSettingsSchema,
+  updateNavigationSchema,
 ] as const;

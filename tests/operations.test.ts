@@ -64,12 +64,21 @@ function makeHost() {
   return { host: { current, subscribe }, listeners, setPerms, revoke };
 }
 
-const textSchema = {
-  parse(input: unknown) {
-    const t = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
-    if (typeof t !== "string") throw new Error("Invalid text");
-    return { text: t };
+const textSchema: S = {
+  type: "object",
+  additionalProperties: false,
+  required: ["text"],
+  properties: { text: { type: "string" } },
+};
+const testValidator = {
+  compile: (schema: unknown) => (input: unknown) => {
+    if (typeof schema !== "object" || schema === null || !("type" in schema) || schema.type !== "object") {
+      throw new Error("Invalid schema");
+    }
+    const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
+    if (typeof text !== "string") throw new Error("Invalid text");
   },
+  assertInput: () => {},
 };
 
 function provPlugin(token: ServiceToken<OperationProvider>, id: string, provider: OperationProvider): Plugin {
@@ -96,7 +105,10 @@ function makeKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"]
     operations: { read: bindings.map((b) => b.token), provide: [operations] },
   };
   for (const b of bindings) grants[b.owner] = { provide: [b.token] };
-  return createKernel({ plugins: [...plugins, createOperations({ host, providers: bindings })], grants });
+  return createKernel({
+    plugins: [...plugins, createOperations({ host, validator: testValidator, providers: bindings })],
+    grants,
+  });
 }
 
 void test("empty registry is ready without graph or db and exposes only client API", async () => {
@@ -194,12 +206,18 @@ void test("post-invoke checks access and handles explicit write outcomes", async
   await runCase("echo.write", { outcome: "unknown", detail: "x" }, ["ws-a", "alice"], { outcome: "unknown" });
 });
 
-void test("revoke during schema parse prevents handler from starting", async () => {
+void test("revoke during validate callback prevents handler from starting", async () => {
   const h = makeHost();
   let started = false;
-  const revokingSchema = { parse: (input: unknown) => (h.revoke("ws-a", "alice"), input) };
-  const handler = async () => ((started = true), Promise.resolve("nope"));
-  const k = makeKernel([echoPlugin(handler, revokingSchema)], h.host, [echoBinding]);
+  const revokingOp: OperationSpec = {
+    ...spec("echo.read", async () => ((started = true), Promise.resolve("nope"))),
+    validate: () => (h.revoke("ws-a", "alice"), true),
+  };
+  const k = makeKernel(
+    [provPlugin(echoToken, "echo-provider", { owner: "echo-provider", prefix: "echo", operations: [revokingOp] })],
+    h.host,
+    [echoBinding],
+  );
   await k.start();
   await k.use(operations, async (ops) => {
     await assert.rejects(ops.invoke("echo.read", { text: "a" }));
@@ -211,7 +229,7 @@ void test("revoke during schema parse prevents handler from starting", async () 
 void test("build validation rejects duplicates, foreign prefix, owner mismatch, and bad schema", async () => {
   const h = makeHost();
   assert.throws(() => createOperations({ host: h.host, providers: [echoBinding, auxBinding] }));
-  const badSchema = {} as typeof textSchema;
+  const badSchema = { parse: (i: unknown) => i } as unknown as S;
   const badProviders: OperationProvider[] = [
     { owner: "echo-provider", prefix: "echo", operations: [spec("echo.read"), spec("echo.read")] },
     { owner: "echo-provider", prefix: "echo", operations: [spec("graph.read")] },

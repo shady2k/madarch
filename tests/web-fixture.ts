@@ -1,7 +1,13 @@
 import "./dom.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
+
+const testValidator = {
+  compile: () => () => {},
+  assertInput: () => {},
+};
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -21,7 +27,8 @@ export const sample: OperationProvider = {
       name: "sample.list",
       permission: "read",
       description: "List documents",
-      inputSchema: { parse: (value) => value },
+      inputSchema: emptySchema,
+      optionalInput: true,
       collection: {
         space: "Workspace",
         label: "Documents",
@@ -43,7 +50,7 @@ export const sample: OperationProvider = {
       name: "sample.show",
       permission: "read",
       description: "Read a document",
-      inputSchema: { parse: (value) => value },
+      inputSchema: emptySchema,
       handler: (input) =>
         Promise.resolve({
           input,
@@ -61,7 +68,8 @@ export const sample: OperationProvider = {
       name: "sample.hidden",
       permission: "hidden",
       description: "Invisible",
-      inputSchema: { parse: (value) => value },
+      inputSchema: emptySchema,
+      optionalInput: true,
       handler: () => Promise.resolve(null),
     },
   ],
@@ -140,6 +148,7 @@ function sampleOperations(onAvailabilityRead: () => void): Plugin {
       }),
       subscribe: () => () => {},
     },
+    validator: testValidator,
     providers: [{ token: provider, owner: "sample", prefix: "sample" }],
   });
 }
