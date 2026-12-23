@@ -1,0 +1,164 @@
+import { withMcpProcess } from "../mcp.test.ts";
+import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const db = process.env.MADARCH_TEST_PG_URL;
+const port = 18452;
+const origin = `http://127.0.0.1:${String(port)}`;
+const binary = ".tmp/madarch";
+const payload = { identifier: "UC-1", name: "First flight", requestId: "create" };
+const parse = (raw: string): unknown => JSON.parse(raw);
+async function waitFor<T>(tryOnce: () => Promise<T | undefined>) {
+  const stop = Date.now() + 15_000;
+  while (Date.now() < stop) {
+    const result = await tryOnce();
+    if (result !== undefined) return result;
+    await Bun.sleep(150);
+  }
+  throw new Error("Test server or pairing prompt unavailable");
+}
+
+type Post = (path: string, input: unknown, headers?: Record<string, string>) => Promise<Response>;
+async function pair(
+  post: Post,
+  auth: string,
+  pairing: { stderr: ReadableStream<Uint8Array>; exited: Promise<number> },
+) {
+  const stream = pairing.stderr.getReader();
+  const prompt = await stream.read();
+  const code = new TextDecoder().decode(prompt.value).match(/code: ([\w-]+)/)?.[1];
+  assert.ok(code);
+  assert.equal((await post("/api/pairing/approve", { code }, { origin })).status, 403);
+  assert.equal((await post("/api/pairing/approve", { code }, { authorization: auth })).status, 403);
+  assert.equal(
+    (await post("/api/pairing/approve", { code }, { origin: "https://foreign.invalid", authorization: auth })).status,
+    403,
+  );
+  assert.equal((await post("/api/pairing/approve", { code }, { origin, authorization: auth })).status, 200);
+  assert.equal(await pairing.exited, 0);
+}
+async function verifyCrud(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+  const descriptions = await call(["list"]);
+  assert.ok(
+    Array.isArray(descriptions) &&
+      descriptions.includes("use-case.delete") &&
+      !descriptions.includes("workspace.create"),
+  );
+  const made = (await call(["invoke", "use-case.create", JSON.stringify(payload)])) as {
+    value: { entity: { id: string; version: number } };
+  };
+  const { id, version } = made.value.entity;
+  assert.ok(await call(["ls", "--json"]));
+  assert.ok(await call(["show", id, "--json"]));
+  await withMcpProcess([binary], env, async (request) => {
+    const result = await request("tools/call", {
+      name: "operations.invoke",
+      arguments: { name: "use-case.delete", input: { id, expectedVersion: version, requestId: "remove" } },
+    });
+    assert.deepEqual((result as { structuredContent: unknown }).structuredContent, { outcome: "committed" });
+  });
+  assert.equal(await call(["invoke", "use-case.get", JSON.stringify({ id })]), null);
+}
+async function rePair(
+  env: NodeJS.ProcessEnv,
+  auth: string,
+  post: Post,
+  command: (args: string[]) => ReturnType<typeof pairCommand>,
+) {
+  const profile = join(env.XDG_CONFIG_HOME ?? "", "madarch/cli-profiles/active.json");
+  const repoint = async () => {
+    const pairing = command(["connect"]);
+    try {
+      await pair(post, auth, pairing);
+    } finally {
+      pairing.kill();
+    }
+    assert.equal(statSync(profile).mode & 0o777, 0o600);
+    const parsed = JSON.parse(readFileSync(profile, "utf8")) as { origin: string; token: string; expiresAt: string };
+    assert.equal(parsed.origin, origin);
+    assert.equal(parsed.token.length, 72);
+    assert.ok(Date.parse(parsed.expiresAt) > Date.now());
+    return parsed.token;
+  };
+  const first = await repoint();
+  chmodSync(profile, 0o644);
+  const second = await repoint();
+  assert.ok(first !== second);
+  return second;
+}
+function pairCommand(env: NodeJS.ProcessEnv, args: string[]) {
+  return Bun.spawn([binary, ...args, "--api-url", origin], {
+    env: { ...env, MADARCH_PG_URL: "unused-client-pg-url", MADARCH_GRAPH: "memory" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+}
+async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
+  const command = (args: string[]) => pairCommand(env, args);
+  const call = async (args: string[]) => {
+    const proc = command(args);
+    const text = await new Response(proc.stdout).text();
+    assert.equal(await proc.exited, 0, text);
+    return parse(text);
+  };
+  await waitFor(async () => ((await fetch(origin + "/health").catch(() => undefined))?.ok ? true : undefined));
+  assert.equal((await fetch(origin + "/api/operations")).status, 401);
+  const boot = await post(
+    "/api/operations/invoke?name=workspace.create",
+    { name: "First", template: "product-management" },
+    {
+      authorization: auth,
+      origin,
+      "x-madarch-request": "invoke",
+    },
+  );
+  assert.equal(boot.status, 200);
+  const second = await rePair(env, auth, post, command);
+  const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
+  assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
+  await verifyCrud(call, env);
+  assert.equal(
+    (
+      await post(
+        "/api/operations/invoke?name=workspace.create",
+        { name: "Second" },
+        { authorization: auth, origin, "x-madarch-request": "invoke" },
+      )
+    ).status,
+    200,
+  );
+  assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
+}
+void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db, timeout: 60_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
+  const approval = crypto.randomUUID();
+  const env = {
+    ...process.env,
+    MADARCH_HOME: root,
+    XDG_CONFIG_HOME: root,
+    MADARCH_WEB_PORT: String(port),
+    MADARCH_PAIRING_APPROVAL: approval,
+  };
+  const server = Bun.spawn([binary, "serve", "--no-open"], {
+    env: { ...env, MADARCH_PG_URL: db },
+    stdout: "ignore",
+    stderr: "inherit",
+  });
+  const auth = `Basic ${btoa(`operator:${approval}`)}`;
+  const post = (path: string, input: unknown, headers?: Record<string, string>) =>
+    fetch(origin + path, {
+      method: "POST",
+      body: JSON.stringify(input),
+      headers: { "content-type": "application/json", ...headers },
+    });
+  try {
+    await verifyServer(env, auth, post);
+  } finally {
+    server.kill();
+    await server.exited;
+    rmSync(root, { recursive: true, force: true });
+  }
+});

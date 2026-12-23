@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createEntityExternalSystem, entityExternalSystem } from "../plugins/entity/external-system/src/index.ts";
+import { createEntityRuntimeScenario, entityRuntimeScenario } from "../plugins/entity/runtime-scenario/src/index.ts";
+import { createEntityScenarioStep, entityScenarioStep } from "../plugins/entity/scenario-step/src/index.ts";
+import { createEntityState, entityState } from "../plugins/entity/state/src/index.ts";
+import { createEntityStateEvent, entityStateEvent } from "../plugins/entity/state-event/src/index.ts";
+import { createEntityStateMachine, entityStateMachine } from "../plugins/entity/state-machine/src/index.ts";
+import { createEntityTechnology, entityTechnology } from "../plugins/entity/technology/src/index.ts";
+import { createEntityTransition, entityTransition } from "../plugins/entity/transition/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
+
+type Entry = readonly [
+  prefix: string,
+  token: typeof entityStateMachine,
+  create: typeof createEntityStateMachine,
+  sample: Readonly<Record<string, unknown>>,
+  ownerPrefix?: string,
+];
+type Call = <T>(name: string, input: unknown) => Promise<T>;
+type SchemaInfo = {
+  entityType: string;
+  catalogId: string;
+  kind: string;
+  idPrefix: string;
+  locales: { en: Record<string, string>; ru: Record<string, string> };
+};
+type EdgeList = { outgoing: Array<{ relationType: string; toId: string }> };
+
+const PLUGINS: readonly Entry[] = [
+  ["state-machine", entityStateMachine, createEntityStateMachine, { name: "TaskLifeCycle", lifecycle_of: "task" }],
+  [
+    "state",
+    entityState,
+    createEntityState,
+    { name: "open", stateLabel: "Open", initial: true, final: false },
+    "state-machine",
+  ],
+  ["transition", entityTransition, createEntityTransition, { name: "open->closed", guard: "ready" }, "state-machine"],
+  ["state-event", entityStateEvent, createEntityStateEvent, { name: "close", description: "Close the item" }],
+  ["runtime-scenario", entityRuntimeScenario, createEntityRuntimeScenario, { name: "CreateOrder", trigger: "POST" }],
+  [
+    "scenario-step",
+    entityScenarioStep,
+    createEntityScenarioStep,
+    { name: "validate", order: 1, stepMessage: "validate()", asynchronous: false },
+    "runtime-scenario",
+  ],
+  ["external-system", entityExternalSystem, createEntityExternalSystem, { name: "PaymentProvider" }],
+  ["technology", entityTechnology, createEntityTechnology, { name: "PostgreSQL", techVersion: "16" }],
+];
+
+const BY_PREFIX = new Map(PLUGINS.map((entry) => [entry[0], entry]));
+const scope = (ctx: OperationContext) => ({
+  graphId: ctx.workspaceId,
+  revision: ctx.revision,
+  subject: ctx.principal.id,
+});
+
+function requireEntry(prefix: string): Entry {
+  const entry = BY_PREFIX.get(prefix);
+  assert.ok(entry, `Missing entry: ${prefix}`);
+  return entry;
+}
+
+async function bootSubset(entries: readonly Entry[]) {
+  const harness = createMemoryGraph();
+  const providers = entries.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
+  const perms = entries.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
+  const host = createTestHost("owner:arch-behaviour", "arch-behaviour", perms);
+  const grants = {
+    "memory-graph": { read: [], provide: [graph.name] },
+    operations: { read: providers.map((p) => p.token.name), provide: [operations.name] },
+    ...Object.fromEntries(
+      providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph.name], provide: [p.token.name] }]),
+    ),
+  };
+  const kernel = createKernel({
+    plugins: [
+      harness.plugin,
+      ...entries.map(([, , fn]) => fn({ resolveScope: scope })),
+      createOperations({ host, providers }),
+    ],
+    grants,
+  });
+  await kernel.start();
+  const call = <T>(name: string, input: unknown) =>
+    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  return { kernel, call };
+}
+
+async function createEntity(call: Call, prefix: string, fields: Readonly<Record<string, unknown>>, requestId: string) {
+  const res = await call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
+    requestId,
+    ...fields,
+  });
+  assert.equal(res.outcome, "committed");
+  return res.value.entity.id;
+}
+
+async function verifyIsolated(entry: Entry): Promise<void> {
+  const [prefix, , , sample, ownerPrefix] = entry;
+  const env = await bootSubset(ownerPrefix ? [requireEntry(ownerPrefix), entry] : [entry]);
+  try {
+    const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
+    assert.equal(schema.entityType, prefix);
+    assert.ok(schema.idPrefix.endsWith("-"));
+    assert.ok(schema.locales.en["title"] && schema.locales.ru["title"]);
+    let ownerId: string | undefined;
+    if (ownerPrefix) {
+      await assert.rejects(() => createEntity(env.call, prefix, sample, `iso-no-owner-${prefix}`));
+      ownerId = await createEntity(env.call, ownerPrefix, requireEntry(ownerPrefix)[3], `iso-owner-${prefix}`);
+    }
+    const id = await createEntity(env.call, prefix, ownerId ? { ...sample, ownerId } : sample, `iso-${prefix}`);
+    const listed = await env.call<{ items: Array<{ id: string }> }>(`${prefix}.list`, {});
+    assert.equal(listed.items.length, 1);
+    assert.equal(listed.items[0]?.id, id);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function verifyStateMachineLinks(call: Call, nextId: (tag: string) => string): Promise<void> {
+  const link = (p: string, relationType: string, fromId: string, toId: string) =>
+    call(`${p}.relation.link`, { requestId: nextId("l"), relationType, fromId, toId, evidence: "test" });
+  const smId = await createEntity(call, "state-machine", { name: "TaskLifeCycle" }, nextId("sm"));
+  const fromId = await createEntity(call, "state", { name: "open", ownerId: smId, initial: true }, nextId("st"));
+  const toId = await createEntity(call, "state", { name: "closed", ownerId: smId, final: true }, nextId("st"));
+  const evId = await createEntity(call, "state-event", { name: "close" }, nextId("sev"));
+  const trId = await createEntity(
+    call,
+    "transition",
+    { name: "open->closed", guard: "ready", ownerId: smId },
+    nextId("tr"),
+  );
+  await link("transition", "transition-from", trId, fromId);
+  await link("transition", "transition-to", trId, toId);
+  await link("transition", "transition-event", trId, evId);
+  await assert.rejects(() => link("state-machine", "state-belongs-to-machine", fromId, smId));
+  await assert.rejects(() => link("transition", "transition-machine", trId, smId));
+  await assert.rejects(() => link("transition", "transition-from", fromId, trId));
+  const trView = await call<EdgeList>("transition.get", { id: trId });
+  assert.deepEqual(trView.outgoing.map((e) => e.relationType).sort(), [
+    "transition-event",
+    "transition-from",
+    "transition-machine",
+    "transition-to",
+  ]);
+}
+
+async function verifyScenarioAndCatalogLinks(call: Call, nextId: (tag: string) => string): Promise<void> {
+  const link = (p: string, relationType: string, fromId: string, toId: string) =>
+    call(`${p}.relation.link`, { requestId: nextId("l"), relationType, fromId, toId, evidence: "test" });
+  const rsId = await createEntity(call, "runtime-scenario", { name: "Checkout" }, nextId("rs"));
+  const stepId = await createEntity(
+    call,
+    "scenario-step",
+    { name: "charge", order: 1, stepMessage: "charge()", asynchronous: false, ownerId: rsId },
+    nextId("step"),
+  );
+  await assert.rejects(() => link("runtime-scenario", "scenario-step-scenario", stepId, rsId));
+  const stepView = await call<EdgeList>("scenario-step.get", { id: stepId });
+  assert.deepEqual(
+    stepView.outgoing.map((e) => [e.relationType, e.toId]),
+    [["scenario-step-scenario", rsId]],
+  );
+  const extA = await createEntity(call, "external-system", { name: "Gateway" }, nextId("ext"));
+  const extB = await createEntity(call, "external-system", { name: "Ledger" }, nextId("ext"));
+  await link("external-system", "c4.uses", extA, extB);
+  const techA = await createEntity(call, "technology", { name: "Bun", techVersion: "1.4" }, nextId("tech"));
+  const techB = await createEntity(call, "technology", { name: "SQLite" }, nextId("tech"));
+  await link("technology", "dependsOn", techA, techB);
+  const extView = await call<EdgeList>("external-system.get", { id: extA });
+  assert.deepEqual(
+    extView.outgoing.map((e) => [e.relationType, e.toId]),
+    [["c4.uses", extB]],
+  );
+  const techView = await call<EdgeList>("technology.get", { id: techA });
+  assert.deepEqual(
+    techView.outgoing.map((e) => [e.relationType, e.toId]),
+    [["dependsOn", techB]],
+  );
+}
+
+void it("boots each of the 8 architecture and behaviour entity plugins in isolation", async () => {
+  for (const entry of PLUGINS) await verifyIsolated(entry);
+  const env = await bootSubset(PLUGINS);
+  try {
+    const prefixes = new Set<string>();
+    for (const [prefix] of PLUGINS) {
+      const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
+      assert.ok(!prefixes.has(schema.idPrefix), `Duplicate idPrefix: ${schema.idPrefix}`);
+      prefixes.add(schema.idPrefix);
+    }
+    assert.equal(prefixes.size, PLUGINS.length);
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("uses unambiguous en/ru labels for state-event", async () => {
+  const env = await bootSubset([requireEntry("state-event")]);
+  try {
+    const schema = await env.call<SchemaInfo>("state-event.schema", {});
+    assert.equal(schema.catalogId, "uml.event");
+    assert.equal(schema.kind, "uml.event");
+    assert.equal(schema.locales.en["title"], "State event");
+    assert.equal(schema.locales.en["menu"], "State events");
+    assert.equal(schema.locales.ru["title"], "Событие перехода");
+    assert.equal(schema.locales.ru["menu"], "События переходов");
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("links state machine, states, transitions, events, scenarios, external systems, and technologies", async () => {
+  const env = await bootSubset(PLUGINS);
+  let seq = 0;
+  const nextId = (tag: string) => `${tag}-${String(++seq)}`;
+  try {
+    await verifyStateMachineLinks(env.call, nextId);
+    await verifyScenarioAndCatalogLinks(env.call, nextId);
+  } finally {
+    await env.kernel.stop();
+  }
+});

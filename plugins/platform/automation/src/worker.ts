@@ -1,0 +1,126 @@
+import type {
+  AutomationOutcome,
+  AutomationProgress,
+  AutomationRule,
+  AutomationRun,
+} from "@madarch/contract-automation";
+import type { Delivery } from "@madarch/contract-queue";
+import type { ScopedOperations } from "@madarch/contract-operations";
+import type { PluginContext } from "@madarch/plugin-api";
+import { CRON, RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
+
+export type Execute = (
+  rule: AutomationRule,
+  run: AutomationRun,
+  signal: AbortSignal,
+  report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
+  scoped: ScopedOperations,
+) => Promise<AutomationOutcome>;
+type Worker = { broker: Broker; execute: Execute; scoped: ScopedOperations; context: PluginContext };
+
+function monitor(
+  context: PluginContext,
+  work: () => Promise<void>,
+  interval: number,
+  onError: (error: unknown) => void,
+) {
+  let stop = false;
+  let timer: ReturnType<typeof setTimeout>;
+  let pending: Promise<void>;
+  const tick = () => {
+    pending = work()
+      .catch(onError)
+      .finally(() => {
+        if (!stop && !context.signal.aborted) timer = setTimeout(tick, interval);
+      });
+  };
+  tick();
+  return async () => {
+    stop = true;
+    clearTimeout(timer);
+    await pending;
+  };
+}
+
+const validRule = (rule: AutomationRule | undefined, run: AutomationRun): rule is AutomationRule =>
+  rule?.enabled === true && rule.revision === run.ruleRevision && rule.principalId === run.principalId;
+const inputFor = (rule: AutomationRule, job: Delivery) =>
+  rule.input === undefined && job.event.payload !== null ? job.event.payload : rule.input;
+async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal: AbortSignal, stop: AbortController) {
+  const { store } = w.broker;
+  const { workspaceId, runId } = run;
+  const life = w.context.signal;
+  let sequence = 0;
+  try {
+    const rule = await store.getRule(workspaceId, run.ruleId, signal);
+    if (!validRule(rule, run)) return "skipped";
+    if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return "cancelled";
+    const input = inputFor(rule, job);
+    return await w.execute(
+      { ...rule, input },
+      run,
+      signal,
+      async (event) => {
+        if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
+          throw new Error("Automation progress was not persisted");
+      },
+      w.scoped,
+    );
+  } catch {
+    return stop.signal.aborted ? "cancelled" : "unknown";
+  }
+}
+
+function finish({ broker, context }: Worker, run: AutomationRun, status: AutomationOutcome) {
+  return broker.store.finishRun({ ...run, status, finishedAt: new Date().toISOString() }, context.signal);
+}
+
+async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: number) {
+  if (job.subscriptionId !== RUN || job.event.topic !== RUN) return dispatchTrigger(w.broker, job, signal);
+  const { id, workspaceId } = job.event;
+  const { store } = w.broker;
+  const run = await store.claimRun(workspaceId, id, signal);
+  if (!run) {
+    const previous = attempt > 0 ? await store.getRun(workspaceId, id, signal) : undefined;
+    if (previous?.status === "running") await finish(w, previous, previous.cancelRequested ? "cancelled" : "unknown");
+    return;
+  }
+  const stop = new AbortController();
+  const combined = AbortSignal.any([signal, w.context.signal, stop.signal]);
+  const cleanup = monitor(
+    w.context,
+    async () => {
+      if ((await store.getRun(workspaceId, id, combined))?.cancelRequested) stop.abort();
+    },
+    250,
+    () => undefined,
+  );
+  try {
+    const status = await executeClaim(w, run, job, combined, stop);
+    await finish(w, run, status);
+  } finally {
+    stop.abort();
+    await cleanup();
+  }
+}
+
+function discover(broker: Broker, signal: AbortSignal) {
+  let known = new Set<string>();
+  return async () => {
+    const rules = await broker.store.schedules("", signal);
+    const jobs = rules.flatMap((rule) => nextOccurrence(rule, rule.savedAt) ?? []);
+    const fresh = jobs.filter(({ event }) => !known.has(JSON.stringify([event.workspaceId, event.id])));
+    if (fresh.length) await broker.queue.enqueue(fresh, signal);
+    known = new Set(jobs.map(({ event }) => JSON.stringify([event.workspaceId, event.id])));
+  };
+}
+
+export function startWorker(context: PluginContext, broker: Broker, execute: Execute, scoped: ScopedOperations) {
+  const w = { broker, execute, scoped, context };
+  context.effect(() => broker.queue.consume("automation", (job, signal, attempt) => consume(w, job, signal, attempt)));
+  context.effect(() =>
+    monitor(context, discover(broker, context.signal), 1000, () => {
+      context.log.log("Automation schedule discovery will retry", { topic: CRON });
+    }),
+  );
+}

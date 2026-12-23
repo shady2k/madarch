@@ -1,0 +1,216 @@
+import { MigrationChecksumMismatchError } from "../../packages/contracts/storage/src/index.ts";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
+import { graph, graphStorage, type Graph, type Scope } from "../../packages/contracts/graph/src/index.ts";
+import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { createGraph } from "../../plugins/data/graph/src/index.ts";
+import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
+import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
+import { NO_ABORT, PG_URL, startCommitProxy, withStorage } from "./pg-helpers.ts";
+
+const GRANTS = {
+  postgres: { read: [], provide: [storage.name] },
+  "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
+  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+} as const;
+
+async function withGraph<T>(appName: string, max: number, fn: (g: Graph) => Promise<T>, url = PG_URL): Promise<T> {
+  const kernel = createKernel({
+    plugins: [
+      createPostgres({ connectionString: url, max, applicationName: appName }),
+      createPostgresGraphStorage(),
+      createGraph(),
+    ],
+    grants: GRANTS,
+  });
+  await kernel.start();
+  try {
+    return await kernel.use(graph, fn);
+  } finally {
+    await kernel.stop();
+  }
+}
+
+const scope = (graphId: string): Scope => ({ graphId, subject: "alice", revision: "1" });
+const support = (id: string, fact: unknown, validFrom = "2026-01-01T00:00:00Z") => ({
+  kind: "support",
+  value: { id, fact, validFrom },
+});
+
+void test("postgresGraphStorage persists justifications, supports asOf, isolates graphId, and rolls back errors", async () => {
+  const suffix = String(Date.now());
+  const [g1, g2] = [scope(`g1_${suffix}`), scope(`g2_${suffix}`)];
+  await withGraph("madarch_gs_rw", 2, async (svc) => {
+    const r1 = await svc.apply(g1, "req-1", [support("j1", { title: "A" }, "2026-01-01T00:00:00Z")], NO_ABORT());
+    assert.deepEqual(r1, { outcome: "committed" });
+    const r2 = await svc.apply(g2, "req-1", [support("j1", { title: "B" }, "2026-01-01T00:00:00Z")], NO_ABORT());
+    assert.deepEqual(r2, { outcome: "committed" });
+    const rev = await svc.apply(
+      g1,
+      "req-2",
+      [{ kind: "revoke", value: { id: "j1", revokedAt: "2026-02-01T00:00:00Z" } }],
+      NO_ABORT(),
+    );
+    assert.deepEqual(rev, { outcome: "committed" });
+    const past = await svc.read(g1, { asOf: "2026-01-15T00:00:00Z" }, NO_ABORT());
+    assert.equal(past.items.length, 1);
+    const after = await svc.read(g1, { asOf: "2026-03-01T00:00:00Z" }, NO_ABORT());
+    assert.equal(after.items.length, 0);
+    const other = await svc.read(g2, { asOf: "2026-03-01T00:00:00Z" }, NO_ABORT());
+    assert.equal(other.items.length, 1);
+    await assert.rejects(
+      svc.apply(g1, "req-bad", [support("j2", "ok"), support("j1", "dup")], NO_ABORT()),
+      (err: unknown) => err instanceof Error && (err as { outcome?: unknown }).outcome === "rolled_back",
+    );
+    const afterBad = await svc.read(g1, { asOf: "2026-01-15T00:00:00Z" }, NO_ABORT());
+    assert.equal(afterBad.items.length, 1);
+  });
+});
+
+void test("postgresGraphStorage handles unknown commit, idempotent retry, conflict, and concurrent writes", async () => {
+  const gScope = scope(`g_unk_${String(Date.now())}`);
+  const proxy = await startCommitProxy("drop", undefined, false);
+  try {
+    await withGraph(
+      "madarch_gs_unk",
+      1,
+      async (svc) => {
+        proxy.arm();
+        const res = await svc.apply(gScope, "req-unk", [support("j1", { v: 1 })], NO_ABORT());
+        assert.deepEqual(res, { outcome: "unknown" });
+      },
+      proxy.url,
+    );
+  } finally {
+    await proxy.close();
+  }
+  await withGraph("madarch_gs_retry", 4, async (svc) => {
+    const retry = await svc.apply(gScope, "req-unk", [support("j1", { v: 1 })], NO_ABORT());
+    assert.deepEqual(retry, { outcome: "committed" });
+    await assert.rejects(
+      svc.apply(gScope, "req-unk", [support("j1", { v: 2 })], NO_ABORT()),
+      (err: unknown) => err instanceof Error && (err as { outcome?: unknown }).outcome === "rolled_back",
+    );
+    const concurrent = await Promise.all(
+      [1, 2, 3, 4].map((n) => svc.apply(gScope, `conc-${String(n)}`, [support(`c${String(n)}`, n)], NO_ABORT())),
+    );
+    for (const out of concurrent) assert.deepEqual(out, { outcome: "committed" });
+    const page = await svc.read(gScope, { asOf: "2026-06-01T00:00:00Z" }, NO_ABORT());
+    assert.equal(page.items.length, 5);
+  });
+});
+
+void test("postgresGraphStorage fails startup cleanly on migration checksum mismatch", async () => {
+  await withGraph("madarch_gs_init", 1, () => Promise.resolve());
+  await withStorage("madarch_gs_tamper", 1, async (svc) => {
+    const res = await svc.transaction(NO_ABORT(), async (tx) => {
+      await tx.query("UPDATE madarch_migrations SET checksum = $1 WHERE id = $2", [
+        "sha256:tampered",
+        "graph.v1.schema.1",
+      ]);
+    });
+    assert.equal(res.outcome, "committed");
+  });
+  const kernel = createKernel({
+    plugins: [createPostgres({ connectionString: PG_URL, max: 1 }), createPostgresGraphStorage(), createGraph()],
+    grants: GRANTS,
+  });
+  try {
+    await assert.rejects(kernel.start(), (error: unknown) => {
+      assert.ok(error instanceof MigrationChecksumMismatchError);
+      assert.equal(error.code, "MIGRATION_CHECKSUM_MISMATCH");
+      assert.equal(error.migrationId, "graph.v1.schema.1");
+      return true;
+    });
+  } finally {
+    await kernel.stop();
+    await withStorage("madarch_gs_restore", 1, async (svc) => {
+      await svc.transaction(NO_ABORT(), async (tx) => {
+        await tx.query("UPDATE madarch_migrations SET checksum = $1 WHERE id = $2", [
+          "sha256:graph-v1-justifications-receipts-1",
+          "graph.v1.schema.1",
+        ]);
+      });
+    });
+  }
+});
+
+void test("conditional PostgreSQL writes serialize and replay a committed result after another edit", async () => {
+  const sc = scope(`versioned_${crypto.randomUUID()}`);
+  const write = (title: string, version: number) => [{ kind: "node", value: { id: "edit", title, version } }];
+  const guard = (title: string, expectedVersion: number) => ({
+    id: "edit",
+    expectedVersion,
+    observedVersion: expectedVersion,
+    patch: { title },
+  });
+  await withGraph("madarch_gs_versioned", 2, async (svc) => {
+    await svc.apply(sc, "seed", write("Original", 1), NO_ABORT());
+    const results = await Promise.all(
+      ["Draft", "Other"].map((title) => svc.apply(sc, title, write(title, 2), NO_ABORT(), guard(title, 1))),
+    );
+    assert.equal(results.filter((res) => res.outcome === "committed").length, 1);
+    assert.deepEqual(
+      results.find((res) => res.outcome !== "committed"),
+      { outcome: "rolled_back", conflict: "version" },
+    );
+    await svc.apply(sc, "later", write("Later", 3), NO_ABORT());
+    const winner = results[0]?.outcome === "committed" ? "Draft" : "Other";
+    const replay = await svc.apply(sc, winner, [], NO_ABORT(), { ...guard(winner, 1), observedVersion: 3 });
+    assert.deepEqual(
+      replay,
+      results.find((res) => res.outcome === "committed"),
+    );
+    const { items } = await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT());
+    assert.deepEqual(items, write("Later", 3));
+  });
+});
+
+void test("conditional PostgreSQL receipt survives a lost COMMIT reply and a later edit", async () => {
+  const sc = scope(`versioned_lost_${crypto.randomUUID()}`);
+  const node = (title: string, version: number) => ({ kind: "node", value: { id: "edit", title, version } });
+  const guard = { id: "edit", expectedVersion: 1, observedVersion: 1, patch: { title: "Draft" } };
+  const proxy = await startCommitProxy("drop", undefined, false);
+  try {
+    await withGraph(
+      "madarch_gs_versioned_lost",
+      1,
+      async (svc) => {
+        await svc.apply(sc, "seed", [node("Original", 1)], NO_ABORT());
+        proxy.arm();
+        assert.deepEqual(await svc.apply(sc, "edit", [node("Draft", 2)], NO_ABORT(), guard), { outcome: "unknown" });
+      },
+      proxy.url,
+    );
+  } finally {
+    await proxy.close();
+  }
+  await withGraph("madarch_gs_versioned_replay", 1, async (svc) => {
+    await svc.apply(sc, "later", [node("Other", 3)], NO_ABORT());
+    const replay = await svc.apply(sc, "edit", [], NO_ABORT(), { ...guard, observedVersion: 3 });
+    assert.deepEqual(replay, { outcome: "committed", value: { entity: node("Draft", 2).value } });
+    assert.deepEqual((await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT())).items, [node("Other", 3)]);
+  });
+});
+
+void test("a conditional request ID cannot replay a receipt for a different intent or subject", () =>
+  withGraph("madarch_gs_receipt_intent", 1, async (svc) => {
+    const sc = scope(`versioned_intent_${crypto.randomUUID()}`);
+    const target = { kind: "node", value: { id: "edit", title: "Original", version: 1 } };
+    const replacement = { kind: "node", value: { ...target.value, title: "Draft", version: 2 } };
+    const guard = { id: "edit", expectedVersion: 1, observedVersion: 1, patch: { title: "Draft" } };
+    await svc.apply(sc, "seed", [target], NO_ABORT());
+    const accepted = await svc.apply(sc, "edit", [replacement], NO_ABORT(), guard);
+    assert.equal(accepted.outcome, "committed");
+    const conflicting = [
+      [sc, { ...guard, patch: { title: "Other" } }],
+      [{ ...sc, subject: "bob" }, guard],
+      [sc, { ...guard, expectedVersion: 2 }],
+    ] as const;
+    for (const [principal, intent] of conflicting) {
+      await assert.rejects(svc.apply(principal, "edit", [], NO_ABORT(), intent), /request conflict/);
+    }
+    assert.deepEqual((await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT())).items, [replacement]);
+    assert.deepEqual(await svc.apply(sc, "edit", [], NO_ABORT(), guard), accepted);
+  }));

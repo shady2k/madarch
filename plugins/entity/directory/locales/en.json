@@ -1,0 +1,11 @@
+{
+  "description": "Repository directory layout",
+  "field-path": "Path",
+  "menu": "Directories",
+  "rel-code.directory-repository:forward": "Directory in repository",
+  "rel-code.directory-repository:inverse": "Incoming: Directory in repository",
+  "rel-code.directory.contains:forward": "Directory contains",
+  "rel-code.directory.contains:inverse": "Incoming: Directory contains",
+  "space": "Entities",
+  "title": "Directory"
+}
