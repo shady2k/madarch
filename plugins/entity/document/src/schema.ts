@@ -19,9 +19,11 @@ export const schema = {
     },
     title: {
       type: "text",
+      translatable: true,
     },
     content: {
       type: "text",
+      translatable: true,
     },
     commands: {
       type: "text-list",

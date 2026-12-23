@@ -107,7 +107,7 @@ test("translates only schema-allowed textual fields and records Web Crypto SHA-2
   });
 });
 
-test("never sends diagram DSL content, unlisted fields, or denylisted status/path/ID to AI", async () => {
+test("requires owner-declared fields even when a caller supplies its own allowlist", async () => {
   const fields = {
     id: "dgm-1",
     format: "mermaid",
@@ -120,14 +120,14 @@ test("never sends diagram DSL content, unlisted fields, or denylisted status/pat
   const store = makeStore([rec("dgm-1", fields)]);
   const ai = makePrefixAi("[fr] ", () => true);
   await withTranslation({ ai: ai.port, graph: store.port }, async (svc) => {
-    expect((await svc.translateRecord({ entityId: "dgm-1", targetLang: "fr" })).status).toBe("up_to_date");
+    const fieldPolicy = { translatableFields: ["title"] };
+    expect((await svc.translateRecord({ entityId: "dgm-1", targetLang: "fr", fieldPolicy })).status).toBe("up_to_date");
     expect(ai.seen).toHaveLength(0);
-    const attempted = ["title", "description", "status", "filePath", "id"];
-    store.records.set("dgm-1", rec("dgm-1", fields, attempted));
+    store.records.set("dgm-1", rec("dgm-1", fields, ["title", "description"]));
     const out = await svc.translateRecord({
       entityId: "dgm-1",
       targetLang: "fr",
-      fieldPolicy: { translatableFields: attempted },
+      fieldPolicy: { translatableFields: ["title", "description", "status", "filePath", "id"] },
     });
     expect(out.translatedFields).toEqual(["title", "description"]);
     expect(ai.seen).toHaveLength(1);
