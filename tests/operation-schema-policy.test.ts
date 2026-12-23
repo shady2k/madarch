@@ -84,13 +84,88 @@ export const op = { name: "demo.remote", inputSchema: remoteBad };`,
   ).toEqual(["operation-schema/legacy-parse"]);
 });
 
-test("distinguishes schema nodes from properties maps", () => {
+test("resolves re-exports and ignores shadowed outer variables", () => {
+  expect(
+    scanFiles({
+      "plugins/demo/src/schema.ts": "export const bad = { parse: (x: unknown) => x };",
+      "plugins/demo/src/reexport/index.ts": 'export { bad } from "../schema.ts";',
+      "plugins/demo/src/index.ts": `import { bad } from "./reexport";
+export const op = { name: "demo.reexport", inputSchema: bad };`,
+    }),
+  ).toEqual(["operation-schema/legacy-parse"]);
+  expect(
+    scanFiles({
+      "plugins/demo/src/schema.ts": "export const open = { type: 'object', additionalProperties: true } as const;",
+      "plugins/demo/src/barrel/index.ts": 'export * from "../schema.ts";',
+      "plugins/demo/src/index.ts": `import { open as renamed } from "./barrel";
+export const op = { name: "demo.barrel", inputSchema: renamed };`,
+    }),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const s = { parse: (x: unknown) => x };
+export function make(s: Record<string, unknown>) {
+  return { name: "demo.shadowed", inputSchema: s };
+}`),
+  ).toEqual([]);
+  expect(
+    scan(`const inputSchema = { parse: (x: unknown) => x };
+export function make(inputSchema: Record<string, unknown>) {
+  return { name: "demo.shadowedShorthand", inputSchema };
+}`),
+  ).toEqual([]);
+});
+
+test("checks shorthand inputSchema property", () => {
+  expect(
+    scan(`const inputSchema = {};
+export const op = { name: "demo.emptyShorthand", inputSchema };`),
+  ).toEqual(["operation-schema/empty-schema"]);
+  expect(
+    scan(`const inputSchema = { type: "object", additionalProperties: true } as const;
+export const op = { name: "demo.openShorthand", inputSchema };`),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scanFiles({
+      "plugins/demo/src/schema.ts": "export const open = { type: 'object', additionalProperties: true } as const;",
+      "plugins/demo/src/barrel/index.ts": 'export { open } from "../schema.ts";',
+      "plugins/demo/src/index.ts": `import { open as inputSchema } from "./barrel";
+export const op = { name: "demo.reexportShorthand", inputSchema };`,
+    }),
+  ).toEqual(["operation-schema/open-schema"]);
+  expect(
+    scan(`const inputSchema = { type: "object", additionalProperties: false, properties: { id: { type: "string" } } } as const;
+export const op = { name: "demo.goodShorthand", inputSchema };`),
+  ).toEqual([]);
+});
+
+test("distinguishes schema nodes from inline and extracted properties maps", () => {
   const emptyProps = `{ type: "object", additionalProperties: false, properties: {} } as const`;
   const parseField = `{ type: "object", additionalProperties: false, properties: { parse: { type: "string" } } } as const`;
   expect(scan(`export const op = { inputSchema: ${emptyProps} };`)).toEqual([]);
   expect(scan(`export const op = { inputSchema: ${parseField} };`)).toEqual([]);
   expect(scan(`export const s = ${emptyProps};`, "plugins/demo/src/demo.operation-schemas.ts")).toEqual([]);
   expect(scan(`export const s = ${parseField};`, "plugins/demo/src/demo.operation-schemas.ts")).toEqual([]);
+  expect(
+    scan(
+      `const properties = {};
+export const s = { type: "object", additionalProperties: false, properties } as const;`,
+      "plugins/demo/src/demo.operation-schemas.ts",
+    ),
+  ).toEqual([]);
+  expect(
+    scan(
+      `const properties = { parse: { type: "string" } } as const;
+export const s = { type: "object", additionalProperties: false, properties: properties } as const;`,
+      "plugins/demo/src/demo.operation-schemas.ts",
+    ),
+  ).toEqual([]);
+  expect(
+    scan(
+      `const properties = { bad: { type: "object", additionalProperties: true } } as const;
+export const s = { type: "object", additionalProperties: false, properties } as const;`,
+      "plugins/demo/src/demo.operation-schemas.ts",
+    ),
+  ).toEqual(["operation-schema/open-schema"]);
   expect(
     scan(
       `export const s = { type: "object", additionalProperties: false, properties: { parse: { type: "object", additionalProperties: true } } } as const;`,
