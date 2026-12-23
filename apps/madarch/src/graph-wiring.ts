@@ -1,4 +1,5 @@
 import type { RuleAuthority } from "@madarch/contract-operations";
+import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
 import { automationWiring, resolveAutomationHost } from "./automation.ts";
@@ -63,7 +64,8 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
   const fill = buildFillWiring(process.env, process.cwd(), progressiveReadToolSchemas(), lang);
   const sw = storageWiring(mode === "postgres");
   const gOps = createGraphOperations({ resolveScope, onAccessChange });
-  const evOps = createGraphOperations({ resolveScope, onAccessChange, mode: "events" });
+  const ownerPrefixes = fillPrefixes(entities.providers);
+  const evOps = createGraphOperations({ resolveScope, onAccessChange, mode: "events", translation, ownerPrefixes });
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [
@@ -75,7 +77,7 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
       ...sw.grants,
       "system.graph": { read: ["graph.storage"], provide: ["graph"] },
       "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
+      "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
       ...entities.grants,
       ...fill.grants,
     },

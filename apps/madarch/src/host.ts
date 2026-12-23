@@ -30,6 +30,7 @@ const PLATFORM_PERMISSIONS = [
   "automation.write",
   "fill.read",
   "fill.write",
+  "translation.write",
 ] as const;
 
 const LOCAL_PERMISSIONS = Object.freeze([
