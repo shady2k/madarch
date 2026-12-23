@@ -1,6 +1,7 @@
 import type { CatalogItem, CatalogSnapshot } from "@madarch/contract-marketplace";
 import type { MarketplaceFiles, MarketplaceSourceRecord } from "@madarch/contract-marketplace-files";
 import type { NetworkGateway } from "@madarch/contract-network";
+import type { ExtensionDeclaration } from "@madarch/plugin-api";
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -36,12 +37,43 @@ function catalogId(value: unknown, label: string): string {
   return id;
 }
 
+function optionalExtId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const id = str(value);
+  if (!id) throw new Error("Invalid catalog extension id");
+  return id;
+}
+
+function parseExtension(item: unknown): ExtensionDeclaration {
+  if (!isRecord(item)) throw new Error("Invalid catalog extension");
+  const slot = str(item.slot);
+  if (!slot) throw new Error("Invalid catalog extension slot");
+  const id = optionalExtId(item.id);
+  const formats = item.formats === undefined ? undefined : members(item.formats, "extension formats");
+  return Object.freeze({ slot, ...(id ? { id } : {}), ...(formats ? { formats } : {}) });
+}
+
+function parseExtensions(value: unknown): readonly ExtensionDeclaration[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error("Invalid catalog extensions");
+  return Object.freeze(value.map(parseExtension));
+}
+
+function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin") {
+  const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
+  const requires = meta.requires === undefined ? undefined : members(meta.requires, "requires");
+  const extensions = parseExtensions(meta.extensions);
+  return {
+    ...(plugins ? { plugins } : {}),
+    ...(requires ? { requires } : {}),
+    ...(extensions ? { extensions } : {}),
+  };
+}
+
 function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirName: string): CatalogItem {
   const meta = isRecord(raw.madarch) ? raw.madarch : {};
   const kind = category === "preset" || meta.kind === "template" ? "template" : "plugin";
   const id = catalogId(meta.id, `${category}/${dirName}`);
-  const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
-  const requires = meta.requires === undefined ? undefined : members(meta.requires, "requires");
   const description = str(meta.description, str(raw.description, `${toTitle(category)} ${dirName}`));
   return Object.freeze({
     id,
@@ -52,8 +84,7 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
     category,
     source: "builtin",
     builtin: true,
-    ...(plugins ? { plugins } : {}),
-    ...(requires ? { requires } : {}),
+    ...optionalMeta(meta, kind),
   });
 }
 
@@ -74,8 +105,6 @@ function parseExternalItem(raw: unknown, kind: "template" | "plugin", sourceId: 
   if (!isRecord(raw)) throw new Error("Invalid catalog item");
   const id = str(raw.id);
   if (!id) throw new Error("Invalid catalog item");
-  const plugins = kind === "template" ? members(raw.plugins, "plugins") : undefined;
-  const requires = raw.requires === undefined ? undefined : members(raw.requires, "requires");
   const defaultCategory = kind === "template" ? "preset" : "external";
   return Object.freeze({
     id,
@@ -86,8 +115,7 @@ function parseExternalItem(raw: unknown, kind: "template" | "plugin", sourceId: 
     category: str(raw.category, defaultCategory),
     source: sourceId,
     builtin: false,
-    ...(plugins ? { plugins } : {}),
-    ...(requires ? { requires } : {}),
+    ...optionalMeta(raw, kind),
   });
 }
 

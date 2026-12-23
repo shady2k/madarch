@@ -1,5 +1,15 @@
 export type Disposable = () => void | Promise<void>;
-export type ServiceToken<T> = { readonly name: string; readonly version: string; readonly type?: T };
+export interface ExtensionDeclaration {
+  readonly slot: string;
+  readonly id?: string;
+  readonly formats?: readonly string[];
+}
+export type ServiceToken<T> = {
+  readonly name: string;
+  readonly version: string;
+  readonly type?: T;
+  readonly describeExtensions?: (value: unknown) => readonly ExtensionDeclaration[];
+};
 export interface Migration {
   id: string;
   checksum: string;
@@ -12,7 +22,11 @@ export interface ExtensionPoint<T> {
   subscribe(listener: T): Disposable;
 }
 /** A bare name is shorthand for version 1.0.0. */
-type Capability = string | Pick<ServiceToken<unknown>, "name" | "version">;
+type Capability =
+  | string
+  | (Pick<ServiceToken<unknown>, "name" | "version"> & {
+      readonly extensions?: readonly ExtensionDeclaration[];
+    });
 export interface PluginManifest {
   id: string;
   /** Minimum supported version within the requested major. */

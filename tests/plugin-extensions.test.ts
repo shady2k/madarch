@@ -1,0 +1,224 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { admitPlugin, freezeGrants, manifestChecksum } from "../packages/kernel/src/capabilities.ts";
+import { uiExtensions, uiPlugin, type UiModule, type UiToken } from "../packages/contracts/ui/src/index.ts";
+import { defineEntity } from "../packages/entity-runtime/src/index.ts";
+import { createHome } from "../plugins/page/home/src/index.ts";
+import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/catalog.ts";
+import type { MarketplaceFiles } from "../packages/contracts/marketplace-files/src/index.ts";
+import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+
+const describeUi = (value: unknown) => uiExtensions(value as UiModule | readonly UiModule[]);
+const cardMod: UiModule = { slot: "component", version: "1.0.0", componentId: "ui.card", entry: "./card.tsx" };
+const fakeFiles = (
+  packages: readonly { category: string; dirName: string; manifest: unknown }[],
+): MarketplaceFiles => ({
+  readPackages: () => packages,
+  readLocalIndex: () => ({}),
+  readSources: () => [],
+  writeSources: () => {},
+});
+
+function opsStub(onInvoke: (name: string) => void): Plugin {
+  const opsToken: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
+  return {
+    manifest: { id: "ops", requires: [], provides: ["operations"] },
+    setup(ctx) {
+      ctx.provide(opsToken, {
+        list: () => ["widget.list"],
+        describe: () => undefined,
+        invoke: (name) => {
+          onInvoke(name);
+          return Promise.resolve({ ok: true });
+        },
+      });
+    },
+  };
+}
+
+void test("page.home declares both component and page slots before startup", () => {
+  const plugin = createHome();
+  assert.equal(plugin.manifest.id, "page.home");
+  assert.equal(plugin.manifest.provides.length, 1);
+  const provided = plugin.manifest.provides[0];
+  assert.ok(provided && typeof provided !== "string");
+  assert.deepEqual(provided.extensions, [
+    { slot: "component", id: "page.home" },
+    { slot: "page", id: "home" },
+  ]);
+});
+
+void test("uiPlugin derives explicit slot from module, never from token or id prefix", () => {
+  const token: UiToken = { name: "page.not-a-page", version: "1.0.0" };
+  const plugin = uiPlugin(token, {
+    slot: "component",
+    version: "1.0.0",
+    componentId: "page.actually-component",
+    entry: "./browser.tsx",
+  });
+  const provided = plugin.manifest.provides[0];
+  assert.ok(provided && typeof provided !== "string");
+  assert.deepEqual(provided.extensions, [{ slot: "component", id: "page.actually-component" }]);
+});
+
+void test("withNodeProps recomputes provides[].extensions from updated page definition", () => {
+  const plugin = createHome().withNodeProps("page.home", { dense: true }, { id: "custom-home" });
+  const provided = plugin.manifest.provides[0];
+  assert.ok(provided && typeof provided !== "string");
+  assert.deepEqual(provided.extensions, [
+    { slot: "component", id: "page.home" },
+    { slot: "page", id: "custom-home" },
+  ]);
+});
+
+void test("defineEntity declares explicit entity extension slot before startup", () => {
+  const entity = defineEntity({
+    prefix: "widget",
+    catalogId: "widget",
+    kind: "Widget",
+    title: "Widget",
+    menu: "Widgets",
+    titleField: "name",
+    fields: { name: { type: "text" } },
+    key: ["name"],
+    relations: { out: [], in: [] },
+  });
+  const plugin = entity.create({
+    resolveScope: () => ({ workspaceId: "ws", graphId: "g", revision: "1", subject: "u" }),
+  });
+  const provided = plugin.manifest.provides[0];
+  assert.ok(provided && typeof provided !== "string");
+  assert.deepEqual(provided.extensions, [{ slot: "entity", id: "Widget" }]);
+});
+
+void test("runtime accepts matching declared UI extensions and rejects undeclared slot", async () => {
+  const token: UiToken = { name: "ui.demo", version: "1.0.0", describeExtensions: describeUi };
+  const componentMod: UiModule = { slot: "component", version: "1.0.0", componentId: "ui.demo", entry: "./a.tsx" };
+  const pageMod: UiModule = {
+    slot: "page",
+    version: "1.0.0",
+    pageId: "demo",
+    page: { id: "demo", title: "Demo", nodes: [] },
+  };
+  const good = uiPlugin(token, componentMod);
+  const okKernel = createKernel({
+    plugins: [good],
+    grants: { [good.manifest.id]: { provide: good.manifest.provides } },
+  });
+  await okKernel.start();
+  await okKernel.stop();
+  const sneaky: Plugin = { manifest: good.manifest, setup: (ctx) => void ctx.provide(token, [componentMod, pageMod]) };
+  const badKernel = createKernel({
+    plugins: [sneaky],
+    grants: { [sneaky.manifest.id]: { provide: sneaky.manifest.provides } },
+  });
+  await assert.rejects(badKernel.start(), /Undeclared extension: page:demo/);
+  await badKernel.stop();
+});
+
+void test("UI component plugin cannot register an entity type", async () => {
+  const entityToken: ServiceToken<unknown> = { name: "entity.rogue", version: "1.0.0" };
+  const roguePlugin: Plugin = {
+    manifest: {
+      id: "ui.card",
+      requires: [],
+      provides: [{ name: "ui.card", version: "1.0.0", extensions: uiExtensions(cardMod) }],
+    },
+    setup: (ctx) => void ctx.provide(entityToken, { owner: "rogue", prefix: "rogue", operations: [] }),
+  };
+  const rogueKernel = createKernel({
+    plugins: [roguePlugin],
+    grants: { "ui.card": { provide: roguePlugin.manifest.provides } },
+  });
+  await assert.rejects(rogueKernel.start(), /Undeclared provide service: entity\.rogue@1/);
+  await rogueKernel.stop();
+});
+
+void test("UI component plugin may invoke an allowed operation on an existing type", async () => {
+  const opsToken: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
+  const uiToken: UiToken = { name: "ui.card", version: "1.0.0", describeExtensions: describeUi };
+  let invoked = "";
+  const consumerPlugin: Plugin = {
+    manifest: {
+      id: "ui.card",
+      requires: ["operations"],
+      provides: [{ name: uiToken.name, version: uiToken.version, extensions: uiExtensions(cardMod) }],
+    },
+    async setup(ctx) {
+      ctx.provide(uiToken, cardMod);
+      await ctx.get(opsToken)?.invoke("widget.list", {});
+    },
+  };
+  const okKernel = createKernel({
+    plugins: [opsStub((name) => (invoked = name)), consumerPlugin],
+    grants: {
+      ops: { provide: ["operations"] },
+      "ui.card": { read: ["operations"], provide: consumerPlugin.manifest.provides },
+    },
+  });
+  await okKernel.start();
+  assert.equal(invoked, "widget.list");
+  await okKernel.stop();
+});
+
+void test("admitPlugin enforces extension grants and manifestChecksum includes extensions", () => {
+  const token: UiToken = { name: "page.home", version: "1.0.0" };
+  const plugin = uiPlugin(token, [
+    { slot: "component", version: "1.0.0", componentId: "page.home", entry: "./h.tsx" },
+    { slot: "page", version: "1.0.0", pageId: "home", page: { id: "home", title: "Home", nodes: [] } },
+  ]);
+  const componentOnly = uiPlugin(token, {
+    slot: "component",
+    version: "1.0.0",
+    componentId: "page.home",
+    entry: "./h.tsx",
+  });
+  assert.notEqual(manifestChecksum(plugin.manifest), manifestChecksum(componentOnly.manifest));
+
+  const limitedGrants = freezeGrants({
+    "page.home": {
+      provide: [{ name: "page.home", version: "1.0.0", extensions: [{ slot: "component", id: "page.home" }] }],
+    },
+  });
+  assert.throws(() => admitPlugin(plugin, limitedGrants), /Unauthorized extension: page:home/);
+});
+
+void test("bare token without describeExtensions fails closed when manifest declares extensions", async () => {
+  const bare: ServiceToken<unknown> = { name: "ui.strict", version: "1.0.0" };
+  const plugin: Plugin = {
+    manifest: {
+      id: "ui.strict",
+      requires: [],
+      provides: [{ name: "ui.strict", version: "1.0.0", extensions: [{ slot: "component", id: "ui.strict" }] }],
+    },
+    setup: (ctx) => void ctx.provide(bare, { slot: "component", componentId: "ui.strict" }),
+  };
+  const kernel = createKernel({
+    plugins: [plugin],
+    grants: { "ui.strict": { provide: plugin.manifest.provides } },
+  });
+  await assert.rejects(kernel.start(), /Missing extension descriptor for service: ui\.strict@1/);
+  await kernel.stop();
+});
+
+void test("readBuiltinCatalog exposes declared extensions without executing plugin code", () => {
+  const extensions = [
+    { slot: "component", id: "page.home" },
+    { slot: "page", id: "home" },
+  ];
+  const validManifest = { name: "@madarch/plugin-page-home", madarch: { id: "page.home", extensions } };
+  const snapshot = readBuiltinCatalog(
+    "/virtual/plugins",
+    fakeFiles([{ category: "page", dirName: "home", manifest: validManifest }]),
+  );
+  assert.equal(snapshot.plugins.length, 1);
+  assert.deepEqual(snapshot.plugins[0]?.extensions, extensions);
+  const badManifest = { name: "@madarch/bad", madarch: { id: "page.bad", extensions: [{ id: "no-slot" }] } };
+  assert.throws(
+    () =>
+      readBuiltinCatalog("/virtual/plugins", fakeFiles([{ category: "page", dirName: "bad", manifest: badManifest }])),
+    /Invalid catalog extension slot/,
+  );
+});

@@ -16,9 +16,18 @@ export function defineEntity(
 ) {
   const { deletable, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
-  const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}`, version: "1.0.0" };
+  const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
+  const token: ServiceToken<OperationProvider> = {
+    name: `entity.${prefix}`,
+    version: "1.0.0",
+    describeExtensions: () => extensions,
+  };
   const create = (o: Options): Plugin => ({
-    manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },
+    manifest: {
+      id: `system.entity.${prefix}`,
+      requires: [graph.name],
+      provides: [{ name: token.name, version: token.version, extensions }],
+    },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

@@ -1,13 +1,7 @@
 import { Context, type Fiber, type FiberState } from "@deepseek-ai/cordis";
 import type { PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
-import {
-  atLeast,
-  capability,
-  requireCapability,
-  type AdmittedPlugin,
-  type FrozenCaps,
-  type Capability,
-} from "./capabilities.ts";
+import { admitProvide, atLeast, capability, requireCapability } from "./capabilities.ts";
+import type { AdmittedPlugin, Capability, FrozenCaps } from "./capabilities.ts";
 import { record, tracked } from "./effects.ts";
 import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
@@ -47,7 +41,7 @@ function contextFor(
       return read(caps.requires.includes(service.key) ? ctx : optionalScope(), service) as T | undefined;
     },
     provide: <T>(token: ServiceToken<T>, value: T): Disposable => {
-      const { name, key, version } = requireCapability(caps, token, "provide");
+      const { name, key, version } = admitProvide(caps, token, value);
       return effect(() => ctx.provide(key, { version, value: tracing.wrapService(caps.id, name, value) }));
     },
     effect,

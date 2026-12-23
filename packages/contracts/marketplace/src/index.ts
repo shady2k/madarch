@@ -1,4 +1,4 @@
-import type { ServiceToken } from "@madarch/plugin-api";
+import type { ExtensionDeclaration, ServiceToken } from "@madarch/plugin-api";
 
 export interface CatalogItem {
   readonly id: string;
@@ -11,6 +11,7 @@ export interface CatalogItem {
   readonly builtin: boolean;
   readonly plugins?: readonly string[];
   readonly requires?: readonly string[];
+  readonly extensions?: readonly ExtensionDeclaration[];
 }
 
 export interface CatalogSnapshot {
