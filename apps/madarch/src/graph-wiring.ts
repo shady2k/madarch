@@ -1,5 +1,5 @@
 import type { RuleAuthority } from "@madarch/contract-operations";
-import { createOwnerTranslations, translation } from "@madarch/plugin-translation";
+import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
 import { automationWiring, resolveAutomationHost } from "./automation.ts";
@@ -63,11 +63,12 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
   );
   const fill = buildFillWiring(process.env, process.cwd(), progressiveReadToolSchemas(), lang);
   const sw = storageWiring(mode === "postgres");
-  const gOps = createGraphOperations({ resolveScope, onAccessChange });
-  const evOps = createGraphOperations({ resolveScope, onAccessChange, mode: "events" });
-  const ownerOps = createOwnerTranslations(fillPrefixes(entities.providers));
+  const baseOps = { resolveScope, onAccessChange };
+  const owners = fillPrefixes(entities.providers);
+  const gOps = createGraphOperations(baseOps);
+  const evOps = createGraphOperations({ ...baseOps, mode: "events", translation, ownerPrefixes: owners });
   return {
-    plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ownerOps, ...entities.plugins, ...fill.plugins],
+    plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [
       { token: graphOperations, owner: "graph-operations", prefix: "graph" },
       ...entities.providers,
@@ -77,8 +78,7 @@ function buildGraphWiring(host: Host, mode: "memory" | "postgres", lang: (ws: st
       ...sw.grants,
       "system.graph": { read: ["graph.storage"], provide: ["graph"] },
       "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
-      "translation-owner-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
+      "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
       ...entities.grants,
       ...fill.grants,
     },

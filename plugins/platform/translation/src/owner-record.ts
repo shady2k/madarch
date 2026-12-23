@@ -1,8 +1,13 @@
 import type { RunPrincipal } from "@madarch/contract-ai";
 import { isInt, isObj, isStr, storedField, type Stored } from "./owner-codec.ts";
-export type { Stored } from "./owner-codec.ts";
 import type { WriteInput } from "./owner-parse.ts";
 type Scope = { readonly graphId: string; readonly subject: string; readonly revision: string };
+type Query = { readonly ids: readonly string[] };
+type Cond = {
+  readonly id: string;
+  readonly entityType: string;
+  readonly overlay: { readonly l: string; readonly s: number; readonly r: number; readonly f: Stored };
+};
 export type Invoke = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 export type Ctx = {
   readonly workspaceId: string;
@@ -14,21 +19,13 @@ export type Ctx = {
   readonly scopedInvoke?: Invoke;
 };
 export type OwnerBackend = {
-  read(
-    scope: Scope,
-    query: { readonly ids: readonly string[] },
-    signal: AbortSignal,
-  ): Promise<{ readonly items: readonly unknown[] }>;
+  read(scope: Scope, query: Query, signal: AbortSignal): Promise<{ readonly items: readonly unknown[] }>;
   apply(
     scope: Scope,
     requestId: string,
     justifications: readonly unknown[],
     signal: AbortSignal,
-    condition: {
-      readonly id: string;
-      readonly entityType: string;
-      readonly overlay: { readonly l: string; readonly s: number; readonly r: number; readonly f: Stored };
-    },
+    condition: Cond,
   ): Promise<unknown>;
 };
 export type OwnerOpSpec = {
@@ -47,28 +44,19 @@ export const scopeOf = (context: Ctx): Scope => {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
   return scope;
 };
-function invokeFor(context: Ctx): Invoke {
+export async function schemaFields(prefix: string, context: Ctx): Promise<readonly string[]> {
   const invoke = context.scopedInvoke ?? context.invoke;
   if (!invoke) throw new Error("Operation not found");
-  return invoke;
-}
-export async function schemaFields(prefix: string, context: Ctx): Promise<readonly string[]> {
-  const result = await invokeFor(context)(`${prefix}.schema`, {}, context.signal);
-  if (!isObj(result)) throw new Error("Invalid entity schema");
-  const fields = result["translatableFields"] ?? [];
+  const result = await invoke(`${prefix}.schema`, {}, context.signal);
+  const fields = isObj(result) ? (result["translatableFields"] ?? []) : undefined;
   if (!Array.isArray(fields) || !fields.every(isStr)) throw new Error("Invalid entity schema");
   return fields;
 }
-export async function readValues(
-  backend: OwnerBackend,
-  context: Ctx,
-  ids: readonly string[],
-): Promise<readonly unknown[]> {
+export async function readValues(backend: OwnerBackend, context: Ctx, ids: readonly string[]) {
   const page = await backend.read(scopeOf(context), { ids }, context.signal);
   return page.items.map((item) => {
-    let row = isObj(item) && isObj(item["fact"]) ? item["fact"] : item;
-    if (isObj(row) && "kind" in row && isObj(row["value"])) row = row["value"];
-    return row;
+    const row = isObj(item) && isObj(item["fact"]) ? item["fact"] : item;
+    return isObj(row) && "kind" in row && isObj(row["value"]) ? row["value"] : row;
   });
 }
 export function sourceRecord(prefix: string, id: string, node: unknown, translatableFields: readonly string[]) {

@@ -34,21 +34,25 @@ async function write(raw: unknown, context: Ctx, prefix: string, backend: OwnerB
   const input = parseWrite(raw);
   const schema = await schemaFields(prefix, context);
   checkedFields(schema, input);
-  const origin = context.runPrincipal ? "ai" : "manual";
-  const f = writeFields(input, origin, new Date().toISOString());
+  const f = writeFields(input, context.runPrincipal ? "ai" : "manual", new Date().toISOString());
   return backend.apply(scopeOf(context), input.requestId, [], context.signal, {
     id: input.id,
     entityType: prefix,
     overlay: { l: input.locale, s: input.expectedSourceVersion, r: input.expectedOverlayRevision, f },
   });
 }
+function baseSpec(prefix: string, mode: "read" | "write", description: string) {
+  return {
+    name: `${prefix}.translation.${mode}`,
+    description,
+    permission: `${prefix}.${mode}`,
+    entityKind: prefix,
+    mode,
+  };
+}
 function readSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
   return {
-    name: `${prefix}.translation.read`,
-    description: `Read ${prefix} source fields or the stored translation overlay for a locale`,
-    permission: `${prefix}.read`,
-    entityKind: prefix,
-    mode: "read",
+    ...baseSpec(prefix, "read", `Read ${prefix} source fields or overlay for a locale`),
     inputSchema: { parse: parseRead },
     inputDescription: "Object with id and optional locale (BCP 47); source record is returned without locale",
     inputExample: { id: "entity-id", locale: "ru" },
@@ -67,17 +71,13 @@ function readSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
 }
 function writeSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
   return {
-    name: `${prefix}.translation.write`,
-    description: `Write ${prefix} translation fields through the graph owner`,
-    permission: `${prefix}.write`,
-    entityKind: prefix,
-    mode: "write",
+    ...baseSpec(prefix, "write", `Write ${prefix} translation fields through the graph owner`),
     inputSchema: { parse: parseWrite },
     inputDescription: "Object with id, locale, requestId, expectedSourceVersion, expectedOverlayRevision, fields",
     inputExample: {
-      id: "entity-id",
+      id: "e",
       locale: "ru",
-      requestId: "translation-1",
+      requestId: "r",
       expectedSourceVersion: 1,
       expectedOverlayRevision: 0,
       fields: {},

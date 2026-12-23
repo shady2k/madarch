@@ -1,17 +1,16 @@
 import { aiFor } from "@madarch/contract-ai";
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { createAiTranslationPort } from "./ai-port.ts";
 import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { createGlossary } from "./glossary.ts";
 import { markEntityStale, readEntityForLang, saveManualFieldEdit } from "./graph-state.ts";
 import { createOwnerTranslationOps } from "./owner-ops.ts";
-import { translation } from "./owner-register.ts";
 import { translateEntityRecord } from "./graph-translate.ts";
 import type { Glossary, TranslationAiPort, TranslationOptions, TranslationService } from "./types.ts";
 import { resolveUiMessage, translateUiCatalog } from "./ui-translate.ts";
 import { extractPlaceholders, requiredPluralCategories } from "./validate.ts";
 
-export { createOwnerTranslations, translation } from "./owner-register.ts";
+export const translation: ServiceToken<TranslationService> = { name: "translation", version: "1.0.0" };
 
 function resolveGlossary(glossary: TranslationOptions["glossary"]): Glossary {
   if (!glossary) return createGlossary();
