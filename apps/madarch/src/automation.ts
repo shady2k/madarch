@@ -13,7 +13,7 @@ import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
-import { createTranslationTrigger, failureStatus, statusOf } from "./automation-trigger.ts";
+import { RUN_TTL_MS, createTranslationTrigger, failureStatus, statusOf } from "./automation-trigger.ts";
 
 import { scopedOperations, type RuleAuthority, type ScopedOperations } from "@madarch/contract-operations";
 
