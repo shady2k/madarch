@@ -49,20 +49,13 @@ const descFor = (host: A.Host, avail: Avail, e: Entry, en: Map<string, (o: strin
     return [];
   }
 };
-export function discover(
-  host: A.Host,
-  avail: Avail,
-  st: A.GenerationState,
-  names: Iterable<string>,
-  scoped = false,
-  client = false,
-) {
+export function discover(h: A.Host, v: Avail, st: A.GenerationState, ns: Iterable<string>, sc = false, cl = false) {
   A.assertActive(st);
   const en = new Map<string, (o: string) => boolean>();
-  return [...names].flatMap((n) => {
+  return [...ns].flatMap((n) => {
     const e = st.table.get(n);
-    if (!e || (scoped && (e.scope !== "workspace" || e.mode !== "read"))) return [];
-    return descFor(host, avail, e, en, client);
+    if (!e || (sc && (e.scope !== "workspace" || e.mode !== "read"))) return [];
+    return descFor(h, v, e, en, cl);
   });
 }
 export function requireReceipt(

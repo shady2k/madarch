@@ -13,8 +13,11 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const { fields: raw, prov } = S.splitProvenance(rest, s);
   const fields = S.validateFields(s, raw, false);
   const ro = S.parseOwner(s, ownerId);
-  const keys = s.key.map((k) => fields[k]);
-  const id = await keyId(s, keys, ro);
+  const id = await keyId(
+    s,
+    s.key.map((k) => fields[k]),
+    ro,
+  );
   return { requestId: S.string(requestId), ro, ownerEvidence, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
 }
 type PW = Awaited<ReturnType<typeof parseWrite>>;

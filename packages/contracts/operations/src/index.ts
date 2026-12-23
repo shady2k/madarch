@@ -1,6 +1,6 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
-export type Principal = Readonly<{ id: string }>;
+export type Principal = Readonly<{ id: string; types?: readonly string[] }>;
 export interface OperationContext {
   readonly principal: Principal;
   readonly workspaceId: string;
@@ -11,19 +11,21 @@ export interface OperationContext {
   readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
-  readonly allowedTypes?: readonly string[];
 }
 export type OperationSchema = { parse(input: unknown): unknown };
-type CollectionPresentation = {
+interface CollectionPresentation {
   readonly space: string;
   readonly label: string;
   readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
   readonly schemaOperation?: string;
+  readonly titleField?: string;
+  readonly idPrefix?: string;
+  readonly summaryField?: string;
   readonly detail?: Record<"operation" | "idField" | "inputField", string> &
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
   readonly fields?: Readonly<Record<string, string>>;
-} & Readonly<{ titleField?: string; idPrefix?: string; summaryField?: string }>;
+}
 export interface OperationSpec extends OperationMetadata {
   readonly name: string;
   readonly description: string;
@@ -50,8 +52,7 @@ export interface OperationProvider {
   readonly prefix: string;
   readonly operations: readonly OperationSpec[];
 }
-type ClientGrant = Readonly<{ principalId: string; grantId: string; workspaceId: string | null }> &
-  Readonly<{ revision: string; actions: readonly string[]; types: readonly string[]; live: () => boolean }>;
+type ClientGrant = Readonly<Record<string, unknown>>;
 export interface Operations {
   forClient?(grant: ClientGrant): Operations;
   list(): readonly string[];

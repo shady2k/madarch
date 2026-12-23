@@ -24,8 +24,9 @@ export async function resolveWithLegacy(rt: Runtime, a: Access, s: S.EntitySchem
 }
 async function findCurrent(rt: Runtime, a: Access, s: S.EntitySchema, fields: RecordData, owner?: string) {
   const values = s.key.map((k) => S.string(fields[k]));
-  const id = await keyId(s, values, owner);
-  return (await readNode(rt, a, s, id)) ?? (s.legacyKey ? findByKey(rt, a, s, fields) : undefined);
+  return (
+    (await readNode(rt, a, s, await keyId(s, values, owner))) ?? (s.legacyKey ? findByKey(rt, a, s, fields) : undefined)
+  );
 }
 export async function resolveWriteTarget(rt: Runtime, a: Access, s: S.EntitySchema, fields: RecordData, id: string) {
   const byKey = await findByKey(rt, a, s, fields);

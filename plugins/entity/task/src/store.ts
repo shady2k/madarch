@@ -1,4 +1,4 @@
-import type { Edge } from "@madarch/entity-runtime";
+import { readSnapshot, type Edge } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
@@ -43,9 +43,9 @@ export interface EntityRuntime {
   readonly now: () => string;
 }
 interface MutableSnapshot<T extends EntityBase> {
-  nodeIds: Set<string>;
-  entities: Map<string, T>;
-  edges: Map<string, RelationEdge>;
+  readonly nodeIds: Set<string>;
+  readonly entities: Map<string, T>;
+  readonly edges: Map<string, RelationEdge>;
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -102,36 +102,6 @@ function snapshotQuery(type: string, filter: boolean | Query, maxPages: number, 
   if (filter === false) return { limit: pageSize };
   return filter === true ? { nodeType: type, limit: maxPages * pageSize } : { ...filter, limit: maxPages * pageSize };
 }
-const nv = (i: unknown) => (isRecord(i) && isRecord(i["value"]) && i["kind"] === "node" ? i["value"] : undefined);
-async function filterAllowed<T extends EntityBase>(
-  rt: EntityRuntime,
-  scope: Scope,
-  signal: AbortSignal,
-  state: MutableSnapshot<T>,
-  context: OperationContext,
-) {
-  const allowed = context.allowedTypes;
-  if (!allowed || allowed.includes("*")) return;
-  const keep = new Set(allowed);
-  const types = new Map<string, string>([...state.entities].map(([id, e]) => [id, e.entityType]));
-  const ids = [...new Set([...state.nodeIds, ...[...state.edges.values()].flatMap((e) => [e.fromId, e.toId])])];
-  const unknown = ids.filter((id) => !types.has(id)).map((id) => `node:${id}`);
-  if (unknown.length) {
-    const page = await rt.backend.read(scope, { ids: unknown }, signal);
-    signal.throwIfAborted();
-    for (const i of page.items) {
-      const v = nv(i);
-      if (v && typeof v["id"] === "string" && typeof v["entityType"] === "string") types.set(v["id"], v["entityType"]);
-    }
-  }
-  const ok = (id: string) => keep.has(types.get(id) ?? "");
-  const entities = [...state.entities].filter(([, e]) => keep.has(e.entityType));
-  const nodeIds = [...state.nodeIds].filter(ok);
-  const edges = [...state.edges].filter(([, e]) => ok(e.fromId) && ok(e.toId));
-  state.entities = new Map(entities);
-  state.nodeIds = new Set(nodeIds);
-  state.edges = new Map(edges);
-}
 export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
   context: OperationContext,
@@ -139,23 +109,20 @@ export async function loadSnapshot<T extends EntityBase>(
   filter: boolean | Query = false,
 ): Promise<{ readonly scope: Scope; readonly signal: AbortSignal; readonly snapshot: EntitySnapshot<T> }> {
   const { scope, signal } = checkedScope(rt, context);
-  const state: MutableSnapshot<T> = { nodeIds: new Set(), entities: new Map(), edges: new Map() };
-  const seen = new Set<string>();
-  let query = snapshotQuery(expectedType, filter, rt.maxPages, rt.pageSize);
-  for (let i = 0; i < (filter === false ? rt.maxPages : 1); i++) {
-    signal.throwIfAborted();
-    const { items, cursor } = await rt.backend.read(scope, query, signal);
-    signal.throwIfAborted();
-    for (const item of items) foldItem(state, item, expectedType);
-    if (cursor === undefined || seen.has(cursor)) {
-      rt.assertActive();
-      await filterAllowed(rt, scope, signal, state, context);
-      return { scope, signal, snapshot: state };
-    }
-    seen.add(cursor);
-    query = { ...query, cursor };
-  }
-  throw new Error("Graph pagination limit exceeded");
+  const query = snapshotQuery(expectedType, filter, rt.maxPages, rt.pageSize);
+  const raw = await readSnapshot(
+    rt.backend,
+    scope,
+    signal,
+    filter === false ? rt.maxPages : 1,
+    query,
+    context.principal.types,
+  );
+  const state: MutableSnapshot<T> = { nodeIds: raw.nodeIds, entities: new Map(), edges: new Map() };
+  for (const n of raw.nodes.values()) if (isEntity<T>(n, expectedType)) state.entities.set(n.id, n);
+  for (const e of raw.edges.values()) if (isRelationEdge(e)) state.edges.set(e.id, e);
+  rt.assertActive();
+  return { scope, signal, snapshot: state };
 }
 export async function loadByIds<T extends EntityBase>(
   rt: EntityRuntime,
@@ -169,7 +136,6 @@ export async function loadByIds<T extends EntityBase>(
     foldItem(state, item, type);
   signal.throwIfAborted();
   rt.assertActive();
-  await filterAllowed(rt, scope, signal, state, ctx);
   return { scope, signal, snapshot: state };
 }
 export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {

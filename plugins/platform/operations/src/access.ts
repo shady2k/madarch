@@ -6,7 +6,7 @@ export interface HostAccess {
   readonly workspaceId: string;
   readonly revision: string;
   readonly permissions: readonly string[];
-  readonly clientRights?: { readonly actions: readonly string[]; readonly types: readonly string[] } | undefined;
+  readonly clientRights?: Readonly<{ actions: readonly string[]; types: readonly string[] }> | undefined;
   readonly opaque: unknown;
   readonly signal: AbortSignal;
 }
@@ -20,11 +20,12 @@ export interface GenerationState {
   readonly pluginSignal: AbortSignal;
   readonly table: OperationTable;
 }
-export const ERR_NOT_FOUND = "Operation not found";
-export const ERR_STOPPED = "Operations registry stopped";
-export const ERR_ABORTED = "Aborted";
-export const ERR_INVALID_INPUT = "Invalid input";
-export const ERR_FAILED = "Operation failed";
+export const [ERR_NOT_FOUND, ERR_STOPPED, ERR_ABORTED] = [
+  "Operation not found",
+  "Operations registry stopped",
+  "Aborted",
+];
+export const [ERR_INVALID_INPUT, ERR_FAILED] = ["Invalid input", "Operation failed"];
 export const assertActive = (state: GenerationState): void => {
   if (state.abort.signal.aborted || state.pluginSignal.aborted) throw new Error(ERR_STOPPED);
 };

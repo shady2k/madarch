@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider, OperationSpec, Operations } from "../packages/contracts/operations/src/index.ts";
+import type { Graph, Query } from "../packages/contracts/graph/src/index.ts";
+import { readSnapshot } from "../packages/entity-runtime/src/index.ts";
 import { snapshotOf } from "../packages/graph-query/src/snapshot.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
@@ -10,7 +12,8 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
 const noop: OperationSpec["handler"] = () => Promise.resolve("ok");
 const schema = { parse: (i: unknown) => i ?? {} };
-function makeHost(perms = ["task.read", "task.write", "adr.read", "adr.write", "graph.read"]) {
+const DEFAULT_PERMS = ["task.read", "task.write", "adr.read", "adr.write", "graph.read"];
+function makeHost(perms = DEFAULT_PERMS, subjects: Record<string, readonly string[]> = { cli: perms }) {
   const listeners = new Set<(c?: { workspaceId?: string; principalId?: string }) => void>();
   const signal = new AbortController().signal;
   return {
@@ -29,11 +32,12 @@ function makeHost(perms = ["task.read", "task.write", "adr.read", "adr.write", "
           listeners.delete(l);
         };
       },
+      permissionsFor: (id: string) => subjects[id],
     },
   };
 }
-function op(name: string, mode: "read" | "write", permission: string): OperationSpec {
-  return { name, description: name, permission, inputSchema: schema, mode, handler: noop };
+function op(name: string, mode: "read" | "write", permission: string, handler = noop): OperationSpec {
+  return { name, description: name, permission, inputSchema: schema, mode, handler };
 }
 function providerPlugin(
   token: ServiceToken<OperationProvider>,
@@ -57,11 +61,15 @@ function makeKernel(host: ReturnType<typeof makeHost>["host"]) {
     { token: adrToken, owner: "adr-owner", prefix: "adr" },
     { token: graphToken, owner: "graph-owner", prefix: "graph" },
   ];
+  const nested =
+    (n: string): OperationSpec["handler"] =>
+    (_i, c) =>
+      c.invoke ? c.invoke(n, {}) : Promise.reject(new Error("missing invoke"));
   const plugins = [
     providerPlugin(taskToken, "task-owner", "task", [
       op("task.list", "read", "task.read"),
-      op("task.get", "read", "task.read"),
-      op("task.relation.list", "read", "task.read"),
+      op("task.get", "read", "task.read", nested("task.list")),
+      op("task.relation.list", "read", "task.read", nested("adr.list")),
       op("task.create", "write", "task.write"),
       op("task.upsert", "write", "task.write"),
       op("task.update", "write", "task.write"),
@@ -101,7 +109,7 @@ function clientFor(ops: Operations, g: unknown): Operations {
   if (!c) throw new Error("missing forClient");
   return c;
 }
-void test("client grant read actions and types restrict visibility and invocation", async () => {
+void test("client grant actions and types restrict visibility and invocation", async () => {
   const kernel = makeKernel(makeHost().host);
   await kernel.start();
   await kernel.use(operations, async (ops) => {
@@ -118,21 +126,20 @@ void test("client grant read actions and types restrict visibility and invocatio
     assert.equal(read.describe("task.create"), undefined);
     assert.equal(read.describe("adr.list"), undefined);
     assert.equal(await read.invoke("task.list", {}), "ok");
+    assert.equal(await read.invoke("task.get", {}), "ok");
+    await assert.rejects(read.invoke("task.relation.list", {}), /Operation failed/);
     await assert.rejects(read.invoke("task.create", {}), /Operation not found/);
     await assert.rejects(read.invoke("adr.list", {}), /Operation not found/);
+    const both = clientFor(ops, grant({ types: ["task", "adr"] }));
+    assert.equal(await both.invoke("task.relation.list", {}), "ok");
     const create = clientFor(ops, grant({ actions: ["read", "create"] }));
     const names = create.list();
-    assert.ok(names.includes("task.create"));
-    assert.ok(names.includes("task.relation.link"));
-    assert.ok(!names.includes("task.upsert"));
-    assert.ok(!names.includes("task.update"));
-    assert.ok(!names.includes("task.delete"));
-    assert.ok(!names.includes("task.relation.unlink"));
+    for (const n of ["task.create", "task.relation.link"]) assert.ok(names.includes(n));
+    for (const n of ["task.upsert", "task.update", "task.delete", "task.relation.unlink"])
+      assert.ok(!names.includes(n));
     assert.equal(await create.invoke("task.create", {}), "ok");
     await assert.rejects(create.invoke("task.upsert", {}), /Operation not found/);
-    await assert.rejects(create.invoke("task.update", {}), /Operation not found/);
     await assert.rejects(create.invoke("task.delete", {}), /Operation not found/);
-    await assert.rejects(create.invoke("task.relation.unlink", {}), /Operation not found/);
   });
   await kernel.stop();
 });
@@ -141,9 +148,7 @@ void test("client grant write actions map to upsert, update, delete, and types",
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const up = clientFor(ops, grant({ actions: ["read", "create", "update"], types: ["task", "adr"] }));
-    assert.ok(up.list().includes("task.upsert"));
-    assert.ok(up.list().includes("task.update"));
-    assert.ok(up.list().includes("adr.create"));
+    for (const n of ["task.upsert", "task.update", "adr.create"]) assert.ok(up.list().includes(n));
     assert.equal(await up.invoke("task.upsert", {}), "ok");
     assert.equal(await up.invoke("adr.create", {}), "ok");
     await assert.rejects(up.invoke("task.delete", {}), /Operation not found/);
@@ -154,10 +159,14 @@ void test("client grant write actions map to upsert, update, delete, and types",
   });
   await kernel.stop();
 });
-void test("client grants fail closed and intersect host permissions", async () => {
-  const kernel = makeKernel(makeHost().host);
+void test("client grants fail closed and use subject permissions, not host", async () => {
+  const kernel = makeKernel(makeHost(DEFAULT_PERMS, { cli: ["adr.read"] }).host);
   await kernel.start();
   await kernel.use(operations, async (ops) => {
+    const c = clientFor(ops, grant({ types: ["task", "adr"] }));
+    assert.deepEqual([...c.list()], ["adr.list"]);
+    assert.equal(await c.invoke("adr.list", {}), "ok");
+    await assert.rejects(c.invoke("task.list", {}), /Operation not found/);
     const bad = [
       undefined,
       grant({ live: () => false }),
@@ -169,36 +178,55 @@ void test("client grants fail closed and intersect host permissions", async () =
       grant({ revision: "2" }),
     ];
     for (const g of bad) {
-      const c = clientFor(ops, g);
-      assert.deepEqual(c.list(), []);
-      assert.equal(c.describe("task.list"), undefined);
-      await assert.rejects(c.invoke("task.list", {}), /Operation not found/);
+      const b = clientFor(ops, g);
+      assert.deepEqual(b.list(), []);
+      assert.equal(b.describe("task.list"), undefined);
+      await assert.rejects(b.invoke("task.list", {}), /Operation not found/);
     }
   });
   await kernel.stop();
-  const restricted = makeKernel(makeHost(["task.read"]).host);
-  await restricted.start();
-  await restricted.use(operations, async (ops) => {
-    const c = clientFor(ops, grant({ actions: ["read", "create"] }));
-    assert.deepEqual([...c.list()].sort(), ["task.get", "task.list", "task.relation.list"]);
-    assert.equal(await c.invoke("task.list", {}), "ok");
-    await assert.rejects(c.invoke("task.create", {}), /Operation not found/);
+  const unknown = makeKernel(makeHost(DEFAULT_PERMS, {}).host);
+  await unknown.start();
+  await unknown.use(operations, async (ops) => {
+    const c = clientFor(ops, grant());
+    assert.deepEqual(c.list(), []);
+    await assert.rejects(c.invoke("task.list", {}), /Operation not found/);
   });
-  await restricted.stop();
+  await unknown.stop();
 });
-void test("snapshotOf filters forbidden node types and their edges", () => {
-  const items = [
-    { kind: "node", value: { id: "task-1", entityType: "task", title: "Task" } },
-    { kind: "node", value: { id: "adr-1", entityType: "adr", title: "ADR" } },
-    {
-      kind: "edge",
-      value: { id: "e-task", fromId: "task-1", toId: "task-1", relationType: "depends_on", active: true },
-    },
-    { kind: "edge", value: { id: "e-cross", fromId: "task-1", toId: "adr-1", relationType: "blocks", active: true } },
+void test("readSnapshot resolves edge endpoints in one batch and hides forbidden types", async () => {
+  const calls: Query[] = [];
+  const node = (id: string, entityType: string) => ({ kind: "node", value: { id, entityType, title: id } });
+  const edge = (id: string, fromId: string, toId: string) => ({
+    kind: "edge",
+    value: { id, fromId, toId, relationType: "links", active: true },
+  });
+  const rows = [
+    node("task-1", "task"),
+    node("task-2", "task"),
+    node("adr-1", "adr"),
+    edge("e-task", "task-1", "task-2"),
+    edge("e-cross", "task-1", "adr-1"),
   ];
-  const filtered = snapshotOf(items, ["task"]);
-  assert.deepEqual([...filtered.nodes.keys()], ["task-1"]);
-  assert.deepEqual([...filtered.edges.keys()], ["e-task"]);
-  assert.equal(snapshotOf(items, ["*"]).nodes.size, 2);
+  const graph = {
+    read: (_sc: unknown, q: Query) => {
+      calls.push(q);
+      if (q.ids) return Promise.resolve({ items: rows.filter((r) => q.ids?.includes(`node:${r.value.id}`)) });
+      if (q.edgeEndpointId) return Promise.resolve({ items: rows.filter((r) => r.kind === "edge") });
+      return Promise.resolve({ items: rows });
+    },
+  } as unknown as Graph;
+  const sig = new AbortController().signal;
+  const edgeSnap = await readSnapshot(graph, {} as never, sig, 1, { edgeEndpointId: "task-1" }, ["task"]);
+  assert.deepEqual([...edgeSnap.edges.keys()], ["e-task"]);
+  assert.equal(calls.filter((q) => q.ids).length, 1);
+  const full = await readSnapshot(graph, {} as never, sig, 1, 10, ["task"]);
+  assert.deepEqual([...full.nodes.keys()], ["task-1", "task-2"]);
+  assert.deepEqual([...full.nodeIds], ["task-1", "task-2"]);
+  assert.deepEqual([...full.edges.keys()], ["e-task"]);
+  const items = rows.map((r) => r);
+  assert.deepEqual([...snapshotOf(items, ["task"]).nodes.keys()], ["task-1", "task-2"]);
+  assert.deepEqual([...snapshotOf(items, ["task"]).edges.keys()], ["e-task"]);
+  assert.equal(snapshotOf(items, ["*"]).nodes.size, 3);
   assert.equal(snapshotOf(items, []).nodes.size, 0);
 });

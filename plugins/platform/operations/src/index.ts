@@ -79,12 +79,11 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
       discover(opt.host, opt.providerAvailability, state, ns, true, ic.client)
     );
     const ctx = Object.freeze({
-      ...{ principal: Object.freeze({ id: access.principal.id }), workspaceId, revision, opaque },
+      ...{ principal: Object.freeze({ ...access.principal }), workspaceId, revision, opaque },
       signal: sig,
       invoke: A.bindInvoke(check, sig, scope?.childInvoke ?? ((n, i, s) => execute(ic, n, i, s))),
       describeWorkspaceReads,
       ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke }),
-      ...(access.clientRights ? { allowedTypes: access.clientRights.types } : {}),
     });
     check();
     return await invokeHandler(ic, e, parsed, ctx, { verify, check, caller: signal });
