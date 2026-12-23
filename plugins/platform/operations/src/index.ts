@@ -77,9 +77,9 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
       ...{ principal: Object.freeze({ id: access.principal.id }), workspaceId, revision, opaque },
       signal: sig,
       invoke: A.bindInvoke(check, sig, scope?.childInvoke ?? ((n, i, s) => execute(ic, n, i, s))),
-      describeWorkspaceReads: (ns: readonly string[]) => (
+      describeWorkspaceReads: (ns?: readonly string[]) => (
         check(),
-        discover(opt.host, opt.providerAvailability, state, ns, true)
+        discover(opt.host, opt.providerAvailability, state, ns ?? state.table.keys(), true)
       ),
       ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: scope.childInvoke }),
     });
