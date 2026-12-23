@@ -1,0 +1,240 @@
+import "./dom.ts";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SharedReact } from "./ui-platform-widgets.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
+import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
+import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
+import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
+import EventsView from "../plugins/page/logs/src/events.tsx";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
+import HomeView from "../plugins/page/home/src/browser.tsx";
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+function makeHost(workspaceId: string) {
+  let ws = workspaceId;
+  const signal = new AbortController().signal;
+  return {
+    setWorkspace: (next: string) => void (ws = next),
+    current: () => ({
+      principal: { id: "alice" },
+      workspaceId: ws,
+      revision: "1",
+      permissions: ["graph.read", "graph.apply"],
+      opaque: undefined,
+      signal,
+    }),
+    subscribe: () => () => {},
+  };
+}
+function makeKernel(host: ReturnType<typeof makeHost>) {
+  const resolveScope = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+    graphId: c.workspaceId,
+    subject: c.principal.id,
+    revision: c.revision,
+  });
+  return createKernel({
+    plugins: [
+      createMemoryGraphStorage(),
+      createGraph(),
+      createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
+      createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
+      createOperations({
+        host,
+        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
+        allowRegistration: true,
+      }),
+    ],
+    grants: {
+      "graph-storage-memory": { read: [], provide: ["graph.storage"] },
+      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
+      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
+      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
+      operations: { read: [graphOperations.name], provide: ["operations", "operations.registry"] },
+    },
+  });
+}
+const lookup = createComponentLookup(
+  new Map([
+    ["ui.alert", { render: AlertPlugin, framework: "react" }],
+    ["ui.badge", { render: BadgePlugin, framework: "react" }],
+    ["ui.button", { render: ButtonPlugin, framework: "react" }],
+    ["ui.card", { render: CardPlugin, framework: "react" }],
+    ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
+    ["ui.icon", { render: IconPlugin, framework: "react" }],
+    ["ui.input", { render: InputPlugin, framework: "react" }],
+    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
+    ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
+    ["ui.tabs", { render: TabsPlugin, framework: "react" }],
+    ["page.events", { render: EventsView, framework: "react" }],
+  ]),
+);
+const UI_OPS = [
+  { name: "events.list", owner: "events-operations", description: "List events" },
+  { name: "task.list", owner: "entity.task", description: "List tasks" },
+  { name: "adr.list", owner: "entity.adr", description: "List ADRs" },
+];
+type InvokeFn = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
+async function mountView(
+  comp: typeof EventsView | typeof HomeView,
+  id: string,
+  invoke: InvokeFn,
+  props?: Readonly<Record<string, unknown>>,
+) {
+  let el: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    el = mountReactComponent(comp, {
+      instanceId: `${id}-main`,
+      componentId: `view.${id}`,
+      operations: UI_OPS,
+      invoke,
+      signal: new AbortController().signal,
+      ...(props ? { props } : comp === HomeView ? { props: PRODUCT_MANAGEMENT_PRESET.views.home } : {}),
+      renderBlock: () => document.createElement("div"),
+      renderComponent: () => Promise.resolve(document.createElement("div")),
+      component: lookup,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  assert.ok(el);
+  return el;
+}
+
+async function seedGraphChanges(kernel: ReturnType<typeof makeKernel>) {
+  const invoke = (name: string, input: unknown) => kernel.use(operations, (ops) => ops.invoke(name, input));
+  const c1 = {
+    kind: "support",
+    value: {
+      id: "node:t-1",
+      fact: { kind: "node", value: { id: "t-1", entityType: "task", title: "Ship 100% events", version: 2 } },
+      validFrom: "2026-01-01T00:00:00Z",
+    },
+  };
+  await invoke("graph.apply", { requestId: "req-1", changes: [c1] });
+  await invoke("graph.apply", { requestId: "req-1", changes: [c1] });
+  await kernel.use(graph, (g) =>
+    g.apply(
+      { graphId: "ws-ev-1", subject: "alice", revision: "1" },
+      "req-2",
+      [{ kind: "node", value: { id: "t-1", entityType: "task", title: "Ship events v2" } }],
+      new AbortController().signal,
+    ),
+  );
+  await invoke("graph.apply", {
+    requestId: "req-3",
+    changes: [{ kind: "revoke", value: { id: "node:t-1", revokedAt: "2026-01-01T00:00:02Z" } }],
+  });
+}
+
+void test("events.list classifies created/updated, filters, paginates, isolates, and wires EventsView + HomeView", async () => {
+  const host = makeHost("ws-ev-1");
+  const kernel = makeKernel(host);
+  await kernel.start();
+  try {
+    const invoke: InvokeFn = (name, input) => kernel.use(operations, (ops) => ops.invoke(name, input));
+    await seedGraphChanges(kernel);
+    const p1 = (await invoke("events.list", { limit: 2 })) as { items: Array<{ topic: string }>; cursor?: string };
+    assert.deepEqual(
+      p1.items.map((i) => i.topic),
+      ["entity.deleted", "entity.updated"],
+    );
+    const p2 = (await invoke("events.list", { limit: 2, cursor: p1.cursor })) as { items: Array<{ topic: string }> };
+    assert.deepEqual(
+      p2.items.map((i) => i.topic),
+      ["entity.created"],
+    );
+    assert.equal(((await invoke("events.list", { search: "100%" })) as { items: unknown[] }).items.length, 1);
+    await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
+    const el = await mountView(EventsView, "events", invoke, { limit: 2 });
+    assert.ok(el.textContent.includes("Ship events v2"));
+    await actClick(el, "Load more");
+    await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
+    assert.ok(el.textContent.includes("Ship 100% events"));
+    location.hash = "#?tab=changes";
+    const homeEl = await mountView(HomeView, "home", invoke);
+    assert.ok(homeEl.textContent.includes("Ship events v2"));
+    assert.ok(homeEl.querySelector('a[href="#events"]'));
+    location.hash = "";
+    host.setWorkspace("ws-ev-2");
+    assert.equal(((await invoke("events.list", {})) as { items: unknown[] }).items.length, 0);
+  } finally {
+    await kernel.stop();
+  }
+});
+const evItem = (seq: number | string, summary: string) => ({
+  seq,
+  id: `e${String(seq)}`,
+  workspaceId: "w1",
+  topic: "entity.updated",
+  entityType: "task",
+  entityId: `t-${String(seq)}`,
+  actor: "alice",
+  summary,
+  payload: {},
+  occurredAt: "2026-12-21T10:00:00Z",
+});
+const clickBtn = (el: HTMLElement, text: string) => {
+  const btn = [...el.querySelectorAll("button")].find((b) => b.textContent.includes(text));
+  assert.ok(btn);
+  btn.click();
+};
+const actClick = (el: HTMLElement, ...labels: string[]) =>
+  SharedReact.act(async () => {
+    for (const l of labels) clickBtn(el, l);
+    await Promise.resolve();
+  });
+const actResolve = (fn: ((v: unknown) => void) | undefined, val: unknown) =>
+  SharedReact.act(async () => {
+    fn?.(val);
+    await Promise.resolve();
+  });
+void test("EventsView guards double-click Load more and stale filter races", async () => {
+  const pending: Array<(v: unknown) => void> = [];
+  const el = await mountView(EventsView, "events", () => new Promise((r) => void pending.push(r)));
+  await actResolve(pending.shift(), { items: [] });
+  assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
+  await actClick(el, "Refresh");
+  await actResolve(pending.shift(), { items: [evItem("2", "First page")], cursor: "2" });
+  await actClick(el, "Load more", "Load more");
+  assert.equal(pending.length, 1);
+  await actResolve(pending.shift(), { items: [evItem(2, "Repeated event"), evItem("1", "Second page")] });
+  assert.match(el.textContent, /First page.*Second page/s);
+  assert.doesNotMatch(el.textContent, /Repeated event/);
+  await actClick(el, "Filters");
+  await actClick(el, "Created");
+  await actClick(el, "Updated");
+  const [staleReq, freshReq] = pending.splice(0, 2);
+  await actResolve(freshReq, { items: [evItem(10, "Fresh match")] });
+  await actResolve(staleReq, { items: [evItem(9, "Stale match")] });
+  assert.ok(el.textContent.includes("Fresh match") && !el.textContent.includes("Stale match"));
+});
+void test("HomeView falls back to legacy summary when event log is empty on upgraded graph", async () => {
+  location.hash = "#?tab=changes";
+  const emptyInvoke: InvokeFn = (name) =>
+    Promise.resolve(
+      name === "adr.list"
+        ? { items: [{ id: "a-1", title: "Legacy ADR", updatedAt: "2026-12-20T00:00:00Z" }] }
+        : { items: [] },
+    );
+  const homeEl = await mountView(HomeView, "home", emptyInvoke);
+  assert.ok(homeEl.textContent.includes("Legacy ADR"));
+  location.hash = "";
+});

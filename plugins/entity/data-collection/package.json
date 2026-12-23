@@ -1,0 +1,22 @@
+{
+  "name": "@madarch/plugin-entity-collection",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-object": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "entity-collection",
+    "requires": [
+      "graph"
+    ]
+  }
+}

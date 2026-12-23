@@ -1,0 +1,135 @@
+import { uiInputStamp } from "./web-input-stamp.ts";
+import { createKernel } from "@madarch/kernel";
+import { localizationAssets } from "@madarch/contract-localization";
+import { createI18n } from "@madarch/plugin-i18n";
+import { createOperations } from "@madarch/plugin-operations";
+import { createWeb } from "@madarch/plugin-web";
+import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
+import { readHost, type Host as AppHost } from "./host.ts";
+import { workspaceUiPlugins } from "./web-plugins.ts";
+
+type Host = Parameters<typeof createWeb>[0];
+type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
+
+const COMPILED_BUILD_SHA = buildShaOption();
+
+function workspaceWeb(
+  host: Pick<
+    Host,
+    | "health"
+    | "plugins"
+    | "prebuilt"
+    | "buildSha"
+    | "subscribeAccess"
+    | "isUiSlotEnabled"
+    | "pairingIdentity"
+    | "pairingApproval"
+    | "mcpScope"
+  >,
+  mcp: boolean,
+) {
+  const { plugins, slots, grants } = workspaceUiPlugins();
+  const webPlugin = createWeb(
+    {
+      ...COMPILED_BUILD_SHA,
+      ...host,
+      ...(host.prebuilt ? {} : { uiInputStamp }),
+      ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
+      port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
+      hostname: process.env.MADARCH_WEB_HOST ?? "127.0.0.1",
+      rootComponentId: "ui.shell",
+      ...(process.env.MADARCH_WEB_ORIGIN ? { origin: process.env.MADARCH_WEB_ORIGIN } : {}),
+    },
+    slots,
+    true,
+    mcp,
+  );
+  return { plugins: [...plugins, createI18n(), webPlugin], grants: localizationGrants(grants, mcp) };
+}
+
+function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcp = false) {
+  const mcpTokens = mcp ? ["auth", "mcp"] : [];
+  return {
+    ...grants,
+    i18n: { provide: [localizationAssets.name] },
+    web: { ...grants.web, read: [...grants.web.read, localizationAssets.name, ...mcpTokens] },
+  };
+}
+
+export async function collectPrebuiltUi(): Promise<void> {
+  const { plugins, slots, grants } = workspaceUiPlugins();
+  let collected: PrebuiltUiAssets | undefined;
+  const ops = createOperations({ host: readHost({}), providers: [] });
+  const web = createWeb(
+    {
+      health: () => ({ live: true, ready: true }),
+      plugins: () => [],
+      port: 0,
+      collectPrebuilt: (assets) => {
+        collected = assets;
+      },
+    },
+    slots,
+    true,
+  );
+  const kernel = createKernel({
+    plugins: [ops, ...plugins, createI18n(), web],
+    grants: { ...localizationGrants(grants), operations: { read: [], provide: ["operations"] } },
+  });
+  await kernel.start();
+  await kernel.stop();
+  if (!collected) throw new Error("Web asset collector produced no output");
+  process.stdout.write(JSON.stringify(collected));
+}
+
+function workspaceScope(access: AppHost | undefined) {
+  const current = access?.current();
+  if (!current?.workspaceId || !current.revision || current.signal.aborted) return undefined;
+  return { workspaceId: current.workspaceId, revision: current.revision };
+}
+
+export const webForServe = (
+  serve: boolean,
+  prebuilt: Pick<Host, "prebuilt">,
+  getKernel: () => Pick<ReturnType<typeof createKernel>, "health">,
+  subscribeAccess: NonNullable<Host["subscribeAccess"]>,
+  plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
+  isUiSlotEnabled?: Host["isUiSlotEnabled"],
+  access?: AppHost,
+  mcp = false,
+) => {
+  if (!serve) return undefined;
+  const host = {
+    subscribeAccess,
+    ...pairingOptions(access),
+    ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
+    ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),
+    health: () => getKernel().health(),
+    plugins: () => plugins.map((p) => p.manifest),
+    ...prebuilt,
+  };
+  return workspaceWeb(host, mcp);
+};
+
+function pairingIdentity(host: AppHost) {
+  const a = host.current();
+  if (
+    !a.workspaceId ||
+    !a.revision ||
+    !a.principal.id ||
+    a.signal.aborted ||
+    !a.permissions.includes("workspace.write")
+  )
+    return undefined;
+  return { workspaceId: a.workspaceId, revision: a.revision, ownerId: a.principal.id };
+}
+
+function pairingOptions(access: AppHost | undefined) {
+  const approval = process.env.MADARCH_PAIRING_APPROVAL;
+  if (approval === undefined || !access) return {};
+  if (!/^[!-~]{32,256}$/.test(approval)) throw new Error("Invalid pairing approval configuration");
+  const origin = process.env.MADARCH_WEB_ORIGIN;
+  if (origin?.startsWith("http://") && URL.parse(origin)?.hostname !== "127.0.0.1")
+    throw new Error("Pairing requires HTTPS outside loopback");
+  return { pairingApproval: approval, pairingIdentity: () => pairingIdentity(access) };
+}
