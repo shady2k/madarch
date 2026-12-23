@@ -5,7 +5,6 @@ import {
   selectLayout,
   validateLayout,
   type JsonValue,
-  type LayoutAvailable,
   type LayoutNode,
   type ObjectRef,
   type UiAlertProps,
@@ -18,9 +17,9 @@ import {
   type UiRelation,
 } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
+import { BaseLayoutView, CustomLayoutView, LayoutErrorBoundary, PageFallbackAlert } from "./layout-renderer.tsx";
 import { t } from "./messages.ts";
-import { loadObjectModel, type LoadedObjectModel } from "./model.ts";
-import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+import { computeAvailable, useObjectLoader, useTitleSync } from "./use-object-model.ts";
 
 type ObjectPageContractTypes = {
   readonly ref: ObjectRef;
@@ -34,21 +33,20 @@ type ObjectPageContractTypes = {
   readonly body: UiBodyItem;
   readonly relation: UiRelation;
   readonly model: UiObjectModel;
-  readonly available: LayoutAvailable;
-  readonly loaded: LoadedObjectModel;
   readonly editActions: ObjectEditActions;
 };
 
 const OBJECT_PAGE_HELPERS = {
   isJsonValue,
-  loadObjectModel,
   selectLayout,
   validateLayout,
-  BodyRegion,
-  FormatValue,
-  PropertiesRegion,
-  RelationsRegion,
-  TitleRegion,
+  BaseLayoutView,
+  CustomLayoutView,
+  LayoutErrorBoundary,
+  PageFallbackAlert,
+  computeAvailable,
+  useObjectLoader,
+  useTitleSync,
 };
 
 export default function ObjectPage({ context }: UiReactComponentProps): ReactElement {
