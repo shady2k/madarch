@@ -128,7 +128,7 @@ void test("owner translation ops register and write/read overlays through the gr
     assert.equal(read.revision, 1);
     const title = read.fields["title"];
     assert.equal(title?.value, "Привет");
-    assert.equal(title?.origin, "manual");
+    assert.equal(title ? title.origin : undefined, "manual");
     const write2 = (await ops.invoke("task.translation.write", writeInput({
       requestId: "w2",
       expectedOverlayRevision: 1,
