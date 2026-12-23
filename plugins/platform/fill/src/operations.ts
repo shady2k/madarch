@@ -1,7 +1,14 @@
 import { sourceInput } from "@madarch/contract-source";
 import type * as F from "@madarch/contract-fill";
 import type * as O from "@madarch/contract-operations";
-import { emptySchema, planSchema, runRootSchema, runSchema } from "./fill.operation-schemas.ts";
+import {
+  emptySchema,
+  planSchema,
+  runRootSchema,
+  runSchema,
+  runConnectedSchema,
+  runConfiguredSchema,
+} from "./fill.operation-schemas.ts";
 import type { createFillService } from "./orchestrator.ts";
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -19,6 +26,16 @@ function runMode(value: unknown): F.FillMode | undefined {
   if (value === undefined || value === "deterministic" || value === "agent") return value;
   return bad("mode");
 }
+function parseSource(source: unknown, root?: string): F.FillSource {
+  if (!isRec(source) || source.id === undefined) return sourceInput(source, root, cStr, cList);
+  return {
+    kind: "git-repo",
+    path: "",
+    connectionId: cStr(source.id, "source.id"),
+    ...pick(source, ["revision"], cStr),
+    ...pick(source, ["include", "exclude"], cList),
+  };
+}
 const parseRun = (i: unknown, sourceRoot?: string) => {
   if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
   const r = i as Rec;
@@ -27,7 +44,7 @@ const parseRun = (i: unknown, sourceRoot?: string) => {
     ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
     : undefined;
   return {
-    source: sourceInput(r.source, sourceRoot, cStr, cList),
+    source: parseSource(r.source, sourceRoot),
     ...pick(r, ["producers", "kinds"], cList),
     ...(mode !== undefined ? { mode } : {}),
     ...(b ? { budget: b } : {}),
@@ -35,8 +52,9 @@ const parseRun = (i: unknown, sourceRoot?: string) => {
   };
 };
 const dispatch: O.OperationDispatch = {
+  sourceSelection: { operation: "connections.list", page: "sources", path: ["source", "id"] },
   fields: [
-    { path: ["source", "revision"], label: "source", type: "string", required: true },
+    { path: ["source", "revision"], label: "source", type: "string" },
     {
       path: ["mode"],
       label: "mode",
@@ -50,14 +68,14 @@ const dispatch: O.OperationDispatch = {
   ],
   locales: {
     en: {
-      source: "Source (Git revision)",
+      source: "Git revision (optional)",
       mode: "Mode",
       deterministic: "Without AI (0 tokens)",
       agent: "With AI",
       kinds: "Entity types",
     },
     ru: {
-      source: "Источник (ревизия Git)",
+      source: "Ревизия Git (необязательно)",
       mode: "Режим",
       deterministic: "Без ИИ (0 токенов)",
       agent: "С ИИ",
@@ -93,21 +111,31 @@ const FILL_LOC = {
   run: { en: { title: "Run fill" }, ru: { title: "Запуск заполнения" } },
   status: { en: { title: "Fill status" }, ru: { title: "Статус заполнения" } },
 };
-function buildRunOp(svc: ReturnType<typeof createFillService>, sourceRoot?: string): O.OperationSpec {
+function buildRunOp(
+  svc: ReturnType<typeof createFillService>,
+  sourceRoot?: string,
+  connected = false,
+): O.OperationSpec {
   return Object.freeze<O.OperationSpec>({
     name: "fill.run",
     description: "Run deterministic or agent fill producers",
     locales: FILL_LOC.run,
     permission: "fill.write",
     mode: "write",
-    inputSchema: sourceRoot ? runRootSchema : runSchema,
-    ...(sourceRoot ? { dispatch } : {}),
+    inputSchema: connected
+      ? sourceRoot
+        ? runConfiguredSchema
+        : runConnectedSchema
+      : sourceRoot
+        ? runRootSchema
+        : runSchema,
+    ...(connected ? { dispatch } : {}),
     validate: (input) => {
       parseRun(input, sourceRoot);
       return true;
     },
     inputDescription: "{ source: { revision?, include?, exclude? }, producers?, mode?, kinds?, budget? }",
-    inputExample: { source: { revision: "HEAD" } },
+    inputExample: connected ? { source: { id: "connected-source-id" } } : { source: { path: "/path/to/source" } },
     async handler(r, c) {
       const inp = { ...(parseRun(r, sourceRoot) as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
       const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke);
@@ -115,7 +143,11 @@ function buildRunOp(svc: ReturnType<typeof createFillService>, sourceRoot?: stri
     },
   });
 }
-export function buildFillProvider(svc: ReturnType<typeof createFillService>, sourceRoot?: string): O.OperationProvider {
+export function buildFillProvider(
+  svc: ReturnType<typeof createFillService>,
+  sourceRoot?: string,
+  connected = false,
+): O.OperationProvider {
   const ops = [
     rd(
       "fill.producers",
@@ -133,7 +165,7 @@ export function buildFillProvider(svc: ReturnType<typeof createFillService>, sou
       (r, c) => svc.plan(parsePlan(r).producers, c.workspaceId),
       true,
     ),
-    buildRunOp(svc, sourceRoot),
+    buildRunOp(svc, sourceRoot, connected),
     rd(
       "fill.status",
       "Read fill status for current graph",

@@ -34,6 +34,7 @@ const sourceWithPath = {
 const sourceWithRoot = {
   type: "object",
   additionalProperties: false,
+  required: ["revision"],
   properties: {
     kind: { anyOf: [{ type: "string", enum: ["git-repo"] }, { type: "null" }] },
     ...sourceBase,
@@ -75,4 +76,28 @@ export const runRootSchema = {
   properties: { source: sourceWithRoot, ...runCommon },
 } as const;
 
-export const operationSchemas = [emptySchema, planSchema, runSchema, runRootSchema] as const;
+const connectedSource = { ...sourceWithRoot, required: ["id"], properties: { id: nonBlank, ...sourceBase } } as const;
+export const runConnectedSchema = { ...runSchema, properties: { source: connectedSource, ...runCommon } } as const;
+export const runConfiguredSchema = {
+  ...runSchema,
+  properties: { source: { anyOf: [connectedSource, sourceWithRoot] }, ...runCommon },
+} as const;
+
+const connectionText = { type: "string", minLength: 1, maxLength: 2048 } as const;
+export const connectSchema = {
+  ...emptySchema,
+  properties: { type: connectionText, location: connectionText },
+  required: ["type", "location"],
+} as const;
+export const disconnectSchema = { ...emptySchema, properties: { id: connectionText }, required: ["id"] } as const;
+
+export const operationSchemas = [
+  connectSchema,
+  disconnectSchema,
+  emptySchema,
+  planSchema,
+  runSchema,
+  runRootSchema,
+  runConnectedSchema,
+  runConfiguredSchema,
+] as const;

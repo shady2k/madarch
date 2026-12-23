@@ -213,7 +213,7 @@ async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDef
 
 const hrefs = (links: readonly (readonly [string | null, string])[]) => links.map(([h]) => h);
 
-void test("nav.sidebar hides sources and logs even with source ops and enforces anyOperation", async () => {
+void test("nav.sidebar shows sources only with connection access and hides logs", async () => {
   const sourcesPage = await readPluginPage(createSources(), sourcesUi);
   assert.equal(sourcesPage.route?.prefix, "sources");
   const slots = makeUiSlots([...DEFAULT_PAGES, sourcesPage]);
@@ -229,6 +229,8 @@ void test("nav.sidebar hides sources and logs even with source ops and enforces 
   const visible = await renderNav([{ name: "automation.rule.list", owner: "automation", description: "Rules" }]);
   assert.deepEqual(hrefs(visible), ["#", "#automations", "#custom"]);
   assert.ok(visible.some(([h, text]) => h === "#custom" && text === "Custom View"));
+  const connections = { name: "connections.list", owner: "connections", description: "Sources" };
+  assert.ok(hrefs(await renderNav([connections])).includes("#sources"));
   const docOp = { name: "document.list", owner: "document", description: "Docs" };
   const repoOp = { name: "repository.list", owner: "repository", description: "Repos" };
   for (const ops of [[docOp], [repoOp], [docOp, repoOp]]) {
