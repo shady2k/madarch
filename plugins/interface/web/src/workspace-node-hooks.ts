@@ -1,24 +1,64 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import type { loadSlots } from "./slots.ts";
 import { resolveBinding } from "./binding.ts";
 import { renderNode, renderNodeChildren, type ComposeEnv } from "./compose.ts";
 
+function pickDefined<T extends object>(source: T, keys: readonly (keyof T)[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) if (source[key] !== undefined) out[key as string] = source[key];
+  return out;
+}
+
+const ROOT_OPT_KEYS = [
+  "activeTarget",
+  "activeTab",
+  "tabState",
+  "setTabState",
+  "setPageTitle",
+  "clearPageTitle",
+  "scroll",
+  "discoveryCurrent",
+] as const;
+
+const EXT_CTX_KEYS = [
+  "activeTarget",
+  "activeTab",
+  "tabState",
+  "setTabState",
+  "clearPageTitle",
+  "rendererFormats",
+  "objectExtensions",
+  "objectCardOptions",
+  "invalidateDiscovery",
+  "discoveryCurrent",
+  "scroll",
+] as const;
+
+type RootExtra = {
+  readonly route: readonly string[];
+  readonly activeTarget?: UiComponentContext["activeTarget"] | undefined;
+  readonly activeTab?: UiComponentContext["activeTab"] | undefined;
+  readonly tabState?: UiComponentContext["tabState"] | undefined;
+  readonly setTabState?: UiComponentContext["setTabState"] | undefined;
+  readonly pages: NonNullable<UiComponentContext["pages"]>;
+  readonly reload: () => void;
+  readonly setPageTitle?: UiComponentContext["setPageTitle"] | undefined;
+  readonly clearPageTitle?: UiComponentContext["clearPageTitle"] | undefined;
+  readonly scroll?: UiComponentContext["scroll"] | undefined;
+  readonly discoveryCurrent?: boolean | undefined;
+};
+
 export function buildRootContext(
   slots: ReturnType<typeof loadSlots>,
   rootComponentId: string,
   ops: { readonly operations: readonly OperationDescriptor[]; readonly signal: AbortSignal },
   invoke: UiComponentContext["invoke"],
-  extra: {
-    readonly route: readonly string[];
-    readonly pages: NonNullable<UiComponentContext["pages"]>;
-    readonly reload: () => void;
-    readonly setPageTitle?: UiComponentContext["setPageTitle"];
-    readonly scroll?: UiComponentContext["scroll"];
-    readonly discoveryCurrent?: boolean;
-  },
+  extra: RootExtra,
 ): UiComponentContext {
+  const clean = pickDefined(extra, ROOT_OPT_KEYS) as Partial<UiComponentContext>;
+  const base = { route: extra.route, pages: extra.pages, reload: extra.reload, ...clean };
   return {
     instanceId: "root",
     componentId: rootComponentId,
@@ -26,14 +66,9 @@ export function buildRootContext(
     invoke,
     signal: ops.signal,
     renderBlock: slots.renderBlock,
-    renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, extra),
+    renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, base),
     component: slots.component,
-    route: extra.route,
-    pages: extra.pages,
-    reload: extra.reload,
-    ...(extra.setPageTitle ? { setPageTitle: extra.setPageTitle } : {}),
-    ...(extra.scroll ? { scroll: extra.scroll } : {}),
-    ...(extra.discoveryCurrent !== undefined ? { discoveryCurrent: extra.discoveryCurrent } : {}),
+    ...base,
   };
 }
 
@@ -56,7 +91,7 @@ export function buildNodeContext(
     renderComponent: (child, sig) => renderNode(child, env, sig ?? env.signal, depth + 1, next),
     component: env.component,
     hasReactComponent: (id) => env.components.get(id)?.framework === "react",
-    ...extensionContext(env),
+    ...(pickDefined(env, EXT_CTX_KEYS) as Partial<UiComponentContext>),
     ...(env.route ? { route: env.route } : {}),
     ...(env.pages ? { pages: env.pages } : {}),
     ...(env.reload ? { reload: env.reload } : {}),
@@ -105,8 +140,7 @@ export function useDeclarativeChildren(
     if (!enabled || !hasChildren) return;
     let mounted = true;
     void renderNodeChildren(node, env, env.signal, depth, active).then((children) => {
-      if (!mounted || env.signal.aborted) return;
-      setState({ ready: true, ...(children !== undefined ? { children } : {}) });
+      if (mounted && !env.signal.aborted) setState({ ready: true, ...(children !== undefined ? { children } : {}) });
     });
     return () => {
       mounted = false;
@@ -121,7 +155,7 @@ export function useDomNode(
   depth: number,
   active: ReadonlySet<string>,
   enabled: boolean,
-): HTMLElement | undefined {
+) {
   const [domEl, setDomEl] = useState<HTMLElement | undefined>(undefined);
   useEffect(() => {
     if (!enabled) return;
@@ -134,29 +168,4 @@ export function useDomNode(
     };
   }, [active, depth, enabled, env, node]);
   return domEl;
-}
-
-const extensionContext = (env: ComposeEnv) => ({
-  ...(env.objectExtensions ? { objectExtensions: env.objectExtensions } : {}),
-  ...(env.objectCardOptions ? { objectCardOptions: env.objectCardOptions } : {}),
-  ...(env.invalidateDiscovery ? { invalidateDiscovery: env.invalidateDiscovery } : {}),
-  ...(env.discoveryCurrent !== undefined ? { discoveryCurrent: env.discoveryCurrent } : {}),
-  ...(env.scroll ? { scroll: env.scroll } : {}),
-});
-
-export function useShellScroll() {
-  const target = useRef<UiComponentContext["scroll"]>(undefined);
-  const onScrollContainer = useCallback((ctrl: UiComponentContext["scroll"]) => {
-    target.current = ctrl;
-  }, []);
-  const scroll = useMemo<NonNullable<UiComponentContext["scroll"]>>(
-    () => ({
-      top: () => target.current?.top() ?? 0,
-      to: (top: number) => {
-        target.current?.to(top);
-      },
-    }),
-    [],
-  );
-  return { scroll, onScrollContainer };
 }
