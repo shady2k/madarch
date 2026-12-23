@@ -58,15 +58,7 @@ export function createEntityTask(options: EntityPluginOptions): Plugin {
       const assertActive = () => {
         if (stopped) throw new Error("Entity task plugin stopped");
       };
-      const rt: EntityRuntime = {
-        backend,
-        resolveScope: options.resolveScope,
-        lifecycle: lifecycle.signal,
-        assertActive,
-        maxPages,
-        pageSize,
-        now,
-      };
+      const rt: EntityRuntime = { backend, resolveScope: options.resolveScope, lifecycle: lifecycle.signal, assertActive, maxPages, pageSize, now };
       ctx.provide(entityTask, buildProvider(rt));
     },
   };
