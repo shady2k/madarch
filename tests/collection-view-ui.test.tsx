@@ -87,7 +87,7 @@ test("collection-view plugin publishes only component slot with row-set renders 
   const plugin = createCollectionView();
   let provided: unknown;
   void plugin.setup({
-    provide: (_tok, val) => {
+    provide: (_tok: unknown, val: unknown) => {
       provided = val;
     },
   } as never);

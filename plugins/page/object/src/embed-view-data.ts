@@ -9,13 +9,13 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-export interface SavedViewItem {
+interface SavedViewItem {
   readonly ref: ObjectRef;
   readonly title: string;
   readonly settings: ViewSpec;
 }
 
-export interface EmbedQueryState {
+interface EmbedQueryState {
   readonly search: string;
   readonly offset: number;
   readonly settings?: ViewSpec;
@@ -63,7 +63,7 @@ export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIn
   ...(hasSave ? (["save-as"] as const) : []),
 ];
 
-export interface EmbedDataArgs {
+interface EmbedDataArgs {
   readonly context: UiComponentContext;
   readonly source: ObjectRef;
   readonly contextRef?: ObjectRef;

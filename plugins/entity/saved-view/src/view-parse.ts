@@ -3,12 +3,12 @@ import type { OperationContext, OperationDescriptor } from "@madarch/contract-op
 import type { Node } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 
-export type Data = Readonly<Record<string, unknown>>;
+type Data = Readonly<Record<string, unknown>>;
 
-export const isRec = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
-export const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const isRec = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
+const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-export function parseSourceRef(raw: unknown): ObjectRef {
+function parseSourceRef(raw: unknown): ObjectRef {
   if (!isRec(raw)) throw new Error("Invalid source ref");
   const [entityKind, id] = [nonEmpty(raw["entityKind"]), nonEmpty(raw["id"])];
   if (!entityKind || !id) throw new Error("Invalid source ref");

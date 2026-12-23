@@ -33,8 +33,11 @@ function matchLeaf(row: Row, leaf: QueryFilterLeaf): boolean {
 }
 
 export function matchFilter(row: Row, filter: QueryFilter): boolean {
-  if (filter.op === "and") return filter.items.every((item) => matchFilter(row, item));
-  if (filter.op === "or") return filter.items.some((item) => matchFilter(row, item));
+  if ("items" in filter) {
+    return filter.op === "and"
+      ? filter.items.every((item) => matchFilter(row, item))
+      : filter.items.some((item) => matchFilter(row, item));
+  }
   return matchLeaf(row, filter);
 }
 

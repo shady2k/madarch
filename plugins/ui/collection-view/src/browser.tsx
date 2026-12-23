@@ -24,12 +24,22 @@ function toggleSort(current: QuerySort | undefined, field: string): QuerySort {
     : { field, direction: "asc" };
 }
 
+function withoutFilter(spec: ViewSpec): ViewSpec {
+  const { filter: _removed, ...rest } = spec;
+  return rest;
+}
+
+function withoutSort(spec: ViewSpec): ViewSpec {
+  const { sort: _removed, ...rest } = spec;
+  return rest;
+}
+
 function ActiveSubPanel(p: {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
   readonly panel: ToolPanel;
-  readonly onPreview: (patch: Partial<ViewSpec>) => void;
+  readonly onReplace: (next: ViewSpec) => void;
 }): ReactElement | null {
   if (p.panel === "filters") {
     return (
@@ -37,7 +47,7 @@ function ActiveSubPanel(p: {
         context={p.context}
         fields={p.raw.fields}
         onApply={(filter) => {
-          p.onPreview(filter ? { filter } : { filter: undefined });
+          p.onReplace(filter ? { ...p.settings, filter } : withoutFilter(p.settings));
         }}
       />
     );
@@ -49,7 +59,7 @@ function ActiveSubPanel(p: {
         fields={p.raw.fields}
         {...(p.settings.sort ? { sort: p.settings.sort } : {})}
         onChange={(sort) => {
-          p.onPreview(sort ? { sort } : { sort: undefined });
+          p.onReplace(sort ? { ...p.settings, sort } : withoutSort(p.settings));
         }}
       />
     );
@@ -103,10 +113,13 @@ function useCollectionUiState(raw: UiCollectionViewProps) {
   const emit = (patch: Partial<ViewSpec>) => {
     raw.onIntent({ kind: "preview", settings: { ...settings, ...patch } });
   };
+  const replace = (next: ViewSpec) => {
+    raw.onIntent({ kind: "preview", settings: next });
+  };
   const toggleSave = () => { setSaving((v) => !v); };
   const togglePanel = (n: Exclude<ToolPanel, null>) => { setPanel((c) => (c === n ? null : n)); };
   const closePanel = () => { setPanel(null); };
-  return { panel, saving, settings, columns, emit, toggleSave, togglePanel, closePanel };
+  return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
 }
 
 export default function CollectionViewComponent({
@@ -119,7 +132,7 @@ export default function CollectionViewComponent({
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
       <CollectionHeader context={context} raw={raw} settings={s.settings} columns={s.columns} panel={s.panel} saving={s.saving} onToggleSave={s.toggleSave} onTogglePanel={s.togglePanel} />
-      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onPreview={s.emit} />
+      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
       <CollectionBody context={context} raw={raw} settings={s.settings} columns={s.columns} showInspector={showInspector} emit={s.emit} onClose={s.closePanel} />
     </div>
   );

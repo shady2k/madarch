@@ -1,7 +1,7 @@
 import { targetHref, type ObjectRef, type UiComponentContext, type UiIntent } from "@madarch/contract-ui";
 import type { useEmbedData } from "./embed-view-data.ts";
 
-export interface IntentCtx {
+interface IntentCtx {
   readonly context: UiComponentContext;
   readonly source: ObjectRef;
   readonly saveOpName?: string;

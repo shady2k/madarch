@@ -52,12 +52,12 @@ async function ensureOneQuery(
   const backend = ctx.get(graph);
   if (!backend) throw new Error("Missing graph");
   const key = `${space}:${desc.owner}`;
-  const id = await entityId(schema.idPrefix, "query", key);
+  const id = await entityId(schema.prefix, [key, null]);
   const existing = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${id}`] })).nodes.get(id);
   const title = desc.collection?.label ?? desc.owner;
   if (existing?.entityType === "query") return { id, created: false, title };
   const node = buildDefaultQueryNode(id, key, title, desc, now, actor);
-  await safeApply(backend, scope, `${requestId}:${desc.owner}`, [{ kind: "node", id, value: node }], signal);
+  await safeApply(backend, scope, `${requestId}:${desc.owner}`, [{ kind: "node", value: node }], signal);
   return { id, created: true, title };
 }
 

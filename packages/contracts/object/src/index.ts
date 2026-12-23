@@ -10,9 +10,7 @@ export type {
 } from "./types.ts";
 export type {
   QueryFilter,
-  QueryFilterGroup,
   QueryFilterLeaf,
-  QueryFilterOp,
   QuerySort,
   RowFieldMeta,
   RowsResult,

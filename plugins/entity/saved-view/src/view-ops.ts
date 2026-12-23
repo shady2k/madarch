@@ -35,7 +35,7 @@ async function updateExistingView(
     updatedAt: now,
     updatedBy: actor,
   };
-  await safeApply(backend, scope, input.requestId, [{ kind: "node", id: targetId, value: next }], signal);
+  await safeApply(backend, scope, input.requestId, [{ kind: "node", value: next }], signal);
   return { view: decodeView(next as Node), created: false };
 }
 
@@ -48,7 +48,7 @@ async function createView(
   signal: AbortSignal,
 ) {
   const key = input.key ?? `${input.source.entityKind}:${input.source.id}:${input.title.toLowerCase()}`;
-  const id = await entityId(schema.idPrefix, "saved-view", key);
+  const id = await entityId(schema.prefix, [key, null]);
   const existing = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${id}`] })).nodes.get(id);
   if (existing && existing.entityType === "saved-view") {
     if (input.key) return { view: decodeView(existing), created: false };
@@ -68,7 +68,7 @@ async function createView(
     updatedAt: now,
     updatedBy: actor,
   };
-  await safeApply(backend, scope, input.requestId, [{ kind: "node", id, value: node }], signal);
+  await safeApply(backend, scope, input.requestId, [{ kind: "node", value: node }], signal);
   return { view: decodeView(node as Node), created: true };
 }
 

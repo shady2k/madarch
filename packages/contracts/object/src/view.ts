@@ -9,7 +9,7 @@ export interface QuerySort {
   readonly direction: "asc" | "desc";
 }
 
-export type QueryFilterOp = "eq" | "neq" | "in" | "contains" | "is-empty" | "not-empty";
+type QueryFilterOp = "eq" | "neq" | "in" | "contains" | "is-empty" | "not-empty";
 
 export interface QueryFilterLeaf {
   readonly op: QueryFilterOp;
@@ -17,7 +17,7 @@ export interface QueryFilterLeaf {
   readonly value?: JsonValue;
 }
 
-export interface QueryFilterGroup {
+interface QueryFilterGroup {
   readonly op: "and" | "or";
   readonly items: readonly QueryFilter[];
 }

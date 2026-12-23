@@ -69,7 +69,7 @@ interface GroupedProps {
   readonly onOpen: (ref: ObjectRef) => void;
 }
 
-export function BoardView(p: GroupedProps): ReactElement {
+function BoardView(p: GroupedProps): ReactElement {
   if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
   const pad = p.density === "compact" ? "p-2" : "p-3";
   return (
@@ -91,7 +91,7 @@ export function BoardView(p: GroupedProps): ReactElement {
   );
 }
 
-export function TreeView(p: GroupedProps): ReactElement {
+function TreeView(p: GroupedProps): ReactElement {
   if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
   const gap = p.density === "compact" ? "py-0.5" : "py-1.5";
   return (

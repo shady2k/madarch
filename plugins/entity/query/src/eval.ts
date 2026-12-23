@@ -11,13 +11,13 @@ import {
 } from "@madarch/contract-object";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 
-export type Data = Readonly<Record<string, unknown>>;
-export type Row = Readonly<Record<string, JsonValue>>;
+type Data = Readonly<Record<string, unknown>>;
+type Row = Readonly<Record<string, JsonValue>>;
 
 export const isRec = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
 export const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-export const toStr = (v: unknown): string =>
+const toStr = (v: unknown): string =>
   typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 
 const isEmptyVal = (v: JsonValue | undefined): boolean =>
@@ -35,10 +35,12 @@ const LEAF_MATCHERS: Readonly<
 };
 
 export function matchFilter(row: Row, filter: QueryFilter): boolean {
-  if (filter.op === "and") return filter.items.every((item) => matchFilter(row, item));
-  if (filter.op === "or") return filter.items.some((item) => matchFilter(row, item));
-  const leaf: QueryFilterLeaf = filter;
-  return LEAF_MATCHERS[leaf.op](row[leaf.field], leaf.value);
+  if ("items" in filter) {
+    return filter.op === "and"
+      ? filter.items.every((item) => matchFilter(row, item))
+      : filter.items.some((item) => matchFilter(row, item));
+  }
+  return LEAF_MATCHERS[filter.op](row[filter.field], filter.value);
 }
 
 export function matchSearch(row: Row, needle: string): boolean {
@@ -64,7 +66,7 @@ export function toJsonRows(raw: unknown): Row[] {
   });
 }
 
-export function parseRef(raw: unknown): ObjectRef | undefined {
+function parseRef(raw: unknown): ObjectRef | undefined {
   if (!isRec(raw)) return undefined;
   const [entityKind, id] = [nonEmpty(raw["entityKind"]), nonEmpty(raw["id"])];
   return entityKind && id ? { entityKind, id } : undefined;

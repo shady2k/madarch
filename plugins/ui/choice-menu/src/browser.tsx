@@ -5,6 +5,7 @@ import {
   type UiButtonProps,
   type UiChoiceMenuProps,
   type UiComponentContext,
+  type UiComponentType,
   type UiIconProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
@@ -22,7 +23,7 @@ function ChoiceMenuItem({
 }: {
   readonly option: UiChoiceMenuProps["options"][number];
   readonly testId?: string;
-  readonly Icon: ReturnType<UiComponentContext["component"]>;
+  readonly Icon: UiComponentType<UiIconProps>;
 }): ReactElement {
   return (
     <Fragment>
