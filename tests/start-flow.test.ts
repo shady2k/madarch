@@ -56,6 +56,19 @@ function makeHost(permissions: string[], workspaceId = "") {
   };
 }
 
+const START_AVAILABLE = new Set([
+  "graph",
+  "task",
+  "adr",
+  "diagram",
+  "component",
+  "service",
+  "dev-workspace",
+  "data-collection",
+  "data-query",
+  "saved-view",
+]);
+
 function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<typeof makeHost>) {
   const stateFile = path.join(dir, "workspaces.json");
   const storage = createWorkspaceStorage();
@@ -67,7 +80,7 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   });
   const workspace = createWorkspace({
     stateFile,
-    available: new Set(["graph", "task", "adr", "diagram", "component", "service", "dev-workspace"]),
+    available: START_AVAILABLE,
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
     },

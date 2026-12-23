@@ -82,11 +82,20 @@ function startGrants() {
   };
 }
 
+function workspaceActivation(host: Host, initializeWorkspace?: () => Promise<void>) {
+  return async ({ id }: { readonly id: string }) => {
+    host.setWorkspace(id);
+    await initializeWorkspace?.();
+    if (host.current().workspaceId === id) host.setWorkspace(id, true);
+  };
+}
+
 export function buildStartWiring(
   host: Host,
   env: NodeJS.ProcessEnv,
   available: ReadonlySet<string>,
   builtinCatalog?: BuiltinCatalog,
+  initializeWorkspace?: () => Promise<void>,
 ) {
   const stateDir = resolveStateDir(env);
   const workspaceStorage = createWorkspaceStorage();
@@ -99,9 +108,7 @@ export function buildStartWiring(
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
     available,
-    onActiveChange: (record) => {
-      host.setWorkspace(record.id, true);
-    },
+    onActiveChange: workspaceActivation(host, initializeWorkspace),
   });
   const plugins = [
     createNetwork(),

@@ -7,7 +7,7 @@ import type { WorkspaceRecord, WorkspaceStore } from "./store.ts";
 export interface WorkspaceOptions {
   readonly store: WorkspaceStore;
   readonly available: ReadonlySet<string>;
-  readonly onActiveChange?: (workspace: WorkspaceRecord) => void;
+  readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
 }
 
 export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
@@ -64,10 +64,10 @@ function createOp({ store, available, onActiveChange }: WorkspaceOptions, catalo
     inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en" },
     handler: async (input, ctx) => {
       const request = input as ReturnType<typeof parseCreate>;
-      const create = (selection: { enable?: readonly string[] }) => {
+      const create = async (selection: { enable?: readonly string[] }) => {
         ctx.signal.throwIfAborted();
         const record = store.create({ ...request, plugins: selection.enable ?? [] });
-        onActiveChange?.(record);
+        await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       };
       if (!request.template && !request.plugins?.length) return create({});
@@ -94,9 +94,9 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
     inputDescription: "Object with workspaceId",
     inputExample: { workspaceId: "my-space" },
     handler: (input, ctx) =>
-      readCatalog(catalog, ctx.signal, () => {
+      readCatalog(catalog, ctx.signal, async () => {
         const record = store.open((input as ReturnType<typeof parseOpen>).workspaceId);
-        onActiveChange?.(record);
+        await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       }),
   };
@@ -114,7 +114,7 @@ function updatePluginsOp(
     mode: "write",
     inputSchema: { parse: parseUpdatePlugins },
     handler: (input, ctx) =>
-      readCatalog(catalog, ctx.signal, (snapshot) => {
+      readCatalog(catalog, ctx.signal, async (snapshot) => {
         const record = store.updatePlugins(ctx.workspaceId, (current) =>
           resolveComposition(
             snapshot,
@@ -124,7 +124,7 @@ function updatePluginsOp(
             current.template,
           ),
         );
-        onActiveChange?.(record);
+        await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       }),
   };
@@ -140,11 +140,11 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
     inputSchema: { parse: parseUpdateSettings },
     inputDescription: "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), or both",
     inputExample: { contentLanguage: "en", translationLanguages: ["ru"] },
-    handler: (input, ctx) => {
+    async handler(input, ctx) {
       ctx.signal.throwIfAborted();
       const record = store.updateSettings(ctx.workspaceId, input as ReturnType<typeof parseUpdateSettings>);
-      onActiveChange?.(record);
-      return Promise.resolve({ outcome: "committed" as const, value: record });
+      await onActiveChange?.(record);
+      return { outcome: "committed" as const, value: record };
     },
   };
 }
