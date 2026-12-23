@@ -36,6 +36,7 @@ import { createEntityTable, entityTable } from "../plugins/entity/table/src/inde
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -129,7 +130,7 @@ void it("publishes distinct ID prefixes for all 48 entity collections", async ()
     plugins: [
       createMemoryGraph().plugin,
       ...cases.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
       "memory-graph": { read: [], provide: [graph.name] },

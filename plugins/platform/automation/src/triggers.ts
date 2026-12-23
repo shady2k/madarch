@@ -1,9 +1,15 @@
 import type { AutomationRule, AutomationStore } from "@madarch/contract-automation";
-import type { Delivery, Queue } from "@madarch/contract-queue";
+import type { Delivery, JsonValue, Queue } from "@madarch/contract-queue";
 import { CronExpressionParser } from "cron-parser";
 
-export type Broker = { store: AutomationStore; queue: Queue; translations?: boolean };
+export type Broker = {
+  store: AutomationStore;
+  queue: Queue;
+  translations?: boolean;
+  workspaceEnabled?: ((id: string) => boolean) | undefined;
+};
 export const RUN = "automation.run";
+export const DISPATCH = "automation.dispatch";
 export const CRON = "automation.schedule";
 const TRANSLATION_EVENT = "translation.event";
 export const TRANSLATION_RUN = "translation.run";
@@ -28,6 +34,7 @@ export async function enqueueRun(
   rule: AutomationRule,
   signal: AbortSignal,
   delivery?: Delivery,
+  dispatch?: { readonly input: unknown },
 ) {
   const { workspaceId, ruleId, principalId, name, revision: ruleRevision } = rule;
   const runId = delivery
@@ -45,9 +52,14 @@ export async function enqueueRun(
   };
   const job: Delivery = {
     channel: "automation",
-    subscriptionId: RUN,
+    subscriptionId: dispatch ? DISPATCH : RUN,
     retryLimit: 3,
-    event: { id: runId, workspaceId, topic: RUN, payload: delivery?.event.payload ?? null },
+    event: {
+      id: runId,
+      workspaceId,
+      topic: RUN,
+      payload: dispatch ? (dispatch.input as JsonValue) : (delivery?.event.payload ?? null),
+    },
   };
   if (await store.queueRun(run, (tx) => queue.stage(tx, [job]), signal, delivery?.notBefore)) return run;
   return undefined;

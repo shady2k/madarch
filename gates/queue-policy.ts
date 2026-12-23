@@ -62,7 +62,7 @@ const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeO
     [
       "packages/contracts/automation",
       "@madarch/contract-automation",
-      "automationStore,automationRuntime,AutomationStore,AutomationRuntime,AutomationRule,AutomationRun,AutomationOutcome,AutomationProgress",
+      "automationStore,automationRuntime,AutomationStore,AutomationRuntime,AutomationRule,AutomationWorkflow,AutomationRun,AutomationOutcome,AutomationProgress",
       API,
       {},
       TO,

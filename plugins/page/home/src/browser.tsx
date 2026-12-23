@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { record, type UiBadgeProps, type UiComponentContext, type UiEventsProps } from "@madarch/contract-ui";
 import { num, parseHomeConfig, smap, str, strOf, type HomeConfig } from "./config.ts";
 import { bodySections, combinedItems, has, loadHome, type HomeData, type SectionData } from "./data.ts";
+import { FirstRun } from "./first-run.tsx";
 import { label as tKey, t } from "./messages.ts";
 
 type Props = { readonly context: UiComponentContext; readonly config: HomeConfig; readonly data: HomeData };
@@ -18,9 +19,11 @@ function group(ctx: UiComponentContext, title: string, items: readonly GroupItem
 function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number) {
   if (!sec.hasLinks) {
     return sec.cards.map((c) =>
-      has(ctx, c.name)
-        ? group(ctx, c.title, c.items.slice(0, limit), { key: c.name, href: c.href, emptyMessage: c.emptyMessage })
-        : null,
+      group(ctx, c.title, c.items.slice(0, limit), {
+        key: c.name,
+        href: c.href,
+        ...(c.unavailable ? { emptyMessage: t("unavailable-section") } : {}),
+      }),
     );
   }
   const items = combinedItems(sec);
@@ -47,7 +50,7 @@ function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode:
 }
 function ProjectMap(props: Props) {
   const { context, config, data } = props;
-  const body = bodySections(data.sections);
+  const body = bodySections(data.sections).filter((s) => s.links.length || s.cards.length);
   const footer = data.sections.length > 3 ? data.sections.at(-1) : undefined;
   const split = Math.min(2, Math.ceil(body.length / 2));
   return (
@@ -61,7 +64,7 @@ function ProjectMap(props: Props) {
           </div>
         ))}
       </div>
-      {footer ? renderSec(context, footer, config.displayLimit) : null}
+      {footer && (footer.cards.length || footer.links.length) ? renderSec(context, footer, config.displayLimit) : null}
     </div>
   );
 }
@@ -78,7 +81,7 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
   }
   return group(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
-function HomePage(props: Props) {
+function HomePage(props: Props & { readonly running: boolean }) {
   const { context, data } = props;
   const [Header, Tabs, Badge] = [
     context.component("ui.page-header"),
@@ -103,7 +106,15 @@ function HomePage(props: Props) {
       <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
       <Header titleScale="project" title={data.project ? t("project-map") : data.title} actions={actions} />
       <div role="tabpanel" aria-label={label}>
-        {tab === "map" ? <ProjectMap {...props} /> : <Activity {...props} changes={tab === "changes"} />}
+        {tab === "map" ? (
+          data.empty && !props.running ? (
+            <FirstRun context={context} />
+          ) : (
+            <ProjectMap {...props} />
+          )
+        ) : (
+          <Activity {...props} changes={tab === "changes"} />
+        )}
       </div>
     </div>
   );
@@ -117,11 +128,31 @@ export default function HomeView({
 }) {
   const raw = props ?? context.props;
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
-  const [data, save] = useState<HomeData>();
+  const [state, save] = useState<{ data: HomeData; running: boolean }>();
+  const { invoke, signal } = context;
   useEffect(() => {
-    void loadHome(context, config).then((next) => {
-      if (!context.signal.aborted) save(next);
-    });
-  }, [context, config]);
-  return data ? <HomePage context={context} config={config} data={data} /> : <p role="status">{t("loading")}</p>;
+    const controller = new AbortController();
+    const scoped = { ...context, signal: AbortSignal.any([signal, controller.signal]) };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function update() {
+      const [next, fill] = await Promise.all([
+        loadHome(scoped, config),
+        has(scoped, "fill.status") ? invoke("fill.status", {}, scoped.signal).catch(() => null) : null,
+      ]);
+      if (scoped.signal.aborted) return;
+      save({ data: next, running: record(fill)?.running === true });
+      if (next.empty) {
+        timer = setTimeout(() => {
+          void update();
+        }, 2_000);
+        if (typeof timer === "object") timer.unref();
+      }
+    }
+    void update();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [context, config, invoke, signal]);
+  return state ? <HomePage context={context} config={config} {...state} /> : <p role="status">{t("loading")}</p>;
 }

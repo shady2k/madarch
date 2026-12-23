@@ -51,6 +51,7 @@ const countsSchema = z.object({ collections: z.array(z.string().regex(/^[a-z][a-
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   name: "graph.counts",
   description: "Count visible graph nodes for readable collections",
+  locales: { en: { title: "Count records" }, ru: { title: "Подсчёт записей" } },
   permission: "graph.read",
   mode: "read",
   inputSchema: countsSchema,
@@ -75,6 +76,7 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
   Object.freeze({
     name: "graph.read",
     description: "Read a scoped page from the bound graph",
+    locales: { en: { title: "Read graph" }, ru: { title: "Чтение графа" } },
     permission: "graph.read",
     inputSchema: readSchema,
     mode: "read" as const,
@@ -93,6 +95,7 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
   Object.freeze({
     name: "graph.apply",
     description: "Apply an idempotent batch of changes to the bound graph",
+    locales: { en: { title: "Apply graph changes" }, ru: { title: "Применение изменений графа" } },
     permission: "graph.apply",
     inputSchema: applySchema,
     mode: "write" as const,

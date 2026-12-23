@@ -17,6 +17,7 @@ export interface WorkspaceRecord {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly compositionVersion?: 1;
+  readonly disabledPlugins?: readonly string[];
 }
 
 export interface CreateWorkspaceInput {
@@ -24,6 +25,7 @@ export interface CreateWorkspaceInput {
   readonly id?: string;
   readonly template?: string;
   readonly contentLanguage?: string;
+  readonly translationLanguages?: readonly string[];
   readonly plugins?: readonly string[];
 }
 
@@ -31,6 +33,7 @@ export interface UpdatePluginsInput {
   readonly enable?: readonly string[];
   readonly disable?: readonly string[];
   readonly template?: string | null;
+  readonly disabledPlugins?: readonly string[];
 }
 
 export interface UpdateSettingsInput {
@@ -60,6 +63,13 @@ function dedupe(items: readonly string[]): readonly string[] {
   return Object.freeze(out);
 }
 
+function frozenOptOuts(ids: readonly string[] | undefined) {
+  if (ids === undefined) return {};
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
+    throw new Error("Invalid workspace disabled plugins");
+  return { disabledPlugins: Object.freeze([...ids]) };
+}
+
 function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
   if (!Array.isArray(r.plugins) || !r.plugins.every((p) => typeof p === "string")) {
     throw new Error("Invalid workspace plugins");
@@ -73,7 +83,13 @@ function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
   const translationLanguages = strict
     ? normalizeTranslationLanguages(rawLanguages, contentLanguage)
     : normalizeTranslationLanguagesLenient(rawLanguages, contentLanguage);
-  return Object.freeze({ ...r, contentLanguage, translationLanguages, plugins: Object.freeze([...r.plugins]) });
+  return Object.freeze({
+    ...r,
+    contentLanguage,
+    translationLanguages,
+    plugins: Object.freeze([...r.plugins]),
+    ...frozenOptOuts(r.disabledPlugins),
+  });
 }
 
 function mergePlugins(current: readonly string[], update: UpdatePluginsInput): readonly string[] {
@@ -82,6 +98,7 @@ function mergePlugins(current: readonly string[], update: UpdatePluginsInput): r
 }
 
 function createRecord(state: WorkspaceDiskState, input: CreateWorkspaceInput, now: Now): WorkspaceRecord {
+  const { template, ...settings } = input;
   const name = input.name.trim();
   if (!name) throw new Error("Workspace name is required");
   const id = input.id?.trim() ? input.id.trim() : uniqueId(slugify(name), state.workspaces);
@@ -89,10 +106,10 @@ function createRecord(state: WorkspaceDiskState, input: CreateWorkspaceInput, no
   const stamp = now();
   const record = freezeRecord(
     {
+      ...settings,
       id,
       name,
-      ...(input.template?.trim() ? { template: input.template.trim() } : {}),
-      contentLanguage: readStrictContentLanguage(input.contentLanguage),
+      ...(template?.trim() ? { template: template.trim() } : {}),
       plugins: dedupe(input.plugins ?? []),
       compositionVersion: 1,
       createdAt: stamp,
@@ -126,6 +143,7 @@ function updateRecord(state: WorkspaceDiskState, workspaceId: string, change: Pl
     compositionVersion: 1,
     ...(nextTemplate ? { template: nextTemplate } : {}),
     plugins: mergePlugins(current.plugins, update),
+    ...frozenOptOuts(update.disabledPlugins),
     updatedAt: now(),
   };
   state.workspaces[idx] = nextRaw;
