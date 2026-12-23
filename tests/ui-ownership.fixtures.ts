@@ -65,7 +65,7 @@ const negatives = [
     "@madarch/plugin-tracker",
   ],
   ["view/tracker/dep.ts", 'import "@madarch/plugin-object-page";', "tracker-dependency", "@madarch/plugin-object-page"],
-  ["view/catalog/meta.ts", "const ENTITY_META = {}; const FIELD_LABELS = {};", "dictionary", "ENTITY_META"],
+  ["page/catalog/meta.ts", "const ENTITY_META = {}; const FIELD_LABELS = {};", "dictionary", "ENTITY_META"],
   ["view/catalog/labels.ts", 'const lookup = new Map([["milestone", "Planning"]]);', "dictionary", "milestone"],
   ["ui/a/en.json", '{"x":{"field-componentKind":"Kind"}}', "locale", "field-componentKind"],
   ["ui/a/ru.json", '{"nested":{"rel-code.calls":"Calls"}}', "locale", "rel-code.calls"],
