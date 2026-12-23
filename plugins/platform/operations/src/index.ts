@@ -131,21 +131,21 @@ function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
   };
   return Object.freeze({ invoke });
 }
-function providedServices(options: Opts): string[] {
+function providedServices(options: Opts) {
   return [
-    O.operations.name,
-    ...(options.allowRegistration ? [O.operationRegistry.name] : []),
-    ...(options.ruleHost ? [O.scopedOperations.name] : []),
+    O.operations,
+    ...(options.allowRegistration ? [O.operationRegistry] : []),
+    ...(options.ruleHost ? [O.scopedOperations] : []),
   ];
 }
 export function createOperations(options: Opts): Plugin {
   const { receiptSinkToken: tok, startup } = options;
   resolveSink(tok, options.onReceipt);
   const bindings = R.validateBindings(options.providers ?? []);
-  const requires = [...bindings.map((b) => b.token.name), ...(tok ? [tok.name] : [])];
+  const requires = [...bindings.map((b) => b.token), ...(tok ? [tok] : [])];
   let active: A.GenerationState | undefined;
   return {
-    manifest: { id: "operations", requires, provides: providedServices(options) },
+    manifest: { version: "0.1.0", id: "operations", requires, provides: providedServices(options) },
     setup(ctx) {
       const table = R.buildTable(bindings, (t) => ctx.get(t), options.validator?.compile);
       const receiptSink = resolveSink(tok, options.onReceipt, (t) => ctx.get(t));

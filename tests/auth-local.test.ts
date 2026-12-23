@@ -6,8 +6,8 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
 const grants = {
-  "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
-  "test-auth-store": { read: [], provide: [authStore.name] },
+  "auth-local": { read: [authStore], provide: [auth, authOperations] },
+  "test-auth-store": { read: [], provide: [authStore] },
 };
 function fakeStorage() {
   const sessions = new Set<string>();
@@ -47,7 +47,7 @@ function fakeStorage() {
 function fakeStore(overrides: Partial<AuthStore> = {}) {
   const { store, sessions } = fakeStorage();
   const plugin: Plugin = {
-    manifest: { id: "test-auth-store", requires: [], provides: [authStore.name] },
+    manifest: { version: "0.1.0", id: "test-auth-store", requires: [], provides: [authStore] },
     setup(ctx) {
       ctx.provide(authStore, { ...store, ...overrides });
     },
@@ -76,7 +76,7 @@ test("local auth needs only AuthStore and never passes through a raw session sec
 });
 test("the kernel denies a storage capability request by auth-local", async () => {
   const local = createLocalAuth();
-  const plugin = { ...local, manifest: { ...local.manifest, requires: [...local.manifest.requires, storage.name] } };
+  const plugin = { ...local, manifest: { ...local.manifest, requires: [...local.manifest.requires, storage] } };
   const kernel = createKernel({ plugins: [fakeStore().plugin, plugin], grants });
   await assert.rejects(kernel.start(), /Unauthorized read service: storage/);
 });

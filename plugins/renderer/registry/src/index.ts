@@ -56,10 +56,11 @@ function createRendererRegistry(renderers: readonly (Renderer | undefined)[]): R
 export function createRendererRegistryPlugin(): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "renderer-registry",
       requires: [],
-      optional: [mermaidRenderer.name, likec4Renderer.name, archifyRenderer.name],
-      provides: [renderer.name],
+      optional: [mermaidRenderer, likec4Renderer, archifyRenderer],
+      provides: [renderer],
     },
     setup(ctx) {
       const registry: RendererRegistry = createRendererRegistry([

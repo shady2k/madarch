@@ -33,12 +33,12 @@ function collectProducers(o: Opts, ctx: PluginContext): AnyProducer[] {
 }
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
-  const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
-  if (o.sourceRoot) requires.push(gitSource.name);
-  const optional = toks.map((t) => t.name);
-  if (ag) optional.push(ag.name, AGENT_AI.name);
+  const requires: ServiceToken<unknown>[] = [operations, operationRegistry, ...req];
+  if (o.sourceRoot) requires.push(gitSource);
+  const optional: ServiceToken<unknown>[] = [...toks];
+  if (ag) optional.push(ag, AGENT_AI);
   return {
-    manifest: { id: "platform.fill", requires, optional, provides: [fill.name] },
+    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fill] },
     setup(ctx) {
       const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
       if (!ops || !reg) throw new Error("Missing operations");

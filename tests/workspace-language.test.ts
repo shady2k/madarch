@@ -1,5 +1,7 @@
+import { workspaceState } from "../packages/contracts/workspace-state/src/index.ts";
+import { network } from "../packages/contracts/network/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
+import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
 import assert from "node:assert/strict";
@@ -14,7 +16,7 @@ import { createWorkspace, workspaceOperations } from "../plugins/platform/worksp
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-const mf = "marketplace.files";
+const mf = { name: "marketplace.files", version: "1.0.0" };
 
 function makeWorkspaceHost(permissions: string[], workspaceId = "") {
   const signal = new AbortController().signal;
@@ -45,6 +47,20 @@ function makeWorkspaceHost(permissions: string[], workspaceId = "") {
   };
 }
 
+const grants = {
+  network: { provide: [network] },
+  "workspace-storage": { provide: [workspaceState] },
+  "marketplace-storage": { read: [], provide: [mf] },
+  marketplace: {
+    read: [network, mf],
+    provide: [marketplaceOperations, marketplaceCatalog],
+  },
+  workspace: {
+    read: [marketplaceCatalog, workspaceState],
+    provide: [workspaceOperations],
+  },
+  operations: { read: [workspaceOperations], provide: [operations] },
+};
 async function bootWorkspace(dir: string, permissions: string[], workspaceId = "") {
   const host = makeWorkspaceHost(permissions, workspaceId);
   const storage = createWorkspaceStorage();
@@ -69,14 +85,7 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
         },
       }),
     ],
-    grants: {
-      network: { provide: ["network"] },
-      "workspace-storage": { provide: ["workspace.state"] },
-      "marketplace-storage": { read: [], provide: [mf] },
-      marketplace: { read: ["network", mf], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
-      operations: { read: [workspaceOperations.name], provide: ["operations"] },
-    },
+    grants,
   });
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>

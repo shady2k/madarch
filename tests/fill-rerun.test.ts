@@ -126,17 +126,17 @@ function makeFixture() {
   };
 }
 const grants = {
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-  "fill.repo": { read: [], provide: [fillRepo.name] },
-  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
-  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [graph] },
+  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  "fill.repo": { read: [], provide: [fillRepo] },
+  "fill.markdown": { read: [], provide: [fillMarkdown] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema] },
   "platform.fill": {
-    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name],
-    provide: ["fill"],
+    read: [operations, operationRegistry, fillRepo, fillMarkdown, fillDbSchema],
+    provide: [{ name: "fill", version: "1.0.0" }],
   },
-  operations: { read: ENT.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+  operations: { read: ENT.map(([, t]) => t), provide: [operations, operationRegistry] },
 };
 function makeK(now: () => string) {
   const perms = ["graph.read", "fill.read", "fill.write", ...ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`])];

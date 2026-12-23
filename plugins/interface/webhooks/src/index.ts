@@ -102,7 +102,7 @@ function gateWorkspace(service: WebhooksService, options: WebhooksPluginOptions)
 
 export function createWebhooks(options: WebhooksPluginOptions): Plugin {
   return {
-    manifest: { id: "webhooks", requires: [network.name], provides: [webhooks.name] },
+    manifest: { version: "0.1.0", id: "webhooks", requires: [network], provides: [webhooks] },
     setup(ctx) {
       const gateway = ctx.get(network);
       if (!gateway) throw new Error("Missing network gateway");

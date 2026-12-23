@@ -38,13 +38,13 @@ function makeKernel(
   workspace: ReturnType<typeof createWorkspace>,
   setRevoke: (dispose: () => void | Promise<void>) => void,
   host = readHost({}, true),
-  read: readonly string[] = [marketplaceCatalog.name],
+  read: Plugin["manifest"]["provides"] = [marketplaceCatalog],
   storagePlugin: Plugin = createWorkspaceStorage().plugin,
 ) {
   return createKernel({
     plugins: [
       {
-        manifest: { id: "catalog", requires: [], provides: [marketplaceCatalog.name] },
+        manifest: { version: "0.1.0", id: "catalog", requires: [], provides: [marketplaceCatalog] },
         setup(ctx) {
           setRevoke(ctx.provide(marketplaceCatalog, { builtin, catalog: () => Promise.resolve(builtin()) }));
         },
@@ -57,10 +57,10 @@ function makeKernel(
       }),
     ],
     grants: {
-      catalog: { provide: [marketplaceCatalog.name] },
-      "workspace-storage": { provide: ["workspace.state"] },
-      workspace: { read: [workspaceState.name, ...read], provide: [workspaceOperations.name] },
-      operations: { read: [workspaceOperations.name], provide: [operations.name] },
+      catalog: { provide: [marketplaceCatalog] },
+      "workspace-storage": { provide: [{ name: "workspace.state", version: "1.0.0" }] },
+      workspace: { read: [workspaceState, ...read], provide: [workspaceOperations] },
+      operations: { read: [workspaceOperations], provide: [operations] },
     },
   });
 }
@@ -144,13 +144,13 @@ function injectedWorkspaceFixture() {
     },
   };
   const provider: Plugin = {
-    manifest: { id: "workspace-storage", requires: [], provides: [workspaceState.name] },
+    manifest: { version: "0.1.0", id: "workspace-storage", requires: [], provides: [workspaceState] },
     setup(ctx) {
       dispose = ctx.provide(workspaceState, store);
     },
   };
   const workspace = createWorkspace({ stateFile, available: new Set(["dev-workspace"]) });
-  const kernel = makeKernel(workspace, () => {}, readHost({}, true), [marketplaceCatalog.name], provider);
+  const kernel = makeKernel(workspace, () => {}, readHost({}, true), [marketplaceCatalog], provider);
   return { dir, stateFile, workspace, kernel, dispose: () => dispose, reads: () => reads, writes: () => writes };
 }
 

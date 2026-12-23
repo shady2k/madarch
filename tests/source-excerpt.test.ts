@@ -46,9 +46,9 @@ async function start(git = createGitSource(process.cwd())) {
       }),
     ],
     grants: {
-      [gitSource.name]: { read: [], provide: [gitSource.name] },
-      operations: { read: [], provide: [operations.name, operationRegistry.name] },
-      "source-excerpt": { read: [gitSource.name, operations.name, operationRegistry.name], provide: [] },
+      [gitSource.name]: { read: [], provide: [gitSource] },
+      operations: { read: [], provide: [operations, operationRegistry] },
+      "source-excerpt": { read: [gitSource, operations, operationRegistry], provide: [] },
     },
   });
   await k.start();
@@ -109,7 +109,7 @@ void test("Git excerpts enforce workspace read access, evidence, and exact bound
 
 void test("an unrelated resolved commit cannot supply the requested excerpt", async () => {
   const { k, read } = await start({
-    manifest: { id: gitSource.name, requires: [], provides: [gitSource.name] },
+    manifest: { version: "0.1.0", id: gitSource.name, requires: [], provides: [gitSource] },
     setup(ctx) {
       ctx.provide(gitSource, {
         snapshot: () =>

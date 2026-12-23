@@ -78,15 +78,15 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage.name], provide: [automationStore.name] },
-      "pg-boss": { read: [storage.name], provide: [queue.name] },
+      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "pg-boss": { read: [storage], provide: [queue] },
       "automation-runtime": {
-        read: [automationStore.name, queue.name, scopedOperations.name],
-        provide: [automationRuntime.name],
+        read: [automationStore, queue, scopedOperations],
+        provide: [automationRuntime],
       },
-      operations: { read: [], provide: [operations.name, operationRegistry.name, scopedOperations.name] },
+      operations: { read: [], provide: [operations, operationRegistry, scopedOperations] },
       "automation-run-operations": {
-        read: [operationRegistry.name, automationRuntime.name, automationStore.name],
+        read: [operationRegistry, automationRuntime, automationStore],
         provide: [],
       },
     },

@@ -24,7 +24,7 @@ function op(name: string, mode: "read" | "write", permission: string, handler = 
 }
 function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string, s: OperationSpec[]): Plugin {
   return {
-    manifest: { id: o, requires: [], provides: [t.name] },
+    manifest: { version: "0.1.0", id: o, requires: [], provides: [t] },
     setup: (ctx) => void ctx.provide(t, { owner: o, prefix: p, operations: s }),
   };
 }
@@ -53,10 +53,10 @@ function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
     providerPlugin(adrToken, "adr-owner", "adr", [read("adr.list"), write("adr.create")]),
     providerPlugin(graphToken, "graph-owner", "graph", graph),
   ];
-  const grants: Record<string, { read?: string[]; provide?: string[] }> = {
-    operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
+  const grants: Record<string, { read?: Plugin["manifest"]["provides"]; provide?: Plugin["manifest"]["provides"] }> = {
+    operations: { read: bindings.map((b) => b.token), provide: [operations] },
   };
-  for (const b of bindings) grants[b.owner] = { provide: [b.token.name] };
+  for (const b of bindings) grants[b.owner] = { provide: [b.token] };
   const validator = createContractValidator({ mode: strict ? "strict" : "boundary" });
   return createKernel({
     plugins: [...plugins, createOperations({ host, providers: bindings, validator })],

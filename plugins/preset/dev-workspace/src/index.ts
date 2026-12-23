@@ -38,7 +38,7 @@ export function createDevWorkspace(options: DevWorkspaceOptions): Plugin {
   if (!Number.isInteger(maxPages) || maxPages <= 0) throw new Error("Invalid maxPages");
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
   return {
-    manifest: { id: "dev-workspace", requires: [graph.name], provides: [devWorkspace.name] },
+    manifest: { version: "0.1.0", id: "dev-workspace", requires: [graph], provides: [devWorkspace] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

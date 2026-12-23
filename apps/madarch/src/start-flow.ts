@@ -1,3 +1,4 @@
+import { network } from "@madarch/contract-network";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -71,13 +72,13 @@ function resolveStateDir(env: NodeJS.ProcessEnv): string {
 
 function startGrants() {
   return {
-    network: { read: [], provide: ["network"] },
-    "workspace-storage": { read: [], provide: [workspaceState.name] },
-    "marketplace-storage": { read: [], provide: [marketplaceFiles.name] },
-    workspace: { read: [marketplaceCatalog.name, workspaceState.name], provide: [workspaceOperations.name] },
+    network: { read: [], provide: [network] },
+    "workspace-storage": { read: [], provide: [workspaceState] },
+    "marketplace-storage": { read: [], provide: [marketplaceFiles] },
+    workspace: { read: [marketplaceCatalog, workspaceState], provide: [workspaceOperations] },
     marketplace: {
-      read: ["network", marketplaceFiles.name],
-      provide: [marketplaceOperations.name, marketplaceCatalog.name],
+      read: [network, marketplaceFiles],
+      provide: [marketplaceOperations, marketplaceCatalog],
     },
   };
 }
@@ -132,6 +133,6 @@ export function buildStartWiring(
     plugins,
     providers,
     grants: startGrants(),
-    opReads: [workspaceOperations.name, marketplaceOperations.name],
+    opReads: [workspaceOperations, marketplaceOperations],
   };
 }

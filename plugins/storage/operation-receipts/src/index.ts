@@ -27,9 +27,10 @@ const toEvent = (r: OperationReceipt) => ({
 export function createPostgresOperationReceipts(): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "operation-receipts-postgres",
-      requires: [eventLog.name],
-      provides: [operationReceipts.name],
+      requires: [eventLog],
+      provides: [operationReceipts],
     },
     setup(ctx): void {
       const log = ctx.get(eventLog);

@@ -17,7 +17,7 @@ export function createEntityComponent(options: EntityPluginOptions): Plugin {
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
   const now = options.now ?? (() => new Date().toISOString());
   return {
-    manifest: { id: "system.entity.component", requires: [graph.name], provides: [entityComponent.name] },
+    manifest: { version: "0.1.0", id: "system.entity.component", requires: [graph], provides: [entityComponent] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

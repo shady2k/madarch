@@ -155,9 +155,12 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
       }),
     ],
     grants: {
-      "workspace-storage": { provide: ["workspace.state"] },
-      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
-      operations: { read: [workspaceOperations.name], provide: ["operations"] },
+      "workspace-storage": { provide: [{ name: "workspace.state", version: "1.0.0" }] },
+      workspace: {
+        read: [marketplaceCatalog, { name: "workspace.state", version: "1.0.0" }],
+        provide: [workspaceOperations],
+      },
+      operations: { read: [workspaceOperations], provide: [{ name: "operations", version: "1.0.0" }] },
     },
   });
   await kernel.start();

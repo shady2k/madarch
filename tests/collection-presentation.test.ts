@@ -44,9 +44,9 @@ for (const [prefix, token, create, title, summary] of cases) {
     const kernel = createKernel({
       plugins: [createMemoryGraph().plugin, create({ resolveScope }), createOperations({ host, providers })],
       grants: {
-        "memory-graph": { read: [], provide: [graph.name] },
-        operations: { read: [token.name], provide: [operations.name] },
-        [`system.entity.${prefix}`]: { read: [graph.name], provide: [token.name] },
+        "memory-graph": { read: [], provide: [graph] },
+        operations: { read: [token], provide: [operations] },
+        [`system.entity.${prefix}`]: { read: [graph], provide: [token] },
       },
     });
     await kernel.start();

@@ -48,10 +48,12 @@ async function boot(graphHarness: ReturnType<typeof createMemoryGraph>, enableAd
     createOperations({ host, providers: enableAdr ? [taskBinding, adrBinding] : [taskBinding] }),
   ];
   const grants = {
-    "memory-graph": { read: [], provide: ["graph"] },
-    "system.entity.task": { read: ["graph"], provide: [entityTask.name] },
-    ...(enableAdr ? { "system.entity.adr": { read: ["graph"], provide: [entityAdr.name] } } : {}),
-    operations: { read: [entityTask.name, entityAdr.name], provide: [operations.name] },
+    "memory-graph": { read: [], provide: [{ name: "graph", version: "1.0.0" }] },
+    "system.entity.task": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityTask] },
+    ...(enableAdr
+      ? { "system.entity.adr": { read: [{ name: "graph", version: "1.0.0" }], provide: [entityAdr] } }
+      : {}),
+    operations: { read: [entityTask, entityAdr], provide: [operations] },
   };
   const kernel = createKernel({ plugins, grants });
   await kernel.start();

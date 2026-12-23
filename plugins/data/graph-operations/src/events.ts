@@ -18,14 +18,21 @@ const schema = z
   .strict();
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
 export type TranslationHost = { ownerOperations: (g: Graph, p: readonly string[]) => readonly Group[] };
+const eventsManifest = (optional: Plugin["manifest"]["requires"]): Plugin["manifest"] => ({
+  version: "0.1.0",
+  id: "events-operations",
+  requires: [graph, operationRegistry],
+  optional,
+  provides: [],
+});
 export const createEventsOperationsPlugin = (
   resolveScope: (c: OperationContext) => Scope,
   translation?: ServiceToken<TranslationHost>,
   ownerPrefixes: readonly string[] = [],
 ): Plugin => {
-  const optional = translation ? [translation.name] : [];
+  const optional = translation ? [translation] : [];
   return {
-    manifest: { id: "events-operations", requires: [graph.name, operationRegistry.name], optional, provides: [] },
+    manifest: eventsManifest(optional),
     setup(ctx) {
       const [backend, reg] = [ctx.get(graph), ctx.get(operationRegistry)];
       if (!backend || !reg) throw new Error("Missing graph or operation registry");

@@ -4,7 +4,7 @@ import { mcp } from "../packages/contracts/mcp/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 
-const kernel = createKernel({ plugins: [createMcp()], grants: { mcp: { read: [], provide: [mcp.name] } } });
+const kernel = createKernel({ plugins: [createMcp()], grants: { mcp: { read: [], provide: [mcp] } } });
 beforeAll(() => kernel.start());
 afterAll(() => kernel.stop());
 const handle = (request: Request, ops: Operations) => kernel.use(mcp, ({ http }) => http.handle(request, ops));

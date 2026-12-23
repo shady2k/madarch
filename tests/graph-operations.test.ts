@@ -128,7 +128,7 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
 }
 function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
   const store: Plugin = {
-    manifest: { id: "graph-storage-test", requires: [], provides: [graphStorage.name] },
+    manifest: { version: "0.1.0", id: "graph-storage-test", requires: [], provides: [graphStorage] },
     setup: (ctx) => {
       ctx.provide(graphStorage, createMemoryStorage(hooks));
     },
@@ -144,10 +144,10 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
       }),
     ],
     grants: {
-      "graph-storage-test": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-      "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
-      operations: { read: [graphOperations.name], provide: [operations.name] },
+      "graph-storage-test": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
+      operations: { read: [graphOperations], provide: [operations] },
     },
   });
 }

@@ -90,9 +90,9 @@ function excerptProvider(git: SourceProvider, ops: Operations): OperationProvide
   return { ...binding, operations: [operation] };
 }
 export function createSourceExcerpt(): Plugin {
-  const requires = [gitSource.name, operations.name, operationRegistry.name];
+  const requires = [gitSource, operations, operationRegistry];
   return {
-    manifest: { id: "source-excerpt", requires, provides: [] },
+    manifest: { version: "0.1.0", id: "source-excerpt", requires, provides: [] },
     setup(ctx) {
       const git = ctx.get(gitSource);
       const ops = ctx.get(operations);

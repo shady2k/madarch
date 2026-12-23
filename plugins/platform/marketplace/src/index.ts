@@ -152,10 +152,10 @@ export function createMarketplace(opts: MarketOpts) {
   const service = marketplaceService(opts, src, net, () => getFiles(), cache);
   const plugin: Plugin = {
     manifest: {
+      version: "0.1.0",
       id: "marketplace",
-      description: "Built-in and external plugin and template catalog",
-      requires: [network.name, marketplaceFiles.name],
-      provides: [marketplaceOperations.name, marketplaceCatalog.name],
+      requires: [network, marketplaceFiles],
+      provides: [marketplaceOperations, marketplaceCatalog],
     },
     setup(ctx) {
       cache.builtin = undefined;

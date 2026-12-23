@@ -66,9 +66,9 @@ async function invoke(request: Request, url: URL, operations: Operations): Promi
 }
 function publicPlugins(host: WebHost) {
   const health = host.health();
-  return host.plugins().map(({ id, description, requires, optional, provides }) => ({
+  return host.plugins().map(({ id, version, requires, optional, provides }) => ({
     id,
-    description,
+    version,
     requires,
     optional,
     provides,

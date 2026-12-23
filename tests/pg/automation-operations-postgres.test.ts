@@ -65,9 +65,9 @@ void test("automation registry persists rules and rejects unauthorized writes an
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage.name], provide: [automationStore.name] },
-      "automation-operations": { read: [automationStore.name], provide: [automationOperations.name] },
-      operations: { read: [automationOperations.name], provide: [operations.name] },
+      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "automation-operations": { read: [automationStore], provide: [automationOperations] },
+      operations: { read: [automationOperations], provide: [operations] },
     },
   });
   await kernel.start();
