@@ -12,16 +12,16 @@ const ok = (r: Row | undefined, keys: readonly string[]) => (r && keys.every((k)
 const readItem = (v: unknown) => {
   const row = record(v);
   const operation = str(row?.operation);
-  if (!row || !operation) return [];
+  if (!row || !operation) return undefined;
   const labelKey = str(row.labelKey);
-  if (row.kind === "link" && labelKey) return [{ kind: "link" as const, operation, labelKey, query: smap(row.query) }];
-  if (row.kind === "list") return [{ kind: "list" as const, operation, input: record(row.input), fallbackInput: record(row.fallbackInput) }];
-  return [];
+  if (row.kind === "link" && labelKey) return { kind: "link" as const, operation, labelKey, query: smap(row.query) };
+  if (row.kind === "list") return { kind: "list" as const, operation, input: record(row.input), fallbackInput: record(row.fallbackInput) };
+  return undefined;
 };
 
 const readSec = (v: unknown) => {
   const s = ok(record(v), ["key", "labelKey"]);
-  return s && Array.isArray(s.items) ? [{ key: strOf(s, "key"), labelKey: strOf(s, "labelKey"), items: s.items.flatMap(readItem) }] : [];
+  return s && Array.isArray(s.items) ? [{ key: strOf(s, "key"), labelKey: strOf(s, "labelKey"), items: s.items.flatMap((i) => readItem(i) ?? []) }] : [];
 };
 
 export function parseHomeConfig(raw: unknown) {
