@@ -85,16 +85,23 @@ export const bootLocalization: BrowserLocalization["start"] = async (input) => {
   stop = mountRuntime(engine, overlays, available);
   return cleanup;
 };
+function addBundles(engine: i18n, overlays: Overlays, namespace: string, dictionaries: Dictionaries) {
+  for (const [code, entries] of Object.entries(dictionaries)) {
+    engine.addResourceBundle(code, namespace, entries, true, false);
+  }
+  for (const [code, entries] of Object.entries(overlays[namespace] ?? {})) {
+    const language = canonical(code);
+    if (language) engine.addResourceBundle(language, namespace, entries, true, true);
+  }
+}
 function createTranslator(engine: i18n, overlays: Overlays) {
-  const loaded = new Set<string>();
+  const loaded = new Map<string, WeakSet<Dictionaries>>();
   return (namespace: string, dictionaries: Dictionaries, key: string, values?: Values): string => {
-    if (!loaded.has(namespace)) {
-      for (const [code, entries] of Object.entries(dictionaries)) engine.addResourceBundle(code, namespace, entries);
-      for (const [code, entries] of Object.entries(overlays[namespace] ?? {})) {
-        const language = canonical(code);
-        if (language) engine.addResourceBundle(language, namespace, entries, true, true);
-      }
-      loaded.add(namespace);
+    const seen = loaded.get(namespace) ?? new WeakSet<Dictionaries>();
+    if (!loaded.has(namespace)) loaded.set(namespace, seen);
+    if (!seen.has(dictionaries)) {
+      addBundles(engine, overlays, namespace, dictionaries);
+      seen.add(dictionaries);
     }
     const count = values?.count === undefined ? {} : { count: Number(values.count) };
     return engine.t(key, { ns: namespace, replace: values, ...count, defaultValue: key });

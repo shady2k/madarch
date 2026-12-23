@@ -83,3 +83,24 @@ test("resolves the saved locale, applies overlays and reports live language chan
     installLocalization(priorRuntime);
   }
 });
+
+test("loads additional dictionaries into an already-seen namespace and preserves overlays", async () => {
+  const priorRuntime = localization();
+  const { saved, reset } = stubBrowser();
+  try {
+    saved.set("madarch.language", "ru");
+    await bootLocalization({ "page.settings": { ru: { "custom-overlay": "Из оверлея" } } });
+    const partial = messages("page.settings", { en: { title: "Settings" }, ru: { title: "Настройки" } });
+    expect(partial("title")).toBe("Настройки");
+
+    const full = messages("page.settings", {
+      en: { title: "Settings", "tab-admin": "Administration", "custom-overlay": "From dict" },
+      ru: { title: "Настройки", "tab-admin": "Администрирование", "custom-overlay": "Из словаря" },
+    });
+    expect(full("tab-admin")).toBe("Администрирование");
+    expect(full("custom-overlay")).toBe("Из оверлея");
+  } finally {
+    reset();
+    installLocalization(priorRuntime);
+  }
+});

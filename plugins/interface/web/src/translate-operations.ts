@@ -14,7 +14,7 @@ export function translateNavPages(pages: NavPages): NavPages {
 
 export function translatePage(pageId: string, page: UiPageDefinition): UiPageDefinition {
   if (!page.locales?.en?.title) return page;
-  const translate = messages(`page.${pageId}`, page.locales);
+  const translate = messages(`page-meta.${pageId}`, page.locales);
   return { ...page, title: translate("title") };
 }
 
