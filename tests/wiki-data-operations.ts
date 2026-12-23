@@ -7,6 +7,7 @@ import {
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -31,7 +32,7 @@ export async function withOperations(
     createMemoryGraphStorage(),
     createGraph(),
     ...entities.map(([, , plugin]) => plugin),
-    createOperations({ host, providers }),
+    createOperations({ host, providers, validator: createContractValidator() }),
   ];
   const grants = Object.fromEntries(
     plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
