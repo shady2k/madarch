@@ -1,0 +1,177 @@
+import { Component, type ReactElement, type ReactNode } from "react";
+import {
+  validateLayout,
+  type LayoutAvailable,
+  type LayoutNode,
+  type UiAlertProps,
+  type UiComponentContext,
+  type UiLayout,
+  type UiObjectBinding,
+  type UiObjectCardContext,
+  type UiObjectModel,
+} from "@madarch/contract-ui";
+import type { ObjectEditActions } from "./edit-actions.tsx";
+import { t } from "./messages.ts";
+import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+
+interface BoundaryProps {
+  readonly resetKey: string;
+  readonly onError: (error: Error) => void;
+  readonly fallback: ReactNode;
+  readonly children: ReactNode;
+}
+interface BoundaryState {
+  readonly failedKey?: string;
+}
+
+export class LayoutErrorBoundary extends Component<BoundaryProps, BoundaryState> {
+  override state: BoundaryState = {};
+
+  static getDerivedStateFromError(): BoundaryState {
+    return { failedKey: "__failed__" };
+  }
+
+  override componentDidCatch(error: Error): void {
+    this.setState({ failedKey: this.props.resetKey });
+    this.props.onError(error);
+  }
+
+  override render(): ReactNode {
+    if (this.state.failedKey === this.props.resetKey || this.state.failedKey === "__failed__") {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+interface LayoutSharedProps {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly binding: UiObjectBinding;
+  readonly actions?: ObjectEditActions;
+}
+
+export function BaseLayoutView({ context, model, binding, actions }: LayoutSharedProps): ReactElement {
+  const extra = actions ? { actions } : {};
+  return (
+    <div
+      className="ui-object-page flex min-w-0 flex-col gap-4"
+      data-layout-mode="base"
+      data-entity-kind={model.ref.entityKind}
+    >
+      <TitleRegion context={context} model={model} binding={binding} {...extra} />
+      <PropertiesRegion context={context} model={model} binding={binding} {...extra} />
+      <BodyRegion context={context} model={model} binding={binding} />
+      <RelationsRegion context={context} model={model} {...extra} />
+    </div>
+  );
+}
+
+function collectHoistedFields(node: LayoutNode, out: Set<string>): void {
+  if (node.kind === "field") out.add(node.field);
+  else if (node.kind === "group") {
+    for (const child of node.children) collectHoistedFields(child, out);
+  }
+}
+
+interface CustomNodeProps extends LayoutSharedProps {
+  readonly node: LayoutNode;
+  readonly hoistedFields: ReadonlySet<string>;
+  readonly card: UiObjectCardContext;
+  readonly onFallback: (reason: string) => void;
+}
+
+function renderExtensionNode(p: CustomNodeProps & { readonly extensionId: string }): ReactElement {
+  const entry = p.context.objectExtensions?.find((e) => e.extensionId === p.extensionId);
+  const compId = entry?.extension.node.componentId;
+  if (!entry || !compId || !p.context.renderObjectExtension) {
+    p.onFallback(`unavailable-extension:${p.extensionId}`);
+    return <div data-instance-id={p.node.instanceId} />;
+  }
+  if (p.context.hasReactComponent && !p.context.hasReactComponent(compId)) {
+    p.onFallback(`disabled-component:${compId}`);
+    return <div data-instance-id={p.node.instanceId} />;
+  }
+  return (
+    <div data-instance-id={p.node.instanceId} data-extension-id={p.extensionId}>
+      {p.context.renderObjectExtension(entry.extension.node, p.card, p.node.instanceId)}
+    </div>
+  );
+}
+
+function renderRegionNode(
+  p: CustomNodeProps & { readonly region: "title" | "properties" | "body" | "relations" },
+): ReactElement {
+  const { context, model, binding, hoistedFields, actions, region } = p;
+  const extra = actions ? { actions } : {};
+  if (region === "title") return <TitleRegion context={context} model={model} binding={binding} {...extra} />;
+  if (region === "properties")
+    return (
+      <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
+    );
+  if (region === "body") return <BodyRegion context={context} model={model} binding={binding} />;
+  return <RelationsRegion context={context} model={model} {...extra} />;
+}
+
+function renderFieldNode(p: CustomNodeProps & { readonly field: string; readonly format: string }): ReactElement {
+  const value = p.model.properties[p.field];
+  if (value === undefined) return <div data-instance-id={p.node.instanceId} />;
+  return (
+    <div data-instance-id={p.node.instanceId} data-field={p.field}>
+      <FormatValue context={p.context} format={p.format} value={value} strict onMissingComponent={p.onFallback} />
+    </div>
+  );
+}
+
+function CustomNodeView(p: CustomNodeProps): ReactElement {
+  const { node } = p;
+  if (node.kind === "region") return renderRegionNode({ ...p, region: node.region });
+  if (node.kind === "field") return renderFieldNode({ ...p, field: node.field, format: node.format });
+  if (node.kind === "extension") return renderExtensionNode({ ...p, extensionId: node.extensionId });
+  const cls = node.axis === "row" ? "flex min-w-0 flex-row flex-wrap gap-4" : "flex min-w-0 flex-col gap-4";
+  return (
+    <div className={cls} data-instance-id={node.instanceId}>
+      {node.children.map((child) => (
+        <CustomNodeView key={child.instanceId} {...p} node={child} />
+      ))}
+    </div>
+  );
+}
+
+export function CustomLayoutView(
+  p: LayoutSharedProps & {
+    readonly layout: UiLayout;
+    readonly available: LayoutAvailable;
+    readonly card: UiObjectCardContext;
+    readonly onFallback: (reason: string) => void;
+  },
+): ReactElement {
+  const extra = p.actions ? { actions: p.actions } : {};
+  const checked = validateLayout(p.layout, p.model.schema, p.available);
+  if (!checked.ok) return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} {...extra} />;
+  const hoistedFields = new Set<string>();
+  collectHoistedFields(checked.layout.root, hoistedFields);
+  return (
+    <div
+      className="ui-object-page flex min-w-0 flex-col gap-4"
+      data-layout-mode="custom"
+      data-entity-kind={p.model.ref.entityKind}
+    >
+      <CustomNodeView
+        node={checked.layout.root}
+        context={p.context}
+        model={p.model}
+        binding={p.binding}
+        hoistedFields={hoistedFields}
+        card={p.card}
+        {...extra}
+        onFallback={p.onFallback}
+      />
+    </div>
+  );
+}
+
+export function PageFallbackAlert({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return <Alert variant="problem">{t("page-error")}</Alert>;
+}

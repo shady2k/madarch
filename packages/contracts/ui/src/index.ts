@@ -1,0 +1,152 @@
+export type {
+  RelationReference,
+  Renderer,
+  UiComponentContext,
+  UiComponentRender,
+  UiComponentType,
+  UiFramework,
+  UiReactComponent,
+  UiReactComponentProps,
+  UiReactPageComponent,
+  UiReactPageProps,
+  UiSlots,
+  UiRenderOptions,
+} from "./runtime.ts";
+import type { UiComponentNode, UiPageDefinition } from "./page.ts";
+import type { UiModule, UiToken } from "./contribution.ts";
+export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
+import type { Plugin } from "@madarch/plugin-api";
+
+export {
+  cn,
+  readProvenance,
+  provenanceProps,
+  createRequestId,
+  invokeFormWrite,
+  FACET_CLASSES,
+  facetForGroup,
+  hashHref,
+  record,
+  route,
+  text,
+  type UiFacet,
+} from "./helpers.ts";
+export { colorTheme, installColorTheme, type ColorTheme, type UiColorTheme } from "./theme.ts";
+export type {
+  UiCollectionBinding,
+  UiComponentNode,
+  UiDataBinding,
+  UiPageDefaultRule,
+  UiPageDefinition,
+  UiObjectCardContext,
+  UiObjectExtension,
+  UiPageNavigation,
+  UiPageRoute,
+} from "./page.ts";
+export type {
+  UiAlertProps,
+  UiAlertVariant,
+  UiChoiceMenuOption,
+  UiChoiceMenuProps,
+  UiFieldLabelProps,
+  UiFormProps,
+  UiTabItem,
+  UiTabsProps,
+  UiTextareaProps,
+} from "./form-components.ts";
+export type {
+  UiAriaBool,
+  UiBadgeProps,
+  UiBadgeVariant,
+  UiButtonProps,
+  UiSkeletonProps,
+  UiEventsProps,
+  UiDiagramFrameProps,
+  UiReadingContentProps,
+  UiButtonSize,
+  UiButtonVariant,
+  UiHtmlProps,
+  UiIconProps,
+  UiInputChangeEvent,
+  UiInputProps,
+  UiInputType,
+  UiPageHeaderProps,
+  UiRef,
+  UiSheetProps,
+  UiSheetSide,
+} from "./components.ts";
+
+export type {
+  UiSearchProps,
+  UiShellLabels,
+  UiShellProps,
+  UiSidebarProps,
+  UiSpaceSwitcherProps,
+} from "./shell-components.ts";
+
+type PageOverrides = Readonly<Partial<Pick<UiPageDefinition, "id" | "route" | "nav">>>;
+
+function overridePage(definition: UiPageDefinition, overrides: PageOverrides): UiPageDefinition {
+  const { nav, route, ...page } = overrides;
+  return {
+    ...definition,
+    ...page,
+    ...(nav && { nav: { ...definition.nav, ...nav } }),
+    ...(route && { route: { ...definition.route, ...route } }),
+  };
+}
+
+export function uiPlugin(
+  token: UiToken,
+  module: UiModule | readonly UiModule[],
+): Plugin & {
+  withNodeProps(componentId: string, props: NonNullable<UiComponentNode["props"]>, page?: PageOverrides): Plugin;
+} {
+  return {
+    withNodeProps(componentId, props, page) {
+      const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];
+      return uiPlugin(
+        token,
+        modules.map((item) => {
+          if (item.slot !== "page" || !item.page.nodes.some((node) => node.componentId === componentId)) return item;
+          const nodes = item.page.nodes.map((node) =>
+            node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
+          );
+          const definition = { ...item.page, nodes };
+          const updated = page ? overridePage(definition, page) : definition;
+          return { ...item, pageId: page?.id ?? item.pageId, page: updated };
+        }),
+      );
+    },
+    manifest: { id: token.name, requires: [], provides: [token] },
+    setup(context) {
+      context.provide(token, module);
+    },
+  };
+}
+
+export {
+  ownerPresentation,
+  readPresentation,
+  relationSources,
+  resolveRelationLabel,
+  schemaPresentation,
+  type UiPresentation,
+  type UiRelationDirection,
+  type UiRelationSourceMap,
+} from "./type-presentation.ts";
+
+export {
+  objectHrefForOperation,
+  parseTarget,
+  targetHref,
+  targetKey,
+  type UiActiveTab,
+  type UiTabState,
+  type UiTarget,
+} from "./target.ts";
+export type { JsonValue, LayoutNode, ObjectRef } from "@madarch/contract-object";
+export { resolveObjectBinding } from "./object.ts";
+export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
+export { selectLayout, validateLayout } from "./layout.ts";
+export type { LayoutAvailable } from "./layout.ts";

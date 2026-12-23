@@ -1,0 +1,14 @@
+{
+  "description": "Версия продукта, переданная пользователям, с набором изменений",
+  "field-name": "Название",
+  "field-notes": "Заметки о выпуске",
+  "field-released_at": "Дата выпуска",
+  "field-status": "Статус",
+  "menu": "Выпуски",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в",
+  "rel-hasDistributionArtifact:forward": "Содержит артефакт поставки",
+  "rel-hasDistributionArtifact:inverse": "Поставляется в",
+  "space": "Сущности",
+  "title": "Выпуск"
+}

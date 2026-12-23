@@ -1,0 +1,17 @@
+{
+  "description": "Исход выполнения одного теста за один запуск со временем и длительностью",
+  "field-duration": "Длительность (мс)",
+  "field-executedAt": "Время запуска",
+  "field-outcome": "Исход",
+  "menu": "Результаты тестов",
+  "rel-evidences:forward": "Подтверждает",
+  "rel-evidences:inverse": "Подтверждается",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-test-result-test:forward": "Результат теста",
+  "rel-test-result-test:inverse": "Имеет результат теста",
+  "space": "Сущности",
+  "title": "Результат теста"
+}
