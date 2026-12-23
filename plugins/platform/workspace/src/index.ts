@@ -30,7 +30,7 @@ function workspacePlugin(
       ctx.effect(() => bindStorage(state));
       const catalog = catalogLookup(ctx);
       ctx.effect(() => install(catalog));
-      const operations = [...readOps(options.store), ...writeOps(options, catalog)];
+      const operations = [...readOps(options, catalog), ...writeOps(options, catalog)];
       ctx.provide(workspaceOperations, Object.freeze({ owner: "workspace", prefix: "workspace", operations }));
     },
   };
@@ -63,6 +63,6 @@ export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { rea
     template: (id: string) => (id ? store.get(id)?.template : undefined),
     lastWorkspaceId: () => store.lastWorkspaceId(),
     contentLanguage: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.contentLanguage : undefined),
-    enabledPlugins: (id: string) => enabledPlugins(store, id, catalog),
+    enabledPlugins: (id: string) => enabledPlugins(store, id, catalog, options.policy ?? {}),
   };
 }

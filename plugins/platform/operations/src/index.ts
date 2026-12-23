@@ -11,7 +11,7 @@ type Opts = {
   ruleHost?: (a: O.RuleAuthority) => A.Host | undefined;
   providers?: readonly R.ProviderBinding[];
   allowRegistration?: boolean;
-  providerAvailability?: (ws: string) => (o: string) => boolean;
+  providerAvailability?: (ws: string) => (o: string, name: string) => boolean;
   receiptSinkToken?: ServiceToken<ReceiptSink>;
   onReceipt?: ReceiptSink;
   validator?: { compile: (schema: unknown) => (input: unknown) => void; assertInput: (input: unknown) => void };
@@ -65,7 +65,8 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
   const sig = AbortSignal.any(sigs);
   const verify = () => {
     A.verifyAccess(opt.host, state, e.permission, e.scope, access, watcher.signal);
-    if (opt.providerAvailability?.(access.workspaceId)(e.descriptor.owner) === false) throw new Error(A.ERR_NOT_FOUND);
+    if (opt.providerAvailability?.(access.workspaceId)(e.descriptor.owner, name) === false)
+      throw new Error(A.ERR_NOT_FOUND);
   };
   const check = () => {
     verify();

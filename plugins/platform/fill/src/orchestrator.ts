@@ -12,6 +12,7 @@ type FillRt = AgentRt & {
   ops: Operations;
   producers: readonly FP.AnyProducer[];
   lifecycle: AbortSignal;
+  producerEnabled?: ((workspaceId: string, producerId: string) => boolean) | undefined;
   resolveSource?: ResolveSrc | undefined;
 };
 const pSig = (b: AbortSignal, ms?: number) =>
@@ -107,10 +108,12 @@ const mkState = (rt: FillRt, signal: AbortSignal, rp?: RunPrincipal, inv?: Opera
 };
 const stepIn = (i: F.FillRunInput, p: FP.AnyProducer, sha: string) =>
   p.mode === "agent" && sha ? { ...i, source: { ...i.source, commitSha: sha } } : i;
+const workspaceProducers = (rt: FillRt, id: string | undefined) =>
+  id === undefined || !rt.producerEnabled ? rt.producers : rt.producers.filter((p) => rt.producerEnabled?.(id, p.id));
 function producersFor(rt: FillRt, input: F.FillRunInput) {
-  const requested = input.producers ?? (input.mode === "agent" ? rt.producers.map((p) => p.id) : undefined);
-  const eligible =
-    input.mode === "deterministic" ? rt.producers.filter((p) => p.mode === "deterministic") : rt.producers;
+  const producers = workspaceProducers(rt, input.scope.graphId);
+  const requested = input.producers ?? (input.mode === "agent" ? producers.map((p) => p.id) : undefined);
+  const eligible = input.mode === "deterministic" ? producers.filter((p) => p.mode === "deterministic") : producers;
   const result = FP.selectProducers(eligible, requested);
   if (input.mode === "agent" && !result.selected.some((p) => p.mode === "agent"))
     throw new Error("No agent fill producer is available");
@@ -150,7 +153,7 @@ async function executeRun(
 }
 export function createFillService(rt: FillRt) {
   const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
-  const ordered = FP.sortProducers(rt.producers);
+  const ordered = (workspaceId?: string) => FP.sortProducers(workspaceProducers(rt, workspaceId));
   const active = () => new Set(discoverKinds(rt.ops).writable.keys());
   async function runP(input: F.FillRunInput, signal: AbortSignal, rp?: RunPrincipal, inv?: Operations["invoke"]) {
     const st = states.get(input.scope.graphId) ?? { running: 0, runs: 0 };
@@ -166,8 +169,9 @@ export function createFillService(rt: FillRt) {
     }
   }
   return {
-    producers: () => Object.freeze(ordered.map((p) => FP.describeProducer(p, active()))),
-    plan: (ids?: readonly string[]) => FP.buildPlan(ordered, active(), ids),
+    producers: (workspaceId?: string) =>
+      Object.freeze(ordered(workspaceId).map((p) => FP.describeProducer(p, active()))),
+    plan: (ids?: readonly string[], workspaceId?: string) => FP.buildPlan(ordered(workspaceId), active(), ids),
     run: (i: F.FillRunInput, s: AbortSignal) => runP(i, s),
     runWithPrincipal: runP,
     status: (gid: string) =>
