@@ -70,8 +70,7 @@ function extractQueryItems(raw: unknown): readonly unknown[] {
   return Array.isArray(items) ? items : [];
 }
 
-function collectQueryHrefs(items: readonly unknown[], entityKind: string): ReadonlyMap<string, string> {
-  const out = new Map<string, string>();
+function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], entityKind: string): void {
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
@@ -80,7 +79,6 @@ function collectQueryHrefs(items: readonly unknown[], entityKind: string): Reado
       out.set(srcOp, targetHref({ kind: "object", ref: { entityKind, id } }));
     }
   }
-  return out;
 }
 
 export async function loadQueryHrefs(
@@ -89,10 +87,15 @@ export async function loadQueryHrefs(
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, string>> {
   const rowsKinds = new Set(operations.filter((o) => o.objectRole === "rows" && o.entityKind).map((o) => o.entityKind));
-  const listOp = operations.find((o) => o.collection && o.entityKind && rowsKinds.has(o.entityKind));
-  if (!listOp?.entityKind) return new Map();
-  const raw = await invoke(listOp.name, { limit: 200 }, signal).catch(() => null);
-  return collectQueryHrefs(extractQueryItems(raw), listOp.entityKind);
+  const lists = operations.flatMap(({ collection, entityKind, name }) =>
+    collection && entityKind && rowsKinds.has(entityKind) ? [{ name, entityKind }] : [],
+  );
+  const results = await Promise.all(lists.map(({ name }) => invoke(name, { limit: 200 }, signal).catch(() => null)));
+  const hrefs = new Map<string, string>();
+  for (const [index, list] of lists.entries()) {
+    collectQueryHrefs(hrefs, extractQueryItems(results[index]), list.entityKind);
+  }
+  return hrefs;
 }
 
 export function targetKey(target: UiTarget, space = ""): string {

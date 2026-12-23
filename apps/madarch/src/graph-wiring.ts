@@ -140,6 +140,7 @@ type WiringOptions = {
   startup?: Parameters<typeof createOperations>[0]["startup"];
   onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
   builtinCatalog?: Parameters<typeof buildStartWiring>[3];
+  initializeWorkspace?: () => Promise<void>;
 };
 export function buildRuntimeWiring(
   host: Host,
@@ -149,7 +150,7 @@ export function buildRuntimeWiring(
 ) {
   const { worker = serve, ruleHost: override, onReceipt, startup, builtinCatalog } = options;
   const available = new Set<string>();
-  const start = buildStartWiring(host, process.env, available, builtinCatalog);
+  const start = buildStartWiring(host, process.env, available, builtinCatalog, options.initializeWorkspace);
   const graph =
     graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
   const isPg = graphMode === "postgres";

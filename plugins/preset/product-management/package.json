@@ -18,6 +18,9 @@
     ],
     "plugins": [
       "graph",
+      "data-collection",
+      "data-query",
+      "saved-view",
       "task",
       "requirement",
       "use-case",

@@ -14,7 +14,7 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "entity-query",
+    "id": "data-query",
     "requires": [
       "graph"
     ]
