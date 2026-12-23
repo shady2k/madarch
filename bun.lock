@@ -280,6 +280,9 @@
     },
     "packages/contracts/object": {
       "name": "@madarch/contract-object",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
     },
     "packages/contracts/operation-receipt": {
       "name": "@madarch/contract-operation-receipt",
@@ -353,7 +356,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
-        "zod": "4.6.7",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "packages/kernel": {
@@ -388,7 +391,6 @@
         "@madarch/contract-ai": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "@modelcontextprotocol/server": "2.6.0",
-        "zod": "4.6.7",
       },
     },
     "plugins/auth/local": {
