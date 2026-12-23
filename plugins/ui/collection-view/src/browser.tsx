@@ -25,12 +25,14 @@ function toggleSort(current: QuerySort | undefined, field: string): QuerySort {
 }
 
 function withoutFilter(spec: ViewSpec): ViewSpec {
-  const { filter: _removed, ...rest } = spec;
+  const { filter, ...rest } = spec;
+  void filter;
   return rest;
 }
 
 function withoutSort(spec: ViewSpec): ViewSpec {
-  const { sort: _removed, ...rest } = spec;
+  const { sort, ...rest } = spec;
+  void sort;
   return rest;
 }
 

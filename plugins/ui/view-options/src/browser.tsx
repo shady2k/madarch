@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import {
   type UiButtonProps,
   type UiComponentContext,
@@ -58,24 +58,24 @@ export default function ViewOptionsComponent({
   props,
 }: UiReactComponentProps<UiViewOptionsProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewOptionsProps;
-  return (
-    <div className="ui-view-options flex flex-col gap-3" data-testid="view-options">
-      <OptionGroup
-        context={context}
-        label={t("display")}
-        prefix="view-mode"
-        current={raw.display}
-        items={MODES.map((m) => ({ id: m.id, label: t(m.key) }))}
-        onChange={raw.onDisplayChange}
-      />
-      <OptionGroup
-        context={context}
-        label={t("density")}
-        prefix="view-density"
-        current={raw.density}
-        items={DENSITIES.map((d) => ({ id: d.id, label: t(d.key) }))}
-        onChange={raw.onDensityChange}
-      />
-    </div>
+  return createElement(
+    "div",
+    { className: "ui-view-options flex flex-col gap-3", "data-testid": "view-options" },
+    <OptionGroup
+      context={context}
+      label={t("display")}
+      prefix="view-mode"
+      current={raw.display}
+      items={MODES.map((m) => ({ id: m.id, label: t(m.key) }))}
+      onChange={raw.onDisplayChange}
+    />,
+    <OptionGroup
+      context={context}
+      label={t("density")}
+      prefix="view-density"
+      current={raw.density}
+      items={DENSITIES.map((d) => ({ id: d.id, label: t(d.key) }))}
+      onChange={raw.onDensityChange}
+    />,
   );
 }

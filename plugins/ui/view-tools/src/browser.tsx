@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import {
   type UiButtonProps,
   type UiComponentContext,
@@ -53,25 +53,28 @@ function ToolButtons({
 export default function ViewToolsComponent({ context, props }: UiReactComponentProps<UiViewToolsProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewToolsProps;
   const Input = context.component<UiInputProps>("ui.input");
-  return (
-    <div className="ui-view-tools flex min-w-0 flex-wrap items-center justify-between gap-2" data-testid="view-tools">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <Input
-          type="search"
-          aria-label={t("search-placeholder")}
-          placeholder={t("search-placeholder")}
-          value={raw.search}
-          className="w-full min-w-[140px] max-w-[320px]"
-          data-testid="view-search-input"
-          onChange={(e) => {
-            raw.onSearch(e.target.value);
-          }}
-        />
-        <span className="shrink-0 whitespace-nowrap text-meta text-muted" data-testid="view-count">
-          {t("count", { shown: raw.shownCount, total: raw.totalCount })}
-        </span>
-      </div>
-      <ToolButtons context={context} raw={raw} />
-    </div>
+  return createElement(
+    "div",
+    {
+      className: "ui-view-tools flex min-w-0 flex-wrap items-center justify-between gap-2",
+      "data-testid": "view-tools",
+    },
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      <Input
+        type="search"
+        aria-label={t("search-placeholder")}
+        placeholder={t("search-placeholder")}
+        value={raw.search}
+        className="w-full min-w-[140px] max-w-[320px]"
+        data-testid="view-search-input"
+        onChange={(e) => {
+          raw.onSearch(e.target.value);
+        }}
+      />
+      <span className="shrink-0 whitespace-nowrap text-meta text-muted" data-testid="view-count">
+        {t("count", { shown: raw.shownCount, total: raw.totalCount })}
+      </span>
+    </div>,
+    <ToolButtons context={context} raw={raw} />,
   );
 }
