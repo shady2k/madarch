@@ -101,23 +101,13 @@ module.exports = {
       { path: "^(packages|plugins|apps)/", pathNot: `${K}composition\\.ts$` },
       { path: "@deepseek-ai/cordis" },
     ),
-    err(
-      "plugin-api-self-contained",
-      { path: "^packages/plugin-api/" },
-      { pathNot: `^(${own("packages/plugin-api")})` },
-    ),
+    pb("plugin-api-self-contained", "packages/plugin-api"),
     err(
       "kernel-only-plugin-api",
       { path: K },
       { pathNot: `^(${own("packages/kernel")}|${API}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$)` },
     ),
-    ...CONTRACTS.map(([n, x]) =>
-      b(
-        `contract-${n}-boundary`,
-        `^packages/contracts/${n}/`,
-        `^(${own(`packages/contracts/${n}`)}|${API}${x ? `|${x}` : ""})`,
-      ),
-    ),
+    ...CONTRACTS.map(([n, x]) => pb(`contract-${n}-boundary`, `packages/contracts/${n}`, x ? `${API}|${x}` : API)),
     pb("entity-runtime-boundary", "packages/entity-runtime", `${API}|${GR}|${OP}`),
     b("graph-query-boundary", "^packages/graph-query/", `^(${own("packages/graph-query")}|${GR}|${OP}|${NM}zod($|/))`),
     pb("ai-run-support-boundary", "packages/ai-run-support", AI),
