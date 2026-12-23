@@ -20,8 +20,8 @@ const codeEntities = [
   ["symbol", entitySymbol, createEntitySymbol],
   ["database", entityDatabase, createEntityDatabase],
   ["table", entityTable, createEntityTable],
-  ["collection", entityCollection, createEntityCollection],
-  ["query", entityQuery, createEntityQuery],
+  ["data-collection", entityCollection, createEntityCollection],
+  ["data-query", entityQuery, createEntityQuery],
   ["saved-view", entitySavedView, createEntitySavedView],
 ] as const;
 

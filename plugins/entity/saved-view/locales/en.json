@@ -1,9 +1,9 @@
 {
   "description": "Saved view configuration for a collection or query",
   "field-isDefault": "Default view",
-  "field-key": "Key",
+  "field-slug": "Key",
   "field-settingsJson": "View settings",
-  "field-sourceId": "Source ID",
+  "field-targetId": "Source ID",
   "field-sourceKind": "Source kind",
   "field-title": "Title",
   "menu": "Saved views",

@@ -125,16 +125,16 @@ async function runCollectionRows(
   const node = (
     await readSnapshot(backend, resolveScope(context), signal, 50, { ids: [`node:${input.id}`] })
   ).nodes.get(input.id);
-  if (!node || node.entityType !== "collection") throw new Error("Collection not found");
+  if (!node || node.entityType !== "data-collection") throw new Error("Collection not found");
   const { desc, invoke } = resolveSourceDesc(node, context);
   return buildRowsResult(node, desc, await invoke(desc.name, { limit: 200 }, signal), input);
 }
 
 export function createCollectionRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
   return {
-    name: "collection.rows",
+    name: "data-collection.rows",
     description: "Execute collection read and return row-set result",
-    permission: "collection.read",
+    permission: "data-collection.read",
     entityKind: schema.kind,
     mode: "read",
     scope: "workspace",

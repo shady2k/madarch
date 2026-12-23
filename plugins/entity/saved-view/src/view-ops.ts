@@ -57,10 +57,10 @@ async function createView(
   const node = {
     id,
     entityType: "saved-view",
-    key,
+    slug: key,
     title: input.title,
     sourceKind: input.source.entityKind,
-    sourceId: input.source.id,
+    targetId: input.source.id,
     settingsJson: JSON.stringify(input.settings),
     isDefault: input.isDefault,
     version: 1,
@@ -73,7 +73,7 @@ async function createView(
 }
 
 const isSourceMatch = (n: Node, src: ObjectRef) =>
-  n.entityType === "saved-view" && n["sourceKind"] === src.entityKind && n["sourceId"] === src.id;
+  n.entityType === "saved-view" && n["sourceKind"] === src.entityKind && n["targetId"] === src.id;
 
 function listForSourceOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
   return {

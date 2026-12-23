@@ -95,7 +95,7 @@ function filterAndOrder(
 }
 
 function buildView(node: Node, sort: ViewSpec["sort"], settings?: ViewSpec): ViewSpec {
-  const cols = Array.isArray(node["columns"]) ? (node["columns"] as string[]) : undefined;
+  const cols = Array.isArray(node["defaultColumns"]) ? (node["defaultColumns"] as string[]) : undefined;
   return { ...(cols ? { columns: cols } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
@@ -147,7 +147,7 @@ async function runQueryRows(
   const input = parseRowsInput(raw);
   const scope = resolveScope(context);
   const node = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${input.id}`] })).nodes.get(input.id);
-  if (node?.entityType !== "query") throw new Error("Query not found");
+  if (node?.entityType !== "data-query") throw new Error("Query not found");
   const { reads, desc, invoke } = resolveSource(node, context);
   const parentIds = await resolveParentIds(backend, scope, node, input.contextRef, reads, invoke, signal);
   return assembleResult(node, desc, await invoke(desc.name, { limit: 200 }, signal), parentIds, input);
@@ -155,9 +155,9 @@ async function runQueryRows(
 
 export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
   return {
-    name: "query.rows",
+    name: "data-query.rows",
     description: "Execute query with optional required parent context and return row-set",
-    permission: "query.read",
+    permission: "data-query.read",
     entityKind: schema.kind,
     mode: "read",
     scope: "workspace",

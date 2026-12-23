@@ -1,9 +1,9 @@
 {
   "description": "Reusable entity query with optional parent context and filter",
-  "field-columns": "Columns",
+  "field-defaultColumns": "Columns",
   "field-description": "Description",
   "field-filterJson": "Filter",
-  "field-key": "Key",
+  "field-slug": "Key",
   "field-requiredParentKind": "Required parent kind",
   "field-requiredParentRelation": "Required parent relation",
   "field-sortJson": "Sort",

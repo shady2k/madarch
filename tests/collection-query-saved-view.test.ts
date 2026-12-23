@@ -22,8 +22,8 @@ const resolveScope = (c: OperationContext) => ({
 });
 
 const ALL_SPECS = [
-  ["collection", entityCollection, createEntityCollection],
-  ["query", entityQuery, createEntityQuery],
+  ["data-collection", entityCollection, createEntityCollection],
+  ["data-query", entityQuery, createEntityQuery],
   ["saved-view", entitySavedView, createEntitySavedView],
   ["block", entityBlock, createEntityBlock],
   ["milestone", entityMilestone, createEntityMilestone],
@@ -83,8 +83,8 @@ test("isolated plugin startup exposes objectRole metadata", async () => {
   const env = await bootEnv();
   try {
     const descs = await env.kernel.use(operations, (api) => api.describeAll?.() ?? []);
-    assert.equal(descs.find((d) => d.name === "collection.rows")?.objectRole, "rows");
-    assert.equal(descs.find((d) => d.name === "query.rows")?.objectRole, "rows");
+    assert.equal(descs.find((d) => d.name === "data-collection.rows")?.objectRole, "rows");
+    assert.equal(descs.find((d) => d.name === "data-query.rows")?.objectRole, "rows");
     assert.equal(descs.find((d) => d.name === "saved-view.list-for-source")?.objectRole, "views");
     assert.equal(descs.find((d) => d.name === "saved-view.save")?.objectRole, "save-view");
   } finally {
@@ -101,8 +101,8 @@ async function seedMilestones(env: Awaited<ReturnType<typeof bootEnv>>) {
   await env.call("task.relation.link", { requestId: env.req(), relationType: "partOf", fromId: t1, toId: m1 });
   await env.call("task.relation.link", { requestId: env.req(), relationType: "partOf", fromId: t2, toId: m1 });
   await env.call("task.relation.link", { requestId: env.req(), relationType: "partOf", fromId: t3, toId: m2 });
-  const qId = await createNode(env, "query", {
-    key: "ms:active-tasks",
+  const qId = await createNode(env, "data-query", {
+    slug: "ms:active-tasks",
     title: "Active milestone tasks",
     sourceOperation: "task.list",
     sourceKind: "task",
@@ -117,8 +117,8 @@ test("milestone scoped query filters by partOf + status OR empty, refuses unscop
   const env = await bootEnv();
   try {
     const { m1, t1, qId } = await seedMilestones(env);
-    await assert.rejects(() => env.call("query.rows", { id: qId }), /Operation failed/);
-    const rowsRes = await env.call<RowsResult>("query.rows", {
+    await assert.rejects(() => env.call("data-query.rows", { id: qId }), /Operation failed/);
+    const rowsRes = await env.call<RowsResult>("data-query.rows", {
       id: qId,
       contextRef: { entityKind: "milestone", id: m1 },
     });
@@ -128,7 +128,7 @@ test("milestone scoped query filters by partOf + status OR empty, refuses unscop
     const blkId = await createNode(env, "block", {
       name: "ms-tasks-embed",
       title: "Tasks",
-      embedSourceKind: "query",
+      embedSourceKind: "view.query",
       embedSourceId: qId,
     });
     await env.call("block.relation.link", { requestId: env.req(), relationType: "has-block", fromId: m1, toId: blkId });
@@ -150,13 +150,13 @@ test("standalone query pagination/sort reversal and idempotent defaults", async 
   try {
     for (const title of ["A-task", "B-task", "C-task"])
       await createNode(env, "task", { title, status: "todo", priority: "low" });
-    const qId = await createNode(env, "query", {
-      key: "all:tasks",
+    const qId = await createNode(env, "data-query", {
+      slug: "all:tasks",
       title: "All",
       sourceOperation: "task.list",
       sourceKind: "task",
     });
-    const asc = await env.call<RowsResult>("query.rows", {
+    const asc = await env.call<RowsResult>("data-query.rows", {
       id: qId,
       offset: 0,
       limit: 2,
@@ -164,16 +164,16 @@ test("standalone query pagination/sort reversal and idempotent defaults", async 
     });
     assert.equal(asc.total, 3);
     assert.equal(asc.rows[0]?.["title"], "A-task");
-    const desc = await env.call<RowsResult>("query.rows", {
+    const desc = await env.call<RowsResult>("data-query.rows", {
       id: qId,
       offset: 0,
       limit: 2,
       settings: { sort: { field: "title", direction: "desc" } },
     });
     assert.equal(desc.rows[0]?.["title"], "C-task");
-    const d1 = await env.call<{ queries: readonly { created: boolean }[] }>("query.ensure-defaults", { space: "ws" });
+    const d1 = await env.call<{ queries: readonly { created: boolean }[] }>("data-query.ensure-defaults", { space: "ws" });
     assert.ok(d1.queries.some((q) => q.created));
-    const d2 = await env.call<{ queries: readonly { created: boolean }[] }>("query.ensure-defaults", { space: "ws" });
+    const d2 = await env.call<{ queries: readonly { created: boolean }[] }>("data-query.ensure-defaults", { space: "ws" });
     assert.ok(d2.queries.every((q) => !q.created));
   } finally {
     await env.stop();
@@ -183,13 +183,13 @@ test("standalone query pagination/sort reversal and idempotent defaults", async 
 test("saved-view optimistic concurrency rejects stale version", async () => {
   const env = await bootEnv();
   try {
-    const qId = await createNode(env, "query", {
-      key: "all:tasks",
+    const qId = await createNode(env, "data-query", {
+      slug: "all:tasks",
       title: "All",
       sourceOperation: "task.list",
       sourceKind: "task",
     });
-    const source = { entityKind: "query", id: qId };
+    const source = { entityKind: "view.query", id: qId };
     const saved = await env.call<{ view: { ref: { id: string }; version: number }; created: boolean }>(
       "saved-view.save",
       {
@@ -214,19 +214,19 @@ test("saved-view optimistic concurrency rejects stale version", async () => {
   }
 });
 
-test("query.rows enforces source read permission when access is revoked", async () => {
+test("data-query.rows enforces source read permission when access is revoked", async () => {
   const storage = createMemoryGraphStorage();
   const env = await bootEnv(undefined, "alice", storage);
   try {
-    const qId = await createNode(env, "query", {
-      key: "all:tasks",
+    const qId = await createNode(env, "data-query", {
+      slug: "all:tasks",
       title: "All",
       sourceOperation: "task.list",
       sourceKind: "task",
     });
-    const restricted = await bootEnv(["query.read", "saved-view.read"], "bob", storage);
+    const restricted = await bootEnv(["data-query.read", "saved-view.read"], "bob", storage);
     try {
-      await assert.rejects(() => restricted.call("query.rows", { id: qId }), /Operation failed/);
+      await assert.rejects(() => restricted.call("data-query.rows", { id: qId }), /Operation failed/);
     } finally {
       await restricted.stop();
     }

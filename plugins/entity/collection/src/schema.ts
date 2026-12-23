@@ -1,16 +1,16 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  prefix: "collection",
+  prefix: "data-collection",
   catalogId: "local.collection",
-  kind: "collection",
+  kind: "view.collection",
   title: t("title"),
   menu: t("menu"),
   locales,
   idPrefix: "col-",
   titleField: "name",
   fields: {
-    key: { type: "text" },
+    slug: { type: "text" },
     name: { type: "text" },
     description: { type: "text", nullable: true },
     sourceOperation: { type: "text" },
@@ -19,7 +19,7 @@ export const schema = {
     defaultSortJson: { type: "text", nullable: true },
     defaultFilterJson: { type: "text", nullable: true },
   },
-  key: ["key"],
+  key: ["slug"],
   relations: { out: [], in: [] },
   presentation: { version: "1.0.0", bodyFields: [], acceptsBlocks: false, selfEmbed: true },
 } as const;

@@ -7,7 +7,7 @@ import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
 
-const SKIP_OWNERS = new Set(["collection", "query", "saved-view", "block"]);
+const SKIP_OWNERS = new Set(["data-collection", "data-query", "saved-view", "block"]);
 
 function parseDefaultsInput(raw: unknown) {
   const obj = isRec(raw) ? raw : {};
@@ -26,12 +26,12 @@ function buildDefaultQueryNode(
 ) {
   return {
     id,
-    entityType: "query",
-    key,
+    entityType: "data-query",
+    slug: key,
     title,
     sourceOperation: desc.name,
     sourceKind: desc.entityKind ?? desc.owner,
-    columns: desc.collection?.columns ?? [],
+    defaultColumns: desc.collection?.columns ?? [],
     version: 1,
     createdAt: now,
     updatedAt: now,
@@ -55,7 +55,7 @@ async function ensureOneQuery(
   const id = await entityId(schema.prefix, [key, null]);
   const existing = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${id}`] })).nodes.get(id);
   const title = desc.collection?.label ?? desc.owner;
-  if (existing?.entityType === "query") return { id, created: false, title };
+  if (existing?.entityType === "data-query") return { id, created: false, title };
   const node = buildDefaultQueryNode(id, key, title, desc, now, actor);
   await safeApply(backend, scope, `${requestId}:${desc.owner}`, [{ kind: "node", value: node }], signal);
   return { id, created: true, title };
@@ -92,9 +92,9 @@ export function createEnsureDefaultsOp(
   now: () => string,
 ): OperationSpec {
   return {
-    name: "query.ensure-defaults",
+    name: "data-query.ensure-defaults",
     description: "Idempotently create default queries and saved views for active entity sources",
-    permission: "query.write",
+    permission: "data-query.write",
     entityKind: schema.kind,
     mode: "write",
     scope: "workspace",

@@ -4,7 +4,7 @@
   "field-defaultFilterJson": "Фильтр по умолчанию",
   "field-defaultSortJson": "Сортировка по умолчанию",
   "field-description": "Описание",
-  "field-key": "Ключ",
+  "field-slug": "Ключ",
   "field-name": "Название",
   "field-sourceKind": "Тип источника",
   "field-sourceOperation": "Операция источника",

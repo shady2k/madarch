@@ -4,7 +4,7 @@
   "field-defaultFilterJson": "Default filter",
   "field-defaultSortJson": "Default sort",
   "field-description": "Description",
-  "field-key": "Key",
+  "field-slug": "Key",
   "field-name": "Name",
   "field-sourceKind": "Source kind",
   "field-sourceOperation": "Source operation",

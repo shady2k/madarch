@@ -1,9 +1,9 @@
 {
   "description": "Переиспользуемый запрос сущностей с фильтром и контекстом родителя",
-  "field-columns": "Столбцы",
+  "field-defaultColumns": "Столбцы",
   "field-description": "Описание",
   "field-filterJson": "Фильтр",
-  "field-key": "Ключ",
+  "field-slug": "Ключ",
   "field-requiredParentKind": "Обязательный тип родителя",
   "field-requiredParentRelation": "Обязательная связь с родителем",
   "field-sortJson": "Сортировка",
