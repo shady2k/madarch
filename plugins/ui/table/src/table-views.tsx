@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import {
   cn,
-  hashHref,
+  objectHrefForOperation,
   text,
   type UiBadgeProps,
   type UiButtonProps,
@@ -81,7 +81,7 @@ function MobileTitle(p: MobileRowProps & { readonly primary: string }): ReactEle
   const id = linkId(p.row, p.operation, p.idField);
   const title = rowLabel(p.row, p.primary, id);
   const cls = "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
-  const href = id && p.operation ? hashHref("collection", p.operation, id) : undefined;
+  const href = id && p.operation ? objectHrefForOperation(p.context.operations, p.operation, id) : undefined;
   return href ? (
     <a href={href} className={`${cls} no-underline hover:underline`}>
       {title}

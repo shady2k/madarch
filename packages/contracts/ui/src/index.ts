@@ -136,7 +136,15 @@ export {
   type UiRelationSourceMap,
 } from "./type-presentation.ts";
 
-export { parseTarget, targetHref, targetKey, type UiActiveTab, type UiTabState, type UiTarget } from "./target.ts";
+export {
+  objectHrefForOperation,
+  parseTarget,
+  targetHref,
+  targetKey,
+  type UiActiveTab,
+  type UiTabState,
+  type UiTarget,
+} from "./target.ts";
 export type { JsonValue, LayoutNode, ObjectRef } from "@madarch/contract-object";
 export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";

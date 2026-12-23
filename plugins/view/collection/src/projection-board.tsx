@@ -1,5 +1,11 @@
 import { enumLabel } from "@madarch/contract-i18n";
-import { hashHref, record, text, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  objectHrefForOperation,
+  record,
+  text,
+  type UiButtonProps,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
 import type { ReactElement } from "react";
 import { t } from "./messages.ts";
 import type { Row } from "./projection.ts";
@@ -32,8 +38,10 @@ export function RecordLink({ context, target, row, onInspect }: RecordLinkProps)
   if (typeof id !== "string" && !onInspect) return <span className="[overflow-wrap:anywhere]">{label}</span>;
   const onClick = () => {
     if (onInspect) onInspect({ row, column, value: row[column] ?? label });
-    else if (typeof id === "string")
-      location.hash = recordHref(hashHref("collection", target.operation, id), context.scroll);
+    else if (typeof id === "string") {
+      const href = objectHrefForOperation(context.operations, target.operation, id);
+      if (href) location.hash = recordHref(href, context.scroll);
+    }
   };
   return (
     <Button variant="ghost" size="content" className={WRAPPED_BUTTON} onClick={onClick}>
