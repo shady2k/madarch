@@ -270,6 +270,9 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "packages/contracts/object": {
+      "name": "@madarch/contract-object",
+    },
     "packages/contracts/operations": {
       "name": "@madarch/contract-operations",
       "dependencies": {
@@ -305,6 +308,7 @@
     "packages/contracts/ui": {
       "name": "@madarch/contract-ui",
       "dependencies": {
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

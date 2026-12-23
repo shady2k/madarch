@@ -63,7 +63,7 @@ function CollectionRecords({ context, target, reloadTick, onOpenAboutType, onTot
     projection.view !== "list",
     onTotal,
   );
-  const state = useFilterController(rows, target, projection.caps.columns);
+  const state = useFilterController(rows, target, projection.caps.columns, context);
   useCollectionScroll(rows, context.scroll);
   const count = { shown: rows ? state.matches.length : null, total: rows ? (total ?? rows.length) : null };
   return (
@@ -155,7 +155,7 @@ function EmbeddedRecords({
   rows: readonly Record<string, unknown>[];
 }): ReactElement {
   const projection = useProjection(context, target.prefix, undefined, target.metadata.schemaOperation);
-  const state = useFilterController(rows, target, projection.caps.columns);
+  const state = useFilterController(rows, target, projection.caps.columns, context);
   useCollectionScroll(rows, context.scroll);
   return (
     <CollectionContent
