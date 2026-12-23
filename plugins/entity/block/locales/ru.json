@@ -1,5 +1,9 @@
 {
   "description": "Упорядоченные блоки описаний сущностей",
+  "field-embedSourceId": "Идентификатор вложенного источника",
+  "field-embedSourceKind": "Тип вложенного источника",
+  "field-embedViewId": "Идентификатор вложенного вида",
+  "field-embedViewKind": "Тип вложенного вида",
   "field-name": "Имя",
   "field-title": "Заголовок",
   "menu": "Блоки",

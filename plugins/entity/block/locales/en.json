@@ -1,5 +1,9 @@
 {
   "description": "Ordered description blocks for entities",
+  "field-embedSourceId": "Embedded source ID",
+  "field-embedSourceKind": "Embedded source kind",
+  "field-embedViewId": "Embedded view ID",
+  "field-embedViewKind": "Embedded view kind",
   "field-name": "Name",
   "field-title": "Title",
   "menu": "Blocks",

@@ -70,23 +70,51 @@ async function fetchAuthorizedStatements(
   return map;
 }
 
+type BlockBodyItem =
+  | { readonly kind: "value"; readonly id: string; readonly format: "plain"; readonly value: string }
+  | {
+      readonly kind: "embed";
+      readonly id: string;
+      readonly ref: {
+        readonly source: { readonly entityKind: string; readonly id: string };
+        readonly view?: { readonly entityKind: string; readonly id: string };
+      };
+    };
+
+const trimStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+function blockEmbedItem(block: Node): BlockBodyItem | undefined {
+  const [sk, si] = [trimStr(block["embedSourceKind"]), trimStr(block["embedSourceId"])];
+  if (!sk || !si) return undefined;
+  const [vk, vi] = [trimStr(block["embedViewKind"]), trimStr(block["embedViewId"])];
+  const view = vk && vi ? { entityKind: vk, id: vi } : undefined;
+  return { kind: "embed", id: block.id, ref: { source: { entityKind: sk, id: si }, ...(view ? { view } : {}) } };
+}
+
+const blockSummary = (block: Node) => ({
+  id: block.id,
+  title: typeof block["title"] === "string" ? block["title"] : "",
+  name: typeof block["name"] === "string" ? block["name"] : "",
+});
+
 function formatBlocks(
   ordered: readonly Node[],
   edgeLists: readonly (readonly Edge[])[],
   stmtMap: ReadonlyMap<string, Data>,
 ) {
-  const items: { readonly kind: "value"; readonly id: string; readonly format: "plain"; readonly value: string }[] = [];
+  const items: BlockBodyItem[] = [];
   const blocks: { readonly id: string; readonly title: string; readonly name: string }[] = [];
   for (let i = 0; i < ordered.length; i += 1) {
     const block = ordered[i];
     if (!block) continue;
+    blocks.push(blockSummary(block));
+    const embed = blockEmbedItem(block);
+    if (embed) {
+      items.push(embed);
+      continue;
+    }
     const stmts = (edgeLists[i] ?? []).map((e) => stmtMap.get(e.toId)).filter((s): s is Data => s !== undefined);
     const value = blockValue(block, stmts);
-    blocks.push({
-      id: block.id,
-      title: typeof block["title"] === "string" ? block["title"] : "",
-      name: typeof block["name"] === "string" ? block["name"] : "",
-    });
     if (value) items.push({ kind: "value", id: block.id, format: "plain", value });
   }
   return { items, blocks };

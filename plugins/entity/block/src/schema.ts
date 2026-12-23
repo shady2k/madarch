@@ -16,6 +16,22 @@ export const schema = {
     title: {
       type: "text",
     },
+    embedSourceKind: {
+      type: "text",
+      nullable: true,
+    },
+    embedSourceId: {
+      type: "text",
+      nullable: true,
+    },
+    embedViewKind: {
+      type: "text",
+      nullable: true,
+    },
+    embedViewId: {
+      type: "text",
+      nullable: true,
+    },
   },
   key: ["name"],
   relations: {
