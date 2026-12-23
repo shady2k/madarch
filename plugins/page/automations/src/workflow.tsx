@@ -54,7 +54,7 @@ function History({ ctx, b, page, id }: ViewProps) {
     />
   );
 }
-function RunAction(props: { ctx: ViewProps["ctx"]; prefix?: string; id: string; show: boolean }) {
+function RunAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined; id: string; show: boolean }) {
   const Button = props.ctx.component<UiButtonProps>("ui.button");
   if (!props.show || !props.prefix) return null;
   return (
@@ -63,7 +63,7 @@ function RunAction(props: { ctx: ViewProps["ctx"]; prefix?: string; id: string; 
     </Button>
   );
 }
-function SettingsAction(props: { ctx: ViewProps["ctx"]; prefix?: string; id: string; show: boolean }) {
+function SettingsAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined; id: string; show: boolean }) {
   const Button = props.ctx.component<UiButtonProps>("ui.button");
   if (!props.show || !props.prefix) return null;
   return (
@@ -150,7 +150,7 @@ const headerTitle = (title: string, mode: Mode) => {
   if (mode === "run") return `${title} · ${t("parameters")}`;
   return title;
 };
-function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string; id: string; mode: Mode }) {
+function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined; id: string; mode: Mode }) {
   const Button = props.ctx.component<UiButtonProps>("ui.button");
   if (!props.prefix) return null;
   const href = props.mode === "overview" ? hashHref(props.prefix) : hashHref(props.prefix, props.id);

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SyntheticEvent } from "react";
 import {
   record,
   type OperationDispatch,
@@ -120,7 +120,7 @@ const formInvalid = (state: ReturnType<typeof useWorkflowForm>, source: ReturnTy
   !state.valid || !source.ready || missingInput(source.schema, state.input);
 const canSubmit = (disabled: boolean, invalid: boolean) => !disabled && !invalid;
 function submitForm(
-  event: FormEvent,
+  event: SyntheticEvent,
   ready: boolean,
   state: ReturnType<typeof useWorkflowForm>,
   settings: boolean,

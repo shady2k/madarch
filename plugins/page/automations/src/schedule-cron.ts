@@ -37,18 +37,23 @@ function parseDays(raw: string): number[] | undefined {
   }
   return [...new Set(days)].sort((a, b) => a - b);
 }
-const validPart = (value: string | undefined) => /^\d{1,2}$/.test(value ?? "");
-export function parseSimple(cron: string): SimpleCron | undefined {
+const validPart = (value: string) => /^\d{1,2}$/.test(value);
+type CronParts = { readonly minute: string; readonly hour: string; readonly dow: string };
+function cronParts(cron: string): CronParts | undefined {
   const parts = cron.trim().split(/\s+/);
   if (parts.length !== 5 || parts[2] !== "*" || parts[3] !== "*") return undefined;
-  const minute = parts[0] ?? "";
-  const hour = parts[1] ?? "";
-  if (!validPart(minute) || !validPart(hour)) return undefined;
-  const days = parseDays(parts[4] ?? "*");
-  const h = Number(hour);
-  const m = Number(minute);
-  if (!days?.length || h > 23 || m > 59) return undefined;
-  return { hour: h, minute: m, days };
+  return { minute: parts[0] ?? "", hour: parts[1] ?? "", dow: parts[4] ?? "*" };
+}
+const validClock = (hour: number, minute: number, days: readonly number[]) =>
+  days.length > 0 && hour <= 23 && minute <= 59;
+export function parseSimple(cron: string): SimpleCron | undefined {
+  const parts = cronParts(cron);
+  if (!parts || !validPart(parts.minute) || !validPart(parts.hour)) return undefined;
+  const days = parseDays(parts.dow);
+  const hour = Number(parts.hour);
+  const minute = Number(parts.minute);
+  if (!days || !validClock(hour, minute, days)) return undefined;
+  return { hour, minute, days };
 }
 function daysCron(days: readonly number[]): string {
   const sorted = [...new Set(days)].sort((a, b) => a - b);

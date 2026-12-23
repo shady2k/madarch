@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { type UiComponentContext } from "@madarch/contract-ui";
-import { t } from "./messages.ts";
 import { available } from "./rows.tsx";
 import { buildCron, formatTime, parseSimple } from "./schedule-cron.ts";
 import { CronField, SchedulePresets, TimeField, WeekdayPicker } from "./schedule-fields.tsx";

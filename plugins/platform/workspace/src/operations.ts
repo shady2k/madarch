@@ -99,7 +99,13 @@ function createSelection(request: ReturnType<typeof parseCreate>) {
 }
 
 type OpCtx = Parameters<OperationSpec["handler"]>[1];
-type CreateDeps = Pick<WorkspaceOptions, "store" | "available" | "policy" | "onActiveChange" | "navigationDefaults">;
+type CreateDeps = {
+  readonly store: WorkspaceOptions["store"];
+  readonly available: WorkspaceOptions["available"];
+  readonly policy?: WorkspaceOptions["policy"] | undefined;
+  readonly onActiveChange?: WorkspaceOptions["onActiveChange"] | undefined;
+  readonly navigationDefaults?: WorkspaceOptions["navigationDefaults"] | undefined;
+};
 function createWorkspace(
   request: ReturnType<typeof parseCreate>,
   { store, available, policy, onActiveChange, navigationDefaults }: CreateDeps,

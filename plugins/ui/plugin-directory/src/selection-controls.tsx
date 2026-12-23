@@ -62,46 +62,58 @@ export function SelectionControls(props: Props): ReactElement {
     </div>
   );
 }
-export function SelectionResults({
-  context,
-  groups,
-  selectedSet,
-  onToggle,
-  emptyMessage,
-}: {
+type ResultProps = {
   readonly context: UiComponentContext;
   readonly groups: UiPluginDirectoryProps["groups"];
   readonly selectedSet: ReadonlySet<string>;
   readonly onToggle?: ((id: string) => void) | undefined;
   readonly emptyMessage: string;
-}): ReactElement | null {
+};
+function SelectionGroup({
+  context,
+  group,
+  selectedSet,
+  onToggle,
+}: Omit<ResultProps, "groups" | "emptyMessage"> & {
+  readonly group: UiPluginDirectoryProps["groups"][number];
+}): ReactElement {
   const Card = context.component("ui.card");
-  if (groups.length === 0) {
+  return (
+    <Card
+      {...(group.title ? { title: group.title } : {})}
+      content={
+        <ul className="m-0 list-none divide-y divide-line p-0">
+          {group.items.map((item) => (
+            <SelectionRow
+              key={item.id}
+              context={context}
+              item={item}
+              checked={selectedSet.has(item.id)}
+              onToggle={onToggle}
+            />
+          ))}
+        </ul>
+      }
+    />
+  );
+}
+export function SelectionResults(props: ResultProps): ReactElement {
+  if (props.groups.length === 0) {
     return (
       <p role="status" className="m-0 text-small text-muted">
-        {emptyMessage}
+        {props.emptyMessage}
       </p>
     );
   }
   return (
     <>
-      {groups.map((group) => (
-        <Card
+      {props.groups.map((group) => (
+        <SelectionGroup
           key={group.id}
-          {...(group.title ? { title: group.title } : {})}
-          content={
-            <ul className="m-0 list-none divide-y divide-line p-0">
-              {group.items.map((item) => (
-                <SelectionRow
-                  key={item.id}
-                  context={context}
-                  item={item}
-                  checked={selectedSet.has(item.id)}
-                  onToggle={onToggle}
-                />
-              ))}
-            </ul>
-          }
+          context={props.context}
+          group={group}
+          selectedSet={props.selectedSet}
+          onToggle={props.onToggle}
         />
       ))}
     </>

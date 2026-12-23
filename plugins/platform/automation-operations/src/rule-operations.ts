@@ -41,7 +41,9 @@ export function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
 }
 function previewOccurrences(cron: string, timeZone: string, count: number): string[] {
   const parser = CronExpressionParser.parse(cron, { tz: timeZone, currentDate: new Date() });
-  return Array.from({ length: count }, () => parser.next().toISOString());
+  return Array.from({ length: count }, () => parser.next().toISOString()).filter(
+    (item): item is string => item !== null,
+  );
 }
 function schedulePreviewOp(): O.OperationSpec {
   return operation(
