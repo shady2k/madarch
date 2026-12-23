@@ -104,7 +104,7 @@ const PACKAGES: readonly PackagePolicy[] = SPECS.map(([dir, name, syms, int, ext
   entry: `${dir}/src/index.ts`,
   exports: STD,
   symbols: s(syms),
-  internal: s(int + (/^plugins\/(entity|preset|view|ui|nav)\//.test(dir) || dir === WEB ? "," + I18N : "")),
+  internal: s(int + (/^plugins\/(entity|preset|view|page|ui|nav)\//.test(dir) || dir === WEB ? "," + I18N : "")),
   external,
   ...extra,
 }));

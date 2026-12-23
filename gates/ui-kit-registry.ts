@@ -38,12 +38,19 @@ export class UiKitRegistry {
     this.providers.push({ id: "<unresolved>", file, line, path, unresolved: true, reason });
   }
 
+  private checkRendererPage(slots: readonly string[], file: string, line: number, path: BranchPath): void {
+    if (slots.includes("page") && file.startsWith("plugins/renderer/")) {
+      this.unresolved(file, line, `renderer plugin must not register slot "page"`, path);
+    }
+  }
+
   private record(state: ResolvedObject, file: string, line: number, checker: ts.TypeChecker, strict: boolean): void {
     const slots = R.resolvePropStrings(state.slot, checker);
     if (!slots) {
       if (strict) this.unresolved(file, line, "uiPlugin module has unresolved slot", state.path);
       return;
     }
+    this.checkRendererPage(slots, file, line, state.path);
     if (!slots.includes("component")) return;
     const ids = R.resolvePropStrings(state.componentId, checker);
     if (!ids?.length) this.unresolved(file, line, `slot "component" has unresolved componentId`, state.path);
