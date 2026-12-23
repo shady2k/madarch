@@ -9,14 +9,16 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const COMMANDS = [
-  { id: "filters", icon: "filter", labelKey: "filters" },
-  { id: "sort", icon: "arrow-up-down", labelKey: "sort" },
-  { id: "columns", icon: "columns-3", labelKey: "columns" },
-  { id: "view", icon: "layout-grid", labelKey: "view" },
-] as const;
+type CommandId = "filters" | "sort" | "columns" | "view";
 
-const isCommandActive = (raw: UiViewToolsProps, id: (typeof COMMANDS)[number]["id"]): boolean =>
+const buildCommands = (): readonly { readonly id: CommandId; readonly icon: string; readonly label: string }[] => [
+  { id: "filters", icon: "filter", label: t("filters") },
+  { id: "sort", icon: "arrow-up-down", label: t("sort") },
+  { id: "columns", icon: "columns-3", label: t("columns") },
+  { id: "view", icon: "layout-grid", label: t("view") },
+];
+
+const isCommandActive = (raw: UiViewToolsProps, id: CommandId): boolean =>
   raw.activePanel === id || (id === "filters" && raw.hasFilters === true) || (id === "sort" && raw.hasSort === true);
 
 function ToolButtons({
@@ -30,7 +32,7 @@ function ToolButtons({
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-      {COMMANDS.map((cmd) => (
+      {buildCommands().map((cmd) => (
         <Button
           key={cmd.id}
           type="button"
@@ -43,7 +45,7 @@ function ToolButtons({
           }}
         >
           <Icon name={cmd.icon} size={14} className="shrink-0" />
-          <span>{t(cmd.labelKey)}</span>
+          <span>{cmd.label}</span>
         </Button>
       ))}
     </div>

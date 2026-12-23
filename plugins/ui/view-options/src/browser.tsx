@@ -9,15 +9,15 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const MODES: readonly { readonly id: ViewDisplayMode; readonly key: "mode-table" | "mode-board" | "mode-tree" }[] = [
-  { id: "table", key: "mode-table" },
-  { id: "board", key: "mode-board" },
-  { id: "tree", key: "mode-tree" },
+const modeItems = (): readonly { readonly id: ViewDisplayMode; readonly label: string }[] => [
+  { id: "table", label: t("mode-table") },
+  { id: "board", label: t("mode-board") },
+  { id: "tree", label: t("mode-tree") },
 ];
 
-const DENSITIES: readonly { readonly id: ViewDensity; readonly key: "density-normal" | "density-compact" }[] = [
-  { id: "normal", key: "density-normal" },
-  { id: "compact", key: "density-compact" },
+const densityItems = (): readonly { readonly id: ViewDensity; readonly label: string }[] => [
+  { id: "normal", label: t("density-normal") },
+  { id: "compact", label: t("density-compact") },
 ];
 
 function OptionGroup<T extends string>(p: {
@@ -66,7 +66,7 @@ export default function ViewOptionsComponent({
       label={t("display")}
       prefix="view-mode"
       current={raw.display}
-      items={MODES.map((m) => ({ id: m.id, label: t(m.key) }))}
+      items={modeItems()}
       onChange={raw.onDisplayChange}
     />,
     <OptionGroup
@@ -74,7 +74,7 @@ export default function ViewOptionsComponent({
       label={t("density")}
       prefix="view-density"
       current={raw.density}
-      items={DENSITIES.map((d) => ({ id: d.id, label: t(d.key) }))}
+      items={densityItems()}
       onChange={raw.onDensityChange}
     />,
   );

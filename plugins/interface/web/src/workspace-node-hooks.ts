@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import type { loadSlots } from "./slots.ts";
-import { resolveRenderer } from "./react-registry.tsx";
+import { resolveRendererComponent } from "./react-registry.tsx";
 import { resolveBinding } from "./binding.ts";
 import { renderNode, renderNodeChildren, type ComposeEnv } from "./compose.ts";
 
@@ -92,7 +92,7 @@ export function buildNodeContext(
     renderComponent: (child, sig) => renderNode(child, env, sig ?? env.signal, depth + 1, next),
     component: env.component,
     hasReactComponent: (id) => env.components.get(id)?.framework === "react",
-    dataRenderer: (format, version) => resolveRenderer(env.components, format, version),
+    dataRenderer: (format, version) => resolveRendererComponent(env.components, env.component, format, version),
     ...(pickDefined(env, EXT_CTX_KEYS) as Partial<UiComponentContext>),
     ...(env.route ? { route: env.route } : {}),
     ...(env.pages ? { pages: env.pages } : {}),

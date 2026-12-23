@@ -15,6 +15,7 @@ import { createCollectionView } from "../plugins/ui/collection-view/src/index.ts
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import InputComponent from "../plugins/ui/input/src/browser.tsx";
 import TableComponent from "../plugins/ui/table/src/browser.tsx";
+import TabsComponent from "../plugins/ui/tabs/src/browser.tsx";
 import ViewInspectorComponent from "../plugins/ui/view-inspector/src/browser.tsx";
 import ViewOptionsComponent from "../plugins/ui/view-options/src/browser.tsx";
 import ViewSelectorComponent from "../plugins/ui/view-selector/src/browser.tsx";
@@ -38,6 +39,7 @@ const REGISTRY: Record<string, (args: { context: UiComponentContext; props?: unk
   "ui.input": InputComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.icon": IconComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.table": TableComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
+  "ui.tabs": TabsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.view-selector": ViewSelectorComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.view-tools": ViewToolsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.view-options": ViewOptionsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
@@ -59,7 +61,8 @@ function makeContext(): UiComponentContext {
       return ((p: Record<string, unknown>) =>
         fn ? fn({ context: { ...ctx, componentId: id, props: p }, props: p }) : null) as never;
     },
-    dataRenderer: (format, version) => (format === "row-set" && version === "1.0.0" ? "ui.collection-view" : undefined),
+    dataRenderer: (format, version) =>
+      format === "row-set" && version === "1.0.0" ? ctx.component("ui.collection-view") : undefined,
   };
   return ctx;
 }

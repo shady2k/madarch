@@ -94,8 +94,8 @@ export function CollectionHeader(p: {
       <ViewSelector
         views={p.raw.views}
         {...(p.raw.active ? { active: p.raw.active } : {})}
-        canSave={p.raw.allowed.includes("save-as")}
-        canAbout={p.raw.allowed.includes("about")}
+        canSave={p.raw.allowed.some((k) => k === "save-as")}
+        canAbout={p.raw.allowed.some((k) => k === "about")}
         busy={p.raw.state.busy}
         onSelect={onSelect}
         onSaveAs={p.onToggleSave}

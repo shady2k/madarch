@@ -157,8 +157,8 @@ function TableSlot(p: ContentProps): ReactElement {
 }
 
 export function ContentView(p: ContentProps): ReactElement {
-  const display = p.settings.display ?? "table";
-  if (display === "table") return <TableSlot {...p} />;
+  const display = p.settings.display;
+  if (display !== "board" && display !== "tree") return <TableSlot {...p} />;
   const shared = {
     context: p.context,
     data: p.raw.data,

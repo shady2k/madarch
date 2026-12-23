@@ -162,13 +162,16 @@ export function createVersionBus() {
   };
 }
 
-export function resolveRenderer(
+export function resolveRenderer(components: ReadonlyMap<string, ComponentEntry>, format: string, version: string) {
+  const m = [...components].filter(([, e]) => e.renders?.format === format && e.renders.version === version);
+  return m.length === 1 ? m[0]?.[0] : undefined;
+}
+export function resolveRendererComponent<P extends object = Readonly<Record<string, unknown>>>(
   components: ReadonlyMap<string, ComponentEntry>,
+  lookup: UiComponentContext["component"],
   format: string,
   version: string,
-): string | undefined {
-  const matches = [...components].filter(
-    ([, entry]) => entry.renders?.format === format && entry.renders.version === version,
-  );
-  return matches.length === 1 ? matches[0]?.[0] : undefined;
+): UiComponentType<P> | undefined {
+  const id = resolveRenderer(components, format, version);
+  return id ? lookup<P>(id) : undefined;
 }

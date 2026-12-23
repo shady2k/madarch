@@ -82,8 +82,7 @@ export function ColumnRow(p: {
         type="button"
         variant="ghost"
         size="sm"
-        role="checkbox"
-        aria-checked={p.checked}
+        aria-pressed={p.checked}
         className="min-w-0 flex-1 justify-start gap-2 truncate"
         data-testid={`inspector-toggle-${p.field.key}`}
         onClick={p.onToggle}

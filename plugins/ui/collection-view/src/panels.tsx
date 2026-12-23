@@ -12,24 +12,17 @@ import { t } from "./messages.ts";
 
 type FilterOp = "eq" | "neq" | "contains" | "is-empty" | "not-empty";
 
-const FILTER_OPS: readonly {
+const opOptions = (): readonly {
   readonly value: FilterOp;
-  readonly labelKey: "op-eq" | "op-neq" | "op-contains" | "op-is-empty" | "op-not-empty";
+  readonly label: string;
   readonly separatorBefore?: true;
-}[] = [
-  { value: "eq", labelKey: "op-eq" },
-  { value: "neq", labelKey: "op-neq" },
-  { value: "contains", labelKey: "op-contains" },
-  { value: "is-empty", labelKey: "op-is-empty", separatorBefore: true },
-  { value: "not-empty", labelKey: "op-not-empty" },
+}[] => [
+  { value: "eq", label: t("op-eq") },
+  { value: "neq", label: t("op-neq") },
+  { value: "contains", label: t("op-contains") },
+  { value: "is-empty", label: t("op-is-empty"), separatorBefore: true },
+  { value: "not-empty", label: t("op-not-empty") },
 ];
-
-const opOptions = () =>
-  FILTER_OPS.map((o) => ({
-    value: o.value,
-    label: t(o.labelKey),
-    ...(o.separatorBefore ? { separatorBefore: true } : {}),
-  }));
 
 function FilterActions(p: {
   readonly context: UiComponentContext;

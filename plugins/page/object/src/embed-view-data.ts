@@ -23,12 +23,18 @@ interface EmbedQueryState {
   readonly tick: number;
 }
 
+interface RawSavedView {
+  readonly ref?: unknown;
+  readonly title?: unknown;
+  readonly settings?: unknown;
+}
+
 function parseViewsResponse(raw: unknown): readonly SavedViewItem[] {
   const list = record(raw)?.views;
   if (!Array.isArray(list)) return [];
   return list
     .map((entry) => {
-      const obj = record(entry);
+      const obj = record(entry) as RawSavedView | undefined;
       const refObj = record(obj?.ref);
       if (!obj || !refObj || typeof refObj.entityKind !== "string" || typeof refObj.id !== "string") return undefined;
       return {
@@ -53,12 +59,10 @@ export function findRoleOps(context: UiComponentContext, sourceKind: string) {
   };
 }
 
+const BASE_INTENTS = new Set<UiIntent["kind"]>(["open", "search", "page", "preview", "about"]);
+
 export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIntent["kind"][] => [
-  "open",
-  "search",
-  "page",
-  "preview",
-  "about",
+  ...BASE_INTENTS,
   ...(hasViews ? (["select-view"] as const) : []),
   ...(hasSave ? (["save-as"] as const) : []),
 ];

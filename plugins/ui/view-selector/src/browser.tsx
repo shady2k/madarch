@@ -1,10 +1,10 @@
 import { createElement, type ReactElement } from "react";
 import {
-  cn,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
   type UiReactComponentProps,
+  type UiTabsProps,
   type UiViewSelectorProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -48,7 +48,7 @@ export default function ViewSelectorComponent({
   props,
 }: UiReactComponentProps<UiViewSelectorProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewSelectorProps;
-  const Button = context.component<UiButtonProps>("ui.button");
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
   const activeId = raw.active?.id;
   return createElement(
     "div",
@@ -57,29 +57,15 @@ export default function ViewSelectorComponent({
         "ui-view-selector flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line pb-2",
       "data-testid": "view-selector",
     },
-    <div className="flex min-w-0 flex-wrap items-center gap-1" role="tablist" aria-label={t("views")}>
-      {raw.views.map((view) => {
-        const isActive = activeId === view.ref.id;
-        return (
-          <Button
-            key={`${view.ref.entityKind}:${view.ref.id}`}
-            type="button"
-            variant={isActive ? "default" : "ghost"}
-            size="sm"
-            role="tab"
-            aria-selected={isActive}
-            disabled={raw.busy === true}
-            className={cn("shrink-0", isActive && "font-medium")}
-            data-testid={`view-tab-${view.ref.id}`}
-            onClick={() => {
-              raw.onSelect(view.ref);
-            }}
-          >
-            {view.title}
-          </Button>
-        );
-      })}
-    </div>,
+    <Tabs
+      items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
+      {...(activeId ? { activeId } : {})}
+      label={t("views")}
+      onSelect={(id) => {
+        const found = raw.views.find((v) => v.ref.id === id);
+        if (found) raw.onSelect(found.ref);
+      }}
+    />,
     <SelectorActions context={context} raw={raw} />,
   );
 }

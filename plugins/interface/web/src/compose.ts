@@ -14,7 +14,7 @@ import type {
 import { resolveBinding } from "./binding.ts";
 import { alert, element } from "./dom-host.ts";
 import { mountReactComponent, mountReactPage } from "./react-mount.tsx";
-import { resolveRenderer, type ComponentEntry } from "./react-registry.tsx";
+import { resolveRendererComponent, type ComponentEntry } from "./react-registry.tsx";
 
 export type { ComponentEntry };
 export const MAX_COMPOSE_DEPTH = 16;
@@ -111,7 +111,7 @@ function buildContext(
     renderComponent: (child, sig) => renderNode(child, env, sig ?? signal, depth + 1, next),
     component: env.component,
     hasReactComponent: (id) => env.components.get(id)?.framework === "react",
-    dataRenderer: (format, version) => resolveRenderer(env.components, format, version),
+    dataRenderer: (format, version) => resolveRendererComponent(env.components, env.component, format, version),
     ...envExtras(env),
     ...(resolved.data !== undefined ? { data: resolved.data } : {}),
     ...(node.props !== undefined ? { props: node.props } : {}),

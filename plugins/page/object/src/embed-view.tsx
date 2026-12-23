@@ -37,10 +37,10 @@ function EmbedFallbackLink(p: {
 }
 
 function resolveRowSetView(context: UiComponentContext) {
-  const id = context.dataRenderer?.("row-set", "1.0.0");
-  return id
-    ? context.component<UiCollectionViewProps>(id)
-    : context.component<UiCollectionViewProps>("ui.collection-view");
+  return (
+    context.dataRenderer?.<UiCollectionViewProps>("row-set", "1.0.0") ??
+    context.component<UiCollectionViewProps>("ui.collection-view")
+  );
 }
 
 function AboutBanner(p: { readonly source: ObjectRef; readonly show: boolean }): ReactElement | null {
@@ -73,7 +73,7 @@ function LoadedRowsBody(p: {
     context: p.context,
     source: p.item.ref.source,
     ...(p.saveOpName ? { saveOpName: p.saveOpName } : {}),
-    state: p.state,
+    embed: p.state,
     toggleAbout,
   };
   const viewProps: UiCollectionViewProps = {
