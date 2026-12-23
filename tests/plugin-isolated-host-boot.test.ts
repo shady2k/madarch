@@ -217,7 +217,6 @@ void describe("isolated host and renderer browser entries", () => {
         process.off("unhandledRejection", onUnhandled);
       }
     }));
-
   void it("verifies web diagnostic, root replacement cleanup (not final unmount), and i18n runtime", () =>
     withDomEnv(async () => {
       const [prevLang, prevRt] = [document.documentElement.lang, localization()];

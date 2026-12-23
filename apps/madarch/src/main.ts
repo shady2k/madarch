@@ -8,6 +8,7 @@ import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
 import { waitForShutdown } from "./shutdown.ts";
 import { runClient } from "./client.ts";
+import { authOperations, createLocalAuth } from "@madarch/plugin-auth-local";
 import { createPostgresAuthStorage } from "@madarch/plugin-auth-storage";
 import { createPostgres } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
@@ -60,6 +61,7 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
 const postgresGrants = {
   postgres: { read: [], provide: ["storage", "eventLog"] },
   "auth-storage-postgres": { read: ["storage"], provide: ["auth.store"] },
+  "auth-local": { read: ["auth.store"], provide: ["auth", authOperations.name] },
 };
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
@@ -72,7 +74,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...start.plugins,
     ops,
     ...rendererPlugins(),
-    ...(pgUrl ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage()] : []),
+    ...(pgUrl
+      ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
+      : []),
   ];
   const isUiSlotEnabled = (owner: string): boolean =>
     !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);

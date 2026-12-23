@@ -11,9 +11,23 @@ export interface PackagePolicy {
   readonly externalFileOnly?: Readonly<Record<string, string>>;
 }
 export type Spec = readonly [string, string, string, string, Record<string, string>?, Partial<PackagePolicy>?];
-export const authPluginSpecs = (api: string, storage: string, types: { typeOnlyInternal: boolean }) =>
+export const authPluginSpecs = (api: string, storage: string, ops: string, types: { typeOnlyInternal: boolean }) =>
   [
-    ["packages/contracts/auth", "@madarch/contract-auth", "AuthGrant,Delegation,AuthStore,authStore", api, {}, types],
+    [
+      "packages/contracts/auth",
+      "@madarch/contract-auth",
+      "AuthAction,AuthGrant,Delegation,Auth,AuthStore,auth,authStore",
+      api,
+      {},
+      types,
+    ],
+    [
+      "plugins/auth/local",
+      "@madarch/plugin-auth-local",
+      "createLocalAuth,authOperations",
+      `${api},${ops},packages/contracts/auth`,
+      { "node:crypto": "builtin" },
+    ],
     [
       "plugins/storage/auth",
       "@madarch/plugin-auth-storage",
