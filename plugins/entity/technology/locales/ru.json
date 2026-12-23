@@ -1,0 +1,13 @@
+{
+  "description": "Язык, каркас, среда выполнения или платформа продукта",
+  "field-name": "Имя",
+  "field-purpose": "Назначение",
+  "field-techVersion": "Версия",
+  "menu": "Технологии",
+  "rel-dependsOn:forward": "Зависит от",
+  "rel-dependsOn:inverse": "Требуется для",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "space": "Сущности",
+  "title": "Технология"
+}

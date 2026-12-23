@@ -1,0 +1,86 @@
+import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
+import type { OperationContext } from "@madarch/contract-operations";
+export type RecordData = Readonly<Record<string, unknown>>;
+export const isRecord = (v: unknown): v is RecordData => typeof v === "object" && v !== null && !Array.isArray(v);
+export type Node = RecordData & { id: string; entityType: string };
+export type Edge = RecordData & { id: string; relationType: string; fromId: string; toId: string; active: boolean };
+export type Snapshot = { nodeIds: Set<string>; nodes: Map<string, Node>; edges: Map<string, Edge> };
+type Q = number | Query;
+type ScopeFn = (c: OperationContext) => Scope;
+export type Access = { scope: Scope; signal: AbortSignal };
+type Paging = { maxPages?: number; pageSize?: number };
+export type Runtime = Paging & { graph: Graph; signal: AbortSignal; scope: ScopeFn; now: () => string };
+const isNode = (r: RecordData, kind: unknown): r is Node =>
+  kind === "node" && typeof r["id"] === "string" && typeof r["entityType"] === "string";
+const isEdge = (r: RecordData): r is Edge =>
+  ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
+const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) =>
+  Number(v["version"] ?? 0) >= Number(m.get(v.id)?.["version"] ?? 0) && m.set(v.id, v);
+function fold(sn: Snapshot, row: unknown): void {
+  if (!isRecord(row) || !isRecord(row["value"])) return;
+  const v = row["value"];
+  if (isNode(v, row["kind"])) void (sn.nodeIds.add(v.id), setLatest(sn.nodes, v));
+  if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
+}
+const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
+async function readInto(sn: Snapshot, g: Graph, sc: Scope, query: Query, sig: AbortSignal) {
+  const { items, cursor } = await g.read(sc, query, (sig.throwIfAborted(), sig));
+  for (const row of (sig.throwIfAborted(), items)) fold(sn, row);
+  return cursor;
+}
+const filterSnap = async (sn: Snapshot, g: Graph, sc: Scope, s: AbortSignal, a?: readonly string[]) => {
+  if (!a || a.includes("*")) return sn;
+  const mapped = [...sn.edges.values()].flatMap((e) => [`node:${e.fromId}`, `node:${e.toId}`]);
+  const got = await readByIds(g, sc, mapped, s);
+  const ids = new Set([...sn.nodes, ...got.nodes].filter(([, n]) => a.includes(n.entityType)).map(([id]) => id));
+  sn.edges = new Map([...sn.edges].filter(([, e]) => [e.fromId, e.toId].every((x) => ids.has(x))));
+  sn.nodeIds = new Set((sn.nodes = new Map([...sn.nodes].filter(([id]) => ids.has(id)))).keys());
+  return sn;
+};
+export async function readSnapshot(g: Graph, c: Scope, s: AbortSignal, m = 200, q: Q = 200, a?: readonly string[]) {
+  const [sn, seen] = [emptySnap(), new Set<string>()];
+  for (let p = 0, query: Query = typeof q === "number" ? { limit: q } : q; p < m; p++) {
+    const cursor = await readInto(sn, g, c, query, s);
+    if (cursor === undefined) return filterSnap(sn, g, c, s, a);
+    if (seen.has(cursor)) throw new Error("Repeated graph cursor");
+    query = (seen.add(cursor), { ...query, cursor });
+  }
+  throw new Error("Graph pagination limit exceeded");
+}
+export async function readByIds(g: Graph, sc: Scope, ids: readonly string[], sig: AbortSignal): Promise<Snapshot> {
+  const [sn, uniq] = [emptySnap(), [...new Set(ids)]];
+  for (let i = 0; i < uniq.length; i += 200) await readInto(sn, g, sc, { ids: uniq.slice(i, i + 200) }, sig);
+  return sn;
+}
+export function checkAccess(rt: Pick<Runtime, "scope" | "signal">, ctx: OperationContext) {
+  const signal = AbortSignal.any([ctx.signal, rt.signal]);
+  const scope = (signal.throwIfAborted(), rt.scope(ctx));
+  if (![scope.graphId, scope.subject, scope.revision].every(Boolean)) throw new Error("Forbidden");
+  return { scope, signal };
+}
+export const load = async (rt: Runtime, ctx: OperationContext, filter?: string | Query) => {
+  const a = checkAccess(rt, ctx),
+    [pages, size] = [rt.maxPages ?? 200, rt.pageSize ?? 200];
+  const base = typeof filter === "string" ? { nodeType: filter } : filter;
+  const query = base === undefined ? size : { ...base, limit: pages * size };
+  const snapshot = await readSnapshot(rt.graph, a.scope, a.signal, base ? 1 : pages, query, ctx.principal.types);
+  return { ...a, snapshot };
+};
+const unknown = Object.freeze({ outcome: "unknown" as const });
+function receipt({ outcome, conflict: c, value }: ApplyOutcome, update: boolean): ApplyOutcome {
+  if (outcome === "rolled_back") return Object.freeze({ outcome, ...(/^[vr]/.test(c as string) && { conflict: c }) });
+  if (outcome !== "committed") return unknown;
+  if (!update) return Object.freeze({ outcome });
+  if (!isRecord(value?.entity)) return unknown;
+  const v = { entity: value.entity, ...(value.unchanged === true && { unchanged: true as const }) };
+  return Object.freeze({ outcome, value: Object.freeze(v) });
+}
+export const safeApply = (g: Graph, ...a: Parameters<Graph["apply"]>): Promise<ApplyOutcome> =>
+  Promise.resolve()
+    .then(() => g.apply(...a))
+    .then((r) => receipt(r, Boolean(a[4] && "patch" in a[4])))
+    .catch(() => unknown);
+export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
+  const { outcome } = (a.signal.throwIfAborted(), await safeApply(g, a.scope, req, cs, a.signal));
+  return outcome === "committed" ? { outcome, value: v } : { outcome };
+}

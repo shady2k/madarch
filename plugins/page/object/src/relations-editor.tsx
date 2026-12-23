@@ -1,0 +1,99 @@
+import { useMemo, useState, type ReactElement } from "react";
+import {
+  createRequestId,
+  invokeFormWrite,
+  record,
+  type UiAlertProps,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+import type { LoadedObjectModel } from "./model.ts";
+import { AddRelationControls } from "./relation-add.tsx";
+import { parseEditSchema } from "./schema-edit.ts";
+
+interface EdgeRow {
+  readonly id: string;
+  readonly relationType: string;
+  readonly targetId: string;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly note?: string;
+}
+
+const strOf = (obj: Readonly<Record<string, unknown>> | undefined, key: string): string =>
+  typeof obj?.[key] === "string" ? obj[key] : "";
+
+function parseEdge(item: unknown, targetKey: "fromId" | "toId"): EdgeRow | undefined {
+  const obj = record(item);
+  const [id, relationType, fromId, toId] = [
+    strOf(obj, "id"),
+    strOf(obj, "relationType"),
+    strOf(obj, "fromId"),
+    strOf(obj, "toId"),
+  ];
+  const targetId = targetKey === "toId" ? toId : fromId;
+  if (!id || !relationType || !targetId) return undefined;
+  const note = strOf(obj, "note");
+  return { id, relationType, targetId, fromId, toId, ...(note ? { note } : {}) };
+}
+
+function parseEdges(raw: unknown, targetKey: "fromId" | "toId"): readonly EdgeRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    const edge = parseEdge(item, targetKey);
+    return edge ? [edge] : [];
+  });
+}
+
+const hasOp = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
+
+function useUnlinkAction(context: UiComponentContext, prefix: string, onChanged: () => void) {
+  const [error, setError] = useState<string | null>(null);
+  const unlink = async (edge: EdgeRow) => {
+    setError(null);
+    const input = {
+      relationType: edge.relationType,
+      fromId: edge.fromId,
+      toId: edge.toId,
+      requestId: createRequestId(),
+    };
+    const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.relation.unlink`, input, context.signal));
+    if (outcome === "committed") onChanged();
+    else setError(t("relation-failed"));
+  };
+  return { error, unlink };
+}
+
+export function RelationsEditor(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly onChanged: () => void;
+}): ReactElement {
+  const { context, loaded, onChanged } = p;
+  const outEdges = useMemo(() => parseEdges(loaded.outgoing, "toId"), [loaded.outgoing]);
+  const inEdges = useMemo(() => parseEdges(loaded.incoming, "fromId"), [loaded.incoming]);
+  const schema = useMemo(() => parseEditSchema(loaded.rawSchema), [loaded.rawSchema]);
+  const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && schema.relationsOut.length > 0;
+  const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
+  const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
+  const [Relations, Alert] = [context.component("ui.relations"), context.component<UiAlertProps>("ui.alert")];
+  return (
+    <div className="flex flex-col gap-3">
+      {error ? <Alert variant="problem">{error}</Alert> : null}
+      <Relations
+        owner={loaded.binding.owner}
+        outgoingEdges={outEdges}
+        incomingEdges={inEdges}
+        hideEmpty={false}
+        outgoingTitle={t("outgoing")}
+        incomingTitle={t("incoming")}
+        canUnlink={canUnlink}
+        onUnlink={(edge: EdgeRow) => void unlink(edge)}
+        unlinkLabel={t("delete")}
+      />
+      {canLink ? (
+        <AddRelationControls context={context} loaded={loaded} types={schema.relationsOut} onChanged={onChanged} />
+      ) : null}
+    </div>
+  );
+}

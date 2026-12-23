@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-workspace",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-marketplace": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-workspace-state": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "workspace"
+  }
+}

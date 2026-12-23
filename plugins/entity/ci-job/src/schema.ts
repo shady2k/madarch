@@ -1,0 +1,44 @@
+import { locales, t } from "./messages.ts";
+
+export const schema = {
+  prefix: "ci-job",
+  catalogId: "otel.cicd-task",
+  kind: "code.ci-job",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "cijob-",
+  titleField: "name",
+  summaryField: "working_directory",
+  fields: {
+    name: {
+      type: "text",
+    },
+    working_directory: {
+      type: "path",
+      nullable: true,
+    },
+    steps: {
+      type: "text-list",
+      nullable: true,
+    },
+    uses: {
+      type: "text-list",
+      nullable: true,
+    },
+  },
+  key: ["name"],
+  keyEdge: {
+    role: "code.ci-job-workflow",
+    relationType: "code.ci-job-workflow",
+    side: "from",
+    target: "ci-workflow",
+  },
+  relations: {
+    out: ["partOf", "code.ci-job-workflow"],
+    in: ["hasPart"],
+    endpoints: {
+      "code.ci-job-workflow": [["ci-job"], ["ci-workflow"]],
+    },
+  },
+} as const;

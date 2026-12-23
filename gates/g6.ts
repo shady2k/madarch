@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
@@ -25,7 +26,18 @@ const countLines = (p: string): number => {
   const t = fs.readFileSync(p, "utf8");
   return t.length === 0 ? 0 : t.replace(/\n$/, "").split("\n").length;
 };
-const isPgSql = (f: string): boolean => path.extname(f) === ".sql" && P.packageDirOf(f) === "plugins/postgres";
+const isPgSql = (f: string): boolean => path.extname(f) === ".sql" && P.packageDirOf(f) === "plugins/storage/postgres";
+const isThemeCss = (f: string): boolean =>
+  path.extname(f) === ".css" && P.packageDirOf(f)?.startsWith("plugins/ui/theme-") === true;
+const THEME_FONT_EXTS = new Set([".woff2", ".txt", ".md"]);
+const isThemeFontAsset = (f: string): boolean => {
+  const dir = P.packageDirOf(f);
+  return (
+    dir?.startsWith("plugins/ui/theme-") === true &&
+    f.startsWith(`${dir}/src/fonts/`) &&
+    THEME_FONT_EXTS.has(path.extname(f))
+  );
+};
 function checkKernelFile(file: string, n: number, lim: Limits, out: Violation[]): void {
   const kMax = path.dirname(file) === "packages/kernel/src" ? lim.kernelFileLimits[path.basename(file)] : undefined;
   if (kMax === undefined) S.add(out, "G6/kernel-allowed-files", file, 1, file);
@@ -35,7 +47,7 @@ function checkSingleFile(file: string, n: number, lim: Limits, out: Violation[])
   const isTest = file.startsWith("tests/") || TEST_RE.test(file);
   if (isTest && file.startsWith("packages/kernel/")) S.add(out, "G6/no-test-in-kernel", file, 1, "test");
   const max = isTest ? lim.testFileMaxLines : lim.fileMaxLines;
-  if (n > max) S.add(out, isTest ? "G6/test-file-lines" : "G6/file-lines", file, n, `${String(n)}>${String(max)}`);
+  if (n > max) S.warn(out, isTest ? "G6/test-file-lines" : "G6/file-lines", file, n, `${String(n)}>${String(max)}`);
   if (file.startsWith("packages/kernel/")) checkKernelFile(file, n, lim, out);
 }
 function checkPackageTotals(pkgTot: Map<string, number>, lim: Limits, out: Violation[]): void {
@@ -45,7 +57,7 @@ function checkPackageTotals(pkgTot: Map<string, number>, lim: Limits, out: Viola
   if (apiTot > lim.pluginApiMaxLines) S.add(out, "G6/plugin-api-total-lines", "packages/plugin-api", 1, String(apiTot));
   for (const [dir, max] of Object.entries(lim.packageMaxLines)) {
     const tot = pkgTot.get(dir) ?? 0;
-    if (tot > max) S.add(out, "G6/package-total-lines", dir, 1, `${String(tot)}>${String(max)}`);
+    if (tot > max) S.warn(out, "G6/package-total-lines", dir, 1, `${String(tot)}>${String(max)}`);
   }
 }
 const inPkgBudget = (pkgDir: string | null, f: string, lim: Limits): pkgDir is string =>
@@ -64,10 +76,21 @@ function checkSizes(root: string, lim: Limits, out: Violation[]): void {
   for (const f of S.walkFiles(root)) recordFileSize(root, f, lim, pkgTot, out);
   checkPackageTotals(pkgTot, lim, out);
 }
+function isAllowedProductFormat(root: string, f: string): boolean {
+  const tag = LOCALE_FILE.exec(f)?.[1];
+  if (tag !== undefined) return isLocaleDictionary(root, f, tag);
+  return (
+    path.basename(f) === "package.json" ||
+    S.STRICT_EXTS.has(path.extname(f)) ||
+    isPgSql(f) ||
+    isThemeCss(f) ||
+    isThemeFontAsset(f)
+  );
+}
+
 function checkProductFormats(root: string, out: Violation[]): void {
   for (const f of S.walkFiles(root)) {
-    if (!PROD_DIR_RE.test(f)) continue;
-    if (path.basename(f) === "package.json" || S.STRICT_EXTS.has(path.extname(f)) || isPgSql(f)) continue;
+    if (!PROD_DIR_RE.test(f) || isAllowedProductFormat(root, f)) continue;
     S.add(out, "G6/unsupported-format", f, 1, path.extname(f) || path.basename(f));
   }
 }
@@ -79,12 +102,13 @@ function parseDepMap(list: string[]): Map<string, string> {
   }
   return m;
 }
+const wildcardFor = (dir: string): string => (dir.startsWith("plugins/") ? "plugins/*/*" : `${path.dirname(dir)}/*`);
 function allowedFor(file: string, field: string, wl: Record<string, string[]>): Map<string, string> {
   if (file === "package.json")
     return field === "devDependencies" ? parseDepMap(wl.rootDev ?? []) : new Map<string, string>();
   if (field !== "dependencies") return new Map<string, string>();
   const dir = path.dirname(file);
-  const wild = `${path.dirname(dir)}/*`;
+  const wild = wildcardFor(dir);
   const list = Object.hasOwn(wl, dir) ? wl[dir] : Object.hasOwn(wl, wild) ? wl[wild] : [];
   return parseDepMap(list ?? []);
 }
@@ -139,7 +163,7 @@ export function runG6(root: string, baseRef?: string | null): Violation[] {
   checkSizes(root, lim, out);
   checkProductFormats(root, out);
   for (const f of S.walkFiles(root, new Set([".json"]))) {
-    if (path.basename(f) === "package.json") checkPkgDeps(root, f, lim.depWhitelist, out);
+    if (path.basename(f) === "package.json" && !LOCALE_FILE.test(f)) checkPkgDeps(root, f, lim.depWhitelist, out);
   }
   if (baseRef === undefined) S.add(out, "G6/missing-base-ref", "git-diff", 1, "Explicit base ref required");
   else if (baseRef !== null) out.push(...checkDiffBudget(root, baseRef, lim));

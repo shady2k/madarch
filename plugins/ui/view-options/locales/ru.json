@@ -1,0 +1,9 @@
+{
+  "density": "Плотность",
+  "density-compact": "Компактная",
+  "density-normal": "Обычная",
+  "display": "Способ показа",
+  "mode-board": "Доска",
+  "mode-table": "Таблица",
+  "mode-tree": "Дерево"
+}

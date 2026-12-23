@@ -1,0 +1,18 @@
+{
+  "name": "@madarch/plugin-marketplace",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-marketplace": "workspace:*",
+    "@madarch/contract-marketplace-files": "workspace:*",
+    "@madarch/contract-network": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "marketplace"
+  }
+}
