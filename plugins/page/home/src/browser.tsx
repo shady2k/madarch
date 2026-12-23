@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { hashHref, record, type UiBadgeProps, type UiEventsProps, type UiComponentContext } from "@madarch/contract-ui";
+import { record, type UiBadgeProps, type UiEventsProps, type UiComponentContext } from "@madarch/contract-ui";
 import { parseHomeConfig, str, type HomeConfig } from "./config.ts";
 import { bodySections, combinedItems, has, loadHome, type CardData, type HomeData, type SectionData } from "./data.ts";
 import { label as tKey, t } from "./messages.ts";
@@ -16,7 +16,7 @@ function readingGroup(
 }
 function mapGroup(context: UiComponentContext, c: CardData, limit: number) {
   if (!has(context, c.name)) return null;
-  const opts = { key: c.name, href: hashHref("collection", c.name), emptyMessage: c.emptyMessage };
+  const opts = { key: c.name, href: c.href, emptyMessage: c.emptyMessage };
   return readingGroup(context, c.title, c.items.slice(0, limit), opts);
 }
 function renderSection(context: UiComponentContext, sec: SectionData, limit: number) {

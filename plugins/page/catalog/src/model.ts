@@ -1,4 +1,4 @@
-import { schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
+import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 import { catalogFieldLabel } from "./field-labels.ts";
 import { t } from "./messages.ts";
 import { navigation, placement, type CatalogBindings } from "./bindings.ts";
@@ -28,6 +28,7 @@ export interface CatalogEntry {
   readonly areaLabel: string;
   readonly areaOrder: number;
   readonly pageId?: string;
+  readonly queryHref?: string;
   readonly openLabel: string;
   readonly section: string;
   readonly about: string;
@@ -85,6 +86,7 @@ function toEntry(
   schema: Record<string, unknown> | undefined,
   config: CatalogBindings,
   sources: ReadonlyMap<string, Presentation | undefined>,
+  queryHref: string | undefined,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
@@ -95,6 +97,7 @@ function toEntry(
     about: translate(presentation, "description", op.description),
     ...placement(op, config),
     ...navigation(op, config),
+    ...(queryHref ? { queryHref } : {}),
     ...(count !== undefined ? { count } : {}),
     fields: schema ? parseFields(schema, op) : [],
     relations: schema ? parseRelations(schema, sources, config.presentation) : [],
@@ -107,12 +110,17 @@ export async function loadCatalogEntries(
 ): Promise<readonly CatalogEntry[]> {
   const ops = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
   const sources = relationSources(ops);
-  const counts = await fetchCounts(
-    context,
-    ops.map((op) => op.name),
-  );
+  const [counts, queryHrefs] = await Promise.all([
+    fetchCounts(
+      context,
+      ops.map((op) => op.name),
+    ),
+    loadQueryHrefs(context.operations, context.invoke, context.signal),
+  ]);
   const items = await Promise.all(
-    ops.map(async (op) => toEntry(op, counts.get(op.name), await fetchSchema(context, op), config, sources)),
+    ops.map(async (op) =>
+      toEntry(op, counts.get(op.name), await fetchSchema(context, op), config, sources, queryHrefs.get(op.name)),
+    ),
   );
   return items.sort((a, b) => a.areaOrder - b.areaOrder || a.label.localeCompare(b.label));
 }
@@ -151,7 +159,7 @@ export function formatAreaCounts(items: readonly CatalogEntry[]): string {
 }
 
 export function entryHref(entry: CatalogEntry): string {
-  return entry.pageId ? hashHref(entry.pageId) : hashHref("collection", entry.listOp);
+  return entry.pageId ? hashHref(entry.pageId) : (entry.queryHref ?? hashHref("catalog"));
 }
 
 export function openEntryLabel(entry: CatalogEntry): string {

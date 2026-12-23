@@ -1,11 +1,11 @@
 import { translateDefault } from "@madarch/contract-i18n";
-import { hashHref, objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, loadQueryHrefs, objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
 import { str, type HomeConfig, type HomeSectionConfig, type ListItem, type Row } from "./config.ts";
 import { label as tKey, t } from "./messages.ts";
 
 type Stmt = { id: string; text: string; entity: Row; outgoing: readonly unknown[] };
 type Item = { label: string; description?: string; date: string; href: string };
-export type CardData = { name: string; title: string; items: Item[]; emptyMessage: string };
+export type CardData = { name: string; title: string; href: string; items: Item[]; emptyMessage: string };
 export type SectionData = {
   key: string;
   labelKey: string;
@@ -36,21 +36,39 @@ async function list(ctx: UiComponentContext, name: string, cfg: HomeConfig, inpu
   const page = await read(ctx, name, input);
   return Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(ctx, name, r, cfg)) : undefined;
 }
-function linkHref(op: string, q: Readonly<Record<string, string>>) {
+function linkHref(op: string, q: Readonly<Record<string, string>>, queryHrefs: ReadonlyMap<string, string>) {
+  const base = queryHrefs.get(op) ?? hashHref("catalog");
   const qs = new URLSearchParams(q).toString();
-  return qs ? `${hashHref("collection", op)}?${qs}` : hashHref("collection", op);
+  return qs ? `${base}?${qs}` : base;
 }
-async function loadCard(ctx: UiComponentContext, item: ListItem, cfg: HomeConfig, title: string) {
+async function loadCard(
+  ctx: UiComponentContext,
+  item: ListItem,
+  cfg: HomeConfig,
+  title: string,
+  queryHrefs: ReadonlyMap<string, string>,
+) {
   const { operation: name, input, fallbackInput } = item;
   const p = await list(ctx, name, cfg, input);
   const items = p && !p.length && fallbackInput ? await list(ctx, name, cfg, fallbackInput) : p;
-  return { name, title, items: items ?? [], emptyMessage: items ? t("empty-section") : t("unavailable-section") };
+  return {
+    name,
+    title,
+    href: queryHrefs.get(name) ?? hashHref("catalog"),
+    items: items ?? [],
+    emptyMessage: items ? t("empty-section") : t("unavailable-section"),
+  };
 }
-async function loadSection(ctx: UiComponentContext, sec: HomeSectionConfig, cfg: HomeConfig): Promise<SectionData> {
+async function loadSection(
+  ctx: UiComponentContext,
+  sec: HomeSectionConfig,
+  cfg: HomeConfig,
+  queryHrefs: ReadonlyMap<string, string>,
+): Promise<SectionData> {
   const hasLinks = sec.items.some((i) => i.kind === "link");
   const links = sec.items.flatMap((i) =>
     i.kind === "link" && has(ctx, i.operation)
-      ? [{ label: tKey(i.labelKey), href: linkHref(i.operation, i.query) }]
+      ? [{ label: tKey(i.labelKey), href: linkHref(i.operation, i.query, queryHrefs) }]
       : [],
   );
   const listItems = sec.items.filter((i): i is ListItem => i.kind === "list" && has(ctx, i.operation));
@@ -63,7 +81,7 @@ async function loadSection(ctx: UiComponentContext, sec: HomeSectionConfig, cfg:
     labelKey: sec.labelKey,
     hasLinks,
     links,
-    cards: await Promise.all(listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation)))),
+    cards: await Promise.all(listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), queryHrefs))),
   };
 }
 function parseStmt(raw: unknown, field: string): Stmt | undefined {
@@ -105,13 +123,14 @@ function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig)
   };
 }
 export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
+  const queryHrefs = await loadQueryHrefs(ctx.operations, ctx.invoke, ctx.signal);
   const [raw, ws, src, ev, stmts, sections] = await Promise.all([
     optRead(ctx, cfg.template, cfg),
     optRead(ctx, cfg.ws, cfg),
     optRead(ctx, cfg.rev, cfg),
     optRead(ctx, cfg.evn, cfg),
     readStmts(ctx, cfg),
-    Promise.all(cfg.sections.map((s) => loadSection(ctx, s, cfg))),
+    Promise.all(cfg.sections.map((s) => loadSection(ctx, s, cfg, queryHrefs))),
   ]);
   const [title, meta] = [titleOf(raw, cfg), projectMeta(ws, src, cfg)];
   return { title, ...meta, stmts, hasEvents: Array.isArray(ev?.items) && ev.items.length > 0, sections };

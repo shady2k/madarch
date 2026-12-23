@@ -137,6 +137,7 @@ export {
 } from "./type-presentation.ts";
 
 export {
+  loadQueryHrefs,
   objectHrefForOperation,
   parseTarget,
   targetHref,

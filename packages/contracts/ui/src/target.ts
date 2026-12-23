@@ -64,6 +64,31 @@ export function objectHrefForOperation(
   return entityKind ? targetHref({ kind: "object", ref: { entityKind, id } }) : undefined;
 }
 
+export async function loadQueryHrefs(
+  operations: readonly OperationDescriptor[],
+  invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, string>> {
+  const out = new Map<string, string>();
+  const rowsKinds = new Set(operations.filter((o) => o.objectRole === "rows" && o.entityKind).map((o) => o.entityKind));
+  const listOp = operations.find((o) => o.collection && o.entityKind && rowsKinds.has(o.entityKind));
+  if (!listOp?.entityKind) return out;
+  const raw = await invoke(listOp.name, { limit: 200 }, signal).catch(() => null);
+  const items =
+    raw && typeof raw === "object" && Array.isArray((raw as { items?: unknown }).items)
+      ? (raw as { items: unknown[] }).items
+      : [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const [id, srcOp] = [rec["id"], rec["sourceOperation"]];
+    if (typeof id === "string" && typeof srcOp === "string" && !out.has(srcOp)) {
+      out.set(srcOp, targetHref({ kind: "object", ref: { entityKind: listOp.entityKind, id } }));
+    }
+  }
+  return out;
+}
+
 export function targetKey(target: UiTarget, space = ""): string {
   const id =
     target.kind === "page"

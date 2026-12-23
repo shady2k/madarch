@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { loadQueryHrefs, record, type UiComponentContext } from "@madarch/contract-ui";
 import { groupRank, resolveNavGroup, type NavGroupKind, type SidebarConfig } from "./areas.ts";
 
 export interface SpaceItem {
@@ -118,4 +118,22 @@ export function useSectionCounts(
   }, [operations, invoke, groups, config, signal]);
 
   return result?.operations === operations ? result.counts : new Map();
+}
+
+export function useQueryHrefs(context: UiComponentContext): ReadonlyMap<string, string> {
+  const [result, setResult] = useState<{
+    operations: UiComponentContext["operations"];
+    hrefs: ReadonlyMap<string, string>;
+  }>();
+  const { operations, invoke, signal } = context;
+  useEffect(() => {
+    let active = true;
+    void loadQueryHrefs(operations, invoke, signal).then((hrefs) => {
+      if (active) setResult({ operations, hrefs });
+    });
+    return () => {
+      active = false;
+    };
+  }, [operations, invoke, signal]);
+  return result?.operations === operations ? result.hrefs : new Map();
 }
