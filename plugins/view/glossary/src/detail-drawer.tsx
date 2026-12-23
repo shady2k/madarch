@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { hashHref, type UiBadgeProps, type UiButtonProps, type UiSheetProps } from "@madarch/contract-ui";
+import { objectHrefForOperation, type UiBadgeProps, type UiButtonProps, type UiSheetProps } from "@madarch/contract-ui";
 import { CreateTermDrawer } from "./create-drawer.tsx";
 import { DrawerRelations, useTermRelations } from "./detail-relations.tsx";
 import { ownerFieldLabel, t } from "./messages.ts";
@@ -96,10 +96,10 @@ type DetailProps = {
   readonly terms: readonly GlossaryTerm[];
   readonly ui: GlossaryUi;
 };
-function openRecordHref(listOp: string, id: string, pageId?: string): string {
-  const base = hashHref("collection", listOp, id);
-  const back = location.hash.startsWith("#") ? location.hash : pageId ? `#${pageId}` : "";
-  return back ? `${base}?${new URLSearchParams({ return: back })}` : base;
+function openRecordHref(env: GlossaryEnv, listOp: string, id: string, pageId?: string) {
+  const base = objectHrefForOperation(env.context.operations, listOp, id);
+  const back = base ? (location.hash.startsWith("#") ? location.hash : pageId ? `#${pageId}` : "") : "";
+  return base && back ? `${base}?${new URLSearchParams({ return: back })}` : base;
 }
 
 function TermDetailSheet(p: DetailProps): ReactElement {
@@ -110,7 +110,7 @@ function TermDetailSheet(p: DetailProps): ReactElement {
   const rel = useTermRelations(p.env.context, p.term.id, p.env.bindings);
   const ops = historyOps(p.ui);
   const listOp = p.env.bindings?.operations?.list;
-  const openHref = listOp ? openRecordHref(listOp, p.term.id, p.env.bindings.pageId) : undefined;
+  const openHref = listOp ? openRecordHref(p.env, listOp, p.term.id, p.env.bindings.pageId) : undefined;
   return (
     <Sheet
       open

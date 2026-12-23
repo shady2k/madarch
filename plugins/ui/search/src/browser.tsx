@@ -2,6 +2,7 @@ import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
+  objectHrefForOperation,
   type UiComponentContext,
   type UiInputProps,
   type UiReactComponentProps,
@@ -13,19 +14,20 @@ function propString(raw: UiSearchProps, key: "placeholder" | "label" | "query", 
   const value = raw[key];
   return typeof value === "string" && value.trim() ? value : fallback;
 }
-
-function propLimit(raw: UiSearchProps): number {
-  return typeof raw.limit === "number" && Number.isInteger(raw.limit) && raw.limit > 0 ? raw.limit : 20;
+const propLimit = (raw: UiSearchProps): number =>
+  typeof raw.limit === "number" && Number.isInteger(raw.limit) && raw.limit > 0 ? raw.limit : 20;
+function hitHref(hit: SearchHit, operations: UiComponentContext["operations"]): string | undefined {
+  if (hit.operation && hit.id) return objectHrefForOperation(operations, hit.operation, hit.id);
+  return hit.operation ? hashHref("operation", hit.operation) : undefined;
 }
 
-function hitHref(hit: SearchHit): string | undefined {
-  if (hit.operation && hit.id) return hashHref("collection", hit.operation, hit.id);
-  if (hit.operation) return hashHref("operation", hit.operation);
-  return undefined;
-}
-
-function HitRow({ hit, onSelect }: { readonly hit: SearchHit; readonly onSelect: () => void }): ReactElement {
-  const href = hitHref(hit);
+type HitRowProps = {
+  readonly hit: SearchHit;
+  readonly operations: UiComponentContext["operations"];
+  readonly onSelect: () => void;
+};
+function HitRow({ hit, operations, onSelect }: HitRowProps): ReactElement {
+  const href = hitHref(hit, operations);
   return (
     <li data-search-kind={hit.kind}>
       <div className="rounded-[var(--radius-row)] px-2 py-1.5 hover:bg-[var(--surface-hover)]">
@@ -46,42 +48,34 @@ function HitRow({ hit, onSelect }: { readonly hit: SearchHit; readonly onSelect:
   );
 }
 
-function HitGroup({
-  groupKey,
-  title,
-  items,
-  onSelect,
-}: {
+type HitGroupProps = {
   readonly groupKey: string;
   readonly title: string;
   readonly items: readonly SearchHit[];
+  readonly operations: UiComponentContext["operations"];
   readonly onSelect: () => void;
-}): ReactElement {
+};
+function HitGroup({ groupKey, title, items, operations, onSelect }: HitGroupProps): ReactElement {
   return (
     <section data-search-group={groupKey}>
       <h3 className="mb-1 mt-2 px-2 text-small font-semibold uppercase tracking-wide text-muted first:mt-0">{title}</h3>
       <ul className="m-0 list-none p-0">
         {items.map((hit, idx) => (
-          <HitRow key={`${hit.id ?? hit.title}-${String(idx)}`} hit={hit} onSelect={onSelect} />
+          <HitRow key={`${hit.id ?? hit.title}-${String(idx)}`} hit={hit} operations={operations} onSelect={onSelect} />
         ))}
       </ul>
     </section>
   );
 }
 
-function ResultsPanel({
-  query,
-  matches,
-  operations,
-  floating,
-  onSelect,
-}: {
+type ResultsPanelProps = {
   readonly query: string;
   readonly matches: readonly SearchHit[];
   readonly operations: UiComponentContext["operations"];
   readonly floating: boolean;
   readonly onSelect: () => void;
-}): ReactElement | null {
+};
+function ResultsPanel({ query, matches, operations, floating, onSelect }: ResultsPanelProps): ReactElement | null {
   if (!query.trim()) return null;
   const containerClass = floating
     ? "absolute left-0 right-0 top-full z-50 mt-1.5 max-h-[360px] overflow-y-auto overflow-x-hidden rounded-[var(--radius-card)] border border-line bg-page p-2 text-left shadow-[var(--shadow-high)]"
@@ -102,7 +96,14 @@ function ResultsPanel({
   return (
     <div className={`flex flex-col gap-2 ${containerClass}`}>
       {[...grouped].map(([groupKey, group]) => (
-        <HitGroup key={groupKey} groupKey={groupKey} title={group.label} items={group.items} onSelect={onSelect} />
+        <HitGroup
+          key={groupKey}
+          groupKey={groupKey}
+          title={group.label}
+          items={group.items}
+          operations={operations}
+          onSelect={onSelect}
+        />
       ))}
     </div>
   );

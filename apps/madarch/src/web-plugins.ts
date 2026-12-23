@@ -46,6 +46,7 @@ import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
 import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
 import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
 import { createCollection, collectionUi } from "@madarch/plugin-collection";
+import { createPageObject, pageObjectUi } from "@madarch/plugin-page-object";
 import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
 import { createRelations, relationsUi } from "@madarch/plugin-relations";
 import { createOnboarding, onboardingUi } from "@madarch/plugin-onboarding";
@@ -123,6 +124,7 @@ const UI_ENTRIES = [
         presentation: views.catalog.presentation,
       }),
   ],
+  [pageObjectUi, createPageObject],
   [
     objectPageUi,
     () =>

@@ -4,7 +4,7 @@ import { MobileRecordList, renderBadgeOrText, TableHeaderRow } from "./table-vie
 import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
-  hashHref,
+  objectHrefForOperation,
   text,
   type UiButtonProps,
   type UiComponentContext,
@@ -50,10 +50,13 @@ interface CellProps extends RowOpts {
 function PrimaryCell(
   p: CellProps & { readonly id: string; readonly op: string; readonly label: string },
 ): ReactElement {
-  const link = (
-    <a href={hashHref("collection", p.op, p.id)} className="break-words text-ink underline-offset-2 hover:underline">
+  const href = objectHrefForOperation(p.context.operations, p.op, p.id);
+  const link = href ? (
+    <a href={href} className="break-words text-ink underline-offset-2 hover:underline">
       {p.label}
     </a>
+  ) : (
+    <span className="break-words text-ink">{p.label}</span>
   );
   if (!p.onInspect || !p.singleColumn) return link;
   const Button = p.context.component<UiButtonProps>("ui.button");

@@ -18,7 +18,6 @@ export type RelationSourceMap = UiRelationSourceMap;
 const translate = messages("view.object-page", { en, ru });
 const EN_DICT: Readonly<Record<string, string>> = en;
 export const t = translate;
-export const pageLocales = { en: { title: en.object }, ru: { title: ru.object } };
 
 const SYSTEM_KEY_ALIAS: Readonly<Record<string, string>> = {
   created_at: "createdAt",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { hashHref, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { objectHrefForOperation, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { loadStatement, readSource, sources, str, type Source, type Statement } from "./data.ts";
 import { Excerpt } from "./excerpt.tsx";
 import { localeOwner, ownerFieldLabel, ownerValueLabel, t, type Bindings, type LocaleOwner } from "./messages.ts";
@@ -138,15 +138,13 @@ export function SourceDetails({
       active = false;
     };
   }, [context.operations, context.invoke, context.signal, source]);
+  const href = target ? objectHrefForOperation(context.operations, target.operation, source.target) : undefined;
   return (
     <>
       <List items={coordinates(source)} />
       <Excerpt context={context} source={source} bindings={bindings} />
-      {target ? (
-        <a
-          className="text-small text-ink underline underline-offset-2 hover:opacity-80"
-          href={hashHref("collection", target.operation, source.target)}
-        >
+      {target && href ? (
+        <a className="text-small text-ink underline underline-offset-2 hover:opacity-80" href={href}>
           {t("open-source", { title: target.title })}
         </a>
       ) : null}

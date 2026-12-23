@@ -1,3 +1,4 @@
+import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { ObjectRef } from "@madarch/contract-object";
 
 export type UiTarget =
@@ -52,6 +53,15 @@ export function targetHref(target: UiTarget): string {
       ? `#page/${encodeURIComponent(target.pageId)}`
       : `#object/${encodeURIComponent(target.ref.entityKind)}/${encodeURIComponent(target.ref.id)}`;
   return target.view ? `${base}?view=${encodeURIComponent(target.view)}` : base;
+}
+
+export function objectHrefForOperation(
+  operations: readonly OperationDescriptor[],
+  operation: string,
+  id: string,
+): string | undefined {
+  const entityKind = operations.find((op) => op.name === operation)?.entityKind;
+  return entityKind ? targetHref({ kind: "object", ref: { entityKind, id } }) : undefined;
 }
 
 export function targetKey(target: UiTarget, space = ""): string {
