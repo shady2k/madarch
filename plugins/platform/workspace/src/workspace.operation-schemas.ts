@@ -46,7 +46,7 @@ export const updateSettingsSchema = {
   },
 } as const;
 
-const trimmedKey = { type: "string", minLength: 1, pattern: "^\\S(.*\\S)?$" } as const;
+const trimmedKey = { type: "string", minLength: 1, pattern: "^\\S([\\s\\S]*\\S)?$" } as const;
 const navigationViewSchema = {
   type: "object",
   additionalProperties: false,
