@@ -47,6 +47,7 @@ const OP_S =
 const OSCOPE_S = "bindAuthority,isLive,canOp,scopedHost,buildReceipt,clientOperation,clientHost,awaitWithSignal";
 const CG_S =
   "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
+const WEB_CONTRACTS = `${API},${CO},${UI},${LOCALIZATION},packages/contracts/auth,packages/contracts/mcp`;
 const SPECS: readonly Spec[] = [
   ...i18nPluginSpecs(UI, API),
   [API, "@madarch/plugin-api", API_S, ""],
@@ -71,7 +72,7 @@ const SPECS: readonly Spec[] = [
   ...fillPluginSpecs(API, CO, TO),
   ...networkPluginSpecs(API, TO),
   [CLI, "@madarch/plugin-cli", "runCli", `${API},${CO}`, { commander: "14.0.2" }],
-  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", `${API},${CO},${UI},${LOCALIZATION}`, E.WEB_NPM],
+  [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", WEB_CONTRACTS, E.WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],
   ...E.entityPluginSpecs(EI, ER),
   ...E.startPluginSpecs(API, UI),

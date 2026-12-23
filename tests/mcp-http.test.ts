@@ -51,3 +51,9 @@ test("list and call use the operations supplied for each request", async () => {
   });
   expect(await (await call(operations([]))).json()).toMatchObject({ result: { isError: true } });
 });
+
+test("rejects non-POST requests with 405", async () => {
+  const reply = await handle(new Request("https://example.test/mcp"), operations([]));
+  expect(reply.status).toBe(405);
+  expect(reply.headers.get("allow")).toBe("POST");
+});

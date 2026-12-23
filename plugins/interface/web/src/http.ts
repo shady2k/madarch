@@ -8,6 +8,7 @@ import type { Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
+import { handleMcpRequest, type McpRoute } from "./mcp-route.ts";
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 export interface WebHost {
   readonly pairingIdentity?: Parameters<typeof pairingStore>[0];
@@ -26,6 +27,7 @@ export interface WebHost {
   readonly uiWatchIntervalMs?: number;
   readonly uiInputStamp?: InputStamp;
   readonly buildSha?: string;
+  readonly mcpScope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
 }
 export interface Assets {
   readonly javascript: Blob;
@@ -78,6 +80,7 @@ export function handler(
   origin: string,
   ui: ReturnType<typeof uiAssets>,
   hasLocalization: () => boolean = () => false,
+  mcpRoute?: McpRoute,
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
@@ -87,6 +90,8 @@ export function handler(
   return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
+    const mcp = await handleMcpRequest(request, url, mcpRoute);
+    if (mcp) return mcp;
     const api = await clientRoute(request, url, { origin, pairing, approval: host.pairingApproval, ops, invoke });
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);

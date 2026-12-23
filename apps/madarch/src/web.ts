@@ -24,7 +24,9 @@ function workspaceWeb(
     | "isUiSlotEnabled"
     | "pairingIdentity"
     | "pairingApproval"
+    | "mcpScope"
   >,
+  mcp: boolean,
 ) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
@@ -40,15 +42,17 @@ function workspaceWeb(
     },
     slots,
     true,
+    mcp,
   );
-  return { plugins: [...plugins, createI18n(), webPlugin], grants: localizationGrants(grants) };
+  return { plugins: [...plugins, createI18n(), webPlugin], grants: localizationGrants(grants, mcp) };
 }
 
-function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"]) {
+function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcp = false) {
+  const mcpTokens = mcp ? ["auth", "mcp"] : [];
   return {
     ...grants,
     i18n: { provide: [localizationAssets.name] },
-    web: { ...grants.web, read: [...grants.web.read, localizationAssets.name] },
+    web: { ...grants.web, read: [...grants.web.read, localizationAssets.name, ...mcpTokens] },
   };
 }
 
@@ -78,6 +82,12 @@ export async function collectPrebuiltUi(): Promise<void> {
   process.stdout.write(JSON.stringify(collected));
 }
 
+function workspaceScope(access: AppHost | undefined) {
+  const current = access?.current();
+  if (!current?.workspaceId || !current.revision || current.signal.aborted) return undefined;
+  return { workspaceId: current.workspaceId, revision: current.revision };
+}
+
 export const webForServe = (
   serve: boolean,
   prebuilt: Pick<Host, "prebuilt">,
@@ -86,17 +96,19 @@ export const webForServe = (
   plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
   isUiSlotEnabled?: Host["isUiSlotEnabled"],
   access?: AppHost,
+  mcp = false,
 ) => {
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
     ...pairingOptions(access),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
+    ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),
     health: () => getKernel().health(),
     plugins: () => plugins.map((p) => p.manifest),
     ...prebuilt,
   };
-  return workspaceWeb(host);
+  return workspaceWeb(host, mcp);
 };
 
 function pairingIdentity(host: AppHost) {
