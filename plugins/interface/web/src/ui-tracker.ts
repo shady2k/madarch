@@ -42,8 +42,8 @@ function trackOne(
   const entryPath = item.module.entry;
   if (prev && prev.mod !== item.module && entryPath && !warmed?.has(item.module)) store.invalidate(entryPath);
   const hash = resolveHash(item, entryPath, store, prebuilt, invalidated);
-  const { next, changed } = pre.trackModuleChange(prev, item, hash);
-  if (changed) invalidated.add(item.key);
+  const { next, invalidateBundle } = pre.trackModuleChange(prev, item, hash);
+  if (invalidateBundle) invalidated.add(item.key);
   seen.set(item.key, next);
   const basePath = `/ui/${pre.slotPathId(item)}.js`;
   return { ...item, fp: next.fp, hash: next.hash, basePath, url: `${basePath}?v=${next.fp}`, css: next.css };

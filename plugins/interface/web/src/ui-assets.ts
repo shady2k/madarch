@@ -2,6 +2,7 @@ import type { UiContribution, UiModule } from "@madarch/contract-ui";
 import { styleSources } from "./build-prebuilt.ts";
 import { createBundleStore, type BundleStore, type InputStamp } from "./bundle-store.ts";
 import * as pre from "./prebuilt-assets.ts";
+import { rendererMetadata } from "./renderer-metadata.ts";
 import { createThemeCssProvider, readThemeAsset } from "./theme-assets.ts";
 import { createTracker, type EntryItem } from "./ui-tracker.ts";
 import { createUiEventHub } from "./workspace-loader.ts";
@@ -20,9 +21,12 @@ function named(
   const id = mod.slot === "component" ? mod.componentId : mod.pageId;
   if (!addOnce(seen, `${mod.slot}:${id}`)) return [];
   const fw = mod.framework ? { framework: mod.framework } : {};
-  return mod.slot === "component"
-    ? [{ slot: "component", version: mod.version, url, componentId: id, ...fw }]
-    : [{ slot: "page", version: mod.version, url, pageId: id, page: mod.page, ...fw }];
+  if (mod.slot === "component") {
+    const metadata = rendererMetadata(mod);
+    if (metadata) return [{ slot: "component", version: mod.version, url, componentId: mod.componentId, ...metadata }];
+    return [{ slot: "component", version: mod.version, url, componentId: mod.componentId, ...fw }];
+  }
+  return [{ slot: "page", version: mod.version, url, pageId: id, page: mod.page, ...fw }];
 }
 
 function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<string>): UiContribution[] {

@@ -36,6 +36,7 @@ export interface OperationSpec extends OperationMetadata {
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
 interface OperationMetadata {
+  readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly inputDescription?: string;
