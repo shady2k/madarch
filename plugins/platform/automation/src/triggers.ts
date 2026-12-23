@@ -81,8 +81,7 @@ async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promi
 }
 export async function dispatchTrigger(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   if (d.subscriptionId === CRON) {
-    if (d.notBefore && Array.isArray(d.event.payload))
-      await dispatchCron(b, d, d.notBefore, d.event.payload, signal);
+    if (d.notBefore && Array.isArray(d.event.payload)) await dispatchCron(b, d, d.notBefore, d.event.payload, signal);
     return;
   }
   if (d.subscriptionId === TRANSLATION_EVENT) return dispatchTranslation(b, d, signal);
