@@ -155,6 +155,8 @@
     "@madarch/plugin-auth-local": "workspace:*",
     "@madarch/plugin-auth-storage": "workspace:*",
     "@madarch/contract-workspace-state": "workspace:*",
-    "@madarch/plugin-workspace-storage": "workspace:*"
+    "@madarch/plugin-workspace-storage": "workspace:*",
+    "@madarch/contract-marketplace-files": "workspace:*",
+    "@madarch/plugin-marketplace-storage": "workspace:*"
   }
 }

@@ -8,10 +8,12 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+import { marketplaceFiles } from "../packages/contracts/marketplace-files/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import { workspaceState } from "../packages/contracts/workspace-state/src/index.ts";
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
+import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
 
 const START_PROVIDERS = [
@@ -58,6 +60,7 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   const stateFile = path.join(dir, "workspaces.json");
   const storage = createWorkspaceStorage();
   const store = createWorkspaceStore(storage.storage, stateFile);
+  const marketplaceStorage = createMarketplaceStorage();
   const marketplace = createMarketplace({
     pluginsRoot,
     sourcesFile: path.join(dir, "sources.json"),
@@ -73,6 +76,7 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
     plugins: [
       createNetwork(),
       storage.plugin,
+      marketplaceStorage.plugin,
       workspace.plugin,
       marketplace.plugin,
       createOperations({ host, providers: START_PROVIDERS }),
@@ -80,8 +84,12 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
     grants: {
       network: { read: [], provide: ["network"] },
       "workspace-storage": { read: [], provide: [workspaceState.name] },
+      "marketplace-storage": { read: [], provide: [marketplaceFiles.name] },
       workspace: { read: [marketplaceCatalog.name, workspaceState.name], provide: [workspaceOperations.name] },
-      marketplace: { read: ["network"], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
+      marketplace: {
+        read: ["network", marketplaceFiles.name],
+        provide: [marketplaceOperations.name, marketplaceCatalog.name],
+      },
       operations: { read: [workspaceOperations.name, marketplaceOperations.name], provide: [operations.name] },
     },
   });
