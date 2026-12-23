@@ -54,7 +54,8 @@ function defaultPlugins(mode: Mode, serve: boolean) {
   const defaults = new Set(serve ? webDefaults() : []);
   if (serve && mode === "postgres") defaults.add("mcp");
   if (process.env.MADARCH_WEBHOOKS?.trim() === "1") defaults.add("webhooks");
-  if (mode !== "none") ["fill", "translation", "source.git", "source-excerpt"].forEach((id) => defaults.add(id));
+  if (mode !== "none")
+    ["fill", "translation", "source.git", "source.worktree", "source-excerpt"].forEach((id) => defaults.add(id));
   if (mode === "postgres") ["automation-runtime", "automation-operations"].forEach((id) => defaults.add(id));
   return defaults;
 }
@@ -66,9 +67,15 @@ export function runtimePluginPolicy(mode: Mode, serve: boolean) {
   const available = new Set([...required.keys(), ...defaults]);
   const dependencies = new Map<string, readonly string[]>([
     ["translation", ["graph"]],
-    ["fill", ["source.git"]],
     ["source-excerpt", ["source.git", "graph"]],
     ["automation-operations", ["automation-runtime"]],
   ]);
-  return { required, available, defaults, dependencies };
+  return {
+    required,
+    available,
+    defaults,
+    dependencies,
+    storageReady: (id: string, contract: { readonly name: string }) =>
+      id === "postgres" && contract.name === "storage" && mode === "postgres",
+  };
 }

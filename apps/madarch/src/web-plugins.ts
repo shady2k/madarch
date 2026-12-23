@@ -125,7 +125,7 @@ const UI_ENTRIES = [
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
   [mermaidUi, createMermaidUi],
-  [sourcesUi, () => createSources().withNodeProps(sourcesUi.name, views.sources)],
+  [sourcesUi, createSources],
   [logsUi, createLogs],
   [
     automationsUi,

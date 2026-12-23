@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -76,6 +77,13 @@ function fillGrants(tokens: readonly { name: string; version: string }[]) {
     operations: { read: ENTITIES.map(([, t]) => t), provide: [operations, operationRegistry] },
   };
 }
+const fillOperations = (host: Parameters<typeof createOperations>[0]["host"]) =>
+  createOperations({
+    validator: createContractValidator(),
+    host,
+    providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
+    allowRegistration: true,
+  });
 function makeKernel() {
   const perms = ["graph.read", "fill.read", "fill.write", ...ENTITIES.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
   const host = {
@@ -104,11 +112,7 @@ function makeKernel() {
       createMemoryGraphStorage(),
       createGraph(),
       ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
-      createOperations({
-        host,
-        providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
-        allowRegistration: true,
-      }),
+      fillOperations(host),
       createFillRepo({ kinds: rk, relations: { moduleFolder: moduleFolderRelation } }),
       createFillDbSchema({ kinds: dk, relations: { writesTable: writesTableRelation } }),
       createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),

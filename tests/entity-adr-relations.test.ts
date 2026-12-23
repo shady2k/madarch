@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { entityId } from "../packages/entity-runtime/src/index.ts";
 import { allowsEntityRelation } from "../apps/madarch/src/entities.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
@@ -104,6 +105,7 @@ async function withLegacyRelation(run: (invoke: Invoke) => Promise<void>) {
     bindings.flatMap(([kind]) => [`${kind}.read`, `${kind}.write`]),
   );
   const registry = createOperations({
+    validator: createContractValidator(),
     host,
     providers: bindings.map(([prefix, token]) => ({ prefix, token, owner: prefix })),
   });

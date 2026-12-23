@@ -1,7 +1,7 @@
 import { defineEntity } from "@madarch/entity-runtime";
 import { validateDiagramFields } from "./diagram-fields.ts";
-import { operationSchemas } from "./update.operation-schemas.ts";
 import { schema } from "./schema.ts";
+import { createInput, updateSchema } from "./update.operation-schemas.ts";
 
 const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true });
 export { entityUseCase };
@@ -12,31 +12,16 @@ const DIAGRAM_INPUT =
   "Optional participants and steps are JSON arrays encoded as text. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.";
 
 function withDiagramValidation(operation: Provider["operations"][number]): Provider["operations"][number] {
-  const { name, inputSchema } = operation;
-  if (name === "use-case.update") {
-    return Object.freeze({
-      ...operation,
-      inputDescription: DIAGRAM_INPUT,
-      inputSchema: operationSchemas[0],
-      validate(input: unknown) {
-        validateDiagramFields(input, "patch");
-        return true;
-      },
-    });
-  }
-  if (name !== "use-case.create" && name !== "use-case.upsert") return operation;
-  if (!("parse" in inputSchema) || typeof inputSchema.parse !== "function")
-    throw new Error(`Expected legacy input schema: ${name}`);
-  const parse = (inputSchema as { parse: (raw: unknown) => unknown }).parse.bind(inputSchema);
+  const { name } = operation;
+  const update = name === "use-case.update";
+  if (!update && name !== "use-case.create" && name !== "use-case.upsert") return operation;
   return Object.freeze({
     ...operation,
     inputDescription: DIAGRAM_INPUT,
-    inputSchema: {
-      parse(raw: unknown) {
-        const input = parse(raw);
-        validateDiagramFields(input, undefined);
-        return input;
-      },
+    inputSchema: update ? updateSchema : createInput,
+    validate(input: unknown) {
+      validateDiagramFields(input, update ? "patch" : undefined);
+      return true;
     },
   });
 }

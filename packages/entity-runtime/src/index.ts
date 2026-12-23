@@ -57,3 +57,24 @@ export function defineEntity(
   });
   return { token, kind: def.kind, create };
 }
+
+export {
+  choices,
+  closed,
+  createInput,
+  emptyInput,
+  entityIdInput,
+  entityProperties,
+  evidenceInput,
+  expectedVersion,
+  idInput,
+  nonBlank,
+  pageInput,
+  provenanceInput,
+  searchInput,
+  text,
+  unpackCreate,
+  updateInput,
+  withPage,
+} from "./input-schema.ts";
+export { relationInputs } from "./relation-inputs.ts";

@@ -1,11 +1,17 @@
 {
   "title": "Sources",
   "loading": "Loading sources…",
-  "unavailable": "The repository list is unavailable",
-  "empty": "No repositories are connected",
+  "unavailable": "The source list is unavailable",
+  "empty": "No sources are connected",
   "no-match": "No sources match this filter",
   "filter": "Filter sources…",
   "documents": "Source documents",
   "no-documents": "No source documents have recorded paths",
-  "repositories": "Repositories"
+  "repositories": "Repositories",
+  "connect": "Connect source",
+  "disconnect": "Disconnect source",
+  "type": "Source type",
+  "cancel": "Cancel",
+  "access-error": "Could not access the source or save the change.",
+  "nested": "Nested repositories found. This source is connected as a folder:"
 }

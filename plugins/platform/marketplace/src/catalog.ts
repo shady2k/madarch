@@ -1,7 +1,7 @@
-import type { CatalogItem, CatalogSnapshot } from "@madarch/contract-marketplace";
+import type { CatalogItem, CatalogSnapshot, ContractRef } from "@madarch/contract-marketplace";
 import type { MarketplaceFiles, MarketplaceSourceRecord } from "@madarch/contract-marketplace-files";
 import type { NetworkGateway } from "@madarch/contract-network";
-import type { ExtensionDeclaration } from "@madarch/plugin-api";
+import { contractReference, type ExtensionDeclaration } from "@madarch/plugin-api";
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -13,6 +13,19 @@ function members(value: unknown, field: string): readonly string[] {
   const ids = (value as string[]).map((item) => item.trim());
   if (new Set(ids).size !== ids.length) throw new Error(`Duplicate catalog ${field}`);
   return Object.freeze(ids);
+}
+
+function contracts(value: unknown, field: string): readonly ContractRef[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error(`Invalid catalog ${field}`);
+  try {
+    const refs = value.map((item: unknown) => Object.freeze(contractReference(item)));
+    if (new Set(refs.map((ref) => `${ref.name}@${ref.version}`)).size !== refs.length)
+      throw new Error(`Duplicate catalog ${field}`);
+    return Object.freeze(refs);
+  } catch (error) {
+    throw new Error(`Invalid catalog ${field}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export function assertUniqueCatalog(items: readonly CatalogItem[]): void {
@@ -61,10 +74,12 @@ function parseExtensions(value: unknown): readonly ExtensionDeclaration[] | unde
 
 function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin") {
   const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
-  const requires = meta.requires === undefined ? undefined : members(meta.requires, "requires");
+  const provides = contracts(meta.provides, "provides");
+  const requires = contracts(meta.requires, "requires");
   const extensions = parseExtensions(meta.extensions);
   return {
     ...(plugins ? { plugins } : {}),
+    ...(provides ? { provides } : {}),
     ...(requires ? { requires } : {}),
     ...(extensions ? { extensions } : {}),
   };

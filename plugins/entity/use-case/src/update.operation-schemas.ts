@@ -30,20 +30,35 @@ function textField(name: string, field: { readonly type: string; readonly nullab
   return { type: field.nullable ? ["string", "null"] : "string" };
 }
 
+const fields = Object.entries(schema.fields);
+const properties = Object.fromEntries(fields.map(([name, field]) => [name, textField(name, field)]));
+const requestId = nonBlank;
+
+export const createInput = {
+  type: "object",
+  additionalProperties: false,
+  required: ["requestId", ...fields.filter(([, field]) => !("nullable" in field)).map(([name]) => name)],
+  properties: { ...provenance, ...properties, requestId },
+} as const;
+
+function patchProperties() {
+  const keys = new Set<string>(schema.key);
+  return Object.fromEntries(Object.entries(properties).filter(([name]) => !keys.has(name)));
+}
+
 function updateInput() {
-  const fields = Object.entries(schema.fields).filter(([name]) => !schema.key.some((key) => key === name));
-  const properties = Object.fromEntries(fields.map(([name, field]) => [name, textField(name, field)]));
   return {
     type: "object",
     additionalProperties: false,
     required: ["id", "requestId", "patch"],
     properties: {
       id: nonBlank,
-      requestId: nonBlank,
+      requestId,
       expectedVersion: { ...safeInteger, minimum: 1 },
-      patch: { type: "object", additionalProperties: false, properties: { ...provenance, ...properties } },
+      patch: { type: "object", additionalProperties: false, properties: { ...provenance, ...patchProperties() } },
     },
   } as const;
 }
 
-export const operationSchemas = [updateInput()] as const;
+export const updateSchema = updateInput();
+export const operationSchemas = [updateSchema, createInput] as const;

@@ -89,7 +89,7 @@ void describe("entity plugins and preset outcomes and guards", () => {
     );
     await assert.rejects(
       () => call("task.update", { requestId: "u1", id: "t-dup", patch: { entityType: "adr" } }),
-      /Operation failed/,
+      /Invalid input/,
     );
     const kept = await call<{ entity: { title: string; version: number } }>("task.get", { id: "t-dup" });
     assert.deepEqual({ title: kept.entity.title, version: kept.entity.version }, { title: "Original", version: 1 });

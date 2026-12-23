@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -90,7 +91,11 @@ async function boot() {
     plugins: [
       graphHarness.plugin,
       ...ENTITIES.map(([, , create]) => create({ resolveScope, now })),
-      createOperations({ host, providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      }),
     ],
     grants: buildGrants(),
   });
