@@ -1,0 +1,26 @@
+{
+  "driver": "plugins/storage/postgres",
+  "readers": {
+    "plugins/storage/graph": "graph-storage-postgres",
+    "plugins/storage/ai": "ai-storage-postgres",
+    "plugins/storage/automation": "automation-storage-postgres",
+    "plugins/storage/auth": "auth-storage-postgres"
+  },
+  "provider": "postgres",
+  "sqlFiles": [
+    "plugins/storage/graph/src/statements.ts",
+    "plugins/storage/ai/src/statements.ts",
+    "plugins/storage/automation/src/statements.ts",
+    "plugins/storage/auth/src/statements.ts",
+    "plugins/storage/auth/src/oauth-statements.ts",
+    "plugins/storage/postgres/src/event-log.ts",
+    "plugins/storage/postgres/src/outbox.ts",
+    "plugins/storage/postgres/src/storage.ts"
+  ],
+  "adapters": {
+    "plugins/queue/pg-boss": {
+      "id": "pg-boss",
+      "file": "plugins/queue/pg-boss/src/postgres.ts"
+    }
+  }
+}

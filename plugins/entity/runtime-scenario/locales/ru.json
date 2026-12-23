@@ -1,0 +1,21 @@
+{
+  "description": "Пошаговый сценарий выполнения одной ситуации с участниками",
+  "field-description": "Описание",
+  "field-name": "Имя",
+  "field-trigger": "Триггер",
+  "menu": "Сценарии выполнения",
+  "rel-defines:forward": "Определяет",
+  "rel-defines:inverse": "Определяется",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-implements:forward": "Реализует",
+  "rel-implements:inverse": "Реализуется",
+  "rel-realises:forward": "Воплощает",
+  "rel-realises:inverse": "Воплощается",
+  "rel-scenario-step-scenario:forward": "Сценарий выполнения",
+  "rel-scenario-step-scenario:inverse": "Содержит шаг",
+  "space": "Сущности",
+  "title": "Сценарий выполнения"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-auth-local",
+  "private": true,
+  "type": "module",
+  "madarch": {
+    "id": "auth-local"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-auth": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}

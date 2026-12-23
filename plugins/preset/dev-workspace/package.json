@@ -1,0 +1,28 @@
+{
+  "name": "@madarch/plugin-dev-workspace",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "dev-workspace",
+    "requires": [
+      "graph"
+    ],
+    "plugins": [
+      "graph",
+      "task",
+      "adr",
+      "diagram",
+      "component",
+      "service"
+    ]
+  }
+}

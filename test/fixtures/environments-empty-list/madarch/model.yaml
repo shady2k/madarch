@@ -1,7 +1,0 @@
-version: 1
-environments:
-  - id: test
-elements:
-  - id: a
-    kind: service
-    environments: []

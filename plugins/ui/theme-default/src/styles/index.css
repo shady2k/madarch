@@ -1,0 +1,4659 @@
+/**
+ * The wiki app's entry stylesheet: Tailwind v4, CSS-first; every value comes
+ * from the design tokens (styles/tokens.css), mapped by name in the @theme
+ * block below — the tokens stay the values source, and the app (this editor's
+ * UI) and the shell (madarch-j0a's editor) both read the same names.
+ *
+ * Three layers of rules live here:
+ * - the @theme mapping (utility names -> token variables) and the breakpoints
+ *   at the accepted widths (md: 700px, the phone menu; wide: 1150px, the
+ *   sidebar's step; the title's own steps stay in tokens.css);
+ * - the base layer (body reset on the tokens);
+ * - the reading and shell rules that carry the accepted measured values
+ *   (the column measure, the element rhythm, the table's own scroll). They
+ *   are our own element rules themed on the tokens; the typography plugin
+ *   contributes no rule to any element today and stays pinned for the
+ *   editor of madarch-j0a.
+ */
+@import "./fonts.css";
+@import "./tokens.css";
+@import "./charts.css";
+
+@theme {
+  --breakpoint-md: 700px;
+  --breakpoint-wide: 1150px;
+}
+
+@theme inline {
+  /* Colours: the token names, as utilities. */
+  --color-page: var(--bg-page);
+  --color-chrome: var(--bg-chrome);
+  --color-ground: var(--bg-ground);
+  --color-ink: var(--text);
+  --color-secondary: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-line: var(--border);
+  --color-pill: var(--code-bg);
+  --color-action-bg: var(--action-bg);
+  --color-action-ink: var(--action-ink);
+  /* Font sizes: the scale tokens. */
+  --text-body: var(--fs-body);
+  --text-title: var(--fs-h1);
+  --text-h2: var(--fs-h2);
+  --text-small: var(--fs-small);
+  --text-meta: var(--fs-meta);
+  --text-code: var(--fs-code);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    /* The app shell bounds its own scroll areas to the viewport. */
+    min-height: 100vh;
+    display: flex;
+    font-family: var(--font-sans);
+    font-size: var(--fs-body);
+    line-height: var(--fs-body-line);
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    background: var(--bg-ground);
+  }
+
+  input,
+  button,
+  select,
+  textarea {
+    font-family: var(--font-sans);
+  }
+
+  aside.sidebar {
+    width: 240px;
+    flex-shrink: 0;
+    padding: 16px 12px;
+    border-right: 1px solid var(--border);
+    background: var(--bg-chrome);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  aside.sidebar a.brand {
+    font-weight: 600;
+    font-size: 16px;
+    color: var(--text);
+    text-decoration: none;
+    padding: 4px 8px;
+  }
+
+  .sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .shell-nav-close,
+  .shell-mobile-bar,
+  .shell-backdrop {
+    display: none;
+  }
+
+  .workspace-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 24px 32px;
+    background: var(--bg-page);
+  }
+
+  @media (max-width: 768px) {
+    body {
+      display: block;
+      overflow-x: hidden;
+    }
+
+    aside.sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 40;
+      width: 280px;
+      max-width: 85vw;
+      overflow-y: auto;
+      transform: translateX(-100%);
+      transition: transform 180ms ease;
+      box-shadow: var(--nav-shadow);
+    }
+
+    body.nav-open aside.sidebar {
+      transform: translateX(0);
+    }
+
+    body.nav-open .shell-backdrop {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: rgba(0, 0, 0, 0.35);
+    }
+
+    .shell-nav-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-row);
+      background: var(--surface-card);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .shell-mobile-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-chrome);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .shell-nav-toggle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-row);
+      background: var(--surface-card);
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .shell-mobile-brand {
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .workspace-body {
+      width: 100%;
+      padding: 0;
+    }
+
+    main#workspace {
+      padding: 0;
+      max-width: 100%;
+      overflow-x: hidden;
+    }
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+  }
+
+  ::selection {
+    background: var(--selection);
+  }
+}
+
+/* Words a reader must hear but not see: a disabled icon button's reason (ALX-3114) and any other explanation that has no
+   room on the page. The element keeps its text for assistive technology and takes no space. */
+.ui-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.shell-toolbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 500px) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 12px;
+  block-size: 56px;
+  padding-inline: 14px;
+}
+
+.shell-toolbar-start,
+.shell-actions {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 6px;
+}
+
+.shell-actions {
+  justify-content: end;
+}
+
+.shell-toolbar :is(.shell-actions button, .shell-menu, .shell-search-toggle) {
+  block-size: 28px;
+  min-inline-size: 28px;
+}
+
+.shell-toolbar :is(.shell-actions button, .shell-menu, .shell-search-toggle) svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.shell-toolbar .btn-collapse {
+  inline-size: 26px;
+  block-size: 26px;
+  flex: none;
+}
+
+.shell-toolbar .btn-collapse svg {
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.shell-brand {
+  flex: none;
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  column-gap: 8px;
+  row-gap: 1px;
+  align-items: center;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+}
+
+.shell-brand-mark {
+  grid-row: 1 / span 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  flex: none;
+  border-radius: var(--radius-control);
+  background: var(--action-bg);
+  color: var(--action-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.shell-brand strong {
+  grid-column: 2;
+  grid-row: 1;
+  line-height: 1.1;
+}
+
+.shell-app-version {
+  grid-column: 2;
+  grid-row: 2;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shell-product-divider {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.shell-product {
+  display: flex;
+  min-inline-size: 0;
+  block-size: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+}
+
+.shell-product-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  padding-inline: 8px;
+  border-radius: inherit;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.shell-product-link:hover,
+.shell-toolbar .shell-product-menu:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.shell-product-status {
+  inline-size: 7px;
+  block-size: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--facet-code);
+}
+
+.shell-product-status[data-status="filling"] {
+  background: var(--facet-proc);
+}
+.shell-product-status[data-status="offline"] {
+  background: var(--facet-risk);
+}
+
+.shell-product-name {
+  overflow: hidden;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-product-revision,
+.shell-search-hint {
+  flex: none;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.shell-toolbar .shell-product-menu {
+  inline-size: 24px;
+  block-size: 28px;
+  flex: none;
+  border: 0;
+  background-color: transparent;
+}
+
+.shell-search {
+  position: relative;
+  display: flex;
+  min-inline-size: 0;
+  max-inline-size: 500px;
+  align-items: center;
+  gap: 4px;
+}
+
+.shell-search .shell-search-input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border-color: var(--border-strong);
+  border-radius: var(--radius-card);
+}
+
+.shell-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.shell-search:has(.shell-search-hint) .shell-search-input {
+  padding-inline-end: 56px;
+}
+
+.shell-search-hint {
+  position: absolute;
+  inset-inline-end: 7px;
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-code);
+  pointer-events: none;
+}
+
+.shell-toolbar .shell-search-toggle {
+  display: none;
+}
+
+@media (700px <= width < 1150px) {
+  .shell-toolbar {
+    grid-template-columns: minmax(140px, 1fr) minmax(0, 500px) minmax(max-content, 1fr);
+  }
+  .shell-product-revision {
+    display: none;
+  }
+}
+
+@media (width < 700px) {
+  .shell-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 4px;
+    padding-inline: 8px;
+  }
+
+  .shell-product-switcher {
+    min-inline-size: 96px;
+    flex: 1 1 136px;
+  }
+
+  .shell-product-switcher button {
+    padding-inline: 6px;
+    gap: 2px;
+    font-size: var(--fs-meta);
+  }
+
+  .shell-actions a[href="#automations"] {
+    inline-size: 28px;
+    padding-inline: 0;
+    justify-content: center;
+  }
+
+  .shell-toolbar-start,
+  .shell-actions {
+    gap: 2px;
+  }
+
+  .shell-toolbar .btn-collapse,
+  .shell-brand strong,
+  .shell-app-version bdi + bdi {
+    display: none;
+  }
+
+  .shell-brand {
+    grid-template-columns: auto;
+    justify-items: center;
+    row-gap: 2px;
+  }
+
+  .shell-brand-mark {
+    grid-row: auto;
+  }
+
+  .shell-app-version {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .shell-product-link {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+
+  .shell-product-revision,
+  .shell-product-divider,
+  .shell-search-hint {
+    display: none;
+  }
+
+  .shell-toolbar .shell-action-compact {
+    inline-size: 28px;
+    padding: 0;
+  }
+
+  .shell-action-label,
+  .shell-action-compact:disabled + span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .shell-toolbar .shell-search-toggle {
+    display: grid;
+  }
+
+  .shell-search .shell-field {
+    display: none;
+  }
+
+  .shell-search[data-open="true"] {
+    position: absolute;
+    inset-inline: 8px;
+    top: 6px;
+    z-index: 60;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface-page);
+    box-shadow: var(--shadow-low);
+  }
+
+  .shell-search[data-open="true"] .shell-field {
+    display: block;
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.shell-document {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-block-size: 100%;
+  /* The trail opens the page a token below the bar, and the title follows it a token later: the work area's own top
+     gap is the kit's, not the reading rhythm's. */
+  padding: var(--page-top) 48px 2.5em;
+  overflow-wrap: break-word;
+  background: var(--surface-page);
+  font-size: var(--fs-body);
+  line-height: var(--fs-body-line);
+}
+
+.shell-document > main,
+.ui-kit-page {
+  min-width: 0;
+  max-width: 100%;
+  max-inline-size: var(--work-max);
+  margin-inline: auto;
+}
+
+/* 4.4 The measure (madarch-64o5.99): the work area takes the screen's width up to the work cap; running prose keeps a
+   reading measure, while tables, lists, diagrams, figures and cards take the width they are given. */
+.reading :is(p, h1, h2, h3, h4, h5, h6, blockquote) {
+  max-inline-size: var(--prose);
+}
+
+/* One prose size for running text and Markdown (ALX-3062): 15px over a 1.6 lead, while the data surfaces stay at the
+   body's 14px and the tables take their own head size. */
+.reading {
+  font-size: var(--fs-prose);
+  line-height: var(--fs-prose-line);
+}
+
+.ui-reading-content {
+  --reading-paragraph-gap: 0;
+}
+
+.ui-reading-content[data-compact] {
+  --reading-lead-line-height: 1.375;
+  font-size: var(--fs-small);
+  line-height: 1.375;
+}
+
+/* The page's trail above its title: one line, and the middle of a long path gives way to the ellipsis. */
+.page-trail {
+  margin-block-end: var(--crumb-gap);
+}
+
+.page-trail ol {
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-trail li {
+  margin-block: 0;
+}
+
+/* A code page's title is the file name; its path stands muted under it, and the block keeps the title's own gap below. */
+.page-heading {
+  margin-block-end: 0.75em;
+}
+
+.page-heading h1 {
+  margin-block-end: 0;
+}
+
+.page-heading .page-path {
+  display: block;
+  margin-block-start: 0.1em;
+}
+
+@media (max-width: 900px) {
+  .shell-document {
+    padding-inline: 32px;
+  }
+}
+
+@media (max-width: 700px) {
+  .shell-document {
+    min-block-size: 100%;
+    padding: var(--page-top) 20px 2.5em;
+  }
+
+  .eyebrow {
+    margin-block-end: 1em;
+  }
+}
+
+/* Next-step guidance is prominent enough to act on, but stays part of the reading flow. */
+.next-step {
+  margin-block: 1.5em;
+  padding: 1em 1.1em;
+  border-inline-start: 3px solid var(--border);
+  background: var(--surface-soft);
+}
+.next-step-label {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+.next-step-action {
+  margin: 0.2em 0;
+  font-weight: 650;
+}
+.next-step-reason {
+  margin: 0.25em 0;
+  color: var(--text-secondary);
+}
+.next-step-link {
+  display: inline-block;
+  margin-block-start: 0.2em;
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  text-underline-offset: 0.18em;
+}
+
+/* 4.2/4.4 The reading styles: our own element rules themed on the tokens
+   (the typography plugin's classes are not wired in, so no accepted value
+   rides its defaults). */
+
+/* Exactly one visible title per page: when the document's own text renders
+ * a level-one heading as its first element, the fallback title above it
+ * hides (the checkpoint's doubled-title defect), and the phone breadcrumb
+ * names something the heading already shows. */
+.shell:has(.reading > h1:first-child) main > .app-title {
+  display: none;
+}
+
+.reading > h1 {
+  font-size: var(--fs-h1);
+  line-height: var(--fs-h1-line);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  /* A long monospaced name breaks inside the word instead of opening the page's own width (ALX-3062). */
+  word-break: break-word;
+  margin-block: 0 0.75em;
+  color: var(--text);
+}
+
+main h1 {
+  font-family: var(--font-serif);
+  font-size: var(--fs-h1);
+  line-height: var(--fs-h1-line);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  word-break: break-word;
+  margin-block: 0 0.75em;
+}
+
+/* 4.2 The heading ladder: scoped to .reading so card/section headings are not broken. */
+.reading h2 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-h2);
+  line-height: var(--fs-h2-line);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-block: 28px 12px;
+}
+
+.reading h3 {
+  font-family: var(--font-sans);
+  font-size: var(--fs-h3);
+  line-height: var(--fs-h3-line);
+  font-weight: 600;
+  margin-block: 1.5em 0.5em;
+}
+
+.reading h4 {
+  font-size: var(--fs-h4);
+  line-height: var(--fs-h3-line);
+  font-weight: 600;
+  margin-block: 1.25em 0.4em;
+}
+
+.reading h5 {
+  font-size: var(--fs-h5);
+  line-height: var(--fs-h3-line);
+  font-weight: 600;
+  margin-block: 1.25em 0.3em;
+}
+
+.reading h6 {
+  font-size: var(--fs-h6);
+  line-height: var(--fs-h3-line);
+  font-weight: 600;
+  margin-block: 1.25em 0.3em;
+}
+
+/* 4.4 Paragraph rhythm: space, not indent; the first paragraph starts flush. */
+main p {
+  margin-block: 0 var(--reading-paragraph-gap, 0.95em);
+}
+
+main p:first-child {
+  margin-block-start: 0;
+}
+
+/* The mockup's lead: the document's first paragraph is the lead — the
+ * secondary colour, one step up from the body, the leading relaxed to its
+ * own size. It stands as the lead when it opens the document directly or
+ * follows the document's own first heading (the title). */
+.reading > p:first-child,
+.reading > h1:first-child + p {
+  font-size: 1em;
+  line-height: var(--reading-lead-line-height, 1.58);
+  color: var(--text-secondary);
+  margin-block: 0 var(--reading-paragraph-gap, 0.95em);
+}
+
+/* 4.4 Lists: the mockup's gap and lead, one step of the body grid per item.
+ * Placed in @layer base so Tailwind utility classes (e.g. list-none, m-0, p-0) win. */
+@layer base {
+  main ul,
+  main ol {
+    margin-block: 1em;
+    padding-inline-start: 1.4em;
+  }
+
+  /* Tailwind's preflight removes the markers; the document puts them back,
+   * nested lists reading as circle inside disc (the checkpoint's defect). */
+  main ul {
+    list-style: disc;
+  }
+
+  main ol {
+    list-style: decimal;
+  }
+
+  main ul ul {
+    list-style: circle;
+  }
+
+  main ol ol,
+  main ol ul {
+    list-style: lower-alpha;
+  }
+
+  main ol ul {
+    list-style: circle;
+  }
+
+  main li {
+    margin-block: 0.35em;
+  }
+}
+
+/* 4.3/4.4 Blockquote: Zettlr's 0.25em inline-start rule with the theme colour
+   replaced by the graphite quote border; the quote reads as secondary text. */
+main blockquote {
+  border-inline-start: 0.25em solid var(--quote-border);
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+  padding: 0.7em 1em;
+  margin-block: 1.5em 0.95em;
+  background: var(--surface-quote);
+  color: var(--text-secondary);
+}
+
+main blockquote p {
+  margin-block: 0 0.95em;
+}
+
+main blockquote p:last-child {
+  margin-block-end: 0;
+}
+
+/* A quote owns its inner spacing: a heading or paragraph that opens or closes it starts at the quote's edge, and the
+   heading after a quote does not inherit the quote's larger top margin (madarch-m38l.21). */
+main blockquote > :first-child {
+  margin-block-start: 0;
+}
+
+main blockquote > :last-child {
+  margin-block-end: 0;
+}
+
+main blockquote h1,
+main blockquote h2,
+main blockquote h3,
+main blockquote h4,
+main blockquote h5,
+main blockquote h6 {
+  margin-block: 0.5em 0;
+}
+
+main blockquote + * {
+  margin-block-start: 0.95em;
+}
+
+/* 4.3 Inline code: the code pair on its grey ground, at the one code size, with figures that hold their column. */
+main :not(pre) > code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+  font-variant-numeric: tabular-nums;
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-code);
+  background: var(--surface-code);
+  color: var(--code-ink);
+}
+
+/* Inline code inside a link. The chip's ground covers the middle of the link's border underline and leaves its
+   two ends standing under the chip's padding — two stray dashes at the corners. Such a link draws its line as a
+   text decoration instead: the link's under its words, the chip's own across the code over the chip's ground, and
+   no border that could show under the padding alone. A plain link keeps its border, and unlinked code its chip. */
+main a:has(> code) {
+  border-block-end: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  text-underline-offset: 0.18em;
+}
+
+main a > code {
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  text-underline-offset: 0.18em;
+}
+
+/* 4.3 Code blocks: plain ink on the code ground, no syntax colours, and a
+   block that scrolls on its own rather than widening the page. */
+main pre {
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+  font-variant-numeric: tabular-nums;
+  padding: 1em 1.25em;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border);
+  background: var(--surface-code);
+  box-shadow: var(--shadow-low);
+  color: var(--code-ink);
+  overflow: auto;
+}
+
+main pre code {
+  font-family: var(--font-mono);
+  font-size: inherit;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+}
+
+/* 4.3/4.4 Tables: the collapsed 1px grid, header cells on the chrome ground;
+   the wrap keeps a wide table scrolling in its own container (never the
+   page). The wrap is the hook Markdown renders (view.tsx). */
+main .table-wrap,
+.ui-table-wrap {
+  margin-block: 1em;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  box-shadow: var(--shadow-low);
+}
+
+/* A table that fits follows the document's scroll. When it is wider than its wrapper, both axes scroll locally so
+   its sticky header follows the rows and the document keeps its own width. */
+.table-wrap.table-wrap-sticky {
+  overflow: visible;
+}
+
+.table-wrap.table-wrap-sticky[data-wide] {
+  max-block-size: 65dvh;
+  overflow: auto;
+}
+
+main table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-body);
+  line-height: var(--fs-body-line);
+}
+
+main th,
+main td {
+  border: 1px solid var(--border);
+  /* Rows share one rhythm and one baseline: a cell's text starts at the top of its row, a badge sits on the cell's own
+     line instead of floating in the middle of a tall row (ALX-3062). */
+  padding: 6px 10px;
+  vertical-align: top;
+}
+
+main th {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  background: var(--surface-soft);
+  vertical-align: bottom;
+}
+
+/* UI Kit tables share the same grid on a wiki page and on the Storybook canvas. */
+.ui-table-wrap > .ui-table {
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-body);
+  line-height: var(--fs-body-line);
+}
+
+.ui-table :is(th, td) {
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.ui-table :is(th, td):last-child {
+  border-inline-end: 0;
+}
+.ui-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+.ui-table thead th {
+  border-block-end-color: var(--border-strong);
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-weight: 600;
+  vertical-align: bottom;
+}
+
+/* Code in a cell stays on one line: a wrapped identifier made a row three lines tall (ALX-3062). */
+main td :not(pre) > code,
+main th :not(pre) > code {
+  white-space: nowrap;
+}
+
+/* A link inside a table is quiet at rest and takes the rule only on hover (ALX-3062). */
+main table :is(td, th) a {
+  font-weight: 500;
+  text-decoration: none;
+}
+
+main table :is(td, th) a:hover,
+main table :is(td, th) a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+main tbody tr:nth-child(odd) {
+  background: var(--surface-zebra);
+}
+
+/* The window-height shell: the work area scrolls as one continuous surface;
+   the home and document share the same capped, fluid text measure. */
+/* Bars are flex siblings of the content region, never overlays on its scrollbar. */
+.shell-scroll {
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  margin: 0 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-page);
+  background: var(--surface-page);
+}
+
+@media (width < 700px) {
+  .shell-scroll {
+    margin: 0 6px 6px;
+  }
+}
+
+.document-bar {
+  background: var(--surface-page);
+}
+
+/* The tab strip row under the top bar: the strip on the base ground, the open
+   file's tab on the page ground with the mockup's top rule. The switch and
+   the history stand out until they work (madarch-j0a). */
+.document-tab {
+  border-block-start: 2px solid var(--text);
+  border-radius: var(--radius-row) var(--radius-row) 0 0;
+  background: var(--surface-page);
+  box-shadow: var(--shadow-low);
+}
+
+/* The home page in the mockup's overview language: a lead, quiet kind groups,
+   icon plus title rows on the navigation's rhythm, small muted counts. No
+   boxed cards, no separating rules between the links, no underlines. */
+/* Overview groups fill the reading measure: rounded hairlines, with no
+   inner rules or elevation competing with the work area. */
+.home-group > h2 {
+  margin-block-start: 0;
+}
+
+.home-group {
+  margin-block-end: 1.5rem;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+}
+
+.home-lead {
+  margin-block: 0 2em;
+  font-size: 1.05em;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.home-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-block: 0 0.35em;
+}
+
+.home-group-head h2 {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.home-count {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.home-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.home-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  margin: 1px 0;
+  border-block-end: none;
+  border-radius: var(--radius-row);
+  text-decoration: none;
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.home-row:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.home-row-icon {
+  margin-block-start: 2px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.home-row-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.home-repository-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.35em;
+  align-items: baseline;
+}
+
+.home-repository-part + .home-repository-part::before {
+  content: "·";
+  display: inline-block;
+  margin-inline-end: 0.35em;
+  color: var(--text-muted);
+}
+
+.home-repository-part {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-repository-row > .home-repository-part:first-child {
+  flex: 0 1 auto;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.home-repository-name {
+  display: inline;
+  overflow-wrap: normal;
+}
+
+/* The SDLC stages view: the missing lines are quiet, the tasks read like the
+   documents' rows, and the linked sections are plain lines, not controls. */
+.stage-missing {
+  margin-block: 1.5em;
+}
+
+.stage-missing-line {
+  margin: 0.35em 0;
+  font-size: var(--fs-small);
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.stage-problems {
+  margin-block: 0 1.5em;
+}
+
+.stage-problem {
+  margin: 0.2em 0;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.stage-section-link {
+  margin: 0.4em 0;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.stage-tasks {
+  margin-block: 1.5em;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+}
+
+.stage-tasks-title {
+  margin: 0 0 0.6em;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.stage-feature {
+  margin-block: 0.8em;
+}
+
+.stage-feature-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 0.25em;
+}
+
+.stage-feature-name {
+  font-weight: 550;
+  color: var(--text);
+}
+
+.stage-feature-counts {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.stage-task-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.stage-task-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  margin: 1px 0;
+  border-radius: var(--radius-row);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.stage-task-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stage-task-id {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+/* Sections stand apart by the reading rhythm: a card with no heading (the first run's own content) keeps the same
+ * space under the section above it as a section that opens with a heading. */
+.shell-document main > article > section + section {
+  margin-block-start: 1.5em;
+}
+
+/* A kind a unit publication just changed (madarch-64o5.91): its row or sidebar link flashes once, then settles. */
+[data-changed="true"] {
+  animation: ui-changed 2s ease-out;
+}
+
+@keyframes ui-changed {
+  from {
+    background-color: var(--surface-active);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+/* 4.4 A rule between sections. */
+main hr {
+  border: 0;
+  border-block-start: 1px solid var(--border);
+  margin-block: 2em 1.75em;
+}
+
+/* The mockup's links: ink on a thin, offset, muted rule — a quiet underline,
+ * not a full-colour one. Placed in @layer base so Tailwind utilities on action
+ * link buttons (e.g. text-[var(--action-ink)], border-transparent) win. */
+@layer base {
+  main a {
+    color: var(--link);
+    text-decoration: none;
+    border-block-end: 1px solid var(--link-underline);
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      border-radius 140ms ease;
+  }
+
+  main a:hover {
+    border-radius: var(--radius-row);
+    background: var(--surface-hover);
+  }
+
+  aside.sidebar a,
+  main .ui-home-view a,
+  main .ui-table a {
+    border-block-end: 0;
+    text-decoration: none;
+  }
+}
+
+/* Small text (nav, metadata, footnotes) rides one step under the body:
+   --fs-small is 12.5px, and --fs-meta 12px for the trail and a metadata line (ALX-3062). */
+main small,
+main .footnotes {
+  font-size: var(--fs-small);
+}
+
+/* The phone: cells never squeeze under 9em (126px at the 14px body); the
+   extra width scrolls inside .table-wrap, never the page. */
+@media (max-width: 700px) {
+  main .table-wrap th,
+  main .table-wrap td {
+    min-width: 9em;
+  }
+}
+
+/* The eyebrow and the status bar of the mockup's document header, at the
+   small-text step (the mockup reads 12px; --fs-small holds). */
+.eyebrow {
+  margin-block: 0 0.5em;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.document-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 0 0.5em;
+}
+
+.document-meta.eyebrow {
+  margin-block-end: 0.65em;
+}
+
+.eyebrow-kind {
+  font-size: var(--fs-small);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.eyebrow-dot {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.eyebrow-secondary {
+  font-size: var(--fs-small);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text-muted);
+}
+
+.statusbar {
+  /* the very bottom of the window, outside the scrolled content — a row of
+   * the shell itself, the mockup's quiet bar; nothing open above shows it */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.4em;
+  min-height: 35px;
+  background: var(--bg-ground);
+  border-block-start: 1px solid var(--border);
+  padding-inline: 1.4em;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.status-connection,
+.status-details {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.4em;
+}
+
+.status-connection {
+  margin-inline-end: auto;
+  gap: 0.55em;
+}
+
+.status-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.status-connection[data-state="reconnecting"] .status-dot {
+  background: var(--quote-border);
+}
+
+/* The focus choice hides the side panels: the navigation and the context
+ * panel place leave, only the document column shows. */
+.shell.doc-only .app-nav,
+.shell.doc-only .context-panel {
+  display: none;
+}
+
+/* The hidden attribute carries the same hide for readers of the DOM directly:
+ * the class utilities must not cancel it (the focus choice, the empty panel
+ * place). */
+.app-nav[hidden],
+.context-panel[hidden] {
+  display: none;
+}
+
+/* The home's kind heading is a small quiet label, not a document h2. */
+.home-group-head h2 {
+  margin-block: 0;
+}
+
+/* The layer above every diagram and its full-screen frame. LikeC4 reaches 200 for its panel, 2000 for an overlay and
+ * 4000 for a toast; the diagrams below are isolated so those layers stay inside the drawing, and the app's own
+ * dialogs and popovers take this layer in case a diagram renderer portals one of them to the body. */
+:root {
+  --layer-modal: 10000;
+}
+
+.wiki-modal-layer {
+  z-index: var(--layer-modal);
+}
+
+/* Radix writes z-index: auto inline on the wrapper it portals a dropdown or tooltip through; its transform also makes
+ * that wrapper a stacking context, so the content's own layer cannot lift it out. The wrapper itself takes the modal
+ * layer. */
+[data-radix-popper-content-wrapper] {
+  z-index: var(--layer-modal) !important;
+}
+
+/* A restrained top-layer language menu, aligned with the shared neutral tokens. */
+.language-menu {
+  z-index: var(--layer-modal);
+  min-inline-size: 170px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-menu);
+  color: var(--text);
+  box-shadow: var(--shadow-high);
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+}
+
+.language-menu[data-state="open"],
+.tooltip-surface[data-state="delayed-open"] {
+  animation: menu-in 140ms ease-out;
+}
+
+.language-menu-label {
+  padding: 5px 9px 7px;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+.language-menu-separator {
+  height: 1px;
+  margin: 2px 4px 5px;
+  background: var(--border);
+}
+
+.language-menu-item {
+  display: flex;
+  min-block-size: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-row);
+  color: var(--text-secondary);
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.language-menu-item:hover,
+.language-menu-item:focus,
+.language-menu-item[data-highlighted] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.language-menu-item:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: -2px;
+}
+
+.language-menu-check {
+  display: grid;
+  inline-size: 16px;
+  block-size: 16px;
+  place-items: center;
+}
+
+.tooltip-surface {
+  animation: menu-in 120ms ease-out;
+}
+
+.sheet-drawer[data-state="open"] {
+  animation: drawer-in 140ms ease-out;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0.8;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+:focus-visible:not(button):not(input) {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 2px;
+  border-radius: var(--radius-row);
+}
+
+/* The current page's row in the sidebar carries its line inside its own box: the list clips what reaches past it, so an
+   outline drawn outside the row loses its left edge at the column's padding. Inactive rows keep no line, and a keyboard
+   focus inside the list is drawn inside its row for the same reason. */
+.nav-current {
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+
+.ui-badge.nav-count {
+  padding-inline: 4px;
+  color: var(--text-secondary);
+}
+
+.nav-count[data-variant="outline"] {
+  border-color: transparent;
+}
+
+.app-nav a:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Feature E (madarch-iuc.15): the Architecture section. The diagrams draw
+ * at the reading measure; a wide diagram scrolls in its own box, never the
+ * page. LikeC4 sizes its view to the box when it is revealed (the same
+ * nudge the static wiki's module gives it). */
+/* Every diagram is its own stacking context. LikeC4's navigation panel sits at z-index 200 inside the view's shadow
+ * root; without isolation that layer competes with the page's own dialogs, because a shadow root does not isolate
+ * stacking contexts. The host still paints in normal flow, below every modal layer. */
+.diagram-mermaid,
+.diagram-likec4,
+likec4-view,
+.dg-likec4-view {
+  isolation: isolate;
+}
+
+.diagram-mermaid,
+.diagram-likec4 {
+  margin-block: 1em;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  padding: 0.75em;
+}
+
+.diagram-mermaid svg {
+  display: block;
+  margin-inline: auto;
+  /* Natural size, scrolled by the box that holds it: a svg squeezed to a column's width keeps its shape and loses its
+     words (the owner's review of 2026-10-24 read 2-3 px labels). */
+  max-width: none;
+  height: auto;
+}
+
+/* The arrows' numbered labels sit ON the line; a page-ground chip behind
+ * the text keeps the number legible without touching the renderer's
+ * source (the relation table under the diagram carries the mapping). */
+.diagram-mermaid .edgeLabel {
+  background-color: var(--surface-page);
+}
+
+.diagram-mermaid .edgeLabel rect,
+.diagram-mermaid .edgeLabel polygon {
+  fill: var(--surface-page);
+}
+
+.diagram-mermaid .edgeLabel span,
+.diagram-mermaid .edgeLabel p {
+  background-color: var(--surface-page) !important;
+  color: var(--text) !important;
+  padding-inline: 3px;
+}
+
+/* Mermaid's own svg-mode labels when they are not the html label above:
+ * the theme's token text, never the renderer's dark-on-dark default. The
+ * !important answers the style block the renderer injects inside the
+ * svg, which would otherwise keep the dark theme's unreadable chip. */
+.diagram-mermaid .edgeLabel text,
+.diagram-mermaid .edgeLabel span text {
+  fill: var(--text) !important;
+}
+
+/* Match the browser renderer in object pages and in Markdown fences. SVG
+ * labels on filled nodes need the same palette as the nodes beneath them. */
+.diagram-mermaid-browser
+  > svg
+  :is(
+    .flowchart-link,
+    .edge-thickness-normal,
+    .edge-thickness-thick,
+    .messageLine0,
+    .messageLine1,
+    .actor-line,
+    .loopLine
+  ) {
+  stroke: var(--text) !important;
+}
+
+.diagram-mermaid-browser > svg marker :is(path, polygon, circle) {
+  stroke: var(--text) !important;
+}
+
+.diagram-mermaid-browser > svg marker :is(path, polygon, circle):not([fill="none"]) {
+  fill: var(--text) !important;
+}
+
+.diagram-mermaid-browser > svg :is(.node .label-container, rect.actor, .edgeLabel .labelBkg, .labelBox, .note) {
+  fill: var(--surface-card) !important;
+  stroke: var(--text-secondary) !important;
+}
+
+.diagram-mermaid-browser > svg :is(text, tspan) {
+  fill: var(--text) !important;
+  stroke: none !important;
+}
+
+likec4-view {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 320px;
+}
+
+.diagram-loading {
+  margin: 0;
+  padding: 1.5em 0;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+
+/* Source follows the page vertically. A long, unwrapped line can scroll horizontally inside its frame. */
+.file-source {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-code);
+  background: var(--surface-code);
+  color: var(--code-ink);
+}
+.file-source-lines {
+  margin: 0;
+  padding: 8px 0;
+  list-style: none;
+  min-inline-size: max-content;
+}
+.file-source-wrap .file-source-lines {
+  min-inline-size: 0;
+}
+.file-source-line {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px;
+  padding-inline: 12px;
+  font: var(--fs-code)/var(--fs-code-line) var(--font-mono);
+}
+.file-source-number {
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+}
+.file-source-code {
+  white-space: pre;
+}
+.file-source-wrap .file-source-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A ```mermaid fence in a document (madarch-u3vw.18): the Diagram / Source switch above the frame, the frame as every
+ * diagram is drawn (a wide one scrolls in its own box at its natural size), and the fence's own text where a reader
+ * asks for it. */
+.fence-diagram {
+  margin-block: 1.5em;
+}
+
+.fence-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.fence-diagram .diagram-mermaid {
+  margin-block: 0;
+}
+
+.fence-source {
+  margin: 0;
+}
+
+.diagram-error,
+.model-errors {
+  margin-block: 1em;
+  padding: 0.9em 1em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-quote);
+  color: var(--text-secondary);
+}
+
+.model-errors ul {
+  margin-block: 0.5em;
+}
+
+.model-errors code,
+.model-error-place {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+.arch-links {
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+.arch-views h2,
+.arch-elements h2,
+main section h2 {
+  font-size: var(--fs-h2);
+}
+
+.arch-technology,
+.arch-parent {
+  color: var(--text-secondary);
+}
+
+/* The repositories' page (docs/changes/wiki-repos): the declared facts as
+   quiet rows on the home's rhythm, and the checkout's README rendered
+   beneath — the same reading styles, inside the card's own measure. */
+.repo-rows .home-row {
+  padding-block: 6px;
+}
+
+.repo-readme {
+  margin-block: 6px 0;
+  padding-block-start: 0.9em;
+  border-block-start: 1px solid var(--border-subtle);
+}
+
+.repo-readme .reading > :first-child {
+  margin-block-start: 0;
+}
+
+/* The set's document header block: the identity fields and the form's own
+ * fields as one calm list under the title — names muted, values in the
+ * secondary colour, the whole block quiet against the document text. */
+.doc-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 1.6em;
+  margin-block: 0 1.2em;
+  padding: 0.5em 0;
+  border-block-end: 1px solid var(--border);
+}
+
+.doc-field {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+  font-size: var(--fs-small);
+}
+
+.doc-field-name {
+  color: var(--text-muted);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.doc-field-name::after {
+  content: ":";
+}
+
+.doc-field-value {
+  margin: 0;
+  color: var(--text-secondary);
+  font-weight: 450;
+}
+
+.doc-field-identity .doc-field-value {
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+/* The chain rows: what the document grew from, and who links to it —
+ * quiet page links after the document, the mockup's row rhythm. */
+.doc-links {
+  margin-block: 2.2em 0.5em;
+  padding-block-start: 0.9em;
+  border-block-start: 1px solid var(--border);
+}
+
+.doc-links-row {
+  margin-block: 0 0.9em;
+}
+
+.doc-links-head {
+  font-size: var(--fs-small);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-block: 0 0.35em;
+}
+
+.doc-links-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-links-item {
+  margin-block: 2px;
+}
+
+.doc-links-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.55em;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.doc-links-link:hover .doc-links-title {
+  color: var(--text);
+}
+
+.doc-links-id {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-links-title {
+  font-size: var(--fs-body);
+  color: var(--text-secondary);
+}
+
+.doc-links-unresolved .doc-links-id {
+  color: var(--quote-border);
+}
+
+/* The set's check findings, on the page that fails: a bordered block, one
+ * row per finding, each naming rule, path, line and the words. */
+.doc-findings {
+  margin-block: 1.4em 1em;
+  padding: 0.85em 1em;
+  border: 1px solid var(--quote-border);
+  border-radius: var(--radius-card, 10px);
+  background: color-mix(in oklab, var(--quote-border) 8%, transparent);
+}
+
+.doc-findings-head {
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  margin-block: 0 0.4em;
+}
+
+.doc-findings-note {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  margin-block: 0 0.6em;
+}
+
+.doc-findings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.55em;
+}
+
+.doc-finding {
+  display: grid;
+  gap: 0.1em;
+  font-size: var(--fs-small);
+}
+
+.doc-finding-place {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.doc-finding-rule {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.doc-finding-what {
+  color: var(--text);
+  font-weight: 450;
+}
+
+.doc-finding-why {
+  color: var(--text-muted);
+}
+
+.discussion-composer,
+.discussion-margin {
+  position: fixed;
+  inset-block-start: 30vh;
+  inset-inline-end: 1rem;
+  width: min(18rem, 24vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 1rem;
+  border-inline-start: 3px solid var(--selection);
+  background: var(--surface-soft);
+}
+.discussion-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 5rem;
+  margin-block: 0.5rem;
+}
+.discussion-card {
+  margin-block: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.discussion-quote {
+  font-style: italic;
+  color: var(--text-secondary);
+}
+.discussion-author {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+::highlight(discussion-anchor) {
+  background: color-mix(in srgb, var(--selection) 25%, transparent);
+}
+
+@media (max-width: 900px) {
+  .discussion-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .discussion-margin:not(.is-open) {
+    display: none;
+  }
+  .discussion-margin {
+    position: fixed;
+    z-index: 20;
+    inset: auto 0 0;
+    width: auto;
+    max-height: 55vh;
+    margin: 0;
+    border-inline-start: 0;
+    border-block-start: 3px solid var(--selection);
+    border-radius: 0.75rem 0.75rem 0 0;
+    box-shadow: 0 -8px 28px color-mix(in srgb, var(--text) 14%, transparent);
+  }
+  .discussion-composer {
+    position: fixed;
+    z-index: 21;
+    inset: auto 1rem 1rem;
+    width: auto;
+    max-height: 45vh;
+  }
+}
+@media (min-width: 901px) {
+  .discussion-actions {
+    position: fixed;
+    inset-block-start: calc(30vh - 3rem);
+    inset-inline-end: 1rem;
+    width: min(18rem, 24vw);
+    display: flex;
+    gap: 0.5rem;
+  }
+}
+
+.fill-progress {
+  display: none;
+}
+@media (min-width: 701px) {
+  .fill-progress {
+    display: block;
+    width: 280px;
+    flex: 0 0 280px;
+    overflow-y: auto;
+    border-inline-start: 1px solid var(--border);
+    padding: 1rem;
+    background: var(--surface-soft);
+  }
+}
+.fill-progress h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.fill-stages {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+.fill-stages li {
+  display: grid;
+  gap: 0.15rem;
+}
+.fill-stages small {
+  color: var(--text-muted);
+}
+.fill-activity {
+  padding: 0.65rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+.fill-controls {
+  display: flex;
+  gap: 0.5rem;
+}
+.fill-controls button {
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  padding: 0.4rem 0.7rem;
+}
+.fill-controls button:disabled {
+  opacity: 0.5;
+}
+
+.fill-progress[hidden] {
+  display: none !important;
+}
+
+.fill-wizard {
+  width: min(100% - 2rem, 960px);
+  margin: 1.5rem auto 2rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-low);
+}
+.fill-wizard h1 {
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+  font-weight: 650;
+}
+.fill-wizard h2 {
+  font-size: var(--fs-h2);
+}
+.fill-wizard fieldset {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0.75rem;
+}
+.fill-wizard fieldset div {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0;
+}
+.fill-wizard button,
+.fill-wizard select,
+.fill-wizard input {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0.55rem 0.75rem;
+  margin: 0.25rem;
+  color: var(--text);
+  background: var(--surface-page);
+}
+.fill-wizard button {
+  cursor: pointer;
+  overflow-wrap: break-word;
+  white-space: normal;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.fill-wizard label {
+  overflow-wrap: normal;
+}
+.wizard-model {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 0;
+}
+.wizard-model input {
+  flex: 1 1 16rem;
+}
+.wizard-hint {
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+  margin: 0.35rem 0 0;
+}
+.fill-wizard button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.wizard-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 1.5rem 0;
+}
+.wizard-steps button {
+  width: 100%;
+  text-align: start;
+  min-height: 3.25rem;
+}
+.wizard-steps [aria-current="step"] button {
+  outline: 2px solid var(--text-secondary);
+  background: var(--surface-active);
+}
+.wizard-steps b {
+  display: inline-grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  margin-inline-end: 0.35rem;
+}
+.wizard-step {
+  min-height: 13rem;
+  padding: 1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-soft);
+}
+.wizard-estimates {
+  list-style: none;
+  padding: 0;
+}
+.wizard-estimates li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+/* One agent per stacked block: its name and command, the adapter's state, the
+   person's sign-in, the install offer with the by-hand command, and the test
+   button. The fieldset's own flex row would run all of those together. */
+.fill-wizard .wizard-agent {
+  display: block;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.fill-wizard .wizard-agent:last-child {
+  border-bottom: 0;
+}
+.wizard-agent > label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.wizard-adapter,
+.wizard-login {
+  margin: 0.25rem 0 0;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+.wizard-adapter[data-status="connected"] {
+  color: var(--text);
+}
+.wizard-adapter[data-status="failed"] {
+  color: var(--text);
+  font-weight: 600;
+}
+.wizard-install {
+  display: block;
+  margin: 0.45rem 0 0.25rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+}
+.wizard-install p {
+  margin: 0 0 0.35rem;
+}
+.wizard-install button {
+  margin: 0.15rem 0.35rem 0.15rem 0;
+}
+.wizard-decline {
+  background: transparent;
+}
+.wizard-auth {
+  display: block;
+  margin: 1rem 0 0.25rem;
+}
+.wizard-auth p {
+  margin: 0.35rem 0;
+}
+.wizard-auth label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.3rem 0;
+}
+.wizard-actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1rem;
+}
+@media (max-width: 700px) {
+  .fill-wizard {
+    width: calc(100% - 1rem);
+    margin: 0.5rem auto;
+    padding: 0.75rem;
+  }
+  .wizard-steps {
+    grid-template-columns: 1fr;
+  }
+  .wizard-estimates li {
+    display: grid;
+  }
+  .fill-wizard input {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .wizard-actions button {
+    flex: 1 1 auto;
+  }
+  .wizard-run {
+    width: 100%;
+  }
+}
+
+/* The first-fill wizard is its own step view: while it stands on the home
+   route, the product overview stays out of the way until the fill starts. */
+.shell-document:has(> .fill-wizard) > main#home {
+  display: none;
+}
+
+.wizard-checklist {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.wizard-checklist li {
+  display: flex;
+  gap: 0.65rem;
+  align-items: baseline;
+}
+.wizard-notes {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+/* ---------------------------------------------------------------------------
+ * The graph's pages (madarch-tzte.23.3; decision 0026, "Pages"): a node's page
+ * reads as a document — the same title block and field rows — with its facts,
+ * its assumptions, its relations, its coverage, its questions and its drafts in
+ * quiet sections. A chip names how a fact was obtained and where its status
+ * stands, so a reader tells a fact from an assumption by word and not by colour
+ * alone; a draft carries its own mark. Every place in code is a link where the
+ * repository's origin is declared and text where it is not.
+ * --------------------------------------------------------------------------- */
+
+.graph-chip {
+  display: inline-block;
+  padding: 0 0.45em;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-row, 8px);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.graph-chip-draft {
+  border-color: var(--quote-border);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.graph-note,
+.graph-cut {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  margin-block: 0 0.6em;
+}
+
+.graph-none,
+.graph-empty {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.graph-facts,
+.graph-assumptions,
+.graph-relations,
+.graph-coverage-section,
+.graph-questions,
+.graph-drafts,
+.graph-diagrams {
+  margin-block: 2em 0;
+}
+
+.graph-assumptions {
+  padding-inline-start: 0.9em;
+  border-inline-start: 2px solid var(--quote-border);
+}
+
+.graph-fact-list,
+.graph-relation-list,
+.graph-question-list,
+.graph-draft-list,
+.graph-coverage-rows,
+.graph-coverage-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graph-fact,
+.graph-relation,
+.graph-question,
+.graph-draft,
+.graph-coverage {
+  padding-block: 0.55em;
+  border-block-end: 1px solid var(--border);
+}
+
+.graph-fact-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+}
+
+.graph-fact-label {
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+
+.graph-fact-kind {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.graph-fact-meta,
+.graph-relation,
+.graph-coverage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.55em;
+  margin-block-start: 0.25em;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.graph-fact-ends {
+  margin-block: 0.35em 0;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.graph-place {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+a.graph-place:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.graph-place-icon {
+  width: 0.9em;
+  height: 0.9em;
+  flex: none;
+}
+
+.graph-relation-arrow {
+  color: var(--text-muted);
+}
+
+.graph-relation-node {
+  color: var(--text-secondary);
+}
+
+.graph-relation-end {
+  color: var(--text-muted);
+}
+
+.graph-coverage-scope {
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.graph-coverage-count {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.graph-coverage-list {
+  margin-block-start: 0.3em;
+}
+
+.graph-coverage-gaps h3 {
+  margin-block: 0.5em 0.2em;
+  font-size: var(--fs-small);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.graph-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.55em;
+}
+
+.graph-draft-unit,
+.graph-draft-evidence {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.graph-diagrams-slot {
+  padding: 1.1em 1.2em;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card, 10px);
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+/* madarch-tzte.23.4: one diagram per view, each under its own renderer
+ * switcher. A diagram draws at the reading measure; its panel scrolls in
+ * its own box, never the page, and the tab strip says which renderer is
+ * open beside the reader's own choice. */
+.graph-diagram {
+  margin-block: 0 2em;
+}
+
+.graph-diagram-title {
+  margin-block: 0 0.2em;
+  font-size: var(--fs-h3, 1.1rem);
+}
+
+.graph-diagram-scope {
+  margin-block: 0 0.6em;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.graph-diagram-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em;
+  border-block-end: 1px solid var(--border-subtle);
+  margin-block-end: 0.6em;
+}
+
+button.graph-diagram-tab {
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 0.35em 0.8em;
+  font: inherit;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  border-block-end: 2px solid transparent;
+  cursor: pointer;
+}
+
+button.graph-diagram-tab[aria-selected="true"] {
+  color: var(--text-ink, var(--text));
+  border-block-end-color: var(--text-ink, var(--text));
+  font-weight: 550;
+}
+
+.graph-diagram-panel {
+  overflow-x: auto;
+}
+
+/* The archify page is a document of its own: the frame fills the reading
+ * measure and scrolls its own content, the way the static wiki's frame
+ * does. */
+iframe.graph-diagram-archify,
+iframe.graph-diagram-likec4 {
+  display: block;
+  width: 100%;
+  height: 520px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+}
+
+.graph-diagram-element-list,
+.graph-diagram-edge-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graph-diagram-element,
+.graph-diagram-edge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5em;
+  padding: 0.45em 0;
+  border-block-end: 1px solid var(--border-subtle);
+  font-size: var(--fs-small);
+}
+
+/* An assumption or an end the graph does not hold is drawn dashed wherever the
+ * renderer can, and its row says so in words as well: a reader who cannot tell
+ * the strokes apart reads the word. */
+.graph-diagram-element[data-dashed="true"],
+.graph-diagram-edge[data-dashed="true"] {
+  border-block-end-style: dashed;
+}
+
+.graph-diagram-element-label {
+  font-size: var(--fs-body, 1rem);
+  color: var(--text-ink, var(--text));
+  text-decoration: none;
+}
+
+a.graph-diagram-element-label:hover {
+  text-decoration: underline;
+}
+
+.graph-diagram-columns,
+.graph-diagram-edge-label {
+  color: var(--text-muted);
+}
+
+.graph-diagram-edge-ends {
+  color: var(--text-ink, var(--text));
+}
+
+.graph-diagram-legend {
+  margin-block: 0.6em 0;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.graph-diagram-error {
+  padding: 1.1em 1.2em;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card, 10px);
+  font-size: var(--fs-small);
+  color: var(--text);
+}
+
+/* The next step, the questions by type, and a person's answers and decisions
+ * (madarch-tzte.25.2; the self-filling charter's outcome 5): a page always says what to do
+ * next, and a person answers where the question stands. */
+.graph-next-step {
+  margin-block: 1.6em 0;
+  padding: 0.9em 1em;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent, var(--border));
+  border-radius: 6px;
+  background: var(--surface-muted, transparent);
+}
+
+.graph-next-step-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.graph-next-step-icon {
+  width: 1em;
+  height: 1em;
+}
+
+.graph-next-step-action {
+  margin: 0.35em 0 0;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+
+.graph-next-step-reason {
+  margin: 0.2em 0 0.5em;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.questions-open,
+.graph-questions-open {
+  margin-block: 2em 0;
+}
+
+.graph-question-group-title {
+  margin: 1.2em 0 0.3em;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.graph-question-prompt {
+  display: block;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+
+.graph-question-depends {
+  display: block;
+  margin-block-start: 0.25em;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.graph-chip-open {
+  border-color: var(--accent, var(--border));
+}
+
+.graph-answer-form,
+.graph-decision-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  margin-block-start: 0.6em;
+  font-size: var(--fs-small);
+}
+
+.graph-answer-form label,
+.graph-decision-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  color: var(--text-secondary);
+}
+
+.graph-answer-form textarea,
+.graph-answer-form input,
+.graph-decision-form textarea,
+.graph-decision-form input {
+  width: 100%;
+  padding: 0.4em 0.5em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface, transparent);
+}
+
+.graph-answer-form button,
+.graph-decision-form button {
+  align-self: flex-start;
+  padding: 0.4em 0.9em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-muted, transparent);
+  cursor: pointer;
+}
+
+.graph-answer-form button:disabled,
+.graph-decision-form button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.graph-decision-buttons {
+  display: flex;
+  gap: 0.6em;
+}
+
+.graph-answer,
+.graph-decision-record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5em;
+  margin-block-start: 0.4em;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.graph-answer-text,
+.graph-decision-text,
+.graph-question-filed {
+  flex-basis: 100%;
+  margin: 0.2em 0 0;
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+
+.graph-answer-evidence {
+  flex-basis: 100%;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.graph-answer-error,
+.graph-decision-error {
+  color: var(--danger, inherit);
+}
+
+/* The knowledge wiki (decision 0029). Everything here rides the tokens: code
+   kinds differ by weight and posture on the one graphite pair, a reference that
+   does not resolve by a dashed rule and its word. */
+
+/* A reference that resolves to nothing: shown, never linked, never dropped. */
+.ref-broken {
+  text-decoration: line-through;
+  text-decoration-style: dashed;
+  text-decoration-color: var(--text-muted);
+  color: var(--text-secondary);
+}
+
+.ref-pending {
+  color: var(--text-secondary);
+}
+
+.ref-broken-mark {
+  display: inline-block;
+  margin-inline-start: 0.35em;
+  padding: 0 0.35em;
+  border: 1px dashed var(--text-muted);
+  border-radius: var(--radius-row);
+  font-size: var(--fs-small);
+  line-height: 1.3;
+  text-decoration: none;
+  color: var(--text-muted);
+}
+
+/* A planned change (madarch-m38l.14): the badge sits where the change lands — a heading, a sentence, a page — and links
+   to the task that plans it. */
+.planned-badge {
+  display: inline-block;
+  margin-inline-start: 0.5em;
+  padding: 0 0.4em;
+  border: 1px solid var(--border-strong, var(--text-muted));
+  border-radius: var(--radius-row);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: 1.35;
+  text-decoration: none;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+.planned-badge[data-how="impact"] {
+  border-style: dashed;
+}
+
+.planned-badge-link {
+  text-decoration: none;
+  color: inherit;
+}
+
+.reading [data-planned="true"] {
+  scroll-margin-block-start: 4rem;
+}
+
+.answers-waiting {
+  display: inline-flex;
+}
+
+/* Below a phone's width the waiting answers are a count alone, with the whole sentence as its title: the bar keeps one row. */
+.answers-waiting-count {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .answers-waiting-words {
+    display: none;
+  }
+
+  .answers-waiting-count {
+    display: inline;
+  }
+}
+
+/* The grounds of a statement: footnote references and the list they point to. */
+.reading sup a,
+.reading a[data-footnote-ref] {
+  text-decoration: none;
+  font-size: 0.8em;
+  padding-inline: 0.15em;
+}
+
+.reading section[data-footnotes] {
+  margin-block-start: 2em;
+  padding-block-start: 0.75em;
+  border-block-start: 1px solid var(--border);
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.reading section[data-footnotes] > h2 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Source: line numbers in a gutter, the declaration's lines in the code ground. */
+.source-code {
+  margin: 0;
+  padding: 0.75em 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--surface-code);
+  font-size: 0.875em;
+  line-height: 1.6;
+  overflow: auto;
+  tab-size: 4;
+}
+
+.source-code code {
+  display: block;
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+
+.source-line {
+  display: flex;
+  padding-inline-end: 1.25em;
+}
+
+.source-number {
+  flex: 0 0 4ch;
+  box-sizing: content-box;
+  padding-inline: 1em 1em;
+  text-align: end;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.source-text {
+  white-space: pre;
+}
+
+/* A file page reads its source at the page's full width (madarch-u3vw.16), not at the reading measure. The outer
+   frame scrolls sideways and the wrap switch keeps the line numbers aligned: the number stays in its gutter while the
+   text wraps under it. */
+.shell-document > main:has([data-testid="file-page"]) {
+  max-inline-size: none;
+}
+
+.source-code-wrap code {
+  inline-size: auto;
+}
+
+.source-code-wrap .source-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.source-line-focus {
+  background: var(--surface-active);
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+/* The lines a ground cites in the statement view: marked in the margin, the context above and below left plain. */
+.source-line-marked {
+  background: var(--surface-active);
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+/* A sentence of an agent's page (madarch-m38l.6): plain text that opens its statement on a click. A sentence with no
+   ground is marked by a dotted rule and a quiet word, so it is never mistaken for a fact. */
+.statement {
+  cursor: pointer;
+  border-radius: var(--radius-row);
+  transition: background-color 120ms ease;
+}
+
+.statement:hover,
+.statement:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.statement-ungrounded {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--text-muted);
+  text-underline-offset: 0.25em;
+}
+
+.statement-mark {
+  display: inline-block;
+  margin-inline: 0.35em 0.15em;
+  padding: 0 0.35em;
+  border: 1px dashed var(--text-muted);
+  border-radius: var(--radius-row);
+  font-size: var(--fs-small);
+  line-height: 1.3;
+  color: var(--text-muted);
+  text-decoration: none;
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statement {
+    transition: none;
+  }
+}
+
+/* The statement view's sentence: the page's own text, larger, with the grounds under it. */
+.statement-sentence {
+  font-size: 1.35em;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.tok-keyword {
+  font-weight: 700;
+}
+
+.tok-string {
+  color: var(--text-secondary);
+}
+
+.tok-comment {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.tok-number {
+  text-decoration: underline dotted var(--text-muted);
+  text-underline-offset: 0.2em;
+}
+
+/* Colored code (Shiki): each token carries a light and a dark color; the pair that follows the system is drawn. */
+.shiki-token {
+  color: var(--shiki-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  .shiki-token {
+    color: var(--shiki-dark);
+  }
+}
+
+/* Anchor targets need only a reading gap: the bars are outside the scroll area. */
+[data-line] {
+  scroll-margin-top: 1rem;
+}
+
+.anchor-hit {
+  border-radius: var(--radius-row);
+  animation: anchor-hit 2.4s ease-out;
+}
+
+@keyframes anchor-hit {
+  from {
+    background: var(--surface-active);
+    box-shadow: 0 0 0 6px var(--surface-active);
+  }
+  to {
+    background: transparent;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anchor-hit {
+    animation: none;
+    background: var(--surface-active);
+  }
+}
+
+/* ---- The graph diagrams (madarch-m38l.9) ---------------------------------------------------------
+ * Drawn as SVG from the page model, on the wiki's own tokens: structure in graphite, no accent colour.
+ * What is told apart is told by a line style and a word as well as by a hue, in both schemes. The only
+ * hues are the warmth of the treemap (churn) and the red of a dependency cycle. */
+:root {
+  --dg-cold: var(--surface-soft);
+  --dg-hot: #e5a63c;
+  --dg-bad: #b3261e;
+  --dg-node: var(--surface-card);
+  --dg-node-line: #b7b9be;
+  --dg-center-line: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --dg-cold: #303030;
+    --dg-hot: #8c5a14;
+    --dg-bad: #ff8a80;
+    --dg-node: #333333;
+    --dg-node-line: #6a6a6a;
+  }
+}
+
+.dg-frame {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  overflow: hidden;
+}
+.dg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-soft);
+  font-size: var(--fs-small);
+}
+.dg-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.dg-caption {
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+.dg-spacer {
+  flex: 1 1 auto;
+}
+.dg-chip {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--surface-page);
+}
+/* A tab that is one click away is a normal tab, not a disabled one: the selected one is marked, the others only sit
+   quietly beside it (the owner's review of 2026-10-24 read the strike-through as "unavailable"). */
+.dg-chip[data-state="off"] {
+  opacity: 0.9;
+}
+.dg-chip[data-state="off"]:hover {
+  background: var(--surface-hover);
+}
+.dg-chip[data-state="on"] {
+  border-color: var(--text);
+  font-weight: 600;
+}
+.dg-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+.dg-svg {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--text);
+}
+.dg-svg text {
+  fill: var(--text);
+}
+.dg-svg a {
+  cursor: pointer;
+}
+.dg-svg a:focus-visible {
+  outline: none;
+}
+
+/* the treemap */
+.dg-treemap {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background: var(--surface-page);
+}
+.dg-tdir {
+  fill: none;
+  stroke: var(--dg-node-line);
+  stroke-width: 1;
+}
+.dg-tdirname {
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: var(--text-secondary) !important;
+}
+.dg-tfile {
+  fill: color-mix(in srgb, var(--dg-hot) calc(var(--heat, 0) * 100%), var(--dg-cold));
+  stroke: var(--surface-page);
+  stroke-width: 1;
+}
+.dg-svg a:hover .dg-tfile,
+.dg-svg a:focus-visible .dg-tfile {
+  stroke: var(--text);
+  stroke-width: 1.6;
+}
+.dg-tname {
+  font-size: 10.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.dg-tsub {
+  font-size: 10px;
+  fill: var(--text-secondary) !important;
+  pointer-events: none;
+}
+.dg-ramp {
+  display: inline-block;
+  width: 70px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: linear-gradient(to right, var(--dg-cold), var(--dg-hot));
+}
+
+@media (max-width: 700px) {
+  .dg-toolbar {
+    padding: 6px;
+  }
+  .dg-chip {
+    min-height: 32px;
+  }
+}
+
+/* ---- One scale and one alignment for the data screens (ALX-3062) ------------------------------------ */
+
+/* A badge keeps its own small plate at every place it stands: 11px on a 20px box, one radius, one padding. */
+.ui-badge {
+  font-size: var(--fs-badge);
+  line-height: 1;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* The page's trail and its metadata line: the smallest readable step, 12px, on the body's own rhythm. */
+.text-meta {
+  font-size: var(--fs-meta);
+  line-height: 1.35;
+}
+
+/* The page's head: the title and the kind's badge on one baseline, 10px apart, and the source line under both. */
+.page-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.page-header-entity {
+  min-block-size: 94px;
+  justify-content: space-between;
+  gap: 6px;
+  margin-block-end: 12px;
+}
+.page-header-entity .page-headline {
+  align-items: center;
+}
+.table-scroll {
+  max-inline-size: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+@media (width < 700px) {
+  .page-header-entity {
+    min-block-size: 84px;
+  }
+}
+.page-headline > h1 {
+  margin-block-end: 0;
+}
+[data-testid="page-kind"] {
+  height: 22px;
+  padding: 0 8px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+/* The source line is prose about the value, not a pill: one quiet 12.5px run with the links underlining only on hover. */
+.provenance-line {
+  color: var(--text-muted);
+}
+.provenance-line a {
+  text-decoration: none;
+}
+.provenance-line a:hover,
+.provenance-line a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The diagram shell's row: no label above a control, one height for every control of the row, the title at the head and
+   the controls at the end (ALX-3062). */
+.diagram-sheet {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  box-shadow: var(--shadow-low);
+}
+.diagram-toolbar {
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.diagram-toolbar > h2 {
+  margin: 0;
+  margin-inline-end: auto;
+}
+.diagram-toolbar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.diagram-toolbar .ui-button {
+  height: var(--control-page);
+  padding-inline: 10px;
+}
+.diagram-toolbar .dg-seg-options {
+  --dg-seg-control: var(--control-page);
+}
+/* A toolbar's `.ui-button` names a fixed height; a segment of a group that wraps takes the height of its row instead
+   (ALX-3404), which the group's own `min-height` decides, so the fixed height is cancelled rather than left at `100%`
+   of a container whose height is no longer definite (ALX-3428). */
+.diagram-toolbar .dg-seg-options > button {
+  height: auto;
+}
+
+/* A segmented choice: no caption above it, the group takes the row's control height, and the chosen segment is a filled
+   plate with a strong outline (ALX-3062). The group wraps its segments onto as many rows as the width needs instead of
+   widening the page: eleven role names on one row overflowed «Настройки продукта» at 1425 px, and the page scrolled
+   sideways with no room to see the rest (ALX-3404). Its control height lives in `--dg-seg-control`, so a toolbar that
+   names its own height keeps it. */
+.dg-seg {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+}
+.dg-seg-label {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.dg-seg-options {
+  --dg-seg-control: var(--control-card);
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: stretch;
+  min-height: var(--dg-seg-control);
+  padding: 2px;
+}
+.dg-seg-options > button {
+  min-height: calc(var(--dg-seg-control) - 6px);
+  padding: 0 10px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.dg-seg-options > button[data-state="on"] {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-active);
+  font-weight: 600;
+}
+.dg-seg-options > button[data-state="on"]:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.dg-seg-options > button:focus-visible:not([data-state="on"]) {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* «Во весь экран» is an icon on the picture's own frame, never a word in the header row (ALX-3062). */
+.diagram-frame {
+  position: relative;
+}
+.diagram-sheet .diagram-frame {
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  overflow: clip;
+}
+/* A frame never collapses while it is redrawn: it keeps the picture it had, and a frame that has none yet holds the room
+   a picture takes, so a change of renderer or of its parameters leaves the page where it was (ALX-3114). */
+.diagram-frame[data-state="empty"],
+.diagram-frame[data-state="failed"] {
+  min-height: clamp(240px, 30vw, 420px);
+}
+/* Only a first draw needs a minimum. A redraw can start from a shorter picture. */
+.diagram-frame[data-state="loading"] {
+  min-height: clamp(240px, 30vw, 420px);
+}
+.diagram-frame [data-pending] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.diagram-loader {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.diagram-loader-mark {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--border);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: diagram-loader-turn 0.9s linear infinite;
+}
+@keyframes diagram-loader-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .diagram-loader-mark {
+    animation: none;
+  }
+}
+.diagram-state {
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.diagram-frame > [data-testid="diagram-fullscreen"] {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  z-index: 2;
+  width: var(--control-page);
+  height: var(--control-page);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-page);
+  color: var(--text);
+}
+.diagram-frame > [data-testid="diagram-fullscreen"]:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* A file's text is a card of its own, not a paragraph of the page: a 40px header with the view's switch and its
+   metadata, the buttons a compact 26px, and a body inset from the card's edge (ALX-3062). */
+.file-text-card {
+  border: 1px solid var(--border);
+  min-inline-size: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  color: var(--text);
+}
+.file-text-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 12px;
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+  border-block-end: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.file-text-head > .file-text-actions {
+  margin-inline-start: auto;
+}
+.file-text-head .dg-seg-options {
+  --dg-seg-control: var(--control-compact);
+}
+.file-text-head .dg-seg-options > button {
+  height: auto;
+}
+.file-text-head .ui-button {
+  height: var(--control-compact);
+  padding-inline: 8px;
+}
+.file-text-body {
+  padding: 20px 24px;
+  font-size: var(--fs-prose);
+  line-height: var(--fs-prose-line);
+}
+.file-text-body-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 12px;
+}
+
+/* A fact's term and its value sit on one baseline; a warning is the row itself, so it is not a term in a column with a
+   notice beside it but one strip across the whole width, the label inside it (ALX-3062). */
+[data-testid="facts"] {
+  align-items: baseline;
+}
+[data-testid="facts"] dt {
+  padding-block: 1px;
+}
+[data-testid="facts"] .fact-warning {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-block: 2px;
+  padding: 9px 12px;
+  border-inline-start: 2px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+}
+[data-testid="facts"] .fact-warning dt {
+  padding: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+[data-testid="facts"] .fact-warning dd {
+  margin: 0;
+  min-inline-size: 0;
+  color: var(--text-secondary);
+}
+/* The notice keeps its role and its words, not a second box inside the strip. */
+[data-testid="facts"] .fact-warning .ui-alert,
+[data-testid="facts"] .fact-warning .ui-alert > div {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+[data-testid="facts"] .fact-warning .ui-alert [data-testid="provenance-chip"] {
+  font-size: var(--fs-meta);
+}
+/* A contested field keeps its notice beside its value: it belongs to one fact, not to the page. */
+[data-testid="facts"] dd .ui-alert {
+  margin-block: 4px 2px;
+}
+
+/* ---- The Files page: the map, its switches, its legend and the table (madarch-j9ao.1) -------------- */
+/* The Files page's controls: one segmented choice per group, its label above the choice. */
+.dg-files-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin: 0 0 8px;
+}
+.dg-legend-caption {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+@media (max-width: 700px) {
+  .dg-files-controls {
+    gap: 8px 14px;
+  }
+}
+
+.dg-totals {
+  margin: 0 0 8px;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+.dg-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin: 0 0 6px;
+  font-size: var(--fs-small);
+}
+.dg-crumb {
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+}
+.dg-crumb:hover,
+.dg-crumb:focus-visible {
+  border-color: var(--border);
+  background: var(--surface-hover);
+}
+.dg-crumb[data-current="true"] {
+  font-weight: 600;
+}
+.dg-crumb-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dg-crumb-sep {
+  color: var(--text-muted);
+}
+.dg-chart {
+  width: 100%;
+}
+.dg-static {
+  padding: 8px;
+  overflow-x: auto;
+}
+.dg-legend-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dg-legend-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.dg-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+}
+.dg-legend-ramp {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.dg-ramp-wide {
+  display: inline-block;
+  width: 120px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+.dg-note {
+  color: var(--text-muted);
+}
+.dg-files-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 14px;
+  margin: 0 0 10px;
+}
+.dg-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+.dg-filter input,
+.dg-filter select {
+  width: 12rem;
+}
+.dg-filter input[type="number"] {
+  width: 7rem;
+}
+.dg-select {
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-page);
+  color: var(--text);
+  font: inherit;
+}
+.dg-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  cursor: pointer;
+}
+.dg-sort:hover {
+  color: var(--text);
+}
+.dg-files-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+.dg-files-pager .dg-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dg-files-pager .dg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+@media (max-width: 700px) {
+  .dg-filter input,
+  .dg-filter select {
+    width: 100%;
+  }
+  .dg-filter {
+    flex: 1 1 10rem;
+  }
+}
+
+/* The chain on a phone: the lanes would scroll sideways under a column of bare numbers, so the steps are a list. */
+.dg-chain-list {
+  display: none;
+  margin: 0;
+  padding-left: 2.2em;
+  font-size: var(--fs-small);
+}
+.dg-chain-list li {
+  margin: 0 0 10px;
+  padding-left: 2px;
+}
+.dg-chain-list li > * {
+  display: block;
+}
+.dg-list-lanes {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.dg-list-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dg-list-site {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.dg-list-unordered {
+  margin: 8px 0 6px !important;
+  padding-top: 8px;
+  border-top: 1px dashed var(--dg-node-line);
+}
+@media (max-width: 700px) {
+  .dg-chain .dg-scroll {
+    display: none;
+  }
+  .dg-chain-list {
+    display: block;
+  }
+}
+
+/* The chain's bar, the folded service lanes and the edge shadow that says the diagram scrolls sideways. */
+.dg-chain-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0 0 6px;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+.dg-chain-bar:empty {
+  display: none;
+}
+.dg-linkbutton {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--link-underline);
+  cursor: pointer;
+}
+.dg-toggle {
+  cursor: pointer;
+}
+.dg-toggle:focus-visible {
+  outline: none;
+}
+.dg-toggle:hover .dg-node,
+.dg-toggle:focus-visible .dg-node {
+  stroke: var(--text);
+  stroke-width: 1.6;
+}
+.dg-lane-folded {
+  stroke-dasharray: 5 3;
+  fill: var(--surface-soft);
+}
+.dg-scroll {
+  position: relative;
+  background:
+    linear-gradient(to right, var(--surface-page) 30%, transparent),
+    linear-gradient(to left, var(--surface-page) 30%, transparent) 100% 0,
+    radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, 0.28), transparent) 0 0,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.28), transparent) 100% 0;
+  background-repeat: no-repeat;
+  background-size:
+    40px 100%,
+    40px 100%,
+    14px 100%,
+    14px 100%;
+  background-attachment: local, local, scroll, scroll;
+  background-color: var(--surface-page);
+}
+.dg-scrolls {
+  border-right-width: 3px;
+  border-right-color: var(--text-muted);
+}
+
+/* The agent's journal (madarch-m38l.13): arguments and responses as they were, wrapped and bounded. */
+.journal-pre {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-row);
+}
+
+/* The drawn views (C4, sequence, ER, state, deployment) under their renderer tabs. */
+.dg-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.dg-picture {
+  background: var(--surface-page);
+  overflow-x: auto;
+}
+.dg-picture .diagram-mermaid {
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+/* A frame the diagram is bigger than: it scrolls sideways at the diagram's natural size instead of shrinking it. */
+.dg-frame-box {
+  position: relative;
+  background: var(--surface-page);
+  overflow-x: auto;
+}
+/* Let the browser scroll the diagram at the selected zoom, including touch gestures. */
+.dg-zoom-box {
+  overflow: auto;
+  max-height: 72vh;
+  container-type: inline-size;
+}
+/* Give the scaled content the scrollport width before applying zoom. */
+.dg-zoom-box > div {
+  width: 100cqi;
+}
+.dg-zoom-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.dg-zoom-bar .ui-button {
+  cursor: pointer;
+}
+.dg-pannable {
+  cursor: grab;
+}
+/* The page's own entity in a Mermaid picture: the kit's focus pair, painted here because Mermaid's class grammar takes
+   no CSS variables (madarch-64o5.96). */
+.dg-mermaid g.madarch-focus > rect,
+.dg-mermaid g.madarch-focus .label-container {
+  fill: var(--surface-soft) !important;
+  stroke: var(--text) !important;
+  stroke-width: 2px !important;
+}
+.dg-mermaid g.madarch-focus .label,
+.dg-mermaid g.madarch-focus .label span,
+.dg-mermaid g.madarch-focus .label p {
+  color: var(--text) !important;
+  fill: var(--text) !important;
+}
+.dg-pannable:active {
+  cursor: grabbing;
+}
+.dg-frame-box > * {
+  min-width: 0;
+}
+.dg-likec4-view {
+  width: 100%;
+  height: 540px;
+  min-height: 360px;
+  /* LikeC4's runtime reads its accent shades from these variables; the kit's neutral tokens replace its blue. */
+  --colors-likec4-accent-0: var(--surface-soft);
+  --colors-likec4-accent-1: var(--surface-soft);
+  --colors-likec4-accent-2: var(--surface-active);
+  --colors-likec4-accent-3: var(--surface-active);
+  --colors-likec4-accent-4: var(--surface-active);
+  --colors-likec4-accent-5: var(--surface-active);
+  --colors-likec4-accent-6: var(--surface-active);
+  --colors-likec4-accent-7: var(--border);
+  --colors-likec4-accent-8: var(--border);
+  --colors-likec4-accent-9: var(--text-secondary);
+  /* The element and relation palette the runtime paints the diagram with, in the kit's neutral tokens. */
+  --likec4-palette-fill: var(--surface-active);
+  --likec4-palette-stroke: var(--border);
+  --likec4-palette-hiContrast: var(--text);
+  --likec4-palette-loContrast: var(--text-secondary);
+  --likec4-palette-relation-stroke: var(--border);
+  --likec4-palette-relation-label: var(--text);
+  --likec4-palette-relation-label-bg: var(--surface-page);
+  /* The runtime's own canvas and text tokens: the white React Flow canvas and the black labels of a dark page come from
+     these defaults, so they are the kit's tokens too (madarch-64o5.96). */
+  --colors-diagram-background: var(--surface-page);
+  --colors-diagram-background-pattern: var(--border-subtle);
+  --colors-text-default: var(--text);
+  --colors-text-bright: var(--text);
+  --colors-text-dimmed: var(--text-muted);
+  --colors-text-heading: var(--text);
+  --colors-text-display: var(--text);
+  --colors-text-link: var(--link);
+  --colors-surface-default: var(--surface-card);
+  --colors-surface-canvas: var(--surface-page);
+  --colors-surface-sunken: var(--surface-soft);
+  --colors-border-default: var(--border);
+  --colors-border-outline: var(--border);
+}
+@media (max-width: 700px) {
+  .dg-likec4-view {
+    height: 420px;
+  }
+}
+/* The relations block keeps a reading window at a 12 px label: a taller frame holds more of the neighbourhood. */
+[data-block="relations"] .dg-likec4-view,
+[data-block="relations"] .dg-iframe {
+  height: 760px;
+}
+[data-block="relations"] .dg-zoombox {
+  max-height: 760px;
+}
+.dg-iframe {
+  display: block;
+  width: 100%;
+  height: 540px;
+  border: 0;
+  background: var(--surface-page);
+}
+.dg-iframe-loading {
+  visibility: hidden;
+  position: absolute;
+  inset: 0;
+}
+.dg-legend-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dg-why {
+  margin: 4px 0 0;
+  padding: 0 12px 0 28px;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+.dg-elements,
+.dg-steps {
+  margin: 0;
+  padding: 8px 12px 8px 12px;
+  list-style: none;
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-small);
+}
+.dg-element,
+.dg-steps li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 4px 0;
+}
+.dg-element-name,
+.dg-steps li > :nth-child(2) {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dg-element-detail {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.dg-element-place {
+  min-width: 0;
+}
+.dg-step-n {
+  display: inline-block;
+  min-width: 1.6em;
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.dg-steps li[data-dashed="true"] {
+  opacity: 0.85;
+}
+.dg-drill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-page);
+  cursor: pointer;
+}
+.dg-drill:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.dg-drill:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+@media (max-width: 700px) {
+  .dg-iframe {
+    height: 420px;
+  }
+  .dg-element-place {
+    flex-basis: 100%;
+  }
+}
+
+/* The content keeps the width it is given: zooming out shrinks it, and centring is the margin's job. */
+.dg-zoom-content {
+  min-width: 0;
+  margin-inline: auto;
+}
+
+/* One scrollport for a diagram: nested Mermaid padding must not clip its last edge label. */
+.dg-zoombox {
+  max-height: 580px;
+}
+.dg-zoombox .diagram-mermaid {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+.dg-zoombox .diagram-mermaid svg {
+  margin-right: 0;
+  margin-bottom: 12px;
+}
+.dg-view-hint {
+  margin: 0;
+  padding: 4px 12px;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+/* A list the kit draws: rows, never browser markers. The reading rules mark their own ul/li; this rule comes after them. */
+ul.ui-plain-list,
+ul.ui-plain-list > li {
+  list-style: none;
+}
+ul.ui-plain-list {
+  padding-left: 0;
+}
+
+/* A diagram at full screen (madarch-64o5.129): the kit's dialog takes the window, and the picture takes the dialog's
+   body — the panes that size themselves to their frame fill it. */
+/* The window-sized modal's body is the picture's own frame: it takes every pixel the header leaves, and the picture
+   inside it stretches to that height instead of standing at its standing height with empty space beneath
+   (madarch-47vw.15). */
+.dg-fullscreen {
+  width: min(96vw, 1900px);
+  max-width: none;
+  height: 92dvh;
+  max-height: none;
+}
+.dg-fullscreen-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+.dg-fullscreen-body > div {
+  min-height: 0;
+  height: 100%;
+}
+.dg-fullscreen-body [data-testid="diagram-picture"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.dg-fullscreen-body [data-testid="diagram-picture"] > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.dg-fullscreen-body .dg-likec4-view {
+  height: 100%;
+  min-height: 0;
+}
+/* Mermaid keeps its zoom bar at the top and gives the picture the rest of the modal, never its standing 72vh cap. */
+.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] > .dg-zoom-bar {
+  flex: none;
+}
+.dg-fullscreen-body [data-testid="mermaid-pane-zoom"] > .dg-frame-box {
+  flex: 1 1 0;
+  height: 100%;
+}
+/* archify's own page is the picture: its frame and its iframe take the whole body. */
+.dg-fullscreen-body .dg-frame-box {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+.dg-fullscreen-body .dg-iframe {
+  height: 100%;
+  min-height: 0;
+}
+
+/* The entity journal uses the same surfaces and density as the rest of the wiki. */
+[data-journal="navigation"] {
+  margin-bottom: 1rem;
+}
+[data-journal="picker"],
+[data-journal="questions"] {
+  margin-block: 0.75rem;
+}
+[data-journal="summary"] {
+  cursor: pointer;
+}
+[data-journal="choices"],
+[data-journal="group"] {
+  padding-inline-start: 1rem;
+}
+[data-journal="choices"],
+[data-journal="calls"],
+[data-journal="group"],
+[data-journal="questions"] {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+[data-journal="attempt"],
+[data-journal="question-card"],
+[data-journal="call-card"] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 0.75rem;
+}
+[data-journal="attempt"] {
+  padding: 1rem;
+}
+[data-journal="call-card"] {
+  border-radius: var(--radius-row);
+  padding: 0.5rem;
+}
+[data-journal="call"] {
+  margin-bottom: 0;
+}
+[data-journal="tool"],
+[data-journal="path"] {
+  font-family: var(--font-mono);
+}
+[data-journal="path"],
+[data-journal="field"],
+[data-journal="value"] {
+  overflow-wrap: anywhere;
+}
+[data-journal="value"],
+[data-journal="response"] {
+  white-space: pre-wrap;
+}
+[data-journal="changes"] {
+  margin-top: 0.5rem;
+}
+
+.dg-erd-frame {
+  overflow: hidden;
+}
+.dg-erd-frame .dg-iframe {
+  max-height: none;
+}
+
+/* ---- v4 overview / entity card surfaces (Iteration 3) ------------------------------------------------ */
+/* A home fact card's number is a metric, not prose: one serif figure with tabular digits on the kit's card. */
+[data-testid="fact-number"] {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 34px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* The row owns the full separator. Subgrid keeps the terms aligned across rows. */
+.ui-definition-list-ruled > .ui-definition-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  row-gap: 2px;
+  padding-block: 7px;
+  border-block-end: 1px solid var(--border-subtle);
+}
+.ui-definition-list-ruled > .ui-definition-row > :is(dt, dd) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.ui-definition-list-ruled > .ui-definition-row > dt {
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+}
+
+/* Relations and facts stay on the sheet's own scroll: each list reads as a calm block, never a second scroll area. */
+main [data-testid="relation-group"] + [data-testid="relation-group"] {
+  margin-block-start: 18px;
+}
+main [data-testid="relation-group"] h2 {
+  margin-block: 14px 6px;
+}
+main [data-testid="relation-group"] .ui-table-wrap {
+  max-block-size: none;
+}
+
+/* ---- The entity catalogue's master-detail page (ALX-3088) -------------------------------------------- */
+/* One panel of filters across the width, stuck to the top of the page's own scrolling area: the page scrolls under it,
+   and nothing of the page stands over it (the frame's chrome is fixed above the scrollport, not inside it). */
+.master-detail {
+  display: grid;
+  min-width: 0;
+}
+.master-detail-filters {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg-page);
+  padding-block: 8px;
+}
+/* The panel itself: the kit's one row of controls, with the acceptance's own gap and a control height of 32 px. */
+.master-detail-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.master-detail-panel .ui-button,
+.master-detail-panel .ui-input,
+.master-detail-panel .ui-toggle {
+  height: 32px;
+}
+/* The records-only switch stands as the panel's other controls: a small bordered pill, not a bare word in a hover ground
+   (ALX-3096). */
+.master-detail-panel .ui-toggle {
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  font-size: var(--fs-small);
+}
+.master-detail-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  min-width: 0;
+}
+/* Below 1180 px the list of groups is the page's own choice in the panel; the content takes the whole width. */
+.master-detail-groups {
+  display: none;
+}
+.master-detail-content {
+  min-width: 0;
+}
+.master-detail-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.master-detail-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+.master-detail-item:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.master-detail-item[aria-current="true"] {
+  background: var(--surface-active);
+  color: var(--text);
+  font-weight: 500;
+}
+.master-detail-item:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+.master-detail-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.master-detail-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 1180px) {
+  .master-detail-body {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  /* The list starts under the panel's real height, wraps included: the height is measured, never guessed. */
+  .master-detail-groups {
+    display: block;
+    position: sticky;
+    top: var(--master-detail-panel, 48px);
+    max-height: calc(100dvh - var(--master-detail-panel, 48px) - 24px);
+    overflow-y: auto;
+  }
+  [data-testid="catalogue-area"] {
+    display: none;
+  }
+}
+/* The page's search: it takes the room the other controls leave, and a row of its own on a phone. */
+[data-testid="catalogue-search"] {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+@media (max-width: 639px) {
+  [data-testid="catalogue-search"] {
+    flex-basis: 100%;
+  }
+}
+/* A kind stands as a 40 px row: its name keeps 220 px, its description one line, its records and state their own narrow
+   columns. The description's column is allowed to give way (max-width: 0), so the words end in an ellipsis instead of
+   widening the page. */
+[data-testid="catalogue-kind"] > td {
+  height: 40px;
+  padding-block: 0;
+  vertical-align: middle;
+}
+[data-testid="catalogue-kind"]:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+[data-testid="catalogue-kind"][data-changed="true"] {
+  background: var(--surface-hover);
+}
+/* The stripe counts the kinds, never the details rows that stand under them (ALX-3097): the page paints its own rows, so
+   a press that opens the fill's details leaves the kind's colour where it was. */
+main [data-testid="catalogue-kinds"] tbody tr {
+  background: transparent;
+}
+main [data-testid="catalogue-kinds"] tbody tr[data-stripe="1"] {
+  background: var(--surface-zebra);
+}
+main [data-testid="catalogue-kinds"] tbody tr:hover {
+  background: var(--surface-hover);
+}
+[data-testid="catalogue-kinds"] [data-column="select"] {
+  width: 32px;
+}
+[data-testid="catalogue-kinds"] [data-column="name"] {
+  width: 220px;
+}
+/* The state column takes the room its two badges need, so a long one widens the column instead of the row (ALX-3096). */
+[data-testid="catalogue-kinds"] [data-column="state"] {
+  width: 1%;
+  white-space: nowrap;
+}
+[data-testid="catalogue-kinds"] [data-column="description"] {
+  max-width: 0;
+}
+[data-testid="catalogue-kinds"] [data-column="description"] > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A subgroup's title stands at the heading step the design names, 14 px, with a little room above it. */
+[data-testid="catalogue-subgroup"] h3 {
+  margin-block: 8px 4px;
+  font-size: 14px;
+}
+/* A phone stacks a kind's row: its name and its state on the first line, its whole description under them and its records
+   below, so nothing of the row runs past the screen and no column asks for a sideways scroll. The columns' names stay in
+   the page for a screen reader, drawn off the page instead of laid out. */
+@media (max-width: 639px) {
+  [data-testid="catalogue-kinds"] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  /* The table is a list of stacked rows on a phone, and the details stand under their row in the same flow (ALX-3097). */
+  [data-testid="catalogue-kinds"],
+  [data-testid="catalogue-kinds"] tbody {
+    display: block;
+  }
+  [data-testid="catalogue-kind-details"] {
+    display: block;
+  }
+  [data-testid="catalogue-kind-details"] > td {
+    display: block;
+    width: auto;
+    padding-block: 0 8px;
+  }
+  /* The desktop trick that keeps an ellipsis in an auto-laid table would leave the stacked words a zero-width column. */
+  [data-testid="catalogue-kinds"] [data-column="description"] {
+    max-width: none;
+  }
+  [data-testid="catalogue-kind"] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
+    row-gap: 2px;
+    align-items: baseline;
+    padding-block: 8px;
+    height: auto;
+  }
+  [data-testid="catalogue-kind"] > td {
+    height: auto;
+    padding-block: 0;
+  }
+  [data-testid="catalogue-kind"] > td[data-column="select"] {
+    grid-column: 1;
+    grid-row: 1;
+    width: auto;
+  }
+  [data-testid="catalogue-kind"] > td[data-column="name"] {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+  }
+  [data-testid="catalogue-kind"] > td[data-column="state"] {
+    grid-column: 3;
+    grid-row: 1;
+    width: auto;
+  }
+  [data-testid="catalogue-kind"] > td[data-column="description"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  [data-testid="catalogue-kind"] > td[data-column="description"] > * {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  [data-testid="catalogue-kind"] > td[data-testid="catalogue-count"] {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    text-align: start;
+  }
+}
+/* The page's actions stand at the end of its heading's line (ALX-3088, ALX-4138). */
+.page-action {
+  margin-inline-start: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.page-action .dg-seg-options {
+  --dg-seg-control: var(--control-page);
+}
+.page-action .dg-seg-options > button {
+  height: auto;
+}
+@media (max-width: 640px) {
+  .page-action {
+    margin-inline-start: 0;
+    width: 100%;
+  }
+}
+
+/* The frame's loading rule (ALX-3148, item 1 — the owner's Variant A, in the designer's numbers of ALX-3435): a page whose
+   answer walks stands where it is, so a quick answer never flickers; past the hold the strip at the top edge of the work area
+   states the wait, and it is the only mark over the page — nothing dims the page under it, because the translucent page the
+   frame keeps is the offline state's (`stalePageContent`) alone, and a page that dimmed on the 301st millisecond would
+   flicker where the strip arrived. A cold open shows the spinner alone. No grey bars anywhere: the shapes a page takes are
+   not a loading mark. */
+.page-loading-strip {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 20;
+  height: 2px;
+  border-radius: 0;
+  background: transparent;
+  pointer-events: none;
+  animation: page-loading-strip-in 150ms ease-out;
+}
+/* Radix marks an indeterminate progress with a value it does not hold: the runner sweeps the strip and states no share. */
+.page-loading-strip [data-state="indeterminate"] {
+  width: 35%;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--text) 70%, transparent);
+  opacity: 1;
+  transition: none;
+  animation: page-loading-sweep 1.2s ease-in-out infinite;
+}
+@keyframes page-loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@keyframes page-loading-strip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.page-loading-sample {
+  position: relative;
+  height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+/* The cold open's mark sits at the optical centre of the work area: the window less the frame's chrome, a little high. */
+.page-loading-cold {
+  display: flex;
+  min-height: calc(100dvh - 11rem);
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 3rem;
+}
+.page-loading-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--border);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: diagram-loader-turn 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-loading-strip {
+    animation: none;
+  }
+  .page-loading-strip [data-state="indeterminate"] {
+    animation: none;
+    width: 100%;
+    transform: none;
+    background: color-mix(in srgb, var(--text) 40%, transparent);
+  }
+  .page-loading-spinner {
+    animation: none;
+  }
+}
+
+.home-project-map {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.home-project-map h1 {
+  font-size: var(--fs-home-title);
+}
+
+.home-project-map h1 {
+  line-height: 1.15;
+}
+
+.home-project-map .home-lead,
+.home-project-map .home-lead .statement-link,
+.home-project-map .statement-section[data-section=""] :is(p, li, .statement-link),
+.home-project-map .statement-section[data-section="overview"] :is(p, li, .statement-link) {
+  font-family: var(--font-serif);
+  font-size: var(--fs-home-lead);
+  line-height: 1.5;
+}
+
+@media (max-width: 700px) {
+  .home-project-map h1 {
+    font-size: var(--fs-home-title-mobile);
+  }
+
+  .home-project-map .home-lead,
+  .home-project-map .home-lead .statement-link,
+  .home-project-map .statement-section[data-section=""] :is(p, li, .statement-link),
+  .home-project-map .statement-section[data-section="overview"] :is(p, li, .statement-link) {
+    font-size: var(--fs-home-lead-mobile);
+  }
+}
+
+.home-project-cards,
+.home-project-map .statement-groups {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-project-map .statement-section[data-section=""],
+.home-project-map .statement-section[data-section="overview"] {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+@media (min-width: 64rem) {
+  .home-project-cards,
+  .home-project-map .statement-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ui-button.statement-link {
+  display: inline;
+  text-decoration: none;
+  text-align: start;
+}
+
+.statement-link > span:first-child {
+  text-decoration: underline dotted var(--text-muted);
+  text-underline-offset: 0.2em;
+}
+
+.statement-link:hover > span:first-child {
+  text-decoration-style: solid;
+}
+
+.statement-link > sup {
+  color: var(--facet-arch);
+  margin-inline-start: 0.3em;
+}
+
+.statement-gap {
+  color: var(--text-muted);
+  margin-inline-start: 0.5em;
+}
+
+.sheet-drawer.evidence-panel {
+  width: min(36rem, 100vw);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .sheet-drawer.evidence-panel {
+    width: 100vw;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+.diagram-mermaid-browser > svg :is(.cluster rect, .er.entityBox, .er.attributeBoxOdd, .er.attributeBoxEven) {
+  fill: var(--surface-card) !important;
+  stroke: var(--text-secondary) !important;
+}
+
+.diagram-mermaid-browser [data-et][data-diagram-id] {
+  cursor: pointer;
+}
+
+.diagram-mermaid-browser [data-et][data-diagram-id]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

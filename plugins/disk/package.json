@@ -1,8 +1,0 @@
-{
-  "name": "madarch-plugin-disk",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "minimatch": "10.2.4"
-  }
-}

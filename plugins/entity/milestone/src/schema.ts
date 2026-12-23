@@ -1,0 +1,52 @@
+import { locales, t } from "./messages.ts";
+export const schema = {
+  prefix: "milestone",
+  catalogId: "local.milestone",
+  kind: "milestone",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  idPrefix: "ms-",
+  summaryField: "criterion",
+  titleField: "name",
+  fields: {
+    identifier: {
+      type: "text",
+    },
+    name: {
+      type: "text",
+    },
+    target_date: {
+      type: "timestamp",
+      nullable: true,
+    },
+    status: {
+      type: "value-set-value",
+      nullable: true,
+    },
+    criterion: {
+      type: "text",
+      nullable: true,
+    },
+    criteria: {
+      type: "text-list",
+      nullable: true,
+    },
+  },
+  key: ["identifier"],
+  legacyKey: ["name"],
+  relations: {
+    out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on"],
+    in: [
+      "appliesTo",
+      "work-reservation-root",
+      "work-reservation-member",
+      "work-order-exception-task",
+      "parent",
+      "blocks",
+      "partOf",
+      "work.depends-on",
+    ],
+  },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
+} as const;

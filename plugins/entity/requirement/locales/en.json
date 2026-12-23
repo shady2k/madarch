@@ -1,0 +1,19 @@
+{
+  "description": "What the system must provide",
+  "field-identifier": "Identifier",
+  "field-priority": "Priority",
+  "field-statement": "Statement",
+  "field-status": "Status",
+  "field-type": "Type",
+  "menu": "Requirements",
+  "rel-implements:forward": "Implements",
+  "rel-implements:inverse": "Implemented by",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Incoming: Refines",
+  "rel-satisfies:forward": "Satisfies",
+  "rel-satisfies:inverse": "Incoming: Satisfies",
+  "rel-verifies:forward": "Verifies",
+  "rel-verifies:inverse": "Incoming: Verifies",
+  "space": "Entities",
+  "title": "Requirement"
+}

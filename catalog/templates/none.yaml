@@ -1,9 +1,0 @@
-order: 1
-id: none
-title:
-  en: Nothing
-  ru: Ничего
-description:
-  en: 'An empty product: no manifest is written, and you write your own following the guide.'
-  ru: 'Пустой продукт: манифест не создаётся, вы пишете свой по руководству.'
-kinds: none

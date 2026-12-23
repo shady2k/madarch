@@ -1,7 +1,0 @@
-version: 1
-
-elements:
-  - id: checkout-web
-    kind: service
-    name: Checkout web
-    parent: shop

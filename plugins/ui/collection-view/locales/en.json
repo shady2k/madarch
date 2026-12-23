@@ -1,0 +1,22 @@
+{
+  "apply": "Apply",
+  "ascending": "Ascending",
+  "cancel": "Cancel",
+  "clear": "Clear",
+  "descending": "Descending",
+  "empty": "No matching items",
+  "field": "Field",
+  "next": "Next",
+  "op-contains": "Contains",
+  "op-eq": "Equals",
+  "op-is-empty": "Is empty",
+  "op-neq": "Not equals",
+  "op-not-empty": "Is not empty",
+  "operator": "Condition",
+  "page-info": "{{from}}–{{to}} of {{total}}",
+  "prev": "Previous",
+  "save": "Save",
+  "save-title-placeholder": "View name…",
+  "ungrouped": "Other",
+  "value": "Value"
+}

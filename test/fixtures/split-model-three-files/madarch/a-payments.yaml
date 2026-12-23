@@ -1,6 +1,0 @@
-version: 1
-
-elements:
-  - id: payments
-    kind: domain
-    name: Payments

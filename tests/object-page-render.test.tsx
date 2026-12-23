@@ -1,0 +1,235 @@
+import { afterEach, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { createElement, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
+import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import type { UiComponentContext, UiComponentType, UiLayout } from "../packages/contracts/ui/src/index.ts";
+import ObjectPage from "../plugins/page/object/src/browser.tsx";
+
+if (typeof document === "undefined") GlobalRegistrator.register();
+
+const activeRoots: ReturnType<typeof createRoot>[] = [];
+afterEach(() => {
+  while (activeRoots.length) activeRoots.pop()?.unmount();
+  document.body.innerHTML = "";
+});
+
+const flush = () => new Promise((r) => setTimeout(r, 30));
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+function makeStubComponents(missing = new Set<string>()) {
+  const map: Record<string, UiComponentType> = {
+    "ui.page-header": (p: Record<string, unknown>) =>
+      createElement("header", { "data-testid": "header" }, createElement("h1", null, str(p.title))),
+    "ui.breadcrumb": () => createElement("nav", null, "bc"),
+    "ui.definition-list": (p: Record<string, unknown>) =>
+      createElement(
+        "dl",
+        { "data-testid": "props" },
+        ...(Array.isArray(p.items) ? (p.items as { id: string; label: string; value: string }[]) : []).map((it) =>
+          createElement("div", { key: it.id, "data-prop": it.id }, `${it.label}:${it.value}`),
+        ),
+      ),
+    "ui.reading-content": (p: Record<string, unknown>) =>
+      createElement("div", { "data-reading": str(p.format) }, str(p.source)),
+    "ui.diagram-frame": (p: Record<string, unknown>) =>
+      createElement("div", { "data-diagram": str(p.format) }, str(p.source)),
+    "ui.sequence-view": (p: Record<string, unknown>) => createElement("div", { "data-sequence": "1" }, str(p.source)),
+    "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
+  };
+  return {
+    hasReactComponent: (id: string) => !missing.has(id) && Object.hasOwn(map, id),
+    component: <P extends object>(id: string) => (map[id] ?? (() => null)) as UiComponentType<P>,
+  };
+}
+
+function makeOps(kind = "milestone", owner = "milestone"): OperationDescriptor[] {
+  return [
+    {
+      name: `${owner}.list`,
+      owner,
+      description: "list",
+      entityKind: kind,
+      collection: {
+        space: "work",
+        label: "Items",
+        columns: ["name"],
+        schemaOperation: `${owner}.schema`,
+        detail: {
+          operation: `${owner}.get`,
+          idField: "id",
+          inputField: "id",
+          entityField: "entity",
+          outgoingField: "outgoing",
+          incomingField: "incoming",
+        },
+      },
+    },
+    { name: `${owner}.schema`, owner, description: "schema", entityKind: kind },
+    { name: `${owner}.get`, owner, description: "get", entityKind: kind },
+    {
+      name: "block.list-by-owner",
+      owner: "block",
+      description: "blocks",
+      entityKind: "doc.block",
+      objectRole: "blocks",
+    },
+  ];
+}
+
+function mountPage(context: UiComponentContext) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  activeRoots.push(root);
+  root.render(createElement(ObjectPage, { context }));
+  return { host, root };
+}
+
+const baseCtx = (overrides: Partial<UiComponentContext>): UiComponentContext => ({
+  instanceId: "obj-1",
+  componentId: "page.object",
+  operations: makeOps(),
+  signal: new AbortController().signal,
+  renderBlock: () => document.createElement("div"),
+  renderComponent: () => Promise.resolve(document.createElement("div")),
+  ...makeStubComponents(),
+  invoke: () => Promise.reject(new Error("unmocked")),
+  ...overrides,
+});
+
+const CUSTOM_LAYOUT: UiLayout = {
+  version: "1.0.0",
+  root: {
+    kind: "group",
+    instanceId: "root",
+    axis: "column",
+    children: [
+      { kind: "region", instanceId: "r-t", region: "title" },
+      { kind: "region", instanceId: "r-p", region: "properties" },
+      { kind: "extension", instanceId: "e-1", extensionId: "ext.boom" },
+      { kind: "region", instanceId: "r-b", region: "body" },
+      { kind: "region", instanceId: "r-r", region: "relations" },
+    ],
+  },
+};
+
+function widgetInvoke(name: string): Promise<unknown> {
+  if (name === "widget.schema") {
+    return Promise.resolve({
+      entityType: "widget",
+      kind: "custom.widget",
+      titleField: "name",
+      fieldRules: { name: { type: "text" }, status: { type: "text" } },
+      presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [] },
+    });
+  }
+  if (name === "widget.get") {
+    return Promise.resolve({
+      entity: { id: "w-1", entityType: "widget", name: "Widget Alpha", status: "active", version: 2 },
+      outgoing: [{ toId: "w-2", relationType: "rel", targetKind: "custom.widget", label: "Widget Beta" }],
+      incoming: [],
+    });
+  }
+  return Promise.resolve({
+    items: [
+      { kind: "value", id: "b-1", format: "plain", value: "First block" },
+      { kind: "value", id: "b-2", format: "plain", value: "Second block" },
+    ],
+  });
+}
+
+test("plugins/page/object renders base layout with ordered blocks and #object/ relations for any new type", async () => {
+  const titles: Record<string, string> = {};
+  const ctx = baseCtx({
+    operations: makeOps("custom.widget", "widget"),
+    activeTarget: { kind: "object", ref: { entityKind: "custom.widget", id: "w-1" } },
+    setPageTitle: (k, v) => {
+      titles[k] = v;
+    },
+    invoke: widgetInvoke,
+  });
+  const { host } = mountPage(ctx);
+  await flush();
+  await flush();
+  expect(host.querySelector("[data-layout-mode]")?.getAttribute("data-layout-mode")).toBe("base");
+  expect(host.textContent).toContain("Widget Alpha");
+  expect(host.textContent).toContain("status:active");
+  expect(host.textContent).toContain("First block");
+  expect(host.textContent).toContain("Second block");
+  expect(host.querySelector("a[href='#object/custom.widget/w-2']")).not.toBeNull();
+  expect(Object.values(titles)).toContain("Widget Alpha");
+});
+
+function makeFallbackCtx(boom: () => ReactElement, revision: number) {
+  const stub = makeStubComponents();
+  return baseCtx({
+    hasReactComponent: (id) => id === "ext.comp" || stub.hasReactComponent(id),
+    activeTarget: { kind: "object", ref: { entityKind: "milestone", id: "ms-1" } },
+    objectExtensions: [
+      {
+        extensionId: "ext.boom",
+        extension: {
+          kind: "block",
+          entityKind: "milestone",
+          label: "Boom",
+          requiresAll: [],
+          node: { componentId: "ext.comp", instanceId: "ext-node" },
+        },
+      },
+    ],
+    renderObjectExtension: () => createElement(boom),
+    invoke: (name) =>
+      Promise.resolve(
+        name === "milestone.schema"
+          ? {
+              entityType: "milestone",
+              kind: "milestone",
+              titleField: "name",
+              fieldRules: { name: { type: "text" } },
+              presentation: { version: "1.0.0", acceptsBlocks: false, bodyFields: [], layout: CUSTOM_LAYOUT },
+            }
+          : {
+              entity: { id: "ms-1", entityType: "milestone", name: "M1", version: revision },
+              outgoing: [],
+              incoming: [],
+            },
+      ),
+  });
+}
+
+test("plugins/page/object falls back once to base layout on React error and recovers on version update", async () => {
+  let shouldThrow = true;
+  const Boom = (): ReactElement => {
+    if (shouldThrow) throw new Error("boom");
+    return createElement("div", { "data-testid": "ext-ok" }, "Extension OK");
+  };
+  const { host, root } = mountPage(makeFallbackCtx(Boom, 1));
+  await flush();
+  expect(host.querySelector("[data-layout-mode]")?.getAttribute("data-layout-mode")).toBe("base");
+  expect(host.textContent).toContain("M1");
+  shouldThrow = false;
+  root.render(createElement(ObjectPage, { context: makeFallbackCtx(Boom, 2) }));
+  await flush();
+  expect(host.querySelector("[data-layout-mode]")?.getAttribute("data-layout-mode")).toBe("custom");
+  expect(host.querySelector("[data-testid='ext-ok']")?.textContent).toBe("Extension OK");
+});
+
+test("plugins/page/object clears stale title on read denial", async () => {
+  const cleared: string[] = [];
+  const ctx = baseCtx({
+    activeTarget: { kind: "object", ref: { entityKind: "milestone", id: "ms-secret" } },
+    activeTab: {
+      key: "|object:milestone:ms-secret",
+      target: { kind: "object", ref: { entityKind: "milestone", id: "ms-secret" } },
+      href: "#object/milestone/ms-secret",
+      title: "Old Secret Title",
+    },
+    clearPageTitle: (k) => cleared.push(k),
+    invoke: () => Promise.reject(new Error("forbidden")),
+  });
+  const { host } = mountPage(ctx);
+  await flush();
+  expect(host.querySelector("[role='alert']")).not.toBeNull();
+  expect(cleared).toContain("|object:milestone:ms-secret");
+});

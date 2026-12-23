@@ -1,0 +1,32 @@
+import fs from "node:fs";
+import path from "node:path";
+
+// Reserve these container classes for their corresponding view or navigation roots.
+export const ROOT_HOOKS: Readonly<Record<string, string>> = {
+  "plugins/nav/sidebar": "ui-sidebar",
+  "plugins/page/home": "ui-home-view",
+  "plugins/page/object": "ui-object-page",
+  "plugins/page/onboarding": "ui-onboarding-view",
+};
+
+export function themeClasses(root: string, files: readonly string[]): Set<string> {
+  const classes = new Set<string>();
+  for (const file of files) {
+    if (!file.startsWith("plugins/ui/theme-default/src/styles/") || !file.endsWith(".css")) continue;
+    const css = fs.readFileSync(path.join(root, file), "utf8");
+    for (const name of selectorClasses(css)) classes.add(name);
+  }
+  return classes;
+}
+
+function selectorClasses(css: string): string[] {
+  const source = css.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, "");
+  const selectors = [...source.matchAll(/([^{};]+)\{/g)].map((match) => match[1] ?? "");
+  return selectors.flatMap((selector) => [...selector.matchAll(/\.([\w-]+)/g)].map((match) => match[1] ?? ""));
+}
+
+export function isDeadClass(name: string, file: string, classes: ReadonlySet<string>): boolean {
+  if (!/^(?:record-section$|ui-[\w-]+$)/.test(name)) return false;
+  const owner = file.split("/").slice(0, 3).join("/");
+  return !classes.has(name) && ROOT_HOOKS[owner] !== name;
+}

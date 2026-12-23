@@ -1,0 +1,168 @@
+import {
+  useAllowedPages,
+  useHashState,
+  useLegacyObjectNormalize,
+  usePageTitles,
+  useShellScroll,
+  useTabScrollSync,
+  useTabStates,
+  useWorkspaceExtra,
+} from "./workspace-state.ts";
+import { useWorkspaceOperations } from "./workspace-operations.ts";
+import { translateOperations, translatePage } from "./translate-operations.ts";
+import { t } from "./messages.ts";
+import { localization } from "@madarch/contract-i18n";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
+import {
+  hashHref,
+  targetHref,
+  targetKey,
+  type UiActiveTab,
+  type UiShellProps,
+  type UiTarget,
+} from "@madarch/contract-ui";
+import { invoke } from "./operations-client.ts";
+import { UiRuntimeContext, type createVersionBus } from "./react-registry.tsx";
+import type { loadSlots } from "./slots.ts";
+import { ActivePageView } from "./workspace-page.tsx";
+import { buildRootContext } from "./workspace-node-hooks.ts";
+import { useActiveRoute, type RouteState } from "./workspace-route.ts";
+
+type Slots = ReturnType<typeof loadSlots>;
+const emptySubscribe = () => () => {};
+const zero = () => 0;
+const defaultLanguage = () => "en";
+
+function renderPageContent(pageState: RouteState, viewKey: string): ReactElement {
+  if (pageState.error) return <p role="alert">{pageState.error}</p>;
+  if (pageState.loading && !pageState.entry) return <p>{t("loading")}</p>;
+  if (pageState.entry && pageState.env) {
+    return <ActivePageView key={`${pageState.entry.pageId}:${viewKey}`} entry={pageState.entry} env={pageState.env} />;
+  }
+  return <p role="alert">{t("page-unavailable")}</p>;
+}
+
+function useWorkspaceLanguage(): string {
+  const runtime = localization();
+  const language = useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
+  useEffect(() => {
+    document.title = t("title");
+  }, [language]);
+  return language;
+}
+
+function useLocalizedOperations(reloadTick: number, language: string) {
+  const raw = useWorkspaceOperations(reloadTick);
+  return useMemo(() => ({ ...raw, operations: translateOperations(raw.operations) }), [raw, language]);
+}
+
+function buildActiveTab(
+  activeTarget: UiTarget | undefined,
+  pageTitles: Readonly<Record<string, string>>,
+  tabId: string,
+): UiActiveTab | undefined {
+  if (!activeTarget) return undefined;
+  const fallback = activeTarget.kind === "page" ? activeTarget.pageId : activeTarget.ref.id;
+  return { key: tabId, target: activeTarget, href: targetHref(activeTarget), title: pageTitles[tabId] ?? fallback };
+}
+
+function useActivePage(pageState: RouteState, language: string) {
+  return useMemo<UiShellProps["activePage"]>(() => {
+    if (pageState.loading || !pageState.entry) return undefined;
+    const { pageId, page } = pageState.entry;
+    return { pageId, route: pageState.route, page: translatePage(pageId, page) };
+  }, [pageState.entry, pageState.loading, pageState.route, language]);
+}
+
+function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionBus> | undefined) {
+  const language = useWorkspaceLanguage();
+  const { hashState, syncHash } = useHashState();
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
+  const accessKey =
+    reloadTick + useSyncExternalStore(access?.subscribe ?? emptySubscribe, access?.version ?? zero, zero);
+  const opsState = useLocalizedOperations(accessKey, language);
+  const pagesVersion = useSyncExternalStore(slots.subscribePages, slots.pagesVersion, slots.pagesVersion);
+  const objectPage = slots.pages.get("object");
+  const canNormalize = Boolean(objectPage && !objectPage.page.route);
+  const legacyTarget = useLegacyObjectNormalize(hashState.route, opsState, syncHash, canNormalize);
+  const activeTarget = hashState.target ?? legacyTarget;
+  const pages = useAllowedPages(slots, opsState, pagesVersion, language);
+  return { language, hashState, reload, accessKey, opsState, activeTarget, pages };
+}
+
+function useTabCallbacks(clearPageTitle: (k: string) => void, clearTabState: (k: string) => void) {
+  const onSelectTab = useCallback((href: string) => {
+    if (location.hash !== href) location.hash = href;
+  }, []);
+  const onCloseTab = useCallback(
+    (key: string) => {
+      clearPageTitle(key);
+      clearTabState(key);
+    },
+    [clearPageTitle, clearTabState],
+  );
+  return { onSelectTab, onCloseTab };
+}
+
+function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersionBus> | undefined) {
+  const c = useWorkspaceCore(slots, access);
+  const { pageTitles, setPageTitle, clearPageTitle } = usePageTitles(c.accessKey, c.opsState.current);
+  const { scroll, onScrollContainer } = useShellScroll();
+  const scope = String(c.accessKey);
+  const tabId = c.activeTarget ? targetKey(c.activeTarget, scope) : `${scope}|${hashHref(...c.hashState.route)}`;
+  const { tabState, setTabState, setTabStateFor, clearTabState } = useTabStates(c.accessKey, c.opsState.current, tabId);
+  useTabScrollSync(tabId, scroll, tabState?.scrollTop, setTabStateFor);
+  const activeTab = useMemo(
+    () => buildActiveTab(c.activeTarget, pageTitles, tabId),
+    [c.activeTarget, pageTitles, tabId],
+  );
+  const { onSelectTab, onCloseTab } = useTabCallbacks(clearPageTitle, clearTabState);
+  const extra = useWorkspaceExtra({
+    route: c.hashState.route,
+    activeTarget: c.activeTarget,
+    activeTab,
+    tabState,
+    setTabState,
+    pages: c.pages,
+    reload: c.reload,
+    setPageTitle,
+    clearPageTitle,
+    scroll,
+    discoveryCurrent: c.opsState.current,
+  });
+  return { ...c, activeTab, pageTitles, onScrollContainer, onSelectTab, onCloseTab, tabId, extra };
+}
+
+interface WorkspaceAppProps {
+  readonly slots: Slots;
+  readonly access?: ReturnType<typeof createVersionBus>;
+  readonly rootComponentId: string;
+  readonly buildSha?: string;
+}
+
+export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {
+  const s = useWorkspaceBundle(slots, access);
+  const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed);
+  const activePage = useActivePage(pageState, s.language);
+  const rootCtx = buildRootContext(slots, rootComponentId, s.opsState, invoke, s.extra);
+  const Root = slots.component<UiShellProps>(rootComponentId);
+  const rootProps: UiShellProps = {
+    route: s.hashState.route,
+    pageTitles: s.pageTitles,
+    onScrollContainer: s.onScrollContainer,
+    onSelectTab: s.onSelectTab,
+    onCloseTab: s.onCloseTab,
+    ...(s.activeTarget ? { activeTarget: s.activeTarget } : {}),
+    ...(s.activeTab ? { activeTab: s.activeTab } : {}),
+    ...(activePage ? { activePage } : {}),
+    ...(buildSha ? { buildSha } : {}),
+  };
+  return (
+    <UiRuntimeContext.Provider value={rootCtx}>
+      <Root {...rootProps}>{renderPageContent(pageState, s.tabId)}</Root>
+    </UiRuntimeContext.Provider>
+  );
+}

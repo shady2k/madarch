@@ -1,0 +1,16 @@
+{
+  "description": "Упорядоченные блоки описаний сущностей",
+  "field-embedSourceId": "Идентификатор вложенного источника",
+  "field-embedSourceKind": "Тип вложенного источника",
+  "field-embedViewId": "Идентификатор вложенного вида",
+  "field-embedViewKind": "Тип вложенного вида",
+  "field-name": "Имя",
+  "field-title": "Заголовок",
+  "menu": "Блоки",
+  "rel-has-block:forward": "Имеет блок",
+  "rel-has-block:inverse": "Принадлежит",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "В блоке",
+  "space": "Сущности",
+  "title": "Блок"
+}

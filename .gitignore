@@ -1,18 +1,3 @@
-build/
-!catalog/delivery/build/
-!catalog/delivery/build/*.yaml
-dist/
 node_modules/
-node_modules
-.repowise/
-/.stryker-tmp/
-# The demo product's declared checkouts: the product leaves repos/ untracked
-# The wiki app build output, rebuilt on first use by madarch serve
-*.tsbuildinfo
-/wiki/app/dist/
-/wiki/app/storybook-static/
-stryker.log
-
-# The tracker lives off the branches: .beads is each checkout's link to the machine store.
-/.beads
-.beads
+.tmp/
+*.log
