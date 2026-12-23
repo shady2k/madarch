@@ -6,6 +6,7 @@ import { operations, type OperationProvider, type OperationSpec } from "../packa
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
+import { operationSchemas } from "../plugins/entity/use-case/src/update.operation-schemas.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -75,7 +76,7 @@ const task = [
       reads += 1;
       return Promise.resolve({ items: ["task-1"] });
     }),
-    inputSchema: { type: "object", additionalProperties: false },
+    inputSchema: operationSchemas[0],
   } satisfies OperationSpec,
   spec("task.create", "write", "task.write", () => {
     writes += 1;
@@ -204,7 +205,7 @@ test("lists tools and calls scoped operations through MCP", async () => {
 });
 
 test("restricts client operations by grant actions and types", async () => {
-  const allowed = await invoke("task.list");
+  const allowed = await invoke("task.list", { id: "one", requestId: "one", patch: {} });
   expect(allowed.status).toBe(200);
   expect(allowed.body.result?.isError).toBeUndefined();
   expect(allowed.body.result?.structuredContent).toEqual({ items: ["task-1"] });
@@ -215,7 +216,7 @@ test("restricts client operations by grant actions and types", async () => {
 
 test("rejects extra input on an authorized strict MCP call before the handler", async () => {
   const before = reads;
-  const rejected = await invoke("task.list", { unexpected: true });
+  const rejected = await invoke("task.list", { id: "one", requestId: "one", patch: { unexpected: true } });
   expect(rejected.status).toBe(200);
   expect(rejected.body.result?.isError).toBe(true);
   expect(reads).toBe(before);
