@@ -1,11 +1,15 @@
 {
+  "all-tasks": "Все задачи",
+  "criteria": "Критерии готовности",
   "description": "Цели, сроки и критерии завершения",
+  "due-date": "Срок: {{date}}",
   "field-criteria": "Критерии готовности",
   "field-criterion": "Критерии готовности",
   "field-identifier": "Идентификатор",
   "field-name": "Имя",
   "field-status": "Статус",
   "field-target_date": "Целевая дата",
+  "loading": "Загрузка…",
   "menu": "Вехи",
   "rel-parent:forward": "Родитель",
   "rel-parent:inverse": "Входящая: Родитель",
@@ -20,9 +24,13 @@
   "rel-work.depends-on:forward": "Зависит от",
   "rel-work.depends-on:inverse": "Входящая: Зависит от",
   "space": "Сущности",
+  "stages": "Этапы",
+  "task-progress": "Выполнено {{done}} из {{total}} задач",
+  "tasks-unavailable": "Задачи вехи недоступны.",
   "title": "Веха",
   "value-active": "Активно",
   "value-cancelled": "Отменено",
   "value-completed": "Завершено",
-  "value-planned": "Запланировано"
+  "value-planned": "Запланировано",
+  "work-tab": "Ход работ"
 }
