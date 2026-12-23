@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { CLI_PROCESS_TIMEOUT_MS, waitForServerUrl } from "../tests/cli-timeout.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import { createWorkspaceStore } from "../plugins/platform/workspace/src/store.ts";
 
 async function freePort(): Promise<number> {
@@ -34,6 +35,12 @@ function appEnv(extra: NodeJS.ProcessEnv, home: string, origin: string, port: nu
   };
 }
 
+function seedWorkspace(home: string, workspace?: { id: string; plugins: readonly string[] }): void {
+  if (!workspace) return;
+  const store = createWorkspaceStore(createWorkspaceStorage().storage, resolve(home, "workspaces.json"));
+  store.create({ name: workspace.id, ...workspace });
+}
+
 export async function withAppServer<T>(
   extra: NodeJS.ProcessEnv,
   use: (app: { origin: string; status: () => { live: boolean; ready: boolean } }) => Promise<T>,
@@ -46,7 +53,7 @@ export async function withAppServer<T>(
   const bin = compiled ? resolve(".tmp/madarch") : process.execPath;
   const prefix = compiled ? [] : ["apps/madarch/src/main.ts"];
   try {
-    if (workspace) createWorkspaceStore(resolve(home, "workspaces.json")).create({ name: workspace.id, ...workspace });
+    seedWorkspace(home, workspace);
     const child = spawn(bin, [...prefix, "serve", "--no-open"], { env, stdio: ["ignore", "pipe", "pipe"] });
     const exited = new Promise<void>((ok) => {
       child.once("close", ok);

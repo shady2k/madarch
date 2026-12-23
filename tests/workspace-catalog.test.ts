@@ -9,6 +9,13 @@ import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import {
+  workspaceState,
+  type WorkspaceDiskState,
+  type WorkspaceStateStore,
+} from "../packages/contracts/workspace-state/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 
 const builtin = () => ({
   templates: [
@@ -32,6 +39,7 @@ function makeKernel(
   setRevoke: (dispose: () => void | Promise<void>) => void,
   host = readHost({}, true),
   read: readonly string[] = [marketplaceCatalog.name],
+  storagePlugin: Plugin = createWorkspaceStorage().plugin,
 ) {
   return createKernel({
     plugins: [
@@ -41,6 +49,7 @@ function makeKernel(
           setRevoke(ctx.provide(marketplaceCatalog, { builtin, catalog: () => Promise.resolve(builtin()) }));
         },
       },
+      storagePlugin,
       workspace.plugin,
       createOperations({
         host,
@@ -49,16 +58,14 @@ function makeKernel(
     ],
     grants: {
       catalog: { provide: [marketplaceCatalog.name] },
-      workspace: { read, provide: [workspaceOperations.name] },
+      "workspace-storage": { provide: ["workspace.state"] },
+      workspace: { read: [workspaceState.name, ...read], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: [operations.name] },
     },
   });
 }
 
-void test("workspace composition rejects a revoked marketplace catalog before persisting", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-no-catalog-"));
-  const storeFile = path.join(dir, "workspaces.json");
-  const host = readHost({}, true);
+function makeCatalogKernel(storeFile: string, host: ReturnType<typeof readHost>) {
   const workspace = createWorkspace({
     stateFile: storeFile,
     available: new Set(["dev-workspace"]),
@@ -74,14 +81,22 @@ void test("workspace composition rejects a revoked marketplace catalog before pe
     },
     host,
   );
+  return { kernel, revoke: () => revoke };
+}
+
+void test("workspace composition rejects a revoked marketplace catalog before persisting", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-no-catalog-"));
+  const storeFile = path.join(dir, "workspaces.json");
+  const { kernel, revoke } = makeCatalogKernel(storeFile, readHost({}, true));
   try {
     await kernel.start();
     await kernel.use(operations, async (ops) => {
       await ops.invoke("workspace.create", { name: "Allowed", template: "dev-workspace" });
       await ops.invoke("workspace.create", { name: "Current" });
       const before = fs.readFileSync(storeFile, "utf8");
-      assert.ok(revoke);
-      await revoke();
+      const dispose = revoke();
+      assert.ok(dispose);
+      await dispose();
       for (const [name, input] of [
         ["workspace.create", { name: "Denied", template: "dev-workspace" }],
         ["workspace.open", { workspaceId: "allowed" }],
@@ -98,12 +113,116 @@ void test("workspace composition rejects a revoked marketplace catalog before pe
 
 void test("workspace admission requires the catalog read grant", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-catalog-grant-"));
-  const workspace = createWorkspace({ stateFile: path.join(dir, "workspaces.json"), available: new Set() });
+  const workspace = createWorkspace({
+    stateFile: path.join(dir, "workspaces.json"),
+    available: new Set(),
+  });
   const kernel = makeKernel(workspace, () => {}, readHost({}, true), []);
   try {
     await assert.rejects(kernel.start(), /marketplace.catalog/);
   } finally {
     await kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function injectedWorkspaceFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-storage-"));
+  const stateFile = path.join(dir, "workspaces.json");
+  const state: WorkspaceDiskState = { lastWorkspaceId: null, workspaces: [] };
+  let reads = 0;
+  let writes = 0;
+  let dispose: (() => void | Promise<void>) | undefined;
+  const store: WorkspaceStateStore = {
+    read: () => {
+      reads++;
+      return state;
+    },
+    transact: (_file, change) => {
+      writes++;
+      return change(state);
+    },
+  };
+  const provider: Plugin = {
+    manifest: { id: "workspace-storage", requires: [], provides: [workspaceState.name] },
+    setup(ctx) {
+      dispose = ctx.provide(workspaceState, store);
+    },
+  };
+  const workspace = createWorkspace({ stateFile, available: new Set(["dev-workspace"]) });
+  const kernel = makeKernel(workspace, () => {}, readHost({}, true), [marketplaceCatalog.name], provider);
+  return { dir, stateFile, workspace, kernel, dispose: () => dispose, reads: () => reads, writes: () => writes };
+}
+
+void test("workspace resolves workspace.state from the kernel provider and fails closed after revocation", async () => {
+  const fixture = injectedWorkspaceFixture();
+  const { dir, stateFile, workspace, kernel } = fixture;
+  try {
+    await kernel.start();
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("workspace.create", { name: "Injected" });
+      assert.equal(fixture.writes(), 1);
+      assert.equal(fixture.reads(), 0);
+      assert.equal(workspace.lastWorkspaceId(), "injected");
+      assert.equal(fixture.reads(), 1);
+      assert.equal(fs.existsSync(stateFile), false);
+      const dispose = fixture.dispose();
+      assert.ok(dispose);
+      await dispose();
+      assert.equal(kernel.plugins().find(({ id }) => id === "workspace")?.state, "pending");
+      assert.throws(() => workspace.lastWorkspaceId(), /Workspace state storage unavailable/);
+      assert.throws(() => workspace.enabledPlugins("injected"), /Workspace state storage unavailable/);
+    });
+  } finally {
+    await kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace state lookup fails closed after kernel.stop()", async () => {
+  const fixture = injectedWorkspaceFixture();
+  const { dir, workspace, kernel } = fixture;
+  try {
+    await kernel.start();
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("workspace.create", { name: "Stopped" });
+    });
+    await kernel.stop();
+    assert.throws(() => workspace.lastWorkspaceId(), /Workspace state storage unavailable/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace state storage writes compatible JSON and locks concurrent access", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ws-state-"));
+  const file = path.join(dir, "workspaces.json");
+  try {
+    const { storage } = createWorkspaceStorage();
+    assert.deepEqual(storage.read(file), { lastWorkspaceId: null, workspaces: [] });
+    const created = storage.transact(file, (state) => {
+      const record = { id: "alpha", name: "Alpha", plugins: [], createdAt: "t", updatedAt: "t" };
+      state.workspaces.push(record);
+      state.lastWorkspaceId = record.id;
+      return record.id;
+    });
+    assert.equal(created, "alpha");
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {
+      lastWorkspaceId: "alpha",
+      workspaces: [{ id: "alpha", name: "Alpha", plugins: [], createdAt: "t", updatedAt: "t" }],
+    });
+    fs.mkdirSync(`${file}.lock`);
+    fs.writeFileSync(path.join(`${file}.lock`, "owner.json"), JSON.stringify({ pid: 999999, createdAt: 0 }));
+    assert.equal(
+      storage.transact(file, (state) => {
+        state.lastWorkspaceId = null;
+        return true;
+      }),
+      true,
+    );
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as { lastWorkspaceId: string | null };
+    assert.equal(parsed.lastWorkspaceId, null);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,10 +1,18 @@
 import type * as O from "@madarch/contract-operations";
 import type { OperationReceipt } from "@madarch/contract-operation-receipt";
 type SafeJson = OperationReceipt["safeArgs"];
+type CR = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
+type ClientGrant = Readonly<Record<string, unknown>>;
+type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
+type RA = O.RuleAuthority;
+type Outcome = OperationReceipt["outcome"];
+const NF = "Operation not found",
+  freeze = Object.freeze;
 interface AccessLike {
   readonly workspaceId: string;
   readonly principal: O.Principal;
   readonly permissions: readonly string[];
+  readonly clientRights?: CR | undefined;
 }
 type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
 const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;
@@ -30,9 +38,8 @@ const safeObj = (v: object, seen: WeakSet<object>): SafeJson => {
   seen.add(v);
   if (Array.isArray(v)) return v.map((i) => toSafeJson(i, seen));
   const out: Record<string, SafeJson> = {};
-  for (const [k, i] of Object.entries(v as Record<string, unknown>)) {
+  for (const [k, i] of Object.entries(v as Record<string, unknown>))
     if (i !== undefined) out[k] = isSecretKey(k) ? "[REDACTED]" : toSafeJson(i, seen);
-  }
   return out;
 };
 const safeNum = (v: number): SafeJson => (Number.isFinite(v) ? v : null);
@@ -50,65 +57,41 @@ const sha = async (v: unknown): Promise<string> => {
   return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, "0")).join("");
 };
 const ne = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
-const strs = (v: unknown): readonly string[] | undefined =>
-  Array.isArray(v) && v.every((s) => typeof s === "string" && s.length > 0 && !s.includes("*"))
-    ? Object.freeze(v.slice())
+const strs = (v: unknown, n = 0, star = false): readonly string[] | undefined =>
+  Array.isArray(v) && v.length >= n && v.every((s) => typeof s === "string" && s !== "" && (star || !s.includes("*")))
+    ? freeze(v.slice())
     : undefined;
 export const isLive = (rp: O.RunPrincipal): boolean =>
   Number.isFinite(Date.parse(rp.expiresAt)) && Date.parse(rp.expiresAt) > Date.now();
-const okIds = (a: O.RuleAuthority, rp: O.RunPrincipal): boolean =>
+const okIds = (a: RA, rp: O.RunPrincipal): boolean =>
   [a.ruleId, a.workspaceId, a.principalId, a.runId, rp.automationId, rp.expiresAt].every(ne) &&
-  [
-    rp.runId === a.runId,
-    rp.workspaceId === a.workspaceId,
-    rp.principalId === a.principalId,
-    rp.automationId === a.ruleId,
-  ].every(Boolean);
-export function bindAuthority(a: O.RuleAuthority): O.RuleAuthority | undefined {
-  const rp = (a as Partial<O.RuleAuthority> | null)?.runPrincipal as O.RunPrincipal | null | undefined;
+  (["runId", "workspaceId", "principalId"] as const).every((k) => rp[k] === a[k]) &&
+  rp.automationId === a.ruleId;
+export function bindAuthority(a: RA): RA | undefined {
+  const rp = (a as Partial<RA> | null)?.runPrincipal as O.RunPrincipal | null | undefined;
   if (!rp || typeof rp !== "object" || !okIds(a, rp) || !isLive(rp)) return;
   const [allowedOperations, writeOperations] = [strs(rp.allowedOperations), strs(rp.writeOperations)];
   if (!allowedOperations || !writeOperations) return;
   const { runId, workspaceId, automationId, principalId, expiresAt } = rp;
-  const p = Object.freeze({
-    runId,
-    workspaceId,
-    automationId,
-    principalId,
-    expiresAt,
-    allowedOperations,
-    writeOperations,
-  });
-  return Object.freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: p });
+  const p = freeze({ runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations });
+  return freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: p });
 }
 export const canOp = (rp: O.RunPrincipal, n: string, m: "read" | "write") =>
   rp.allowedOperations.includes(n) && (m !== "write" || rp.writeOperations.includes(n));
-export function scopedHost<A extends AccessLike, C>(
-  host: HostLike<A, C>,
-  auth: O.RuleAuthority,
-  perms: readonly string[],
-  errNotFound: string,
-): HostLike<A, C> {
-  const ceil = new Set(perms);
+export function scopedHost<A extends AccessLike, C>(h: HostLike<A, C>, au: RA, ps: readonly string[], err: string) {
+  const ceil = new Set(ps);
   return {
-    subscribe: (l) => host.subscribe(l),
+    subscribe: (l: (change?: C) => void) => h.subscribe(l),
     current() {
-      const a = isLive(auth.runPrincipal) ? host.current() : undefined;
-      if (!a || a.workspaceId !== auth.workspaceId || a.principal.id !== auth.principalId) throw new Error(errNotFound);
+      const a = isLive(au.runPrincipal) ? h.current() : undefined;
+      if (!a || a.workspaceId !== au.workspaceId || a.principal.id !== au.principalId) throw new Error(err);
       return { ...a, permissions: a.permissions.filter((p) => ceil.has(p)) };
     },
   };
 }
-export async function buildReceipt(
-  b: O.RuleAuthority,
-  op: string,
-  args: unknown,
-  res: unknown,
-  outcome: OperationReceipt["outcome"],
-): Promise<OperationReceipt> {
+export async function buildReceipt(b: RA, op: string, args: unknown, res: unknown, outcome: Outcome) {
   const { runId, ruleId: automationId, principalId: actorId, workspaceId } = b;
-  const occurredAt = new Date().toISOString();
-  return Object.freeze({
+  return freeze({
     id: `op-receipt:${runId}:${crypto.randomUUID()}`,
     workspaceId,
     runId,
@@ -119,32 +102,50 @@ export async function buildReceipt(
     outcome,
     safeArgs: toSafeJson(args),
     resultDigest: await sha(res),
-    occurredAt,
+    occurredAt: new Date().toISOString(),
   });
 }
-export const clientOperation = ({
-  scope,
-  descriptor,
-}: {
-  scope: O.OperationScope;
-  descriptor: O.OperationDescriptor;
-}) =>
-  scope === "workspace" &&
-  (/^graph\.(schema|search|show|text)$/.test(descriptor.name) ||
-    /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)\.(list|get|search|schema|create|upsert|update|delete|relation\.(link|unlink|list))$/.test(
-      descriptor.name,
-    ));
+const A = Object.fromEntries(
+  "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"
+    .split(" ")
+    .map((x) => x.split("=") as [string, string]),
+);
+const opActs = (op: string) => A[op]?.split(",");
+const TYPES =
+  /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)$/;
+const okOp = (acts: readonly string[] | undefined, t: string, r: CR): boolean =>
+  acts !== undefined &&
+  acts.every((a) => r.actions.includes(a)) &&
+  (t === "graph" ? acts.every((a) => a === "read") : TYPES.test(t) && (r.types.includes("*") || r.types.includes(t)));
+export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
+  const m = scope === "workspace" ? /^([a-z][a-z0-9-]*)\.(.+)$/.exec(descriptor.name) : null;
+  if (!m) return false;
+  const [, t, op] = m;
+  if (!t || !op || !r || !r.actions.length || !r.types.length) return false;
+  return okOp(opActs(op), t, r);
+};
+const grants = (g: ClientGrant | null | undefined) => {
+  if (!g || typeof g !== "object" || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
+  const [a, t] = [strs(g.actions, 1), strs(g.types, 1, true)];
+  if (!a || !t || ![g.principalId, g.grantId, g.workspaceId, g.revision].every(ne)) throw new Error(NF);
+  return { g, actions: a, types: t };
+};
 export function clientHost<A extends AccessLike & { revision: string; opaque: unknown }, C>(
-  base: HostLike<A, C>,
-  grant: { principalId: string; workspaceId: string; revision: string; live: () => boolean },
+  base: HostLike<A, C> & { permissionsFor?: (id: string, ws: string, rev: string) => readonly string[] | undefined },
+  grant: ClientGrant | null | undefined,
 ): HostLike<A, C> {
   return {
-    subscribe: (listener) => base.subscribe(listener),
+    subscribe: (l) => base.subscribe(l),
     current() {
+      const { g, actions, types } = grants(grant);
       const a = base.current();
-      if (!grant.live() || a.workspaceId !== grant.workspaceId || a.revision !== grant.revision)
-        throw new Error("Operation not found");
-      return { ...a, principal: { id: grant.principalId }, opaque: undefined };
+      if (a.workspaceId !== g.workspaceId || a.revision !== g.revision) throw new Error(NF);
+      const p = base.permissionsFor?.(g.principalId as string, g.workspaceId, g.revision);
+      const s = p ?? (a.principal.id === g.principalId ? a.permissions : []);
+      const [rd, wr] = [actions.includes("read"), actions.some((x) => x !== "read")];
+      const permissions = s.filter((p) => (rd && p.endsWith(".read")) || (wr && p.endsWith(".write")));
+      const id = g.principalId as string;
+      return { ...a, principal: { id, types }, opaque: undefined, permissions, clientRights: { actions, types } };
     },
   };
 }

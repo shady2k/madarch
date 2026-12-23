@@ -1,5 +1,6 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { defineEntity } from "@madarch/entity-runtime";
+import { createBlockListByOwnerOp } from "./list-by-owner.ts";
 import { createBlockPlacementOps } from "./placement.ts";
 import { schema } from "./schema.ts";
 
@@ -18,7 +19,11 @@ export function createEntityBlock(options: Options): Plugin {
         provide: (_token, value) => {
           const provider = value as NonNullable<typeof entityBlock.type>;
           const kept = provider.operations.filter((op) => !REPLACED.has(op.name));
-          const operations = Object.freeze([...kept, ...createBlockPlacementOps(ctx, options.resolveScope)]);
+          const operations = Object.freeze([
+            ...kept,
+            ...createBlockPlacementOps(ctx, options.resolveScope),
+            createBlockListByOwnerOp(ctx, options.resolveScope),
+          ]);
           return ctx.provide(entityBlock, Object.freeze({ ...provider, operations }));
         },
       }),

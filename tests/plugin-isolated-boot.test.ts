@@ -66,7 +66,9 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/platform/fill": (m) => [call(m, "createFill")],
   "plugins/platform/i18n": (m) => [call(m, "createI18n")],
   "plugins/platform/marketplace": (m) =>
-    wrapped(m, "createMarketplace", [{ catalog: { list: () => [], resolve: () => undefined } }]),
+    wrapped(m, "createMarketplace", [
+      { pluginsRoot: path.resolve(ROOT, "plugins"), builtin: { templates: [], plugins: [] } },
+    ]),
   "plugins/platform/network": (m) => [call(m, "createNetwork")],
   "plugins/platform/operations": (m) => [call(m, "createOperations", [{ host: host(), providers: [] }])],
   "plugins/platform/source-excerpt": (m) => [call(m, "createSourceExcerpt")],
@@ -87,7 +89,9 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/storage/automation": (m) => [call(m, "createPostgresAutomationStorage")],
   "plugins/storage/graph": (m) => [call(m, "createPostgresGraphStorage")],
   "plugins/storage/graph-memory": (m) => [call(m, "createMemoryGraphStorage")],
+  "plugins/storage/marketplace": (m) => wrapped(m, "createMarketplaceStorage", []),
   "plugins/storage/operation-receipts": (m) => [call(m, "createPostgresOperationReceipts")],
+  "plugins/storage/workspace": (m) => wrapped(m, "createWorkspaceStorage", []),
 };
 
 function readPackageEntry(rel: string): string {

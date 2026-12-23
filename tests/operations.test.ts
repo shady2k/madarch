@@ -106,7 +106,15 @@ void test("empty registry is ready without graph or db and exposes only client A
   assert.deepEqual(kernel.health(), { live: true, ready: true });
   await kernel.use(operations, async (ops) => {
     assert.deepEqual(Object.keys(ops).sort(), ["describe", "describeAll", "forClient", "invoke", "list"]);
-    const client = ops.forClient?.("cli", "workspace", "1", () => true);
+    const client = ops.forClient?.({
+      principalId: "cli",
+      grantId: "grant-1",
+      workspaceId: "workspace",
+      revision: "1",
+      actions: ["read"],
+      types: ["*"],
+      live: () => true,
+    });
     assert.ok(client);
     assert.deepEqual(Object.keys(client).sort(), ["describe", "describeAll", "invoke", "list"]);
     assert.throws(() => {
