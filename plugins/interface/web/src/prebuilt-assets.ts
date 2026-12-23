@@ -83,6 +83,7 @@ function hashThemeParts(hasher: Hasher, mod: Extract<UiModule, { readonly slot: 
     hasher.update(`\0s:${k}=${v}`);
   for (const [k, b] of Object.entries(mod.fonts ?? {}).sort(([a], [b]) => a.localeCompare(b)))
     hasher.update(`\0f:${k}:${String(b.size)}`);
+  if (mod.entry) hasher.update(`\0e:${nativeEntryPath(mod.entry)}`);
 }
 function hashNonThemeParts(hasher: Hasher, mod: Exclude<UiModule, { readonly slot: "theme" }>): void {
   if (mod.slot === "object-extension") {
@@ -113,7 +114,7 @@ const fileName = (p: string): string => p.split(/[\\/]/).pop() ?? p;
 const sameCompiledEntry = (ref: string, entry?: string): boolean =>
   entry !== undefined && isBunfsPath(entry) && !isBunfsPath(ref) && fileName(ref) === fileName(entry);
 function matchesEntryAndHash(ref: PrebuiltModuleRef, mod: UiModule, hash?: string): boolean {
-  const entry = mod.slot !== "theme" && mod.entry ? nativeEntryPath(mod.entry) : undefined;
+  const entry = mod.entry ? nativeEntryPath(mod.entry) : undefined;
   if (ref.entry !== undefined && ref.entry !== entry && !sameCompiledEntry(ref.entry, entry)) return false;
   return ref.hash === undefined || hash === undefined || ref.hash === hash;
 }

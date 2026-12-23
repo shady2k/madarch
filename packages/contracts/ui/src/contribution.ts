@@ -55,6 +55,7 @@ export type UiContribution =
 interface AssetContribution {
   readonly version: string;
   readonly url: string;
+  readonly runtimeUrl?: string;
   readonly formats?: readonly string[];
   readonly componentId?: string;
   readonly pageId?: string;

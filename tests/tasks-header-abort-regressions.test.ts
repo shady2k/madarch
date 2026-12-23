@@ -76,7 +76,7 @@ void test("createThemeCssProvider compiles arbitrary [&...] variants such as [&_
     () =>
       Promise.resolve([
         ...files.map((file) => readFileSync(file, "utf8")),
-        "max-md:[&_h1]:!mb-0 [color:red] [invalid] [key]:",
+        "[&_h1]:sr-only max-md:[&_h1]:!mb-0 [color:red] [invalid] [key]:",
       ]),
   );
   const css = await (await provider()).text();

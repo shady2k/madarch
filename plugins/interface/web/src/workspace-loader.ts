@@ -143,6 +143,10 @@ export function workspaceLoaderScript(
     `const badExport = (it, mod) => it.slot === "component" ? typeof mod.default !== "function" : mod.default !== undefined && typeof mod.default !== "function";`,
     `const loadItem = async (item) => {
       try {
+        if (item.slot === "theme") {
+          if (item.runtimeUrl) await import(item.runtimeUrl);
+          return { ok: true, source: item, skip: true };
+        }
         if (item.slot === "object-extension") return { ok: true, source: item, item };
         if (item.slot === "renderer") return { ok: true, source: item, item: { slot: "renderer", declaration: item, handler: { load: lazyLoader(item.url) } } };
         const mod = await import(item.url);
@@ -151,6 +155,6 @@ export function workspaceLoaderScript(
       } catch (err) { return { ok: false, source: item, item, err }; }
     };`,
     ...HOT_RELOAD_LINES,
-    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); if (rootFail) { const msg = rootFail.err instanceof Error ? rootFail.err.message : "Root UI module failed to load"; boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok); attachLiveReload(boot(loaded.map((r) => r.item), rootId${bootExtra}), loaded.map((r) => r.source)); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
+    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); const themeFail = res.find((r) => !r.ok && r.item.slot === "theme"); const fail = rootFail ?? themeFail; if (fail) { const msg = fail.err instanceof Error ? fail.err.message : (rootFail ? "Root UI module failed to load" : "Theme runtime failed to load"); boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok && !r.skip); attachLiveReload(boot(loaded.map((r) => r.item), rootId${bootExtra}), loaded.map((r) => r.source)); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");
 }

@@ -113,12 +113,16 @@ void test("duplicate componentId throws a diagnosable error before deduplication
 
 void test("missing root shell fails closed without rendering a second HTML shell", () => {
   document.body.innerHTML = `<div id="app"></div>`;
-  boot([], "ui.shell");
-  const app = document.querySelector("#app");
-  assert.ok(app);
-  assert.match(app.textContent, /Interface unavailable/);
-  assert.equal(app.querySelector("aside"), null);
-  assert.equal(app.querySelector("nav"), null);
+  try {
+    boot([], "ui.shell");
+    const app = document.querySelector("#app");
+    assert.ok(app);
+    assert.match(app.textContent, /Interface unavailable/);
+    assert.equal(app.querySelector("aside"), null);
+    assert.equal(app.querySelector("nav"), null);
+  } finally {
+    document.body.replaceChildren();
+  }
 });
 
 void test("theme-default serves local woff2 fonts via existing /ui/theme/ route with 200", async () => {

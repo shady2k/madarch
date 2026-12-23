@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { PLATFORM_IMPORT_MAP } from "../plugins/interface/web/src/platform.ts";
 import { serveTest } from "./cli-timeout.ts";
 import { withCompiledServer } from "./compiled-web-fixture.ts";
-import { launchCdpPage } from "./ui-browser-cdp.test.ts";
+import { launchCdpPage, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 interface UiItem {
   readonly slot: string;
   readonly url?: string;
+  readonly runtimeUrl?: string;
   readonly extensionId?: string;
   readonly extension?: {
     readonly kind?: string;
@@ -46,8 +47,14 @@ function assertExtensions(extensions: readonly UiItem[]): void {
 async function assertJsItems(url: string, jsItems: readonly UiItem[]): Promise<void> {
   assert.ok(jsItems.length > 10, "expected JS-backed UI contributions");
   for (const item of jsItems) {
-    assert.ok(typeof item.url === "string" && item.url.startsWith("/"), `missing JS URL for ${item.slot}`);
-    assert.ok((await fetchOk(`${url}${item.url}`, "javascript")).length > 0, item.url);
+    if (item.slot !== "theme") {
+      assert.ok(typeof item.url === "string" && item.url.startsWith("/"), `missing JS URL for ${item.slot}`);
+      assert.ok((await fetchOk(`${url}${item.url}`, "javascript")).length > 0, item.url);
+    }
+    if (item.runtimeUrl) {
+      assert.ok(item.runtimeUrl.startsWith("/"), `missing runtime URL for ${item.slot}`);
+      assert.ok((await fetchOk(`${url}${item.runtimeUrl}`, "javascript")).length > 0, item.runtimeUrl);
+    }
   }
 }
 
@@ -55,21 +62,26 @@ async function assertAssets(url: string): Promise<void> {
   assert.deepEqual(JSON.parse(await fetchOk(`${url}/health`, "json")), { live: true, ready: true });
   await fetchOk(`${url}/`, "text/html");
   assert.deepEqual(JSON.parse(await fetchOk(`${url}/api/locales`, "json")), {});
-  const contributions = (JSON.parse(await fetchOk(`${url}/api/ui`, "json")) as UiItem[]).filter(
-    (i) => i.slot !== "theme",
-  );
+  const allContributions = JSON.parse(await fetchOk(`${url}/api/ui`, "json")) as UiItem[];
+  const contributions = allContributions.filter((i) => i.slot !== "theme");
+  const themeRuntime = allContributions.filter((i) => i.slot === "theme" && i.runtimeUrl).length;
   assert.ok(contributions.length > 10, "expected full workspace UI contributions");
+  assert.ok(themeRuntime > 0, "expected a theme runtime contribution");
   for (const p of ["/web.js", "/localization.js", "/platform/runtime.js", ...Object.values(PLATFORM_IMPORT_MAP)]) {
     await fetchOk(`${url}${p}`, "javascript");
   }
   assertExtensions(contributions.filter((i) => i.slot === "object-extension"));
   await assertJsItems(
     url,
-    contributions.filter((i) => i.slot !== "object-extension"),
+    allContributions.filter((i) => i.slot !== "object-extension"),
   );
   const match = /^const items = (\[.*\]);$/m.exec(await fetchOk(`${url}/workspace.js`, "javascript"));
   assert.ok(match?.[1], "workspace loader missing items array");
-  assert.equal((JSON.parse(match[1]) as UiItem[]).length, contributions.length, "workspace loader dropped UI modules");
+  assert.equal(
+    (JSON.parse(match[1]) as UiItem[]).length,
+    contributions.length + themeRuntime,
+    "workspace loader dropped UI modules",
+  );
 }
 
 async function assertThemeAndCatalog(url: string): Promise<void> {
@@ -105,6 +117,24 @@ const CDP_ERRORS: Readonly<Record<string, (params: Record<string, unknown>) => s
   },
 };
 
+async function assertThemeToggle(page: CdpPage): Promise<void> {
+  const theme = await page.evalJs<{
+    before: string | null;
+    after: string | null;
+    saved: string | null;
+  }>(`(async () => {
+    const toggle = document.querySelector('[data-testid="theme-toggle"]');
+    if (!(toggle instanceof HTMLElement)) throw new Error("missing theme toggle");
+    const before = document.documentElement.dataset.theme ?? null;
+    toggle.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { before, after: document.documentElement.dataset.theme ?? null, saved: localStorage.getItem("madarch.color-theme") };
+  })()`);
+  assert.ok(theme.after === "dark" || theme.after === "light", `unexpected theme after toggle: ${theme.after ?? ""}`);
+  assert.equal(theme.saved, theme.after);
+  assert.notEqual(theme.before, theme.after);
+}
+
 async function assertBrowserMount(url: string): Promise<void> {
   const errors: string[] = [];
   const page = await launchCdpPage((method, params) => {
@@ -133,6 +163,7 @@ async function assertBrowserMount(url: string): Promise<void> {
       return [active, document.documentElement.lang, String(localization())];
     })()`);
     assert.deepEqual(state, ["ru", "en", "undefined"]);
+    await assertThemeToggle(page);
   } finally {
     await page.close();
   }
