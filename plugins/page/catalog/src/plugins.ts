@@ -32,8 +32,14 @@ function localReason(raw: unknown): unknown {
   return reason?.[language] ?? reason?.en;
 }
 
+interface WorkspacePluginText {
+  readonly category?: unknown;
+  readonly title?: unknown;
+  readonly description?: unknown;
+}
+
 function readPlugin(raw: unknown): PluginInfo | undefined {
-  const row: (ReturnType<typeof record> & { readonly category?: unknown }) | undefined = record(raw);
+  const row: (ReturnType<typeof record> & WorkspacePluginText) | undefined = record(raw);
   if (!row || typeof row.id !== "string" || typeof row.title !== "string" || typeof row.description !== "string")
     return undefined;
   const requiredReason = localReason(row.requiredReason);
