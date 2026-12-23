@@ -5,9 +5,11 @@ import type { ReactElement } from "react";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import {
+  uiExtensions,
   uiPlugin,
   type UiButtonProps,
   type UiChoiceMenuProps,
+  type UiModule,
   type UiReactComponentProps,
   type UiSheetProps,
   type UiToken,
@@ -50,16 +52,22 @@ export function startWebServer(
   extraPlugins: ReturnType<typeof uiPlugin>[] = [],
 ) {
   const slots = [themeToken, ...extra];
+  const uiPlugins = [themePlugin, ...extraPlugins];
+  const providesById = new Map(uiPlugins.map((plugin) => [plugin.manifest.id, plugin.manifest.provides]));
+  const slotNames = new Set(slots.map((slot) => slot.name));
   const kernel = createKernel({
     plugins: [
       opsPlugin,
-      themePlugin,
-      ...extraPlugins,
+      ...uiPlugins,
       createWeb({ port, health: () => ({ live: true, ready: true }), plugins: () => [] }, slots),
     ],
+    inspectExtensions: ({ name }) =>
+      slotNames.has(name) ? (value) => uiExtensions(value as UiModule | readonly UiModule[]) : undefined,
     grants: {
       "ops-stub": { read: [], provide: [operations] },
-      ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
+      ...Object.fromEntries(
+        slots.map((slot) => [slot.name, { read: [], provide: providesById.get(slot.name) ?? [slot] }]),
+      ),
       web: { read: [operations, ...slots], provide: [] },
     },
   });

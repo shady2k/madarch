@@ -1,4 +1,4 @@
-import type { ServiceToken } from "@madarch/plugin-api";
+import type { ExtensionDeclaration, ServiceToken } from "@madarch/plugin-api";
 
 export interface ContractRef {
   readonly name: string;
@@ -22,6 +22,7 @@ export interface CatalogItem {
   readonly plugins?: readonly string[];
   readonly provides?: readonly ContractRef[];
   readonly requires?: readonly ContractRef[];
+  readonly extensions?: readonly ExtensionDeclaration[];
   /** Hide service types from the ordinary entity directory. */
   readonly catalogService?: boolean;
 }

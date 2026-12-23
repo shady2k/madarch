@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { uiExtensions, type UiModule } from "@madarch/contract-ui";
+import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
 import { eventLog } from "@madarch/contract-event-log";
 import { mcp } from "@madarch/contract-mcp";
@@ -131,6 +133,17 @@ function composeWeb(
     () => enabled(host.current().workspaceId, "mcp"),
   );
 }
+function buildExtensionInspector(
+  web: { readonly slots: readonly { readonly name: string }[] } | undefined,
+  providers: readonly { readonly token: { readonly name: string } }[],
+) {
+  const uiSlotNames = new Set((web?.slots ?? []).map((slot) => slot.name));
+  const entityNames = new Set(providers.map((p) => p.token.name).filter((name) => name.startsWith("entity.")));
+  return ({ name }: { readonly name: string }) => {
+    if (uiSlotNames.has(name)) return (value: unknown) => uiExtensions(value as UiModule | readonly UiModule[]);
+    return entityNames.has(name) ? entityExtensions : undefined;
+  };
+}
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -149,6 +162,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const kernel = createKernel({
     plugins,
     interceptServiceCall: runtime.validator.interceptServiceCall,
+    inspectExtensions: buildExtensionInspector(web, g.providers),
     grants: {
       [runtime.validator.manifest.id]: {},
       ...extra.grants,
