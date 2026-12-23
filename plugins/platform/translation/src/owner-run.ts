@@ -106,6 +106,7 @@ export function createTranslationRunOp(svc: RunService): OwnerOpSpec {
   return {
     name: "translation.run",
     description: "Translate an entity record for all configured target languages after a change event",
+    locales: { en: { title: "Run translation" }, ru: { title: "Запуск перевода" } },
     permission: "translation.write",
     entityKind: "translation",
     mode: "write",

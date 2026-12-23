@@ -1,3 +1,11 @@
+export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
+export type {
+  UiPluginDependency,
+  UiPluginDirectoryItem,
+  UiPluginDirectoryProps,
+  UiPluginSwitchProps,
+  UiPluginSwitchState,
+} from "./plugin-directory.ts";
 export type {
   RelationReference,
   Renderer,
@@ -22,6 +30,7 @@ export {
   readProvenance,
   provenanceProps,
   createRequestId,
+  fillTarget,
   invokeFormWrite,
   FACET_CLASSES,
   facetForGroup,
@@ -41,6 +50,8 @@ export type {
   UiObjectCardContext,
   UiObjectExtension,
   UiPageNavigation,
+  UiNavigationView,
+  UiNavigationSnapshot,
   UiPageRoute,
 } from "./page.ts";
 export type {
@@ -167,6 +178,8 @@ export type {
   UiViewSelectorProps,
   UiViewToolsProps,
 } from "./collection-view.ts";
+export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export type { WorkspaceNavigation, WorkspaceNavigationView } from "@madarch/contract-workspace-state";
 export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";

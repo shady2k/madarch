@@ -23,5 +23,11 @@ export const schema = {
   },
   key: ["slug"],
   relations: { out: [], in: [] },
-  presentation: { version: "1.0.0", bodyFields: [], acceptsBlocks: false, selfEmbed: true },
+  presentation: {
+    version: "1.0.0",
+    bodyFields: [],
+    acceptsBlocks: false,
+    selfEmbed: true,
+    navigationSourceField: "sourceOperation",
+  },
 } as const;

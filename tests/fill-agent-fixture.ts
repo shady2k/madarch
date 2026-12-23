@@ -51,6 +51,7 @@ import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/i
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { workspaceSlotGrants } from "../test-support/storage-fixture.ts";
@@ -222,6 +223,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
       ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService)),
       createOperations({
         host,
+        validator: createContractValidator(),
         ruleHost: () => host,
         onReceipt: { append: () => undefined },
         providers,

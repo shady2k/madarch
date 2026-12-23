@@ -1,7 +1,14 @@
+import { pinKey, usePins } from "./pins.ts";
+import { messages } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
+  DEFAULT_COLLECTION_VIEW,
+  navigationViewHref,
+  navigationViewLabel,
+  readNavigationViews,
+  targetHref,
   facetForGroup,
   type UiFacet,
   type UiBadgeProps,
@@ -10,6 +17,7 @@ import {
   type UiIconProps,
   type UiReactComponentProps,
   type UiSidebarProps,
+  type WorkspaceNavigationView,
 } from "@madarch/contract-ui";
 import { GroupToggle, navLinkProps, PageLinks } from "./nav-controls.tsx";
 import { readSidebarConfig } from "./areas.ts";
@@ -52,14 +60,13 @@ function SpaceSectionRow(p: {
 
 interface SectionProps {
   readonly context: UiComponentContext;
-  readonly group: SpaceGroup;
+  readonly group: Omit<SpaceGroup, "items"> & { readonly items: readonly RoutedItem[] };
   readonly counts: ReadonlyMap<string, number>;
-  readonly queryHrefs: ReadonlyMap<string, string>;
   readonly activeHref?: string;
   readonly onNavigate?: () => void;
 }
 
-function SpaceSection({ context, group, counts, queryHrefs, activeHref, onNavigate }: SectionProps): ReactElement {
+function SpaceSection({ context, group, counts, activeHref, onNavigate }: SectionProps): ReactElement {
   const [open, setOpen] = useState(true);
   const facet = facetForGroup(group.id.toLowerCase());
   return (
@@ -75,16 +82,16 @@ function SpaceSection({ context, group, counts, queryHrefs, activeHref, onNaviga
       <ul hidden={!open} className="m-0 list-none pl-5">
         {group.items.map((item) => {
           const total = counts.get(item.name);
-          const href = queryHrefs.get(item.name) ?? hashHref("catalog");
+          const { href } = item;
           return (
             <SpaceSectionRow
-              key={item.name}
+              key={pinKey({ operation: item.name, view: item.view })}
               context={context}
               item={item}
               href={href}
               facet={facet}
               current={Boolean(activeHref && href === activeHref)}
-              {...(total !== undefined ? { total } : {})}
+              {...(total !== undefined && total > 0 ? { total } : {})}
               {...(onNavigate ? { onNavigate } : {})}
             />
           );
@@ -137,34 +144,94 @@ function sidebarExtras(raw: UiSidebarProps, activeHref?: string) {
   };
 }
 
-export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
-  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
+type RoutedItem = SpaceItem & { readonly view: string; readonly href: string };
+
+function routedGroups(
+  groups: readonly SpaceGroup[],
+  counts: ReadonlyMap<string, number>,
+  pins: ReadonlySet<string>,
+  queryHrefs: ReadonlyMap<string, string>,
+  views: ReturnType<typeof readNavigationViews>,
+  shared: readonly WorkspaceNavigationView[] | undefined,
+  translate: (key: string) => string,
+) {
+  const order = new Map(shared?.map((item, index) => [pinKey(item), index]));
+  return groups.flatMap((group) => {
+    const items = group.items.flatMap((item): RoutedItem[] => {
+      const base = queryHrefs.get(item.name);
+      if (!base) return [];
+      const declared = views.get(item.name) ?? [];
+      const variants = new Map([
+        [DEFAULT_COLLECTION_VIEW, item.label],
+        ...declared.map(({ key, labelKey }) => [key, translate(labelKey)] as const),
+      ]);
+      return [...variants].flatMap(([view, label]) => {
+        const key = pinKey({ operation: item.name, view });
+        const common = shared ? order.has(key) : view === DEFAULT_COLLECTION_VIEW;
+        const href = navigationViewHref(base, view);
+        return href && (pins.has(key) || (common && (counts.get(item.name) ?? 0) > 0))
+          ? [{ ...item, label, view, href }]
+          : [];
+      });
+    });
+    const rank = (item: RoutedItem) => order.get(pinKey({ operation: item.name, view: item.view })) ?? Infinity;
+    return items.length ? [{ ...group, items: items.sort((a, b) => rank(a) - rank(b)) }] : [];
+  });
+}
+
+function useSidebarViews(
+  context: UiComponentContext,
+  groups: readonly SpaceGroup[],
+  counts: ReadonlyMap<string, number>,
+  queryHrefs: ReadonlyMap<string, string>,
+) {
+  const shared = context.navigation?.navigation;
+  const waiting = !context.navigation && context.operations.some(({ name }) => name === "workspace.navigation");
+  const pins = usePins(context.navigation);
+  const views = useMemo(() => readNavigationViews(context.pages), [context.pages]);
+  const translate = (key: string) => {
+    const presentation = navigationViewLabel(context.pages, key);
+    return presentation ? messages(presentation.namespace, presentation.locales)(key) : key;
+  };
+  const visible = waiting ? [] : routedGroups(groups, counts, pins, queryHrefs, views, shared?.views, translate);
+  return { visible, showHome: !shared || shared.pages.includes("home") };
+}
+
+function useSidebarModel(context: UiComponentContext, raw: UiSidebarProps) {
   const sidebarConfig = useMemo(() => readSidebarConfig(context.pages), [context.pages]);
   const groups = useMemo(() => groupBySpace(context.operations, sidebarConfig), [context.operations, sidebarConfig]);
   const counts = useSectionCounts(context, groups, sidebarConfig);
   const queryHrefs = useQueryHrefs(context);
   const route = raw.route ?? context.route ?? [];
-  const { isHome, activeHref } = routeInfo(route);
-  const visible = visibleGroups(groups, raw.selectedSpace);
+  const { isHome, activeHref: routeHref } = routeInfo(route);
+  const target = context.activeTarget;
+  const activeHref = target?.kind === "object" ? targetHref(target) : routeHref;
+  const { visible, showHome } = useSidebarViews(context, visibleGroups(groups, raw.selectedSpace), counts, queryHrefs);
+  return { route, isHome, activeHref, pageCountOps: sidebarConfig.pageCountOps, counts, visible, showHome };
+}
+
+export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
+  const { route, isHome, activeHref, pageCountOps, counts, visible, showHome } = useSidebarModel(context, raw);
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
   const navProp = raw.onNavigate ? { onNavigate: raw.onNavigate } : {};
   return (
     <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1 overflow-hidden">
       <div className={TOP_CLASS} data-section="top">
-        <HomeLink context={context} isHome={isHome} {...navProp} />
+        {showHome ? <HomeLink context={context} isHome={isHome} {...navProp} /> : null}
         <PageLinks
           context={context}
           section="top"
           route={route}
           counts={counts}
-          pageCountOps={sidebarConfig.pageCountOps}
+          pageCountOps={pageCountOps}
           onNavigate={raw.onNavigate}
           {...pageLinksExtra}
         />
       </div>
       <div className={SCROLL_CLASS} data-section="groups">
         {visible.map((g) => (
-          <SpaceSection key={g.key} context={context} group={g} counts={counts} queryHrefs={queryHrefs} {...navExtra} />
+          <SpaceSection key={g.key} context={context} group={g} counts={counts} {...navExtra} />
         ))}
       </div>
       <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />

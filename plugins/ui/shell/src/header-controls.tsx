@@ -3,7 +3,7 @@ import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   colorTheme,
-  record,
+  fillTarget,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
@@ -62,32 +62,16 @@ export function ToolbarActions({
   );
 }
 
-function startOp(props: Readonly<Record<string, unknown>> | undefined): string | undefined {
-  const value = record(record(record(props?.automations)?.operations)?.run)?.start;
-  return typeof value === "string" ? value : undefined;
-}
-
-function fillTarget(context: UiComponentContext): string | undefined {
-  const available = new Set(context.operations.map(({ name }) => name));
-  const page = (context.pages ?? []).find((entry) =>
-    entry.page.nodes.some((node) => available.has(startOp(node.props) ?? "")),
-  );
-  return page?.href;
-}
-
 function FillAction({ context }: { readonly context: UiComponentContext }): ReactElement | null {
   const href = fillTarget(context);
   if (!href) return null;
   const Icon = context.component<UiIconProps>("ui.icon");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <a
-      href={href}
-      className="inline-flex h-7 items-center gap-1 rounded px-2 bg-action-bg text-action-ink no-underline"
-      aria-label={t("fill-action")}
-    >
+    <Button href={href} size="sm" aria-label={t("fill-action")}>
       <Icon name="play" size={14} />
-      <span className="hidden sm:inline">{t("fill-action")}</span>
-    </a>
+      {t("fill-action")}
+    </Button>
   );
 }
 
