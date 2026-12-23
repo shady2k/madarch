@@ -145,6 +145,9 @@ function minimalProps(componentId: string): Record<string, unknown> {
       onClose: (): undefined => undefined,
     });
   }
+  if (componentId === "ui.view-selector") {
+    base.views = [];
+  }
   if (componentId === "ui.sequence-view") {
     base.participants = [
       { id: "a", label: "A" },
