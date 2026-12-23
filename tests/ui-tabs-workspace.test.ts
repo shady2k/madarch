@@ -77,11 +77,11 @@ function makeWorkspaceSlots(pages: readonly PageSpec[] = WORKSPACE_PAGES) {
 }
 
 const REPORT_PAGES: readonly PageSpec[] = [
-  pageSpec("reports-detail-only", {
-    id: "reports-detail-only",
-    title: "Detail Only",
+  pageSpec("reports-hidden", {
+    id: "reports-hidden",
+    title: "Hidden",
     route: { prefix: "broken" },
-    nav: { icon: "file-text", section: "top" },
+    nav: { icon: "file-text", section: "top", anyOperation: ["missing.op"] },
   }),
   pageSpec("reports-primary", {
     id: "reports",
@@ -94,8 +94,7 @@ const REPORT_PAGES: readonly PageSpec[] = [
     id: "reports",
     title: "Reports Shadow fallback",
     locales: { en: { title: "Reports Shadow" } },
-    route: { prefix: "reports" },
-    nav: { icon: "file-text", section: "top" },
+    route: { prefix: "reports/42" },
   }),
   pageSpec("reports-item", {
     id: "reports-item",

@@ -196,7 +196,7 @@ const PAIRS: readonly FixturePair[] = [
     name: "duplicate explicit logs id vs reused constant prefix",
     neg: { [L]: LOGS_DUP },
     pos: { [L]: LOGS_CONST_POS },
-    expect: [{ rule: REG, file: L, line: 5, match: "duplicate provider for view.logs" }],
+    expect: [{ rule: REG, file: L, line: 5, match: "duplicate provider for page.logs" }],
   },
   {
     name: "slot component inside apps vs rootComponentId",

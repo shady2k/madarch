@@ -29,7 +29,7 @@ function setup() {
     return name === "statement.page" ? withHomeSections(result) : result;
   };
   const component: UiComponentContext["component"] = (id) => (id === "ui.tabs" ? tabs(id) : context.component(id));
-  const operations = [...context.operations, { name: "milestone.list", owner: "milestone", description: "" }];
+  const operations = [...context.operations, { name: "milestone.list", owner: "milestone", entityKind: "milestone", description: "" }];
   return { context: { ...context, invoke, component, operations, props: PRODUCT_MANAGEMENT_PRESET.views.home }, calls };
 }
 

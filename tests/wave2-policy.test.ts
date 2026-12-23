@@ -7,9 +7,9 @@ import { assertPass, assertRule, copyBase, withTempDir } from "./harness.ts";
 
 const UI = ["disclosure", "dialog", "skeleton", "definition-list", "diagram-frame"];
 const VIEWS = {
-  "@madarch/plugin-automations-view": "plugins/page/automations",
-  "@madarch/plugin-logs": "plugins/page/logs",
-  "@madarch/plugin-sources": "plugins/page/sources",
+  "@madarch/plugin-page-automations": "plugins/page/automations",
+  "@madarch/plugin-page-logs": "plugins/page/logs",
+  "@madarch/plugin-page-sources": "plugins/page/sources",
 };
 const APP = "apps/madarch/src/web.ts";
 const SHEET = "plugins/ui/sheet/src/browser.tsx";

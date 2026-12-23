@@ -66,11 +66,13 @@ const operations: UiComponentContext["operations"] = [
   ].map((name) => ({
     name,
     owner: "test",
+    entityKind: name.split(".")[0] ?? name,
     description: name,
   })),
   {
     name: "file.list",
     owner: "file",
+    entityKind: "file",
     description: "Files",
     collection: {
       space: "Code",
