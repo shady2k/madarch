@@ -35,7 +35,9 @@ async function getAuthorize(
   headers: Readonly<Record<string, string>>,
   hasLocalization: () => boolean,
 ): Promise<Response> {
-  const result = await validateAuthorize(queryFields(url), route, auth, request.signal);
+  const fields = queryFields(url);
+  if (!fields) return oauthError("invalid_request", 400);
+  const result = await validateAuthorize(fields, route, auth, request.signal);
   if (!result.ok) return oauthError(result.error, result.status);
   const grant = await browserGrant(request, auth);
   if (wantsJson(request)) return json(contextPayload(result.value, grant));
@@ -55,5 +57,5 @@ export async function authorizeRequest(
 ): Promise<Response> {
   if (request.method === "GET") return getAuthorize(request, url, route, auth, headers, hasLocalization);
   if (request.method === "POST") return postAuthorize(request, url, route, auth);
-  return new Response(null, { status: 405, headers: { allow: "GET, POST" } });
+  return new Response(null, { status: 405, headers: { allow: "GET, POST", "cache-control": "no-store" } });
 }

@@ -31,8 +31,17 @@ function sessionSecret(request: Request): string | undefined {
   return bearerValue?.startsWith("session.") && text(bearerValue) ? bearerValue : undefined;
 }
 
-export function sessionCookie(request: Request, session: string): string {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+function originSecure(origin: string | undefined): boolean | undefined {
+  if (!origin) return undefined;
+  try {
+    return new URL(origin).protocol === "https:";
+  } catch {
+    return undefined;
+  }
+}
+
+export function sessionCookie(request: Request, session: string, origin?: string): string {
+  const secure = (originSecure(origin) ?? new URL(request.url).protocol === "https:") ? "; Secure" : "";
   return `${COOKIE}=${encodeURIComponent(session)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${secure}`;
 }
 

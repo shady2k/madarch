@@ -6,7 +6,6 @@ import {
   json,
   authorizationMetadata,
   oauthError,
-  parseList,
   protectedMetadata,
   rawField,
   readFields,
@@ -54,22 +53,34 @@ function isOAuthPath(path: string): boolean {
   return path.startsWith("/oauth/") || path.startsWith("/.well-known/oauth-");
 }
 
-function listValues(value: unknown): string[] | undefined {
-  const list = parseList(value);
-  return list && list.length > 0 ? [...new Set(list)] : undefined;
+function hasSpaceOrControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value.charAt(index);
+    const code = value.charCodeAt(index);
+    if (/\s/.test(char) || code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const items = value.filter(
+    (item): item is string => typeof item === "string" && item.length > 0 && !hasSpaceOrControl(item),
+  );
+  return items.length === value.length ? [...new Set(items)] : undefined;
 }
 
 function allowedList(fields: Fields, name: string, allowed: (value: string) => boolean): boolean {
   const raw = rawField(fields, name);
   if (raw === undefined) return true;
-  const values = listValues(raw);
+  const values = stringList(raw);
   return Boolean(values && values.every(allowed));
 }
 
 function registration(fields: Fields): { name: string; redirectUris: string[] } | undefined {
   const name = field(fields, "client_name", "name");
   if (!text(name)) return undefined;
-  const redirectUris = listValues(rawField(fields, "redirect_uris", "redirectUris"));
+  const redirectUris = stringList(rawField(fields, "redirect_uris", "redirectUris"));
   if (!redirectUris) return undefined;
   const method = field(fields, "token_endpoint_auth_method", "tokenEndpointAuthMethod");
   if (method !== undefined && method !== "none") return undefined;

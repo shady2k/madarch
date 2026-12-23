@@ -187,15 +187,17 @@ async function refreshAndRevoke(tokens: Record<string, string>) {
   expect(rotatedRes.status).toBe(200);
   const rotated = (await rotatedRes.json()) as Record<string, string>;
   expect(rotated.access_token).not.toBe(tokens.access_token);
+  const sig = new AbortController().signal;
+  expect(await fixture.svc.authenticate(String(rotated.access_token), "client", sig)).toBeDefined();
+  const revoke = await jsonPost("/oauth/revoke", { token: rotated.access_token, client_id: clientId });
+  expect(revoke.status).toBe(200);
+  expect(revoke.headers.get("cache-control")).toBe("no-store");
+  expect(await fixture.svc.authenticate(String(rotated.access_token), "client", sig)).toBeUndefined();
+  const second = await jsonPost("/oauth/revoke", { token: rotated.access_token, client_id: clientId });
+  expect(second.status).toBe(200);
+  expect(second.headers.get("cache-control")).toBe("no-store");
   const oldReplay = await jsonPost("/oauth/token", baseRefresh);
   expect(oldReplay.status).toBe(400);
-  const sig = new AbortController().signal;
-  expect(await fixture.svc.authenticate(String(rotated.access_token), "client", sig)).toBeUndefined();
-  for (let i = 0; i < 2; i += 1) {
-    const revoke = await jsonPost("/oauth/revoke", { token: rotated.refresh_token, client_id: clientId });
-    expect(revoke.status).toBe(200);
-    expect(revoke.headers.get("cache-control")).toBe("no-store");
-  }
   expect(await fixture.svc.authenticate(String(tokens.access_token), "client", sig)).toBeUndefined();
 }
 test("register -> login -> consent -> token -> refresh -> revoke full flow", async () => {

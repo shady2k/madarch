@@ -11,7 +11,7 @@ const bounds = (row: RefreshRow, input: A.OAuthRotateStoreInput) =>
   !row.revoked && row.clientId === input.clientId && row.resource === input.resource;
 const within = (req: readonly string[] | undefined, granted: readonly string[]) =>
   req === undefined || (req.length > 0 && req.every((value) => granted.includes(value)));
-class MemoryStore {
+export class MemoryStore {
   private readonly loginCodes = new Set<string>();
   private readonly sessions = new Map<string, A.AuthGrant>();
   private readonly clients = new Map<string, A.OAuthClient>();
@@ -96,7 +96,12 @@ class MemoryStore {
     if (row.input.resource !== input.resource || row.input.codeChallenge !== input.codeChallenge)
       return Promise.resolve(undefined);
     row.used = true;
-    const base = this.pair(input.clientId, input.resource, { ...row.input, grantId: randomUUID() }, {});
+    const base = this.pair(
+      input.clientId,
+      input.resource,
+      { ...row.input, grantId: randomUUID() },
+      { nextAccessHash: input.accessHash },
+    );
     this.refresh.set(input.refreshHash, { ...base, used: false });
     return Promise.resolve({ grantId: base.grantId, expiresIn: 900, actions: base.actions, types: base.types });
   }
@@ -124,7 +129,7 @@ class MemoryStore {
     return Promise.resolve(true);
   }
 }
-export function createOAuthFixture() {
+export function createOAuthFixture(overrides: Partial<OAuthRoute> = {}) {
   const store = new MemoryStore() as unknown as A.AuthStore;
   const svc = createService(store);
   const route: OAuthRoute = {
@@ -132,6 +137,8 @@ export function createOAuthFixture() {
     scope: () => ({ workspaceId: "ws-1", revision: "1" }),
     types: () => ["task", "adr"],
     resource: "https://m.example/mcp",
+    origin: "https://m.example",
+    ...overrides,
   };
   let server: ReturnType<typeof Bun.serve> | undefined;
   return {
