@@ -3,13 +3,16 @@ import { countActiveRelations } from "@madarch/entity-runtime";
 import { RELATION_TYPES, initCounts, loadByIds, loadSnapshot, type EntityRuntime, type EntitySnapshot } from "./store.ts";
 import type { TaskEntity, TaskListInput, TaskPriority, TaskStatus } from "./spec.ts";
 
-const matchesTask = (task: TaskEntity, input: TaskListInput): boolean =>
-  (input.status === undefined || task.status === input.status) &&
-  (input.priority === undefined || task.priority === input.priority) &&
-  (input.assignee === undefined || task.assignee === input.assignee) &&
-  (input.tracker === undefined || task.tracker?.trim().toLowerCase() === input.tracker.trim().toLowerCase()) &&
-  (input.externalKey === undefined || task.externalKey?.trim() === input.externalKey.trim()) &&
-  (input.tag === undefined || task.tags.includes(input.tag));
+function matchesRef(task: TaskEntity, input: TaskListInput): boolean {
+  const trOk = input.tracker === undefined || task.tracker?.trim().toLowerCase() === input.tracker.trim().toLowerCase();
+  return trOk && (input.externalKey === undefined || task.externalKey?.trim() === input.externalKey.trim());
+}
+const matchesMeta = (t: TaskEntity, i: TaskListInput): boolean =>
+  (i.status === undefined || t.status === i.status) &&
+  (i.priority === undefined || t.priority === i.priority) &&
+  (i.assignee === undefined || t.assignee === i.assignee);
+const matchesTask = (t: TaskEntity, i: TaskListInput): boolean =>
+  matchesMeta(t, i) && matchesRef(t, i) && (i.tag === undefined || t.tags.includes(i.tag));
 
 function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput) {
   const matched = [...snapshot.entities.values()].filter((t) => matchesTask(t, input)).sort((a, b) => a.id.localeCompare(b.id));

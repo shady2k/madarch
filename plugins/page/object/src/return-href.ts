@@ -44,7 +44,7 @@ function matchesRouter(parts: readonly string[], context: UiComponentContext): b
   return pages.some((p) => p.page.route?.prefix === head);
 }
 
-export function isSafeReturnHref(raw: string, context: UiComponentContext): boolean {
+function isSafeReturnHref(raw: string, context: UiComponentContext): boolean {
   if (!raw || hasUnsafeChars(raw)) return false;
   const qIdx = raw.indexOf("?");
   const parts = decodeParts(qIdx === -1 ? raw : raw.slice(0, qIdx));

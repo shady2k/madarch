@@ -21,14 +21,14 @@ const optRead = (ctx: UiComponentContext, r: Row | undefined, cfg: HomeConfig) =
 const firstStr = (row: Row | undefined, keys: readonly string[]) =>
   keys.map((k) => str(row?.[k])).find((v): v is string => v !== undefined);
 
+const itemExtra = (d: string | undefined, label: string) => (d && d !== label ? { description: d } : {});
 function entry(ctx: UiComponentContext, name: string, raw: unknown, cfg: HomeConfig): Item[] {
   const row = record(raw);
   const label = firstStr(row, cfg.titleFields);
   const href = typeof row?.id === "string" ? objectHrefForOperation(ctx.operations, name, row.id) : undefined;
   if (!row || !label || !href) return [];
-  const d = firstStr(row, cfg.summaryFields);
   const date = cfg.dateField ? (str(row[cfg.dateField]) ?? "") : "";
-  return [{ label, date, href, ...(d && d !== label ? { description: d } : {}) }];
+  return [{ label, date, href, ...itemExtra(firstStr(row, cfg.summaryFields), label) }];
 }
 async function list(ctx: UiComponentContext, name: string, cfg: HomeConfig, input: object = {}) {
   const page = await read(ctx, name, input);
@@ -71,16 +71,19 @@ async function readStmts(ctx: UiComponentContext, cfg: HomeConfig) {
 function titleOf(raw: Row | undefined, cfg: HomeConfig) {
   const key = cfg.template ? cfg.strOf(cfg.template, "titleField") : "";
   if (!key) return t("project-map");
-  const [state, preset] = [record(raw?.state) ?? {}, record(raw?.preset) ?? {}];
-  const val = state[key] ?? preset[key];
-  return translateDefault(preset.presentation, key, typeof val === "string" ? val : t("project-map"));
+  const [state, preset] = [record(raw?.state), record(raw?.preset)];
+  const val = state?.[key] ?? preset?.[key];
+  return translateDefault(preset?.presentation, key, typeof val === "string" ? val : t("project-map"));
+}
+function revOf(r0: Row | undefined, rev: Row | undefined, cfg: HomeConfig) {
+  if (!rev) return undefined;
+  const snap = firstStr(r0, [cfg.strOf(rev, "snapshotField")]);
+  return snap?.slice(0, cfg.num(rev.snapshotLength, 7)) ?? firstStr(r0, [cfg.strOf(rev, "branchField")]);
 }
 function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig) {
   const r0 = record(Array.isArray(src?.items) ? (src.items as unknown[])[0] : undefined);
   const wsName = cfg.ws ? firstStr(record(ws?.[cfg.strOf(cfg.ws, "select")]), [cfg.strOf(cfg.ws, "titleField")]) : undefined;
-  const snap = cfg.rev ? firstStr(r0, [cfg.strOf(cfg.rev, "snapshotField")]) : undefined;
-  const rev = cfg.rev ? (snap?.slice(0, cfg.num(cfg.rev.snapshotLength, 7)) ?? firstStr(r0, [cfg.strOf(cfg.rev, "branchField")])) : undefined;
-  return { rev, project: wsName ?? (cfg.rev ? firstStr(r0, [cfg.strOf(cfg.rev, "titleField")]) : undefined) };
+  return { rev: revOf(r0, cfg.rev, cfg), project: wsName ?? (cfg.rev ? firstStr(r0, [cfg.strOf(cfg.rev, "titleField")]) : undefined) };
 }
 export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
   const hrefs = await loadQueryHrefs(ctx.operations, ctx.invoke, ctx.signal);

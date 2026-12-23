@@ -12,7 +12,7 @@ import { createPersonUi } from "../plugins/entity/person/src/index.ts";
 import { createTaskUi } from "../plugins/entity/task/src/index.ts";
 import { createHome } from "../plugins/page/home/src/index.ts";
 import { createLogs } from "../plugins/page/logs/src/index.ts";
-import { isSafeReturnHref, returnHref } from "../plugins/page/object/src/return-href.ts";
+import { returnHref } from "../plugins/page/object/src/return-href.ts";
 import { createOnboarding } from "../plugins/page/onboarding/src/index.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -153,18 +153,16 @@ void test("system pages preserve logs/events registration and onboarding/home st
 
 void test("page.object returnHref preserves safe object/query return with params and rejects unsafe URLs", () => {
   const ctx = makeReturnCtx();
-  assert.equal(isSafeReturnHref("#object/view.query/qry-glossary?q=term&offset=20", ctx), true);
-  assert.equal(isSafeReturnHref("#catalog?area=domain", ctx), true);
-  assert.equal(isSafeReturnHref("https://evil.test", ctx), false);
-  assert.equal(isSafeReturnHref("#//evil", ctx), false);
-  assert.equal(isSafeReturnHref("#collection/glossary-term.list", ctx), false);
-
   const prev = location.hash;
   try {
     location.hash = "#object/glossary-term/gt-1?return=%23object%2Fview.query%2Fqry-glossary%3Fq%3Dcore";
     assert.equal(returnHref(ctx), "#object/view.query/qry-glossary?q=core");
-    location.hash = "#object/glossary-term/gt-1?return=https%3A%2F%2Fevil.test";
-    assert.equal(returnHref(ctx), "#catalog");
+    location.hash = "#object/glossary-term/gt-1?return=%23catalog%3Farea%3Ddomain";
+    assert.equal(returnHref(ctx), "#catalog?area=domain");
+    for (const bad of ["https%3A%2F%2Fevil.test", "%23%2F%2Fevil", "%23collection%2Fglossary-term.list"]) {
+      location.hash = `#object/glossary-term/gt-1?return=${bad}`;
+      assert.equal(returnHref(ctx), "#catalog");
+    }
   } finally {
     location.hash = prev;
   }

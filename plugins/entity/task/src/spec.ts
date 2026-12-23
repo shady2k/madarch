@@ -12,17 +12,7 @@ import {
   optString,
   type JsonRecord,
 } from "./validators.ts";
-export const TASK_STATUSES = [
-  "backlog",
-  "todo",
-  "in_progress",
-  "in_review",
-  "done",
-  "blocked",
-  "cancelled",
-  "deferred",
-  "tombstone",
-] as const;
+export const TASK_STATUSES = ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled", "deferred", "tombstone"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 export const TASK_PRIORITIES = ["low", "medium", "high", "critical"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
@@ -46,17 +36,7 @@ export interface TaskListInput {
   readonly limit: number;
   readonly offset: number;
 }
-const FIELDS = [
-  "title",
-  "summary",
-  "body",
-  "tags",
-  "status",
-  "priority",
-  "assignee",
-  "tracker",
-  "externalKey",
-] as const;
+const FIELDS = ["title", "summary", "body", "tags", "status", "priority", "assignee", "tracker", "externalKey"] as const;
 const UNIQUE_KEYS = Object.freeze([
   Object.freeze({ fields: Object.freeze(["tracker", "externalKey"] as const), optional: true }),
 ]);
@@ -105,27 +85,11 @@ function parseRelationFilter(obj: JsonRecord): Pick<TaskListInput, "relatedTo" |
   if (relationType !== undefined) throw new Error("relationType requires relatedTo or partOf");
   return {};
 }
+const LIST_KEYS = "status priority assignee tracker externalKey tag relatedTo partOf milestone relationType limit offset".split(" ");
 export const listTasksSchema: OperationSchema = {
   parse(input: unknown): TaskListInput {
     const obj = input === undefined ? {} : asRecord(input, "input");
-    assertAllowedKeys(
-      obj,
-      [
-        "status",
-        "priority",
-        "assignee",
-        "tracker",
-        "externalKey",
-        "tag",
-        "relatedTo",
-        "partOf",
-        "milestone",
-        "relationType",
-        "limit",
-        "offset",
-      ],
-      "input",
-    );
+    assertAllowedKeys(obj, LIST_KEYS, "input");
     const status = optEnum(obj, "status", TASK_STATUSES);
     const priority = optEnum(obj, "priority", TASK_PRIORITIES);
     return {
@@ -138,39 +102,16 @@ export const listTasksSchema: OperationSchema = {
     };
   },
 };
+const buildTask = (meta: EntityBase, status: TaskStatus, priority: TaskPriority, assignee: string | undefined, ext: ReturnType<typeof resolveExternalKey>): TaskEntity =>
+  Object.freeze({ ...meta, entityType: "task" as const, status, priority, ...(assignee !== undefined ? { assignee } : {}), ...ext });
 export function createTask(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): TaskEntity {
   assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId"], "task");
   const id = checkEntityId(explicitId ?? `tsk-${crypto.randomUUID()}`);
-  const meta = makeMeta(id, "task", data, actor, now);
-  const assignee = optString(data, "assignee");
   const ext = resolveExternalKey(optString(data, "tracker"), optString(data, "externalKey"));
-  const status = optEnum(data, "status", TASK_STATUSES) ?? "todo";
-  const priority = optEnum(data, "priority", TASK_PRIORITIES) ?? "medium";
-  return Object.freeze({
-    ...meta,
-    entityType: "task" as const,
-    status,
-    priority,
-    ...(assignee !== undefined ? { assignee } : {}),
-    ...ext,
-  });
+  return buildTask(makeMeta(id, "task", data, actor, now), optEnum(data, "status", TASK_STATUSES) ?? "todo", optEnum(data, "priority", TASK_PRIORITIES) ?? "medium", optString(data, "assignee"), ext);
 }
 export function patchTask(existing: TaskEntity, patch: JsonRecord, actor: string, now: string): TaskEntity {
   assertAllowedKeys(stripProv(patch), FIELDS, "task");
-  const meta = patchMeta(existing, patch, actor, now);
-  const assignee = optString(patch, "assignee") ?? existing.assignee;
-  const ext = resolveExternalKey(
-    optString(patch, "tracker") ?? existing.tracker,
-    optString(patch, "externalKey") ?? existing.externalKey,
-  );
-  const status = optEnum(patch, "status", TASK_STATUSES) ?? existing.status;
-  const priority = optEnum(patch, "priority", TASK_PRIORITIES) ?? existing.priority;
-  return Object.freeze({
-    ...meta,
-    entityType: "task" as const,
-    status,
-    priority,
-    ...(assignee !== undefined ? { assignee } : {}),
-    ...ext,
-  });
+  const ext = resolveExternalKey(optString(patch, "tracker") ?? existing.tracker, optString(patch, "externalKey") ?? existing.externalKey);
+  return buildTask(patchMeta(existing, patch, actor, now), optEnum(patch, "status", TASK_STATUSES) ?? existing.status, optEnum(patch, "priority", TASK_PRIORITIES) ?? existing.priority, optString(patch, "assignee") ?? existing.assignee, ext);
 }

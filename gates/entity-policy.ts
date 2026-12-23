@@ -75,8 +75,19 @@ const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 const COMPOSITE_UI_PLUGINS = COMPOSITE_UI_NAMES.map((dir) => [dir, pascal(dir), `${camel(dir)}Ui`] as const);
 
+const PAGE_SPECS = (ui: string, cob: string, react: { react: string }) =>
+  [
+    ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
+    ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
+    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
+    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
+    ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
+  ] as const;
+
 export function uiKitPluginSpecs(ui: string, cob: string) {
   const react = { react: "19.3.0" };
+  const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
+  const menu = { "@radix-ui/react-dropdown-menu": "2.1.25", ...react };
   return [
     ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", ui, react],
     ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", ui, react],
@@ -84,15 +95,11 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
     ["plugins/ui/tabs", "@madarch/plugin-tabs", "createTabs,tabsUi", ui, react],
     ["plugins/ui/provenance-badge", "@madarch/plugin-provenance-badge", "createProvenanceBadge,provenanceBadgeUi", ui, react],
     ["plugins/ui/icon", "@madarch/plugin-ui-icon", "createIcon,iconUi", ui, { "lucide-react": "1.55.0", ...react }],
-    ["plugins/ui/sheet", "@madarch/plugin-ui-sheet", "createSheet,sheetUi", ui, { "@radix-ui/react-dialog": "1.2.0", ...react }],
-    ["plugins/ui/choice-menu", "@madarch/plugin-ui-choice-menu", "createChoiceMenu,choiceMenuUi", ui, { "@radix-ui/react-dropdown-menu": "2.1.25", ...react }],
-    ["plugins/ui/dialog", "@madarch/plugin-ui-dialog", "createDialog,dialogUi", ui, { "@radix-ui/react-dialog": "1.2.0", ...react }],
-    ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
-    ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
-    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
-    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
+    ["plugins/ui/sheet", "@madarch/plugin-ui-sheet", "createSheet,sheetUi", ui, dlg],
+    ["plugins/ui/choice-menu", "@madarch/plugin-ui-choice-menu", "createChoiceMenu,choiceMenuUi", ui, menu],
+    ["plugins/ui/dialog", "@madarch/plugin-ui-dialog", "createDialog,dialogUi", ui, dlg],
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
-    ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
+    ...PAGE_SPECS(ui, cob, react),
     ...COMPOSITE_UI_PLUGINS.map(([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const),
   ] as const;
 }

@@ -58,15 +58,19 @@ const isRelationEdge = (v: Record<string, unknown>): v is Record<string, unknown
   typeof v["toId"] === "string" &&
   typeof v["active"] === "boolean" &&
   (v["version"] === undefined || typeof v["version"] === "number");
+const isEntity = <T extends EntityBase>(val: Record<string, unknown>, kind: T["entityType"]): val is Record<string, unknown> & T =>
+  val["entityType"] === kind && typeof val["version"] === "number";
+function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
+  const id = val["id"];
+  if (typeof id !== "string") return;
+  state.nodeIds.add(id);
+  if (isEntity<T>(val, kind) && shouldReplace(state.entities.get(id), val)) state.entities.set(id, val);
+}
 function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown, expectedType: string): void {
   if (!isRecord(item) || !isRecord(item["value"])) return;
   const val = item["value"];
-  if (item["kind"] === "node" && typeof val["id"] === "string") {
-    state.nodeIds.add(val["id"]);
-    if (val["entityType"] === expectedType && typeof val["version"] === "number" && shouldReplace(state.entities.get(val["id"]), val as T)) {
-      state.entities.set(val["id"], val as T);
-    }
-  } else if (item["kind"] === "edge" && isRelationEdge(val) && shouldReplace(state.edges.get(val.id), val)) {
+  if (item["kind"] === "node") foldNode(state, val, expectedType);
+  else if (item["kind"] === "edge" && isRelationEdge(val) && shouldReplace(state.edges.get(val.id), val)) {
     state.edges.set(val.id, val);
   }
 }

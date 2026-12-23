@@ -1,21 +1,28 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { createRequestId, record, type UiAlertProps, type UiButtonProps, type UiComponentContext, type UiObjectCardContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  createRequestId,
+  record,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiObjectCardContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 type Row = Record<string, unknown>;
 const hasOp = (ctx: UiComponentContext, name: string) => ctx.operations.some((o) => o.name === name);
-const labelOf = (r: Row) =>
-  (typeof r.name === "string" && r.name.trim()) || (typeof r.title === "string" && r.title.trim()) || (typeof r.id === "string" ? r.id : "");
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const labelOf = (r: Row) => str(r.name) || str(r.title) || str(r.id);
 
 async function loadStages(ctx: UiComponentContext, card: UiObjectCardContext, signal: AbortSignal) {
   const detail = record(await ctx.invoke("task.get", { id: card.id }, signal));
-  const out = Array.isArray(detail?.outgoing) ? detail.outgoing.map((x) => record(x)).filter(Boolean) : [];
-  const parents = [...new Set(out.filter((e) => e?.relationType === "partOf" && e.active !== false).map((e) => (typeof e?.toId === "string" ? e.toId : "")).filter(Boolean))];
-  const hits = await Promise.all(parents.map(async (id) => ((await ctx.invoke("milestone.get", { id }, signal).catch(() => null)) ? id : "")));
-  const msId = hits.filter(Boolean);
-  if (msId.length !== 1) return null;
-  const res = record(await ctx.invoke("stage.list", { partOf: msId[0], limit: 500 }, signal));
-  const items = Array.isArray(res?.items) ? res.items.map((x) => record(x)).filter((x): x is Row => Boolean(x)) : [];
+  const out = Array.isArray(detail?.outgoing) ? detail.outgoing.map(record).filter(Boolean) : [];
+  const ids = [...new Set(out.filter((e) => e?.relationType === "partOf" && e.active !== false).map((e) => str(e?.toId)).filter(Boolean))];
+  const hits = (await Promise.all(ids.map(async (id) => ((await ctx.invoke("milestone.get", { id }, signal).catch(() => null)) ? id : "")))).filter(Boolean);
+  if (hits.length !== 1) return null;
+  const res = record(await ctx.invoke("stage.list", { partOf: hits[0], limit: 500 }, signal));
+  const items = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
   const ord = (r: Row) => (typeof r.order === "number" ? r.order : Number.MAX_SAFE_INTEGER);
   return [...items].sort((a, b) => ord(a) - ord(b) || labelOf(a).localeCompare(labelOf(b)));
 }
@@ -28,7 +35,8 @@ function useMoveStage(ctx: UiComponentContext, card: UiObjectCardContext) {
     setBusy(true);
     setError(undefined);
     try {
-      await ctx.invoke("task.move-stage", { taskId: card.id, toStageId, expectedVersion: card.revision, requestId: createRequestId() }, ctx.signal);
+      const input = { taskId: card.id, toStageId, expectedVersion: card.revision, requestId: createRequestId() };
+      await ctx.invoke("task.move-stage", input, ctx.signal);
       card.reload();
     } catch {
       ctx.invalidateDiscovery?.();
@@ -70,11 +78,28 @@ export default function MoveStageAction({ context }: UiReactComponentProps): Rea
   useEffect(() => {
     if (!ok || !card) return;
     const ctrl = new AbortController();
-    void loadStages(context, card, ctrl.signal).then((s) => { if (!ctrl.signal.aborted) setStages(s); }, () => { if (!ctrl.signal.aborted) setStages(null); });
-    return () => { ctrl.abort(); };
+    void loadStages(context, card, ctrl.signal).then(
+      (s) => {
+        if (!ctrl.signal.aborted) setStages(s);
+      },
+      () => {
+        if (!ctrl.signal.aborted) setStages(null);
+      },
+    );
+    return () => {
+      ctrl.abort();
+    };
   }, [context, card?.id, card?.revision, ok]);
   if (!ok || !card || !stages) return null;
   const [Button, Dialog] = [context.component<UiButtonProps>("ui.button"), context.component("ui.dialog")];
-  const trigger = <Button type="button" variant="outline" size="default" disabled={card.revision === undefined}>{t("move-stage-action")}</Button>;
-  return <Dialog title={t("move-stage-action")} closeLabel={t("close")} trigger={trigger}><StagePickerBody context={context} card={card} stages={stages} /></Dialog>;
+  const trigger = (
+    <Button type="button" variant="outline" size="default" disabled={card.revision === undefined}>
+      {t("move-stage-action")}
+    </Button>
+  );
+  return (
+    <Dialog title={t("move-stage-action")} closeLabel={t("close")} trigger={trigger}>
+      <StagePickerBody context={context} card={card} stages={stages} />
+    </Dialog>
+  );
 }

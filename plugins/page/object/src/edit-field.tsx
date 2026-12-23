@@ -1,10 +1,5 @@
 import type { ReactElement } from "react";
-import type {
-  UiChoiceMenuProps,
-  UiComponentContext,
-  UiInputProps,
-  UiTextareaProps,
-} from "@madarch/contract-ui";
+import type { UiChoiceMenuProps, UiComponentContext, UiInputProps, UiTextareaProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { EditableField } from "./schema-edit.ts";
 
@@ -17,6 +12,23 @@ function ChoiceField(p: {
 }): ReactElement {
   const Choice = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
   return <Choice label={p.label} value={p.value} options={p.options} onChange={p.onChange} />;
+}
+
+function TextField(p: {
+  readonly context: UiComponentContext;
+  readonly kind: EditableField["kind"];
+  readonly value: string;
+  readonly onChange: (next: string) => void;
+}): ReactElement {
+  const handle = (e: { readonly target: { readonly value: string } }) => {
+    p.onChange(e.target.value);
+  };
+  if (p.kind === "multiline") {
+    const Textarea = p.context.component<UiTextareaProps>("ui.textarea");
+    return <Textarea value={p.value} rows={4} onChange={handle} />;
+  }
+  const Input = p.context.component<UiInputProps>("ui.input");
+  return <Input type={p.kind === "number" ? "number" : "text"} value={p.value} onChange={handle} />;
 }
 
 export function FieldInput(p: {
@@ -37,26 +49,5 @@ export function FieldInput(p: {
     ];
     return <ChoiceField context={context} label={field.name} value={value || "false"} options={options} onChange={onChange} />;
   }
-  if (field.kind === "multiline") {
-    const Textarea = context.component<UiTextareaProps>("ui.textarea");
-    return (
-      <Textarea
-        value={value}
-        rows={4}
-        onChange={(e) => {
-          onChange(e.target.value);
-        }}
-      />
-    );
-  }
-  const Input = context.component<UiInputProps>("ui.input");
-  return (
-    <Input
-      type={field.kind === "number" ? "number" : "text"}
-      value={value}
-      onChange={(e) => {
-        onChange(e.target.value);
-      }}
-    />
-  );
+  return <TextField context={context} kind={field.kind} value={value} onChange={onChange} />;
 }
