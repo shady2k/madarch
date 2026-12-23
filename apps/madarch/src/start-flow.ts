@@ -90,13 +90,18 @@ function workspaceActivation(host: Host, initializeWorkspace?: () => Promise<voi
   };
 }
 
+type StartOptions = {
+  builtinCatalog?: BuiltinCatalog | undefined;
+  initializeWorkspace?: (() => Promise<void>) | undefined;
+  policy?: Parameters<typeof createWorkspace>[0]["policy"];
+};
 export function buildStartWiring(
   host: Host,
   env: NodeJS.ProcessEnv,
   available: ReadonlySet<string>,
-  builtinCatalog?: BuiltinCatalog,
-  initializeWorkspace?: () => Promise<void>,
+  options?: StartOptions,
 ) {
+  const { builtinCatalog, initializeWorkspace, policy } = options ?? {};
   const stateDir = resolveStateDir(env);
   const workspaceStorage = createWorkspaceStorage();
   const marketplaceStorage = createMarketplaceStorage();
@@ -108,6 +113,7 @@ export function buildStartWiring(
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
     available,
+    ...(policy ? { policy } : {}),
     onActiveChange: workspaceActivation(host, initializeWorkspace),
   });
   const plugins = [

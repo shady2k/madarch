@@ -152,6 +152,7 @@ export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: Resol
   return {
     name: "block.list-by-owner",
     description: "List ordered body blocks for an owner object",
+    locales: { en: { title: "List blocks by owner" }, ru: { title: "Список блоков объекта" } },
     permission: "block.read",
     entityKind: schema.kind,
     mode: "read",

@@ -66,11 +66,18 @@ function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean) 
   };
 }
 
+const catalogProducerId = (id: string) => (id === "agent" ? "fill.agent" : id);
+function producerGate(enabled?: (workspace: string, id: string) => boolean) {
+  return enabled
+    ? { producerEnabled: (workspace: string, id: string) => enabled(workspace, catalogProducerId(id)) }
+    : {};
+}
 export function buildFillWiring(
   env: NodeJS.ProcessEnv,
   cwd: string,
   readTools: readonly AiTool[],
   resolveContentLanguage?: (workspaceId: string) => string | undefined,
+  pluginEnabled?: (workspaceId: string, id: string) => boolean,
 ) {
   const sourceRoot = env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd;
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
@@ -91,9 +98,14 @@ export function buildFillWiring(
         producerTokens,
         sourceRoot,
         readTools,
+        ...producerGate(pluginEnabled),
         ...(useAgent ? { agentToken: fillAgent } : {}),
         ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
       }),
+    ],
+    producerIds: [
+      ...active.map(({ plugin }) => plugin.manifest.id.slice("fill.".length)),
+      ...(useAgent ? ["fill.agent"] : []),
     ],
     providers: [],
     grants: buildFillGrants(active, useAgent),

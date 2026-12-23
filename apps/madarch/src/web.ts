@@ -25,6 +25,7 @@ function workspaceWeb(
     | "pairingIdentity"
     | "pairingApproval"
     | "mcpScope"
+    | "isMcpEnabled"
   >,
   mcp: boolean,
 ) {
@@ -97,12 +98,14 @@ export const webForServe = (
   isUiSlotEnabled?: Host["isUiSlotEnabled"],
   access?: AppHost,
   mcp = false,
+  isMcpEnabled?: Host["isMcpEnabled"],
 ) => {
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
     ...pairingOptions(access),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
+    ...(isMcpEnabled ? { isMcpEnabled } : {}),
     ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),
     health: () => getKernel().health(),
     plugins: () => plugins.map((p) => p.manifest),
