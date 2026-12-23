@@ -6,6 +6,7 @@ import { createVersionBus } from "./react-registry.tsx";
 import type { SlotUpdate } from "./slot-update.ts";
 import { loadSlots, type BrowserContribution } from "./slots.ts";
 import { WorkspaceApp } from "./workspace-app.tsx";
+import { OAuthConsentRoot } from "./oauth-consent.tsx";
 
 function renderUnavailable(host: Element, diagnostic: string): void {
   const box = element("div", undefined, "ui-unavailable");
@@ -19,6 +20,37 @@ export interface BootHandle {
   readonly invalidateAccess: () => void;
 }
 
+function mountConsent(
+  app: Element,
+  slots: ReturnType<typeof loadSlots>,
+  access: ReturnType<typeof createVersionBus>,
+): BootHandle {
+  mountWorkspaceRoot(app, createElement(OAuthConsentRoot, { slots }));
+  return liveHandle(slots, access.bump);
+}
+
+function mountWorkspace(
+  app: Element,
+  slots: ReturnType<typeof loadSlots>,
+  access: ReturnType<typeof createVersionBus>,
+  rootComponentId: string,
+  buildSha: string | undefined,
+): void {
+  const workspace = createElement(WorkspaceApp, {
+    slots,
+    access,
+    rootComponentId,
+    ...(buildSha ? { buildSha } : {}),
+  });
+  mountWorkspaceRoot(app, workspace);
+}
+
+function rootProblem(slots: ReturnType<typeof loadSlots>, rootComponentId: string): string | undefined {
+  if (slots.components.get(rootComponentId)?.framework !== "react")
+    return `Root component unavailable or unsupported: ${rootComponentId}`;
+  return undefined;
+}
+
 export function boot(
   contributions: readonly BrowserContribution[],
   rootComponentId?: string | null,
@@ -26,28 +58,25 @@ export function boot(
   buildSha?: string,
 ): BootHandle | undefined {
   const app = mount("#app");
-  if (diagnostic) {
+  const oauthConsent = location.pathname === "/oauth/authorize";
+  if (diagnostic && !oauthConsent) {
     renderUnavailable(app, diagnostic);
     return undefined;
   }
   try {
     const slots = loadSlots(contributions);
+    const access = createVersionBus();
+    if (oauthConsent) return mountConsent(app, slots, access);
     if (!rootComponentId) {
       renderUnavailable(app, "Missing root UI component configuration");
       return undefined;
     }
-    if (slots.components.get(rootComponentId)?.framework !== "react") {
-      renderUnavailable(app, `Root component unavailable or unsupported: ${rootComponentId}`);
+    const problem = rootProblem(slots, rootComponentId);
+    if (problem) {
+      renderUnavailable(app, problem);
       return undefined;
     }
-    const access = createVersionBus();
-    const workspace = createElement(WorkspaceApp, {
-      slots,
-      access,
-      rootComponentId,
-      ...(buildSha ? { buildSha } : {}),
-    });
-    mountWorkspaceRoot(app, workspace);
+    mountWorkspace(app, slots, access, rootComponentId, buildSha);
     return liveHandle(slots, access.bump);
   } catch (err: unknown) {
     renderUnavailable(app, err instanceof Error ? err.message : "Workspace boot failed");
