@@ -2,6 +2,7 @@ import {
   automationRuntime,
   automationStore,
   type AutomationRule,
+  type AutomationWorkflow,
   type AutomationProgress,
 } from "@madarch/contract-automation";
 import {
@@ -71,25 +72,36 @@ async function invokeRule(
     return failureStatus(error, revoked.signal.aborted, signal.aborted);
   }
 }
-export function automationWiring(host: Host, enabled: boolean, worker: boolean, fillPrefixes: readonly string[]) {
+function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {
+  return (context) => {
+    const access = host.current();
+    if (
+      access.principal.id !== context.principal.id ||
+      access.workspaceId !== context.workspaceId ||
+      access.revision !== context.revision
+    )
+      throw new Error("Automation authority changed");
+    return access.permissions;
+  };
+}
+export function automationWiring(
+  host: Host,
+  enabled: boolean,
+  worker: boolean,
+  fillPrefixes: readonly string[],
+  workflows: (workspace: string) => readonly AutomationWorkflow[] = () => [],
+  pluginEnabled?: (workspace: string, id: string) => boolean,
+) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
   return {
     plugins: [
       createPostgresAutomationStorage(),
       createPgBossQueue(worker),
-      createAutomationOperations((context) => {
-        const access = host.current();
-        if (
-          access.principal.id !== context.principal.id ||
-          access.workspaceId !== context.workspaceId ||
-          access.revision !== context.revision
-        )
-          throw new Error("Automation authority changed");
-        return access.permissions;
-      }),
+      createAutomationOperations(permissionsFor(host), workflows),
       createQueuedAutomation(
         worker ? executeWith(fillPrefixes) : undefined,
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
+        pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
       ),
       createAutomationRunOperations(),
     ],

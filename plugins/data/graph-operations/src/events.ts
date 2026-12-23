@@ -37,7 +37,12 @@ export const createEventsOperationsPlugin = (
         if (!sc.graphId || !sc.subject || !sc.revision) throw new Error("Forbidden");
         return backend.listEvents?.(sc, raw as z.infer<typeof schema>, sig) ?? Promise.resolve({ items: [] });
       };
-      const meta = { name: "events.list", description: "List workspace events", permission: "graph.read" };
+      const meta = {
+        name: "events.list",
+        description: "List workspace events",
+        permission: "graph.read",
+        locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
+      };
       const op = Object.freeze({ ...meta, mode: "read" as const, inputSchema: schema, handler });
       const provider = Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze([op]) });
       const off = reg.register(provider, { owner: "events-operations", prefix: "events" });

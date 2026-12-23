@@ -1,6 +1,7 @@
 {
   "action-failed": "Action failed.",
   "an-empty-workspace-with-no-preset-entities": "An empty workspace with no preset entities.",
+  "content-language": "What language will you write in?",
   "create-a-workspace": "Create a workspace",
   "create-from-template": "Create from template",
   "from-scratch": "From scratch",
@@ -14,6 +15,7 @@
   "open-existing-workspace": "Open existing workspace",
   "open-name": "Open: {{name}}",
   "template": "Template",
+  "translate-into": "Translate into {{language}} (optional)",
   "working": "Working",
   "workspace": "Workspace",
   "workspace-name": "Workspace name"

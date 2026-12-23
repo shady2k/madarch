@@ -38,14 +38,17 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
 const DETAIL_H3 = "mt-5 text-h2 font-semibold text-ink";
 function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Button = context.component<UiButtonProps>("ui.button");
+  const href = entryHref(entry);
   return (
     <section className="cat-preview min-w-0">
       <p className="m-0 text-body text-secondary">{entry.about}</p>
-      <div className="mt-3">
-        <Button href={entryHref(entry)} className="shrink-0">
-          {openEntryLabel(entry)}
-        </Button>
-      </div>
+      {href ? (
+        <div className="mt-3">
+          <Button href={href} className="shrink-0">
+            {openEntryLabel(entry)}
+          </Button>
+        </div>
+      ) : null}
       <h3 className={`mb-1.5 ${DETAIL_H3}`}>{t("fields")}</h3>
       <FieldsList fields={entry.fields} />
       <h3 className={`mb-2 ${DETAIL_H3}`}>{t("relations")}</h3>

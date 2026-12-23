@@ -21,21 +21,31 @@ const query =
     signal.throwIfAborted();
     return fn({ graph: backend, scope: o.resolveScope(context), signal, context, now: o.now ?? now }, record(input));
   };
+const STATEMENT_OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
+  page: ["List statement page", "Страница утверждений"],
+  orphans: ["List orphan statements", "Утверждения без связей"],
+  dependents: ["List dependent statements", "Зависимые утверждения"],
+  invalidate: ["Invalidate statements", "Отзыв утверждений"],
+};
 const custom = (
   ctx: PluginContext,
   o: Options,
   s: string,
   fn: Handler,
   mode: "read" | "write" = "read",
-): OperationSpec => ({
-  name: `statement.${s}`,
-  description: s,
-  permission: `statement.${mode}`,
-  entityKind: schema.kind,
-  mode,
-  inputSchema: { parse: (v) => record(v ?? {}) },
-  handler: query(ctx, o, fn),
-});
+): OperationSpec => {
+  const [en, ru] = STATEMENT_OP_TITLES[s] ?? [s, s];
+  return {
+    name: `statement.${s}`,
+    description: s,
+    locales: { en: { title: en }, ru: { title: ru } },
+    permission: `statement.${mode}`,
+    entityKind: schema.kind,
+    mode,
+    inputSchema: { parse: (v) => record(v ?? {}) },
+    handler: query(ctx, o, fn),
+  };
+};
 const project = (v: unknown) => publicNode(record(v));
 async function simpleRead(op: OperationSpec, raw: unknown, c: Parameters<OperationSpec["handler"]>[1]) {
   const result = await op.handler(raw, c);
