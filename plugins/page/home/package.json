@@ -1,5 +1,5 @@
 {
-  "name": "@madarch/plugin-home",
+  "name": "@madarch/plugin-page-home",
   "private": true,
   "type": "module",
   "exports": {
@@ -11,6 +11,6 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "home"
+    "id": "page.home"
   }
 }

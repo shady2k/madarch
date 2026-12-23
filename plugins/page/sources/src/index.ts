@@ -1,14 +1,14 @@
 import { pageLocales, t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
-export const sourcesUi: UiToken = { name: "view.sources", version: "1.0.0" };
+export const sourcesUi: UiToken = { name: "page.sources", version: "1.0.0" };
 
 export function createSources() {
   return uiPlugin(sourcesUi, [
     {
       slot: "component",
       version: "1.0.0",
-      componentId: "view.sources",
+      componentId: "page.sources",
       framework: "react",
       entry: new URL("./browser.tsx", import.meta.url).pathname,
     },
@@ -21,7 +21,7 @@ export function createSources() {
         title: t("title"),
         locales: pageLocales,
         route: { prefix: "sources" },
-        nodes: [{ componentId: "view.sources", instanceId: "sources-main" }],
+        nodes: [{ componentId: "page.sources", instanceId: "sources-main" }],
       },
     },
   ]);

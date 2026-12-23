@@ -84,7 +84,7 @@ export function startPluginSpecs(api: string, ui: string) {
       `${api},packages/contracts/ai`,
       {},
     ],
-    ["plugins/view/onboarding", "@madarch/plugin-onboarding", "createOnboarding,onboardingUi", ui, { react: "19.3.0" }],
+    ["plugins/page/onboarding", "@madarch/plugin-page-onboarding", "createOnboarding,onboardingUi", ui, { react: "19.3.0" }],
   ] as const;
 }
 
@@ -107,8 +107,8 @@ function wave2PluginSpecs(ui: string, cob: string, react: { react: string }) {
     ],
     ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
     ["plugins/view/automations", "@madarch/plugin-automations-view", "createAutomationsView,automationsUi", ui, react],
-    ["plugins/view/logs", "@madarch/plugin-logs", "createLogs,logsUi", ui, react],
-    ["plugins/view/sources", "@madarch/plugin-sources", "createSources,sourcesUi", ui, react],
+    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
+    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
   ] as const;
 }
 
@@ -143,7 +143,7 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
     ],
     ...wave2PluginSpecs(ui, cob, react),
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
-    ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", ui, react],
+    ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
     ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", ui, react],
     ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", ui, react],
     ...COMPOSITE_UI_PLUGINS.map(

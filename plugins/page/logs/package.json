@@ -1,5 +1,5 @@
 {
-  "name": "@madarch/plugin-logs",
+  "name": "@madarch/plugin-page-logs",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,6 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "view.logs"
+    "id": "page.logs"
   }
 }

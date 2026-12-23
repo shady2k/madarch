@@ -9,8 +9,8 @@ import { createSettings, settingsUi } from "@madarch/plugin-settings";
 import { createMilestoneUi, milestoneUi } from "@madarch/plugin-milestone";
 import { createPersonUi, personUi } from "@madarch/plugin-person";
 import { createTaskUi, taskUi } from "@madarch/plugin-task";
-import { createSources, sourcesUi } from "@madarch/plugin-sources";
-import { createLogs, logsUi } from "@madarch/plugin-logs";
+import { createSources, sourcesUi } from "@madarch/plugin-page-sources";
+import { createLogs, logsUi } from "@madarch/plugin-page-logs";
 import { createDiagramFrame, diagramFrameUi } from "@madarch/plugin-ui-diagram-frame";
 import { createDefinitionList, definitionListUi } from "@madarch/plugin-ui-definition-list";
 import { createSkeleton, skeletonUi } from "@madarch/plugin-ui-skeleton";
@@ -23,7 +23,7 @@ import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-option
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
-import { createHome, homeUi } from "@madarch/plugin-home";
+import { createHome, homeUi } from "@madarch/plugin-page-home";
 import { createSpaceSwitcher, spaceSwitcherUi } from "@madarch/plugin-space-switcher";
 import { createSearch, searchUi } from "@madarch/plugin-search";
 import { createTabs, tabsUi } from "@madarch/plugin-tabs";
@@ -53,7 +53,7 @@ import { createCollection, collectionUi } from "@madarch/plugin-collection";
 import { createPageObject, pageObjectUi } from "@madarch/plugin-page-object";
 import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
 import { createRelations, relationsUi } from "@madarch/plugin-ui-relations";
-import { createOnboarding, onboardingUi } from "@madarch/plugin-onboarding";
+import { createOnboarding, onboardingUi } from "@madarch/plugin-page-onboarding";
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
 

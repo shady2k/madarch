@@ -5,9 +5,8 @@ import path from "node:path";
 export const ROOT_HOOKS: Readonly<Record<string, string>> = {
   "plugins/nav/sidebar": "ui-sidebar",
   "plugins/view/collection": "ui-collection-view",
-  "plugins/view/home": "ui-home-view",
-  "plugins/view/object-page": "ui-object-page",
-  "plugins/view/onboarding": "ui-onboarding-view",
+  "plugins/page/home": "ui-home-view",
+  "plugins/page/onboarding": "ui-onboarding-view",
 };
 
 export function themeClasses(root: string, files: readonly string[]): Set<string> {

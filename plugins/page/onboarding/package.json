@@ -1,5 +1,5 @@
 {
-  "name": "@madarch/plugin-sources",
+  "name": "@madarch/plugin-page-onboarding",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,6 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "view.sources"
+    "id": "page.onboarding"
   }
 }
