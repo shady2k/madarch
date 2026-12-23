@@ -1,0 +1,128 @@
+import { localization } from "@madarch/contract-i18n";
+import type { WorkspacePlugin } from "@madarch/contract-marketplace";
+import {
+  record,
+  type UiComponentContext,
+  type UiPluginDirectoryProps,
+  type UiPluginSwitchState,
+} from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+
+const categories = [
+  "entities",
+  "fill-and-sources",
+  "interface-and-pages",
+  "platform-and-storage",
+] as const satisfies readonly WorkspacePlugin["category"][];
+export const updatePlugins = "workspace.update-plugins";
+const listPlugins = "workspace.plugins";
+
+type Category = WorkspacePlugin["category"];
+export type PluginEntry = Pick<
+  WorkspacePlugin,
+  | "id"
+  | "title"
+  | "description"
+  | "category"
+  | "available"
+  | "enabled"
+  | "required"
+  | "requiredReason"
+  | "enables"
+  | "dependents"
+>;
+
+const isCategory = (value: unknown): value is Category => categories.some((category) => category === value);
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry: unknown) => typeof entry === "string");
+
+function parseReason(value: unknown): PluginEntry["requiredReason"] {
+  const reason = record(value);
+  if (!reason) return undefined;
+  const { en, ru } = reason;
+  return typeof en === "string" && typeof ru === "string" ? { en, ru } : undefined;
+}
+
+function parseIdentity(row: Readonly<Record<string, unknown>>) {
+  const { id, title, description, category } = row;
+  if (typeof id !== "string" || typeof title !== "string" || typeof description !== "string" || !isCategory(category))
+    return null;
+  return { id, title, description, category };
+}
+
+function parseStatus(row: Readonly<Record<string, unknown>>) {
+  const { available, enabled, required, enables, dependents } = row;
+  if (typeof available !== "boolean" || typeof enabled !== "boolean" || typeof required !== "boolean") return null;
+  if (!isStringList(enables) || !isStringList(dependents)) return null;
+  return { available, enabled, required, enables, dependents };
+}
+
+function parseEntry(value: unknown): PluginEntry | null {
+  const row = record(value);
+  if (!row) return null;
+  const identity = parseIdentity(row);
+  const status = parseStatus(row);
+  if (!identity || !status) return null;
+  const requiredReason = parseReason(row.requiredReason);
+  return { ...identity, ...status, ...(requiredReason ? { requiredReason } : {}) };
+}
+
+export async function readWorkspacePlugins(context: UiComponentContext): Promise<readonly PluginEntry[] | null> {
+  if (!context.operations.some(({ name }) => name === listPlugins)) return null;
+  const result = await context.invoke(listPlugins, {}, context.signal).catch(() => null);
+  const items = record(result)?.plugins;
+  if (!Array.isArray(items)) return null;
+  return items.map(parseEntry).filter((item) => item !== null);
+}
+
+function requiredReason(plugin: PluginEntry): string {
+  const lang = localization()?.language().split("-")[0] === "ru" ? "ru" : "en";
+  return plugin.requiredReason?.[lang] || t("plugin-required");
+}
+
+function lockedReason(plugin: PluginEntry, canWrite: boolean): string | undefined {
+  if (plugin.required) return requiredReason(plugin);
+  if (!canWrite) return t("plugin-no-write");
+  if (!plugin.available && !plugin.enabled) return t("plugin-not-available");
+  return undefined;
+}
+
+function switchState(plugin: PluginEntry, canWrite: boolean, pending: string | undefined): UiPluginSwitchState {
+  const reason = lockedReason(plugin, canWrite);
+  if (reason) return { status: "locked", enabled: plugin.enabled, reason };
+  if (pending === plugin.id) return { status: "pending", enabled: plugin.enabled };
+  if (pending) return { status: "locked", enabled: plugin.enabled, reason: t("plugin-update-in-progress") };
+  return { status: plugin.enabled ? "enabled" : "disabled" };
+}
+
+const categoryLabel = {
+  entities: () => t("plugin-category-entities"),
+  "fill-and-sources": () => t("plugin-category-fill-and-sources"),
+  "interface-and-pages": () => t("plugin-category-interface-and-pages"),
+  "platform-and-storage": () => t("plugin-category-platform-and-storage"),
+} satisfies Record<Category, () => string>;
+
+export function pluginGroups(
+  visible: readonly PluginEntry[],
+  all: readonly PluginEntry[],
+  canWrite: boolean,
+  pending: string | undefined,
+): UiPluginDirectoryProps["groups"] {
+  const names = new Map(all.map(({ id, title }) => [id, title]));
+  const labels = (ids: readonly string[]) => ids.map((id) => ({ id, label: names.get(id) || id }));
+  return categories.map((id) => ({
+    id,
+    title: categoryLabel[id](),
+    items: visible
+      .filter((plugin) => plugin.category === id)
+      .map((plugin) => ({
+        id: plugin.id,
+        label: plugin.title || plugin.id,
+        description: plugin.description,
+        state: switchState(plugin, canWrite, pending),
+        dependenciesToEnable: labels(plugin.enables),
+        dependents: { mode: "blocking", plugins: labels(plugin.dependents) },
+        retainsRecords: plugin.category === "entities",
+      })),
+  }));
+}

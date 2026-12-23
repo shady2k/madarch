@@ -207,6 +207,11 @@ export const essentialUiIds = [
   textareaUi,
   formUi,
   disclosureUi,
+  pluginDirectoryUi,
+  pluginSwitchUi,
+  cardUi,
+  filterBarUi,
+  alertUi,
 ].map(uiCatalogId);
 
 export function workspaceUiPlugins() {
