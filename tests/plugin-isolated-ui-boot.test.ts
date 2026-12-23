@@ -126,6 +126,9 @@ function minimalProps(componentId: string): Record<string, unknown> {
     base.trigger = React.createElement("button", { type: "button" }, "Open");
     base.closeLabel = "Close";
   }
+  if (componentId === "ui.collection-view") {
+    base.data = { format: "rows", version: 1, items: [], total: 0, offset: 0, limit: 50, source: "test" };
+  }
   if (componentId === "ui.sequence-view") {
     base.participants = [
       { id: "a", label: "A" },

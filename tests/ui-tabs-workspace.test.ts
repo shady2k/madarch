@@ -91,10 +91,10 @@ const REPORT_PAGES: readonly PageSpec[] = [
     nav: { icon: "file-text", section: "top" },
   }),
   pageSpec("reports-duplicate", {
-    id: "reports",
+    id: "reports-shadow",
     title: "Reports Shadow fallback",
     locales: { en: { title: "Reports Shadow" } },
-    route: { prefix: "reports/42" },
+    route: { prefix: "reports-shadow" },
   }),
   pageSpec("reports-item", {
     id: "reports-item",
@@ -233,7 +233,7 @@ void test("WorkspaceApp keeps localized titles and sidebar state tied to canonic
   assert.equal(reportLinks[0]?.textContent.trim(), "Reports");
   assert.equal(reportLinks[0].getAttribute("aria-current"), "page");
   assert.equal(activeTitle(), "Reports");
-  await app.navigate("#reports/42");
+  await app.navigate("#reports-shadow");
   assert.equal(nav.querySelector('a[href="#reports"]')?.getAttribute("aria-current"), null);
   assert.equal(activeTitle(), "Reports Shadow");
 });
