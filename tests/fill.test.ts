@@ -67,17 +67,17 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   revision: c.revision,
 });
 const grantsOf = (act: (typeof ENT)[number][]) => ({
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-  "fill.repo": { read: [], provide: [fillRepo.name] },
-  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
-  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [graph] },
+  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  "fill.repo": { read: [], provide: [fillRepo] },
+  "fill.markdown": { read: [], provide: [fillMarkdown] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema] },
   "platform.fill": {
-    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name],
-    provide: ["fill"],
+    read: [operations, operationRegistry, fillRepo, fillMarkdown, fillDbSchema],
+    provide: [{ name: "fill", version: "1.0.0" }],
   },
-  operations: { read: act.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+  operations: { read: act.map(([, t]) => t), provide: [operations, operationRegistry] },
 });
 function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } = {}) {
   const act = ENT.filter(([p]) => !opts.skip?.includes(p));

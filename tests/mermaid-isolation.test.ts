@@ -30,7 +30,7 @@ const script = `
     await assert.rejects(denied.start());
     await denied.stop();
     assert.deepEqual(snapshot(), before);
-    const grants = { mermaid: { read: [], provide: [mermaidRenderer.name] } };
+    const grants = { mermaid: { read: [], provide: [mermaidRenderer] } };
     const input = { format: "mermaid", source: "flowchart LR\\nA-->B" };
     const kernel = createKernel({ plugins, grants });
     await kernel.start();

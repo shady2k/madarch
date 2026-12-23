@@ -60,11 +60,11 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: ["graph"] },
+      "memory-graph": { read: [], provide: [{ name: "graph", version: "1.0.0" }] },
       ...DEV_WORKSPACE_PRESET.grants,
       operations: {
-        read: providers.map(({ token }) => token.name),
-        provide: [operations.name],
+        read: providers.map(({ token }) => token),
+        provide: [operations],
       },
     },
   });

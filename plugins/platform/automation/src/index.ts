@@ -13,13 +13,13 @@ export function createQueuedAutomation(
   const needsWorker = Boolean(execute || translate);
   return {
     manifest: {
+      version: "0.1.0",
       id: "automation-runtime",
-      requires: [automationStore.name, queue.name, ...(needsWorker ? [scopedOperations.name] : [])],
-      provides: [automationRuntime.name],
+      requires: [automationStore, queue, ...(needsWorker ? [scopedOperations] : [])],
+      provides: [automationRuntime],
     },
     setup(ctx) {
-      const store = ctx.get(automationStore);
-      const queueService = ctx.get(queue);
+      const [store, queueService] = [ctx.get(automationStore), ctx.get(queue)];
       if (!store || !queueService) throw new Error("Automation services unavailable");
       const broker = { store, queue: queueService, translations: Boolean(translate), workspaceEnabled };
       if (needsWorker) {

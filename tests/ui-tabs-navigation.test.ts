@@ -192,7 +192,7 @@ void test("ui.tabs closes via middle-click or keyboard close button and restores
 async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDefinition> {
   let page: UiPageDefinition | undefined;
   const reader: Plugin = {
-    manifest: { id: "reader", requires: [token], provides: [] },
+    manifest: { version: "0.1.0", id: "reader", requires: [token], provides: [] },
     setup(ctx) {
       const raw = ctx.get(token);
       if (!raw) return;
@@ -203,7 +203,7 @@ async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDef
   };
   const kernel = createKernel({
     plugins: [plugin, reader],
-    grants: { [token.name]: { read: [], provide: [token.name] }, reader: { read: [token.name], provide: [] } },
+    grants: { [token.name]: { read: [], provide: [token] }, reader: { read: [token], provide: [] } },
   });
   await kernel.start();
   await kernel.stop();

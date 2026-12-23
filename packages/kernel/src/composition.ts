@@ -1,10 +1,9 @@
 import { Context, type Fiber, type FiberState } from "@deepseek-ai/cordis";
-import type { PluginContext, ServiceToken, Disposable } from "@madarch/plugin-api";
+import { requireMethods, type PluginContext, type ServiceToken, type Disposable } from "@madarch/plugin-api";
 import {
   atLeast,
   capability,
   requireCapability,
-  requireMethods,
   type AdmittedPlugin,
   type FrozenCaps,
   type Capability,

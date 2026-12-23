@@ -76,7 +76,7 @@ function makeKernel(
       }),
   };
   const driver: Plugin = {
-    manifest: { id: "ai.mock", requires: [], provides: [tok.name] },
+    manifest: { version: "0.1.0", id: "ai.mock", requires: [], provides: [tok] },
     setup: (c) => {
       c.provide(tok, drv);
     },
@@ -89,9 +89,9 @@ function makeKernel(
       createAiPlatform({ host, consumers: ["consumer-a"], driverIds: ["mock"], ...(observer ? { observer } : {}) }),
     ],
     grants: {
-      "ai-storage-memory": { read: [], provide: [aiStore.name] },
-      "ai.mock": { read: [], provide: [tok.name] },
-      "platform.ai": { read: [aiStore.name, tok.name], provide: [cA.name] },
+      "ai-storage-memory": { read: [], provide: [aiStore] },
+      "ai.mock": { read: [], provide: [tok] },
+      "platform.ai": { read: [aiStore, tok], provide: [cA] },
     },
   });
 }

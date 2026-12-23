@@ -1,3 +1,4 @@
+import { operationRegistry, operations } from "@madarch/contract-operations";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
 import { gitSource, worktreeSource } from "@madarch/contract-source";
 import { createFill } from "@madarch/plugin-fill";
@@ -8,7 +9,7 @@ import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
 import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
 import { createGitSource } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
-import type { FillProducer } from "@madarch/contract-fill";
+import { type FillProducer, fill } from "@madarch/contract-fill";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
   DB_SCHEMA_KINDS,
@@ -46,22 +47,16 @@ const parseDisabled = (raw?: string): Set<string> =>
   );
 
 function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean) {
-  const producerNames = active.map((entry) => entry.token.name);
+  const producers = active.map((entry) => entry.token);
   return {
-    ...Object.fromEntries(active.map((entry) => [entry.plugin.manifest.id, { read: [], provide: [entry.token.name] }])),
-    [gitSource.name]: { read: [], provide: [gitSource.name] },
-    [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
-    "source-excerpt": { read: [gitSource.name, "operations", "operations.registry"], provide: [] },
-    ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent.name] } } : {}),
+    ...Object.fromEntries(active.map((entry) => [entry.plugin.manifest.id, { read: [], provide: [entry.token] }])),
+    [gitSource.name]: { read: [], provide: [gitSource] },
+    [worktreeSource.name]: { read: [], provide: [worktreeSource] },
+    "source-excerpt": { read: [gitSource, operations, operationRegistry], provide: [] },
+    ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent] } } : {}),
     "platform.fill": {
-      read: [
-        "operations",
-        "operations.registry",
-        gitSource.name,
-        ...producerNames,
-        ...(useAgent ? [fillAgent.name, FILL_AGENT_AI.name] : []),
-      ],
-      provide: ["fill"],
+      read: [operations, operationRegistry, gitSource, ...producers, ...(useAgent ? [fillAgent, FILL_AGENT_AI] : [])],
+      provide: [fill],
     },
   };
 }
@@ -109,6 +104,6 @@ export function buildFillWiring(
     ],
     providers: [],
     grants: buildFillGrants(active, useAgent),
-    opReads: [] as string[],
+    opReads: [] as ServiceToken<unknown>[],
   };
 }

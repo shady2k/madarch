@@ -107,7 +107,7 @@ function provider(svc: Auth): OperationProvider {
 }
 export function createLocalAuth(): Plugin {
   return {
-    manifest: { id: "auth-local", requires: [authStore.name], provides: [auth.name, authOperations.name] },
+    manifest: { version: "0.1.0", id: "auth-local", requires: [authStore], provides: [auth, authOperations] },
     setup(ctx) {
       const store = ctx.get(authStore);
       if (!store) throw new Error("Auth store unavailable");

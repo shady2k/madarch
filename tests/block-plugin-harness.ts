@@ -73,12 +73,10 @@ function buildKernel(withPeers: boolean) {
       createOperations({ host, providers }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-      operations: { read: providers.map((p) => p.token.name), provide: [operations.name] },
-      ...Object.fromEntries(
-        providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph.name], provide: [p.token.name] }]),
-      ),
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
+      operations: { read: providers.map((p) => p.token), provide: [operations] },
+      ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
     },
   });
 }

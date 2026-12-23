@@ -18,11 +18,11 @@ function workspacePlugin(
 ): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "workspace",
-      description: "Workspace creation, switching, and persisted plugin configuration",
-      requires: [workspaceState.name],
-      optional: [marketplaceCatalog.name],
-      provides: [workspaceOperations.name],
+      requires: [workspaceState],
+      optional: [marketplaceCatalog],
+      provides: [workspaceOperations],
     },
     setup(ctx) {
       const state = () => (ctx.signal.aborted ? undefined : ctx.get(workspaceState));

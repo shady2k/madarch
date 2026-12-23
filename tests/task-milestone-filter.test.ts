@@ -143,10 +143,10 @@ async function bootLegacyEdgeHarness() {
       createOperations({ host: createTestHost("alice", "legacy-edge", perms), providers }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
-      "system.entity.task": { read: [graph.name], provide: [entityTask.name] },
-      "system.entity.milestone": { read: [graph.name], provide: [entityMilestone.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+      "system.entity.task": { read: [graph], provide: [entityTask] },
+      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
     },
   });
   await kernel.start();
