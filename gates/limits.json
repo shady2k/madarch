@@ -117,6 +117,8 @@
     "plugins/ui/skeleton": ["react@19.3.0"],
     "plugins/ui/dialog": ["@radix-ui/react-dialog@1.2.0", "react@19.3.0"],
     "plugins/ui/disclosure": ["react@19.3.0"],
+    "plugins/ui/plugin-directory": ["react@19.3.0"],
+    "plugins/ui/plugin-switch": ["react@19.3.0"],
     "plugins/ui/view-selector": ["react@19.3.0"],
     "plugins/ui/view-tools": ["react@19.3.0"],
     "plugins/ui/view-inspector": ["react@19.3.0"],

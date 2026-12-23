@@ -16,6 +16,8 @@ export interface UiHtmlProps {
   readonly "aria-describedby"?: string;
   readonly "aria-hidden"?: UiAriaBool;
   readonly "aria-expanded"?: UiAriaBool;
+  readonly "aria-checked"?: UiAriaBool;
+  readonly "aria-busy"?: UiAriaBool;
   readonly "aria-pressed"?: UiAriaBool;
   readonly "aria-selected"?: UiAriaBool;
   readonly "aria-controls"?: string;
