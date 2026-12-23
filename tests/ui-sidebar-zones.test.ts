@@ -139,7 +139,7 @@ function assertZones(sidebar: Element | null): void {
   assert.match(middle.className, /\boverflow-y-auto\b/);
   assert.ok(middle.querySelectorAll("section[data-space]").length >= 2);
   for (const href of ["#", "#catalog", "#glossary", "#automations", "#events", "#settings"]) {
-    assert.equal(middle.querySelector(`a[href="${href}"]`), null);
+    if (href !== "#catalog") assert.equal(middle.querySelector(`a[href="${href}"]`), null);
   }
 
   assert.match(bottom.className, /\bshrink-0\b/);
@@ -156,7 +156,7 @@ void test("shell desktop and mobile nav lock outer scroll and pin all 6 sidebar 
     el = await slots.renderComponent(
       { componentId: "ui.shell", instanceId: "sh-zones" },
       OPS,
-      () => Promise.resolve({}),
+      (op) => Promise.resolve(op === "graph.counts" ? { "task.list": 2, "service.list": 1 } : {}),
       new AbortController().signal,
       { pages: PAGES },
     );

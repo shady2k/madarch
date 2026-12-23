@@ -12,6 +12,7 @@ type EntryRowProps = {
 };
 function EntryActions({ context, entry, onInspect }: EntryRowProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Pin = context.hasReactComponent?.("nav.sidebar.pin") ? context.component("nav.sidebar.pin") : undefined;
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="flex items-center gap-2">
@@ -20,6 +21,7 @@ function EntryActions({ context, entry, onInspect }: EntryRowProps): ReactElemen
           {t("record-count", { count: entry.count })}
         </Button>
       )}
+      {Pin ? <Pin operation={entry.listOp} label={entry.label} /> : null}
       <Button
         ref={trigger}
         variant="ghost"
@@ -42,16 +44,16 @@ export function EntryRow(props: EntryRowProps): ReactElement {
   return (
     <div className={ROW_CLS} data-testid={`catalog-row-${entry.prefix}`}>
       <div className="min-w-0">
-        <h2 className="m-0 leading-5">
+        <div>
           <Button
             href={entryHref(entry)}
             variant="ghost"
             size="content"
-            className="!text-[length:var(--fs-body)] !font-semibold !text-ink"
+            className="!text-body !font-semibold !text-ink"
           >
             {entry.label}
           </Button>
-        </h2>
+        </div>
         <p
           className="!m-0 text-small leading-4 text-secondary [overflow-wrap:anywhere] min-[741px]:truncate"
           title={entry.about}

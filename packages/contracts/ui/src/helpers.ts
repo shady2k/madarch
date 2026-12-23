@@ -1,3 +1,5 @@
+import type { UiComponentContext } from "./runtime.ts";
+
 export function hashHref(...path: string[]): string {
   return `#${path.map(encodeURIComponent).join("/")}`;
 }
@@ -130,4 +132,17 @@ export function readProvenance(sources: readonly (Record<string, unknown> | unde
     term: readStr(sources, ["term"]),
     definition: readStr(sources, ["definition"]),
   };
+}
+
+function startOp(props: Readonly<Record<string, unknown>> | undefined): string | undefined {
+  const value = record(record(record(props?.automations)?.operations)?.run)?.start;
+  return typeof value === "string" ? value : undefined;
+}
+
+export function fillTarget(context: UiComponentContext): string | undefined {
+  const available = new Set(context.operations.map(({ name }) => name));
+  const page = (context.pages ?? []).find((entry) =>
+    entry.page.nodes.some((node) => available.has(startOp(node.props) ?? "")),
+  );
+  return page?.href;
 }

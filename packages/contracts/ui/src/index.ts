@@ -22,6 +22,7 @@ export {
   readProvenance,
   provenanceProps,
   createRequestId,
+  fillTarget,
   invokeFormWrite,
   FACET_CLASSES,
   facetForGroup,
