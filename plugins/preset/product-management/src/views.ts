@@ -6,7 +6,7 @@ const repository = { operation: "repository.list", titleField: "name" };
 const glossaryOperation = glossary.operations.list;
 const collections = {
   [glossaryOperation]: {
-    navigation: { pageId: glossary.pageId, searchGroup: { key: "glossary", labelKey: "glossary" } },
+    navigation: { searchGroup: { key: "glossary", labelKey: "glossary" } },
   },
 };
 const list = (operation: string) => ({ kind: "list", operation }) as const;
@@ -39,12 +39,6 @@ export const views = {
   collections,
   catalog: { areas: catalogAreas, presentation, collections },
   glossaryOperation,
-  glossary,
-  glossaryPage: {
-    id: glossary.pageId,
-    route: { prefix: glossary.pageId },
-    nav: { icon: "book-open", section: "top" },
-  },
   automations,
   automationsPage: { nav: { anyOperation: [automations.operations.rule.list] } },
   evidencePanel,

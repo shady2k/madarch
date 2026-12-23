@@ -28,7 +28,6 @@
       "diagram",
       "service",
       "component",
-      "view.tracker",
       "state-machine",
       "state",
       "transition",

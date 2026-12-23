@@ -5,11 +5,10 @@ import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidenc
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
 import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-view";
 import { createCatalog, catalogUi } from "@madarch/plugin-catalog";
-import { createGlossary, glossaryUi } from "@madarch/plugin-glossary";
 import { createSettings, settingsUi } from "@madarch/plugin-settings";
-import { createTracker, trackerUi } from "@madarch/plugin-tracker";
-import { personKind } from "@madarch/plugin-person";
-import { TASK_TYPE_RULE } from "@madarch/plugin-task";
+import { createMilestoneUi, milestoneUi } from "@madarch/plugin-milestone";
+import { createPersonUi, personUi } from "@madarch/plugin-person";
+import { createTaskUi, taskUi } from "@madarch/plugin-task";
 import { createSources, sourcesUi } from "@madarch/plugin-sources";
 import { createLogs, logsUi } from "@madarch/plugin-logs";
 import { createDiagramFrame, diagramFrameUi } from "@madarch/plugin-ui-diagram-frame";
@@ -67,13 +66,9 @@ function webGrants(slots: readonly Slot[]) {
   };
 }
 
-const TRACKER_CONFIG = {
+const MILESTONE_WORK_CONFIG = {
   taskOperation: "task.list",
   stageOperation: "stage.list",
-  moveStageOperation: "task.move-stage",
-  milestoneKind: "milestone",
-  taskKind: TASK_TYPE_RULE.kind,
-  personKind,
   taskEntityType: "task",
   parentRelation: "partOf",
   statusField: "status",
@@ -82,8 +77,6 @@ const TRACKER_CONFIG = {
   criteriaField: "criteria",
   criterionField: "criterion",
   dueDateField: "target_date",
-  assigneeFilterField: "assignee",
-  assignmentKeyField: "assignmentKey",
 } as const;
 
 const { views } = PRODUCT_MANAGEMENT_PRESET;
@@ -91,9 +84,10 @@ const UI_ENTRIES = [
   [sidebarUi, createSidebar],
   [homeUi, () => createHome().withNodeProps(homeUi.name, views.home)],
   [catalogUi, () => createCatalog().withNodeProps(catalogUi.name, { catalog: views.catalog })],
-  [glossaryUi, () => createGlossary().withNodeProps(glossaryUi.name, { glossary: views.glossary }, views.glossaryPage)],
   [settingsUi, createSettings],
-  [trackerUi, () => createTracker(TRACKER_CONFIG)],
+  [milestoneUi, () => createMilestoneUi(MILESTONE_WORK_CONFIG)],
+  [taskUi, createTaskUi],
+  [personUi, createPersonUi],
   [spaceSwitcherUi, createSpaceSwitcher],
   [searchUi, createSearch],
   [tabsUi, createTabs],
@@ -172,7 +166,7 @@ const UI_ENTRIES = [
 ] as const;
 
 const UI_SLOTS = UI_ENTRIES.map(([slot]) => slot);
-export const OPTIONAL_UI_SLOTS: ReadonlySet<string> = new Set([trackerUi.name]);
+export const OPTIONAL_UI_SLOTS: ReadonlySet<string> = new Set([milestoneUi.name, taskUi.name, personUi.name]);
 
 export function workspaceUiPlugins() {
   return { plugins: UI_ENTRIES.map(([, create]) => create()), slots: UI_SLOTS, grants: webGrants(UI_SLOTS) };

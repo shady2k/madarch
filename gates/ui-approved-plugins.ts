@@ -44,11 +44,13 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
+  "plugins/entity/milestone": ["entity.milestone.work"],
+  "plugins/entity/person": ["entity.person.tasks"],
+  "plugins/entity/task": ["entity.task.move-stage"],
   "plugins/nav/sidebar": ["nav.sidebar"],
   "plugins/view/automations": ["view.automations"],
   "plugins/view/catalog": ["view.catalog"],
   "plugins/view/collection": ["view.collection"],
-  "plugins/view/glossary": ["view.glossary"],
   "plugins/view/home": ["view.home"],
   "plugins/view/logs": ["view.logs", "view.events"],
   "plugins/page/object": ["page.object"],
@@ -56,12 +58,6 @@ const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> =
   "plugins/view/onboarding": ["view.onboarding"],
   "plugins/view/settings": ["view.settings"],
   "plugins/view/sources": ["view.sources"],
-  "plugins/view/tracker": [
-    "view.tracker",
-    "view.tracker.milestone-work",
-    "view.tracker.task-move-stage",
-    "view.tracker.person-tasks",
-  ],
 };
 
 export function approvedComponentIds(pkg: string): ReadonlySet<string> | undefined {

@@ -28,24 +28,31 @@ const viewEntitySpecs = (contracts: string, runtime: string) =>
   );
 
 export function entityPluginSpecs(contracts: string, runtime: string) {
+  const react = { react: "19.3.0" };
   const existing = ["Adr", "Component", "Diagram", "Task"].map((name) => {
     const prefix = name.toLowerCase();
-    const symbols = `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}`;
-    const dependencies = `${contracts},${runtime}`;
-    return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies] as const;
+    const uiSym = name === "Task" ? ",taskUi,createTaskUi" : "";
+    const symbols = `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}${uiSym}`;
+    const dependencies = `${contracts},${runtime}${name === "Task" ? ",packages/contracts/ui" : ""}`;
+    return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies, ...(name === "Task" ? [react] : [])] as const;
   });
   const withKind = new Set(
     "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
   );
+  const withUi = new Set(["Milestone", "Person"]);
   const declared = entityNames.map((name) => {
     const prefix = entityDir(name);
-    const kindSym = withKind.has(name) ? `,${name.slice(0, 1).toLowerCase()}${name.slice(1)}Kind` : "";
+    const lower = `${name.slice(0, 1).toLowerCase()}${name.slice(1)}`;
+    const kindSym = withKind.has(name) ? `,${lower}Kind` : "";
+    const uiSym = withUi.has(name) ? `,${lower}Ui,create${name}Ui` : "";
     const relSym = name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : "";
+    const deps = name === "Block" ? `${contracts},${runtime}` : withUi.has(name) ? `${runtime},packages/contracts/ui` : runtime;
     return [
       `plugins/entity/${prefix}`,
       `@madarch/plugin-${prefix}`,
-      `entity${name},createEntity${name}${kindSym}${relSym}`,
-      name === "Block" ? `${contracts},${runtime}` : runtime,
+      `entity${name},createEntity${name}${kindSym}${uiSym}${relSym}`,
+      deps,
+      ...(withUi.has(name) ? [react] : []),
     ] as const;
   });
   return [
