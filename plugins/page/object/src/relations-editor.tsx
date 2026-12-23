@@ -22,21 +22,24 @@ export interface EdgeRow {
   readonly note?: string;
 }
 
+const strOf = (obj: Readonly<Record<string, unknown>> | undefined, key: string): string =>
+  typeof obj?.[key] === "string" ? obj[key] : "";
+
+function parseEdge(item: unknown, targetKey: "fromId" | "toId"): EdgeRow | undefined {
+  const obj = record(item);
+  const [id, relationType, fromId, toId] = [strOf(obj, "id"), strOf(obj, "relationType"), strOf(obj, "fromId"), strOf(obj, "toId")];
+  const targetId = targetKey === "toId" ? toId : fromId;
+  if (!id || !relationType || !targetId) return undefined;
+  const note = strOf(obj, "note");
+  return { id, relationType, targetId, fromId, toId, ...(note ? { note } : {}) };
+}
+
 function parseEdges(raw: unknown, targetKey: "fromId" | "toId"): readonly EdgeRow[] {
   if (!Array.isArray(raw)) return [];
-  const out: EdgeRow[] = [];
-  for (const item of raw) {
-    const obj = record(item);
-    const id = typeof obj?.id === "string" ? obj.id : "";
-    const relationType = typeof obj?.relationType === "string" ? obj.relationType : "";
-    const fromId = typeof obj?.fromId === "string" ? obj.fromId : "";
-    const toId = typeof obj?.toId === "string" ? obj.toId : "";
-    const targetId = targetKey === "toId" ? toId : fromId;
-    if (!id || !relationType || !targetId) continue;
-    const note = typeof obj?.note === "string" && obj.note ? obj.note : undefined;
-    out.push({ id, relationType, targetId, fromId, toId, ...(note ? { note } : {}) });
-  }
-  return out;
+  return raw.flatMap((item) => {
+    const edge = parseEdge(item, targetKey);
+    return edge ? [edge] : [];
+  });
 }
 
 const hasOp = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
@@ -54,7 +57,7 @@ function useLinkAction(p: {
     setBusy(true);
     setError(null);
     const input = { relationType: relType, fromId: p.entityId, toId: targetId.trim(), requestId: createRequestId() };
-    const outcome = await invokeFormWrite(p.context, `${p.prefix}.relation.link`, input);
+    const outcome = await invokeFormWrite(() => p.context.invoke(`${p.prefix}.relation.link`, input, p.context.signal));
     setBusy(false);
     if (outcome === "committed") p.onLinked();
     else setError(t("relation-failed"));
@@ -86,9 +89,16 @@ function AddRelationBox(p: {
         label={t("relation-type")}
         value={relType}
         options={p.types.map((v) => ({ value: v, label: v }))}
-        onSelect={setRelType}
+        onChange={setRelType}
       />
-      <Input type="text" value={targetId} placeholder={t("target-id")} onChange={(e) => setTargetId(e.target.value)} />
+      <Input
+        type="text"
+        value={targetId}
+        placeholder={t("target-id")}
+        onChange={(e) => {
+          setTargetId(e.target.value);
+        }}
+      />
       <Button type="button" size="sm" disabled={busy || !targetId.trim()} onClick={() => void link(relType, targetId)}>
         {t("add-relation")}
       </Button>
@@ -109,7 +119,15 @@ function AddRelationControls(p: {
   if (!adding) {
     const Button = p.context.component<UiButtonProps>("ui.button");
     return (
-      <Button type="button" variant="outline" size="sm" fit onClick={() => setAdding(true)}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        fit
+        onClick={() => {
+          setAdding(true);
+        }}
+      >
         {t("add-relation")}
       </Button>
     );
@@ -120,7 +138,9 @@ function AddRelationControls(p: {
       prefix={p.loaded.prefix}
       entityId={p.loaded.model.ref.id}
       types={p.types}
-      onCancel={() => setAdding(false)}
+      onCancel={() => {
+        setAdding(false);
+      }}
       onLinked={() => {
         setAdding(false);
         p.onChanged();
@@ -141,12 +161,11 @@ export function RelationsEditor(p: {
   const schema = useMemo(() => parseEditSchema(loaded.rawSchema), [loaded.rawSchema]);
   const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && schema.relationsOut.length > 0;
   const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
-  const Relations = context.component("ui.relations");
-  const Alert = context.component<UiAlertProps>("ui.alert");
+  const [Relations, Alert] = [context.component("ui.relations"), context.component<UiAlertProps>("ui.alert")];
   const handleUnlink = async (edge: EdgeRow) => {
     setError(null);
     const input = { relationType: edge.relationType, fromId: edge.fromId, toId: edge.toId, requestId: createRequestId() };
-    const outcome = await invokeFormWrite(context, `${loaded.prefix}.relation.unlink`, input);
+    const outcome = await invokeFormWrite(() => context.invoke(`${loaded.prefix}.relation.unlink`, input, context.signal));
     if (outcome === "committed") onChanged();
     else setError(t("relation-failed"));
   };

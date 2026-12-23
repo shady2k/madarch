@@ -1,3 +1,4 @@
+import { extractFieldRules, type FieldRule } from "@madarch/contract-object";
 import { record, text } from "@madarch/contract-ui";
 
 export type EditFieldKind = "text" | "multiline" | "enum" | "number" | "boolean" | "list";
@@ -18,24 +19,12 @@ export interface ParsedEditSchema {
 const strArr = (v: unknown): readonly string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
-function ruleKind(type: string, values: readonly string[], isMd: boolean): EditFieldKind {
-  if (values.length > 0) return "enum";
-  if (type === "boolean") return "boolean";
-  if (type === "integer" || type === "bigint") return "number";
-  if (type === "text-list") return "list";
-  return isMd || type === "markdown" ? "multiline" : "text";
-}
-
-function parseRule(name: string, rawRule: unknown, keys: ReadonlySet<string>, isMd: boolean): EditableField {
-  const rule = record(rawRule) ?? {};
-  const kindType = typeof rule.type === "string" ? rule.type : "text";
-  const values = strArr(rule.values);
-  return {
-    name,
-    kind: ruleKind(kindType, values, isMd),
-    immutable: keys.has(name),
-    ...(values.length > 0 ? { values } : {}),
-  };
+function ruleKind(rule: FieldRule, isMd: boolean): EditFieldKind {
+  if (rule.values?.length) return "enum";
+  if (rule.format === "boolean") return "boolean";
+  if (rule.format === "number") return "number";
+  if (rule.format === "list") return "list";
+  return isMd || rule.format === "markdown" ? "multiline" : "text";
 }
 
 export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
@@ -43,16 +32,13 @@ export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, 
   const rel = record(raw.relations) ?? {};
   const relationsOut = strArr(rel.out);
   const relationsIn = strArr(rel.in);
-  const rules = record(raw.fieldRules);
-  if (rules) {
-    const keys = new Set(strArr(raw.key));
-    const fields = Object.entries(rules).map(([name, r]) => parseRule(name, r, keys, md[name] === "markdown"));
-    return { fields, relationsOut, relationsIn };
-  }
-  const fields = strArr(raw.fields).map((name) => ({
+  const keys = new Set(strArr(raw.key));
+  const rules = extractFieldRules(raw, md);
+  const fields = Object.entries(rules).map(([name, rule]) => ({
     name,
-    kind: (md[name] === "markdown" ? "multiline" : "text") as EditFieldKind,
-    immutable: false,
+    kind: ruleKind(rule, md[name] === "markdown"),
+    immutable: keys.has(name),
+    ...(rule.values?.length ? { values: rule.values } : {}),
   }));
   return { fields, relationsOut, relationsIn };
 }

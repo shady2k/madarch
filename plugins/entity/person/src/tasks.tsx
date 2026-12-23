@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
   record,
+  type JsonValue,
   type RowFieldMeta,
   type UiAlertProps,
   type UiCollectionViewProps,
@@ -12,14 +13,6 @@ import { t } from "./messages.ts";
 
 type Row = Record<string, unknown>;
 type State = { readonly status: "loading" | "unlinked" | "error" } | { readonly status: "ready"; readonly tasks: readonly Row[] };
-const READ_ONLY_ALLOWED = {
-  switchView: false,
-  saveView: false,
-  editSettings: false,
-  filter: false,
-  sort: false,
-  about: false,
-} as const;
 
 async function readTasks(ctx: UiComponentContext, assignee: string, signal: AbortSignal): Promise<Row[]> {
   const rows: Row[] = [];
@@ -47,7 +40,9 @@ function usePersonTasks(ctx: UiComponentContext, card: UiObjectCardContext): Sta
   const key = `${card.id}:${String(card.revision ?? "")}`;
   useEffect(() => {
     const ctrl = new AbortController();
-    const abort = () => ctrl.abort();
+    const abort = () => {
+      ctrl.abort();
+    };
     ctx.signal.addEventListener("abort", abort, { once: true });
     void loadPersonTasks(ctx, card, ctrl.signal).then(
       (next) => {
@@ -78,28 +73,33 @@ function TaskProgress(p: { readonly context: UiComponentContext; readonly tasks:
   );
 }
 
-function TasksBody(p: { readonly context: UiComponentContext; readonly state: State }): ReactElement {
-  const Alert = p.context.component<UiAlertProps>("ui.alert");
-  if (p.state.status === "loading") return <p className="m-0 text-small text-muted">{t("loading")}</p>;
-  if (p.state.status === "unlinked") return <p className="m-0 text-small text-secondary">{t("assignee-unlinked")}</p>;
-  if (p.state.status !== "ready") return <Alert variant="problem">{t("tasks-unavailable")}</Alert>;
-  if (!p.state.tasks.length) return <p className="m-0 text-small text-muted">{t("no-tasks")}</p>;
+function ReadyTasks(p: { readonly context: UiComponentContext; readonly tasks: readonly Row[] }): ReactElement {
+  if (!p.tasks.length) return <p className="m-0 text-small text-muted">{t("no-tasks")}</p>;
   const cols = p.context.operations.find((o) => o.name === "task.list")?.collection?.columns ?? ["title", "status"];
-  const fields: readonly RowFieldMeta[] = cols.map((key) => ({ key, label: key, type: "text" }));
+  const fields: readonly RowFieldMeta[] = cols.map((key) => ({ key, label: key, format: "text", sortable: true }));
+  const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
   const CollectionView = p.context.component<UiCollectionViewProps>("ui.collection-view");
   return (
     <>
-      <TaskProgress context={p.context} tasks={p.state.tasks} />
+      <TaskProgress context={p.context} tasks={p.tasks} />
       <CollectionView
-        data={{ rows: p.state.tasks, total: p.state.tasks.length, fields }}
+        data={{ rows, total: rows.length, fields }}
         views={[]}
         fields={fields}
-        state={{ search: "", offset: 0, limit: p.state.tasks.length || 50, busy: false }}
-        allowed={READ_ONLY_ALLOWED}
+        state={{ search: "", offset: 0, limit: rows.length || 50, busy: false }}
+        allowed={[]}
         onIntent={() => {}}
       />
     </>
   );
+}
+
+function TasksBody(p: { readonly context: UiComponentContext; readonly state: State }): ReactElement {
+  if (p.state.status === "loading") return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (p.state.status === "unlinked") return <p className="m-0 text-small text-secondary">{t("assignee-unlinked")}</p>;
+  if (p.state.status === "ready") return <ReadyTasks context={p.context} tasks={p.state.tasks} />;
+  const Alert = p.context.component<UiAlertProps>("ui.alert");
+  return <Alert variant="problem">{t("tasks-unavailable")}</Alert>;
 }
 
 export default function PersonTasksBlock({ context }: UiReactComponentProps): ReactElement | null {

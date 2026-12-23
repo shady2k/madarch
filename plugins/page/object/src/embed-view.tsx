@@ -3,6 +3,7 @@ import {
   resolveObjectBinding,
   targetHref,
   type ObjectRef,
+  type RowFieldMeta,
   type RowsResult,
   type UiAlertProps,
   type UiBodyItem,
@@ -51,13 +52,13 @@ function resolveRowSetView(context: UiComponentContext) {
 function AboutBanner(p: {
   readonly context: UiComponentContext;
   readonly source: ObjectRef;
-  readonly fields: readonly { readonly key: string; readonly label: string; readonly type: string }[];
+  readonly fields: readonly RowFieldMeta[];
   readonly show: boolean;
 }): ReactElement | null {
   if (!p.show) return null;
   const Card = p.context.component("ui.card");
   const DefinitionList = p.context.component("ui.definition-list");
-  const items = p.fields.map((f) => ({ id: f.key, label: f.label, value: f.type }));
+  const items = p.fields.map((f) => ({ id: f.key, label: f.label, value: f.format }));
   return (
     <div data-testid="embed-about">
       <Card

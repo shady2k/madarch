@@ -29,7 +29,7 @@ function FieldInput(p: {
         label={field.name}
         value={value}
         options={field.values.map((v) => ({ value: v, label: v }))}
-        onSelect={onChange}
+        onChange={onChange}
       />
     );
   }
@@ -39,14 +39,30 @@ function FieldInput(p: {
       { value: "true", label: t("bool-true") },
       { value: "false", label: t("bool-false") },
     ];
-    return <Choice label={field.name} value={value || "false"} options={options} onSelect={onChange} />;
+    return <Choice label={field.name} value={value || "false"} options={options} onChange={onChange} />;
   }
   if (field.kind === "multiline") {
     const Textarea = context.component<UiTextareaProps>("ui.textarea");
-    return <Textarea value={value} rows={4} onChange={(e) => onChange(e.target.value)} />;
+    return (
+      <Textarea
+        value={value}
+        rows={4}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
+      />
+    );
   }
   const Input = context.component<UiInputProps>("ui.input");
-  return <Input type={field.kind === "number" ? "number" : "text"} value={value} onChange={(e) => onChange(e.target.value)} />;
+  return (
+    <Input
+      type={field.kind === "number" ? "number" : "text"}
+      value={value}
+      onChange={(e) => {
+        onChange(e.target.value);
+      }}
+    />
+  );
 }
 
 function useEditState(
@@ -68,12 +84,52 @@ function useEditState(
     setBusy(true);
     setError(null);
     const input = { id: loaded.model.ref.id, expectedVersion: loaded.model.revision, patch, requestId: createRequestId() };
-    const outcome = await invokeFormWrite(context, `${loaded.prefix}.update`, input);
+    const outcome = await invokeFormWrite(() => context.invoke(`${loaded.prefix}.update`, input, context.signal));
     setBusy(false);
     if (outcome === "committed") onSaved();
-    else setError(outcome === "conflict" ? t("update-conflict") : t("update-failed"));
+    else setError(outcome === "rejected" ? t("update-conflict") : t("update-failed"));
   };
   return { draft, setDraft, busy, error, submit };
+}
+
+function EditFields(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly fields: readonly EditableField[];
+  readonly draft: Readonly<Record<string, string>>;
+  readonly busy: boolean;
+  readonly onField: (name: string, next: string) => void;
+  readonly onCancel: () => void;
+}): ReactElement {
+  const [FieldLabel, Button] = [
+    p.context.component<UiFieldLabelProps>("ui.field-label"),
+    p.context.component<UiButtonProps>("ui.button"),
+  ];
+  return (
+    <div className="flex flex-col gap-3">
+      {p.fields.map((field) => (
+        <FieldLabel key={field.name} stacked small emphasis>
+          {fieldLabel(field.name, p.loaded.binding.owner, p.loaded.binding.collection.locales)}
+          <FieldInput
+            context={p.context}
+            field={field}
+            value={p.draft[field.name] ?? ""}
+            onChange={(next) => {
+              p.onField(field.name, next);
+            }}
+          />
+        </FieldLabel>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" variant="default" size="default" disabled={p.busy}>
+          {p.busy ? t("saving") : t("save-changes")}
+        </Button>
+        <Button type="button" variant="outline" size="default" onClick={p.onCancel}>
+          {t("cancel")}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function EditFormInner(p: {
@@ -86,12 +142,7 @@ function EditFormInner(p: {
   const schema = parseEditSchema(loaded.rawSchema, loaded.binding.collection.fields);
   const editable = schema.fields.filter((f) => !f.immutable);
   const s = useEditState(context, loaded, schema, onSaved);
-  const [Form, FieldLabel, Button, Alert] = [
-    context.component<UiFormProps>("ui.form"),
-    context.component<UiFieldLabelProps>("ui.field-label"),
-    context.component<UiButtonProps>("ui.button"),
-    context.component<UiAlertProps>("ui.alert"),
-  ];
+  const [Form, Alert] = [context.component<UiFormProps>("ui.form"), context.component<UiAlertProps>("ui.alert")];
   return (
     <div className="flex flex-col gap-3">
       {s.error ? <Alert variant="problem">{s.error}</Alert> : null}
@@ -101,29 +152,17 @@ function EditFormInner(p: {
           if (!s.busy) void s.submit();
         }}
       >
-        <div className="flex flex-col gap-3">
-          {editable.map((field) => (
-            <FieldLabel key={field.name} stacked small emphasis>
-              {fieldLabel(field.name, loaded.binding.owner, loaded.binding.collection.locales)}
-              <FieldInput
-                context={context}
-                field={field}
-                value={s.draft[field.name] ?? ""}
-                onChange={(next) => {
-                  if (!s.busy) s.setDraft((prev) => ({ ...prev, [field.name]: next }));
-                }}
-              />
-            </FieldLabel>
-          ))}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" variant="default" size="default" disabled={s.busy}>
-              {s.busy ? t("saving") : t("save-changes")}
-            </Button>
-            <Button type="button" variant="outline" size="default" onClick={onCancel}>
-              {t("cancel")}
-            </Button>
-          </div>
-        </div>
+        <EditFields
+          context={context}
+          loaded={loaded}
+          fields={editable}
+          draft={s.draft}
+          busy={s.busy}
+          onField={(name, next) => {
+            if (!s.busy) s.setDraft((prev) => ({ ...prev, [name]: next }));
+          }}
+          onCancel={onCancel}
+        />
       </Form>
     </div>
   );

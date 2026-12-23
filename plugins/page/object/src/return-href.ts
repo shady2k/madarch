@@ -30,14 +30,17 @@ function decodeParts(pathPart: string): readonly string[] | undefined {
   return parts;
 }
 
+function isObjectRoute(parts: readonly string[], context: UiComponentContext): boolean {
+  const [, kind, id] = parts;
+  return parts.length === 3 && Boolean(kind && id && resolveObjectBinding(context.operations, kind));
+}
+
 function matchesRouter(parts: readonly string[], context: UiComponentContext): boolean {
   const pages = context.pages ?? [];
-  const [head, second, third] = parts;
+  const [head, second] = parts;
   if (!head) return false;
   if (head === "page") return parts.length === 2 && pages.some((p) => p.pageId === second);
-  if (head === "object") {
-    return parts.length === 3 && Boolean(second && third && resolveObjectBinding(context.operations, second));
-  }
+  if (head === "object") return isObjectRoute(parts, context);
   return pages.some((p) => p.page.route?.prefix === head);
 }
 

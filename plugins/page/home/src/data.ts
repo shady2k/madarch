@@ -36,53 +36,24 @@ async function list(ctx: UiComponentContext, name: string, cfg: HomeConfig, inpu
   const page = await read(ctx, name, input);
   return Array.isArray(page?.items) ? (page.items as unknown[]).flatMap((r) => entry(ctx, name, r, cfg)) : undefined;
 }
-function linkHref(op: string, q: Readonly<Record<string, string>>, queryHrefs: ReadonlyMap<string, string>) {
-  const base = queryHrefs.get(op) ?? hashHref("catalog");
+function linkHref(op: string, q: Readonly<Record<string, string>>, hrefs: ReadonlyMap<string, string>) {
+  const base = hrefs.get(op) ?? hashHref("catalog");
   const qs = new URLSearchParams(q).toString();
   return qs ? `${base}?${qs}` : base;
 }
-async function loadCard(
-  ctx: UiComponentContext,
-  item: ListItem,
-  cfg: HomeConfig,
-  title: string,
-  queryHrefs: ReadonlyMap<string, string>,
-) {
-  const { operation: name, input, fallbackInput } = item;
-  const p = await list(ctx, name, cfg, input);
-  const items = p && !p.length && fallbackInput ? await list(ctx, name, cfg, fallbackInput) : p;
-  return {
-    name,
-    title,
-    href: queryHrefs.get(name) ?? hashHref("catalog"),
-    items: items ?? [],
-    emptyMessage: items ? t("empty-section") : t("unavailable-section"),
-  };
+async function loadCard(ctx: UiComponentContext, item: ListItem, cfg: HomeConfig, title: string, hrefs: ReadonlyMap<string, string>) {
+  const p = await list(ctx, item.operation, cfg, item.input);
+  const items = p && !p.length && item.fallbackInput ? await list(ctx, item.operation, cfg, item.fallbackInput) : p;
+  return { name: item.operation, title, href: hrefs.get(item.operation) ?? hashHref("catalog"), items: items ?? [], emptyMessage: items ? t("empty-section") : t("unavailable-section") };
 }
-async function loadSection(
-  ctx: UiComponentContext,
-  sec: HomeSectionConfig,
-  cfg: HomeConfig,
-  queryHrefs: ReadonlyMap<string, string>,
-): Promise<SectionData> {
+async function loadSection(ctx: UiComponentContext, sec: HomeSectionConfig, cfg: HomeConfig, hrefs: ReadonlyMap<string, string>): Promise<SectionData> {
   const hasLinks = sec.items.some((i) => i.kind === "link");
-  const links = sec.items.flatMap((i) =>
-    i.kind === "link" && has(ctx, i.operation)
-      ? [{ label: tKey(i.labelKey), href: linkHref(i.operation, i.query, queryHrefs) }]
-      : [],
-  );
+  const links = sec.items.flatMap((i) => (i.kind === "link" && has(ctx, i.operation) ? [{ label: tKey(i.labelKey), href: linkHref(i.operation, i.query, hrefs) }] : []));
   const listItems = sec.items.filter((i): i is ListItem => i.kind === "list" && has(ctx, i.operation));
   const multi = !hasLinks && listItems.length > 1;
   const fallback = tKey(sec.labelKey);
-  const titleFor = (op: string) =>
-    (multi ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ?? fallback;
-  return {
-    key: sec.key,
-    labelKey: sec.labelKey,
-    hasLinks,
-    links,
-    cards: await Promise.all(listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), queryHrefs))),
-  };
+  const titleFor = (op: string) => (multi ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ?? fallback;
+  return { key: sec.key, labelKey: sec.labelKey, hasLinks, links, cards: await Promise.all(listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), hrefs))) };
 }
 function parseStmt(raw: unknown, field: string): Stmt | undefined {
   const [r, e] = [record(raw), record(record(raw)?.entity)];

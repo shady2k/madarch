@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import type { UiCollectionViewProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { JsonValue, UiCollectionViewProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
   buildRowFields,
@@ -41,14 +41,6 @@ interface MilestoneState {
 }
 
 const str = (v: string | undefined) => v ?? "";
-const READ_ONLY_ALLOWED = {
-  switchView: false,
-  saveView: false,
-  editSettings: false,
-  filter: false,
-  sort: false,
-  about: false,
-} as const;
 
 function useMilestoneData(p: WorkProps): MilestoneState {
   const key = `${p.id}:${str(p.entityKind)}:${str(p.taskOperation)}:${str(p.stageOperation)}:${str(p.parentRelation)}:${String(p.revision ?? "")}`;
@@ -93,6 +85,25 @@ function useStageTasks(p: WorkProps, selectedStage: string) {
   );
 }
 
+function TasksList(p: { readonly context: UiComponentContext; readonly taskOp: string; readonly statusField: string; readonly tasks: readonly Row[] }): ReactElement {
+  const CollectionView = p.context.component<UiCollectionViewProps>("ui.collection-view");
+  const fields = buildRowFields(p.context, p.taskOp);
+  const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
+  return (
+    <>
+      <TaskProgress context={p.context} tasks={p.tasks} statusField={p.statusField} />
+      <CollectionView
+        data={{ rows, total: rows.length, fields }}
+        views={[]}
+        fields={fields}
+        state={{ search: "", offset: 0, limit: rows.length || 50, busy: false }}
+        allowed={[]}
+        onIntent={() => {}}
+      />
+    </>
+  );
+}
+
 function WorkBody(p: {
   props: WorkProps;
   tasks: readonly Row[] | null | undefined;
@@ -106,31 +117,13 @@ function WorkBody(p: {
   const stageTasks = useStageTasks(p.props, selectedStage);
   const activeTasks = selectedStage ? stageTasks : p.tasks;
   const loading = activeTasks === undefined && hasOperation(p.props.context, taskOp);
-  const CollectionView = p.props.context.component<UiCollectionViewProps>("ui.collection-view");
-  const fields = buildRowFields(p.props.context, taskOp);
   return (
     <>
       {p.stages?.length ? (
-        <StagePicker
-          context={p.props.context}
-          stages={p.stages}
-          titleFields={p.props.titleFields ?? []}
-          selected={selectedStage}
-          onSelect={setSelectedStage}
-        />
+        <StagePicker context={p.props.context} stages={p.stages} titleFields={p.props.titleFields ?? []} selected={selectedStage} onSelect={setSelectedStage} />
       ) : null}
       {activeTasks ? (
-        <>
-          <TaskProgress context={p.props.context} tasks={activeTasks} statusField={str(p.props.statusField)} />
-          <CollectionView
-            data={{ rows: activeTasks, total: activeTasks.length, fields }}
-            views={[]}
-            fields={fields}
-            state={{ search: "", offset: 0, limit: activeTasks.length || 50, busy: false }}
-            allowed={READ_ONLY_ALLOWED}
-            onIntent={() => {}}
-          />
-        </>
+        <TasksList context={p.props.context} taskOp={taskOp} statusField={str(p.props.statusField)} tasks={activeTasks} />
       ) : (
         <p className="m-0 text-small text-muted">{loading ? t("loading") : t("tasks-unavailable")}</p>
       )}
@@ -138,31 +131,29 @@ function WorkBody(p: {
   );
 }
 
-export default function MilestoneWorkExtension({ context, props }: UiReactComponentProps): ReactElement | null {
+function parseWorkProps(context: UiComponentContext, raw: Readonly<Record<string, unknown>> | undefined): WorkProps | null {
   const card = context.objectCard;
   if (!card) return null;
-  const m = props ?? context.props;
-  const fields = Object.fromEntries(KEYS.map((k) => [k, propString(m, k)])) as WorkFields;
-  const wp: WorkProps = {
+  const fields = Object.fromEntries(KEYS.map((k) => [k, propString(raw, k)])) as WorkFields;
+  return {
     context,
     id: card.id,
     entityKind: card.entityKind,
-    titleFields: propStringList(m, "titleFields"),
+    titleFields: propStringList(raw, "titleFields"),
     ...fields,
     ...(card.revision !== undefined ? { revision: card.revision } : {}),
   };
+}
+
+export default function MilestoneWorkExtension({ context, props }: UiReactComponentProps): ReactElement | null {
+  const wp = parseWorkProps(context, props ?? context.props);
+  if (!wp) return null;
   const { tasks, entity, stages } = useMilestoneData(wp);
   const dueDate = entity?.[str(wp.dueDateField)];
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Criteria
-        context={context}
-        criteria={entity?.[str(wp.criteriaField)]}
-        criterion={entity?.[str(wp.criterionField)]}
-      />
-      {typeof dueDate === "string" && dueDate ? (
-        <p className="m-0 text-small text-secondary">{t("due-date", { date: dueDate })}</p>
-      ) : null}
+      <Criteria context={context} criteria={entity?.[str(wp.criteriaField)]} criterion={entity?.[str(wp.criterionField)]} />
+      {typeof dueDate === "string" && dueDate ? <p className="m-0 text-small text-secondary">{t("due-date", { date: dueDate })}</p> : null}
       <WorkBody props={wp} tasks={tasks} stages={stages} />
     </div>
   );

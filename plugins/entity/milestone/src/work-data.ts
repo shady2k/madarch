@@ -14,7 +14,9 @@ export function useAsyncState<T>(
   const [state, setState] = useState<T>(initial);
   useEffect(() => {
     const ctrl = new AbortController();
-    const onAbort = () => ctrl.abort();
+    const onAbort = () => {
+      ctrl.abort();
+    };
     parent.addEventListener("abort", onAbort, { once: true });
     void load(ctrl.signal).then(
       (next) => {
@@ -101,5 +103,5 @@ export async function readStagesForMilestone(
 
 export function buildRowFields(ctx: UiComponentContext, taskOp: string): readonly RowFieldMeta[] {
   const cols = ctx.operations.find((o) => o.name === taskOp)?.collection?.columns ?? ["title", "status"];
-  return cols.map((key) => ({ key, label: key, type: "text" }));
+  return cols.map((key) => ({ key, label: key, format: "text", sortable: true }));
 }

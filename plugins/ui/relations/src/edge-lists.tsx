@@ -40,7 +40,9 @@ interface EdgeListsProps {
 
 function linkAbortController(parent: AbortSignal) {
   const controller = new AbortController();
-  const onAbort = () => controller.abort(parent.reason);
+  const onAbort = () => {
+    controller.abort(parent.reason);
+  };
   if (parent.aborted) controller.abort(parent.reason);
   else parent.addEventListener("abort", onAbort, { once: true });
   return {

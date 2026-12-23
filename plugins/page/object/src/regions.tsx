@@ -1,5 +1,7 @@
 import type { ReactElement } from "react";
 import {
+  provenanceProps,
+  readProvenance,
   relationSources,
   targetHref,
   type UiComponentContext,
@@ -26,6 +28,8 @@ interface RegionBaseProps {
 export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
+  const Provenance = context.component("ui.provenance-badge");
+  const prov = actions ? provenanceProps(readProvenance(actions.loaded.rawEntity)) : undefined;
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
     <div data-region="title">
@@ -33,6 +37,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         variant="entity"
         title={model.title}
         breadcrumbs={<Breadcrumb items={crumbs} />}
+        {...(prov ? { badge: <Provenance {...prov} /> } : {})}
         actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
       />
     </div>

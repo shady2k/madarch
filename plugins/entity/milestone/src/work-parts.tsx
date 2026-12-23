@@ -57,7 +57,9 @@ export function StagePicker(p: {
             variant={active ? "default" : "outline"}
             size="sm"
             aria-pressed={active}
-            onClick={() => p.onSelect(item.id && active ? "" : item.id)}
+            onClick={() => {
+              p.onSelect(item.id && active ? "" : item.id);
+            }}
           >
             {item.label}
           </Button>

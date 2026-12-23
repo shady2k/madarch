@@ -164,14 +164,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
       </div>
       <div className={SCROLL_CLASS} data-section="groups">
         {visible.map((group) => (
-          <SpaceSection
-            key={group.key}
-            context={context}
-            group={group}
-            counts={counts}
-            queryHrefs={queryHrefs}
-            {...navExtra}
-          />
+          <SpaceSection key={group.key} context={context} group={group} counts={counts} queryHrefs={queryHrefs} {...navExtra} />
         ))}
       </div>
       <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />

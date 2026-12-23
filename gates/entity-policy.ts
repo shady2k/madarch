@@ -28,13 +28,14 @@ const viewEntitySpecs = (contracts: string, runtime: string) =>
   );
 
 export function entityPluginSpecs(contracts: string, runtime: string) {
-  const react = { react: "19.3.0" };
+  const react: Record<string, string> = { react: "19.3.0" };
+  const none: Record<string, string> = {};
   const existing = ["Adr", "Component", "Diagram", "Task"].map((name) => {
     const prefix = name.toLowerCase();
     const uiSym = name === "Task" ? ",taskUi,createTaskUi" : "";
     const symbols = `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}${uiSym}`;
     const dependencies = `${contracts},${runtime}${name === "Task" ? ",packages/contracts/ui" : ""}`;
-    return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies, ...(name === "Task" ? [react] : [])] as const;
+    return [`plugins/entity/${prefix}`, `@madarch/plugin-${prefix}`, symbols, dependencies, name === "Task" ? react : none] as const;
   });
   const withKind = new Set(
     "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
@@ -52,7 +53,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
       `@madarch/plugin-${prefix}`,
       `entity${name},createEntity${name}${kindSym}${uiSym}${relSym}`,
       deps,
-      ...(withUi.has(name) ? [react] : []),
+      withUi.has(name) ? react : none,
     ] as const;
   });
   return [

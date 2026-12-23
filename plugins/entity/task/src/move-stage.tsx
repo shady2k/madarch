@@ -20,7 +20,14 @@ const labelOf = (r: Row) =>
 async function loadStages(ctx: UiComponentContext, card: UiObjectCardContext, signal: AbortSignal) {
   const detail = record(await ctx.invoke("task.get", { id: card.id }, signal));
   const out = Array.isArray(detail?.outgoing) ? detail.outgoing.map((x) => record(x)).filter(Boolean) : [];
-  const parents = [...new Set(out.filter((e) => e?.relationType === "partOf" && e.active !== false).map((e) => String(e?.toId ?? "")).filter(Boolean))];
+  const parents = [
+    ...new Set(
+      out
+        .filter((e) => e?.relationType === "partOf" && e.active !== false)
+        .map((e) => (typeof e?.toId === "string" ? e.toId : ""))
+        .filter(Boolean),
+    ),
+  ];
   const hits = await Promise.all(parents.map(async (id) => ((await ctx.invoke("milestone.get", { id }, signal).catch(() => null)) ? id : "")));
   const msId = hits.filter(Boolean);
   if (msId.length !== 1) return null;
@@ -76,8 +83,17 @@ export default function MoveStageAction({ context }: UiReactComponentProps): Rea
   useEffect(() => {
     if (!ok || !card) return;
     const ctrl = new AbortController();
-    void loadStages(context, card, ctrl.signal).then((s) => !ctrl.signal.aborted && setStages(s), () => !ctrl.signal.aborted && setStages(null));
-    return () => ctrl.abort();
+    void loadStages(context, card, ctrl.signal).then(
+      (s) => {
+        if (!ctrl.signal.aborted) setStages(s);
+      },
+      () => {
+        if (!ctrl.signal.aborted) setStages(null);
+      },
+    );
+    return () => {
+      ctrl.abort();
+    };
   }, [context, card?.id, card?.revision, ok]);
   if (!ok || !card || !stages) return null;
   const [Button, Dialog] = [context.component<UiButtonProps>("ui.button"), context.component("ui.dialog")];
