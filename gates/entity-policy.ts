@@ -84,7 +84,7 @@ export function startPluginSpecs(api: string, ui: string) {
     [
       "packages/contracts/marketplace",
       "@madarch/contract-marketplace",
-      "CatalogItem,CatalogSnapshot,MarketplaceCatalog,WorkspacePlugin,marketplaceCatalog",
+      "CatalogItem,CatalogSnapshot,ContractRef,DependentContracts,MarketplaceCatalog,WorkspacePlugin,marketplaceCatalog",
       api,
     ],
     [

@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
@@ -99,6 +100,7 @@ function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
       createGraph(),
       ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: act.map(([p, token]) => ({ token, owner: p, prefix: p })),
         allowRegistration: true,

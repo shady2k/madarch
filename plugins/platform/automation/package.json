@@ -14,6 +14,12 @@
     "cron-parser": "5.10.2"
   },
   "madarch": {
-    "id": "automation-runtime"
+    "id": "automation-runtime",
+    "provides": [
+      {
+        "name": "automation.runtime",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

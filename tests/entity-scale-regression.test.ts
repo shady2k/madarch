@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph, type Change, type Graph, type Page, type Query } from "../packages/contracts/graph/src/index.ts";
@@ -138,7 +139,11 @@ async function boot() {
     plugins: [
       store.plugin,
       ...ENTITIES.map(([, , make]) => make()),
-      createOperations({ host, providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      }),
     ],
     grants: {
       "indexed-graph": { read: [], provide: [graph] },

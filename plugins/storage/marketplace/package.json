@@ -3,7 +3,13 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "marketplace-storage"
+    "id": "marketplace-storage",
+    "provides": [
+      {
+        "name": "marketplace.files",
+        "version": "1.0.0"
+      }
+    ]
   },
   "exports": {
     ".": "./src/index.ts"

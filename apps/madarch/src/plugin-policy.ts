@@ -70,5 +70,12 @@ export function runtimePluginPolicy(mode: Mode, serve: boolean) {
     ["source-excerpt", ["source.git", "graph"]],
     ["automation-operations", ["automation-runtime"]],
   ]);
-  return { required, available, defaults, dependencies };
+  return {
+    required,
+    available,
+    defaults,
+    dependencies,
+    storageReady: (id: string, contract: { readonly name: string }) =>
+      id === "postgres" && contract.name === "storage" && mode === "postgres",
+  };
 }

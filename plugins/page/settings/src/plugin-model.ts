@@ -14,6 +14,16 @@ const listPlugins = "workspace.plugins";
 
 type Category = (typeof categories)[number];
 /** Validated projection of workspace.plugins; catalog-only fields are not used here. */
+interface PluginContractRef {
+  readonly name: string;
+  readonly version: string;
+}
+
+export interface PluginDependentContracts {
+  readonly id: string;
+  readonly contracts: readonly PluginContractRef[];
+}
+
 export interface PluginEntry {
   readonly id: string;
   readonly title: string;
@@ -25,6 +35,7 @@ export interface PluginEntry {
   readonly requiredReason?: Readonly<{ en: string; ru: string }>;
   readonly enables: readonly string[];
   readonly dependents: readonly string[];
+  readonly dependentContracts?: readonly PluginDependentContracts[];
 }
 
 const isCategory = (value: unknown): value is Category => categories.some((category) => category === value);
@@ -36,6 +47,29 @@ function parseReason(value: unknown): PluginEntry["requiredReason"] {
   if (!reason) return undefined;
   const { en, ru } = reason;
   return typeof en === "string" && typeof ru === "string" ? { en, ru } : undefined;
+}
+
+function parseContracts(value: unknown): readonly PluginContractRef[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const contracts: PluginContractRef[] = [];
+  for (const entry of value) {
+    const contract = record(entry) as Partial<PluginContractRef> | undefined;
+    if (!contract || typeof contract.name !== "string" || typeof contract.version !== "string") return undefined;
+    contracts.push({ name: contract.name, version: contract.version });
+  }
+  return contracts;
+}
+
+function parseDependentContracts(value: unknown): readonly PluginDependentContracts[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const result: PluginDependentContracts[] = [];
+  for (const entry of value) {
+    const row = record(entry) as Partial<{ id: unknown; contracts: unknown }> | undefined;
+    const contracts = parseContracts(row?.contracts);
+    if (!row || typeof row.id !== "string" || !contracts) return undefined;
+    result.push({ id: row.id, contracts });
+  }
+  return result;
 }
 
 function parseIdentity(row: Partial<Record<keyof PluginEntry, unknown>>) {
@@ -59,7 +93,13 @@ function parseEntry(value: unknown): PluginEntry | null {
   const status = parseStatus(row);
   if (!identity || !status) return null;
   const requiredReason = parseReason(row.requiredReason);
-  return { ...identity, ...status, ...(requiredReason ? { requiredReason } : {}) };
+  const dependentContracts = parseDependentContracts(row.dependentContracts);
+  return {
+    ...identity,
+    ...status,
+    ...(requiredReason ? { requiredReason } : {}),
+    ...(dependentContracts ? { dependentContracts } : {}),
+  };
 }
 
 export async function readWorkspacePlugins(context: UiComponentContext): Promise<readonly PluginEntry[] | null> {
@@ -110,7 +150,19 @@ export function pluginGroups(
   pending: string | undefined,
 ): UiPluginDirectoryProps["groups"] {
   const names = new Map(all.map(({ id, title }) => [id, title]));
-  const labels = (ids: readonly string[]) => ids.map((id) => ({ id, label: names.get(id) || id }));
+  const lost = new Map(
+    all.flatMap((plugin) =>
+      (plugin.dependentContracts ?? []).map(({ id, contracts }) => [
+        `${plugin.id}\u0000${id}`,
+        contracts.map(({ name, version }) => `${name}@${version}`),
+      ]),
+    ),
+  );
+  const labels = (ids: readonly string[], owner?: string) =>
+    ids.map((id) => {
+      const contracts = owner ? lost.get(`${owner}\u0000${id}`) : undefined;
+      return { id, label: names.get(id) || id, ...(contracts?.length ? { contracts } : {}) };
+    });
   return categories.map((id) => ({
     id,
     title: categoryLabel(id),
@@ -123,7 +175,7 @@ export function pluginGroups(
           description: plugin.description,
           state: switchState(plugin, canWrite, pending),
           dependenciesToEnable: labels(plugin.enables),
-          dependents: { mode: "blocking", plugins: labels(plugin.dependents) },
+          dependents: { mode: "blocking", plugins: labels(plugin.dependents, plugin.id) },
           retainsRecords: plugin.category === "entities",
         }),
       ),

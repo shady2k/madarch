@@ -13,6 +13,16 @@
     "pg": "8.23.1"
   },
   "madarch": {
-    "id": "postgres"
+    "id": "postgres",
+    "provides": [
+      {
+        "name": "storage",
+        "version": "1.0.0"
+      },
+      {
+        "name": "eventLog",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

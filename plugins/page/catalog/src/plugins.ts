@@ -9,6 +9,11 @@ const writeOperation = "workspace.update-plugins";
 const exposes = (context: UiComponentContext, name: string) => context.operations.some((op) => op.name === name);
 export const canManagePlugins = (context: UiComponentContext) => exposes(context, writeOperation);
 
+interface DependentContract {
+  readonly id: string;
+  readonly contracts: readonly { readonly name: string; readonly version: string }[];
+}
+
 interface PluginInfo {
   readonly id: string;
   readonly title: string;
@@ -21,10 +26,36 @@ interface PluginInfo {
   readonly requiredReason?: string;
   readonly enables: readonly string[];
   readonly dependents: readonly string[];
+  readonly dependentContracts: readonly DependentContract[];
+}
+
+interface DependentRow {
+  readonly id?: unknown;
+  readonly contracts?: unknown;
+}
+
+interface ContractRow {
+  readonly name?: unknown;
+  readonly version?: unknown;
 }
 
 const strings = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+
+function dependentContracts(value: unknown): readonly DependentContract[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const row = record(entry) as DependentRow | undefined;
+    if (!row || typeof row.id !== "string" || !Array.isArray(row.contracts)) return [];
+    const contracts = row.contracts.flatMap((item) => {
+      const contract = record(item) as ContractRow | undefined;
+      return contract && typeof contract.name === "string" && typeof contract.version === "string"
+        ? [{ name: contract.name, version: contract.version }]
+        : [];
+    });
+    return contracts.length ? [{ id: row.id, contracts }] : [];
+  });
+}
 
 function localReason(raw: unknown): unknown {
   const reason = record(raw);
@@ -55,6 +86,7 @@ function readPlugin(raw: unknown): PluginInfo | undefined {
     ...(typeof requiredReason === "string" ? { requiredReason } : {}),
     enables: strings(row.enables),
     dependents: strings(row.dependents),
+    dependentContracts: dependentContracts(row.dependentContracts),
   };
 }
 
@@ -102,12 +134,22 @@ export function switchProps(
     : pending
       ? { status: "pending", enabled }
       : { status: enabled ? "enabled" : "disabled" };
-  const dependencies = (ids: readonly string[]) => ids.map((id) => ({ id, label: labels.get(id) ?? id }));
+  const contracts = new Map(
+    plugin.dependentContracts.map(({ id, contracts: refs }) => [
+      id,
+      refs.map(({ name, version }) => `${name}@${version}`),
+    ]),
+  );
+  const dependencies = (ids: readonly string[], withContracts = false) =>
+    ids.map((id) => {
+      const refs = withContracts ? contracts.get(id) : undefined;
+      return { id, label: labels.get(id) ?? id, ...(refs?.length ? { contracts: refs } : {}) };
+    });
   return {
     state,
     retainsRecords: true,
     dependenciesToEnable: dependencies(plugin.enables),
-    dependents: { mode: "blocking" as const, plugins: dependencies(plugin.dependents) },
+    dependents: { mode: "blocking" as const, plugins: dependencies(plugin.dependents, true) },
   };
 }
 

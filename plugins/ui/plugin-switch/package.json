@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.plugin-switch"
+    "id": "ui.plugin-switch",
+    "provides": [
+      {
+        "name": "ui.plugin-switch",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

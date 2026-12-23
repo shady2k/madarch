@@ -11,6 +11,7 @@ import { createEntityMilestone, entityMilestone } from "../plugins/entity/milest
 import { createEntityQuery, entityQuery } from "../plugins/entity/data-query/src/index.ts";
 import { createEntitySavedView, entitySavedView } from "../plugins/entity/saved-view/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -43,7 +44,7 @@ async function bootEnv(
       storage ?? createMemoryGraphStorage(),
       createGraph(),
       ...ALL_SPECS.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage] },
@@ -177,6 +178,7 @@ test("standalone query pagination/sort reversal and idempotent defaults", async 
       space: "ws",
     });
     assert.ok(d2.queries.every((q) => !q.created));
+    await assert.rejects(env.call("data-query.ensure-defaults", { space: "ws", unexpected: true }), /Invalid input/);
   } finally {
     await env.stop();
   }
