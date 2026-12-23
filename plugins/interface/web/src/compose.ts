@@ -34,10 +34,16 @@ export interface ComposeEnv {
   readonly invoke: UiComponentContext["invoke"];
   readonly signal: AbortSignal;
   readonly route?: readonly string[];
+  readonly activeTarget?: UiComponentContext["activeTarget"];
+  readonly activeTab?: UiComponentContext["activeTab"];
+  readonly tabState?: UiComponentContext["tabState"];
+  readonly setTabState?: UiComponentContext["setTabState"];
   readonly pages?: UiComponentContext["pages"];
   readonly reload?: () => void;
   readonly setPageTitle?: UiComponentContext["setPageTitle"];
+  readonly clearPageTitle?: UiComponentContext["clearPageTitle"];
   readonly scroll?: UiComponentContext["scroll"];
+  readonly rendererFormats?: ReadonlySet<string>;
   readonly objectExtensions?: UiComponentContext["objectExtensions"];
   readonly objectCardOptions?: UiComponentContext["objectCardOptions"];
   readonly discoveryCurrent?: boolean;
@@ -56,7 +62,6 @@ function tagInstance(el: HTMLElement, node: UiComponentNode): HTMLElement {
   el.dataset.instanceId = node.instanceId;
   return el;
 }
-
 export async function renderNodeChildren(
   node: UiComponentNode,
   env: ComposeEnv,
@@ -69,15 +74,24 @@ export async function renderNodeChildren(
   next.add(node.instanceId);
   return Promise.all(node.children.map((child) => renderNode(child, env, signal, depth + 1, next)));
 }
-
-const envExtras = (env: ComposeEnv) => ({
-  ...(env.route ? { route: env.route } : {}),
-  ...(env.pages ? { pages: env.pages } : {}),
-  ...(env.reload ? { reload: env.reload } : {}),
-  ...(env.setPageTitle ? { setPageTitle: env.setPageTitle } : {}),
-  ...(env.scroll ? { scroll: env.scroll } : {}),
-});
-
+const EXTRA_KEYS = [
+  "route",
+  "activeTarget",
+  "activeTab",
+  "tabState",
+  "setTabState",
+  "pages",
+  "reload",
+  "setPageTitle",
+  "clearPageTitle",
+  "rendererFormats",
+  "scroll",
+] as const;
+function envExtras(env: ComposeEnv): Partial<UiComponentContext> {
+  const out: Record<string, unknown> = {};
+  for (const key of EXTRA_KEYS) if (env[key] !== undefined) out[key] = env[key];
+  return out as Partial<UiComponentContext>;
+}
 function buildContext(
   node: UiComponentNode,
   env: ComposeEnv,
@@ -88,8 +102,6 @@ function buildContext(
 ): UiComponentContext {
   const next = new Set(active);
   next.add(node.instanceId);
-  const renderComponent: UiComponentContext["renderComponent"] = (child, sig) =>
-    renderNode(child, env, sig ?? signal, depth + 1, next);
   return {
     instanceId: node.instanceId,
     componentId: node.componentId,
@@ -97,7 +109,7 @@ function buildContext(
     invoke: env.invoke,
     signal,
     renderBlock: env.renderBlock,
-    renderComponent,
+    renderComponent: (child, sig) => renderNode(child, env, sig ?? signal, depth + 1, next),
     component: env.component,
     hasReactComponent: (id) => env.components.get(id)?.framework === "react",
     ...envExtras(env),
@@ -106,12 +118,7 @@ function buildContext(
     ...(resolved.children !== undefined ? { children: resolved.children } : {}),
   };
 }
-
-async function invokeComponent(
-  entry: ComponentEntry,
-  node: UiComponentNode,
-  ctx: UiComponentContext,
-): Promise<HTMLElement> {
+async function invokeComponent(entry: ComponentEntry, node: UiComponentNode, ctx: UiComponentContext) {
   try {
     const el =
       entry.framework === "react"
@@ -122,7 +129,6 @@ async function invokeComponent(
     return wrapAlert(node, `Component failed: ${node.componentId}`);
   }
 }
-
 async function prepareResolved(
   node: UiComponentNode,
   env: ComposeEnv,
@@ -138,7 +144,6 @@ async function prepareResolved(
     ...(children !== undefined ? { children } : {}),
   };
 }
-
 export async function renderNode(
   node: UiComponentNode,
   env: ComposeEnv,
@@ -146,21 +151,17 @@ export async function renderNode(
   depth = 0,
   active: ReadonlySet<string> = new Set(),
 ): Promise<HTMLElement> {
-  if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) {
-    return wrapAlert(node, t("nesting-limit"));
-  }
+  if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) return wrapAlert(node, t("nesting-limit"));
   const entry = env.components.get(node.componentId);
   if (!entry) return wrapAlert(node, `Component unavailable: ${node.componentId}`);
   const resolved = await prepareResolved(node, env, signal, depth, active);
   if (resolved.error) return wrapAlert(node, resolved.error);
   return invokeComponent(entry, node, buildContext(node, env, signal, depth, active, resolved));
 }
-
 type DomPageRender = (
   p: UiPageDefinition,
   r: UiComponentContext["renderComponent"],
 ) => HTMLElement | Promise<HTMLElement>;
-
 export async function renderPage(entry: PageEntry, env: ComposeEnv): Promise<HTMLElement> {
   const renderChild: UiComponentContext["renderComponent"] = (node, sig) => renderNode(node, env, sig ?? env.signal);
   if (entry.render) {
@@ -174,7 +175,6 @@ export async function renderPage(entry: PageEntry, env: ComposeEnv): Promise<HTM
   }
   const container = element("div", undefined, "ui-page");
   container.dataset.pageId = entry.page.id;
-  const rendered = await Promise.all(entry.page.nodes.map((node) => renderNode(node, env, env.signal)));
-  container.append(...rendered);
+  container.append(...(await Promise.all(entry.page.nodes.map((node) => renderNode(node, env, env.signal)))));
   return container;
 }

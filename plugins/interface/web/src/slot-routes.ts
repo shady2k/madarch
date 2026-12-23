@@ -1,6 +1,19 @@
-import type { UiPageDefaultRule, UiPageRoute } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext, type UiPageDefaultRule, type UiPageRoute } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
 import { selectPath } from "./binding.ts";
+
+export function collectNavPages(pages: ReadonlyMap<string, PageEntry>): NonNullable<UiComponentContext["pages"]> {
+  const seen = new Set<string>();
+  const out: { readonly pageId: string; readonly href: string; readonly page: PageEntry["page"] }[] = [];
+  for (const e of pages.values()) {
+    const p = e.page.route?.prefix;
+    if (p && !seen.has(p) && matchRoutePage(pages, [p]) === e) {
+      seen.add(p);
+      out.push({ pageId: e.pageId, href: hashHref(p), page: e.page });
+    }
+  }
+  return out;
+}
 
 async function matchesDefaultRule(rule: UiPageDefaultRule, env: ComposeEnv): Promise<boolean> {
   if (!rule.when) return true;
@@ -21,7 +34,7 @@ async function pickDefaultPage(pages: ReadonlyMap<string, PageEntry>, env: Compo
   return [...pages.values()].find((e) => pageAllowed(e, env.operations));
 }
 
-export function matchRoutePage(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[]): PageEntry | undefined {
+function matchRoutePage(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[]): PageEntry | undefined {
   const prefix = parts[0];
   if (!prefix) return undefined;
   const matches = (route: UiPageRoute | undefined) =>
@@ -29,9 +42,23 @@ export function matchRoutePage(pages: ReadonlyMap<string, PageEntry>, parts: rea
   return [...pages.values()].find(({ page }) => matches(page.route));
 }
 
+function matchLegacyObject(pages: ReadonlyMap<string, PageEntry>, opName: string, env: ComposeEnv) {
+  const matches = env.operations.filter((op) => op.name === opName && Boolean(op.entityKind));
+  return matches.length === 1 ? pages.get("object") : undefined;
+}
+
+function matchObjectEntry(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[], env: ComposeEnv) {
+  const [head, second, third] = parts;
+  if (parts.length !== 3 || !second || !third) return undefined;
+  if (head === "object") return pages.get("object");
+  return head === "collection" ? matchLegacyObject(pages, second, env) : undefined;
+}
+
 async function matchRouteEntry(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[], env: ComposeEnv) {
   const [head, second] = parts;
-  if (head === "page" && second) return pages.get(second);
+  if (head === "page" && second && parts.length === 2) return pages.get(second);
+  const obj = matchObjectEntry(pages, parts, env);
+  if (obj || head === "object") return obj;
   return head ? matchRoutePage(pages, parts) : pickDefaultPage(pages, env);
 }
 
