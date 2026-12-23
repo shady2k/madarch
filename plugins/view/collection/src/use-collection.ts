@@ -106,17 +106,9 @@ function buildFacets(
   const owner = target.owner ?? target.prefix;
   return columns.flatMap(({ name: id }) => {
     const vals = [...new Set(rows.map((r) => (typeof r[id] === "string" ? r[id].trim() : "")).filter(Boolean))];
-    return vals.length
-      ? [
-          {
-            id,
-            label: ownerFieldLabel(owner, target.metadata.locales, id),
-            options: vals
-              .slice(0, 8)
-              .map((value) => ({ value, label: enumLabel(owner, target.metadata.locales, value) })),
-          },
-        ]
-      : [];
+    if (!vals.length) return [];
+    const options = vals.slice(0, 8).map((v) => ({ value: v, label: enumLabel(owner, target.metadata.locales, v) }));
+    return [{ id, label: ownerFieldLabel(owner, target.metadata.locales, id), options }];
   });
 }
 
@@ -129,17 +121,24 @@ function filterRows(rows: readonly Record<string, unknown>[], state: FilterState
   });
 }
 
+const initFilter = (tabState?: UiComponentContext["tabState"]): FilterState =>
+  tabState && (tabState.search !== undefined || tabState.filters !== undefined)
+    ? { query: tabState.search ?? "", facets: tabState.filters ?? {} }
+    : readFilter();
+
 export function useFilterController(
   rows: readonly Record<string, unknown>[] | null,
   target: ResolvedCollection,
   columns: readonly { readonly name: string }[] = [],
+  context?: UiComponentContext,
 ) {
-  const [filter, setFilter] = useState<FilterState>(readFilter);
+  const [filter, setFilter] = useState<FilterState>(() => initFilter(context?.tabState));
   const facets = useMemo(() => (rows ? buildFacets(rows, target, columns) : []), [rows, target, columns]);
   const matches = useMemo(() => (rows ? filterRows(rows, filter) : []), [rows, filter]);
   const onFilterChange = (next: FilterState) => {
     setFilter(next);
     writeFilter(next);
+    context?.setTabState?.({ search: next.query, filters: next.facets });
   };
   return { filter, facets, matches, onFilterChange };
 }
@@ -147,14 +146,13 @@ export function useFilterController(
 const optArr = (v: unknown) => (Array.isArray(v) ? v : undefined);
 const optProp = (key: string, value: unknown) => (value ? { [key]: value } : {});
 const tableConfigProps = (context?: UiComponentContext) => {
-  const table = record(context?.props?.table);
+  const t = record(context?.props?.table);
   return {
-    ...optProp("badgeColumns", optArr(table?.badgeColumns)),
-    ...optProp("mobileColumns", optArr(table?.mobileColumns)),
+    ...optProp("badgeColumns", optArr(t?.badgeColumns)),
+    ...optProp("mobileColumns", optArr(t?.mobileColumns)),
     ...optProp("statusVariants", record(context?.props?.statusVariants)),
   };
 };
-
 export function buildTableProps(
   target: ResolvedCollection,
   matches: readonly Record<string, unknown>[],
@@ -171,8 +169,8 @@ export function buildTableProps(
     rows: matches,
     stickyHeader: true,
     operation: target.operation,
-    ...(titleField ? { titleField } : {}),
-    ...(target.metadata.detail?.idField ? { idField: target.metadata.detail.idField } : {}),
+    ...optProp("titleField", titleField),
+    ...optProp("idField", target.metadata.detail?.idField),
     ...tableConfigProps(context),
   };
 }

@@ -141,7 +141,7 @@ void test("OpenPageTabs uses pageTitles prop and ignores window event", async ()
     await SharedReact.act(() => {
       window.dispatchEvent(new CustomEvent("madarch:page-title", { detail: { routeKey, title: "Текущая веха" } }));
     });
-    assert.equal(root.querySelector('[role="tab"]')?.textContent, "Вехи · milestone-5fccc9bbd1");
+    assert.equal(root.querySelector('[role="tab"]')?.textContent, "Веха · milestone-5fccc9bbd1");
     await SharedReact.act(() => {
       const Wrap = () => OpenPageTabs({ context: ctx, route, activePage, pageTitles: { [routeKey]: "Текущая веха" } });
       root.replaceChildren(mountReactComponent(Wrap, ctx));

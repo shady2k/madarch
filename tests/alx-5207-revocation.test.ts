@@ -215,7 +215,7 @@ async function verifyDelayedRevocation(
   assertUnavailableAlert(app.host);
   assert.doesNotMatch(mainText(app.host), /Second Task/);
   assert.equal(editButton(app.host), undefined);
-  assert.deepEqual(tabLabels(app.host), ["Tasks · t-1", "Tasks · t-2"]);
+  assert.deepEqual(tabLabels(app.host), ["Object · t-1", "Object · t-2"]);
   await app.navigate(hashHref("collection", "task.list", "t-1"));
   assertUnavailableAlert(app.host);
   assert.doesNotMatch(mainText(app.host), /First Task/);

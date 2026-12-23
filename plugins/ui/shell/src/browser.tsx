@@ -54,8 +54,11 @@ function shortBuildSha(raw: string | undefined): string | undefined {
 function shellRouteProps(currentRoute: readonly string[] | undefined, raw: UiShellProps) {
   return {
     ...(currentRoute ? { currentRoute } : {}),
+    ...(raw.activeTab ? { activeTab: raw.activeTab } : {}),
     ...(raw.activePage ? { activePage: raw.activePage } : {}),
     ...(raw.pageTitles ? { pageTitles: raw.pageTitles } : {}),
+    ...(raw.onSelectTab ? { onSelectTab: raw.onSelectTab } : {}),
+    ...(raw.onCloseTab ? { onCloseTab: raw.onCloseTab } : {}),
   };
 }
 

@@ -1,8 +1,12 @@
 import { t } from "./messages.ts";
 import type { UiToken } from "@madarch/contract-ui";
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { localizationAssets, localizationAssetPath } from "@madarch/contract-localization";
 import { operations } from "@madarch/contract-operations";
+import type { Operations } from "@madarch/contract-operations";
+import { auth } from "@madarch/contract-auth";
+import { mcp as mcpToken } from "@madarch/contract-mcp";
+import type { McpRoute } from "./mcp-route.ts";
 import { handler, type Assets, type WebHost } from "./http.ts";
 import { FACET_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
@@ -66,14 +70,20 @@ async function collectInto(
   host.collectPrebuilt?.(built);
 }
 
-export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localization = false): Plugin {
+function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boolean) {
+  const localized = localization ? [localizationAssets.name] : [];
+  const mcpTokens = mcp ? [auth.name, mcpToken.name] : [];
+  return [...tokens, ...localized, ...mcpTokens];
+}
+
+export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localization = false, mcp = false): Plugin {
   const tokens = [...slots];
   return {
     manifest: {
       id: "web",
       description: t("operations-browser-and-http-gateway"),
       requires: [operations.name],
-      optional: localization ? [...tokens, localizationAssets.name] : tokens,
+      optional: webOptional(tokens, localization, mcp),
       provides: [],
     },
     async setup(ctx) {
@@ -87,12 +97,13 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
       const ui = liveAssets(host, slotValues);
       const hostname = listenerHost(host);
       const origin = bindOrigin(host, hostname, host.port);
+      const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
       ctx.effect(() => {
         const server = Bun.serve({
           port: host.port,
           hostname,
           maxRequestBodySize: 1024 * 1024,
-          fetch: handler(host, assets, ops, origin, ui, hasLocalization),
+          fetch: handler(host, assets, ops, origin, ui, hasLocalization, route),
         });
         ctx.log.log("web.listening", { origin });
         return () => {
@@ -101,6 +112,15 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
         };
       });
     },
+  };
+}
+
+function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: string): McpRoute {
+  return {
+    ops,
+    services: { auth: () => ctx.get(auth), mcp: () => ctx.get(mcpToken) },
+    ...(host.mcpScope ? { scope: host.mcpScope } : {}),
+    metadataUrl: `https://${new URL(origin).host}/.well-known/oauth-protected-resource`,
   };
 }
 
