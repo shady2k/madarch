@@ -136,4 +136,4 @@ export {
   type UiRelationSourceMap,
 } from "./type-presentation.ts";
 
-export type { UiActiveTab } from "./target.ts";
+export { parseTarget, targetHref, targetKey, type UiActiveTab, type UiTabState, type UiTarget } from "./target.ts";

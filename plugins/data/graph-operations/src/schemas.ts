@@ -1,34 +1,20 @@
 import { z } from "zod";
 export const DEFAULT_KINDS = ["support", "revoke"] as const;
 const isoDate = z.iso.datetime({ offset: true });
-export const readSchema = z
-  .object({
-    cursor: z.string().min(1).optional(),
-    limit: z.number().int().positive().max(1000).optional(),
-    asOf: isoDate.optional(),
-  })
-  .strict();
+const cursorOpt = z.string().min(1).optional();
+const limitOpt = z.number().int().positive().max(1000).optional();
+export const readSchema = z.object({ cursor: cursorOpt, limit: limitOpt, asOf: isoDate.optional() }).strict();
+const fact = z.unknown().refine((v) => v !== undefined, "Fact required");
 const supportChangeSchema = z
   .object({
     kind: z.literal("support"),
-    value: z
-      .object({
-        id: z.string().min(1),
-        fact: z.unknown().refine((v) => v !== undefined, "Fact required"),
-        validFrom: isoDate,
-      })
-      .strict(),
+    value: z.object({ id: z.string().min(1), fact, validFrom: isoDate }).strict(),
   })
   .strict();
 const revokeChangeSchema = z
   .object({
     kind: z.literal("revoke"),
-    value: z
-      .object({
-        id: z.string().min(1),
-        revokedAt: isoDate,
-      })
-      .strict(),
+    value: z.object({ id: z.string().min(1), revokedAt: isoDate }).strict(),
   })
   .strict();
 const KIND_SCHEMAS = {
