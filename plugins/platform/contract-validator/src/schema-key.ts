@@ -19,7 +19,8 @@ function canonicalData(value: unknown): unknown {
 
 function schemaMember(key: string, value: unknown): unknown {
   if (key === "items") return canonicalSchema(value);
-  if (key === "properties" && isRecord(value)) return sortedRecord(value, (name) => canonicalSchema(value[name]));
+  if (["properties", "definitions", "patternProperties"].includes(key) && isRecord(value))
+    return sortedRecord(value, (name) => canonicalSchema(value[name]));
   if (key === "anyOf" && Array.isArray(value)) return value.map(canonicalSchema);
   return canonicalData(value);
 }
