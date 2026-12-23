@@ -12,15 +12,7 @@ import { RuleEditor } from "./editor.tsx";
 import { usePage, type Page } from "./model.ts";
 import { filterLabelOf, latestRuns, visible } from "./list-model.ts";
 import { t } from "./messages.ts";
-import {
-  available,
-  EmptyState,
-  fText,
-  RuleRow,
-  RunRow,
-  type Bindings,
-  type Row,
-} from "./rows.tsx";
+import { available, EmptyState, fText, RuleRow, RunRow, type Bindings, type Row } from "./rows.tsx";
 
 type ViewProps = { readonly ctx: UiComponentContext; readonly b: Bindings; readonly page: Page };
 const startRun = (b: Bindings, page: Page) => (r: Row) => {

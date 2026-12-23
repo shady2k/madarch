@@ -1,8 +1,4 @@
-import {
-  normalizeTranslationLanguages,
-  parseOptionalContentLanguage,
-  parseOptionalTimeZone,
-} from "./language.ts";
+import { normalizeTranslationLanguages, parseOptionalContentLanguage, parseOptionalTimeZone } from "./language.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -64,8 +60,14 @@ export function parseUpdateSettings(input: unknown) {
   if (hasUnknownSetting(input)) throw new Error("Unexpected settings field");
   const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
   const timeZone = parseOptionalTimeZone(input.timeZone);
-  const translationLanguages = normalizeSettingList(parseStringList(input.translationLanguages, "translationLanguages"));
+  const translationLanguages = normalizeSettingList(
+    parseStringList(input.translationLanguages, "translationLanguages"),
+  );
   if (contentLanguage === undefined && translationLanguages === undefined && timeZone === undefined)
     throw new Error("Expected at least one setting");
-  return { ...pick("contentLanguage", contentLanguage), ...pick("timeZone", timeZone), ...pick("translationLanguages", translationLanguages) };
+  return {
+    ...pick("contentLanguage", contentLanguage),
+    ...pick("timeZone", timeZone),
+    ...pick("translationLanguages", translationLanguages),
+  };
 }

@@ -1,11 +1,6 @@
 import type { ReactElement } from "react";
 import { messages } from "@madarch/contract-i18n";
-import type {
-  UiButtonProps,
-  UiComponentContext,
-  UiInputProps,
-  UiPluginDirectoryProps,
-} from "@madarch/contract-ui";
+import type { UiButtonProps, UiComponentContext, UiInputProps, UiPluginDirectoryProps } from "@madarch/contract-ui";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
 import { SelectionRow } from "./selection-row.tsx";
@@ -20,11 +15,7 @@ type Props = {
   readonly onSelectAll: () => void;
   readonly onClear: () => void;
 };
-function SelectionSearch({
-  context,
-  query,
-  onQuery,
-}: Pick<Props, "context" | "query" | "onQuery">): ReactElement {
+function SelectionSearch({ context, query, onQuery }: Pick<Props, "context" | "query" | "onQuery">): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
   return (
     <Input

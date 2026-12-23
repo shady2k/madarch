@@ -5,12 +5,7 @@ import { dispatchSchema, idSchema } from "./automation.operation-schemas.ts";
 import { AUTO_LOC, binding, operation } from "./operations-factory.ts";
 import { parseDispatch, parseId } from "./rule-input.ts";
 import { reads } from "./rule-operations.ts";
-import {
-  ownedRule,
-  type ResolvePermissions,
-  type ResolveWorkflows,
-  writes,
-} from "./write-operations.ts";
+import { ownedRule, type ResolvePermissions, type ResolveWorkflows, writes } from "./write-operations.ts";
 
 export const automationOperations: ServiceToken<O.OperationProvider> = {
   name: "operations.provider.automation",

@@ -6,7 +6,11 @@ import { parseEmpty, parseRevision, parseRule, parseUpdate, validateRule } from 
 
 export type ResolveWorkflows = (workspaceId: string) => readonly A.AutomationWorkflow[];
 export type ResolvePermissions = (context: O.OperationContext) => readonly string[];
-export async function ownedRule(store: A.AutomationStore, id: string, ctx: O.OperationContext): Promise<A.AutomationRule> {
+export async function ownedRule(
+  store: A.AutomationStore,
+  id: string,
+  ctx: O.OperationContext,
+): Promise<A.AutomationRule> {
   const rule = await store.getRule(ctx.workspaceId, id, ctx.signal);
   if (rule?.principalId !== ctx.principal.id) throw new Error("Automation rule not found");
   return rule;
