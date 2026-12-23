@@ -1,0 +1,75 @@
+import { createElement, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
+import { cn, type UiPageHeaderProps, type UiReactComponentProps } from "@madarch/contract-ui";
+
+const HEADING_SIZE = "!text-[21px] min-[741px]:!text-[26px]";
+const SANS_HEADING = "![font-family:var(--font-sans)] !text-[24px] !leading-[1.25]";
+const SERIF_HEADING = `leading-[var(--fs-h1-line)] [font-family:var(--font-serif)] ${HEADING_SIZE}`;
+
+const hasMarginOverride = (cls: unknown): boolean => typeof cls === "string" && /(?:^|\s)!?(?:m|my|mb)-/.test(cls);
+
+const headingClass = (raw: UiPageHeaderProps): string =>
+  cn(
+    "m-0 break-words [overflow-wrap:anywhere] font-semibold tracking-[-0.02em] text-ink",
+    raw.titleStyle === "sans" ? SANS_HEADING : SERIF_HEADING,
+    Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
+  );
+
+function PageHeadline({
+  raw,
+  inlineBadge,
+}: {
+  readonly raw: UiPageHeaderProps;
+  readonly inlineBadge: boolean;
+}): ReactElement {
+  return (
+    <div className={cn("page-headline flex flex-wrap items-center justify-between", raw.compact ? "!gap-1" : "gap-3")}>
+      <div className={cn("page-heading flex min-w-0 flex-wrap items-center", raw.compact ? "!gap-1" : "gap-2")}>
+        <h1 className={headingClass(raw)}>{raw.title}</h1>
+        {raw.titleControl ? (raw.titleControl as ReactNode) : null}
+        {inlineBadge && raw.badge ? (raw.badge as ReactNode) : null}
+      </div>
+      {raw.actions ? <div className="flex flex-wrap items-center gap-2">{raw.actions as ReactNode}</div> : null}
+    </div>
+  );
+}
+
+function HeaderMeta({
+  raw,
+  badgeAbove,
+}: {
+  readonly raw: UiPageHeaderProps;
+  readonly badgeAbove: boolean;
+}): ReactElement | null {
+  if (!raw.breadcrumbs && !(badgeAbove && raw.badge)) return null;
+  if (!badgeAbove || !raw.badge) return raw.breadcrumbs ? <>{raw.breadcrumbs as ReactNode}</> : null;
+  return (
+    <div className="page-header-meta flex flex-wrap items-center gap-2">
+      {raw.breadcrumbs ? (raw.breadcrumbs as ReactNode) : null}
+      {raw.badge as ReactNode}
+    </div>
+  );
+}
+
+export default function PageHeaderPlugin({ context, props }: UiReactComponentProps<UiPageHeaderProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiPageHeaderProps;
+  const badgeAbove = raw.badgePosition === "above";
+  const headerClass = cn(
+    !hasMarginOverride(raw.className) && "mb-6",
+    "flex flex-col gap-2",
+    raw.variant === "entity" && "page-header-entity",
+    raw.className,
+  );
+  return createElement(
+    "header",
+    { className: headerClass } as HTMLAttributes<HTMLElement>,
+    <HeaderMeta raw={raw} badgeAbove={badgeAbove} />,
+    <PageHeadline raw={raw} inlineBadge={!badgeAbove} />,
+    raw.lead ? (
+      <div className="page-header-lead m-0 max-w-[var(--prose)] text-body leading-[1.6] text-ink [overflow-wrap:anywhere]">
+        {raw.lead as ReactNode}
+      </div>
+    ) : null,
+    raw.description ? <p className="m-0 text-small text-secondary">{raw.description}</p> : null,
+    raw.children ? (raw.children as ReactNode) : null,
+  );
+}

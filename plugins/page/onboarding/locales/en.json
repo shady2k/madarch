@@ -1,0 +1,20 @@
+{
+  "action-failed": "Action failed.",
+  "an-empty-workspace-with-no-preset-entities": "An empty workspace with no preset entities.",
+  "create-a-workspace": "Create a workspace",
+  "create-from-template": "Create from template",
+  "from-scratch": "From scratch",
+  "from-template": "From template",
+  "how-would-you-like-to-start": "How would you like to start?",
+  "loading": "Loading…",
+  "my-workspace": "My workspace",
+  "no-saved-workspaces-yet": "No saved workspaces yet.",
+  "no-templates-found": "No templates found.",
+  "onboarding": "Onboarding",
+  "open-existing-workspace": "Open existing workspace",
+  "open-name": "Open: {{name}}",
+  "template": "Template",
+  "working": "Working",
+  "workspace": "Workspace",
+  "workspace-name": "Workspace name"
+}

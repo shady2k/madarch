@@ -1,0 +1,164 @@
+import { useState, type ReactElement } from "react";
+import {
+  type QuerySort,
+  type UiCollectionViewProps,
+  type UiComponentContext,
+  type UiReactComponentProps,
+  type ViewSpec,
+} from "@madarch/contract-ui";
+import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
+import { FilterPanel, SortPanel } from "./panels.tsx";
+import { PaginationBar } from "./save-bar.tsx";
+import { ContentView } from "./views.tsx";
+
+function resolveColumns(raw: UiCollectionViewProps, settings: ViewSpec): readonly string[] {
+  if (settings.columns?.length) return settings.columns;
+  const fallback = raw.fields.slice(0, 6).map((f) => f.key);
+  if (fallback.length) return fallback;
+  return raw.data.rows[0] ? Object.keys(raw.data.rows[0]).slice(0, 6) : [];
+}
+
+function toggleSort(current: QuerySort | undefined, field: string): QuerySort {
+  return current?.field === field
+    ? { field, direction: current.direction === "asc" ? "desc" : "asc" }
+    : { field, direction: "asc" };
+}
+
+function withoutFilter(spec: ViewSpec): ViewSpec {
+  const { filter, ...rest } = spec;
+  void filter;
+  return rest;
+}
+
+function withoutSort(spec: ViewSpec): ViewSpec {
+  const { sort, ...rest } = spec;
+  void sort;
+  return rest;
+}
+
+function ActiveSubPanel(p: {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionViewProps;
+  readonly settings: ViewSpec;
+  readonly panel: ToolPanel;
+  readonly onReplace: (next: ViewSpec) => void;
+}): ReactElement | null {
+  if (p.panel === "filters") {
+    return (
+      <FilterPanel
+        context={p.context}
+        fields={p.raw.fields}
+        onApply={(filter) => {
+          p.onReplace(filter ? { ...p.settings, filter } : withoutFilter(p.settings));
+        }}
+      />
+    );
+  }
+  if (p.panel === "sort") {
+    return (
+      <SortPanel
+        context={p.context}
+        fields={p.raw.fields}
+        {...(p.settings.sort ? { sort: p.settings.sort } : {})}
+        onChange={(sort) => {
+          p.onReplace(sort ? { ...p.settings, sort } : withoutSort(p.settings));
+        }}
+      />
+    );
+  }
+  return null;
+}
+
+interface BodyProps {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionViewProps;
+  readonly settings: ViewSpec;
+  readonly columns: readonly string[];
+  readonly showInspector: boolean;
+  readonly emit: (patch: Partial<ViewSpec>) => void;
+  readonly onClose: () => void;
+}
+
+function CollectionBody(p: BodyProps): ReactElement {
+  const { raw, settings } = p;
+  const onSort = (f: string) => {
+    p.emit({ sort: toggleSort(settings.sort, f) });
+  };
+  const onPage = (offset: number) => {
+    raw.onIntent({ kind: "page", offset });
+  };
+  const pageProps = {
+    context: p.context,
+    offset: raw.state.offset,
+    limit: raw.state.limit,
+    total: raw.data.total,
+    busy: raw.state.busy,
+    onPage,
+  };
+  const inspProps = { context: p.context, raw, settings, columns: p.columns, onPreview: p.emit, onClose: p.onClose };
+  return (
+    <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
+      <div className="min-w-0 flex-1">
+        <ContentView context={p.context} raw={raw} settings={settings} columns={p.columns} onSort={onSort} />
+        <PaginationBar {...pageProps} />
+      </div>
+      {p.showInspector ? <InspectorSlot {...inspProps} /> : null}
+    </div>
+  );
+}
+
+function useCollectionUiState(raw: UiCollectionViewProps) {
+  const [panel, setPanel] = useState<ToolPanel>(null);
+  const [saving, setSaving] = useState(false);
+  const settings: ViewSpec = raw.data.view ?? {};
+  const columns = resolveColumns(raw, settings);
+  const emit = (patch: Partial<ViewSpec>) => {
+    raw.onIntent({ kind: "preview", settings: { ...settings, ...patch } });
+  };
+  const replace = (next: ViewSpec) => {
+    raw.onIntent({ kind: "preview", settings: next });
+  };
+  const toggleSave = () => {
+    setSaving((v) => !v);
+  };
+  const togglePanel = (n: Exclude<ToolPanel, null>) => {
+    setPanel((c) => (c === n ? null : n));
+  };
+  const closePanel = () => {
+    setPanel(null);
+  };
+  return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
+}
+
+export default function CollectionViewComponent({
+  context,
+  props,
+}: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
+  const raw = (props ?? context.props) as UiCollectionViewProps;
+  const s = useCollectionUiState(raw);
+  const showInspector = s.panel === "columns" || s.panel === "view";
+  return (
+    <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
+      <CollectionHeader
+        context={context}
+        raw={raw}
+        settings={s.settings}
+        columns={s.columns}
+        panel={s.panel}
+        saving={s.saving}
+        onToggleSave={s.toggleSave}
+        onTogglePanel={s.togglePanel}
+      />
+      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
+      <CollectionBody
+        context={context}
+        raw={raw}
+        settings={s.settings}
+        columns={s.columns}
+        showInspector={showInspector}
+        emit={s.emit}
+        onClose={s.closePanel}
+      />
+    </div>
+  );
+}

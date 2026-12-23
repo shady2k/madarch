@@ -1,0 +1,68 @@
+const MAX_JSON_DEPTH = 64;
+
+function isPlainObject(value: object): boolean {
+  const proto = Reflect.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function assertDataDescriptors(value: object, path: string, keys: readonly string[], expectedOwnKeys: number): void {
+  if (Reflect.ownKeys(value).length !== expectedOwnKeys)
+    throw new Error(`${path} must contain only enumerable data fields`);
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || descriptor.get !== undefined || descriptor.set !== undefined || !descriptor.enumerable) {
+      throw new Error(`${path}.${key} must be a data property`);
+    }
+  }
+}
+
+function isJsonPrimitive(value: unknown): value is null | string | boolean {
+  return value === null || typeof value === "string" || typeof value === "boolean";
+}
+
+function assertFiniteJsonNumber(value: number, path: string): void {
+  if (!Number.isFinite(value)) throw new Error(`${path} must be a finite number`);
+}
+
+function walkArray(value: readonly unknown[], path: string, depth: number, seen: Set<object>): void {
+  if (Reflect.ownKeys(value).length !== value.length + 1) throw new Error(`${path} must be a dense JSON array`);
+  for (let index = 0; index < value.length; index++) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || descriptor.get !== undefined || descriptor.set !== undefined || !descriptor.enumerable) {
+      throw new Error(`${path}[${String(index)}] must be a data property`);
+    }
+  }
+  for (let index = 0; index < value.length; index++) {
+    walkJson(value[index], `${path}[${String(index)}]`, depth + 1, seen);
+  }
+}
+
+function walkRecord(value: object, path: string, depth: number, seen: Set<object>): void {
+  if (!isPlainObject(value)) throw new Error(`${path} must be a plain object`);
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  assertDataDescriptors(value, path, keys, keys.length);
+  for (const key of keys) walkJson(record[key], `${path}.${key}`, depth + 1, seen);
+}
+
+function walkJson(value: unknown, path: string, depth: number, seen: Set<object>): void {
+  if (depth > MAX_JSON_DEPTH) throw new Error(`${path} exceeds maximum JSON depth`);
+  if (isJsonPrimitive(value)) return;
+  if (typeof value === "number") {
+    assertFiniteJsonNumber(value, path);
+    return;
+  }
+  if (typeof value !== "object") throw new Error(`${path} must be JSON data`);
+  if (seen.has(value)) throw new Error(`${path} must not be cyclic`);
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) walkArray(value, path, depth, seen);
+    else walkRecord(value, path, depth, seen);
+  } finally {
+    seen.delete(value);
+  }
+}
+
+export function assertJsonData(value: unknown, path = "$"): void {
+  walkJson(value, path, 0, new Set<object>());
+}

@@ -1,0 +1,76 @@
+import type { OperationDescriptor as D, OperationScope, OperationSpec } from "@madarch/contract-operations";
+export type OperationBase = { readonly owner: string; readonly prefix: string };
+export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & {
+  scope: OperationScope;
+  mode: "read" | "write";
+  parse: (i: unknown) => unknown;
+  descriptor: D;
+};
+const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/];
+export const assertBindingId = (b: OperationBase): void => {
+  if (!IDENT_RE.test(b.owner) || !IDENT_RE.test(b.prefix)) throw new Error(`Invalid provider binding: ${b.owner}`);
+};
+const assertStr = (v: unknown, l: string, n: string, ns = false) => {
+  if (typeof v !== "string" || !v.trim() || (ns && /\s/.test(v))) throw new Error(`Invalid operation ${l}: ${n}`);
+};
+function compileValidator(name: string, schema: unknown): (input: unknown) => unknown {
+  if (!schema || typeof schema !== "object") throw new Error(`Invalid input schema for operation: ${name}`);
+  const raw = (schema as { parse?: unknown }).parse;
+  if (typeof raw !== "function") throw new Error(`Invalid input schema for operation: ${name}`);
+  return (input: unknown): unknown => (raw as (this: unknown, i: unknown) => unknown).call(schema, input);
+}
+const jsonReplacer = (_k: string, v: unknown): unknown => {
+  if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw new Error("Non-JSON value");
+  return v;
+};
+const freeze = (v: unknown): unknown =>
+  v !== null && typeof v === "object"
+    ? (Object.values(v as Record<string, unknown>).forEach(freeze), Object.freeze(v))
+    : v;
+const cloneEx = (name: string, value: unknown): unknown => {
+  const raw = JSON.stringify(value, jsonReplacer);
+  if (typeof raw !== "string") throw new Error(`Invalid operation inputExample: ${name}`);
+  return freeze(JSON.parse(raw) as unknown);
+};
+function buildDescriptor(b: OperationBase, s: OperationSpec): D {
+  if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
+  if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
+  const ex = s.inputExample === undefined ? undefined : cloneEx(s.name, s.inputExample);
+  const col = s.collection && s.mode !== "write" ? cloneEx(s.name, s.collection) : undefined;
+  const optional = {
+    entityKind: s.entityKind,
+    objectRole: s.objectRole,
+    inputDescription: s.inputDescription,
+    inputExample: ex,
+    collection: col,
+  };
+  const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
+  return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });
+}
+const hasExplicitInvalid = (value: unknown, allowed: readonly string[]): boolean =>
+  value !== undefined && (typeof value !== "string" || !allowed.includes(value));
+function checkExplicitRoleFields(s: OperationSpec): void {
+  if (hasExplicitInvalid(s.mode, ["read", "write"])) throw new Error(`Invalid operation mode: ${s.name}`);
+  if (hasExplicitInvalid(s.scope, ["app", "workspace"])) throw new Error(`Invalid operation scope: ${s.name}`);
+}
+function checkObjectRole(s: OperationSpec, mode: "read" | "write", scope: OperationScope): void {
+  const role = s.objectRole;
+  if (role === undefined) return;
+  checkExplicitRoleFields(s);
+  const valid = mode === "write" ? role === "save-view" : ["blocks", "rows", "views"].some((v) => v === role);
+  if (!valid || scope !== "workspace" || (role === "rows" && !s.entityKind))
+    throw new Error(`Invalid object role: ${s.name}`);
+}
+export function compileSpec(b: OperationBase, s: OperationSpec): CompiledOperation {
+  if (!s.name.startsWith(`${b.prefix}.`) || !OP_RE.test(s.name)) throw new Error(`Invalid operation name: ${s.name}`);
+  assertStr(s.description, "description", s.name);
+  assertStr(s.permission, "permission", s.name, true);
+  if (typeof s.handler !== "function") throw new Error(`Invalid operation handler: ${s.name}`);
+  const scope: unknown = s.scope ?? "workspace";
+  if (scope !== "app" && scope !== "workspace") throw new Error(`Invalid operation scope: ${s.name}`);
+  const mode = s.mode === "write" ? "write" : "read";
+  checkObjectRole(s, mode, scope);
+  const parse = compileValidator(s.name, s.inputSchema);
+  const descriptor = buildDescriptor(b, s);
+  return Object.freeze({ permission: s.permission, scope, mode, parse, handler: s.handler, descriptor });
+}

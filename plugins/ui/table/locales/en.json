@@ -1,0 +1,7 @@
+{
+  "no-matching-records": "No matching records.",
+  "details": "Details",
+  "copy-key": "Copy key",
+  "records_one": "{{count}} record",
+  "records_other": "{{count}} records"
+}

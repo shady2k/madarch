@@ -1,0 +1,157 @@
+import { useCallback, useMemo, useState, type ReactElement } from "react";
+import {
+  selectLayout,
+  type LayoutAvailable,
+  type UiAlertProps,
+  type UiComponentContext,
+  type UiObjectCardContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
+import type { ObjectEditActions } from "./edit-actions.tsx";
+import { BaseLayoutView, CustomLayoutView, LayoutErrorBoundary, PageFallbackAlert } from "./layout-renderer.tsx";
+import { t } from "./messages.ts";
+import type { LoadedObjectModel } from "./model.ts";
+import { computeAvailable, useObjectLoader, useReadingLanguage, useTitleSync } from "./use-object-model.ts";
+
+function layoutCacheKey(loaded: LoadedObjectModel, available: LayoutAvailable): string {
+  const { model } = loaded;
+  const exts = [...available.extensions].sort().join(",");
+  const fmts = [...available.formats].sort().join(",");
+  return `${model.ref.entityKind}:${model.ref.id}:${String(model.revision)}:${model.schema.layout?.version ?? "base"}:${exts}:${fmts}`;
+}
+
+function makeCardContext(
+  loaded: LoadedObjectModel,
+  operations: UiComponentContext["operations"],
+  reload: () => void,
+): UiObjectCardContext {
+  const { model } = loaded;
+  return {
+    entityKind: model.ref.entityKind,
+    id: model.ref.id,
+    revision: model.revision,
+    availableOperations: operations.map((o) => o.name),
+    reload,
+  };
+}
+
+function LayoutSwitch(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly available: LayoutAvailable;
+  readonly layoutKey: string;
+  readonly failedKey: string | null;
+  readonly card: UiObjectCardContext;
+  readonly actions: ObjectEditActions;
+  readonly onFallback: () => void;
+}): ReactElement {
+  const { context, loaded, available, layoutKey, failedKey, card, actions, onFallback } = p;
+  const selection = useMemo(() => selectLayout(loaded.model.schema, available), [loaded.model.schema, available]);
+  const baseView = <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} />;
+  if (selection.kind !== "custom" || failedKey === layoutKey) return baseView;
+  return (
+    <LayoutErrorBoundary resetKey={layoutKey} onError={onFallback} fallback={baseView}>
+      <CustomLayoutView
+        layout={selection.layout}
+        available={available}
+        context={context}
+        model={loaded.model}
+        binding={loaded.binding}
+        card={card}
+        actions={actions}
+        onFallback={onFallback}
+      />
+    </LayoutErrorBoundary>
+  );
+}
+
+function useEditActions(
+  context: UiComponentContext,
+  loaded: LoadedObjectModel,
+  onReload: () => void,
+): ObjectEditActions {
+  const [editing, setEditing] = useState(false);
+  const canEditObject = context.operations.some((op) => op.name === `${loaded.prefix}.update`);
+  const tr = loaded.translation;
+  const canWriteTranslation =
+    context.operations.some((op) => op.name === `${loaded.prefix}.translation.write`) &&
+    Boolean(tr.targetLang) &&
+    tr.status !== "none" &&
+    tr.status !== "disabled" &&
+    tr.translatableFields.length > 0;
+  const canEdit = canEditObject || canWriteTranslation;
+  return useMemo(
+    () => ({
+      loaded,
+      canEdit,
+      canEditObject,
+      canWriteTranslation,
+      editing,
+      onToggleEdit: () => {
+        setEditing((v) => !v);
+      },
+      onCloseEdit: () => {
+        setEditing(false);
+      },
+      onChanged: onReload,
+    }),
+    [loaded, canEdit, canEditObject, canWriteTranslation, editing, onReload],
+  );
+}
+
+function RenderedObject(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly onReload: () => void;
+}): ReactElement {
+  const { context, loaded, onReload } = p;
+  const available = useMemo(
+    () => computeAvailable(context, loaded.model.ref.entityKind),
+    [context, loaded.model.ref.entityKind],
+  );
+  const layoutKey = layoutCacheKey(loaded, available);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const triggerFallback = useCallback(() => {
+    setFailedKey(layoutKey);
+  }, [layoutKey]);
+  const card = useMemo(
+    () => makeCardContext(loaded, context.operations, onReload),
+    [loaded, context.operations, onReload],
+  );
+  const actions = useEditActions(context, loaded, onReload);
+  return (
+    <LayoutErrorBoundary
+      resetKey={`base:${layoutKey}`}
+      onError={() => {}}
+      fallback={<PageFallbackAlert context={context} />}
+    >
+      <LayoutSwitch
+        context={context}
+        loaded={loaded}
+        available={available}
+        layoutKey={layoutKey}
+        failedKey={failedKey}
+        card={card}
+        actions={actions}
+        onFallback={triggerFallback}
+      />
+    </LayoutErrorBoundary>
+  );
+}
+
+export default function ObjectPage({ context }: UiReactComponentProps): ReactElement {
+  const ref = context.activeTarget?.kind === "object" ? context.activeTarget.ref : undefined;
+  const [reloadTick, setReloadTick] = useState(0);
+  const onReload = useCallback(() => {
+    setReloadTick((n) => n + 1);
+  }, []);
+  const readingLang = useReadingLanguage();
+  const { loaded, error } = useObjectLoader(context, ref, reloadTick, readingLang);
+  useTitleSync(context, ref, loaded?.model.title, error);
+  if (!ref || error) {
+    const Alert = context.component<UiAlertProps>("ui.alert");
+    return <Alert variant="problem">{error ?? t("object-unavailable")}</Alert>;
+  }
+  if (!loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  return <RenderedObject context={context} loaded={loaded} onReload={onReload} />;
+}

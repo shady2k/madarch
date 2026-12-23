@@ -1,0 +1,11 @@
+{
+  "title": "Sources",
+  "loading": "Loading sources…",
+  "unavailable": "The repository list is unavailable",
+  "empty": "No repositories are connected",
+  "no-match": "No sources match this filter",
+  "filter": "Filter sources…",
+  "documents": "Source documents",
+  "no-documents": "No source documents have recorded paths",
+  "repositories": "Repositories"
+}

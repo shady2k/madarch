@@ -1,0 +1,21 @@
+{
+  "description": "States and transitions governing an object's life cycle",
+  "field-description": "Description",
+  "field-lifecycle_of": "Lifecycle of",
+  "field-name": "Name",
+  "menu": "State machines",
+  "rel-constrains:forward": "Constrains",
+  "rel-constrains:inverse": "Constrained by",
+  "rel-defines:forward": "Defines",
+  "rel-defines:inverse": "Defined by",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-state-belongs-to-machine:forward": "State machine",
+  "rel-state-belongs-to-machine:inverse": "Has state",
+  "rel-transition-machine:forward": "State machine",
+  "rel-transition-machine:inverse": "Has transition",
+  "space": "Entities",
+  "title": "State machine"
+}

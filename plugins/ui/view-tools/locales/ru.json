@@ -1,0 +1,8 @@
+{
+  "columns": "Столбцы",
+  "count": "{{shown}} из {{total}}",
+  "filters": "Фильтры",
+  "search-placeholder": "Найти запись…",
+  "sort": "Сортировка",
+  "view": "Вид"
+}
