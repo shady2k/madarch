@@ -1,0 +1,14 @@
+{
+  "description": "Хосты и вычислительные узлы",
+  "field-address": "Адрес",
+  "field-kind": "Вид",
+  "field-name": "Имя",
+  "field-region": "Регион",
+  "field-role": "Роль",
+  "field-status": "Статус",
+  "menu": "Хосты",
+  "rel-hosts:forward": "Размещает",
+  "rel-hosts:inverse": "Входящая: Размещает",
+  "space": "Сущности",
+  "title": "Хост"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@madarch/plugin-pg-boss",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-queue": "workspace:*",
+    "@madarch/contract-storage": "workspace:*",
+    "pg-boss": "12.38.0"
+  },
+  "madarch": {
+    "id": "pg-boss"
+  }
+}

@@ -1,6 +1,178 @@
+#!/usr/bin/env bun
+import type { Operations } from "@madarch/contract-operations";
+import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
+import { marketplaceCatalog } from "@madarch/contract-marketplace";
+import { rendererGrants, rendererPlugins } from "./renderers.ts";
+import { collectPrebuiltUi, webForServe } from "./web.ts";
+import { OPTIONAL_UI_SLOTS } from "./web-plugins.ts";
+import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
+import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
-
-const kernel = createKernel();
-await kernel.start();
-console.log(kernel.health());
-await kernel.stop();
+import { waitForShutdown } from "./shutdown.ts";
+import { createMcp } from "@madarch/plugin-mcp";
+import { runClient } from "./client.ts";
+import { authOperations, createLocalAuth } from "@madarch/plugin-auth-local";
+import { createPostgresAuthStorage } from "@madarch/plugin-auth-storage";
+import { createPostgres } from "@madarch/plugin-postgres";
+import { buildAiWiring } from "./ai.ts";
+import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
+import { buildRuntimeWiring } from "./graph-wiring.ts";
+import { readHost, type Host } from "./host.ts";
+import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
+import { telemetryWiring } from "./telemetry.ts";
+import { withTranslation } from "./translation.ts";
+type AppKernel = ReturnType<typeof createKernel>;
+type GraphMode = "none" | "memory" | "postgres";
+const COMPILED_WEB = prebuiltWebOption();
+const COMPILED_CATALOG = builtinCatalogOption().builtin;
+const BUILTIN_CATALOG_OPT = COMPILED_CATALOG ? { builtinCatalog: COMPILED_CATALOG } : undefined;
+const isCollectUi = (args: readonly string[]): boolean =>
+  !COMPILED_WEB.prebuilt && args.length === 1 && args[0] === "--collect-prebuilt-ui";
+function resolveGraphMode(pgUrl: string | undefined, graphEnv: string | undefined): GraphMode {
+  const wantMemory = graphEnv === "memory";
+  if (pgUrl && wantMemory) throw new Error("Cannot combine MADARCH_PG_URL with MADARCH_GRAPH=memory");
+  if (pgUrl) return "postgres";
+  return wantMemory ? "memory" : "none";
+}
+function requireKernel(kernel: AppKernel | undefined): AppKernel {
+  if (!kernel) throw new Error("Kernel not initialized");
+  return kernel;
+}
+function webhooksWiring(raw: string | undefined) {
+  if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
+  return {
+    enabled: true,
+    plugins: [createWebhooks({ routes: {}, subscriptions: [] })],
+    grants: { webhooks: { read: ["network"], provide: [webhooks.name] } },
+  };
+}
+function optionalWiring(host: Host, pgUrl: string | undefined, env: NodeJS.ProcessEnv) {
+  const telemetry = telemetryWiring(env.MADARCH_TELEMETRY_FILE);
+  const ai = buildAiWiring(host, pgUrl, env);
+  const hook = webhooksWiring(env.MADARCH_WEBHOOKS);
+  const base = {
+    plugins: [...telemetry.plugins, ...ai.plugins, ...hook.plugins],
+    grants: { ...telemetry.grants, ...ai.grants, ...hook.grants },
+  };
+  return { webhooksEnabled: hook.enabled, ...withTranslation(base) };
+}
+async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
+  if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
+}
+const postgresGrants = {
+  postgres: { read: [], provide: ["storage", "eventLog"] },
+  "auth-storage-postgres": { read: ["storage"], provide: ["auth.store"] },
+  "auth-local": { read: ["auth.store"], provide: ["auth", authOperations.name] },
+};
+const postgresPlugins = (pgUrl: string | undefined) =>
+  pgUrl
+    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
+    : [];
+function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
+  const holder: { kernel?: AppKernel } = {};
+  const getKernel = (): AppKernel => requireKernel(holder.kernel);
+  const seed = memorySeed(host, graphMode);
+  const runtimeOptions = { ...BUILTIN_CATALOG_OPT, ...seed.options };
+  const { g, start, ops, opProvides } = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
+  const extra = optionalWiring(host, pgUrl, process.env);
+  const plugins = [
+    ...extra.plugins,
+    ...g.plugins,
+    ...start.plugins,
+    ops,
+    ...rendererPlugins(),
+    ...(serve ? [createMcp()] : []),
+    ...postgresPlugins(pgUrl),
+  ];
+  const isUiSlotEnabled = (owner: string): boolean =>
+    !OPTIONAL_UI_SLOTS.has(owner) || (start.workspace.enabledPlugins(host.current().workspaceId)?.has(owner) ?? true);
+  const web = webForServe(serve, COMPILED_WEB, getKernel, (l) => host.subscribe(l), plugins, isUiSlotEnabled, host);
+  plugins.push(...(web?.plugins ?? []));
+  const kernel = createKernel({
+    plugins,
+    grants: {
+      ...extra.grants,
+      ...g.grants,
+      ...start.grants,
+      ...web?.grants,
+      ...rendererGrants,
+      ...(serve ? { mcp: { read: [], provide: ["mcp"] } } : {}),
+      operations: {
+        read: [...g.opReads, ...start.opReads],
+        provide: opProvides,
+      },
+      ...(pgUrl ? postgresGrants : {}),
+    },
+  });
+  holder.kernel = kernel;
+  return { kernel, seed: seed.run, webhooksEnabled: extra.webhooksEnabled };
+}
+function memorySeed(host: Host, graphMode: GraphMode) {
+  const enabled = graphMode === "memory" && process.env.MADARCH_SEED?.trim().toLowerCase() === "dev-workspace";
+  const lifetime = new AbortController();
+  let invoke: Operations["invoke"] | undefined;
+  const startup = {
+    host: {
+      subscribe: (listener: Parameters<Host["subscribe"]>[0]) => host.subscribe(listener),
+      current: () => ({
+        ...host.current(),
+        principal: { id: "system:dev-seed" },
+        permissions: DEV_WORKSPACE_PRESET.permissions,
+        signal: lifetime.signal,
+      }),
+    },
+    bind: (call: Operations["invoke"]) => {
+      invoke = call;
+    },
+  };
+  return {
+    options: enabled ? { startup } : {},
+    run: async () => {
+      try {
+        if (!enabled || !host.current().workspaceId) return;
+        const result = (await invoke?.("dev.seed", { requestId: "startup" })) as { outcome?: unknown } | undefined;
+        if (result?.outcome !== "committed") throw new Error("Dev workspace seed did not complete");
+      } finally {
+        lifetime.abort();
+      }
+    },
+  };
+}
+async function serveApp(args: readonly string[], pgUrl: string | undefined, graphMode: GraphMode): Promise<void> {
+  const parsed = parseServeArgs(args);
+  if (parsed.help || parsed.invalid) {
+    console.log("Usage: madarch [serve] [--no-open] (MADARCH_WEB_PORT, MADARCH_WEB_HOST, MADARCH_WEB_ORIGIN)");
+    process.exitCode = parsed.help ? 0 : 1;
+    return;
+  }
+  const host = readHost(process.env, true);
+  const { kernel, seed, webhooksEnabled } = compose(host, pgUrl, true, graphMode);
+  try {
+    await kernel.start();
+    if (!kernel.health().ready) throw new Error("Web host failed to start");
+    await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
+    await seed();
+    await verifyWebhooks(kernel, webhooksEnabled);
+    const url = resolveServerUrl(process.env);
+    console.log(`madarch listening at ${url}`);
+    if (parsed.open) openBrowser(url);
+    await waitForShutdown();
+  } finally {
+    await kernel.stop();
+  }
+}
+async function runApp(args: readonly string[]): Promise<void> {
+  if (!isServeInvocation(args)) return runClient(args);
+  const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
+  let graphMode: GraphMode;
+  try {
+    graphMode = resolveGraphMode(pgUrl, process.env.MADARCH_GRAPH?.trim());
+  } catch (error) {
+    console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    process.exitCode = 1;
+    return;
+  }
+  return serveApp(args, pgUrl, graphMode);
+}
+const cliArgs = process.argv.slice(2);
+await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));

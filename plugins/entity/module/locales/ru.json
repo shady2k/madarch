@@ -1,0 +1,12 @@
+{
+  "description": "Границы ответственности в коде",
+  "field-name": "Имя",
+  "field-responsibility": "Ответственность",
+  "menu": "Модули",
+  "rel-code.module-folder:forward": "Каталог модуля",
+  "rel-code.module-folder:inverse": "Входящая: Каталог модуля",
+  "rel-code.module.contains:forward": "Модуль содержит",
+  "rel-code.module.contains:inverse": "Входящая: Модуль содержит",
+  "space": "Сущности",
+  "title": "Модуль"
+}

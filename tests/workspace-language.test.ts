@@ -1,0 +1,204 @@
+import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
+import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
+import { createNetwork } from "../plugins/platform/network/src/index.ts";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { operations } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
+
+const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+
+function makeWorkspaceHost(permissions: string[], workspaceId = "") {
+  const signal = new AbortController().signal;
+  let active = workspaceId;
+  const listeners = new Set<(c?: { workspaceId?: string }) => void>();
+  return {
+    current: () =>
+      Object.freeze({
+        principal: Object.freeze({ id: "owner" }),
+        workspaceId: active,
+        revision: "1",
+        permissions: Object.freeze([...permissions]),
+        opaque: undefined,
+        signal,
+      }),
+    subscribe: (listener: (c?: { workspaceId?: string }) => void) => (
+      listeners.add(listener),
+      () => {
+        listeners.delete(listener);
+      }
+    ),
+    setWorkspace: (next: string) => {
+      if (next === active) return;
+      const prev = active;
+      active = next;
+      for (const listener of listeners) listener({ workspaceId: prev });
+    },
+  };
+}
+
+async function bootWorkspace(dir: string, permissions: string[], workspaceId = "") {
+  const host = makeWorkspaceHost(permissions, workspaceId);
+  const workspace = createWorkspace({
+    stateFile: path.join(dir, "workspaces.json"),
+    available: new Set(["graph"]),
+    onActiveChange: (ws) => {
+      host.setWorkspace(ws.id);
+    },
+  });
+  const kernel = createKernel({
+    plugins: [
+      createNetwork(),
+      createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
+      workspace.plugin,
+      createOperations({
+        host,
+        providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
+        providerAvailability: (id) => {
+          const enabled = workspace.enabledPlugins(id);
+          return (owner) => (owner === "graph" ? Boolean(enabled?.has("graph")) : true);
+        },
+      }),
+    ],
+    grants: {
+      network: { provide: ["network"] },
+      marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
+      workspace: { read: [marketplaceCatalog.name], provide: [workspaceOperations.name] },
+      operations: { read: [workspaceOperations.name], provide: ["operations"] },
+    },
+  });
+  await kernel.start();
+  const call = <T>(name: string, input: unknown) =>
+    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  return { kernel, call, workspace };
+}
+
+type WsEnv = Awaited<ReturnType<typeof bootWorkspace>>;
+
+async function verifyTagsAndValidation(env: WsEnv): Promise<void> {
+  assert.ok(!(await env.kernel.use(operations, (api) => api.list())).includes("workspace.update-settings"));
+  const created = await env.call<{ value: { id: string; contentLanguage: string } }>("workspace.create", {
+    id: "madarch",
+    name: "madarch",
+  });
+  assert.equal(created.value.contentLanguage, "en");
+  const cases = [
+    ["docs-ru", "ru-ru", "ru-RU"],
+    ["docs-sr", "sr-latn-rs", "sr-Latn-RS"],
+    ["docs-priv", "X-Team-01", "x-team-01"],
+    ["docs-gf", "en-gb-oed", "en-GB-oed"],
+    ["docs-ext", "en-us-x-internal", "en-US-x-internal"],
+  ] as const;
+  for (const [id, raw, expected] of cases) {
+    const res = await env.call<{ value: { contentLanguage: string } }>("workspace.create", {
+      id,
+      name: id,
+      contentLanguage: raw,
+    });
+    assert.equal(res.value.contentLanguage, expected);
+  }
+  for (const tag of ["en_US", "bad tag", "x-", "en-u-a-b", "en-a-bbb-a-ccc", "sl-rozaj-rozaj"]) {
+    await assert.rejects(() => env.call("workspace.create", { name: "Bad", contentLanguage: tag }));
+  }
+  await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "en", extra: true }));
+  await env.call("workspace.open", { workspaceId: "madarch" });
+  await env.call("workspace.update-settings", { contentLanguage: "en-us" });
+  const current = await env.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
+  assert.equal(current.workspace.contentLanguage, "en-US");
+}
+
+void test("workspace contentLanguage validates RFC 5646 BCP 47 tags and persists across reloads", async () => {
+  const dir = makeTempDir("madarch-lang-");
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  try {
+    await verifyTagsAndValidation(env);
+  } finally {
+    await env.kernel.stop();
+  }
+  const reopened = await bootWorkspace(dir, ["workspace.read", "workspace.write"], "madarch");
+  try {
+    const cur = () => reopened.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
+    assert.equal((await cur()).workspace.contentLanguage, "en-US");
+    await reopened.call("workspace.update-settings", { contentLanguage: "x-team" });
+    await reopened.call("workspace.open", { workspaceId: "docs-ru" });
+    await reopened.call("workspace.open", { workspaceId: "madarch" });
+    assert.equal((await cur()).workspace.contentLanguage, "x-team");
+  } finally {
+    await reopened.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("legacy workspaces default contentLanguage to en and preserve it on plugin updates", async () => {
+  const dir = makeTempDir("madarch-legacy-lang-");
+  fs.writeFileSync(
+    path.join(dir, "workspaces.json"),
+    JSON.stringify({
+      lastWorkspaceId: "madarch",
+      workspaces: [{ id: "madarch", name: "madarch", plugins: ["graph"], createdAt: "t1", updatedAt: "t1" }],
+    }),
+  );
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"], "madarch");
+  try {
+    const cur = await env.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
+    assert.equal(cur.workspace.contentLanguage, "en");
+    await env.call("workspace.update-plugins", { disable: ["graph"] });
+    const after = await env.call<{ workspace: { contentLanguage: string; plugins: string[] } }>(
+      "workspace.current",
+      {},
+    );
+    assert.deepEqual([after.workspace.contentLanguage, after.workspace.plugins], ["en", []]);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("translation languages are canonical, distinct, persisted, and exclude the source", async () => {
+  const dir = makeTempDir("madarch-translations-");
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  const read = async () =>
+    (await env.call<{ workspace: { translationLanguages: string[] } }>("workspace.current", {})).workspace
+      .translationLanguages;
+  try {
+    await env.call("workspace.create", { name: "Example" });
+    assert.deepEqual(await read(), []);
+    await env.call("workspace.update-settings", { translationLanguages: [" RU ", "ru", "EN", "pt-br", "iw", "he"] });
+    assert.deepEqual(await read(), ["ru", "pt-BR", "he"]);
+    await assert.rejects(() => env.call("workspace.update-settings", { translationLanguages: ["bad tag"] }));
+    await assert.rejects(() => env.call("workspace.update-settings", { translationLanguages: null }));
+    await env.call("workspace.update-settings", { contentLanguage: "ru" });
+    assert.deepEqual(await read(), ["pt-BR", "he"]);
+    await env.call("workspace.update-settings", { translationLanguages: [] });
+    assert.deepEqual(await read(), []);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace.update-settings requires workspace.write permission", async () => {
+  const dir = makeTempDir("madarch-lang-perm-");
+  fs.writeFileSync(
+    path.join(dir, "workspaces.json"),
+    JSON.stringify({
+      lastWorkspaceId: "madarch",
+      workspaces: [
+        { id: "madarch", name: "madarch", contentLanguage: "en", plugins: [], createdAt: "t1", updatedAt: "t1" },
+      ],
+    }),
+  );
+  const env = await bootWorkspace(dir, ["workspace.read"], "madarch");
+  try {
+    assert.ok(!(await env.kernel.use(operations, (api) => api.list())).includes("workspace.update-settings"));
+    await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "ru" }), /Operation not found/);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

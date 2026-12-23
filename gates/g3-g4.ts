@@ -1,12 +1,17 @@
+import * as StoragePolicy from "./storage-policy.ts";
 import ts from "typescript";
-import { checkTxBoundary } from "./g3-tx.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
+const EXTRACTOR_INPUT_RE = /^plugins\/fill\/(?:db-schema|markdown)\/src\/(?:builder|index)\.ts$/;
 const SQL_RE =
   /\b(SELECT\s+[\s\S]+?\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|(?:CREATE|DROP|ALTER)\s+(?:TABLE|INDEX|VIEW)|MERGE\s+INTO|TRUNCATE\s+TABLE|PRAGMA\s+\w+)\b/i;
 const DOMAIN_RE = /\b(task|tracker|issue|commit|wiki|milestone|beads|backlog|sprint|pullrequest)\b/i;
+const PRODUCT_RE = /\b(product|product_id)\b|productId/i;
+const REPO_SCOPE_RE =
+  /(?:^|_)repo_(?:ids?|scope|key)\b|(?:^|_)REPO_(?:IDS?|SCOPE|KEY)\b|(?:^|[^A-Za-z])[Rr]epo(?:Ids?|Scope|Key)\b|[a-z]Repo(?:Ids?|Scope|Key)\b/;
+const REPO_RE = /\brepo\b/i;
 const K = ts.SyntaxKind;
 const EQ = new Set([
   K.EqualsEqualsEqualsToken,
@@ -20,6 +25,15 @@ const DECL_K = new Set([
   K.ClassDeclaration,
   K.FunctionDeclaration,
   K.VariableDeclaration,
+  K.PropertySignature,
+  K.PropertyDeclaration,
+  K.Parameter,
+  K.PropertyAssignment,
+  K.ShorthandPropertyAssignment,
+  K.MethodSignature,
+  K.MethodDeclaration,
+  K.GetAccessor,
+  K.SetAccessor,
 ]);
 type Ctx = {
   root: string;
@@ -32,35 +46,19 @@ type Ctx = {
 
 const isId = (n: ts.Node | undefined, name: string): n is ts.Identifier =>
   Boolean(n && ts.isIdentifier(n) && n.text === name);
-const unwrap = (n: ts.Expression | undefined): ts.Expression | undefined => {
-  let cur = n;
-  while (
-    cur &&
-    (ts.isParenthesizedExpression(cur) ||
-      ts.isAsExpression(cur) ||
-      ts.isNonNullExpression(cur) ||
-      ts.isSatisfiesExpression(cur))
-  ) {
-    cur = cur.expression;
-  }
-  return cur;
-};
+const isWrap = (
+  n: ts.Expression,
+): n is ts.ParenthesizedExpression | ts.AsExpression | ts.NonNullExpression | ts.SatisfiesExpression =>
+  ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n);
+const unwrap = (n: ts.Expression | undefined): ts.Expression | undefined => (n && isWrap(n) ? unwrap(n.expression) : n);
 const isBun = (n: ts.Expression | undefined): boolean => isId(unwrap(n), "Bun");
 const isSqlKey = (k: string | null): boolean => Boolean(k && /^sql$/i.test(k));
-function hasOnlyNamed(n: ts.ImportDeclaration, name: string): boolean {
-  const cl = n.importClause;
-  if (!cl || cl.name || !cl.namedBindings || !ts.isNamedImports(cl.namedBindings)) return false;
-  const els = cl.namedBindings.elements;
-  return els.length > 0 && els.every((e) => (e.propertyName ?? e.name).text === name);
-}
 const matchesResolved = (c: Ctx, spec: string, res: string | null): boolean =>
   res === S.resolveSpec(c.root, c.sf.fileName, spec, c.canonOpts);
 function isAllowedStorageImport(c: Ctx, n: ts.Node, spec: string, res: string | null): boolean {
-  if (!ts.isImportDeclaration(n) || !matchesResolved(c, spec, res)) return false;
-  if (P.isStorageSpecAllowed(c.pkgDir, spec)) return true;
-  if (c.pkgDir !== "plugins/typegraph") return false;
-  const want = Object.hasOwn(P.TG_DRIZZLE_NAMED, spec) ? P.TG_DRIZZLE_NAMED[spec] : undefined;
-  return want !== undefined && hasOnlyNamed(n, want);
+  return (
+    ts.isImportDeclaration(n) && matchesResolved(c, spec, res) && StoragePolicy.isStorageSpecAllowed(c.pkgDir, spec)
+  );
 }
 function flattenPlus(n: ts.BinaryExpression): string | null {
   const [l, r] = [flattenStr(n.left), flattenStr(n.right)];
@@ -81,7 +79,7 @@ function checkStorage(c: Ctx, n: ts.Node): void {
   if (!ts.isStringLiteral(n.moduleSpecifier)) return;
   const spec = n.moduleSpecifier.text;
   const res = S.resolveSpec(c.root, c.sf.fileName, spec, c.opts);
-  if (P.isStorageRef(spec, res) && !isAllowedStorageImport(c, n, spec, res))
+  if (StoragePolicy.isStorageRef(spec, res) && !isAllowedStorageImport(c, n, spec, res))
     S.add(c.out, "G3/no-storage-dep", c.sf.fileName, S.lineOf(c.sf, n.getStart(c.sf)), spec);
 }
 const bindKey = (el: ts.BindingElement): string | null =>
@@ -115,21 +113,38 @@ function checkSqlLit(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
   if (str !== null && SQL_RE.test(str))
     S.add(out, "G3/no-sql-literal", sf.fileName, S.lineOf(sf, n.getStart(sf)), "SQL");
 }
-function eqLit(n: ts.Node): ts.StringLiteral | null {
+const staticStr = (n: ts.Expression): ts.StringLiteral | ts.NoSubstitutionTemplateLiteral | null => {
+  const u = unwrap(n);
+  return u && (ts.isStringLiteral(u) || ts.isNoSubstitutionTemplateLiteral(u)) ? u : null;
+};
+function eqLit(n: ts.Node): ts.StringLiteral | ts.NoSubstitutionTemplateLiteral | null {
   if (!ts.isBinaryExpression(n) || !EQ.has(n.operatorToken.kind)) return null;
-  return ts.isStringLiteral(n.right) ? n.right : ts.isStringLiteral(n.left) ? n.left : null;
+  return staticStr(n.right) ?? staticStr(n.left);
 }
-function declId(n: ts.Node): ts.Identifier | null {
-  const nm = DECL_K.has(n.kind) ? (n as ts.NamedDeclaration).name : undefined;
-  return nm && ts.isIdentifier(nm) ? nm : null;
+const namedText = (nm: ts.DeclarationName | undefined): string | null =>
+  nm && ts.isPropertyName(nm) ? propKey(nm) : null;
+function declText(n: ts.Node): string | null {
+  if (ts.isBindingElement(n)) return bindKey(n);
+  return DECL_K.has(n.kind) ? namedText((n as ts.NamedDeclaration).name) : null;
 }
-function checkDomain(sf: ts.SourceFile, n: ts.Node, out: Violation[]): void {
-  const lit = ts.isCaseClause(n) && ts.isStringLiteral(n.expression) ? n.expression : eqLit(n);
-  if (lit && DOMAIN_RE.test(lit.text))
-    S.add(out, "G4/no-domain-branch", sf.fileName, S.lineOf(sf, n.getStart(sf)), lit.text);
-  const id = declId(n);
-  if (id && DOMAIN_RE.test(id.text))
-    S.add(out, "G4/no-domain-term", sf.fileName, S.lineOf(sf, id.getStart(sf)), id.text);
+function domainPatterns(pkgDir: string | null): RegExp[] {
+  if (pkgDir === null) return [];
+  const core = pkgDir === "packages/kernel" || pkgDir === "packages/plugin-api";
+  return core ? [DOMAIN_RE, PRODUCT_RE, REPO_SCOPE_RE, REPO_RE] : [PRODUCT_RE, REPO_SCOPE_RE, REPO_RE];
+}
+const allowBranch = (file: string, text: string): boolean =>
+  file === "packages/contracts/source/src/index.ts" && text === "git-repo";
+
+const allowDecl = (file: string, text: string): boolean =>
+  (EXTRACTOR_INPUT_RE.test(file) && text === "repo") ||
+  (file === "plugins/preset/product-management/src/preset.ts" && text === "product-management");
+function checkDomain(c: Ctx, file: string, n: ts.Node, pats: readonly RegExp[]): void {
+  const lit = ts.isCaseClause(n) ? staticStr(n.expression) : eqLit(n);
+  if (lit && pats.some((re) => re.test(lit.text)) && !allowBranch(file, lit.text))
+    S.add(c.out, "G4/no-domain-branch", c.sf.fileName, S.lineOf(c.sf, n.getStart(c.sf)), lit.text);
+  const text = declText(n);
+  if (text && pats.some((re) => re.test(text)) && !allowDecl(file, text))
+    S.add(c.out, "G4/no-domain-term", c.sf.fileName, S.lineOf(c.sf, n.getStart(c.sf)), text);
 }
 export function runG3G4(root: string): Violation[] {
   const out: Violation[] = [];
@@ -143,16 +158,15 @@ export function runG3G4(root: string): Violation[] {
     const sf = S.parseTs(root, file);
     const pkgDir = P.packageDirOf(file);
     const ctx: Ctx = { root, opts, canonOpts, pkgDir, sf, out };
-    const inCore = pkgDir === "packages/kernel" || pkgDir === "packages/plugin-api";
+    const pats = domainPatterns(pkgDir);
     const visit = (n: ts.Node): void => {
       checkStorage(ctx, n);
       checkBunSql(sf, n, out);
-      if (pkgDir !== "plugins/postgres") checkSqlLit(sf, n, out);
-      if (inCore) checkDomain(sf, n, out);
+      if (!StoragePolicy.isSqlFile(file)) checkSqlLit(sf, n, out);
+      if (pats.length > 0) checkDomain(ctx, file, n, pats);
       ts.forEachChild(n, visit);
     };
     visit(sf);
-    if (pkgDir === "plugins/typegraph") checkTxBoundary(sf, out);
   }
   return out;
 }

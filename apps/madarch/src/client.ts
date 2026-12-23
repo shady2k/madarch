@@ -1,0 +1,89 @@
+import { runCli } from "@madarch/plugin-cli";
+import type { OperationDescriptor } from "@madarch/contract-operations";
+import { readProfile, saveProfile, serverOrigin } from "./cli-profile.ts";
+import { runMcpApp } from "./mcp.ts";
+import { resolveServerUrl } from "./start-flow.ts";
+
+async function target(explicit?: string) {
+  const profile = await readProfile();
+  const origin = serverOrigin(
+    explicit ?? process.env.MADARCH_API_URL ?? profile?.origin ?? resolveServerUrl(process.env),
+  );
+  const token = profile?.origin === origin && Date.parse(profile.expiresAt) > Date.now() ? profile.token : undefined;
+  return { origin, token };
+}
+
+const post = (body: unknown) => ({
+  method: "POST",
+  body: JSON.stringify(body),
+  headers: { "content-type": "application/json" },
+});
+async function fetchApi(origin: string, path: string, init?: RequestInit) {
+  try {
+    return await fetch(origin + path, { ...init, redirect: "error" });
+  } catch {
+    throw new Error("Cannot reach the madarch server");
+  }
+}
+async function connect(explicit?: string) {
+  const { origin } = await target(explicit);
+  const started = await fetchApi(origin, "/api/pairing/requests", post({}));
+  if (!started.ok)
+    throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");
+  const { code, claim } = (await started.json()) as { code: string; claim: string };
+  console.error(`Open ${origin}/#settings?tab=admin and approve this pairing code: ${code}`);
+  const end = Date.now() + 5 * 60_000;
+  while (Date.now() < end) {
+    const response = await fetchApi(origin, "/api/pairing/claim", post({ claim }));
+    if (response.ok) {
+      const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
+      await saveProfile({ origin, token, expiresAt });
+      return { connected: true, origin, expiresAt };
+    }
+    if (response.status !== 409) throw new Error("Pairing claim failed");
+    await Bun.sleep(1000);
+  }
+  throw new Error("Pairing timed out. Run madarch connect again.");
+}
+
+function client(explicit?: string) {
+  let connection: ReturnType<typeof target> | undefined;
+  async function request(path: string, init?: RequestInit) {
+    const { origin, token } = await (connection ??= target(explicit));
+    const headers = new Headers(init?.headers);
+    if (path !== "/health" && !token) throw new Error("Connection required. Run madarch connect.");
+    if (token) headers.set("authorization", `Bearer ${token}`);
+    const res = await fetchApi(origin, path, { ...init, headers });
+    return checked(res);
+  }
+  const list = async () =>
+    (await (await request("/api/operations?include=descriptors")).json()) as OperationDescriptor[];
+  const invoke = async (name: string, input: unknown, signal?: AbortSignal) => {
+    const init = post(input);
+    const r = await request(`/api/operations/invoke?name=${encodeURIComponent(name)}`, {
+      ...init,
+      headers: { ...init.headers, "x-madarch-request": "invoke" },
+      signal: signal ?? null,
+    });
+    return ((await r.json()) as { value: unknown }).value;
+  };
+  return {
+    list: async () => (await list()).map(({ name }) => name),
+    describe: async (name: string) => (await list()).find((entry) => entry.name === name),
+    invoke,
+    health: async () => (await (await request("/health")).json()) as { live: boolean; ready: boolean },
+  };
+}
+
+export async function runClient(args: readonly string[]) {
+  const result = await runCli(args, { client, connect, mcp: (url) => runMcpApp(client(url)) });
+  if (result.output !== undefined)
+    console.log(result.format === "text" ? result.output : JSON.stringify(result.output));
+  process.exitCode = result.exitCode;
+}
+
+function checked(res: Response) {
+  if (res.status === 401) throw new Error("Connection required. Run madarch connect.");
+  if (!res.ok) throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
+  return res;
+}
