@@ -1,4 +1,13 @@
-import { useEffect, useState } from "react";
+import { localization } from "@madarch/contract-i18n";
+import { useEffect, useState, useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
+const defaultLanguage = () => "en";
+
+export function useReadingLanguage(): string {
+  const runtime = localization();
+  return useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
+}
 import { targetKey, type LayoutAvailable, type ObjectRef, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { loadObjectModel, type LoadedObjectModel } from "./model.ts";
@@ -30,13 +39,14 @@ export function computeAvailable(context: UiComponentContext, entityKind: string
 function runLoad(
   context: UiComponentContext,
   ref: ObjectRef,
+  readingLang: string,
   reqKey: string,
   setLoaded: (v: { readonly key: string; readonly value: LoadedObjectModel } | null) => void,
   setError: (v: { readonly key: string; readonly message: string } | null) => void,
 ) {
   const ctrl = new AbortController();
   const signal = AbortSignal.any([context.signal, ctrl.signal]);
-  void loadObjectModel(context, ref, signal).then(
+  void loadObjectModel(context, ref, signal, readingLang).then(
     (value) => {
       if (!signal.aborted) {
         setError(null);
@@ -63,10 +73,15 @@ function visibleResult<T>(
   return !pending && entry?.key === reqKey ? entry.value : null;
 }
 
-export function useObjectLoader(context: UiComponentContext, ref: ObjectRef | undefined, reloadTick: number) {
+export function useObjectLoader(
+  context: UiComponentContext,
+  ref: ObjectRef | undefined,
+  reloadTick: number,
+  readingLang: string,
+) {
   const [loaded, setLoaded] = useState<{ readonly key: string; readonly value: LoadedObjectModel } | null>(null);
   const [error, setError] = useState<{ readonly key: string; readonly value: string } | null>(null);
-  const reqKey = ref ? `${ref.entityKind}:${ref.id}:${String(reloadTick)}` : "";
+  const reqKey = ref ? `${ref.entityKind}:${ref.id}:${readingLang}:${String(reloadTick)}` : "";
   const pending = context.discoveryCurrent === false;
   useEffect(() => {
     if (!ref || pending) {
@@ -74,10 +89,10 @@ export function useObjectLoader(context: UiComponentContext, ref: ObjectRef | un
       setError(null);
       return;
     }
-    return runLoad(context, ref, reqKey, setLoaded, (v) => {
+    return runLoad(context, ref, readingLang, reqKey, setLoaded, (v) => {
       setError(v ? { key: v.key, value: v.message } : null);
     });
-  }, [context.operations, context.invoke, context.signal, pending, ref?.entityKind, ref?.id, reqKey]);
+  }, [context.operations, context.invoke, context.signal, pending, ref?.entityKind, ref?.id, readingLang, reqKey]);
   return { loaded: visibleResult(pending, loaded, reqKey), error: visibleResult(pending, error, reqKey) };
 }
 

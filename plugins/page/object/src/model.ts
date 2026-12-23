@@ -17,17 +17,14 @@ import {
   type UiObjectSchema,
 } from "@madarch/contract-ui";
 import { parseRelations } from "./relations.ts";
+import { loadObjectTranslation, type ObjectTranslationState } from "./translation.ts";
 
-function resolveTitleField(idTitle: string | undefined, binding: UiObjectBinding): string {
-  return idTitle ?? binding.detail.titleField ?? binding.collection.titleField ?? "title";
-}
-
-function presentationExtras(pres?: { readonly selfEmbed?: true; readonly layout?: UiObjectSchema["layout"] }) {
-  return {
-    ...(pres?.selfEmbed === true ? { selfEmbed: true as const } : {}),
-    ...(pres?.layout !== undefined ? { layout: pres.layout } : {}),
-  };
-}
+const resolveTitleField = (idTitle: string | undefined, binding: UiObjectBinding): string =>
+  idTitle ?? binding.detail.titleField ?? binding.collection.titleField ?? "title";
+const presentationExtras = (pres?: { readonly selfEmbed?: true; readonly layout?: UiObjectSchema["layout"] }) => ({
+  ...(pres?.selfEmbed === true ? { selfEmbed: true as const } : {}),
+  ...(pres?.layout !== undefined ? { layout: pres.layout } : {}),
+});
 
 function buildSchema(
   schemaRaw: Readonly<Record<string, unknown>>,
@@ -37,23 +34,23 @@ function buildSchema(
   const id = extractSchemaIdentity(schemaRaw, ref.entityKind);
   if (!id) return undefined;
   const titleField = resolveTitleField(id.titleField, binding);
+  const fieldRules = extractFieldRules(schemaRaw, binding.collection.fields);
+  const bodyFields = extractBodyFields(schemaRaw, titleField, id.presentation?.bodyFields);
+  const acceptsBlocks = id.presentation?.acceptsBlocks ?? false;
   return {
     entityType: id.entityType,
     kind: ref.entityKind,
     titleField,
-    fieldRules: extractFieldRules(schemaRaw, binding.collection.fields),
-    bodyFields: extractBodyFields(schemaRaw, titleField, id.presentation?.bodyFields),
-    acceptsBlocks: id.presentation?.acceptsBlocks ?? false,
+    fieldRules,
+    bodyFields,
+    acceptsBlocks,
     ...presentationExtras(id.presentation),
   };
 }
 
 function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
-  for (const key of [titleField, "title", "name"]) {
-    const val = entity[key];
-    if (typeof val === "string" && val.trim()) return val.trim();
-  }
-  return fallback;
+  const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
+  return typeof hit === "string" ? hit.trim() : fallback;
 }
 
 function extractProperties(
@@ -77,8 +74,7 @@ async function loadBlocks(
 ): Promise<readonly UiBodyItem[]> {
   const blockOps = context.operations.filter((op) => op.objectRole === "blocks");
   if (blockOps.length !== 1 || !blockOps[0]) return [];
-  const res = await context.invoke(blockOps[0].name, { owner: ref }, signal);
-  return parseRawBodyItems(res);
+  return parseRawBodyItems(await context.invoke(blockOps[0].name, { owner: ref }, signal));
 }
 
 function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObjectSchema): UiBodyItem[] {
@@ -92,16 +88,8 @@ function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObj
   return out;
 }
 
-function verifyIdentity(
-  entity: Readonly<Record<string, unknown>>,
-  schema: UiObjectSchema,
-  binding: UiObjectBinding,
-  ref: ObjectRef,
-): boolean {
-  if (entity[binding.detail.idField] !== ref.id) return false;
-  const rawType = entity["entityType"];
-  return typeof rawType !== "string" || rawType === schema.entityType;
-}
+const verifyIdentity = (e: Readonly<Record<string, unknown>>, s: UiObjectSchema, b: UiObjectBinding, ref: ObjectRef) =>
+  e[b.detail.idField] === ref.id && (typeof e["entityType"] !== "string" || e["entityType"] === s.entityType);
 
 export interface LoadedObjectModel {
   readonly model: UiObjectModel;
@@ -111,18 +99,23 @@ export interface LoadedObjectModel {
   readonly rawSchema: Readonly<Record<string, unknown>>;
   readonly outgoing: unknown;
   readonly incoming: unknown;
+  readonly translation: ObjectTranslationState;
 }
 
 function assembleModel(
   context: UiComponentContext,
   binding: UiObjectBinding,
   ref: ObjectRef,
-  schema: UiObjectSchema,
-  entity: Readonly<Record<string, unknown>>,
-  rawSchema: Readonly<Record<string, unknown>>,
-  dObj: Readonly<Record<string, unknown>>,
+  parsed: {
+    schema: UiObjectSchema;
+    entity: Readonly<Record<string, unknown>>;
+    rawSchema: Readonly<Record<string, unknown>>;
+    dObj: Readonly<Record<string, unknown>>;
+  },
   blockItems: readonly UiBodyItem[],
+  tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
 ): LoadedObjectModel {
+  const { schema, entity, rawSchema, dObj } = parsed;
   const hasRows = context.operations.some((op) => op.entityKind === ref.entityKind && op.objectRole === "rows");
   const selfItem: readonly UiBodyItem[] =
     schema.selfEmbed === true && hasRows ? [{ kind: "embed", id: "self-embed", ref: { source: ref } }] : [];
@@ -135,14 +128,15 @@ function assembleModel(
     rawSchema,
     outgoing: binding.detail.outgoingField ? dObj[binding.detail.outgoingField] : undefined,
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
+    translation: tr.translation,
     model: {
       ref,
       owner: binding.owner,
       revision,
       schema,
-      title: extractTitle(entity, schema.titleField, ref.id),
-      properties: extractProperties(entity, schema),
-      body: [...fieldBodyItems(entity, schema), ...blockItems, ...selfItem],
+      title: extractTitle(tr.displayEntity, schema.titleField, ref.id),
+      properties: extractProperties(tr.displayEntity, schema),
+      body: [...fieldBodyItems(tr.displayEntity, schema), ...blockItems, ...selfItem],
       relations: parseRelations(dObj, binding.detail, context.operations),
     },
   };
@@ -161,6 +155,7 @@ export async function loadObjectModel(
   context: UiComponentContext,
   ref: ObjectRef,
   signal: AbortSignal,
+  readingLang?: string,
 ): Promise<LoadedObjectModel> {
   const binding = resolveObjectBinding(context.operations, ref.entityKind);
   if (!binding) throw new Error("unavailable");
@@ -170,6 +165,10 @@ export async function loadObjectModel(
   ]);
   const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
   if (!parsed) throw new Error("unavailable");
-  const blockItems = parsed.schema.acceptsBlocks ? await loadBlocks(context, ref, signal) : [];
-  return assembleModel(context, binding, ref, parsed.schema, parsed.entity, parsed.rawSchema, parsed.dObj, blockItems);
+  const prefix = binding.detail.operation.replace(/\.get$/, "");
+  const [blockItems, tr] = await Promise.all([
+    parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve([]),
+    loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
+  ]);
+  return assembleModel(context, binding, ref, parsed, blockItems, tr);
 }

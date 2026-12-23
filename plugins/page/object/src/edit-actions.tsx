@@ -3,12 +3,15 @@ import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
 import { ObjectEditForm } from "./object-edit.tsx";
+import { TranslationEditForm } from "./translation-edit.tsx";
 import { RelationsEditor } from "./relations-editor.tsx";
 import { returnHref } from "./return-href.ts";
 
 export interface ObjectEditActions {
   readonly loaded: LoadedObjectModel;
   readonly canEdit: boolean;
+  readonly canEditObject: boolean;
+  readonly canWriteTranslation: boolean;
   readonly editing: boolean;
   readonly onToggleEdit: () => void;
   readonly onCloseEdit: () => void;
@@ -44,16 +47,17 @@ export function ObjectEditPanel({
 }): ReactElement | null {
   if (!actions?.editing) return null;
   const { loaded, onCloseEdit, onChanged } = actions;
+  const finish = () => {
+    onCloseEdit();
+    onChanged();
+  };
   return (
-    <ObjectEditForm
-      context={context}
-      loaded={loaded}
-      onCancel={onCloseEdit}
-      onSaved={() => {
-        onCloseEdit();
-        onChanged();
-      }}
-    />
+    <div className="flex flex-col gap-3">
+      {actions.canEditObject ? (
+        <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} />
+      ) : null}
+      {actions.canWriteTranslation ? <TranslationEditForm context={context} loaded={loaded} onSaved={finish} /> : null}
+    </div>
   );
 }
 

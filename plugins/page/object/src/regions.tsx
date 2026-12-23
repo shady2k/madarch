@@ -6,6 +6,7 @@ import {
   targetHref,
   type UiComponentContext,
   type UiObjectBinding,
+  type UiBadgeProps,
   type UiObjectModel,
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
@@ -25,11 +26,40 @@ interface RegionBaseProps {
   readonly actions?: ObjectEditActions;
 }
 
+const BADGE_SPEC = {
+  fresh: { variant: "neutral", key: "translation-active" },
+  stale: { variant: "attention", key: "translation-stale" },
+  missing: { variant: "outline", key: "translation-missing" },
+  disabled: { variant: "outline", key: "translation-original" },
+} as const;
+
+function renderTranslationBadge(context: UiComponentContext, actions?: ObjectEditActions): ReactElement | undefined {
+  const tr = actions?.loaded.translation;
+  if (!tr || tr.status === "none" || context.hasReactComponent?.("ui.badge") === false) return undefined;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const spec = BADGE_SPEC[tr.status];
+  const lang = tr.status === "fresh" ? (tr.targetLang ?? "") : tr.contentLanguage;
+  return <Badge variant={spec.variant}>{t(spec.key, { lang })}</Badge>;
+}
+
+function renderHeaderBadge(context: UiComponentContext, actions?: ObjectEditActions): ReactElement | undefined {
+  const prov = actions ? provenanceProps(readProvenance([actions.loaded.rawEntity])) : undefined;
+  const trBadge = renderTranslationBadge(context, actions);
+  if (!prov) return trBadge;
+  const Provenance = context.component("ui.provenance-badge");
+  if (!trBadge) return <Provenance {...prov} />;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Provenance {...prov} />
+      {trBadge}
+    </div>
+  );
+}
+
 export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
-  const Provenance = context.component("ui.provenance-badge");
-  const prov = actions ? provenanceProps(readProvenance([actions.loaded.rawEntity])) : undefined;
+  const badge = renderHeaderBadge(context, actions);
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
     <div data-region="title">
@@ -37,7 +67,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         variant="entity"
         title={model.title}
         breadcrumbs={<Breadcrumb items={crumbs} />}
-        {...(prov ? { badge: <Provenance {...prov} /> } : {})}
+        {...(badge ? { badge } : {})}
         actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
       />
     </div>

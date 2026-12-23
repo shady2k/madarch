@@ -11,7 +11,7 @@ import type { ObjectEditActions } from "./edit-actions.tsx";
 import { BaseLayoutView, CustomLayoutView, LayoutErrorBoundary, PageFallbackAlert } from "./layout-renderer.tsx";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
-import { computeAvailable, useObjectLoader, useTitleSync } from "./use-object-model.ts";
+import { computeAvailable, useObjectLoader, useReadingLanguage, useTitleSync } from "./use-object-model.ts";
 
 function layoutCacheKey(loaded: LoadedObjectModel, available: LayoutAvailable): string {
   const { model } = loaded;
@@ -71,11 +71,21 @@ function useEditActions(
   onReload: () => void,
 ): ObjectEditActions {
   const [editing, setEditing] = useState(false);
-  const canEdit = context.operations.some((op) => op.name === `${loaded.prefix}.update`);
+  const canEditObject = context.operations.some((op) => op.name === `${loaded.prefix}.update`);
+  const tr = loaded.translation;
+  const canWriteTranslation =
+    context.operations.some((op) => op.name === `${loaded.prefix}.translation.write`) &&
+    Boolean(tr.targetLang) &&
+    tr.status !== "none" &&
+    tr.status !== "disabled" &&
+    tr.translatableFields.length > 0;
+  const canEdit = canEditObject || canWriteTranslation;
   return useMemo(
     () => ({
       loaded,
       canEdit,
+      canEditObject,
+      canWriteTranslation,
       editing,
       onToggleEdit: () => {
         setEditing((v) => !v);
@@ -85,7 +95,7 @@ function useEditActions(
       },
       onChanged: onReload,
     }),
-    [loaded, canEdit, editing, onReload],
+    [loaded, canEdit, canEditObject, canWriteTranslation, editing, onReload],
   );
 }
 
@@ -135,7 +145,8 @@ export default function ObjectPage({ context }: UiReactComponentProps): ReactEle
   const onReload = useCallback(() => {
     setReloadTick((n) => n + 1);
   }, []);
-  const { loaded, error } = useObjectLoader(context, ref, reloadTick);
+  const readingLang = useReadingLanguage();
+  const { loaded, error } = useObjectLoader(context, ref, reloadTick, readingLang);
   useTitleSync(context, ref, loaded?.model.title, error);
   if (!ref || error) {
     const Alert = context.component<UiAlertProps>("ui.alert");
