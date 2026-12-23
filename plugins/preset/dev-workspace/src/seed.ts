@@ -5,9 +5,6 @@ interface SeedDataset {
   readonly edges: readonly WorkspaceEdge[];
 }
 
-const DEFAULT_ACTOR = "seed:kernel-v2";
-const DEFAULT_TIMESTAMP = "2026-12-19T19:00:00.000Z";
-
 const ARCH_DIAGRAM = `flowchart LR
   Host["apps/madarch"] --> Kernel["packages/kernel"]
   Kernel --> Ops["operations"]
@@ -23,7 +20,10 @@ const ARCH_DIAGRAM = `flowchart LR
   Adr --> Graph
   Diagram --> Graph
   Comp --> Graph
-  Preset --> Graph
+  Preset --> Task
+  Preset --> Adr
+  Preset --> Diagram
+  Preset --> Comp
   Engine["plugins/data/graph"] --> Graph`;
 
 const FLOW_DIAGRAM = `sequenceDiagram
@@ -43,8 +43,8 @@ const FLOW_DIAGRAM = `sequenceDiagram
   Ops-->>Mcp: result
   Mcp-->>Agent: MCP tool response`;
 
-function baseMeta(id: string, title: string, tags: readonly string[], actor: string, ts: string) {
-  return { id, title, tags, version: 1, createdAt: ts, updatedAt: ts, updatedBy: actor };
+function baseMeta(id: string, title: string, tags: readonly string[]) {
+  return { id, title, tags };
 }
 
 type AdrTuple = readonly [string, string, string, string, string, string];
@@ -84,9 +84,9 @@ const ADR_ROWS: readonly AdrTuple[] = [
   ],
 ];
 
-function seedAdrs(actor: string, ts: string): WorkspaceEntity[] {
+function seedAdrs(): WorkspaceEntity[] {
   return ADR_ROWS.map(([id, title, tag, context, decision, consequences]) => ({
-    ...baseMeta(id, title, ["adr", tag], actor, ts),
+    ...baseMeta(id, title, ["adr", tag]),
     entityType: "adr",
     status: "accepted",
     date: "2026-12-19",
@@ -96,17 +96,17 @@ function seedAdrs(actor: string, ts: string): WorkspaceEntity[] {
   }));
 }
 
-function seedDiagrams(actor: string, ts: string): WorkspaceEntity[] {
+function seedDiagrams(): WorkspaceEntity[] {
   return [
     {
-      ...baseMeta("dgm-kernel-v2-architecture", "kernel-v2 Plugin Architecture", ["diagram", "mermaid"], actor, ts),
+      ...baseMeta("dgm-kernel-v2-architecture", "kernel-v2 Plugin Architecture", ["diagram", "mermaid"]),
       entityType: "diagram",
       format: "mermaid",
       description: "Layered boundary map connecting host, microkernel, operations, entity plugins, and graph.",
       content: ARCH_DIAGRAM,
     },
     {
-      ...baseMeta("dgm-mcp-operation-flow", "MCP to Graph Operation Flow", ["diagram", "mermaid"], actor, ts),
+      ...baseMeta("dgm-mcp-operation-flow", "MCP to Graph Operation Flow", ["diagram", "mermaid"]),
       entityType: "diagram",
       format: "mermaid",
       description: "End-to-end call flow from an agent through plugins/interface/mcp and operations into graph.",
@@ -115,10 +115,10 @@ function seedDiagrams(actor: string, ts: string): WorkspaceEntity[] {
   ];
 }
 
-function seedTasks(actor: string, ts: string): WorkspaceEntity[] {
+function seedTasks(): WorkspaceEntity[] {
   return [
     {
-      ...baseMeta("tsk-entity-plugins", "Split dev-workspace into entity plugins", ["task", "dogfooding"], actor, ts),
+      ...baseMeta("tsk-entity-plugins", "Split dev-workspace into entity plugins", ["task", "dogfooding"]),
       entityType: "task",
       status: "in_review",
       priority: "high",
@@ -126,7 +126,7 @@ function seedTasks(actor: string, ts: string): WorkspaceEntity[] {
       summary: "Provide standalone task, adr, diagram, and component entity plugins plus preset.",
     },
     {
-      ...baseMeta("tsk-mcp-adapter", "Implement thin plugins/interface/mcp adapter", ["task", "mcp"], actor, ts),
+      ...baseMeta("tsk-mcp-adapter", "Implement thin plugins/interface/mcp adapter", ["task", "mcp"]),
       entityType: "task",
       status: "in_review",
       priority: "high",
@@ -134,7 +134,7 @@ function seedTasks(actor: string, ts: string): WorkspaceEntity[] {
       summary: "Expose operations list, describe, and invoke over standard MCP JSON-RPC 2.0.",
     },
     {
-      ...baseMeta("tsk-web-stand", "Enable dogfooding workspace on stand :7823", ["task", "stand"], actor, ts),
+      ...baseMeta("tsk-web-stand", "Enable dogfooding workspace on stand :7823", ["task", "stand"]),
       entityType: "task",
       status: "in_progress",
       priority: "high",
@@ -144,14 +144,9 @@ function seedTasks(actor: string, ts: string): WorkspaceEntity[] {
   ];
 }
 
-export function buildSeedDataset(actor = DEFAULT_ACTOR, timestamp = DEFAULT_TIMESTAMP): SeedDataset {
+export function buildSeedDataset(): SeedDataset {
   return {
-    entities: [
-      ...seedComponents(actor, timestamp),
-      ...seedAdrs(actor, timestamp),
-      ...seedDiagrams(actor, timestamp),
-      ...seedTasks(actor, timestamp),
-    ],
-    edges: seedEdges(actor, timestamp),
+    entities: [...seedComponents(), ...seedAdrs(), ...seedDiagrams(), ...seedTasks()],
+    edges: seedEdges(),
   };
 }

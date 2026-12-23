@@ -1,16 +1,6 @@
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
-interface EntityPluginPresetEntry {
-  readonly id: string;
-  readonly entityType: "task" | "adr" | "diagram" | "component";
-  readonly tokenName: string;
-  readonly owner: string;
-  readonly prefix: string;
-  readonly readPermission: string;
-  readonly writePermission: string;
-}
-
 interface PresetProviderBinding {
   readonly token: ServiceToken<OperationProvider>;
   readonly owner: string;
@@ -19,44 +9,19 @@ interface PresetProviderBinding {
 
 export const devWorkspace: ServiceToken<OperationProvider> = { name: "dev.workspace", version: "1.0.0" };
 
-const ENTITY_PLUGIN_PRESET: readonly EntityPluginPresetEntry[] = Object.freeze([
-  Object.freeze({
-    id: "system.entity.task",
-    entityType: "task",
-    tokenName: "entity.task",
-    owner: "task",
-    prefix: "task",
-    readPermission: "task.read",
-    writePermission: "task.write",
-  }),
-  Object.freeze({
-    id: "system.entity.adr",
-    entityType: "adr",
-    tokenName: "entity.adr",
-    owner: "adr",
-    prefix: "adr",
-    readPermission: "adr.read",
-    writePermission: "adr.write",
-  }),
-  Object.freeze({
-    id: "system.entity.diagram",
-    entityType: "diagram",
-    tokenName: "entity.diagram",
-    owner: "diagram",
-    prefix: "diagram",
-    readPermission: "diagram.read",
-    writePermission: "diagram.write",
-  }),
-  Object.freeze({
-    id: "system.entity.component",
-    entityType: "component",
-    tokenName: "entity.component",
-    owner: "component",
-    prefix: "component",
-    readPermission: "component.read",
-    writePermission: "component.write",
-  }),
-]);
+const ENTITY_PLUGIN_PRESET = Object.freeze(
+  (["task", "adr", "diagram", "component", "service"] as const).map((kind) =>
+    Object.freeze({
+      id: `system.entity.${kind}`,
+      entityType: kind,
+      tokenName: `entity.${kind}`,
+      owner: kind,
+      prefix: kind,
+      readPermission: `${kind}.read`,
+      writePermission: `${kind}.write`,
+    }),
+  ),
+);
 
 const entityBindings: readonly PresetProviderBinding[] = ENTITY_PLUGIN_PRESET.map((entry) =>
   Object.freeze({

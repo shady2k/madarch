@@ -8,6 +8,7 @@ export interface OperationContext {
   readonly opaque: unknown;
   readonly signal: AbortSignal;
   readonly runPrincipal?: RunPrincipal;
+  readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
   readonly describeWorkspaceReads?: (names: readonly string[]) => readonly OperationDescriptor[];
 }
@@ -55,7 +56,7 @@ export interface Operations {
   list(): readonly string[];
   describeAll?(): readonly OperationDescriptor[];
   describe(name: string): OperationDescriptor | undefined;
-  invoke(name: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  invoke: (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 }
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;

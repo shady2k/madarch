@@ -3,7 +3,6 @@ import type { Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
 import { STATE_ID, isObj, mergeSettings, type TemplateWriteInput, type TemplateStateNode, schemas } from "./schema.ts";
-
 export interface TemplateRuntime {
   readonly backend: Graph;
   readonly resolveScope: (context: OperationContext) => Scope;
@@ -20,12 +19,10 @@ function asStateNode(item: unknown): TemplateStateNode | undefined {
   const v = item["value"];
   return isStateNode(v) ? v : undefined;
 }
-
 function latestState(latest: TemplateStateNode | null, item: unknown): TemplateStateNode | null {
   const node = asStateNode(item);
   return node && (!latest || node.version >= latest.version) ? node : latest;
 }
-
 async function readState(rt: TemplateRuntime, scope: Scope, signal: AbortSignal): Promise<TemplateStateNode | null> {
   let latest: TemplateStateNode | null = null;
   const seen = new Set<string>();
@@ -44,7 +41,6 @@ async function readState(rt: TemplateRuntime, scope: Scope, signal: AbortSignal)
   }
   throw new Error("Graph pagination limit exceeded");
 }
-
 async function safeApply(
   rt: TemplateRuntime,
   scope: Scope,
@@ -53,13 +49,18 @@ async function safeApply(
   signal: AbortSignal,
 ) {
   try {
-    const { outcome } = await rt.backend.apply(scope, requestId, [{ kind: "node", value: node }], signal);
-    return outcome;
+    return (
+      await rt.backend.apply(
+        scope,
+        requestId,
+        [{ kind: "node", value: { ...node, id: STATE_ID, entityType: "workspace.template" } }],
+        signal,
+      )
+    ).outcome;
   } catch {
     return "unknown" as const;
   }
 }
-
 function resolveAccess(rt: TemplateRuntime, ctx: OperationContext) {
   const signal = AbortSignal.any([rt.lifecycle, ctx.signal]);
   signal.throwIfAborted();
@@ -67,7 +68,6 @@ function resolveAccess(rt: TemplateRuntime, ctx: OperationContext) {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
   return { scope, signal };
 }
-
 export function stateOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.state",
@@ -88,7 +88,6 @@ export function stateOp(rt: TemplateRuntime): OperationSpec {
     },
   };
 }
-
 export function applyOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.apply",
@@ -122,7 +121,6 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
     },
   };
 }
-
 export function configureOp(rt: TemplateRuntime): OperationSpec {
   return {
     name: "template.configure",

@@ -1,4 +1,5 @@
-import type { OperationScope, Principal } from "@madarch/contract-operations";
+import { awaitWithSignal } from "@madarch/operation-scope";
+import type { OperationScope, Operations, Principal } from "@madarch/contract-operations";
 import type { OperationTable } from "./registry.ts";
 export interface HostAccess {
   readonly principal: Principal;
@@ -64,3 +65,14 @@ export const watchScope = (watcher: { signal: AbortSignal }, scope?: { onRevoked
   if (watcher.signal.aborted) scope.onRevoked();
   else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
 };
+export async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
+  try {
+    return await awaitWithSignal(parse(input), sig);
+  } catch {
+    check();
+    throw new Error(ERR_INVALID_INPUT);
+  }
+}
+export const bindInvoke =
+  (check: () => void, sig: AbortSignal, run: Operations["invoke"]): Operations["invoke"] =>
+  (n, i, s) => (check(), sig.throwIfAborted(), run(n, i, s ? AbortSignal.any([sig, s]) : sig));

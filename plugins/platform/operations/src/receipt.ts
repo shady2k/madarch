@@ -62,7 +62,6 @@ export function discover(
     return descFor(host, avail, e, en);
   });
 }
-
 export function requireReceipt(
   ic: { scope?: unknown; state: { receiptSink?: ReceiptSink | undefined } },
   mode: string,
