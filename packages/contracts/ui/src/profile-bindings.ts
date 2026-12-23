@@ -6,6 +6,7 @@ type UiGlossaryBindings = Readonly<{
 }>;
 
 type UiAutomationBindings = Readonly<{
+  defaultWorkflow?: Readonly<{ id: string; operation: string }>;
   operations?: Readonly<{
     rule?: Readonly<Partial<Record<"list" | "create" | "update" | "delete", string>>>;
     run?: Readonly<Partial<Record<"list" | "start" | "cancel", string>>>;
