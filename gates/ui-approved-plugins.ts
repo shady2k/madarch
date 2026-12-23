@@ -48,16 +48,16 @@ const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> =
   "plugins/entity/person": ["entity.person.tasks"],
   "plugins/entity/task": ["entity.task.move-stage"],
   "plugins/nav/sidebar": ["nav.sidebar"],
+  "plugins/page/automations": ["page.automations"],
+  "plugins/page/catalog": ["page.catalog"],
   "plugins/page/home": ["page.home"],
   "plugins/page/logs": ["page.logs", "page.events"],
   "plugins/page/object": ["page.object"],
   "plugins/page/onboarding": ["page.onboarding"],
+  "plugins/page/settings": ["page.settings"],
   "plugins/page/sources": ["page.sources"],
-  "plugins/view/automations": ["view.automations"],
-  "plugins/view/catalog": ["view.catalog"],
   "plugins/view/collection": ["view.collection"],
   "plugins/view/object-page": ["view.object"],
-  "plugins/view/settings": ["view.settings"],
 };
 
 export function approvedComponentIds(pkg: string): ReadonlySet<string> | undefined {

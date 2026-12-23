@@ -1,11 +1,11 @@
 import { OBJECT_STATUS_VARIANTS, STATUS_VARIANTS, TABLE_CONFIG } from "./web-view-config.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import { createAutomationsView, automationsUi } from "@madarch/plugin-automations-view";
+import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
 import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-view";
-import { createCatalog, catalogUi } from "@madarch/plugin-catalog";
-import { createSettings, settingsUi } from "@madarch/plugin-settings";
+import { createCatalog, catalogUi } from "@madarch/plugin-page-catalog";
+import { createSettings, settingsUi } from "@madarch/plugin-page-settings";
 import { createMilestoneUi, milestoneUi } from "@madarch/plugin-milestone";
 import { createPersonUi, personUi } from "@madarch/plugin-person";
 import { createTaskUi, taskUi } from "@madarch/plugin-task";

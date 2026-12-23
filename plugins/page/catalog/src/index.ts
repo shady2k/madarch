@@ -1,14 +1,14 @@
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 import { pageLocales, t } from "./messages.ts";
 
-export const catalogUi: UiToken = { name: "view.catalog", version: "1.0.0" };
+export const catalogUi: UiToken = { name: "page.catalog", version: "1.0.0" };
 
 export function createCatalog() {
   return uiPlugin(catalogUi, [
     {
       slot: "component",
       version: "1.0.0",
-      componentId: "view.catalog",
+      componentId: "page.catalog",
       framework: "react",
       entry: new URL("./browser.tsx", import.meta.url).pathname,
     },
@@ -22,7 +22,7 @@ export function createCatalog() {
         locales: pageLocales,
         route: { prefix: "catalog" },
         nav: { icon: "layout-grid", section: "top" },
-        nodes: [{ componentId: "view.catalog", instanceId: "catalog-main" }],
+        nodes: [{ componentId: "page.catalog", instanceId: "catalog-main" }],
       },
     },
   ]);

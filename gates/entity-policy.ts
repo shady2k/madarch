@@ -106,7 +106,7 @@ function wave2PluginSpecs(ui: string, cob: string, react: { react: string }) {
       { "@radix-ui/react-dialog": "1.2.0", ...react },
     ],
     ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
-    ["plugins/view/automations", "@madarch/plugin-automations-view", "createAutomationsView,automationsUi", ui, react],
+    ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
     ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
     ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
   ] as const;

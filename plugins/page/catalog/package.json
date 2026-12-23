@@ -1,5 +1,5 @@
 {
-  "name": "@madarch/plugin-settings",
+  "name": "@madarch/plugin-page-catalog",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,6 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "view.settings"
+    "id": "page.catalog"
   }
 }

@@ -1,14 +1,14 @@
 import { pageLocales, t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
-export const automationsUi: UiToken = { name: "view.automations", version: "1.0.0" };
+export const automationsUi: UiToken = { name: "page.automations", version: "1.0.0" };
 
 export function createAutomationsView() {
   return uiPlugin(automationsUi, [
     {
       slot: "component",
       version: "1.0.0",
-      componentId: "view.automations",
+      componentId: "page.automations",
       framework: "react",
       entry: new URL("./browser.tsx", import.meta.url).pathname,
     },
@@ -22,7 +22,7 @@ export function createAutomationsView() {
         locales: pageLocales,
         route: { prefix: "automations" },
         nav: { icon: "activity", section: "bottom" },
-        nodes: [{ componentId: "view.automations", instanceId: "automations-main" }],
+        nodes: [{ componentId: "page.automations", instanceId: "automations-main" }],
       },
     },
   ]);

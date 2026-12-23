@@ -139,7 +139,7 @@ function checkWhereBinding(ctx: Context, node: ts.Node): void {
 // Structural fields read from the graph-query result and entity-runtime schemaView, respectively.
 const platformFields: readonly [string, string, readonly string[]][] = [
   ["/plugins/interface/cli/src/graph.ts", "formatGraph", ["status", "text"]],
-  ["/plugins/view/catalog/src/model.ts", "kindLabel", ["type"]],
+  ["/plugins/page/catalog/src/model.ts", "kindLabel", ["type"]],
 ];
 function platformField(node: ts.Node, key: string): boolean {
   if (!ts.isIdentifier(node) || node.text !== "row") return false;
