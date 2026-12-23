@@ -41,3 +41,29 @@ void test("I/O coverage rejects empty and incomplete extractor inventories", () 
     );
   });
 });
+
+void test("schema helpers do not open type-only packages to other runtime SDK imports", () => {
+  const object = "packages/contracts/object/src/view.ts";
+  const validator = "plugins/platform/contract-validator/src/json-data.ts";
+  const fixtures = [
+    [object, 'import { jsonValueRef as ref, type ServiceToken } from "@madarch/plugin-api";', true],
+    [object, 'import { jsonValueRef, requireMethods as ref } from "@madarch/plugin-api";', false],
+    [object, 'import * as api from "@madarch/plugin-api";', false],
+    [object, 'export { jsonValueRef } from "@madarch/plugin-api";', false],
+    [validator, 'import { MAX_JSON_DEPTH } from "@madarch/plugin-api";', true],
+    [validator, 'import { requireMethods } from "@madarch/plugin-api";', false],
+    ["packages/contracts/object/src/other.ts", 'import { jsonValueRef } from "@madarch/plugin-api";', false],
+  ] as const;
+  const entry = "packages/plugin-api/src/index.ts";
+  const config = JSON.stringify({
+    compilerOptions: { moduleResolution: "Bundler", paths: { "@madarch/plugin-api": [`./${entry}`] } },
+  });
+  for (const [file, source, allowed] of fixtures) {
+    withTempDir({ [file]: source, [entry]: "export {};", "tsconfig.json": config }, (root) => {
+      const violations = runG1G2(root);
+      if (allowed && violations.some((v) => v.file === file))
+        throw new Error(`Schema import denied: ${source}: ${JSON.stringify(violations)}`);
+      if (!allowed) assertRule(violations, "G1/contracts-type-only", file, 1, source);
+    });
+  }
+});

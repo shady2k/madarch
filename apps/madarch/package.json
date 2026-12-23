@@ -6,8 +6,16 @@
     "madarch": "./src/main.ts"
   },
   "dependencies": {
+    "@madarch/contract-auth": "workspace:*",
+    "@madarch/contract-event-log": "workspace:*",
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-mcp": "workspace:*",
+    "@madarch/contract-network": "workspace:*",
+    "@madarch/contract-queue": "workspace:*",
     "@madarch/contract-localization": "workspace:*",
     "@madarch/contract-marketplace": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "@madarch/entity-runtime": "workspace:*",
     "@madarch/plugin-automation-storage": "workspace:*",
     "@madarch/plugin-automation-runtime": "workspace:*",
     "@madarch/plugin-pg-boss": "workspace:*",

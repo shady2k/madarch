@@ -7,7 +7,8 @@ import {
   type UiReactComponentProps,
   type UiTabsProps,
 } from "@madarch/contract-ui";
-import { CatalogsAside, EntityPluginsSection } from "./admin-plugins.tsx";
+import { PluginsSection } from "./admin-plugins.tsx";
+import { CatalogsAside } from "./catalogs-aside.tsx";
 import { WorkspaceNavigationSection } from "./admin-navigation.tsx";
 import { WorkspaceSection } from "./admin-space.tsx";
 import { t } from "./messages.ts";
@@ -68,7 +69,7 @@ function AdminPanel({
         />
       ) : null}
       <PairingForm context={context} />
-      <EntityPluginsSection context={context} plugins={data.plugins} />
+      <PluginsSection key={data.workspace?.id} context={context} plugins={data.plugins} onSaved={onSaved} />
       <CatalogsAside context={context} sources={data.sources} />
     </div>
   );

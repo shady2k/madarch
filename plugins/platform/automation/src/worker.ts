@@ -7,7 +7,16 @@ import type {
 import type { Delivery } from "@madarch/contract-queue";
 import type { ScopedOperations } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { CRON, DISPATCH, RUN, TRANSLATION_RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
+import {
+  CRON,
+  DISPATCH,
+  RUN,
+  TRANSLATION_RUN,
+  dispatchTrigger,
+  inputFor,
+  nextOccurrence,
+  type Broker,
+} from "./triggers.ts";
 
 export type Execute = (
   rule: AutomationRule,
@@ -55,10 +64,6 @@ function monitor(
 
 const validRule = (rule: AutomationRule | undefined, run: AutomationRun): rule is AutomationRule =>
   rule?.enabled === true && rule.revision === run.ruleRevision && rule.principalId === run.principalId;
-const inputFor = (rule: AutomationRule, job: Delivery) =>
-  job.subscriptionId === DISPATCH || (rule.input === undefined && job.event.payload !== null)
-    ? job.event.payload
-    : rule.input;
 function ruleForRun(broker: Broker, run: AutomationRun, signal: AbortSignal) {
   if (broker.workspaceEnabled?.(run.workspaceId) === false) return undefined;
   return broker.store.getRule(run.workspaceId, run.ruleId, signal);

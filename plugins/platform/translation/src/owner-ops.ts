@@ -1,4 +1,5 @@
-import { type FieldInput, parseRead, parseWrite, type WriteInput } from "./owner-parse.ts";
+import { type FieldInput, parseRead, parseWrite, validateWrite, type WriteInput } from "./owner-parse.ts";
+import { translationReadSchema, translationWriteSchema } from "./translation.operation-schemas.ts";
 import {
   checkedFields,
   type Ctx,
@@ -74,7 +75,11 @@ function baseSpec(prefix: string, mode: "read" | "write", description: string) {
 function readSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
   return {
     ...baseSpec(prefix, "read", `Read ${prefix} source fields or overlay for a locale`),
-    inputSchema: { parse: parseRead },
+    inputSchema: translationReadSchema,
+    validate: (raw) => {
+      parseRead(raw);
+      return true;
+    },
     inputDescription: "Object with id and optional locale (BCP 47); source record is returned without locale",
     inputExample: { id: "entity-id", locale: "ru" },
     handler: async (raw, context) => {
@@ -93,7 +98,8 @@ function readSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
 function writeSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
   return {
     ...baseSpec(prefix, "write", `Write ${prefix} translation fields through the graph owner`),
-    inputSchema: { parse: parseWrite },
+    inputSchema: translationWriteSchema,
+    validate: validateWrite,
     inputDescription: "Object with id, locale, requestId, expectedSourceVersion, expectedOverlayRevision, fields",
     inputExample: {
       id: "e",

@@ -100,15 +100,26 @@ function classifyReceipt(operation: string, payload: unknown): EventCategory {
   return categoryByPrefix(operation) ?? (isAgentPayload(payload) ? "agents" : "background");
 }
 
+function classifyOrigin(item: {
+  readonly topic: string;
+  readonly audit?: { readonly via?: string; readonly actor?: { readonly kind?: string } };
+}): EventCategory | undefined {
+  if (item.audit?.actor?.kind === "agent") return "agents";
+  if (item.audit?.via === "automation:manual" || item.topic === "automation.queued") return "workspace";
+  return undefined;
+}
 export function classifyEvent(item: {
   readonly topic: string;
   readonly summary?: string;
   readonly payload?: unknown;
+  readonly audit?: { readonly via?: string; readonly actor?: { readonly kind?: string } };
 }): EventCategory {
   const receipt = parseReceipt(item);
   if (isErrorEvent(receipt, item.payload)) return "errors";
   const exact = TOPIC_CATEGORY[item.topic];
   if (exact) return exact;
+  const origin = classifyOrigin(item);
+  if (origin) return origin;
   if (receipt?.operation) return classifyReceipt(receipt.operation, item.payload);
   return categoryByPrefix(item.topic) ?? "background";
 }

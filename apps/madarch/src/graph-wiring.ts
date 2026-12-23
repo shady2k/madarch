@@ -1,5 +1,10 @@
+import { storageGrant } from "@madarch/plugin-postgres";
+import { graph, graphStorage } from "@madarch/contract-graph";
+import { queue } from "@madarch/contract-queue";
+import { eventLog } from "@madarch/contract-event-log";
+import type { ServiceToken } from "@madarch/plugin-api";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import type { RuleAuthority } from "@madarch/contract-operations";
+import { type RuleAuthority, operationRegistry, operations, scopedOperations } from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
@@ -26,8 +31,14 @@ function mergeEntityWiring(a: ReturnType<typeof buildEntityWiring>, b: ReturnTyp
     opReads: [...new Set([...a.opReads, ...b.opReads])],
   };
 }
-const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+const resolveScope = (
+  ctx: Pick<
+    import("@madarch/contract-operations").OperationContext,
+    "workspaceId" | "principal" | "revision" | "audit"
+  >,
+) => ({
   graphId: ctx.workspaceId,
+  ...(ctx.audit && { audit: ctx.audit }),
   subject: ctx.principal.id,
   revision: ctx.revision,
 });
@@ -36,17 +47,17 @@ function storageWiring(isPg: boolean) {
   if (!isPg) {
     return {
       plugins: [createMemoryGraphStorage()],
-      grants: { "graph-storage-memory": { read: [], provide: ["graph.storage"] } },
-      opReads: [] as string[],
+      grants: { "graph-storage-memory": { read: [], provide: [graphStorage] } },
+      opReads: [] as ServiceToken<unknown>[],
     };
   }
   return {
     plugins: [createPostgresGraphStorage(true), createPostgresOperationReceipts()],
     grants: {
-      "graph-storage-postgres": { read: ["storage", "queue"], provide: ["graph.storage"] },
-      "operation-receipts-postgres": { read: ["eventLog"], provide: [operationReceipts.name] },
+      "graph-storage-postgres": { read: [storageGrant, queue], provide: [graphStorage] },
+      "operation-receipts-postgres": { read: [eventLog], provide: [operationReceipts] },
     },
-    opReads: [operationReceipts.name],
+    opReads: [operationReceipts],
   };
 }
 const receiptOpt = (
@@ -59,37 +70,39 @@ const receiptOpt = (
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
-  lang: (ws: string) => string | undefined,
+  start: ReturnType<typeof buildStartWiring>,
   enabled: (ws: string, id: string) => boolean,
 ) {
-  const onAccessChange = (listener: () => void) => host.subscribe(listener);
   const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const entities = mergeEntityWiring(
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
-  const fill = buildFillWiring(process.env, process.cwd(), progressiveReadToolSchemas(), lang, enabled);
+  const fill = buildFillWiring(
+    process.env,
+    start.stateDir,
+    start.workspace.sources,
+    progressiveReadToolSchemas(),
+    start.workspace.contentLanguage,
+    enabled,
+  );
   const sw = storageWiring(mode === "postgres");
-  const baseOps = { resolveScope, onAccessChange };
+  const baseOps = { resolveScope, onAccessChange: (listener: () => void) => host.subscribe(listener) };
   const owners = fillPrefixes(entities.providers);
   const gOps = createGraphOperations(baseOps);
   const evOps = createGraphOperations({ ...baseOps, mode: "events", translation, ownerPrefixes: owners });
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
-    providers: [
-      { token: graphOperations, owner: "graph-operations", prefix: "graph" },
-      ...entities.providers,
-      ...fill.providers,
-    ],
+    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
     grants: {
       ...sw.grants,
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
+      "events-operations": { read: [graph, operationRegistry, translation], provide: [] },
       ...entities.grants,
       ...fill.grants,
     },
-    opReads: [...sw.opReads, graphOperations.name, ...entities.opReads, ...fill.opReads],
+    opReads: [...sw.opReads, graphOperations, ...entities.opReads],
     producerIds: fill.producerIds,
     legacyOwners: new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]),
   };
@@ -99,7 +112,7 @@ const EMPTY_WIRING = {
   plugins: [],
   providers: [],
   grants: {},
-  opReads: [] as string[],
+  opReads: [] as ServiceToken<unknown>[],
   legacyOwners: new Set<string>(),
   producerIds: [] as string[],
 };
@@ -120,7 +133,7 @@ function mergeAutomation(
   };
 }
 function operationsProvided(registration: boolean, scoped: boolean) {
-  return ["operations", ...(registration ? ["operations.registry"] : []), ...(scoped ? ["operations.scoped"] : [])];
+  return [operations, ...(registration ? [operationRegistry] : []), ...(scoped ? [scopedOperations] : [])];
 }
 
 const fillPrefixes = (providers: readonly { prefix: string }[]) =>
@@ -158,8 +171,7 @@ function composeWorkspace(
   const start = buildStartWiring(host, process.env, available, { builtinCatalog, initializeWorkspace, policy });
   const pluginEnabled = (ws: string, id: string) =>
     start.workspace.enabledPlugins(ws)?.has(id) ?? (required.has(id) || defaults.has(id));
-  const graph =
-    mode === "none" ? EMPTY_WIRING : buildGraphWiring(host, mode, start.workspace.contentLanguage, pluginEnabled);
+  const graph = mode === "none" ? EMPTY_WIRING : buildGraphWiring(host, mode, start, pluginEnabled);
   for (const id of graph.producerIds) {
     available.add(id);
     defaults.add(id);

@@ -1,3 +1,6 @@
+import { storageGrant } from "@madarch/plugin-postgres";
+import { queue } from "@madarch/contract-queue";
+import type { ServiceToken } from "@madarch/plugin-api";
 import {
   automationRuntime,
   automationStore,
@@ -16,7 +19,12 @@ import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
 import { RUN_TTL_MS, createTranslationTrigger, failureStatus, statusOf } from "./automation-trigger.ts";
 
-import { scopedOperations, type RuleAuthority, type ScopedOperations } from "@madarch/contract-operations";
+import {
+  scopedOperations,
+  type RuleAuthority,
+  type ScopedOperations,
+  operationRegistry,
+} from "@madarch/contract-operations";
 
 // The host has one active access record. Never synthesize access for a queued job's workspace.
 export function resolveAutomationHost(host: Host, authority: RuleAuthority): Host | undefined {
@@ -43,7 +51,20 @@ function executeWith(entityPrefixes: readonly string[]): Parameters<typeof creat
       allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
       writeOperations,
     };
-    const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };
+    const authority = {
+      runId,
+      workspaceId,
+      principalId,
+      ruleId,
+      runPrincipal,
+      ...(run.audit && {
+        audit: {
+          actor: run.audit.actor,
+          via: run.audit.via,
+          ...(run.audit.causedBy && { causedBy: run.audit.causedBy }),
+        },
+      }),
+    };
     await report({ at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } });
     return invokeRule(scoped, authority, rule, AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]), report);
   };
@@ -92,7 +113,7 @@ export function automationWiring(
   workflows: (workspace: string) => readonly AutomationWorkflow[] = () => [],
   pluginEnabled?: (workspace: string, id: string) => boolean,
 ) {
-  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
+  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
   return {
     plugins: [
       createPostgresAutomationStorage(),
@@ -107,18 +128,18 @@ export function automationWiring(
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
     grants: {
-      "automation-storage-postgres": { read: ["storage"], provide: [automationStore.name] },
-      "automation-operations": { read: [automationStore.name], provide: [automationOperations.name] },
-      "pg-boss": { read: ["storage"], provide: ["queue"] },
+      "automation-storage-postgres": { read: [storageGrant], provide: [automationStore] },
+      "automation-operations": { read: [automationStore], provide: [automationOperations] },
+      "pg-boss": { read: [storageGrant], provide: [queue] },
       "automation-runtime": {
-        read: [automationStore.name, "queue", ...(worker ? [scopedOperations.name] : [])],
-        provide: [automationRuntime.name],
+        read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+        provide: [automationRuntime],
       },
       "automation-run-operations": {
-        read: ["operations.registry", automationStore.name, automationRuntime.name],
+        read: [operationRegistry, automationStore, automationRuntime],
         provide: [],
       },
     },
-    opReads: [automationOperations.name],
+    opReads: [automationOperations],
   };
 }

@@ -19,7 +19,12 @@ function Dependencies({
       <div>{message}</div>
       <ul className="m-0 list-inside list-disc p-0">
         {plugins.map((plugin) => (
-          <li key={plugin.id}>{plugin.label}</li>
+          <li key={plugin.id}>
+            {plugin.label}
+            {plugin.contracts?.length ? (
+              <span> — {t("missing-contracts", { contracts: plugin.contracts.join(", ") })}</span>
+            ) : null}
+          </li>
         ))}
       </ul>
     </div>
@@ -52,16 +57,18 @@ export function Details({
   id,
   state,
   details,
+  showRetained = false,
 }: {
   readonly id: string;
   readonly state: UiPluginSwitchProps["state"];
   readonly details: SwitchDetails;
+  readonly showRetained?: boolean;
 }): ReactElement {
   return (
     <div id={id} className="grid min-w-0 gap-1 text-small text-secondary [overflow-wrap:anywhere]">
       {state.status === "locked" ? <span>{state.reason}</span> : null}
       {details.pending ? <span role="status">{t("pending")}</span> : null}
-      {details.retained && !details.disabled ? <span>{t("retained-records")}</span> : null}
+      {showRetained && details.retained && !details.disabled ? <span>{t("retained-records")}</span> : null}
       <Dependencies message={t("enable-dependencies")} plugins={details.required} />
       <Dependencies
         message={details.blocked ? t("disable-blocked") : t("disable-warning")}

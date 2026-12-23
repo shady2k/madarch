@@ -1,6 +1,7 @@
-import type { CatalogItem, CatalogSnapshot } from "@madarch/contract-marketplace";
+import type { CatalogItem, CatalogSnapshot, ContractRef } from "@madarch/contract-marketplace";
 import type { MarketplaceFiles, MarketplaceSourceRecord } from "@madarch/contract-marketplace-files";
 import type { NetworkGateway } from "@madarch/contract-network";
+import { contractReference, type ExtensionDeclaration } from "@madarch/plugin-api";
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -12,6 +13,19 @@ function members(value: unknown, field: string): readonly string[] {
   const ids = (value as string[]).map((item) => item.trim());
   if (new Set(ids).size !== ids.length) throw new Error(`Duplicate catalog ${field}`);
   return Object.freeze(ids);
+}
+
+function contracts(value: unknown, field: string): readonly ContractRef[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error(`Invalid catalog ${field}`);
+  try {
+    const refs = value.map((item: unknown) => Object.freeze(contractReference(item)));
+    if (new Set(refs.map((ref) => `${ref.name}@${ref.version}`)).size !== refs.length)
+      throw new Error(`Duplicate catalog ${field}`);
+    return Object.freeze(refs);
+  } catch (error) {
+    throw new Error(`Invalid catalog ${field}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export function assertUniqueCatalog(items: readonly CatalogItem[]): void {
@@ -36,6 +50,41 @@ function catalogId(value: unknown, label: string): string {
   return id;
 }
 
+function optionalExtId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const id = str(value);
+  if (!id) throw new Error("Invalid catalog extension id");
+  return id;
+}
+
+function parseExtension(item: unknown): ExtensionDeclaration {
+  if (!isRecord(item)) throw new Error("Invalid catalog extension");
+  const slot = str(item.slot);
+  if (!slot) throw new Error("Invalid catalog extension slot");
+  const id = optionalExtId(item.id);
+  const formats = item.formats === undefined ? undefined : members(item.formats, "extension formats");
+  return Object.freeze({ slot, ...(id ? { id } : {}), ...(formats ? { formats } : {}) });
+}
+
+function parseExtensions(value: unknown): readonly ExtensionDeclaration[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error("Invalid catalog extensions");
+  return Object.freeze(value.map(parseExtension));
+}
+
+function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin") {
+  const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
+  const provides = contracts(meta.provides, "provides");
+  const requires = contracts(meta.requires, "requires");
+  const extensions = parseExtensions(meta.extensions);
+  return {
+    ...(plugins ? { plugins } : {}),
+    ...(provides ? { provides } : {}),
+    ...(requires ? { requires } : {}),
+    ...(extensions ? { extensions } : {}),
+  };
+}
+
 const catalogVisibility = (meta: Record<string, unknown>) =>
   meta.catalogService === true ? { catalogService: true } : {};
 
@@ -43,8 +92,6 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
   const meta = isRecord(raw.madarch) ? raw.madarch : {};
   const kind = category === "preset" || meta.kind === "template" ? "template" : "plugin";
   const id = catalogId(meta.id, `${category}/${dirName}`);
-  const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
-  const requires = meta.requires === undefined ? undefined : members(meta.requires, "requires");
   const description = str(meta.description, str(raw.description, `${toTitle(category)} ${dirName}`));
   return Object.freeze({
     id,
@@ -56,8 +103,7 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
     source: "builtin",
     builtin: true,
     ...catalogVisibility(meta),
-    ...(plugins ? { plugins } : {}),
-    ...(requires ? { requires } : {}),
+    ...optionalMeta(meta, kind),
   });
 }
 
@@ -78,8 +124,6 @@ function parseExternalItem(raw: unknown, kind: "template" | "plugin", sourceId: 
   if (!isRecord(raw)) throw new Error("Invalid catalog item");
   const id = str(raw.id);
   if (!id) throw new Error("Invalid catalog item");
-  const plugins = kind === "template" ? members(raw.plugins, "plugins") : undefined;
-  const requires = raw.requires === undefined ? undefined : members(raw.requires, "requires");
   const defaultCategory = kind === "template" ? "preset" : "external";
   return Object.freeze({
     id,
@@ -90,8 +134,7 @@ function parseExternalItem(raw: unknown, kind: "template" | "plugin", sourceId: 
     category: str(raw.category, defaultCategory),
     source: sourceId,
     builtin: false,
-    ...(plugins ? { plugins } : {}),
-    ...(requires ? { requires } : {}),
+    ...optionalMeta(raw, kind),
   });
 }
 

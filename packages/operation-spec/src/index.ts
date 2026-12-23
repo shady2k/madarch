@@ -5,6 +5,7 @@ export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & 
   mode: "read" | "write";
   parse: (i: unknown) => unknown;
   descriptor: D;
+  schema: OperationSpec["inputSchema"];
 };
 const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/];
 export const assertBindingId = (b: OperationBase): void => {
@@ -28,9 +29,10 @@ function compileValidator(spec: OperationSpec, compile?: Compile): (input: unkno
   if (!compile) throw new Error(`Invalid input schema for operation: ${name}; configure a contract validator`);
   const assert = compileDeclaration(name, schema, compile);
   return (input) => {
-    assert(input);
-    if (validate && !validate(input)) throw new Error(`Input rejected by operation: ${name}`);
-    return input;
+    const value = input === undefined && spec.optionalInput ? {} : input;
+    assert(value);
+    if (validate && !validate(value)) throw new Error(`Input rejected by operation: ${name}`);
+    return value;
   };
 }
 function compileDeclaration(name: string, schema: object, compile: Compile): (input: unknown) => void {
@@ -56,6 +58,7 @@ const cloneEx = (name: string, value: unknown): unknown => {
   return freeze(JSON.parse(raw) as unknown);
 };
 function dispatchOf(s: OperationSpec): unknown {
+  if (s.dispatch) return cloneEx(s.name, s.dispatch);
   const schema = s.inputSchema;
   return "parse" in schema && schema.dispatch ? cloneEx(s.name, schema.dispatch) : undefined;
 }
@@ -102,5 +105,13 @@ export function compileSpec(b: OperationBase, s: OperationSpec, compile?: Compil
   checkObjectRole(s, mode, scope);
   const parse = compileValidator(s, compile);
   const descriptor = buildDescriptor(b, s);
-  return Object.freeze({ permission: s.permission, scope, mode, parse, handler: s.handler, descriptor });
+  return Object.freeze({
+    permission: s.permission,
+    scope,
+    mode,
+    parse,
+    schema: s.inputSchema,
+    handler: s.handler,
+    descriptor,
+  });
 }

@@ -109,38 +109,30 @@ function mockDriverPlugin(runFn: MockRunFn, close = () => Promise.resolve()): Pl
     },
   };
   return {
-    manifest: { id: "ai.mock", requires: [], provides: [MOCK_DRIVER.name] },
+    manifest: { version: "0.1.0", id: "ai.mock", requires: [], provides: [MOCK_DRIVER] },
     setup: (ctx) => void ctx.provide(MOCK_DRIVER, provider),
   };
 }
 const grantsOf = (hasWs: boolean) => ({
-  "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
+  "graph-operations": { read: [graph], provide: [graphOperations] },
   ...(hasWs ? workspaceSlotGrants : {}),
-  "fill.agent": { read: [], provide: [fillAgent.name] },
-  "ai-storage-memory": { read: [], provide: [aiStore.name] },
-  "ai.mock": { read: [], provide: [MOCK_DRIVER.name] },
-  "platform.ai": { read: [aiStore.name, MOCK_DRIVER.name], provide: [AGENT_AI.name] },
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-  "fill.repo": { read: [], provide: [fillRepo.name] },
-  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
-  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "fill.agent": { read: [], provide: [fillAgent] },
+  "ai-storage-memory": { read: [], provide: [aiStore] },
+  "ai.mock": { read: [], provide: [MOCK_DRIVER] },
+  "platform.ai": { read: [aiStore, MOCK_DRIVER], provide: [AGENT_AI] },
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [graph] },
+  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  "fill.repo": { read: [], provide: [fillRepo] },
+  "fill.markdown": { read: [], provide: [fillMarkdown] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema] },
   "platform.fill": {
-    read: [
-      operations.name,
-      operationRegistry.name,
-      fillRepo.name,
-      fillMarkdown.name,
-      fillDbSchema.name,
-      fillAgent.name,
-      AGENT_AI.name,
-    ],
-    provide: ["fill"],
+    read: [operations, operationRegistry, fillRepo, fillMarkdown, fillDbSchema, fillAgent, AGENT_AI],
+    provide: [{ name: "fill", version: "1.0.0" }],
   },
   operations: {
-    read: [graphOperations.name, ...(hasWs ? [workspaceOperations.name] : []), ...act.map(([, t]) => t.name)],
-    provide: [operations.name, operationRegistry.name, scopedOperations.name],
+    read: [graphOperations, ...(hasWs ? [workspaceOperations] : []), ...act.map(([, t]) => t)],
+    provide: [operations, operationRegistry, scopedOperations],
   },
 });
 function makeHost(opts?: { readonly permissions?: readonly string[] }) {

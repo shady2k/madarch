@@ -1,4 +1,5 @@
 import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { readWorkspacePlugins, type PluginEntry } from "./plugin-model.ts";
 import { t } from "./messages.ts";
 export interface WorkspaceInfo {
   readonly id: string;
@@ -14,11 +15,6 @@ export interface TemplateInfo {
   readonly description: string;
   readonly presetId: string;
 }
-export interface PluginEntry {
-  readonly id: string;
-  readonly label: string;
-  readonly enabled: boolean;
-}
 export interface CatalogSource {
   readonly id: string;
   readonly label: string;
@@ -27,7 +23,7 @@ export interface CatalogSource {
 export interface SettingsData {
   readonly workspace: WorkspaceInfo | null;
   readonly template: TemplateInfo | null;
-  readonly plugins: readonly PluginEntry[];
+  readonly plugins: readonly PluginEntry[] | null;
   readonly sources: readonly CatalogSource[];
   readonly counts: ReadonlyMap<string, number>;
 }
@@ -71,27 +67,6 @@ function parseSources(raw: unknown): readonly CatalogSource[] {
     return id && url ? [{ id, label: optStr(row?.label) ?? id, url }] : [];
   });
 }
-function addCatalogPlugin(map: Map<string, PluginEntry>, item: unknown): void {
-  const row: { readonly id?: unknown; readonly category?: unknown; readonly title?: unknown } | undefined =
-    record(item);
-  const rawId = optStr(row?.id);
-  if (!rawId || row?.category !== "entity") return;
-  const id = rawId.replace(/^system\.entity\./, "");
-  if (!map.has(id)) map.set(id, { id, label: optStr(row.title) ?? id, enabled: false });
-}
-function parsePlugins(context: UiComponentContext, rawCatalog: unknown): readonly PluginEntry[] {
-  const map = new Map<string, PluginEntry>();
-  for (const op of context.operations) {
-    if (!op.collection || !op.name.endsWith(".list")) continue;
-    const id = op.name.slice(0, -5);
-    map.set(id, { id, label: op.collection.label, enabled: true });
-  }
-  const catalogItems = record(rawCatalog)?.plugins;
-  if (Array.isArray(catalogItems)) {
-    for (const item of catalogItems) addCatalogPlugin(map, item);
-  }
-  return [...map.values()];
-}
 async function readOp(context: UiComponentContext, op: string, input: object): Promise<unknown> {
   if (!hasOp(context, op)) return null;
   return context.invoke(op, input, context.signal).catch(() => null);
@@ -108,16 +83,17 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
   const collections = context.operations
     .filter((operation) => operation.collection && operation.name.endsWith(".list"))
     .map((operation) => operation.name);
-  const [wsRaw, tplRaw, catRaw, countsRaw] = await Promise.all([
+  const [wsRaw, tplRaw, catRaw, plugins, countsRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
     readOp(context, "template.state", {}),
     readOp(context, "marketplace.list", { kind: "plugins" }),
+    readWorkspacePlugins(context),
     readOp(context, "graph.counts", { collections }),
   ]);
   return {
     workspace: parseWorkspace(wsRaw),
     template: parseTemplate(tplRaw),
-    plugins: parsePlugins(context, catRaw),
+    plugins,
     sources: parseSources(catRaw),
     counts: parseCounts(countsRaw),
   };

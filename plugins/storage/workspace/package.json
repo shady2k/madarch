@@ -3,7 +3,13 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "workspace-storage"
+    "id": "workspace-storage",
+    "provides": [
+      {
+        "name": "workspace.state",
+        "version": "1.0.0"
+      }
+    ]
   },
   "exports": {
     ".": "./src/index.ts"

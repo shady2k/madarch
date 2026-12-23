@@ -1,3 +1,4 @@
+import type { Actor, Via } from "@madarch/contract-audit";
 import { awaitWithSignal } from "@madarch/operation-scope";
 import type { OperationScope, Operations, Principal } from "@madarch/contract-operations";
 import type { OperationTable } from "./registry.ts";
@@ -7,6 +8,8 @@ export interface HostAccess {
   readonly revision: string;
   readonly permissions: readonly string[];
   readonly clientRights?: Readonly<{ actions: readonly string[]; types: readonly string[] }> | undefined;
+  readonly actor?: Actor | undefined;
+  readonly via?: Via | undefined;
   readonly opaque: unknown;
   readonly signal: AbortSignal;
 }

@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -7,11 +8,6 @@ import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.t
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
-
-function parseLegacy(schema: object, input: unknown): unknown {
-  if (!("parse" in schema) || typeof schema.parse !== "function") throw new Error("Expected legacy schema");
-  return (schema.parse as (input: unknown) => unknown).call(schema, input);
-}
 
 function exampleContext() {
   return {
@@ -147,7 +143,8 @@ void test("use-case.delete publishes a writable example and ignores edge facts w
       assert.equal(op.permission, "use-case.write");
       assert.equal(op.mode, "write");
       assert.ok(op.inputDescription?.trim());
-      assert.deepEqual(await op.handler(parseLegacy(op.inputSchema, op.inputExample), exampleContext()), {
+      createContractValidator().compile(op.inputSchema)(op.inputExample);
+      assert.deepEqual(await op.handler(op.inputExample, exampleContext()), {
         outcome: "committed",
       });
     });

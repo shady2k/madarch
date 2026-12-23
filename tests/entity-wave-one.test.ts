@@ -50,13 +50,10 @@ async function boot(harness = createMemoryGraph(), skip?: string) {
   const kernel = createKernel({
     plugins: [harness.plugin, ...plugins, createOperations({ host, providers, validator: createContractValidator() })],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
       ...Object.fromEntries(
-        providers.map(({ prefix, token }) => [
-          `system.entity.${prefix}`,
-          { read: [graph.name], provide: [token.name] },
-        ]),
+        providers.map(({ prefix, token }) => [`system.entity.${prefix}`, { read: [graph], provide: [token] }]),
       ),
     },
   });
@@ -99,7 +96,7 @@ async function scopedKeys(env: Env, kind: string, owner: string, fields: object,
     [relation, ...(incoming ? [first, one] : [one, first])],
   );
   await assert.rejects(() => env.create(kind, { ...fields, ownerId: first }), /Operation failed/);
-  await assert.rejects(() => env.create(kind, fields), /Operation failed/);
+  await assert.rejects(() => env.create(kind, fields), /Invalid input/);
   await assert.rejects(() => env.create(kind, { ...fields, ownerId: two }), /Operation failed/);
 }
 

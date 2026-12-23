@@ -1,3 +1,4 @@
+import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -73,30 +74,35 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
       createPostgresAutomationStorage(),
       createPgBossQueue(Boolean(entered)),
       entered ? worker(entered) : createQueuedAutomation(),
-      createOperations({ host, ruleHost: () => host, allowRegistration: true }),
+      createOperations({ validator: createContractValidator(), host, ruleHost: () => host, allowRegistration: true }),
       createAutomationRunOperations(),
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage.name], provide: [automationStore.name] },
-      "pg-boss": { read: [storage.name], provide: [queue.name] },
+      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "pg-boss": { read: [storage], provide: [queue] },
       "automation-runtime": {
-        read: [automationStore.name, queue.name, scopedOperations.name],
-        provide: [automationRuntime.name],
+        read: [automationStore, queue, scopedOperations],
+        provide: [automationRuntime],
       },
-      operations: { read: [], provide: [operations.name, operationRegistry.name, scopedOperations.name] },
+      operations: { read: [], provide: [operations, operationRegistry, scopedOperations] },
       "automation-run-operations": {
-        read: [operationRegistry.name, automationRuntime.name, automationStore.name],
+        read: [operationRegistry, automationRuntime, automationStore],
         provide: [],
       },
     },
   });
 }
 
+const dispatchInput = (depth: number): unknown =>
+  Array.from({ length: depth }).reduce<unknown>((value) => [value], { source: "one-time" });
 async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule): Promise<AutomationRun> {
-  const receipt = await kernel.use(operations, (ops) =>
-    ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision, input: { source: "one-time" } }),
-  );
+  const receipt = await kernel.use(operations, async (ops) => {
+    const start = (depth: number) =>
+      ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision, input: dispatchInput(depth) });
+    await assert.rejects(() => start(63), /Invalid input/);
+    return start(62);
+  });
   return (receipt as { value: AutomationRun }).value;
 }
 
@@ -130,7 +136,7 @@ void test(
       await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
       const run = await startRun(client, rule);
       assert.equal(run.status, "queued");
-      assert.deepEqual(await started.promise, { source: "one-time" });
+      assert.deepEqual(await started.promise, dispatchInput(62));
       await verifyDefaults(kernel, rule, signal);
       await kernel.use(automationStore, (store) => verifyProgress(store, run, signal));
       await kernel.use(automationRuntime, async (runtime) => {

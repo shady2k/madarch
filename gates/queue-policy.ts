@@ -1,3 +1,4 @@
+const CA = "packages/contracts/audit";
 const CQ = "packages/contracts/queue";
 const QB = "plugins/queue/pg-boss";
 const EV = "plugins/platform/events";
@@ -8,7 +9,7 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
       CQ,
       "@madarch/contract-queue",
       "queue,platformEvents,Queue,Delivery,DeliveryChannel,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue",
-      API,
+      `${API},${CA}`,
       {},
       TO,
     ],
@@ -40,12 +41,12 @@ const storageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }
       {},
       TO,
     ],
-    ["packages/contracts/event-log", "@madarch/contract-event-log", "eventLog,EventLogEntry", API, {}, TO],
+    ["packages/contracts/event-log", "@madarch/contract-event-log", "eventLog,EventLogEntry", `${API},${CA}`, {}, TO],
     [
       "plugins/storage/postgres",
       "@madarch/plugin-postgres",
-      "createPostgres",
-      `${API},${CS},packages/contracts/event-log`,
+      "createPostgres,storageGrant",
+      `${API},${CS},packages/contracts/event-log,${CA}`,
       { pg: "8.23.1" },
     ],
     [
@@ -63,7 +64,7 @@ const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeO
       "packages/contracts/automation",
       "@madarch/contract-automation",
       "automationStore,automationRuntime,AutomationStore,AutomationRuntime,AutomationRule,AutomationWorkflow,AutomationRun,AutomationOutcome,AutomationProgress",
-      API,
+      `${API},${CA}`,
       {},
       TO,
     ],
@@ -78,7 +79,7 @@ const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeO
       "plugins/platform/automation",
       "@madarch/plugin-automation-runtime",
       "createQueuedAutomation",
-      `${API},${CQ},${CO},packages/contracts/automation`,
+      `${API},${CQ},${CO},packages/contracts/automation,${CA}`,
       { "cron-parser": "5.10.2" },
     ],
     [

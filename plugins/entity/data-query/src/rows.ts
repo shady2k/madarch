@@ -18,10 +18,11 @@ import {
   matchSearch,
   nonEmpty,
   parseJsonField,
-  parseRowsInput,
+  normalizeRowsInput,
   toJsonRows,
   type QueryRowsInput,
 } from "./eval.ts";
+import { rowsInput } from "./rows.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
@@ -144,7 +145,7 @@ async function runQueryRows(
   if (!backend) throw new Error("Missing graph");
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
-  const input = parseRowsInput(raw);
+  const input = normalizeRowsInput(raw);
   const scope = resolveScope(context);
   const node = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${input.id}`] })).nodes.get(input.id);
   if (node?.entityType !== "data-query") throw new Error("Query not found");
@@ -163,7 +164,7 @@ export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope
     mode: "read",
     scope: "workspace",
     objectRole: "rows",
-    inputSchema: { parse: parseRowsInput },
+    inputSchema: rowsInput,
     handler: (raw, context) => runQueryRows(ctx, resolveScope, raw, context),
   };
 }
