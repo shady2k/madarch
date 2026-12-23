@@ -14,6 +14,7 @@ type Opts = {
   providerAvailability?: (ws: string) => (o: string) => boolean;
   receiptSinkToken?: ServiceToken<ReceiptSink>;
   onReceipt?: ReceiptSink;
+  validator?: { compile: (schema: unknown) => (input: unknown) => void; assertInput: (input: unknown) => void };
 };
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void; childInvoke: O.Operations["invoke"] };
 type OpState = A.GenerationState & { receiptSink?: ReceiptSink | undefined; log: Logger };
@@ -72,7 +73,7 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
   };
   try {
     check();
-    const parsed = await A.parseInput(e.parse, input, sig, check);
+    const parsed = await A.parseInput(e.parse, input, sig, check, opt.validator?.assertInput);
     const { workspaceId, revision, opaque } = access;
     const describeWorkspaceReads = (ns?: readonly string[]) => (
       check(),
@@ -129,21 +130,23 @@ function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
   };
   return Object.freeze({ invoke });
 }
+function providedServices(options: Opts): string[] {
+  return [
+    O.operations.name,
+    ...(options.allowRegistration ? [O.operationRegistry.name] : []),
+    ...(options.ruleHost ? [O.scopedOperations.name] : []),
+  ];
+}
 export function createOperations(options: Opts): Plugin {
   const { receiptSinkToken: tok, startup } = options;
   resolveSink(tok, options.onReceipt);
   const bindings = R.validateBindings(options.providers ?? []);
   const requires = [...bindings.map((b) => b.token.name), ...(tok ? [tok.name] : [])];
-  const provides = [
-    O.operations.name,
-    ...(options.allowRegistration ? [O.operationRegistry.name] : []),
-    ...(options.ruleHost ? [O.scopedOperations.name] : []),
-  ];
   let active: A.GenerationState | undefined;
   return {
-    manifest: { id: "operations", requires, provides },
+    manifest: { id: "operations", requires, provides: providedServices(options) },
     setup(ctx) {
-      const table = R.buildTable(bindings, (t) => ctx.get(t));
+      const table = R.buildTable(bindings, (t) => ctx.get(t), options.validator?.compile);
       const receiptSink = resolveSink(tok, options.onReceipt, (t) => ctx.get(t));
       const state: OpState = {
         abort: new AbortController(),
@@ -162,8 +165,11 @@ export function createOperations(options: Opts): Plugin {
       if (startup) startup.bind(makeApi({ ...options, host: startup.host }, state).invoke);
       ctx.provide(O.operations, makeApi(options, state));
       if (options.ruleHost) ctx.provide(O.scopedOperations, scopedApi(options, state));
-      const reg: O.OperationRegistry["register"] = (p, b) => (A.assertActive(state), R.registerProvider(table, b, p));
-      if (options.allowRegistration) ctx.provide(O.operationRegistry, Object.freeze({ register: reg }));
+      if (options.allowRegistration)
+        ctx.provide(
+          O.operationRegistry,
+          R.registryApi(table, A.assertActive.bind(null, state), options.validator?.compile),
+        );
     },
   };
 }

@@ -11,13 +11,15 @@ function withDiagramValidation(operation: Provider["operations"][number]): Provi
   const { name, inputSchema } = operation;
   const container = name === "use-case.update" ? "patch" : undefined;
   if (!["use-case.create", "use-case.upsert", "use-case.update"].includes(name)) return operation;
+  const { parse } = inputSchema as { parse?: (this: unknown, input: unknown) => unknown };
+  if (!parse) throw new Error(`Expected legacy input schema: ${name}`);
   return Object.freeze({
     ...operation,
     inputDescription:
       "Optional participants and steps are JSON arrays encoded as text. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.",
     inputSchema: {
       parse(raw: unknown) {
-        const input = inputSchema.parse(raw);
+        const input = parse.call(inputSchema, raw);
         validateDiagramFields(input, container);
         return input;
       },
