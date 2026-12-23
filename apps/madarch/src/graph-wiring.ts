@@ -1,8 +1,10 @@
+import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import type { RuleAuthority } from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
 import { automationWiring, resolveAutomationHost } from "./automation.ts";
+import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { createOperations } from "@madarch/plugin-operations";
 import { buildStartWiring } from "./start-flow.ts";
 import { createGraph } from "@madarch/plugin-graph";
@@ -154,15 +156,22 @@ export function buildRuntimeWiring(
   const graph =
     graphMode === "none" ? EMPTY_WIRING : buildGraphWiring(host, graphMode, start.workspace.contentLanguage);
   const isPg = graphMode === "postgres";
-  const auto = automationWiring(host, isPg, worker, fillPrefixes(graph.providers));
+  const presets = [PRODUCT_MANAGEMENT_PRESET];
+  const workflows = (id: string) =>
+    presets.find(({ id: key }) => key === start.workspace.template(id))?.workflows ?? [];
+  const auto = automationWiring(host, isPg, worker, fillPrefixes(graph.providers), workflows);
   const ruleHost = resolveRuleHost(host, isPg, override);
   const g = mergeAutomation(graph, auto);
   const ids = new Map(g.providers.map(({ owner }) => [owner, owner === "graph-operations" ? "graph" : owner]));
   for (const id of ids.values()) available.add(id);
   for (const id of OPTIONAL_UI_SLOTS) available.add(id);
   const allowRegistration = graphMode !== "none";
+  const validator = createContractValidator({
+    mode: process.env.MADARCH_CONTRACT_MODE === "strict" ? "strict" : "boundary",
+  });
   const ops = createOperations({
     host,
+    validator,
     startup,
     providers: [...g.providers, ...start.providers, ...auto.providers],
     allowRegistration,
@@ -171,5 +180,5 @@ export function buildRuntimeWiring(
     providerAvailability: (workspaceId) =>
       availability(ids, start.workspace.enabledPlugins(workspaceId), serve, g.legacyOwners),
   });
-  return { g, start, ops, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
+  return { g, start, ops, validator, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
 }

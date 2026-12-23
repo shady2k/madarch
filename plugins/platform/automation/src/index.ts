@@ -24,8 +24,8 @@ export function createQueuedAutomation(execute?: Execute, translate?: TranslateE
         startWorker(ctx, broker, execute, scoped, translate);
       }
       const runtime: AutomationRuntime = {
-        async start(rule, signal) {
-          const run = await enqueueRun(broker, rule, signal);
+        async start(rule, signal, dispatch) {
+          const run = await enqueueRun(broker, rule, signal, undefined, dispatch);
           if (!run) throw new Error("Automation rule changed");
           return run;
         },

@@ -40,6 +40,16 @@ const finT = (t: WriteTracker, p: FP.AnyProducer, commitSha: string, error?: str
   t.cancelled && t.nodesWritten + t.edgesWritten > 0 && note(t, "Cancelled after partial writes"),
   FP.buildProducerReport(p, { ...t, commitSha, ...(error !== undefined ? { error } : {}) })
 );
+function selectedBatch(batch: F.FillBatch, kinds: F.FillRunInput["kinds"]): F.FillBatch {
+  if (!kinds) return batch;
+  const selected = new Set(kinds);
+  return {
+    ...batch,
+    intents: batch.intents.filter((i) =>
+      i.intent === "entity" ? selected.has(i.entityKind) : selected.has(i.fromKind) && selected.has(i.toKind),
+    ),
+  };
+}
 async function execBatch(s: RunState, req: string, p: FP.AnyProducer, batch: F.FillBatch): Promise<FP.ExecResult> {
   const [{ entities, relations }, t] = [FP.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
   try {
@@ -67,18 +77,18 @@ async function runOne(
     const st = { ...s, signal: sig };
     if ("createSession" in p)
       return await runAgentFill(rt, st, p, { ...input, requestId: req }, (b, cs) =>
-        execBatch({ ...s, signal: cs }, req, p, b),
+        execBatch({ ...s, signal: cs }, req, p, selectedBatch(b, input.kinds)),
       );
-    const { scope, producers, ...detIn } = input;
-    void [scope, producers];
-    const availableKinds = new Set(st.catalog.writable.keys());
+    const { scope, producers, kinds, mode, ...detIn } = input;
+    void [scope, producers, kinds, mode];
+    const availableKinds = new Set(kinds ?? st.catalog.writable.keys());
     const ctx = {
       signal: sig,
       now: rt.now,
       availableKinds,
       ...(snap && p.mode === "deterministic" ? { snapshot: snap } : {}),
     };
-    return await execBatch(st, req, p, await p.run({ ...detIn, requestId: req }, ctx));
+    return await execBatch(st, req, p, selectedBatch(await p.run({ ...detIn, requestId: req }, ctx), kinds));
   } catch (err) {
     return FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig));
   }
@@ -97,6 +107,15 @@ const mkState = (rt: FillRt, signal: AbortSignal, rp?: RunPrincipal, inv?: Opera
 };
 const stepIn = (i: F.FillRunInput, p: FP.AnyProducer, sha: string) =>
   p.mode === "agent" && sha ? { ...i, source: { ...i.source, commitSha: sha } } : i;
+function producersFor(rt: FillRt, input: F.FillRunInput) {
+  const requested = input.producers ?? (input.mode === "agent" ? rt.producers.map((p) => p.id) : undefined);
+  const eligible =
+    input.mode === "deterministic" ? rt.producers.filter((p) => p.mode === "deterministic") : rt.producers;
+  const result = FP.selectProducers(eligible, requested);
+  if (input.mode === "agent" && !result.selected.some((p) => p.mode === "agent"))
+    throw new Error("No agent fill producer is available");
+  return result;
+}
 async function executeRun(
   rt: FillRt,
   input: F.FillRunInput,
@@ -105,7 +124,7 @@ async function executeRun(
   rp?: RunPrincipal,
   inv?: Operations["invoke"],
 ) {
-  const [startedAt, { selected, skipped }] = [rt.now(), FP.selectProducers(rt.producers, input.producers)];
+  const [startedAt, { selected, skipped }] = [rt.now(), producersFor(rt, input)];
   const detIds = selected.filter((p) => p.mode === "deterministic").map((p) => p.id);
   const snap = await rt.resolveSource?.(input.source, signal, detIds);
   const s = mkState(rt, signal, rp, inv);

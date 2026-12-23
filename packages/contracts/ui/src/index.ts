@@ -1,3 +1,4 @@
+export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {
   RelationReference,
   Renderer,
@@ -22,6 +23,7 @@ export {
   readProvenance,
   provenanceProps,
   createRequestId,
+  fillTarget,
   invokeFormWrite,
   FACET_CLASSES,
   facetForGroup,

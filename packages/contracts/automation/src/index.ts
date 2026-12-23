@@ -1,5 +1,18 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 
+type AutomationTrigger =
+  | { readonly manual: true }
+  | { readonly topic: string }
+  | { readonly cron: string; readonly timeZone: string };
+
+export interface AutomationWorkflow {
+  readonly id: string;
+  readonly name: string;
+  readonly titles?: Readonly<Record<string, string>>;
+  readonly operation: string;
+  readonly input?: unknown;
+}
+
 export interface AutomationRule {
   readonly workspaceId: string;
   readonly ruleId: string;
@@ -7,7 +20,8 @@ export interface AutomationRule {
   readonly principalId: string;
   readonly name: string;
   readonly enabled: boolean;
-  readonly trigger: { readonly topic: string } | { readonly cron: string; readonly timeZone: string };
+  readonly trigger: AutomationTrigger;
+  readonly titles?: Readonly<Record<string, string>>;
   readonly operation: string;
   readonly permissions: readonly string[];
   readonly input?: unknown;
@@ -74,7 +88,7 @@ export interface AutomationStore {
 }
 
 export interface AutomationRuntime {
-  start(rule: AutomationRule, signal: AbortSignal): Promise<AutomationRun>;
+  start(rule: AutomationRule, signal: AbortSignal, dispatch?: { readonly input: unknown }): Promise<AutomationRun>;
   cancel(workspaceId: string, runId: string, principalId: string, signal: AbortSignal): Promise<boolean>;
 }
 

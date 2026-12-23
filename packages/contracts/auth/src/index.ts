@@ -77,7 +77,11 @@ export interface Auth {
   rotateOAuthToken(input: OAuthRefreshInput, signal: AbortSignal): Promise<OAuthTokens | undefined>;
   revokeOAuthToken(token: string, clientId: string, signal: AbortSignal): Promise<boolean>;
 }
-export const auth: ServiceToken<Auth> = { name: "auth", version: "1.0.0" };
+export const auth: ServiceToken<Auth> = {
+  name: "auth",
+  version: "1.0.0",
+  contract: { controls: { authenticate: { 2: "signal" } } },
+};
 export interface AuthStore {
   createLoginCode(hash: string, signal: AbortSignal): Promise<void>;
   createSession(hash: string, signal: AbortSignal): Promise<void>;
@@ -100,4 +104,10 @@ export interface AuthStore {
   findAccessToken(hash: string, signal: AbortSignal): Promise<AuthGrant | undefined>;
   revokeOAuthToken(hash: string, clientId: string, signal: AbortSignal): Promise<boolean>;
 }
-export const authStore: ServiceToken<AuthStore> = { name: "auth.store", version: "1.0.0" };
+export const authStore: ServiceToken<AuthStore> = {
+  name: "auth.store",
+  version: "1.0.0",
+  contract: {
+    controls: { findSession: { 1: "signal" }, findToken: { 1: "signal" }, findAccessToken: { 1: "signal" } },
+  },
+};

@@ -104,6 +104,7 @@
         "@madarch/plugin-network": "workspace:*",
         "@madarch/plugin-open-question": "workspace:*",
         "@madarch/plugin-operation-receipts": "workspace:*",
+        "@madarch/plugin-contract-validator": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
         "@madarch/plugin-page-automations": "workspace:*",
         "@madarch/plugin-page-catalog": "workspace:*",

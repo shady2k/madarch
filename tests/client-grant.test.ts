@@ -6,6 +6,7 @@ import type { OperationProvider, OperationSpec, Operations } from "../packages/c
 import type { Graph, Query } from "../packages/contracts/graph/src/index.ts";
 import { readSnapshot } from "../packages/entity-runtime/src/index.ts";
 import { snapshotOf } from "../packages/graph-query/src/snapshot.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
@@ -30,7 +31,7 @@ function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string
 const taskToken: ServiceToken<OperationProvider> = { name: "task.ops", version: "1.0.0" };
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.ops", version: "1.0.0" };
 const graphToken: ServiceToken<OperationProvider> = { name: "graph.ops", version: "1.0.0" };
-function makeKernel(host: ReturnType<typeof makeHost>["host"]) {
+function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
   const bindings: Binding[] = [
     { token: taskToken, owner: "task-owner", prefix: "task" },
     { token: adrToken, owner: "adr-owner", prefix: "adr" },
@@ -56,7 +57,12 @@ function makeKernel(host: ReturnType<typeof makeHost>["host"]) {
     operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
   };
   for (const b of bindings) grants[b.owner] = { provide: [b.token.name] };
-  return createKernel({ plugins: [...plugins, createOperations({ host, providers: bindings })], grants });
+  const validator = createContractValidator({ mode: strict ? "strict" : "boundary" });
+  return createKernel({
+    plugins: [...plugins, createOperations({ host, providers: bindings, validator })],
+    grants,
+    interceptServiceCall: validator.interceptServiceCall,
+  });
 }
 const grant = (over: Record<string, unknown> = {}) => ({
   principalId: "cli",
@@ -185,4 +191,25 @@ void test("readSnapshot resolves edge endpoints in one batch and hides forbidden
   assert.deepEqual([...snapshotOf(rows, ["task"]).edges.keys()], ["e-task"]);
   assert.equal(snapshotOf(rows, ["*"]).nodes.size, 3);
   assert.equal(snapshotOf(rows, []).nodes.size, 0);
+});
+
+void test("strict accepts only the live callback in client grants and keeps checking revocation", async () => {
+  const kernel = makeKernel(makeHost().host, true);
+  const controller = new AbortController();
+  try {
+    await kernel.start();
+    await kernel.use(operations, async (ops) => {
+      const live = () => !controller.signal.aborted;
+      const client = clientFor(ops, grant({ live }));
+      assert.equal(await client.invoke("task.list", {}), "ok");
+      const expired = clientFor(ops, grant({ live: () => false }));
+      await assert.rejects(expired.invoke("task.list", {}), /Operation not found/);
+      assert.throws(() => clientFor(ops, grant({ unexpected: () => true })), /JSON data/);
+      assert.throws(() => clientFor(ops, grant({ live: true })), /live/);
+      controller.abort();
+      await assert.rejects(client.invoke("task.list", {}), /Operation not found/);
+    });
+  } finally {
+    await kernel.stop();
+  }
 });

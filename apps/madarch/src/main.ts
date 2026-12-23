@@ -68,14 +68,18 @@ const postgresPlugins = (pgUrl: string | undefined) =>
   pgUrl
     ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
     : [];
-async function ensureWorkspaceViews(kernel: AppKernel): Promise<void> {
+async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
     await kernel.use(operations, async (api) => {
-      const name = "data-query.ensure-defaults";
-      if (api.describe(name)) await api.invoke(name, {});
+      for (const name of ["data-query.ensure-defaults", "automation.rule.ensure-defaults"]) {
+        if (api.describe(name))
+          await api.invoke(name, {}).catch((error: unknown) => {
+            console.warn(`Could not run ${name}`, error);
+          });
+      }
     });
   } catch (error) {
-    console.warn("Could not prepare default workspace views", error);
+    console.warn("Could not prepare workspace defaults", error);
   }
 }
 function runtimePlugins(
@@ -89,6 +93,7 @@ function runtimePlugins(
     ...runtime.g.plugins,
     ...runtime.start.plugins,
     runtime.ops,
+    runtime.validator,
     ...rendererPlugins(),
     ...(serve ? [createMcp()] : []),
     ...postgresPlugins(pgUrl),
@@ -101,7 +106,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const runtimeOptions = {
     ...BUILTIN_CATALOG_OPT,
     ...seed.options,
-    initializeWorkspace: () => ensureWorkspaceViews(getKernel()),
+    initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
   };
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;
@@ -114,7 +119,9 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   plugins.push(...(web?.plugins ?? []));
   const kernel = createKernel({
     plugins,
+    interceptServiceCall: runtime.validator.interceptServiceCall,
     grants: {
+      [runtime.validator.manifest.id]: {},
       ...extra.grants,
       ...g.grants,
       ...start.grants,
@@ -177,7 +184,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     restoreWorkspace(host, start.workspace);
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await seed();
-    await ensureWorkspaceViews(kernel);
+    await ensureWorkspaceDefaults(kernel);
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);
