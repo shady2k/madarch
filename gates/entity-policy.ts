@@ -89,7 +89,7 @@ const COMPOSITE_UI_PLUGINS = [
   ["disclosure", "Disclosure", "disclosureUi"],
 ] as const;
 
-function wave2PluginSpecs(ui: string, react: { react: string }) {
+function wave2PluginSpecs(ui: string, cob: string, react: { react: string }) {
   return [
     [
       "plugins/ui/dialog",
@@ -98,6 +98,7 @@ function wave2PluginSpecs(ui: string, react: { react: string }) {
       ui,
       { "@radix-ui/react-dialog": "1.2.0", ...react },
     ],
+    ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
     ["plugins/view/automations", "@madarch/plugin-automations-view", "createAutomationsView,automationsUi", ui, react],
     ["plugins/view/logs", "@madarch/plugin-logs", "createLogs,logsUi", ui, react],
     ["plugins/view/sources", "@madarch/plugin-sources", "createSources,sourcesUi", ui, react],
@@ -105,7 +106,7 @@ function wave2PluginSpecs(ui: string, react: { react: string }) {
   ] as const;
 }
 
-export function uiKitPluginSpecs(ui: string) {
+export function uiKitPluginSpecs(ui: string, cob: string) {
   const react = { react: "19.3.0" };
   return [
     ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", ui, react],
@@ -134,7 +135,7 @@ export function uiKitPluginSpecs(ui: string) {
       ui,
       { "@radix-ui/react-dropdown-menu": "2.1.25", ...react },
     ],
-    ...wave2PluginSpecs(ui, react),
+    ...wave2PluginSpecs(ui, cob, react),
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
     ["plugins/view/home", "@madarch/plugin-home", "createHome,homeUi", ui, react],
     ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", ui, react],
