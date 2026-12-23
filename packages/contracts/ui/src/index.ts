@@ -1,5 +1,12 @@
 export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {
+  UiPluginDependency,
+  UiPluginDirectoryItem,
+  UiPluginDirectoryProps,
+  UiPluginSwitchProps,
+  UiPluginSwitchState,
+} from "./plugin-directory.ts";
+export type {
   RelationReference,
   Renderer,
   UiComponentContext,

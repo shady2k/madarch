@@ -33,6 +33,8 @@ import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
 import { createInput, inputUi } from "@madarch/plugin-ui-input";
 import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
 import { createForm, formUi } from "@madarch/plugin-ui-form";
+import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plugin-directory";
+import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
@@ -96,6 +98,8 @@ const UI_ENTRIES = [
   [textareaUi, createTextarea],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
+  [pluginDirectoryUi, createPluginDirectory],
+  [pluginSwitchUi, createPluginSwitch],
   [alertUi, createAlert],
   [pageHeaderUi, createPageHeader],
   [iconUi, createIcon],
