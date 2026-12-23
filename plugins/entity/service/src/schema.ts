@@ -53,4 +53,5 @@ export const schema = {
       "container.contains-component": [["service"], ["component"]],
     },
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
