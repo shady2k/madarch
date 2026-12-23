@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
+import type { CatalogSnapshot } from "../packages/contracts/marketplace/src/index.ts";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { CLI_PROCESS_TIMEOUT_MS, serveTest, waitForServerUrl } from "./cli-timeout.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -115,6 +117,28 @@ async function verifyProductEntities(url: string) {
   assert.ok(!active.includes("document.list") && !active.includes("architecture-description.list"));
 }
 
+async function verifyProductComposition(url: string, stateDir: string) {
+  const preset = PRODUCT_MANAGEMENT_PRESET;
+  const catalog = (await call(url, "marketplace.list", {})) as CatalogSnapshot;
+  const template = catalog.templates.find(({ id }) => id === preset.id);
+  assert.deepEqual(template?.plugins, preset.pluginIds);
+  const state = JSON.parse(fs.readFileSync(path.join(stateDir, "workspaces.json"), "utf8")) as {
+    workspaces: { id: string; plugins: string[] }[];
+  };
+  const product = state.workspaces.find(({ id }) => id === "product");
+  assert.ok(product);
+  assert.deepEqual(new Set(product.plugins), new Set([preset.id, ...preset.pluginIds]));
+  for (const { owner } of preset.plugins) assert.ok(product.plugins.includes(owner), `Missing preset plugin: ${owner}`);
+
+  const [sources] = preset.views.sources.sections;
+  await call(url, "repository.create", { requestId: "product-repo", name: "Product repository" });
+  const listed = (await call(url, sources.operation, {})) as { items: Record<string, unknown>[] };
+  assert.deepEqual(
+    listed.items.map((item) => item[sources.titleField]),
+    ["Product repository"],
+  );
+}
+
 serveTest("serve changes and restores workspace operation availability without discarding graph data", async () => {
   const dir = makeTempDir("madarch-composition-");
   try {
@@ -125,6 +149,7 @@ serveTest("serve changes and restores workspace operation availability without d
       await call(url, "workspace.create", { name: "Product", template: "product-management" });
       assert.ok((await names(url)).includes("task.list"));
       assert.ok((await names(url)).includes("requirement.list"));
+      await verifyProductComposition(url, dir);
       await verifyProductEntities(url);
       await call(url, "task.create", { requestId: "task-1", title: "Keep this task" });
       await Promise.all([

@@ -158,8 +158,8 @@ export function formatAreaCounts(items: readonly CatalogEntry[]): string {
   return t("area-summary", { types: typesText, records: t("record-count", { count: recordsTotal }) });
 }
 
-export function entryHref(entry: CatalogEntry): string {
-  return entry.pageId ? hashHref(entry.pageId) : (entry.queryHref ?? hashHref("catalog"));
+export function entryHref(entry: CatalogEntry): string | undefined {
+  return entry.pageId ? hashHref(entry.pageId) : entry.queryHref;
 }
 
 export function openEntryLabel(entry: CatalogEntry): string {

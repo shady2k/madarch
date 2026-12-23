@@ -88,17 +88,18 @@ export interface UiBadgeProps extends UiHtmlProps {
   readonly ref?: UiRef<HTMLSpanElement>;
 }
 export interface UiInputChangeEvent {
-  readonly target: { readonly value: string };
+  readonly target: { readonly value: string; readonly checked?: boolean };
   readonly currentTarget: { readonly value: string };
 }
 
-export type UiInputType = "text" | "search" | "email" | "password" | "number" | "url" | "tel";
+export type UiInputType = "text" | "search" | "email" | "password" | "number" | "url" | "tel" | "checkbox";
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;
   readonly name?: string;
   readonly value?: string;
   readonly defaultValue?: string;
+  readonly checked?: boolean;
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;

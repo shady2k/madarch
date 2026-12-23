@@ -85,9 +85,7 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
       <PageHeader title={t("how-would-you-like-to-start")} />
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <div className="flex flex-col gap-3">
-        <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
-          {t("create-a-workspace")}
-        </h2>
+        <PageHeader variant="section" title={t("create-a-workspace")} />
         <BlankWorkspaceCard busy={busy} onRun={runAction} context={context} />
         <TemplateWorkspaceCard templates={templates} busy={busy} onRun={runAction} context={context} />
       </div>
