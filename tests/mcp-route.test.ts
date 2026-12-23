@@ -36,6 +36,13 @@ const store: AuthStore = {
   approvePairing: fail,
   rejectPairing: fail,
   claimPairing: fail,
+  registerOAuthClient: fail,
+  findOAuthClient: fail,
+  createOAuthCode: fail,
+  exchangeOAuthCode: fail,
+  rotateRefreshToken: fail,
+  findAccessToken: fail,
+  revokeOAuthToken: fail,
 };
 const storePlugin: Plugin = {
   manifest: { id: "test-auth-store", requires: [], provides: [authStore.name] },
