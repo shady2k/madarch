@@ -134,7 +134,7 @@ test("compiled assertion rejects values outside JSON without leaking details or 
   expect(() => {
     assertInput({ ...base, patch: { steps: null } });
   }).not.toThrow();
-  expect(() => compile(closed)).toThrow("*.operation-schemas.ts");
+  expect(() => compile({ ...closed, properties: { unregistered: string } })).toThrow("*.operation-schemas.ts");
 });
 
 test("schema keys sort object keys without erasing constraints, data or branch order", () => {

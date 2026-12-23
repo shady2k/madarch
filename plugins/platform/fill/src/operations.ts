@@ -1,6 +1,7 @@
 import { sourceInput } from "@madarch/contract-source";
 import type * as F from "@madarch/contract-fill";
 import type * as O from "@madarch/contract-operations";
+import { emptySchema, planSchema, runRootSchema, runSchema } from "./fill.operation-schemas.ts";
 import type { createFillService } from "./orchestrator.ts";
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -13,27 +14,18 @@ const cList = (v: unknown, k: string) =>
 const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
 const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
   Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
-const emptyS: O.OperationSchema = {
-  parse: (i) => (i === undefined || (isRec(i) && !Object.keys(i).length) ? {} : bad("input")),
+const parsePlan = (i: unknown) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input"));
+const parseRun = (i: unknown, sourceRoot?: string) => {
+  if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
+  const r = i as Rec;
+  const b = isRec(r.budget) ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget) : undefined;
+  return {
+    source: sourceInput(r.source, sourceRoot, cStr, cList),
+    ...pick(r, ["producers"], cList),
+    ...(b ? { budget: b } : {}),
+    ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
+  };
 };
-const planS: O.OperationSchema = {
-  parse: (i) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input")),
-};
-const runS = (sourceRoot?: string): O.OperationSchema => ({
-  parse(i) {
-    if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
-    const r = i as Rec;
-    const b = isRec(r.budget)
-      ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
-      : undefined;
-    return {
-      source: sourceInput(r.source, sourceRoot, cStr, cList),
-      ...pick(r, ["producers"], cList),
-      ...(b ? { budget: b } : {}),
-      ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
-    };
-  },
-});
 const scopeOf = (c: O.OperationContext) =>
   !c.workspaceId || !c.principal.id || !c.revision
     ? bad("Forbidden")
@@ -53,20 +45,24 @@ export function buildFillProvider(svc: ReturnType<typeof createFillService>, sou
     description: "Run deterministic or agent fill producers",
     permission: "fill.write",
     mode: "write",
-    inputSchema: runS(sourceRoot),
+    inputSchema: sourceRoot ? runRootSchema : runSchema,
+    validate: (input) => {
+      parseRun(input, sourceRoot);
+      return true;
+    },
     inputDescription: "{ source: { revision?, include?, exclude? }, producers?, budget? }",
     inputExample: { source: { revision: "HEAD" } },
     async handler(r, c) {
-      const inp = { ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
+      const inp = { ...(parseRun(r, sourceRoot) as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
       const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke);
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },
   });
   const ops = [
-    rd("fill.producers", "List installed fill producers", emptyS, () => ({ items: svc.producers() })),
-    rd("fill.plan", "Build ordered fill execution plan", planS, (r) => svc.plan((r as Rec).producers as string[])),
+    rd("fill.producers", "List installed fill producers", emptySchema, () => ({ items: svc.producers() })),
+    rd("fill.plan", "Build ordered fill execution plan", planSchema, (r) => svc.plan(parsePlan(r).producers)),
     runOp,
-    rd("fill.status", "Read fill status for current graph", emptyS, (_r, c) => svc.status(scopeOf(c).graphId)),
+    rd("fill.status", "Read fill status for current graph", emptySchema, (_r, c) => svc.status(scopeOf(c).graphId)),
   ];
   return Object.freeze({ owner: "fill", prefix: "fill", operations: Object.freeze(ops) });
 }

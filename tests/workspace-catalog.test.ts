@@ -1,4 +1,5 @@
 import { readHost } from "../apps/madarch/src/host.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,6 +53,7 @@ function makeKernel(
       storagePlugin,
       workspace.plugin,
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
       }),

@@ -39,7 +39,7 @@ export function compileStandalone(declarations: readonly Declaration[]) {
     const key = schemaKey(declaration.schema);
     // Identical canonical content shares one validator; distinct content has a distinct full key.
     if (validators.has(key)) continue;
-    const id = `schema${String(refs.size)}`;
+    const id = `validator${String(refs.size)}`;
     register(ajv, declaration.location, key, id);
     refs.set(id, id);
     validators.set(key, id);

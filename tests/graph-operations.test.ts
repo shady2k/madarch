@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -139,6 +140,7 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
       createGraph(),
       createGraphOperations({ resolveScope, onAccessChange: f.onAccessChange }),
       createOperations({
+        validator: createContractValidator(),
         host: f.host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
       }),

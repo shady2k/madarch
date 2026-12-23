@@ -1,7 +1,8 @@
 import { t } from "./messages.ts";
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationSchema, OperationSpec } from "@madarch/contract-operations";
+import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
+import { emptySchema } from "./dev-workspace.operation-schemas.ts";
 import { DEV_WORKSPACE_PRESET, devWorkspace } from "./preset.ts";
 import { seedOp, type PresetRuntime } from "./seed-op.ts";
 
@@ -12,13 +13,6 @@ interface DevWorkspaceOptions {
   readonly maxPages?: number;
   readonly pageSize?: number;
 }
-
-const emptySchema: OperationSchema = {
-  parse(input: unknown = {}) {
-    if (input && typeof input === "object" && !Array.isArray(input) && Object.keys(input).length === 0) return {};
-    throw new Error("input must be an empty object");
-  },
-};
 
 function presetOp(): OperationSpec {
   return {

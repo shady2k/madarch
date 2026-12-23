@@ -6,9 +6,19 @@ type McpOperations = {
 };
 const generic = { type: "object" as const, additionalProperties: true };
 const noInput = { type: "object" as const, additionalProperties: false };
+const describeInput = {
+  type: "object" as const,
+  additionalProperties: false,
+  required: ["name"],
+  properties: { name: { type: "string" as const, minLength: 1 } },
+};
 const discovery = [
   { name: "operations.list", description: "List permitted operations.", inputSchema: noInput },
-  { name: "operations.describe", description: "Describe a permitted operation using {name}.", inputSchema: generic },
+  {
+    name: "operations.describe",
+    description: "Describe a permitted operation using {name}.",
+    inputSchema: describeInput,
+  },
   { name: "operations.invoke", description: "Call a permitted operation using {name, input}.", inputSchema: generic },
 ];
 const graphNames = ["graph.schema", "graph.search", "graph.show", "graph.text"];

@@ -1,4 +1,5 @@
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -99,6 +100,7 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } 
       createGraph(),
       ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: act.map(([p, token]) => ({ token, owner: p, prefix: p })),
         allowRegistration: true,

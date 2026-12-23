@@ -1,6 +1,7 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { Page, Query, Scope } from "@madarch/contract-graph";
 import { z } from "zod";
+import { emptySchema, showSchema, textSchema } from "./graph-query.operation-schemas.ts";
 import { readText, schemaFor, showNode } from "./inspect.ts";
 import { record, snapshotOf, summary, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
@@ -137,12 +138,66 @@ function read<T>(
   });
 }
 
+function readDecl<T>(
+  load: Load,
+  { name, description }: { readonly name: string; readonly description: string },
+  inputSchema: OperationSpec["inputSchema"],
+  parse: (input: unknown) => T,
+  run: (access: Access, input: T) => unknown,
+  validate?: (input: unknown) => boolean,
+): OperationSpec {
+  return Object.freeze({
+    name,
+    description,
+    permission: "graph.read",
+    mode: "read",
+    inputSchema,
+    ...(validate ? { validate } : {}),
+    handler: async (input: unknown, context: OperationContext) => {
+      const access = await load(context);
+      return run(access, parse(input));
+    },
+  });
+}
+
+function normalizeShow(raw: unknown): z.infer<typeof showInput> {
+  const value = raw as Partial<z.infer<typeof showInput>>;
+  return {
+    id: value.id as string,
+    include: value.include ?? ["fields", "edges", "backlinks", "evidence"],
+    ...(value.depth === undefined ? {} : { depth: value.depth }),
+    direction: value.direction ?? "both",
+  };
+}
+
+function normalizeText(raw: unknown): z.infer<typeof textInput> {
+  const value = raw as Partial<z.infer<typeof textInput>>;
+  return {
+    id: value.id as string,
+    ...(value.field === undefined ? {} : { field: value.field }),
+    lineStart: value.lineStart ?? 1,
+    ...(value.lineEnd === undefined ? {} : { lineEnd: value.lineEnd }),
+  };
+}
+
+function validTextLines(raw: unknown): boolean {
+  const value = raw as { lineStart?: number; lineEnd?: number };
+  return value.lineEnd === undefined || value.lineEnd >= (value.lineStart ?? 1);
+}
+
 export function progressiveReads(load: Load, cursors: CursorStore): OperationSpec[] {
   return [
-    read(load, READS.schema, ({ snapshot }) => schemaFor(snapshot)),
+    readDecl(load, READS.schema, emptySchema, (v) => v, ({ snapshot }) => schemaFor(snapshot)),
     read(load, READS.search, (access, input) => search(access, input, cursors)),
-    read(load, READS.show, ({ snapshot }, input) => showNode(snapshot, input)),
-    read(load, READS.text, ({ snapshot }, input) => readText(snapshot, input)),
+    readDecl(load, READS.show, showSchema, normalizeShow, ({ snapshot }, input) => showNode(snapshot, input)),
+    readDecl(
+      load,
+      READS.text,
+      textSchema,
+      normalizeText,
+      ({ snapshot }, input) => readText(snapshot, input),
+      validTextLines,
+    ),
   ];
 }
 

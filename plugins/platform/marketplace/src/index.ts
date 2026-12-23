@@ -8,6 +8,7 @@ import { network, type NetworkGateway } from "@madarch/contract-network";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { assertUniqueCatalog, isRecord, loadExternalIndex, readBuiltinCatalog } from "./catalog.ts";
+import { addSourceSchema, listSchema } from "./marketplace.operation-schemas.ts";
 export { readBuiltinCatalog } from "./catalog.ts";
 const serviceToken = <T>(name: string): ServiceToken<T> => ({ name, version: "1.0.0" });
 export const marketplaceOperations = serviceToken<OperationProvider>("operations.provider.marketplace");
@@ -69,11 +70,15 @@ function listOp(opts: MarketOpts, src: MarketplaceSourceRecord[], net: GetNetwor
     permission: "marketplace.read",
     scope: "app",
     mode: "read",
-    inputSchema: { parse: parseList },
+    inputSchema: listSchema,
+    validate: (input) => {
+      parseList(input);
+      return true;
+    },
     inputDescription: "Optional { kind?: all|templates|plugins, source?: string }",
     inputExample: { kind: "all" },
     handler: async (input, ctx) => {
-      const parsed = input as ReturnType<typeof parseList>;
+      const parsed = parseList(input);
       const current = files();
       const all = await collectCatalog(opts, current, src, ctx.signal, net());
       if (files() !== current) throw new Error("Marketplace files storage changed. Retry the request.");
@@ -92,11 +97,15 @@ function addSource(opts: MarketOpts, src: MarketplaceSourceRecord[], net: GetNet
     permission: "marketplace.write",
     scope: "app",
     mode: "write",
-    inputSchema: { parse: parseAddSource },
+    inputSchema: addSourceSchema,
+    validate: (input) => {
+      parseAddSource(input);
+      return true;
+    },
     inputDescription: "Object with id, url (path or http/https), and optional label",
     inputExample: { id: "team", url: "https://example.com/plugins.json", label: "Team catalog" },
     handler: async (input, ctx) => {
-      const source = input as MarketplaceSourceRecord;
+      const source = parseAddSource(input);
       const previous = [...src];
       const next = [...previous.filter((item) => item.id !== source.id), source];
       const current = files();

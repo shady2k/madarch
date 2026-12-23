@@ -4,8 +4,15 @@ import type { OperationContext, OperationProvider, OperationSpec } from "@madarc
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
-import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
+import { DEFAULT_KINDS, makeApplySchema } from "./schemas.ts";
+import { countsSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type TranslationHost } from "./events.ts";
+const isoOffset = z.iso.datetime({ offset: true });
+type ReadInput = { cursor?: string; limit?: number; asOf?: string };
+const validateRead = (raw: unknown): boolean => {
+  const { asOf } = raw as ReadInput;
+  return asOf === undefined || isoOffset.safeParse(asOf).success;
+};
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations", version: "1.0.0" };
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
@@ -47,7 +54,6 @@ function countVisible(page: Awaited<ReturnType<Graph["read"]>>, types: readonly 
   }
   return new Map([...ids].map(([t, m]) => [t, m.size]));
 }
-const countsSchema = z.object({ collections: z.array(z.string().regex(/^[a-z][a-z0-9-]*\.list$/)).max(256) }).strict();
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   name: "graph.counts",
   description: "Count visible graph nodes for readable collections",
@@ -61,7 +67,7 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const readable = (ns: readonly string[]) =>
       (context.describeWorkspaceReads?.(ns) ?? []).filter((op) => op.collection).map((op) => op.name);
-    const names = readable([...new Set((raw as z.infer<typeof countsSchema>).collections)]);
+    const names = readable([...new Set((raw as { collections: string[] }).collections)]);
     if (!names.length) return {};
     const [types, at] = [names.map((n) => n.slice(0, -5)), Date.now()];
     const totals =
@@ -77,10 +83,11 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
     description: "Read a scoped page from the bound graph",
     permission: "graph.read",
     inputSchema: readSchema,
+    validate: validateRead,
     mode: "read" as const,
     handler: async (raw: unknown, context: OperationContext) => {
       const { scope, signal } = readAccess(rt, context);
-      const { cursor, limit, asOf } = raw as z.infer<typeof readSchema>;
+      const { cursor, limit, asOf } = raw as ReadInput;
       const rawQ = { ...(cursor && { cursor }), ...(limit && { limit }), ...(asOf && { asOf }) };
       const q = rt.cursors.resolve(rawQ, scope);
       signal.throwIfAborted();

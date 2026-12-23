@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -67,6 +68,7 @@ function testKernel(h: ReturnType<typeof host>) {
         ownerPrefixes: ["task"],
       }),
       createOperations({
+        validator: createContractValidator(),
         host: h,
         providers: [
           { token: graphOperations, owner: "graph-operations", prefix: "graph" },
