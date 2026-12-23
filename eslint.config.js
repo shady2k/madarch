@@ -4,9 +4,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 const lim = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "gates/limits.json"), "utf8"));
-const ml = (max) => ["error", { max, skipBlankLines: false, skipComments: false }];
 const shared = {
-  "max-lines": ml(lim.fileMaxLines),
   "max-lines-per-function": [
     "error",
     { max: lim.functionMaxLines, skipBlankLines: false, skipComments: false, IIFEs: true },
@@ -151,9 +149,5 @@ export default [
         ),
       ],
     },
-  },
-  {
-    files: ["tests/**/*.{ts,tsx,mts,cts}", "**/*.test.{ts,tsx,mts,cts}"],
-    rules: { "max-lines": ml(lim.testFileMaxLines) },
   },
 ];

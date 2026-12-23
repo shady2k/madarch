@@ -8,6 +8,7 @@ import type { Delivery } from "@madarch/contract-queue";
 import type { ScopedOperations } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { CRON, RUN, TRANSLATION_RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
+
 export type Execute = (
   rule: AutomationRule,
   run: AutomationRun,
@@ -27,6 +28,7 @@ type Worker = {
   scoped: ScopedOperations;
   context: PluginContext;
 };
+
 function monitor(
   context: PluginContext,
   work: () => Promise<void>,
@@ -50,6 +52,7 @@ function monitor(
     await pending;
   };
 }
+
 const validRule = (rule: AutomationRule | undefined, run: AutomationRun): rule is AutomationRule =>
   rule?.enabled === true && rule.revision === run.ruleRevision && rule.principalId === run.principalId;
 const inputFor = (rule: AutomationRule, job: Delivery) =>
@@ -80,9 +83,16 @@ async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal
     return stop.signal.aborted ? "cancelled" : "unknown";
   }
 }
+
 function finish({ broker, context }: Worker, run: AutomationRun, status: AutomationOutcome) {
   return broker.store.finishRun({ ...run, status, finishedAt: new Date().toISOString() }, context.signal);
 }
+
+async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal): Promise<void> {
+  if (!w.translate) return;
+  await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+}
+
 async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt: number): Promise<void> {
   const { id, workspaceId } = job.event;
   const { store } = w.broker;
@@ -110,14 +120,14 @@ async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt
     await cleanup();
   }
 }
+
 async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: number) {
-  if (job.subscriptionId === TRANSLATION_RUN && job.event.topic === TRANSLATION_RUN) {
-    if (w.translate) await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
-    return;
-  }
+  if (job.subscriptionId === TRANSLATION_RUN && job.event.topic === TRANSLATION_RUN)
+    return consumeTranslation(w, job, signal);
   if (job.subscriptionId !== RUN || job.event.topic !== RUN) return dispatchTrigger(w.broker, job, signal);
   return consumeRun(w, job, signal, attempt);
 }
+
 function discover(broker: Broker, signal: AbortSignal) {
   let known = new Set<string>();
   return async () => {
@@ -128,6 +138,7 @@ function discover(broker: Broker, signal: AbortSignal) {
     known = new Set(jobs.map(({ event }) => JSON.stringify([event.workspaceId, event.id])));
   };
 }
+
 export function startWorker(
   context: PluginContext,
   broker: Broker,

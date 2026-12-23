@@ -1,12 +1,14 @@
 import type { AutomationRule, AutomationStore } from "@madarch/contract-automation";
 import type { Delivery, Queue } from "@madarch/contract-queue";
 import { CronExpressionParser } from "cron-parser";
+
 export type Broker = { store: AutomationStore; queue: Queue; translations?: boolean };
 export const RUN = "automation.run";
 export const CRON = "automation.schedule";
 export const TRANSLATION_EVENT = "translation.event";
 export const TRANSLATION_RUN = "translation.run";
 const identity = (rule: AutomationRule) => [rule.ruleId, rule.revision];
+
 export function nextOccurrence(rule: AutomationRule, after: string): Delivery | undefined {
   if (!("cron" in rule.trigger)) return;
   const { cron, timeZone } = rule.trigger;
@@ -20,6 +22,7 @@ export function nextOccurrence(rule: AutomationRule, after: string): Delivery | 
   };
   return { channel: "automation", subscriptionId: CRON, event, notBefore: at };
 }
+
 export async function enqueueRun(
   { store, queue }: Broker,
   rule: AutomationRule,
@@ -49,6 +52,7 @@ export async function enqueueRun(
   if (await store.queueRun(run, (tx) => queue.stage(tx, [job]), signal, delivery?.notBefore)) return run;
   return undefined;
 }
+
 async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonly unknown[], signal: AbortSignal) {
   const [id, revision] = payload;
   if (typeof id !== "string") return;
@@ -73,6 +77,11 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
   };
   await b.queue.enqueue([job], signal);
 }
+async function dispatchIfCron(b: Broker, d: Delivery, signal: AbortSignal): Promise<boolean> {
+  if (d.subscriptionId !== CRON || !d.notBefore || !Array.isArray(d.event.payload)) return false;
+  await dispatchCron(b, d, d.notBefore, d.event.payload, signal);
+  return true;
+}
 async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   const { workspaceId, topic } = d.event;
   for (const rule of await b.store.schedules(workspaceId, signal)) {
@@ -80,10 +89,7 @@ async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promi
   }
 }
 export async function dispatchTrigger(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
-  if (d.subscriptionId === CRON) {
-    if (d.notBefore && Array.isArray(d.event.payload)) await dispatchCron(b, d, d.notBefore, d.event.payload, signal);
-    return;
-  }
+  if (await dispatchIfCron(b, d, signal)) return;
   if (d.subscriptionId === TRANSLATION_EVENT) return dispatchTranslation(b, d, signal);
   if (d.subscriptionId === "automation.event") await dispatchRules(b, d, signal);
 }
