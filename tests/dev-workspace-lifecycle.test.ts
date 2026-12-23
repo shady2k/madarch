@@ -2,10 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { DEV_WORKSPACE_PRESET, createDevWorkspace, devWorkspace } from "../plugins/preset/dev-workspace/src/index.ts";
-import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
-import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
-import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-workspace/src/index.ts";
+import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
+import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityService } from "../plugins/entity/service/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
@@ -24,21 +25,23 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 async function setup() {
   const graphHarness = createMemoryGraph();
   const host = createTestHost("alice", "graph-a", DEV_WORKSPACE_PRESET.permissions);
+  const providers = DEV_WORKSPACE_PRESET.providerBindings;
   const kernel = createKernel({
     plugins: [
       graphHarness.plugin,
       createEntityTask({ resolveScope }),
+      createEntityService({ resolveScope }),
       createEntityAdr({ resolveScope }),
       createEntityDiagram({ resolveScope }),
       createEntityComponent({ resolveScope }),
       createDevWorkspace({ resolveScope }),
-      createOperations({ host, providers: DEV_WORKSPACE_PRESET.providerBindings }),
+      createOperations({ host, providers }),
     ],
     grants: {
       "memory-graph": { read: [], provide: ["graph"] },
       ...DEV_WORKSPACE_PRESET.grants,
       operations: {
-        read: [entityTask.name, entityAdr.name, entityDiagram.name, entityComponent.name, devWorkspace.name],
+        read: providers.map(({ token }) => token.name),
         provide: [operations.name],
       },
     },
@@ -102,4 +105,29 @@ void describe("entity plugins and preset outcomes and guards", () => {
     };
     await assert.rejects(() => getSpec.handler({ id: "t-dup" }, ctx), /stopped/);
   });
+});
+
+void it("does not seed if the caller has dev.write but lacks the owner's write permission", async () => {
+  const { kernel, host, call, graphHarness } = await setup();
+  try {
+    host.set("alice", "graph-a", ["dev.write", "service.read"]);
+    await assert.rejects(call("dev.seed", { requestId: "forbidden" }), /Operation failed/);
+    assert.equal(graphHarness.applyCount(), 0);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void it("seeds components and ADR links using the component owner's canonical identity", async () => {
+  const { kernel, call } = await setup();
+  try {
+    await call("dev.seed", { requestId: "seed-components" });
+    const components = await call<{ items: { id: string; name: string }[] }>("component.list", {});
+    const microkernel = components.items.find((item) => item.name === "Microkernel");
+    assert.ok(microkernel && microkernel.id.startsWith("component-"));
+    const adr = await call<{ outgoing: { id: string }[] }>("adr.get", { id: "adr-0001" });
+    assert.ok(adr.outgoing.some(({ id }) => id === `decides:adr-0001:${microkernel.id}`));
+  } finally {
+    await kernel.stop();
+  }
 });

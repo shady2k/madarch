@@ -53,7 +53,7 @@ function makeStartKernel(dir: string, pluginsRoot: string, host: ReturnType<type
   const marketplace = createMarketplace({ pluginsRoot, sourcesFile: path.join(dir, "sources.json") });
   const workspace = createWorkspace({
     stateFile,
-    available: new Set(["graph", "task", "adr", "diagram", "component", "dev-workspace"]),
+    available: new Set(["graph", "task", "adr", "diagram", "component", "service", "dev-workspace"]),
     onActiveChange: (ws) => {
       host.setWorkspace(ws.id);
     },
