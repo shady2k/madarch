@@ -41,7 +41,7 @@ const op = (name: string, label?: string) => ({
   name,
   owner: name.split(".")[0] ?? name,
   description: name,
-  ...(label ? { collection: { space: "S", label, columns: ["title"] } } : {}),
+  ...(label ? { entityKind: name.split(".")[0] ?? name, collection: { space: "S", label, columns: ["title"] } } : {}),
 });
 
 async function mountHome(
@@ -71,7 +71,7 @@ async function mountHome(
 const cardByTitle = (root: HTMLElement, title: string) =>
   [...root.querySelectorAll("section.home-reading-group")].find((s) => s.querySelector("h3")?.textContent === title);
 
-void test("ProjectMap renders Files card for populated, empty, error and omits when unregistered", async () => {
+void test("ProjectMap renders Files card for populated and error, and omits empty or unregistered", async () => {
   const prev = location.hash;
   location.hash = "#page/home";
   try {
@@ -84,10 +84,10 @@ void test("ProjectMap renders Files card for populated, empty, error and omits w
     assert.ok(filesCard.textContent.includes("src/app.ts"));
     assert.equal(filesCard.getAttribute("data-variant"), "reading");
     assert.equal(filesCard.classList.contains("ui-card"), false);
-    assert.ok(filesCard.querySelector('a[href^="#collection/file.list/"] svg'));
+    assert.ok(filesCard.querySelector('a[href^="#object/file/"] svg'));
 
     const empty = await mountHome(ops, () => Promise.resolve({ items: [] }));
-    assert.ok(cardByTitle(empty, "Files")?.textContent.includes("No records yet."));
+    assert.equal(cardByTitle(empty, "Files"), undefined);
 
     const failed = await mountHome(ops, (name) =>
       name === "file.list" ? Promise.reject(new Error("boom")) : Promise.resolve({ items: [] }),
@@ -96,6 +96,52 @@ void test("ProjectMap renders Files card for populated, empty, error and omits w
 
     const missing = await mountHome([], () => Promise.resolve({ items: [] }));
     assert.equal(cardByTitle(missing, "Files"), undefined);
+  } finally {
+    location.hash = prev;
+  }
+});
+
+const starterProps = {
+  projection: { titleFields: ["title"] },
+  sections: [
+    { key: "samples", labelKey: "Samples", items: [{ kind: "list", operation: "sample.list" }] },
+    { key: "other", labelKey: "Other", items: [{ kind: "list", operation: "other.list" }] },
+  ],
+};
+
+void test("ProjectMap skips empty collections and updates first-run guidance as the workspace changes", async () => {
+  const prev = location.hash;
+  location.hash = "#page/home";
+  try {
+    const ops = [op("sample.list", "Samples"), op("other.list", "Other"), op("graph.counts"), op("fill.status")];
+    let count = 0;
+    let running = false;
+    const calls: string[] = [];
+    const invoke: UiComponentContext["invoke"] = (name) => {
+      calls.push(name);
+      if (name === "graph.counts") return Promise.resolve({ "sample.list": count, "other.list": 0 });
+      if (name === "fill.status") return Promise.resolve({ running });
+      return Promise.resolve({ items: [{ id: "r-1", title: "A sample" }] });
+    };
+    const empty = await mountHome(ops, invoke, starterProps);
+    assert.equal(empty.querySelectorAll("section.ui-card li").length, 3);
+    assert.ok(empty.querySelector('a[href="#catalog"]'));
+    assert.deepEqual(
+      calls.filter((name) => name.endsWith(".list")),
+      [],
+    );
+    running = true;
+    const filling = await mountHome(ops, invoke, starterProps);
+    assert.equal(filling.querySelector("section.ui-card"), null);
+    running = false;
+    count = 1;
+    const partial = await mountHome(ops, invoke, starterProps);
+    assert.ok(cardByTitle(partial, "Samples")?.textContent.includes("A sample"));
+    assert.equal(cardByTitle(partial, "Other"), undefined);
+    assert.deepEqual(
+      calls.filter((name) => name.endsWith(".list")),
+      ["sample.list"],
+    );
   } finally {
     location.hash = prev;
   }
@@ -128,7 +174,7 @@ void test("What changed includes fresh ADR past card limit of 5 when event log i
   }));
   const calls: Array<[string, unknown]> = [];
   try {
-    const el = await mountHome([op("adr.list"), op("events.list")], (name, input) => {
+    const el = await mountHome([op("adr.list", "Decisions"), op("events.list")], (name, input) => {
       calls.push([name, input]);
       if (name === "adr.list") {
         const lim = (input as { limit?: number } | undefined)?.limit ?? 100;
@@ -199,6 +245,10 @@ const PAR_NAMES = [
 ];
 void test("loadHome starts metadata, statements, and section reads in parallel with slow events/workspace", async () => {
   const started: string[] = [];
+  let allStarted: () => void = () => undefined;
+  const startedBarrier = new Promise<void>((resolve) => {
+    allStarted = resolve;
+  });
   const pending: Record<string, (value: unknown) => void> = {};
   const ctx: UiComponentContext = {
     instanceId: "home-par",
@@ -206,6 +256,7 @@ void test("loadHome starts metadata, statements, and section reads in parallel w
     operations: PAR_NAMES.map((name) => op(name, name === "adr.list" ? "Decisions" : undefined)),
     invoke: (name) => {
       started.push(name);
+      if (started.length === PAR_NAMES.length) allStarted();
       if (name !== "events.list" && name !== "workspace.current") return Promise.resolve({ items: [] });
       return new Promise((resolve) => {
         pending[name] = resolve;
@@ -217,6 +268,7 @@ void test("loadHome starts metadata, statements, and section reads in parallel w
     component: lookup,
   };
   const promise = loadHome(ctx, parseHomeConfig(PRODUCT_MANAGEMENT_PRESET.views.home));
+  await startedBarrier;
   assert.deepEqual(
     PAR_NAMES.filter((n) => !started.includes(n)),
     [],

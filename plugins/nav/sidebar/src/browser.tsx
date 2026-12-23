@@ -1,3 +1,4 @@
+import { usePins } from "./pins.ts";
 import { t } from "./messages.ts";
 import { useMemo, useState, type ReactElement } from "react";
 import {
@@ -84,7 +85,7 @@ function SpaceSection({ context, group, counts, queryHrefs, activeHref, onNaviga
               href={href}
               facet={facet}
               current={Boolean(activeHref && href === activeHref)}
-              {...(total !== undefined ? { total } : {})}
+              {...(total !== undefined && total > 0 ? { total } : {})}
               {...(onNavigate ? { onNavigate } : {})}
             />
           );
@@ -145,7 +146,11 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const queryHrefs = useQueryHrefs(context);
   const route = raw.route ?? context.route ?? [];
   const { isHome, activeHref } = routeInfo(route);
-  const visible = visibleGroups(groups, raw.selectedSpace);
+  const pins = usePins();
+  const visible = visibleGroups(groups, raw.selectedSpace).flatMap((group) => {
+    const items = group.items.filter((item) => (counts.get(item.name) ?? 0) > 0 || pins.has(item.name));
+    return items.length ? [{ ...group, items }] : [];
+  });
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
   const navProp = raw.onNavigate ? { onNavigate: raw.onNavigate } : {};
   return (
