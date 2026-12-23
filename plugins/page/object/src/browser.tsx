@@ -17,8 +17,10 @@ import {
   type UiReactComponentProps,
   type UiRelation,
 } from "@madarch/contract-ui";
+import type { ObjectEditActions } from "./edit-actions.tsx";
 import { t } from "./messages.ts";
 import { loadObjectModel, type LoadedObjectModel } from "./model.ts";
+import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
 
 type ObjectPageContractTypes = {
   readonly ref: ObjectRef;
@@ -34,6 +36,7 @@ type ObjectPageContractTypes = {
   readonly model: UiObjectModel;
   readonly available: LayoutAvailable;
   readonly loaded: LoadedObjectModel;
+  readonly editActions: ObjectEditActions;
 };
 
 const OBJECT_PAGE_HELPERS = {
@@ -41,6 +44,11 @@ const OBJECT_PAGE_HELPERS = {
   loadObjectModel,
   selectLayout,
   validateLayout,
+  BodyRegion,
+  FormatValue,
+  PropertiesRegion,
+  RelationsRegion,
+  TitleRegion,
 };
 
 export default function ObjectPage({ context }: UiReactComponentProps): ReactElement {
