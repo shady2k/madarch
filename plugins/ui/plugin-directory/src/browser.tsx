@@ -4,6 +4,7 @@ import type {
   UiButtonProps,
   UiIconProps,
   UiPluginDirectoryItem,
+  UiPluginDirectoryMode,
   UiPluginDirectoryProps,
   UiPluginSwitchProps,
   UiReactComponentProps,
@@ -123,6 +124,7 @@ function PluginsDirectory({ context, props }: UiReactComponentProps<UiPluginDire
   );
 }
 
+const selectionMode: UiPluginDirectoryMode = "selection";
 export default function PluginDirectory(props: UiReactComponentProps<UiPluginDirectoryProps>): ReactElement | null {
-  return props.props?.mode === "selection" ? <SelectionDirectory {...props} /> : <PluginsDirectory {...props} />;
+  return props.props?.mode === selectionMode ? <SelectionDirectory {...props} /> : <PluginsDirectory {...props} />;
 }

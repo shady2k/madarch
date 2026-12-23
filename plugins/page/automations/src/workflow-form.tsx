@@ -14,7 +14,7 @@ import { ScheduleHelper } from "./schedule.tsx";
 import { SourceControl, useSourceField } from "./source.tsx";
 
 export type ViewProps = { ctx: UiComponentContext; b: Bindings; page: Page; id: string };
-export type FormProps = ViewProps & {
+type FormProps = ViewProps & {
   rule: Row;
   schema: OperationDispatch;
   operation: string;

@@ -7,17 +7,7 @@ import {
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import {
-  available,
-  EmptyState,
-  fText,
-  isRuleEnabled,
-  labelOf,
-  RunRow,
-  workflowTitle,
-  type Bindings,
-  type Row,
-} from "./rows.tsx";
+import { available, EmptyState, fText, isRuleEnabled, labelOf, RunRow, workflowTitle, type Row } from "./rows.tsx";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
 type Mode = "overview" | "run" | "settings";
@@ -161,19 +151,16 @@ function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined;
     </Button>
   );
 }
-const titleFor = (rule: Row | undefined, b: Bindings) => {
-  if (rule) return workflowTitle(rule, b);
-  return t("title");
-};
 export function WorkflowPage(props: ViewProps) {
   const { ctx, b, page, id } = props;
   const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
   const mode = modeOf(ctx.route);
   const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
+  const title = rule ? workflowTitle(rule, b) : t("title");
   return (
     <>
       <Header
-        title={headerTitle(titleFor(rule, b), mode)}
+        title={headerTitle(title, mode)}
         actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />}
       />
       <WorkflowContent props={props} rule={rule} mode={mode} />

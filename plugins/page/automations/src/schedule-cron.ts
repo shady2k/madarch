@@ -15,7 +15,7 @@ export const PRESETS = [
   { id: "hourly", cron: "0 * * * *", key: "preset-hourly" },
 ] as const;
 const pad = (n: number) => String(n).padStart(2, "0");
-export type SimpleCron = { hour: number; minute: number; days: number[] };
+type SimpleCron = { hour: number; minute: number; days: number[] };
 export const formatTime = (hour: number, minute: number) => `${pad(hour)}:${pad(minute)}`;
 const inDayRange = (value: number) => Number.isInteger(value) && value >= 1 && value <= 7;
 function parseDayPart(part: string): number[] | undefined {

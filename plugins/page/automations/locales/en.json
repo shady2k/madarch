@@ -46,6 +46,7 @@
   "history": "Run history",
   "trigger": "Trigger",
   "manual": "Manual only",
+  "row-manual": "Manual",
   "event": "On event",
   "schedule": "On schedule",
   "workflow-missing": "Workflow not found",

@@ -20,7 +20,7 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
   if (!(await store.saveRule(rule, expected, signal))) throw new Error("Automation rule changed");
   return { outcome: "committed" as const, value: rule };
 }
-export function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions): O.OperationSpec {
+function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions): O.OperationSpec {
   return operation(
     "automation.rule.update",
     "Update an automation rule",

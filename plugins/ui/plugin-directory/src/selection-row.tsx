@@ -15,7 +15,7 @@ const t = messages("ui.plugin-directory", { en, ru });
 type Ctx = UiReactComponentProps["context"];
 type Group = UiPluginDirectoryProps["groups"][number];
 
-export function matches(item: UiPluginDirectoryItem, needle: string): boolean {
+function matches(item: UiPluginDirectoryItem, needle: string): boolean {
   if (!needle) return true;
   return `${item.label} ${item.description ?? ""}`.toLowerCase().includes(needle);
 }
