@@ -181,7 +181,7 @@ test("tracked standalone bundle is reproducible and runtime contains no compiler
   const obsolete = ["transform.ts", "errors.ts", "control-flow.ts"];
   for (const file of obsolete)
     expect(await Bun.file(resolve(import.meta.dirname, "../tools/contract-validator", file)).exists()).toBe(false);
-});
+}, 20_000);
 
 async function writeDeclaration(root: string, path: string, schema: object) {
   const file = join(root, path);

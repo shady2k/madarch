@@ -1,13 +1,20 @@
+import { unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import {
+  createSchema,
+  emptySchema,
+  idSchema,
+  searchSchema,
+  updateSchema,
+  listDiagramsSchema,
+} from "./input.operation-schemas.ts";
 import {
   DIAGRAM_TYPE_RULE,
   buildDiagramSummary,
   createDiagram,
   filterDiagrams,
-  listDiagramsSchema,
   patchDiagram,
   searchDiagrams,
   type DiagramEntity,
@@ -75,7 +82,10 @@ function listOp(rt: EntityRuntime): OperationSpec {
       fields: { description: "markdown", content: "mermaid" },
     },
     handler: async (raw, ctx) =>
-      filterDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot, raw as DiagramListInput),
+      filterDiagrams(
+        (await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot,
+        withPage(raw as Partial<DiagramListInput>),
+      ),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
@@ -87,8 +97,8 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     inputSchema: searchSchema,
     mode: "read",
     handler: async (raw, ctx) => {
-      const { query, limit } = raw as { query: string; limit: number };
-      return searchDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot, query, limit);
+      const { query, limit } = raw as { query: string; limit?: number };
+      return searchDiagrams((await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot, query, limit ?? 50);
     },
   };
 }
@@ -112,7 +122,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
     inputSchema: createSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+      const input = unpackCreate(raw);
       checkedScope(rt, ctx);
       const entity = createDiagram(input.data, input.id, ctx.principal.id, rt.now());
       const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${entity.id}`]);
