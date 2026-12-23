@@ -13,49 +13,24 @@ type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner
 const noop: OperationSpec["handler"] = () => Promise.resolve("ok");
 const schema = { parse: (i: unknown) => i ?? {} };
 const DEFAULT_PERMS = ["task.read", "task.write", "adr.read", "adr.write", "graph.read"];
-function makeHost(perms = DEFAULT_PERMS, subjects: Record<string, readonly string[]> = { cli: perms }) {
-  const listeners = new Set<(c?: { workspaceId?: string; principalId?: string }) => void>();
+function makeHost(p = DEFAULT_PERMS, subjects: Record<string, readonly string[]> = { cli: p }) {
   const signal = new AbortController().signal;
-  return {
-    host: {
-      current: () => ({
-        principal: { id: "alice" },
-        workspaceId: "ws-a",
-        revision: "1",
-        permissions: perms,
-        opaque: {},
-        signal,
-      }),
-      subscribe: (l: (c?: { workspaceId?: string; principalId?: string }) => void) => {
-        listeners.add(l);
-        return () => {
-          listeners.delete(l);
-        };
-      },
-      permissionsFor: (id: string) => subjects[id],
-    },
-  };
+  const base = { principal: { id: "alice" }, workspaceId: "ws-a", revision: "1", permissions: p, opaque: {}, signal };
+  return { host: { current: () => base, subscribe: () => () => {}, permissionsFor: (id: string) => subjects[id] } };
 }
 function op(name: string, mode: "read" | "write", permission: string, handler = noop): OperationSpec {
   return { name, description: name, permission, inputSchema: schema, mode, handler };
 }
-function providerPlugin(
-  token: ServiceToken<OperationProvider>,
-  owner: string,
-  prefix: string,
-  specs: OperationSpec[],
-): Plugin {
+function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string, s: OperationSpec[]): Plugin {
   return {
-    manifest: { id: owner, requires: [], provides: [token.name] },
-    setup: (ctx) => {
-      ctx.provide(token, { owner, prefix, operations: specs });
-    },
+    manifest: { id: o, requires: [], provides: [t.name] },
+    setup: (ctx) => void ctx.provide(t, { owner: o, prefix: p, operations: s }),
   };
 }
+const taskToken: ServiceToken<OperationProvider> = { name: "task.ops", version: "1.0.0" };
+const adrToken: ServiceToken<OperationProvider> = { name: "adr.ops", version: "1.0.0" };
+const graphToken: ServiceToken<OperationProvider> = { name: "graph.ops", version: "1.0.0" };
 function makeKernel(host: ReturnType<typeof makeHost>["host"]) {
-  const taskToken: ServiceToken<OperationProvider> = { name: "task.ops", version: "1.0.0" };
-  const adrToken: ServiceToken<OperationProvider> = { name: "adr.ops", version: "1.0.0" };
-  const graphToken: ServiceToken<OperationProvider> = { name: "graph.ops", version: "1.0.0" };
   const bindings: Binding[] = [
     { token: taskToken, owner: "task-owner", prefix: "task" },
     { token: adrToken, owner: "adr-owner", prefix: "adr" },
@@ -65,28 +40,17 @@ function makeKernel(host: ReturnType<typeof makeHost>["host"]) {
     (n: string): OperationSpec["handler"] =>
     (_i, c) =>
       c.invoke ? c.invoke(n, {}) : Promise.reject(new Error("missing invoke"));
+  const typeOf = (n: string) => n.slice(0, n.indexOf("."));
+  const read = (n: string, sub?: string) => op(n, "read", `${typeOf(n)}.read`, sub ? nested(sub) : noop);
+  const write = (n: string) => op(n, "write", `${typeOf(n)}.write`);
+  const w = (x: string) => write(`task.${x}`);
+  const task = [read("task.list"), read("task.get", "task.list"), read("task.relation.list", "adr.list")];
+  task.push(...["create", "upsert", "update", "delete", "relation.link", "relation.unlink"].map(w));
+  const graph = ["schema", "search", "show", "text"].map((x) => read(`graph.${x}`));
   const plugins = [
-    providerPlugin(taskToken, "task-owner", "task", [
-      op("task.list", "read", "task.read"),
-      op("task.get", "read", "task.read", nested("task.list")),
-      op("task.relation.list", "read", "task.read", nested("adr.list")),
-      op("task.create", "write", "task.write"),
-      op("task.upsert", "write", "task.write"),
-      op("task.update", "write", "task.write"),
-      op("task.delete", "write", "task.write"),
-      op("task.relation.link", "write", "task.write"),
-      op("task.relation.unlink", "write", "task.write"),
-    ]),
-    providerPlugin(adrToken, "adr-owner", "adr", [
-      op("adr.list", "read", "adr.read"),
-      op("adr.create", "write", "adr.write"),
-    ]),
-    providerPlugin(graphToken, "graph-owner", "graph", [
-      op("graph.schema", "read", "graph.read"),
-      op("graph.search", "read", "graph.read"),
-      op("graph.show", "read", "graph.read"),
-      op("graph.text", "read", "graph.read"),
-    ]),
+    providerPlugin(taskToken, "task-owner", "task", task),
+    providerPlugin(adrToken, "adr-owner", "adr", [read("adr.list"), write("adr.create")]),
+    providerPlugin(graphToken, "graph-owner", "graph", graph),
   ];
   const grants: Record<string, { read?: string[]; provide?: string[] }> = {
     operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
@@ -167,17 +131,10 @@ void test("client grants fail closed and use subject permissions, not host", asy
     assert.deepEqual([...c.list()], ["adr.list"]);
     assert.equal(await c.invoke("adr.list", {}), "ok");
     await assert.rejects(c.invoke("task.list", {}), /Operation not found/);
-    const bad = [
-      undefined,
-      grant({ live: () => false }),
-      grant({ actions: [] }),
-      grant({ types: [] }),
-      grant({ actions: ["write"] }),
-      grant({ grantId: "" }),
-      grant({ workspaceId: "ws-b" }),
-      grant({ revision: "2" }),
-    ];
-    for (const g of bad) {
+    const bad = [undefined, grant({ live: () => false }), grant({ actions: [] }), grant({ types: [] })];
+    const more = [grant({ actions: ["write"] }), grant({ grantId: "" })];
+    const rest = [grant({ workspaceId: "ws-b" }), grant({ revision: "2" })];
+    for (const g of [...bad, ...more, ...rest]) {
       const b = clientFor(ops, g);
       assert.deepEqual(b.list(), []);
       assert.equal(b.describe("task.list"), undefined);
@@ -224,9 +181,8 @@ void test("readSnapshot resolves edge endpoints in one batch and hides forbidden
   assert.deepEqual([...full.nodes.keys()], ["task-1", "task-2"]);
   assert.deepEqual([...full.nodeIds], ["task-1", "task-2"]);
   assert.deepEqual([...full.edges.keys()], ["e-task"]);
-  const items = rows.map((r) => r);
-  assert.deepEqual([...snapshotOf(items, ["task"]).nodes.keys()], ["task-1", "task-2"]);
-  assert.deepEqual([...snapshotOf(items, ["task"]).edges.keys()], ["e-task"]);
-  assert.equal(snapshotOf(items, ["*"]).nodes.size, 3);
-  assert.equal(snapshotOf(items, []).nodes.size, 0);
+  assert.deepEqual([...snapshotOf(rows, ["task"]).nodes.keys()], ["task-1", "task-2"]);
+  assert.deepEqual([...snapshotOf(rows, ["task"]).edges.keys()], ["e-task"]);
+  assert.equal(snapshotOf(rows, ["*"]).nodes.size, 3);
+  assert.equal(snapshotOf(rows, []).nodes.size, 0);
 });

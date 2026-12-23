@@ -19,8 +19,7 @@ const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) =>
 function fold(sn: Snapshot, row: unknown): void {
   if (!isRecord(row) || !isRecord(row["value"])) return;
   const v = row["value"];
-  if (isNode(v, row["kind"])) sn.nodeIds.add(v.id);
-  if (isNode(v, row["kind"])) setLatest(sn.nodes, v);
+  if (isNode(v, row["kind"])) void (sn.nodeIds.add(v.id), setLatest(sn.nodes, v));
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
 const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
@@ -64,10 +63,8 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
     [pages, size] = [rt.maxPages ?? 200, rt.pageSize ?? 200];
   const base = typeof filter === "string" ? { nodeType: filter } : filter;
   const query = base === undefined ? size : { ...base, limit: pages * size };
-  return {
-    ...a,
-    snapshot: await readSnapshot(rt.graph, a.scope, a.signal, base ? 1 : pages, query, ctx.principal.types),
-  };
+  const snapshot = await readSnapshot(rt.graph, a.scope, a.signal, base ? 1 : pages, query, ctx.principal.types);
+  return { ...a, snapshot };
 };
 const unknown = Object.freeze({ outcome: "unknown" as const });
 function receipt({ outcome, conflict: c, value }: ApplyOutcome, update: boolean): ApplyOutcome {

@@ -1,23 +1,20 @@
 import type * as O from "@madarch/contract-operations";
 import type { OperationReceipt } from "@madarch/contract-operation-receipt";
 type SafeJson = OperationReceipt["safeArgs"];
-type Outcome = OperationReceipt["outcome"];
+type CR = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
+type ClientGrant = Readonly<Record<string, unknown>>;
+type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
 type RA = O.RuleAuthority;
+type Outcome = OperationReceipt["outcome"];
+const NF = "Operation not found",
+  freeze = Object.freeze;
 interface AccessLike {
   readonly workspaceId: string;
   readonly principal: O.Principal;
   readonly permissions: readonly string[];
-  readonly clientRights?: ClientRights | undefined;
+  readonly clientRights?: CR | undefined;
 }
 type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
-type ClientRights = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
-type ClientGrant = Parameters<NonNullable<O.Operations["forClient"]>>[0];
-type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
-type Access = AccessLike & { revision: string; opaque: unknown };
-type PF = (id: string, ws: string, rev: string) => readonly string[] | undefined;
-type CHost<A extends Access, C> = HostLike<A, C> & { permissionsFor?: PF };
-const NF = "Operation not found",
-  freeze = Object.freeze;
 const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;
 const TOKEN_COUNT = /^(?:total|input|output|max|protected)Tokens$/i;
 const SV =
@@ -31,7 +28,7 @@ function safeString(v: string, seen: WeakSet<object>): SafeJson {
     try {
       return JSON.stringify(toSafeJson(JSON.parse(t), seen));
     } catch {
-      /* ignore */
+      // fall through to regex redaction
     }
   }
   return v.replace(SV, "[REDACTED]").replace(KV, "$1[REDACTED]");
@@ -45,8 +42,10 @@ const safeObj = (v: object, seen: WeakSet<object>): SafeJson => {
     if (i !== undefined) out[k] = isSecretKey(k) ? "[REDACTED]" : toSafeJson(i, seen);
   return out;
 };
+const safeNum = (v: number): SafeJson => (Number.isFinite(v) ? v : null);
 const safeScalar = (v: unknown): SafeJson => {
-  if (typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) return v;
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return safeNum(v);
   return v === null || v === undefined ? null : "[Unsupported]";
 };
 function toSafeJson(v: unknown, seen = new WeakSet()): SafeJson {
@@ -114,17 +113,16 @@ const A = Object.fromEntries(
 const opActs = (op: string) => A[op]?.split(",");
 const TYPES =
   /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)$/;
-const okActs = (acts: readonly string[] | undefined, r: ClientRights) =>
-  acts !== undefined && acts.every((a) => r.actions.includes(a));
-const okType = (t: string, acts: readonly string[] | undefined, r: ClientRights): boolean =>
+const okOp = (acts: readonly string[] | undefined, t: string, r: CR): boolean =>
   acts !== undefined &&
+  acts.every((a) => r.actions.includes(a)) &&
   (t === "graph" ? acts.every((a) => a === "read") : TYPES.test(t) && (r.types.includes("*") || r.types.includes(t)));
-export const clientOperation = ({ scope, descriptor }: Op, r?: ClientRights): boolean => {
+export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
   const m = scope === "workspace" ? /^([a-z][a-z0-9-]*)\.(.+)$/.exec(descriptor.name) : null;
-  const [t, op] = m?.slice(1) ?? [];
+  if (!m) return false;
+  const [, t, op] = m;
   if (!t || !op || !r || !r.actions.length || !r.types.length) return false;
-  const acts = opActs(op);
-  return okActs(acts, r) && okType(t, acts, r);
+  return okOp(opActs(op), t, r);
 };
 const grants = (g: ClientGrant | null | undefined) => {
   if (!g || typeof g !== "object" || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
@@ -132,14 +130,17 @@ const grants = (g: ClientGrant | null | undefined) => {
   if (!a || !t || ![g.principalId, g.grantId, g.workspaceId, g.revision].every(ne)) throw new Error(NF);
   return { g, actions: a, types: t };
 };
-export function clientHost<A extends Access, C>(base: CHost<A, C>, grant: ClientGrant | null | undefined) {
+export function clientHost<A extends AccessLike & { revision: string; opaque: unknown }, C>(
+  base: HostLike<A, C> & { permissionsFor?: (id: string, ws: string, rev: string) => readonly string[] | undefined },
+  grant: ClientGrant | null | undefined,
+): HostLike<A, C> {
   return {
-    subscribe: (l: (change?: C) => void) => base.subscribe(l),
+    subscribe: (l) => base.subscribe(l),
     current() {
       const { g, actions, types } = grants(grant);
       const a = base.current();
       if (a.workspaceId !== g.workspaceId || a.revision !== g.revision) throw new Error(NF);
-      const p = base.permissionsFor?.(g.principalId as string, g.workspaceId as string, g.revision as string);
+      const p = base.permissionsFor?.(g.principalId as string, g.workspaceId, g.revision);
       const s = p ?? (a.principal.id === g.principalId ? a.permissions : []);
       const [rd, wr] = [actions.includes("read"), actions.some((x) => x !== "read")];
       const permissions = s.filter((p) => (rd && p.endsWith(".read")) || (wr && p.endsWith(".write")));
