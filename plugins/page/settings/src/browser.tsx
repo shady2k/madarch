@@ -9,6 +9,7 @@ import {
 } from "@madarch/contract-ui";
 import { PluginsSection } from "./admin-plugins.tsx";
 import { CatalogsAside } from "./catalogs-aside.tsx";
+import { WorkspaceNavigationSection } from "./admin-navigation.tsx";
 import { WorkspaceSection } from "./admin-space.tsx";
 import { t } from "./messages.ts";
 import { loadSettingsData, type SettingsData } from "./model.ts";
@@ -59,6 +60,14 @@ function AdminPanel({
   return (
     <div role="tabpanel" className="pref-wrap mt-4 flex min-w-0 flex-col gap-0 min-[901px]:mt-5">
       <WorkspaceSection context={context} workspace={data.workspace} template={data.template} onSaved={onSaved} />
+      {context.operations.some(({ name }) => name === "workspace.navigation") ? (
+        <WorkspaceNavigationSection
+          context={context}
+          workspaceId={data.workspace?.id ?? ""}
+          counts={data.counts}
+          onSaved={onSaved}
+        />
+      ) : null}
       <PairingForm context={context} />
       <PluginsSection key={data.workspace?.id} context={context} plugins={data.plugins} onSaved={onSaved} />
       <CatalogsAside context={context} sources={data.sources} />

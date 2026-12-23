@@ -191,6 +191,7 @@
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
         "@madarch/plugin-ui-view-tools": "workspace:*",
+        "@madarch/plugin-ui-workspace-navigation": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
         "@madarch/plugin-webhooks": "workspace:*",
@@ -1624,6 +1625,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/workspace-navigation": {
+      "name": "@madarch/plugin-ui-workspace-navigation",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
   },
   "packages": {
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@2.15.0", "", { "peerDependencies": { "@modelcontextprotocol/server": "^2.4.0", "zod": "^3.25.76 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/server"] }, "sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg=="],
@@ -2101,6 +2111,8 @@
     "@madarch/plugin-ui-view-selector": ["@madarch/plugin-ui-view-selector@workspace:plugins/ui/view-selector"],
 
     "@madarch/plugin-ui-view-tools": ["@madarch/plugin-ui-view-tools@workspace:plugins/ui/view-tools"],
+
+    "@madarch/plugin-ui-workspace-navigation": ["@madarch/plugin-ui-workspace-navigation@workspace:plugins/ui/workspace-navigation"],
 
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
 
