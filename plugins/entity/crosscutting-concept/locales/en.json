@@ -1,0 +1,13 @@
+{
+  "description": "Principle or pattern that applies across building blocks",
+  "field-category": "Category",
+  "field-description": "Description",
+  "field-name": "Name",
+  "menu": "Cross-cutting concepts",
+  "rel-appliesTo:forward": "Applies to",
+  "rel-appliesTo:inverse": "Affected by concept",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "space": "Entities",
+  "title": "Cross-cutting concept"
+}

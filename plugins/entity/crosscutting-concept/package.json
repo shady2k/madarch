@@ -1,0 +1,18 @@
+{
+  "name": "@madarch/plugin-crosscutting-concept",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "crosscutting-concept",
+    "requires": [
+      "graph"
+    ]
+  }
+}

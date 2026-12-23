@@ -1,0 +1,1307 @@
+{
+  "canvasId": "2Mw4H2grE_",
+  "revision": "doop-20261222-0035-msk-f0726ba1fb2b",
+  "tokens": [
+    {
+      "name": "--text-secondary",
+      "light": "#4c4740",
+      "dark": "#beb7ac"
+    },
+    {
+      "name": "--bg-page",
+      "light": "#faf9f7",
+      "dark": "#181614"
+    },
+    {
+      "name": "--text-muted",
+      "light": "#6b655d",
+      "dark": "#968f84"
+    },
+    {
+      "name": "--text",
+      "light": "#181614",
+      "dark": "#f5f2ec"
+    },
+    {
+      "name": "--border",
+      "light": "#19171417",
+      "dark": "#fffcf514"
+    },
+    {
+      "name": "--selection",
+      "light": "#1816142e",
+      "dark": "#f5f2ec33"
+    },
+    {
+      "name": "--surface-hover",
+      "light": "#efece7",
+      "dark": "#292622"
+    },
+    {
+      "name": "--bg-chrome",
+      "light": "#eae6e1",
+      "dark": "#11100e"
+    },
+    {
+      "name": "--surface-card",
+      "light": "#fff",
+      "dark": "#211f1c"
+    },
+    {
+      "name": "--surface-active",
+      "light": "#e6e1da",
+      "dark": "#302c27"
+    },
+    {
+      "name": "--border-strong",
+      "light": "#1917142b",
+      "dark": "#fffcf529"
+    },
+    {
+      "name": "--surface-ground",
+      "light": "#EAE6E1",
+      "dark": "#11100E"
+    },
+    {
+      "name": "--surface-page",
+      "light": "#FAF9F7",
+      "dark": "#181614"
+    },
+    {
+      "name": "--surface-menu",
+      "light": "#FFFFFF",
+      "dark": "#211F1C"
+    },
+    {
+      "name": "--surface-soft",
+      "light": "#F4F1EC",
+      "dark": "#1E1C19"
+    },
+    {
+      "name": "--surface-code",
+      "light": "#F2EFEA",
+      "dark": "#131210"
+    },
+    {
+      "name": "--surface-quote",
+      "light": "#F4F1EC",
+      "dark": "#1E1C19"
+    },
+    {
+      "name": "--surface-zebra",
+      "light": "#F5F3EF",
+      "dark": "#1B1917"
+    },
+    {
+      "name": "--bg-ground",
+      "light": "var(--surface-ground)"
+    },
+    {
+      "name": "--surface-subtle",
+      "light": "var(--surface-soft)"
+    },
+    {
+      "name": "--code-bg",
+      "light": "var(--surface-code)"
+    },
+    {
+      "name": "--diagram-text-muted",
+      "light": "#4C4740",
+      "dark": "#D4CEC4"
+    },
+    {
+      "name": "--code-ink",
+      "light": "#181614",
+      "dark": "#F5F2EC"
+    },
+    {
+      "name": "--border-subtle",
+      "light": "rgba(25, 23, 20, 0.055)",
+      "dark": "rgba(255, 252, 245, 0.05)"
+    },
+    {
+      "name": "--quote-border",
+      "light": "#8d867c",
+      "dark": "#77736b"
+    },
+    {
+      "name": "--link",
+      "light": "#181614",
+      "dark": "#F5F2EC"
+    },
+    {
+      "name": "--link-underline",
+      "light": "#a1a1a1",
+      "dark": "#888888"
+    },
+    {
+      "name": "--action-bg",
+      "light": "#181614",
+      "dark": "#F2EFE9"
+    },
+    {
+      "name": "--action-ink",
+      "light": "#FAF9F7",
+      "dark": "#141311"
+    },
+    {
+      "name": "--facet-arch",
+      "light": "#1D5EDB",
+      "dark": "#6CA8FF"
+    },
+    {
+      "name": "--facet-arch-soft",
+      "light": "rgba(29, 94, 219, 0.08)",
+      "dark": "rgba(108, 168, 255, 0.13)"
+    },
+    {
+      "name": "--facet-arch-line",
+      "light": "rgba(29, 94, 219, 0.30)",
+      "dark": "rgba(108, 168, 255, 0.38)"
+    },
+    {
+      "name": "--facet-code",
+      "light": "#0F7A52",
+      "dark": "#4FD19B"
+    },
+    {
+      "name": "--facet-code-soft",
+      "light": "rgba(15, 122, 82, 0.09)",
+      "dark": "rgba(79, 209, 155, 0.12)"
+    },
+    {
+      "name": "--facet-code-line",
+      "light": "rgba(15, 122, 82, 0.28)",
+      "dark": "rgba(79, 209, 155, 0.34)"
+    },
+    {
+      "name": "--facet-proc",
+      "light": "#6D3FD6",
+      "dark": "#B59CFF"
+    },
+    {
+      "name": "--facet-proc-soft",
+      "light": "rgba(109, 63, 214, 0.09)",
+      "dark": "rgba(181, 156, 255, 0.13)"
+    },
+    {
+      "name": "--facet-proc-line",
+      "light": "rgba(109, 63, 214, 0.30)",
+      "dark": "rgba(181, 156, 255, 0.36)"
+    },
+    {
+      "name": "--facet-key",
+      "light": "#9A5B0B",
+      "dark": "#E8BA6B"
+    },
+    {
+      "name": "--facet-key-soft",
+      "light": "rgba(154, 91, 11, 0.10)",
+      "dark": "rgba(232, 186, 107, 0.13)"
+    },
+    {
+      "name": "--facet-key-line",
+      "light": "rgba(154, 91, 11, 0.30)",
+      "dark": "rgba(232, 186, 107, 0.36)"
+    },
+    {
+      "name": "--facet-risk",
+      "light": "#C53030",
+      "dark": "#F28482"
+    },
+    {
+      "name": "--facet-risk-soft",
+      "light": "rgba(197, 48, 48, 0.09)",
+      "dark": "rgba(242, 132, 130, 0.13)"
+    },
+    {
+      "name": "--facet-risk-line",
+      "light": "rgba(197, 48, 48, 0.30)",
+      "dark": "rgba(242, 132, 130, 0.38)"
+    },
+    {
+      "name": "--syntax-comment",
+      "light": "#5f636b",
+      "dark": "#a8adb5"
+    },
+    {
+      "name": "--syntax-string",
+      "light": "#1d6b4f",
+      "dark": "#7fd4a8"
+    },
+    {
+      "name": "--syntax-keyword",
+      "light": "#7a3f9d",
+      "dark": "#d0a6f5"
+    },
+    {
+      "name": "--syntax-number",
+      "light": "#9a4a00",
+      "dark": "#f0b066"
+    },
+    {
+      "name": "--syntax-function",
+      "light": "#24578f",
+      "dark": "#8fc7ff"
+    },
+    {
+      "name": "--syntax-type",
+      "light": "#7a4a00",
+      "dark": "#f2c98a"
+    },
+    {
+      "name": "--chart-cat-1",
+      "light": "#3a92cb",
+      "dark": "#a4d58d"
+    },
+    {
+      "name": "--chart-cat-2",
+      "light": "#7465b3",
+      "dark": "#32b5ab"
+    },
+    {
+      "name": "--chart-cat-3",
+      "light": "#a15489",
+      "dark": "#75c6fb"
+    },
+    {
+      "name": "--chart-cat-4",
+      "light": "#bb6053",
+      "dark": "#9d91dd"
+    },
+    {
+      "name": "--chart-cat-5",
+      "light": "#b8882c",
+      "dark": "#ec9fcf"
+    },
+    {
+      "name": "--chart-cat-6",
+      "light": "#567923",
+      "dark": "#db8573"
+    },
+    {
+      "name": "--chart-cat-7",
+      "light": "#008671",
+      "dark": "#c69f4e"
+    },
+    {
+      "name": "--radius-row",
+      "light": "6px"
+    },
+    {
+      "name": "--radius-control",
+      "light": "6px"
+    },
+    {
+      "name": "--radius-card",
+      "light": "8px"
+    },
+    {
+      "name": "--radius-pill",
+      "light": "4px"
+    },
+    {
+      "name": "--radius-code",
+      "light": "6px"
+    },
+    {
+      "name": "--radius-panel",
+      "light": "8px"
+    },
+    {
+      "name": "--radius-page",
+      "light": "12px"
+    },
+    {
+      "name": "--radius-full",
+      "light": "999px"
+    },
+    {
+      "name": "--crumb-gap",
+      "light": "8px"
+    },
+    {
+      "name": "--page-top",
+      "light": "16px"
+    },
+    {
+      "name": "--control-compact",
+      "light": "26px"
+    },
+    {
+      "name": "--control-card",
+      "light": "30px"
+    },
+    {
+      "name": "--control-page",
+      "light": "32px"
+    },
+    {
+      "name": "--measure",
+      "light": "960px"
+    },
+    {
+      "name": "--work-max",
+      "light": "1920px"
+    },
+    {
+      "name": "--font-serif",
+      "light": "\"Source Serif 4\", Georgia, serif"
+    },
+    {
+      "name": "--font-sans",
+      "light": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Inter, ui-sans-serif, system-ui, sans-serif"
+    },
+    {
+      "name": "--font-mono",
+      "light": "\"Geist Mono\", ui-monospace, monospace"
+    },
+    {
+      "name": "--fs-badge",
+      "light": "11px"
+    },
+    {
+      "name": "--fs-meta",
+      "light": "12px"
+    },
+    {
+      "name": "--fs-small",
+      "light": "12.5px"
+    },
+    {
+      "name": "--fs-code",
+      "light": "13px"
+    },
+    {
+      "name": "--fs-body",
+      "light": "14px"
+    },
+    {
+      "name": "--fs-h3",
+      "light": "14px"
+    },
+    {
+      "name": "--fs-prose",
+      "light": "15px"
+    },
+    {
+      "name": "--fs-h2",
+      "light": "17px"
+    },
+    {
+      "name": "--fs-title",
+      "light": "26px"
+    },
+    {
+      "name": "--fs-h1-line",
+      "light": "1.2"
+    },
+    {
+      "name": "--fs-h2-line",
+      "light": "1.3"
+    },
+    {
+      "name": "--fs-h3-line",
+      "light": "1.35"
+    },
+    {
+      "name": "--fs-body-line",
+      "light": "1.45"
+    },
+    {
+      "name": "--fs-prose-line",
+      "light": "1.6"
+    }
+  ],
+  "components": [
+    {
+      "id": "cubswarpzl",
+      "name": "Activity Calendar",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Activity Calendar, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "cfb0gudotd",
+      "name": "Alert",
+      "sourcePath": "src/components/ui/alert.tsx",
+      "description": "v4/Alert, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cjv846e4b7",
+      "name": "Breadcrumb",
+      "sourcePath": "src/components/ui/breadcrumb.tsx",
+      "description": "v4/Breadcrumb, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cp5bd5a4zj",
+      "name": "Chart Bar",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Chart Bar, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "c6caus4wh0",
+      "name": "Chart Calendar",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Chart Calendar, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "c8jyckst6i",
+      "name": "Chart Heatmap",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Chart Heatmap, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "c8isxkpiqr",
+      "name": "Chart Sparkline",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Chart Sparkline, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "cyluze9ub3",
+      "name": "Chart Stacked Bar",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Chart Stacked Bar, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "cx8manphit",
+      "name": "Chart Sunburst",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Chart Sunburst, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "cp94ele0nd",
+      "name": "Chart Treemap",
+      "sourcePath": "src/components/ui/charts.tsx",
+      "description": "v4/Chart Treemap, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "ckd5skixkv",
+      "name": "Checkbox",
+      "sourcePath": "src/components/ui/checkbox.tsx",
+      "description": "v4/Checkbox, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cqmrfja36y",
+      "name": "Choice Card",
+      "sourcePath": "src/components/ui/choice-card.tsx",
+      "description": "v4/Choice Card, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cycv192ncu",
+      "name": "Choice Menu",
+      "sourcePath": "src/components/ui/choice-menu.tsx",
+      "description": "v4/Choice Menu, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "clp7amflz1",
+      "name": "Confirmation Panel",
+      "sourcePath": "src/components/ui/confirmation-panel.tsx",
+      "description": "v4/Confirmation Panel, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "c0a7lkw1dv",
+      "name": "Date Time Field",
+      "sourcePath": "src/components/ui/date-time-field.tsx",
+      "description": "v4/Date Time Field, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cvty6nctgz",
+      "name": "Date Time Panel",
+      "sourcePath": "src/components/ui/date-time-field.tsx",
+      "description": "v4/Date Time Panel, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cdhfwr1dgl",
+      "name": "Dialog",
+      "sourcePath": "src/components/ui/dialog.tsx",
+      "description": "v4/Dialog, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cfmu9rp1v1",
+      "name": "Disclosure",
+      "sourcePath": "src/components/ui/disclosure.tsx",
+      "description": "v4/Disclosure, from Storybook.",
+      "revision": 4
+    },
+    {
+      "id": "c0fjlau0or",
+      "name": "Drawing",
+      "sourcePath": "src/components/ui/drawing.tsx",
+      "description": "v4/Drawing, from Storybook.",
+      "revision": 3
+    },
+    {
+      "id": "cfw1u62jbl",
+      "name": "Dropdown Menu",
+      "sourcePath": "src/components/ui/dropdown-menu.tsx",
+      "description": "v4/Dropdown Menu, from Storybook.",
+      "revision": 3
+    },
+    {
+      "id": "cy4v2r57my",
+      "name": "Fact Chart",
+      "sourcePath": "src/components/ui/fact-chart.tsx",
+      "description": "v4/Fact Chart, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cdlmg08seh",
+      "name": "File Card",
+      "sourcePath": "src/components/ui/file-card.tsx",
+      "description": "v4/File Card, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "c2864n9ge2",
+      "name": "Filter Bar",
+      "sourcePath": "src/components/ui/filter-bar.tsx",
+      "description": "v4/Filter Bar, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cmtw6692d5",
+      "name": "Inline Content",
+      "sourcePath": "src/components/ui/inline-content.tsx",
+      "description": "v4/Inline Content, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "caeldyv5ct",
+      "name": "Badge",
+      "sourcePath": "src/components/ui/badge.tsx",
+      "description": "v4/Badge, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "csz6hzizrf",
+      "name": "Button",
+      "sourcePath": "src/components/ui/button.tsx",
+      "description": "v4/Button, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cpaceac4ey",
+      "name": "Card",
+      "sourcePath": "src/components/ui/card.tsx",
+      "description": "v4/Card, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "crc253xm5c",
+      "name": "Input",
+      "sourcePath": "src/components/ui/input.tsx",
+      "description": "v4/Input, from Storybook.",
+      "revision": 3
+    },
+    {
+      "id": "cehjjf7hny",
+      "name": "Log Viewer",
+      "sourcePath": "src/components/ui/log-viewer.tsx",
+      "description": "v4/Log Viewer, from Storybook.",
+      "revision": 3
+    },
+    {
+      "id": "c6r8oh2dqr",
+      "name": "Master Detail",
+      "sourcePath": "src/components/ui/master-detail.tsx",
+      "description": "v4/Master Detail, from Storybook.",
+      "revision": 3
+    },
+    {
+      "id": "cblrm4l5kg",
+      "name": "Metadata Line",
+      "sourcePath": "src/components/ui/metadata-line.tsx",
+      "description": "v4/Metadata Line, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "c7of08xccl",
+      "name": "Navigation",
+      "sourcePath": "src/components/ui/navigation.tsx",
+      "description": "Пункт навигации. Иконка Lucide, один из трёх уровней вложенности, активное и пустое состояния, необязательный счётчик с цветом раздела.",
+      "revision": 3
+    },
+    {
+      "id": "cmbk8wy8h2",
+      "name": "Offline Action",
+      "sourcePath": "src/components/ui/offline-action.tsx",
+      "description": "v4/Offline Action, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cj6p6uxye9",
+      "name": "Page Loading",
+      "sourcePath": "src/components/ui/page-loading.tsx",
+      "description": "v4/Page Loading, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "clmfhxfd1q",
+      "name": "Progress",
+      "sourcePath": "src/components/ui/progress.tsx",
+      "description": "v4/Progress, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cki7jq3jhz",
+      "name": "Provenance Chip",
+      "sourcePath": "src/components/ui/provenance-chip.tsx",
+      "description": "v4/Provenance Chip, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cl0yye6my7",
+      "name": "Radio Group",
+      "sourcePath": "src/components/ui/radio-group.tsx",
+      "description": "v4/Radio Group, from Storybook.",
+      "revision": 4
+    },
+    {
+      "id": "cxgvmj5irp",
+      "name": "Reading Content",
+      "sourcePath": "src/components/ui/reading-content.tsx",
+      "description": "v4/Reading Content, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "cc6fss64lx",
+      "name": "Search Results",
+      "sourcePath": "src/components/ui/search-results.tsx",
+      "description": "v4/Search Results, from Storybook.",
+      "revision": 4
+    },
+    {
+      "id": "ct3ksohznr",
+      "name": "Segmented Bar",
+      "sourcePath": "src/components/ui/segmented-bar.tsx",
+      "description": "v4/Segmented Bar, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "c3ybg805mi",
+      "name": "SegmentedChoice",
+      "sourcePath": "src/components/ui/segmented-choice.tsx",
+      "description": "v4/SegmentedChoice, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cb3cfv5lzh",
+      "name": "Sheet",
+      "sourcePath": "src/components/ui/sheet.tsx",
+      "description": "v4/Sheet, from Storybook.",
+      "revision": 4
+    },
+    {
+      "id": "c3bzlyr5bn",
+      "name": "Shell",
+      "sourcePath": "src/components/ui/shell.tsx",
+      "description": "Панели приложения. navigation и nav-footer принимают Navigation, search принимает Input и ShellSearchToggle, page-tabs принимает PageTabs, page принимает PageArticle. Без содержимого слотов действуют штатные значения. При открытии Shell сам показывает активный пункт прокруткой только внутри видимого меню. Экраны передают active в Navigation без собственной прокрутки.",
+      "revision": 20
+    },
+    {
+      "id": "crqg34hlwh",
+      "name": "Skeleton",
+      "sourcePath": "src/components/ui/skeleton.tsx",
+      "description": "v4/Skeleton, from Storybook.",
+      "revision": 1
+    },
+    {
+      "id": "cr1eayja2y",
+      "name": "Syntax Token",
+      "sourcePath": "src/components/ui/syntax-token.tsx",
+      "description": "v4/Syntax Token, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "c1y1fg319f",
+      "name": "Table Of Contents",
+      "sourcePath": "src/components/ui/table-of-contents.tsx",
+      "description": "v4/Table Of Contents, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "ca5r1hcvws",
+      "name": "Table",
+      "sourcePath": "src/components/ui/table.tsx",
+      "description": "v4/Table, from Storybook.",
+      "revision": 4
+    },
+    {
+      "id": "cy29bf1hne",
+      "name": "Tabs",
+      "sourcePath": "src/components/ui/tabs.tsx",
+      "description": "v4/Tabs, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cdz7ublnvc",
+      "name": "Technical Text",
+      "sourcePath": "src/components/ui/technical-text.tsx",
+      "description": "v4/Technical Text, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cr96uihs3g",
+      "name": "Textarea",
+      "sourcePath": "src/components/ui/textarea.tsx",
+      "description": "v4/Textarea, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cxc8gllqij",
+      "name": "Toggle",
+      "sourcePath": "src/components/ui/toggle.tsx",
+      "description": "v4/Toggle, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cpzt71gxgc",
+      "name": "Tooltip",
+      "sourcePath": "src/components/ui/tooltip.tsx",
+      "description": "v4/Tooltip, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "c8ejq3uxwo",
+      "name": "Typography",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "v4/Typography, from Storybook.",
+      "revision": 2
+    },
+    {
+      "id": "cjzby88vii",
+      "name": "PageTabs",
+      "sourcePath": "src/components/page-tabs.tsx",
+      "description": "Открытые страницы приложения. Слот tabs принимает список вкладок. Единственная вкладка без кнопки закрытия. Пример из EntityTabsLight.",
+      "revision": 1
+    },
+    {
+      "id": "cr9dmm0wgd",
+      "name": "PageTitle",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "PageTitle · Каталог сущностей",
+      "revision": 1
+    },
+    {
+      "id": "cjafcb7flm",
+      "name": "SectionTitle",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "SectionTitle · Код и интерфейсы",
+      "revision": 1
+    },
+    {
+      "id": "cpzderorb8",
+      "name": "CardTitle",
+      "sourcePath": "src/components/ui/card.tsx",
+      "description": "CardTitle · Последнее заполнение",
+      "revision": 1
+    },
+    {
+      "id": "cw1ttiqt68",
+      "name": "TextLink",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "TextLink · Открыть каталог",
+      "revision": 1
+    },
+    {
+      "id": "ctu8e6sut3",
+      "name": "NavigationHeading",
+      "sourcePath": "src/components/ui/navigation.tsx",
+      "description": "NavigationHeading · Понять продукт",
+      "revision": 1
+    },
+    {
+      "id": "c0wdziv8tm",
+      "name": "TabsTrigger",
+      "sourcePath": "src/components/ui/tabs.tsx",
+      "description": "TabsTrigger · Записи",
+      "revision": 1
+    },
+    {
+      "id": "ca8aahwcz5",
+      "name": "TabsList",
+      "sourcePath": "src/components/ui/tabs.tsx",
+      "description": "TabsList · ",
+      "revision": 1
+    },
+    {
+      "id": "cmgg4ruenj",
+      "name": "DefinitionList",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "DefinitionList · Язык  TypeScript    Строки  611",
+      "revision": 1
+    },
+    {
+      "id": "cnensfb3tu",
+      "name": "SearchResultLink",
+      "sourcePath": "src/components/ui/search-results.tsx",
+      "description": "SearchResultLink · catalogue.tsx  wiki/app/src/components/",
+      "revision": 1
+    },
+    {
+      "id": "c3wufejpvs",
+      "name": "ShellSearchToggle",
+      "sourcePath": "src/components/ui/shell.tsx",
+      "description": "Кнопка поиска для узкой панели Shell.",
+      "revision": 1
+    },
+    {
+      "id": "cz9hcoj2e0",
+      "name": "PageArticle",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "PageArticle · Вики знаний",
+      "revision": 1
+    },
+    {
+      "id": "ccrwn8hkvx",
+      "name": "CodeFrame",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "Рамка исходного кода, панель действий и нумерация строк.",
+      "revision": 1
+    },
+    {
+      "id": "c19z8dvock",
+      "name": "ShellTab",
+      "sourcePath": "src/components/ui/shell.tsx",
+      "description": "Вкладка открытой страницы внутри PageTabs.",
+      "revision": 1
+    },
+    {
+      "id": "csskt470ja",
+      "name": "LogViewerEntry",
+      "sourcePath": "src/components/ui/log-viewer.tsx",
+      "description": "Строка журнала LogViewer с временем, источником, сообщением и копированием.",
+      "revision": 1
+    },
+    {
+      "id": "czvoxtp66a",
+      "name": "MasterDetailItem",
+      "sourcePath": "src/components/ui/master-detail.tsx",
+      "description": "Раздел каталога с необязательным количеством записей.",
+      "revision": 1
+    },
+    {
+      "id": "czr74zo9u3",
+      "name": "Stack",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "Строка или колонка элементов с интервалом и выравниванием.",
+      "revision": 2
+    },
+    {
+      "id": "cp80mn7zjp",
+      "name": "CardContent",
+      "sourcePath": "src/components/ui/card.tsx",
+      "description": "Содержимое Card с общими отступами.",
+      "revision": 1
+    },
+    {
+      "id": "c3ibi645ik",
+      "name": "Text",
+      "sourcePath": "src/components/ui/typography.tsx",
+      "description": "Текст, метаданные, пути и числовые значения.",
+      "revision": 1
+    },
+    {
+      "id": "ctu5el6zts",
+      "name": "CopyKey",
+      "sourcePath": null,
+      "description": "Draft · Идентификатор с копированием. value для чтения, full для буфера обмена.",
+      "revision": 2
+    },
+    {
+      "id": "c9m2xucyii",
+      "name": "EntityHeading",
+      "sourcePath": null,
+      "description": "Draft · Один заголовок для списка и записи. Крошки, ключ, название, команды и метаданные.",
+      "revision": 2
+    },
+    {
+      "id": "cliittzysp",
+      "name": "CollectionTools",
+      "sourcePath": null,
+      "description": "Draft · Поиск, фильтры и число выбранных записей.",
+      "revision": 2
+    },
+    {
+      "id": "cce8bgrlby",
+      "name": "EntityRow",
+      "sourcePath": null,
+      "description": "Draft · Запись любого вида. Два уровня чтения, метка, контекст и источник. Слоты не привязаны к типу сущности.",
+      "revision": 2
+    },
+    {
+      "id": "czkiq6dsij",
+      "name": "CollectionPage",
+      "sourcePath": null,
+      "description": "Draft · Общий шаблон коллекции. Слоты шапки, режимов, инструментов, записей и навигации по выборке.",
+      "revision": 3
+    },
+    {
+      "id": "cr0cuv161j",
+      "name": "EntityPage",
+      "sourcePath": null,
+      "description": "Draft · Шаблон чтения записи. Общий заголовок и вкладки, область документа, свойства и связи. На телефоне одна колонка.",
+      "revision": 1
+    },
+    {
+      "id": "c6ip94hvb0",
+      "name": "FacetGroup",
+      "sourcePath": null,
+      "description": "Draft · Быстрый выбор одного из значений поля. Состояние задают варианты Button в слоте options.",
+      "revision": 1
+    },
+    {
+      "id": "cbc0rmhw0k",
+      "name": "PropertyDisclosure",
+      "sourcePath": null,
+      "description": "Draft · Группа дополнительных полей записи с разворачиванием. Для текстового блока используйте Disclosure.",
+      "revision": 1
+    },
+    {
+      "id": "c1mlm840wa",
+      "name": "ViewSelector",
+      "sourcePath": null,
+      "description": "Draft · Сохранённые представления коллекции, действия над текущим видом.",
+      "revision": 1
+    },
+    {
+      "id": "c4nq8kljms",
+      "name": "ViewTools",
+      "sourcePath": null,
+      "description": "Draft · Поиск, количество результатов и доступ к параметрам представления.",
+      "revision": 1
+    },
+    {
+      "id": "cc5ytjizu3",
+      "name": "ViewField",
+      "sourcePath": null,
+      "description": "Draft · Видимость и позиция одного поля в таблице.",
+      "revision": 1
+    },
+    {
+      "id": "c2g1ls6gtb",
+      "name": "ViewInspector",
+      "sourcePath": null,
+      "description": "Draft · Встроенная область настройки. На телефоне идёт перед результатами.",
+      "revision": 1
+    },
+    {
+      "id": "crxe7e9xep",
+      "name": "CollectionView",
+      "sourcePath": null,
+      "description": "Общий показ записей. Поиск, отбор, группировка, список и доска по данным. Для таблицы и иерархии есть слот результата. Настройки меняют представление коллекции.",
+      "revision": 6
+    },
+    {
+      "id": "c3ja6cjxel",
+      "name": "EntityWorkspace",
+      "sourcePath": null,
+      "description": "Общий шаблон страницы любого типа. Постоянные «Записи» и «О типе». В trail передаются каталог и имя типа, в records общий CollectionView, в record карточка с видами записи, в definition свойства, ключи и отношения типа. Данные и действия задаёт плагин. Пример заполнения по умолчанию — задачи.",
+      "revision": 2
+    },
+    {
+      "id": "ccbpi0wqb1",
+      "name": "ActionBinding",
+      "sourcePath": null,
+      "description": "Связывает вложенное действие или вкладку с командой коллекции либо записи.",
+      "revision": 1
+    },
+    {
+      "id": "coo2j7gc7o",
+      "name": "ProgressSummary",
+      "sourcePath": null,
+      "description": "Итог по записям. Значение, счётчики, связанная шкала и действие.",
+      "revision": 1
+    },
+    {
+      "id": "ck8vnp7zo1",
+      "name": "StageItem",
+      "sourcePath": null,
+      "description": "Пункт отбора по этапу с необязательным индикатором готовности.",
+      "revision": 2
+    },
+    {
+      "id": "covb7c1koc",
+      "name": "StageList",
+      "sourcePath": null,
+      "description": "Список этапов с фильтром. На узком экране открывается по кнопке.",
+      "revision": 1
+    },
+    {
+      "id": "ceqjp0tigx",
+      "name": "GroupLabel",
+      "sourcePath": null,
+      "description": "Название и количество в раскрываемой группе записей.",
+      "revision": 1
+    },
+    {
+      "id": "cb3of2zhrw",
+      "name": "CriteriaList",
+      "sourcePath": null,
+      "description": "Упорядоченный список условий. Каждый пункт можно передать как Text.",
+      "revision": 1
+    },
+    {
+      "id": "c9qxsl3at8",
+      "name": "FieldHeading",
+      "sourcePath": null,
+      "description": "Имя свойства с типом данных и ключом для прямого перехода.",
+      "revision": 1
+    },
+    {
+      "id": "cvehdip264",
+      "name": "PropertyRow",
+      "sourcePath": null,
+      "description": "Строка свойства. Значение может быть текстом, действием, списком или меткой.",
+      "revision": 1
+    },
+    {
+      "id": "cfs3czuu7e",
+      "name": "TypeDefinition",
+      "sourcePath": null,
+      "description": "Страница описания типа. Свойства, допустимые отношения и источник описания.",
+      "revision": 1
+    },
+    {
+      "id": "czgyiflct0",
+      "name": "ViewOptions",
+      "sourcePath": null,
+      "description": "Команды выбранного раздела панели настройки вида.",
+      "revision": 1
+    },
+    {
+      "id": "c57rrn4yzd",
+      "name": "CollectionMessage",
+      "sourcePath": null,
+      "description": "Счётчик, сообщение о фильтре или пустой выборке. Роль определяет начальное состояние.",
+      "revision": 1
+    },
+    {
+      "id": "c9692pz6lo",
+      "name": "RecordPicker",
+      "sourcePath": null,
+      "description": "Список записей с выбором представления, поиском и переходом к текущей записи.",
+      "revision": 1
+    },
+    {
+      "id": "cnmb56ikrz",
+      "name": "RecordTrail",
+      "sourcePath": null,
+      "description": "Путь до типа и быстрый выбор связанных коллекций.",
+      "revision": 1
+    },
+    {
+      "id": "cgzubjm26w",
+      "name": "TrailItem",
+      "sourcePath": null,
+      "description": "Ссылка на часть пути или разделитель внутри Breadcrumb.",
+      "revision": 1
+    },
+    {
+      "id": "car2tj8xq3",
+      "name": "CollectionEntry",
+      "sourcePath": null,
+      "description": "Строка выбора записи с поддержкой открытия с клавиатуры. Отбор по этапу передаётся данными.",
+      "revision": 1
+    },
+    {
+      "id": "cmfsp511ra",
+      "name": "CollectionActions",
+      "sourcePath": null,
+      "description": "Группа действий для панели инструментов, сброса условий или отбора записей.",
+      "revision": 1
+    },
+    {
+      "id": "ct0ke2nmmp",
+      "name": "RecordHeader",
+      "sourcePath": null,
+      "description": "Заголовок записи, статус, раскрываемые критерии и команда выбора.",
+      "revision": 3
+    },
+    {
+      "id": "cealrpq7tu",
+      "name": "RelationGroup",
+      "sourcePath": null,
+      "description": "Заголовок направления, пояснение и связанный список записей.",
+      "revision": 1
+    },
+    {
+      "id": "cjvdfos2dt",
+      "name": "RecordSummary",
+      "sourcePath": null,
+      "description": "Чтение записи в стандартном виде без дополнительных виджетов.",
+      "revision": 1
+    },
+    {
+      "id": "cxcxfifqw0",
+      "name": "RecordInspector",
+      "sourcePath": null,
+      "description": "Содержимое панели Sheet для проверки задачи. Состояние, автор, этап, доля работы и данные источника.",
+      "revision": 1
+    },
+    {
+      "id": "ccmyxmlsr1",
+      "name": "DetailInspector",
+      "sourcePath": null,
+      "description": "Навигация по подробностям свойства внутри Sheet, необязательная форма черновика.",
+      "revision": 1
+    },
+    {
+      "id": "c0abdj68d5",
+      "name": "ProgressBreakdown",
+      "sourcePath": null,
+      "description": "Пояснение расчёта и переход к группам записей.",
+      "revision": 1
+    },
+    {
+      "id": "c8dufj93qj",
+      "name": "ViewDescription",
+      "sourcePath": null,
+      "description": "Параметры открытого вида и выбор по умолчанию.",
+      "revision": 1
+    },
+    {
+      "id": "c7p3atq34d",
+      "name": "WorkCollection",
+      "sourcePath": null,
+      "description": "Список работ с группировкой, настройками вида и адаптивной строкой действий.",
+      "revision": 2
+    },
+    {
+      "id": "cm89ykvkft",
+      "name": "WorkView",
+      "sourcePath": null,
+      "description": "Вид хода работ. Данные из строк, общая сводка, отбор по этапам, связи и подробности в Sheet.",
+      "revision": 7
+    },
+    {
+      "id": "cvgatewfec",
+      "name": "ReadingRoute",
+      "sourcePath": null,
+      "description": "Навигация к теме, записи или основанию. Вторая строка даёт читателю контекст.",
+      "revision": 1
+    },
+    {
+      "id": "cdqswcxq4z",
+      "name": "StatementLink",
+      "sourcePath": null,
+      "description": "Одно предложение со ссылкой на утверждение. Идентификатор основания сохраняется при смене текста.",
+      "revision": 1
+    },
+    {
+      "id": "cclc43e2qe",
+      "name": "ReadingGroup",
+      "sourcePath": null,
+      "description": "Группа связанных материалов и действий с заголовком.",
+      "revision": 1
+    },
+    {
+      "id": "cjypzbjt4w",
+      "name": "ReadingLayout",
+      "sourcePath": null,
+      "description": "Адаптивная страница чтения. Вторая колонка следует за основным текстом на телефоне.",
+      "revision": 4
+    },
+    {
+      "id": "c01ndihgmu",
+      "name": "SequenceView",
+      "sourcePath": null,
+      "description": "Участники и сообщения из одних данных. Обе проекции ссылаются на те же записи.",
+      "revision": 2
+    },
+    {
+      "id": "cfvfx0w69d",
+      "name": "CollectionProjection",
+      "sourcePath": null,
+      "description": "Связывает выборку на главной с CollectionView. Передаёт поля и маршруты. Специальные виды файлов — дерево и карта объёма.",
+      "revision": 3
+    },
+    {
+      "id": "cg7e86ag04",
+      "name": "EvidencePanel",
+      "sourcePath": null,
+      "description": "Одна панель для утверждений, фрагментов источника и связей. Переходы со стеком возврата и независимыми состояниями.",
+      "revision": 2
+    },
+    {
+      "id": "cg6ade52lk",
+      "name": "ReadingPage",
+      "sourcePath": null,
+      "description": "Маршрут с именем и связанным содержимым. Хранит состояние открытой записи.",
+      "revision": 1
+    },
+    {
+      "id": "cxjkhwh6ck",
+      "name": "FrameJump",
+      "sourcePath": null,
+      "description": "Переход в другой макет по его адресу в плеере Doop.",
+      "revision": 1
+    },
+    {
+      "id": "cvbneke4op",
+      "name": "ReadingWorkspace",
+      "sourcePath": null,
+      "description": "Навигация по страницам, поиск, история чтения и одна панель подробностей. Первые три раздела подключаются к вкладкам оболочки.",
+      "revision": 14
+    },
+    {
+      "id": "cvzu705pzu",
+      "name": "ProjectNavigation",
+      "sourcePath": null,
+      "description": "Меню madarch для всех страниц. Ссылки на главную и веху задаются для размера экрана. Активный пункт задаётся текущим маршрутом.",
+      "revision": 5
+    },
+    {
+      "id": "c8h81ih3aa",
+      "name": "SchemaView",
+      "sourcePath": null,
+      "description": "Страница типа. Выбирает поля и первоначальный вид по схеме, показывает карточку и «О типе». Данные и обработчик открытия передаются в CollectionView.",
+      "revision": 12
+    },
+    {
+      "id": "cjhi7ga605",
+      "name": "TypeCatalog",
+      "sourcePath": null,
+      "description": "Каталог по областям. Название и ссылка с числом ведут к записям, «О типе» раскрывает поля и связи. Поиск по типу, полю или связи, фильтр по области. model принимает href, формы счётчика forms и при необходимости демонстрационные records.",
+      "revision": 8
+    },
+    {
+      "id": "c32uqbmwqa",
+      "name": "WorkspaceSettings",
+      "sourcePath": null,
+      "description": "Личные настройки и администрирование пространства. Состояние access=user скрывает административную вкладку. Поиск и список плагинов используют CollectionView.",
+      "revision": 4
+    },
+    {
+      "id": "c4mo4wfyuz",
+      "name": "AutomationWorkspace",
+      "sourcePath": null,
+      "description": "Draft · Системная страница. Правила и история на CollectionView, детали и действия в Sheet. Данные model демонстрационные, без операций и сети.",
+      "revision": 5
+    },
+    {
+      "id": "cjwuiyxdk0",
+      "name": "EventFeed",
+      "sourcePath": null,
+      "description": "События пространства. Лента по дням с поиском, отбором по типу, подробностями и переходом к записям. Данные примера передаются через model.",
+      "revision": 1
+    }
+  ]
+}

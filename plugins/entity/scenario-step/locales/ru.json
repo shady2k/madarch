@@ -1,0 +1,18 @@
+{
+  "description": "Упорядоченное сообщение внутри сценария выполнения",
+  "field-asynchronous": "Асинхронный",
+  "field-stepMessage": "Сообщение",
+  "field-name": "Имя",
+  "field-order": "Порядок",
+  "menu": "Шаги сценария",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-scenario-step-scenario:forward": "Сценарий выполнения",
+  "rel-scenario-step-scenario:inverse": "Содержит шаг",
+  "rel-triggers:forward": "Вызывает",
+  "rel-triggers:inverse": "Вызывается",
+  "space": "Сущности",
+  "title": "Шаг сценария"
+}

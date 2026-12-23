@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-automation-storage",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-automation": "workspace:*",
+    "@madarch/contract-storage": "workspace:*"
+  },
+  "madarch": {
+    "id": "automation-storage-postgres"
+  }
+}

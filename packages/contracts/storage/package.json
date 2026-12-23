@@ -1,0 +1,12 @@
+{
+  "name": "@madarch/contract-storage",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-event-log": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  }
+}
