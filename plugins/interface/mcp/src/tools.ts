@@ -1,4 +1,4 @@
-import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 import { fromJsonSchema } from "@modelcontextprotocol/server";
 import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
 type McpOperations = {
@@ -14,11 +14,11 @@ const describeInput = {
   required: ["name"],
   properties: { name: { type: "string" as const, minLength: 1 } },
 };
-const payloadDepth = MAX_JSON_DEPTH - 1;
+// Count JSON depth from the operation input, not the MCP envelope.
 const invokeInput = {
   ...describeInput,
-  properties: { ...describeInput.properties, input: jsonValueRef(payloadDepth) },
-  definitions: jsonValueDefinitions(payloadDepth),
+  properties: { ...describeInput.properties, input: jsonValueRef() },
+  definitions: jsonValueDefinitions(),
 };
 const checkInvoke = fromJsonSchema(invokeInput)["~standard"].validate;
 const discovery = [
