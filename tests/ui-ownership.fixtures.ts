@@ -19,7 +19,7 @@ const negatives = [
   ["ui/a/tagged.ts", "declare const e: {entityType?: string; summary?: string}; e.summary;", "field", "summary"],
   ...enumerationNegatives,
   [
-    "view/object-page/map.ts",
+    "page/object/map.ts",
     extension + "type Local = Extension; const store = new Map<string, Local>();",
     "tracker-registry",
     "Use @madarch/contract-ui slots",
@@ -57,7 +57,7 @@ const negatives = [
     "term",
   ],
   ["entity/thing/dep.ts", 'import "@madarch/plugin-tracker";', "tracker-dependency", "@madarch/plugin-tracker"],
-  ["view/object-page/dep.ts", 'export * from "../tracker/index.ts";', "tracker-dependency", "../tracker/index.ts"],
+  ["page/object/dep.ts", 'export * from "../../view/tracker/index.ts";', "tracker-dependency", "../../view/tracker/index.ts"],
   [
     "entity/manifest/package.json",
     '{"dependencies":{"@madarch/plugin-tracker":"workspace:*"}}',
