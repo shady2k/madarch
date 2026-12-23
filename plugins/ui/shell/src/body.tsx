@@ -8,8 +8,11 @@ interface ShellBodyProps {
   readonly labels: ResolvedShellLabels;
   readonly selectedSpace: string;
   readonly currentRoute?: readonly string[];
+  readonly activeTab?: UiShellProps["activeTab"];
   readonly activePage?: UiShellProps["activePage"];
   readonly pageTitles?: UiShellProps["pageTitles"];
+  readonly onSelectTab?: UiShellProps["onSelectTab"];
+  readonly onCloseTab?: UiShellProps["onCloseTab"];
   readonly collapsed: boolean;
   readonly mobileOpen: boolean;
   readonly onMobileChange: (open: boolean) => void;
@@ -98,6 +101,18 @@ function useScrollRef(onScrollContainer: UiShellProps["onScrollContainer"]) {
   );
 }
 
+function tabProps(props: ShellBodyProps) {
+  return {
+    context: props.context,
+    route: props.currentRoute ?? [],
+    ...(props.activeTab ? { activeTab: props.activeTab } : {}),
+    ...(props.activePage ? { activePage: props.activePage } : {}),
+    ...(props.pageTitles ? { pageTitles: props.pageTitles } : {}),
+    ...(props.onSelectTab ? { onSelectTab: props.onSelectTab } : {}),
+    ...(props.onCloseTab ? { onCloseTab: props.onCloseTab } : {}),
+  };
+}
+
 export function ShellBody(props: ShellBodyProps): ReactElement {
   const routeScope = props.currentRoute?.slice(0, 2).join("/") || "home";
   const pageId = props.activePage?.pageId ?? "";
@@ -107,12 +122,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
       <DesktopNav {...props} />
       <MobileNav {...props} />
       <div className="shell-main flex min-w-0 flex-1 flex-col">
-        <OpenPageTabs
-          context={props.context}
-          route={props.currentRoute ?? []}
-          {...(props.activePage ? { activePage: props.activePage } : {})}
-          {...(props.pageTitles ? { pageTitles: props.pageTitles } : {})}
-        />
+        <OpenPageTabs {...tabProps(props)} />
         <div ref={scrollRef} className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
             <main id="workspace" aria-live="polite" data-page={pageId} data-route={routeScope}>

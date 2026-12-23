@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
+import type { UiActiveTab, UiTabState, UiTarget } from "./target.ts";
 import type { UiComponentNode, UiObjectCardContext, UiObjectExtension, UiPageDefinition } from "./page.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
@@ -30,14 +31,20 @@ export interface UiComponentContext {
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
   readonly component: <P extends object = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
   readonly route?: readonly string[];
+  readonly activeTarget?: UiTarget;
+  readonly activeTab?: UiActiveTab;
+  readonly tabState?: UiTabState;
+  readonly setTabState?: (patch: Partial<UiTabState>) => void;
   readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
   readonly reload?: () => void;
   readonly setPageTitle?: (routeKey: string, title: string) => void;
+  readonly clearPageTitle?: (routeKey: string) => void;
   readonly scroll?: { readonly top: () => number; readonly to: (top: number) => void };
   readonly objectCard?: UiObjectCardContext;
   readonly objectExtensions?: readonly Readonly<{ extensionId: string; extension: UiObjectExtension }>[];
   readonly objectCardOptions?: UiPageDefinition["objectCard"];
   readonly hasReactComponent?: (id: string) => boolean;
+  readonly rendererFormats?: ReadonlySet<string>;
   readonly discoveryCurrent?: boolean;
   readonly invalidateDiscovery?: () => void;
   readonly renderObjectExtension?: (

@@ -135,3 +135,5 @@ export {
   type UiRelationDirection,
   type UiRelationSourceMap,
 } from "./type-presentation.ts";
+
+export type { UiActiveTab } from "./target.ts";

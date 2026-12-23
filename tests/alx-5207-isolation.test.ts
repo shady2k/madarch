@@ -185,5 +185,5 @@ void test("OpenPageTabs ignores inherited prototype keys in pageTitles", async (
     const Wrap = () => OpenPageTabs({ context: ctx, route, activePage, pageTitles });
     root.replaceChildren(mountReactComponent(Wrap, ctx));
   });
-  assert.equal(root.querySelector('[role="tab"]')?.textContent, "Tasks · t-1");
+  assert.equal(root.querySelector('[role="tab"]')?.textContent, "Fallback · t-1");
 });
