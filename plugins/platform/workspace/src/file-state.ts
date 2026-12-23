@@ -6,6 +6,7 @@ export interface RawWorkspaceRecord {
   readonly name: string;
   readonly template?: string;
   readonly contentLanguage?: string;
+  readonly translationLanguages?: readonly string[];
   readonly plugins: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;

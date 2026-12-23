@@ -71,7 +71,7 @@ function formatLangTag(groups: Record<string, string | undefined>): string {
   return [lang.toLowerCase(), ...formatSubtags(groups)].join("-");
 }
 
-export function normalizeContentLanguage(value: unknown): string {
+function normalizeContentLanguage(value: unknown): string {
   if (typeof value !== "string") throw new Error("Invalid contentLanguage");
   const trimmed = value.trim();
   if (!trimmed || /\s/.test(trimmed)) throw new Error("Invalid contentLanguage");
@@ -98,4 +98,37 @@ export function readContentLanguage(value: unknown): string {
   } catch {
     return DEFAULT_CONTENT_LANGUAGE;
   }
+}
+
+// Legacy content languages can include valid BCP 47 tags unsupported by Intl.
+function canonicalSource(value: string): string {
+  try {
+    return Intl.getCanonicalLocales(value)[0] ?? value;
+  } catch {
+    return value;
+  }
+}
+
+export function normalizeTranslationLanguages(value: readonly string[], source: string): readonly string[] {
+  const sourceTag = canonicalSource(source);
+  const targets = new Set<string>();
+  for (const item of value) {
+    const canonical = Intl.getCanonicalLocales(item.trim())[0];
+    if (!canonical) throw new Error("Invalid translationLanguages");
+    if (canonical !== sourceTag) targets.add(canonical);
+  }
+  return Object.freeze([...targets]);
+}
+export function normalizeTranslationLanguagesLenient(value: readonly string[], source: string): readonly string[] {
+  const sourceTag = canonicalSource(source);
+  const targets = new Set<string>();
+  for (const item of value) {
+    try {
+      const canonical = Intl.getCanonicalLocales(item.trim())[0];
+      if (canonical && canonical !== sourceTag) targets.add(canonical);
+    } catch {
+      // ignore corrupted stored language tags in lenient reads
+    }
+  }
+  return Object.freeze([...targets]);
 }

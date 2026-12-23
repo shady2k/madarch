@@ -31,6 +31,22 @@ export function readOps(store: WorkspaceStore): readonly OperationSpec[] {
       handler: (_input, ctx) =>
         Promise.resolve({ workspace: ctx.workspaceId ? (store.get(ctx.workspaceId) ?? null) : null }),
     },
+    {
+      name: "workspace.translation-settings",
+      description: "Read the source language and configured translation languages of the current workspace",
+      permission: "workspace.read",
+      scope: "workspace",
+      mode: "read",
+      inputSchema: { parse: parseEmpty },
+      handler: (_input, ctx) => {
+        const record = store.get(ctx.workspaceId);
+        if (!record) throw new Error("Workspace not found");
+        return Promise.resolve({
+          contentLanguage: record.contentLanguage,
+          translationLanguages: [...record.translationLanguages],
+        });
+      },
+    },
   ];
 }
 
@@ -117,13 +133,13 @@ function updatePluginsOp(
 function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.update-settings",
-    description: "Update settings such as contentLanguage for the current workspace",
+    description: "Update the source language and configured translation languages for the current workspace",
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
     inputSchema: { parse: parseUpdateSettings },
-    inputDescription: "Object with contentLanguage (BCP 47 tag)",
-    inputExample: { contentLanguage: "en" },
+    inputDescription: "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), or both",
+    inputExample: { contentLanguage: "en", translationLanguages: ["ru"] },
     handler: (input, ctx) => {
       ctx.signal.throwIfAborted();
       const record = store.updateSettings(ctx.workspaceId, input as ReturnType<typeof parseUpdateSettings>);
