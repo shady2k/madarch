@@ -33,6 +33,12 @@ function pageFallback(activePage: UiShellProps["activePage"] | undefined): strin
   return activePage?.page.title ?? activePage?.page.id ?? "";
 }
 
+function routeFallbackTitle(activePage: NonNullable<UiShellProps["activePage"]>): string {
+  const base = pageFallback(activePage);
+  const id = activePage.route[2];
+  return id ? `${base} · ${id}` : base;
+}
+
 function resolveOpenTab(
   activeTab: UiActiveTab | undefined,
   routeKey: string,
@@ -46,7 +52,7 @@ function resolveOpenTab(
     return { key: activeTab.key, scope: tabScope(activeTab.key), href: activeTab.href, fallbackTitle };
   }
   if (!activePage || hashHref(...activePage.route) !== routeKey) return undefined;
-  return { key: routeKey, scope: "", href: routeKey, fallbackTitle: pageFallback(activePage) };
+  return { key: routeKey, scope: "", href: routeKey, fallbackTitle: routeFallbackTitle(activePage) };
 }
 
 function upsertTab(previous: readonly OpenTab[], next: OpenTab): readonly OpenTab[] {
@@ -85,13 +91,10 @@ function navigateTab(href: string, onSelectTab?: UiShellProps["onSelectTab"]): v
 function useScopedTabs(active: OpenTab | undefined, current: boolean) {
   const [tabs, setTabs] = useState<readonly OpenTab[]>([]);
   useEffect(() => {
-    if (!current) {
-      setTabs([]);
-      return;
-    }
-    if (active) setTabs((previous) => upsertTab(previous, active));
+    if (!current || !active) return;
+    setTabs((previous) => upsertTab(previous, active));
   }, [current, active?.key, active?.scope, active?.href, active?.fallbackTitle]);
-  const visibleTabs = current ? tabs.filter((item) => !active || item.scope === active.scope) : [];
+  const visibleTabs = tabs.filter((item) => !active || item.scope === active.scope);
   return { visibleTabs, setTabs };
 }
 
