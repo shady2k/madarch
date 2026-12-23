@@ -7,10 +7,12 @@
   },
   "dependencies": {
     "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
     "@madarch/entity-runtime": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-i18n": "workspace:*"
+    "react": "19.3.0"
   },
   "madarch": {
     "id": "task",
