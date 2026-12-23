@@ -17,7 +17,7 @@ export function createEntityDiagram(options: EntityPluginOptions): Plugin {
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
   const now = options.now ?? (() => new Date().toISOString());
   return {
-    manifest: { id: "system.entity.diagram", requires: [graph.name], provides: [entityDiagram.name] },
+    manifest: { version: "0.1.0", id: "system.entity.diagram", requires: [graph], provides: [entityDiagram] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");

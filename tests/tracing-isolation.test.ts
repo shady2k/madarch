@@ -18,7 +18,7 @@ function maybeFreeze<T extends object>(value: T, frozen: boolean): T {
 
 function storagePlugin(frozen = false): Plugin {
   return {
-    manifest: { id: "storage", requires: [], provides: [storageTok.name] },
+    manifest: { version: "0.1.0", id: "storage", requires: [], provides: [storageTok] },
     setup(ctx) {
       ctx.provide(
         storageTok,
@@ -42,7 +42,7 @@ function storagePlugin(frozen = false): Plugin {
 
 function graphPlugin(frozen = false): Plugin {
   return {
-    manifest: { id: "graph", requires: [storageTok.name], provides: [graphTok.name] },
+    manifest: { version: "0.1.0", id: "graph", requires: [storageTok], provides: [graphTok] },
     setup(ctx) {
       const store = ctx.get(storageTok);
       if (!store) throw new Error("missing storage");
@@ -64,7 +64,7 @@ function graphPlugin(frozen = false): Plugin {
 
 function opsPlugin(frozen = false): Plugin {
   return {
-    manifest: { id: "operations", requires: [graphTok.name], provides: [opsTok.name] },
+    manifest: { version: "0.1.0", id: "operations", requires: [graphTok], provides: [opsTok] },
     setup(ctx) {
       const graph = ctx.get(graphTok);
       if (!graph) throw new Error("missing graph");
@@ -87,9 +87,9 @@ function buildSilentStack(frozen = false) {
   return {
     plugins: [storagePlugin(frozen), graphPlugin(frozen), opsPlugin(frozen)],
     grants: {
-      storage: { provide: [storageTok.name] },
-      graph: { read: [storageTok.name], provide: [graphTok.name] },
-      operations: { read: [graphTok.name], provide: [opsTok.name] },
+      storage: { provide: [storageTok] },
+      graph: { read: [storageTok], provide: [graphTok] },
+      operations: { read: [graphTok], provide: [opsTok] },
     },
   };
 }
@@ -188,7 +188,7 @@ void test("auto-traces frozen services through saved ctx.get refs without skippi
 
 function loggingPlugin(tok: ServiceToken<{ work(): Promise<string> }>): Plugin {
   return {
-    manifest: { id: "worker", requires: [], provides: [tok.name] },
+    manifest: { version: "0.1.0", id: "worker", requires: [], provides: [tok] },
     migrations: [
       {
         id: "m1",
@@ -215,7 +215,7 @@ function loggingPlugin(tok: ServiceToken<{ work(): Promise<string> }>): Plugin {
 
 void test("ctx.log and ctx.withSpan attach traceId/spanId in setup, service calls, and migrations", async () => {
   const tok: ServiceToken<{ work(): Promise<string> }> = { name: "svc", version: "1.0.0" };
-  const kernel = createKernel({ plugins: [loggingPlugin(tok)], grants: { worker: { provide: [tok.name] } } });
+  const kernel = createKernel({ plugins: [loggingPlugin(tok)], grants: { worker: { provide: [tok] } } });
   await kernel.start();
   assert.equal(await kernel.use(tok, (s) => s.work()), "done");
   const recs = kernel.observability.records();

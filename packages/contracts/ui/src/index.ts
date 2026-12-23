@@ -1,3 +1,11 @@
+export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
+export type {
+  UiPluginDependency,
+  UiPluginDirectoryItem,
+  UiPluginDirectoryProps,
+  UiPluginSwitchProps,
+  UiPluginSwitchState,
+} from "./plugin-directory.ts";
 export type {
   RelationReference,
   Renderer,
@@ -22,6 +30,7 @@ export {
   readProvenance,
   provenanceProps,
   createRequestId,
+  fillTarget,
   invokeFormWrite,
   FACET_CLASSES,
   facetForGroup,
@@ -41,6 +50,8 @@ export type {
   UiObjectCardContext,
   UiObjectExtension,
   UiPageNavigation,
+  UiNavigationView,
+  UiNavigationSnapshot,
   UiPageRoute,
 } from "./page.ts";
 export type {
@@ -99,6 +110,7 @@ function overridePage(definition: UiPageDefinition, overrides: PageOverrides): U
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
+  version = "0.1.0",
 ): Plugin & {
   withNodeProps(componentId: string, props: NonNullable<UiComponentNode["props"]>, page?: PageOverrides): Plugin;
 } {
@@ -116,9 +128,10 @@ export function uiPlugin(
           const updated = page ? overridePage(definition, page) : definition;
           return { ...item, pageId: page?.id ?? item.pageId, page: updated };
         }),
+        version,
       );
     },
-    manifest: { id: token.name, requires: [], provides: [token] },
+    manifest: { version, id: token.name, requires: [], provides: [token] },
     setup(context) {
       context.provide(token, module);
     },
@@ -167,6 +180,8 @@ export type {
   UiViewSelectorProps,
   UiViewToolsProps,
 } from "./collection-view.ts";
+export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export type { WorkspaceNavigation, WorkspaceNavigationView } from "@madarch/contract-workspace-state";
 export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";

@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -140,13 +141,17 @@ async function bootLegacyEdgeHarness() {
     plugins: [
       harness.plugin,
       ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host: createTestHost("alice", "legacy-edge", perms), providers }),
+      createOperations({
+        validator: createContractValidator(),
+        host: createTestHost("alice", "legacy-edge", perms),
+        providers,
+      }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
-      "system.entity.task": { read: [graph.name], provide: [entityTask.name] },
-      "system.entity.milestone": { read: [graph.name], provide: [entityMilestone.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+      "system.entity.task": { read: [graph], provide: [entityTask] },
+      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
     },
   });
   await kernel.start();

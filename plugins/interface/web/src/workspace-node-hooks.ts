@@ -13,6 +13,8 @@ function pickDefined<T extends object>(source: T, keys: readonly (keyof T)[]): R
 }
 
 const ROOT_OPT_KEYS = [
+  "navigation",
+  "objectRouteAvailable",
   "activeTarget",
   "activeTab",
   "tabState",
@@ -24,6 +26,8 @@ const ROOT_OPT_KEYS = [
 ] as const;
 
 const EXT_CTX_KEYS = [
+  "navigation",
+  "objectRouteAvailable",
   "activeTarget",
   "activeTab",
   "tabState",
@@ -43,6 +47,8 @@ type RootExtra = {
   readonly activeTab?: UiComponentContext["activeTab"] | undefined;
   readonly tabState?: UiComponentContext["tabState"] | undefined;
   readonly setTabState?: UiComponentContext["setTabState"] | undefined;
+  readonly navigation?: UiComponentContext["navigation"];
+  readonly objectRouteAvailable?: boolean | undefined;
   readonly pages: NonNullable<UiComponentContext["pages"]>;
   readonly reload: () => void;
   readonly setPageTitle?: UiComponentContext["setPageTitle"] | undefined;

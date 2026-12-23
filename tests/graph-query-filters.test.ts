@@ -9,8 +9,8 @@ void test("graph filters edgeEndpointId and nodeFields on fallback storage, vali
   const kernel = createKernel({
     plugins: [createMemoryGraphStorage(), createGraph()],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
     },
   });
   await kernel.start();

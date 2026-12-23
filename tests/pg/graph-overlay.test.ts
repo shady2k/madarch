@@ -9,9 +9,9 @@ import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/inde
 import { NO_ABORT, PG_URL } from "./pg-helpers.ts";
 
 const GRANTS = {
-  postgres: { read: [], provide: [storage.name] },
-  "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  postgres: { read: [], provide: [storage] },
+  "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [graph] },
 } as const;
 const DIGEST = "b".repeat(64);
 const field = (value: string, origin: "ai" | "manual") => ({

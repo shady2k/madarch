@@ -131,7 +131,7 @@ export function buildEntityWiring(
     plugins: [...entityPlugins, ...code.plugins, presetPlugin],
     providers,
     grants: { ...preset.grants, ...code.grants },
-    opReads: providers.map(({ token }) => token.name),
+    opReads: providers.map(({ token }) => token),
   };
 }
 

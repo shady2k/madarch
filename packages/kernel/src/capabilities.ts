@@ -1,4 +1,4 @@
-import type { Plugin } from "@madarch/plugin-api";
+import { contractReference, snapshotManifest, type Plugin, type PluginManifest } from "@madarch/plugin-api";
 export type Capability = Plugin["manifest"]["provides"][number];
 type Versions = ReadonlyMap<string, string>;
 type Refs = readonly Capability[];
@@ -11,14 +11,11 @@ export interface FrozenCaps extends FrozenGrant {
   readonly requires: readonly string[];
   readonly checksum: string;
 }
-export type AdmittedPlugin = { readonly plugin: Plugin; readonly caps: FrozenCaps };
+export type AdmittedPlugin = { readonly plugin: Plugin; readonly manifest: PluginManifest; readonly caps: FrozenCaps };
 const FORBIDDEN_IDS = new Set(["__proto__", "constructor", "toString"]);
-export function capability(ref: Capability): { name: string; key: string; version: string } {
-  const { name, version } = typeof ref === "string" ? { name: ref, version: "1.0.0" } : ref;
-  if (!name || /@|\.v\d+$/.test(name)) throw new Error(`Invalid capability name: ${name}`);
-  const major = /^(0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.exec(version)?.[1];
-  if (major === undefined) throw new Error(`Invalid capability version: ${name} ${version}`);
-  return { name, key: `${name}@${major}`, version };
+export function capability(ref: Capability) {
+  const { name, version } = contractReference(ref);
+  return { name, key: `${name}@${version.split(".", 1)[0] ?? ""}`, version };
 }
 export function incompatible(keys: Iterable<string>, key: string, min: string, actual?: string): boolean {
   const family = key.slice(0, key.indexOf("@") + 1);
@@ -35,9 +32,12 @@ function versions(refs: readonly Capability[] = []): Versions {
   }
   return result;
 }
-export function manifestChecksum({ id, requires, optional = [], provides, description }: Plugin["manifest"]): string {
+function checksum({ id, version, requires, optional = [], provides }: PluginManifest): string {
   const entries = [requires, optional, provides].map((refs) => [...versions(refs)]);
-  return JSON.stringify([id, ...entries, description ?? ""]);
+  return JSON.stringify([id, version, ...entries]);
+}
+export function manifestChecksum(manifest: PluginManifest): string {
+  return checksum(snapshotManifest(manifest));
 }
 export function freezeGrants(grants?: HostGrants): FrozenGrants | undefined {
   if (!grants) return undefined;
@@ -60,20 +60,21 @@ function checkAllowed(requested: Versions, allowed: Versions, mode: "read" | "pr
       throw new Error(`Unauthorized ${mode} service: ${key}`);
 }
 export function admitPlugin(plugin: Plugin, grants?: FrozenGrants): AdmittedPlugin {
-  const manifest = plugin.manifest;
+  const manifest = snapshotManifest(plugin.manifest);
   const { id, requires, optional = [], provides } = manifest;
   if (!grants) throw new Error("Missing host grants");
   const grant = FORBIDDEN_IDS.has(id) ? undefined : grants.get(id);
   if (!grant) throw new Error(`Unauthorized plugin: ${id}`);
   const read = versions([...requires, ...optional]);
   const provide = versions(provides);
-  const checksum = manifestChecksum(manifest);
+  const digest = checksum(manifest);
   checkAllowed(read, grant.read, "read");
   checkAllowed(provide, grant.provide, "provide");
-  if (grant.checksum !== undefined && checksum !== grant.checksum) throw new Error(`Manifest checksum mismatch: ${id}`);
+  if (grant.checksum !== undefined && digest !== grant.checksum) throw new Error(`Manifest checksum mismatch: ${id}`);
   return {
     plugin,
-    caps: { ...grant, id, requires: requires.map((ref) => capability(ref).key), read, provide, checksum },
+    manifest,
+    caps: { ...grant, id, requires: requires.map((ref) => capability(ref).key), read, provide, checksum: digest },
   };
 }
 export const admitPlugins = (plugins: readonly Plugin[], grants?: FrozenGrants): AdmittedPlugin[] =>
