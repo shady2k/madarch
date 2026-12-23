@@ -61,8 +61,39 @@ test("untrusted descriptors are refused without invoking their loader", async ()
   const external = { trust: "untrusted" as const, id: "external", load: () => ++loads };
   const kernel = createKernel({ plugins: [external] });
   await assert.rejects(kernel.start(), { code: "SANDBOX_UNAVAILABLE" });
+  await assert.rejects(kernel.replace(external), { code: "SANDBOX_UNAVAILABLE" });
+  await assert.rejects(
+    kernel.recover(external, () => Promise.resolve(), 1),
+    { code: "SANDBOX_UNAVAILABLE" },
+  );
   expect(loads).toBe(0);
   await kernel.stop();
+});
+
+test("an untrusted watchdog fallback prevents activation without invoking the loader", async () => {
+  let executions = 0;
+  const plugin: Plugin = {
+    manifest: { id: "example", requires: [], provides: [] },
+    setup() {
+      executions++;
+    },
+  };
+  const kernel = createKernel({
+    plugins: [plugin],
+    grants: { example: {} },
+    watchdog: {
+      plugin: { trust: "untrusted", id: "external", load: () => ++executions },
+      failure: () => Promise.resolve(),
+      wait: () => Promise.resolve(),
+      limit: 1,
+    },
+  });
+  try {
+    await assert.rejects(kernel.start(), { code: "SANDBOX_UNAVAILABLE" });
+    expect(executions).toBe(0);
+  } finally {
+    await kernel.stop();
+  }
 });
 
 test("provide rejects a missing required method before publication", async () => {
@@ -94,7 +125,7 @@ function operationProvider(token: ServiceToken<OperationProvider>, calls: string
             description: "Write example",
             permission: "example.write",
             mode: "write",
-            inputSchema: { type: "object", additionalProperties: false },
+            inputSchema: { type: "object", additionalProperties: false, description: "An empty input" },
             validate: () => (calls.push("validate"), true),
             handler: () => (calls.push("handler"), Promise.resolve("ok")),
           },

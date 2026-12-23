@@ -1,12 +1,18 @@
 import type { Plugin, ServiceCall } from "@madarch/plugin-api";
 import { cappedInteger, closedEmpty, nonEmptyString, optionalId, positiveInteger } from "./generated.ts";
-import { assertJsonData } from "./json-data.ts";
+import { assertCallbackRecord, assertJsonData } from "./json-data.ts";
 import { SCHEMAS } from "./schemas.ts";
 
 const validators = { closedEmpty, optionalId, nonEmptyString, positiveInteger, cappedInteger };
 
 function schemaKey(value: unknown): string {
-  return JSON.stringify(value, (_key, part: unknown): unknown => {
+  const schema =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).filter(([key, value]) => key !== "description" || typeof value !== "string"),
+        )
+      : value;
+  return JSON.stringify(schema, (_key, part: unknown): unknown => {
     if (!part || typeof part !== "object" || Array.isArray(part)) return part;
     return Object.fromEntries(
       Object.keys(part)
@@ -17,10 +23,7 @@ function schemaKey(value: unknown): string {
 }
 
 const compiled = new Map(
-  Object.entries(SCHEMAS).map(([name, schema]) => {
-    const validation = Object.fromEntries(Object.entries(schema).filter(([key]) => key !== "description"));
-    return [schemaKey(validation), validators[name as keyof typeof validators]] as const;
-  }),
+  Object.entries(SCHEMAS).map(([name, schema]) => [schemaKey(schema), validators[name as keyof typeof validators]]),
 );
 
 function compile(schema: unknown): (input: unknown) => void {
@@ -51,6 +54,11 @@ function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefine
   return kind === "operation-provider" && isOperationProvider(value);
 }
 
+function assertArgument(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown, path: string) {
+  if (kind === "client-grant") assertCallbackRecord(value, "live", path);
+  else if (value !== undefined && !isControl(kind, value)) assertJsonData(value, path);
+}
+
 /** @public */
 export function createContractValidator(options: { mode?: "strict" | "boundary" } = {}) {
   const mode = options.mode ?? "boundary";
@@ -67,8 +75,7 @@ export function createContractValidator(options: { mode?: "strict" | "boundary" 
     interceptServiceCall: ({ args, controls, service, method }: ServiceCall) => {
       if (mode !== "strict") return;
       for (const [index, arg] of args.entries()) {
-        if (arg === undefined || isControl(controls?.[index], arg)) continue;
-        assertJsonData(arg, `${service}.${method}[${String(index)}]`);
+        assertArgument(controls?.[index], arg, `${service}.${method}[${String(index)}]`);
       }
     },
   };

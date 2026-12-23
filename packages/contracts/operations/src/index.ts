@@ -102,7 +102,7 @@ export const operations: ServiceToken<Operations> = {
   contract: {
     requiredMethods: ["list", "describe", "invoke"],
     facades: ["forClient"],
-    controls: { invoke: { 2: "signal" }, "forClient().invoke": { 2: "signal" } },
+    controls: { forClient: { 0: "client-grant" }, invoke: { 2: "signal" }, "forClient().invoke": { 2: "signal" } },
   },
 };
 export const operationRegistry: ServiceToken<OperationRegistry> = {

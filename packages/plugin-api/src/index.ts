@@ -1,5 +1,5 @@
 export type Disposable = () => void | Promise<void>;
-type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | readonly string[];
+type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | "client-grant" | readonly string[];
 
 interface ServiceContract {
   readonly requiredMethods?: readonly string[];
