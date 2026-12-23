@@ -5,8 +5,15 @@ import { canonicalizeLocale, sha256Hex } from "./digest.ts";
 import { createGlossary } from "./glossary.ts";
 import { markEntityStale, readEntityForLang, saveManualFieldEdit } from "./graph-state.ts";
 import { createOwnerTranslationOps } from "./owner-ops.ts";
+import { createOwnerGraphPort } from "./owner-port.ts";
 import { translateEntityRecord } from "./graph-translate.ts";
-import type { Glossary, TranslationAiPort, TranslationOptions, TranslationService } from "./types.ts";
+import type {
+  Glossary,
+  GraphTranslationPort,
+  TranslationAiPort,
+  TranslationOptions,
+  TranslationService,
+} from "./types.ts";
 import { resolveUiMessage, translateUiCatalog } from "./ui-translate.ts";
 import { extractPlaceholders, requiredPluralCategories } from "./validate.ts";
 
@@ -17,11 +24,15 @@ function resolveGlossary(glossary: TranslationOptions["glossary"]): Glossary {
   return Array.isArray(glossary) ? createGlossary(glossary) : (glossary as Glossary);
 }
 
-function createTranslationService(options: TranslationOptions, ai: TranslationAiPort): TranslationService {
+function createTranslationService(
+  options: TranslationOptions,
+  ai: TranslationAiPort,
+  graph?: GraphTranslationPort,
+): TranslationService {
   const glossary = resolveGlossary(options.glossary);
   const now = options.now ?? (() => new Date().toISOString());
   const uiDeps = { ai, glossary, now, ...(options.uiOverlay ? { uiOverlay: options.uiOverlay } : {}) };
-  const graphDeps = { ai, glossary, now, ...(options.graph ? { graph: options.graph } : {}) };
+  const graphDeps = { ai, glossary, now, ...(graph ? { graph } : {}) };
   return {
     glossary,
     translateUi: (input, signal) => translateUiCatalog(uiDeps, input, signal),
@@ -49,12 +60,14 @@ export function createTranslation(
       id: "translation",
       description: "AI-backed UI overlay and graph field translation with glossary and validation",
       requires: [],
-      optional: aiToken ? [aiToken.name] : [],
+      optional: [...(aiToken ? [aiToken.name] : []), ...(options.operations ? [options.operations.name] : [])],
       provides: [translation.name],
     },
     setup(context) {
       const ai = "ai" in options ? options.ai : createAiTranslationPort(aiToken ? context.get(aiToken) : undefined);
-      context.provide(translation, createTranslationService({ ...options, ai }, ai));
+      const operations = options.operations;
+      const graph = options.graph ?? (operations ? createOwnerGraphPort(() => context.get(operations)) : undefined);
+      context.provide(translation, createTranslationService({ ...options, ai }, ai, graph));
     },
   };
 }

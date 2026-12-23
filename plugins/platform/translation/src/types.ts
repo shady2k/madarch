@@ -1,6 +1,9 @@
+import type { ServiceToken } from "@madarch/plugin-api";
+import type { OperationCatalog } from "./call.ts";
 import type { OwnerBackend, OwnerOpSpec } from "./owner-record.ts";
+import type { FieldTranslation, GraphTranslationPort, LocaleTag } from "./record-types.ts";
 
-export type LocaleTag = string;
+export type * from "./record-types.ts";
 
 export interface GlossaryEntry {
   readonly canonical: string;
@@ -45,45 +48,6 @@ export interface UiOverlayPort {
   readOverlay(lang: LocaleTag): Promise<UiOverlay | undefined> | UiOverlay | undefined;
   writeOverlay(overlay: UiOverlay): Promise<void> | void;
 }
-export interface FieldTranslation {
-  readonly lang: LocaleTag;
-  readonly value: string;
-  readonly sourceVersion: number;
-  readonly sourceDigest: string;
-  readonly status: "fresh" | "stale";
-  readonly origin: "ai" | "manual";
-  readonly updatedAt: string;
-}
-export interface EntityTextRecord {
-  readonly entityId: string;
-  readonly sourceLang: LocaleTag;
-  readonly sourceVersion: number;
-  readonly fields: Readonly<Record<string, unknown>>;
-  readonly translatableFields?: readonly string[];
-}
-export interface EntityTranslationRecord {
-  readonly entityId: string;
-  readonly lang: LocaleTag;
-  readonly revision: number;
-  readonly fields: Readonly<Record<string, FieldTranslation>>;
-}
-export interface TranslationWriteInput {
-  readonly entityId: string;
-  readonly lang: LocaleTag;
-  readonly fields: Readonly<Record<string, FieldTranslation>>;
-  readonly expectedRevision: number;
-}
-export type TranslationWriteResult =
-  | { readonly applied: true; readonly revision: number }
-  | { readonly applied: false; readonly current: EntityTranslationRecord };
-export interface GraphTranslationPort {
-  readRecord(entityId: string): Promise<EntityTextRecord | undefined> | EntityTextRecord | undefined;
-  readTranslations(
-    entityId: string,
-    lang: LocaleTag,
-  ): Promise<EntityTranslationRecord | undefined> | EntityTranslationRecord | undefined;
-  writeTranslations(input: TranslationWriteInput): Promise<TranslationWriteResult> | TranslationWriteResult;
-}
 export interface ValidationIssue {
   readonly key: string;
   readonly code: "placeholder_mismatch" | "missing_plural_form" | "invalid_entry_shape" | "protected_term_distorted";
@@ -116,7 +80,14 @@ export interface TranslateRecordInput {
   readonly force?: boolean;
 }
 export interface TranslateRecordOutcome {
-  readonly status: "translated" | "skipped_ai_disabled" | "up_to_date" | "not_found";
+  readonly status:
+    | "translated"
+    | "skipped_ai_disabled"
+    | "up_to_date"
+    | "not_found"
+    | "skipped_language"
+    | "conflict"
+    | "unknown";
   readonly entityId: string;
   readonly lang: LocaleTag;
   readonly translatedFields: readonly string[];
@@ -124,6 +95,7 @@ export interface TranslateRecordOutcome {
   readonly skippedNonTranslatableFields: readonly string[];
   readonly skippedUnchangedFields: readonly string[];
   readonly rejected: readonly ValidationIssue[];
+  readonly conflict?: string;
 }
 export interface ManualEditInput {
   readonly entityId: string;
@@ -141,6 +113,7 @@ export interface ResolvedRecord {
   readonly sourceLang: LocaleTag;
   readonly targetLang: LocaleTag;
   readonly sourceVersion: number;
+  readonly status?: "fresh" | "stale" | "source";
   readonly fields: Readonly<Record<string, unknown>>;
   readonly translations: Readonly<Record<string, FieldTranslation>>;
   readonly staleFields: readonly string[];
@@ -151,6 +124,7 @@ export interface TranslationOptions {
   readonly graph?: GraphTranslationPort;
   readonly glossary?: Glossary | readonly GlossaryEntry[];
   readonly now?: () => string;
+  readonly operations?: ServiceToken<OperationCatalog>;
 }
 export interface TranslationService {
   readonly glossary: Glossary;
