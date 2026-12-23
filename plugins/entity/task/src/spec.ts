@@ -1,17 +1,9 @@
 import { t } from "./messages.ts";
-import type { OperationSchema } from "@madarch/contract-operations";
+import { withPage } from "@madarch/entity-runtime";
 import { resolveExternalKey } from "./external-key.ts";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, type EntityBase } from "./store.ts";
-import {
-  asRecord,
-  assertAllowedKeys,
-  checkEntityId,
-  optEnum,
-  optInt,
-  optString,
-  type JsonRecord,
-} from "./validators.ts";
+import { assertAllowedKeys, checkEntityId, optEnum, optString, type JsonRecord } from "./validators.ts";
 export const TASK_STATUSES = [
   "backlog",
   "todo",
@@ -79,14 +71,6 @@ export const TASK_TYPE_RULE = Object.freeze({
   presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: Object.freeze([]), acceptsBlocks: true }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
-function pickStrings<const K extends string>(obj: JsonRecord, keys: readonly K[]): Partial<Record<K, string>> {
-  const out: Partial<Record<K, string>> = {};
-  for (const key of keys) {
-    const val = optString(obj, key);
-    if (val !== undefined) out[key] = val;
-  }
-  return out;
-}
 function pickPartOf(obj: JsonRecord): string | undefined {
   const [partOf, milestone] = [optString(obj, "partOf"), optString(obj, "milestone")];
   if (partOf !== undefined && milestone !== undefined) throw new Error("milestone cannot be combined with partOf");
@@ -105,24 +89,10 @@ function parseRelationFilter(obj: JsonRecord): Pick<TaskListInput, "relatedTo" |
   if (relationType !== undefined) throw new Error("relationType requires relatedTo or partOf");
   return {};
 }
-const LIST_KEYS =
-  "status priority assignee tracker externalKey tag relatedTo partOf milestone relationType limit offset".split(" ");
-export const listTasksSchema: OperationSchema = {
-  parse(input: unknown): TaskListInput {
-    const obj = input === undefined ? {} : asRecord(input, "input");
-    assertAllowedKeys(obj, LIST_KEYS, "input");
-    const status = optEnum(obj, "status", TASK_STATUSES);
-    const priority = optEnum(obj, "priority", TASK_PRIORITIES);
-    return {
-      ...parseRelationFilter(obj),
-      ...(status !== undefined ? { status } : {}),
-      ...(priority !== undefined ? { priority } : {}),
-      ...pickStrings(obj, ["assignee", "tracker", "externalKey", "tag"]),
-      limit: optInt(obj, "limit", 100, 1, 500),
-      offset: optInt(obj, "offset", 0, 0, 100000),
-    };
-  },
-};
+export function normalizeTaskList(raw: unknown): TaskListInput {
+  const input = withPage<TaskListInput & JsonRecord>(raw);
+  return { ...input, ...parseRelationFilter(input) };
+}
 const buildTask = (
   meta: EntityBase,
   status: TaskStatus,

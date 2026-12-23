@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -39,6 +40,7 @@ async function setup() {
       createEntityAdr({ resolveScope, now }),
       createEntityDiagram({ resolveScope, now }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [
           { token: entityTask, owner: "task", prefix: "task" },
@@ -163,7 +165,7 @@ async function assertDiagramRejects(call: Caller): Promise<void> {
     { requestId: "gb", title: "B", format: "svg", content: "<svg/>" },
     { requestId: "gc", title: "C", format: "mermaid", content: "   " },
   ];
-  for (const input of bad) await assert.rejects(() => call("diagram.create", input), /Operation failed/);
+  for (const input of bad) await assert.rejects(() => call("diagram.create", input), /Invalid input/);
 }
 
 async function verifyDiagramFormats(call: Caller): Promise<void> {

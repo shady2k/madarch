@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -105,6 +106,7 @@ function makeKernel() {
       createGraph(),
       ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
         allowRegistration: true,

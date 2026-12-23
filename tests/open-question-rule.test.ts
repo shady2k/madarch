@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -37,7 +38,7 @@ async function boot() {
   const host = createTestHost("developer:alx-4805", "product-loop", perms);
   const plugins = defs.map(([, , create]) => create({ resolveScope }));
   const kernel = createKernel({
-    plugins: [harness.plugin, ...plugins, createOperations({ host, providers })],
+    plugins: [harness.plugin, ...plugins, createOperations({ validator: createContractValidator(), host, providers })],
     grants: {
       "memory-graph": { read: [], provide: [graph.name] },
       operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },

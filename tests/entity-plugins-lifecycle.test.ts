@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -45,7 +46,11 @@ async function boot(graphHarness: ReturnType<typeof createMemoryGraph>, enableAd
     graphHarness.plugin,
     createEntityTask({ resolveScope, now }),
     ...(enableAdr ? [createEntityAdr({ resolveScope, now })] : []),
-    createOperations({ host, providers: enableAdr ? [taskBinding, adrBinding] : [taskBinding] }),
+    createOperations({
+      validator: createContractValidator(),
+      host,
+      providers: enableAdr ? [taskBinding, adrBinding] : [taskBinding],
+    }),
   ];
   const grants = {
     "memory-graph": { read: [], provide: ["graph"] },

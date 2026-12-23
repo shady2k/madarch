@@ -99,7 +99,7 @@ async function scopedKeys(env: Env, kind: string, owner: string, fields: object,
     [relation, ...(incoming ? [first, one] : [one, first])],
   );
   await assert.rejects(() => env.create(kind, { ...fields, ownerId: first }), /Operation failed/);
-  await assert.rejects(() => env.create(kind, fields), /Operation failed/);
+  await assert.rejects(() => env.create(kind, fields), /Invalid input/);
   await assert.rejects(() => env.create(kind, { ...fields, ownerId: two }), /Operation failed/);
 }
 

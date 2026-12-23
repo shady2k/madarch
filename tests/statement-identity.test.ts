@@ -198,7 +198,7 @@ for (const [label, delegated, patch, expectedVersion] of [
           ...(expectedVersion === undefined ? {} : { expectedVersion }),
           requestId: "try",
         }),
-        /operation failed/i,
+        expectedVersion === 0 ? /Invalid input/ : /operation failed/i,
       );
       assert.deepEqual(await read(), before);
     }));

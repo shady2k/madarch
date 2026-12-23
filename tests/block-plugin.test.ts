@@ -32,13 +32,10 @@ void it("starts isolated, exposes ru/en locales, and validates block CRUD", asyn
     assert.equal((await env.call<EntityView>("block.get", { id })).entity.title, "Updated Overview");
     await assert.rejects(
       () => env.call("block.update", { id, requestId: env.req(), patch: { name: "other" } }),
-      /Operation failed/,
+      /Invalid input/,
     );
-    await assert.rejects(() => env.create("block", { name: "bad", title: "Bad", position: "a0" }), /Operation failed/);
-    await assert.rejects(
-      () => env.create("block", { name: "bad-o", title: "Bad", ownerId: "svc-1" }),
-      /Operation failed/,
-    );
+    await assert.rejects(() => env.create("block", { name: "bad", title: "Bad", position: "a0" }), /Invalid input/);
+    await assert.rejects(() => env.create("block", { name: "bad-o", title: "Bad", ownerId: "svc-1" }), /Invalid input/);
   } finally {
     await env.stop();
   }
@@ -61,7 +58,7 @@ void it("uses ordered placement, enforces singleOwner on has-block, and supports
       outcome: "rolled_back",
       conflict: "version",
     });
-    await assert.rejects(() => env.link("has-block", compId, blockA, { position: "a0" }), /Operation failed/);
+    await assert.rejects(() => env.link("has-block", compId, blockA, { position: "a0" }), /Invalid input/);
   } finally {
     await env.stop();
   }

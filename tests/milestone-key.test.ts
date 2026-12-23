@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -27,7 +28,7 @@ async function bootMilestone() {
     plugins: [
       harness.plugin,
       ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ validator: createContractValidator(), host, providers }),
     ],
     grants: {
       "memory-graph": { read: [], provide: [graph.name] },

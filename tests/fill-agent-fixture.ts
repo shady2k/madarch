@@ -222,6 +222,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
       ...ws.plugins,
       ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService)),
       createOperations({
+        validator: createContractValidator(),
         host,
         validator: createContractValidator(),
         ruleHost: () => host,

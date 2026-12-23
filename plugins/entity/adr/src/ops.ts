@@ -1,14 +1,21 @@
+import { unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { preservesDet } from "./meta.ts";
-import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import {
+  createSchema,
+  emptySchema,
+  idSchema,
+  searchSchema,
+  updateSchema,
+  listAdrsSchema,
+} from "./input.operation-schemas.ts";
 import {
   ADR_TYPE_RULE,
   buildAdrSummary,
   createAdr,
   filterAdrs,
-  listAdrsSchema,
   patchAdr,
   searchAdrs,
   type AdrEntity,
@@ -73,7 +80,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
   },
   handler: async (raw, ctx) =>
-    filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, raw as AdrListInput),
+    filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, withPage<AdrListInput>(raw)),
 });
 const searchOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.search",
@@ -86,7 +93,7 @@ const searchOp = (rt: EntityRuntime): OperationSpec => ({
     searchAdrs(
       (await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot,
       (raw as { query: string }).query,
-      (raw as { limit: number }).limit,
+      (raw as { limit?: number }).limit ?? 50,
     ),
 });
 const summaryOp = (rt: EntityRuntime): OperationSpec => ({
@@ -107,7 +114,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
     inputSchema: createSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const i = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+      const i = unpackCreate(raw);
       checkedScope(rt, ctx);
       const entity = createAdr(i.data, i.id, ctx.principal.id, rt.now());
       const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);

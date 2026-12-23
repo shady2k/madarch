@@ -22,9 +22,26 @@ console.log(JSON.stringify(modules));`;
 
 function readDeclarations(root: string) {
   const files = [...new Bun.Glob(`{packages,plugins}/**/${MODULE}`).scanSync({ cwd: root })].sort();
+  // The generic entity runtime and the catalog derive validators from the same entity descriptors.
+  const entityFiles = [...new Bun.Glob("plugins/entity/*/src/schema.ts").scanSync({ cwd: root })].sort();
+  const entityImports = entityFiles.map(
+    (file, i) => `import { schema as e${String(i)} } from ${JSON.stringify(`./${file}`)};`,
+  );
+  const entityModules = entityFiles.map(
+    (file, i) =>
+      `[${JSON.stringify(file)}, [...Object.values(entityInputs(e${String(i)})), ...Object.values(relationInputs(e${String(i)}))]]`,
+  );
+  const runtime = join(ROOT, "packages/entity-runtime/src");
+  const entries = declarationEntry(files).replace(
+    "const modules = [",
+    `const modules = [${entityModules.map((module) => `${module},`).join("")}`,
+  );
+  const entityCode = entityFiles.length
+    ? `import { entityInputs } from ${JSON.stringify(join(runtime, "entity-inputs.ts"))};\nimport { relationInputs } from ${JSON.stringify(join(runtime, "relation-inputs.ts"))};\n${entityImports.join("\n")}\n`
+    : "";
   const result = Bun.spawnSync([process.execPath, "run", "-"], {
     cwd: root,
-    stdin: Buffer.from(declarationEntry(files)),
+    stdin: Buffer.from(entityCode + entries),
   });
   if (result.exitCode !== 0) throw new Error(`Cannot load operation schemas: ${result.stderr.toString()}`);
   const modules = JSON.parse(result.stdout.toString()) as [string, unknown[]][];

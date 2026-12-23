@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -63,7 +64,7 @@ async function boot(harness = createMemoryGraph(), skip?: string) {
   const plugins = [
     harness.plugin,
     ...enabled.map(([, , fn]) => fn({ resolveScope: scope })),
-    createOperations({ host, providers }),
+    createOperations({ validator: createContractValidator(), host, providers }),
   ];
   const kernel = createKernel({ plugins, grants });
   await kernel.start();

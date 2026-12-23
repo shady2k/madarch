@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -157,6 +158,7 @@ function makeK(now: () => string) {
     createGraph(),
     ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
     createOperations({
+      validator: createContractValidator(),
       host,
       providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,

@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { CODE_ENTITY_PERMISSIONS } from "../apps/madarch/src/code-entities.ts";
@@ -52,7 +53,7 @@ async function bootSubset(entries: readonly Entry[], harness = createMemoryGraph
     plugins: [
       harness.plugin,
       ...entries.map(([, , fn]) => fn({ resolveScope: scope })),
-      createOperations({ host, providers }),
+      createOperations({ validator: createContractValidator(), host, providers }),
     ],
     grants,
   });

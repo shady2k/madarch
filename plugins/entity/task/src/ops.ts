@@ -1,11 +1,19 @@
+import { unpackCreate } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { checkExternalKey } from "./external-key.ts";
-import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import {
+  createSchema,
+  emptySchema,
+  idSchema,
+  searchSchema,
+  updateSchema,
+  listTasksSchema,
+} from "./input.operation-schemas.ts";
 import { buildTaskSummary, listTasks, searchTasks } from "./query.ts";
-import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, listTasksSchema, patchTask } from "./spec.ts";
-import type { TaskEntity, TaskListInput } from "./spec.ts";
+import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, normalizeTaskList, patchTask } from "./spec.ts";
+import type { TaskEntity } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function schemaOp(): OperationSpec {
   return {
@@ -69,7 +77,11 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
       fields: { summary: "markdown" },
     },
-    handler: (raw, ctx) => listTasks(rt, ctx, raw as TaskListInput),
+    validate: (raw) => {
+      normalizeTaskList(raw);
+      return true;
+    },
+    handler: (raw, ctx) => listTasks(rt, ctx, normalizeTaskList(raw)),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
@@ -81,8 +93,8 @@ function searchOp(rt: EntityRuntime): OperationSpec {
     inputSchema: searchSchema,
     mode: "read",
     handler: async (raw, ctx) => {
-      const { query, limit } = raw as { query: string; limit: number };
-      return searchTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, query, limit);
+      const { query, limit } = raw as { query: string; limit?: number };
+      return searchTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, query, limit ?? 50);
     },
   };
 }
@@ -107,7 +119,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
     inputSchema: createSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+      const input = unpackCreate(raw);
       checkedScope(rt, ctx);
       const entity = createTask(input.data, input.id, ctx.principal.id, rt.now());
       const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);

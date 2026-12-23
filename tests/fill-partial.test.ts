@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fill, type FillProducer } from "../packages/contracts/fill/src/index.ts";
@@ -96,6 +97,7 @@ function makeEnv(bad: boolean, onTx?: (n: number) => void) {
         now,
       }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: entityRepository, owner: "repository", prefix: "repository" }],
         allowRegistration: true,

@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
@@ -112,7 +113,11 @@ async function boot() {
       store,
       createGraph(),
       ...ENT.map(([, , m]) => m()),
-      createOperations({ host, providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      }),
     ],
     grants: {
       s: { read: [], provide: [graphStorage.name] },
