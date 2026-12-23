@@ -1,7 +1,7 @@
 {
   "stand": "http://192.168.0.25:7823",
   "ref": "origin/work/kernel-v2-stand",
-  "commit": "3fabed4b43eb9d090b51acf549b7761e41133f8a",
+  "commit": "4d4ef900772e37ed6b695078aab46284836705f0",
   "diagram": "dgm-kernel-v2-plugin-boundaries",
   "document": "document-32cf5ea0cb5de955b56ca6cb53f2a3710992d75485b3eb3572585cfe6b1b87ce",
   "adrs": {

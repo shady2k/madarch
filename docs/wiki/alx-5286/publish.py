@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parent
 STAND_URL = "http://192.168.0.25:7823"
 SERVICE_ID = "service-fc1436431d1426ef647c24ea62834cb364cb3079fb4a918d8306c7de30164eee"
 MILESTONE_ID = "milestone-5fccc9bbd18e083dcadce0f17cd90263230c275b621464064f7e4cf121fea604"
-COMMIT = "3fabed4b43eb9d090b51acf549b7761e41133f8a"
-COMMIT_SHORT = "3fabed4b4"
+COMMIT = "4d4ef900772e37ed6b695078aab46284836705f0"
+COMMIT_SHORT = "4d4ef9007"
 NS = uuid.UUID("6f3a0f1e-8f2d-5b7a-9c4e-528600000000")
 
 
@@ -105,7 +105,7 @@ NEW_COMPONENTS = [
         title="packages/contracts/auth — Контракт Auth/AuthStore и токены auth/auth.store",
         componentKind="contract",
         status="active",
-        description="@madarch/contract-auth (v1.0.0): экспортирует Auth (authenticate, createLoginCode, openLocalSession, login, logout, issueToken, listTokens, revokeToken, createPairing, approvePairing, rejectPairing, claimPairing), AuthStore (createLoginCode, createSession, consumeLoginCode, revokeSession, findSession, findToken, issueToken, listTokens, revokeToken, createPairing, approvePairing, rejectPairing, claimPairing), токены auth = { name: \"auth\", version: \"1.0.0\" } и authStore = { name: \"auth.store\", version: \"1.0.0\" }, типы AuthAction (read/create/update/delete), AuthGrant, Delegation; без SQL/storage/pg. Лимит пакета 70 строк. Активен на срезе 3fabed4b4.",
+        description="@madarch/contract-auth (v1.0.0): экспортирует Auth (authenticate, createLoginCode, openLocalSession, login, logout, issueToken, listTokens, revokeToken, createPairing, approvePairing, rejectPairing, claimPairing), AuthStore (createLoginCode, createSession, consumeLoginCode, revokeSession, findSession, findToken, issueToken, listTokens, revokeToken, createPairing, approvePairing, rejectPairing, claimPairing), токены auth = { name: \"auth\", version: \"1.0.0\" } и authStore = { name: \"auth.store\", version: \"1.0.0\" }, типы AuthAction (read/create/update/delete), AuthGrant, Delegation; без SQL/storage/pg. Лимит пакета 70 строк. Активен на срезе 4d4ef9007.",
         contracts=["@madarch/contract-auth"],
     ),
     dict(
@@ -113,7 +113,7 @@ NEW_COMPONENTS = [
         title="packages/contracts/mcp — Контракт MCP Streamable HTTP (план ALX-5285)",
         componentKind="contract",
         status="planned",
-        description="Целевой @madarch/contract-mcp (план ALX-5285): mcp.http.handle(request, scopedOps) для Streamable HTTP /mcp поверх общей проверки auth.authenticate и Operations.forClient. На срезе 3fabed4b4 отсутствует.",
+        description="Целевой @madarch/contract-mcp (план ALX-5285): mcp.http.handle(request, scopedOps) для Streamable HTTP /mcp поверх общей проверки auth.authenticate и Operations.forClient. На срезе 4d4ef9007 отсутствует.",
         contracts=["@madarch/contract-mcp"],
     ),
     dict(
@@ -161,7 +161,7 @@ NEW_COMPONENTS = [
         title="plugins/storage/auth — Хранилище auth_* (auth.storage.001)",
         componentKind="plugin",
         status="active",
-        description="@madarch/plugin-auth-storage (madarch.id auth-storage-postgres): единственный владелец таблиц auth_* и параметризованного SQL в statements.ts; миграция auth.storage.001 (auth_principals, auth_login_codes, auth_browser_sessions, auth_delegated_tokens, auth_pairing_requests). Требует storage, публикует auth.store (authStore); подключён в apps/madarch/src/main.ts и gates/storage-owners.json. auth.storage.002 (OAuth-таблицы) — план ALX-5285. В БД только хэши секретов. Активен на срезе 3fabed4b4.",
+        description="@madarch/plugin-auth-storage (madarch.id auth-storage-postgres): единственный владелец таблиц auth_* и параметризованного SQL в statements.ts; миграция auth.storage.001 (auth_principals, auth_login_codes, auth_browser_sessions, auth_delegated_tokens, auth_pairing_requests). Требует storage, публикует auth.store (authStore); подключён в apps/madarch/src/main.ts и gates/storage-owners.json. auth.storage.002 (OAuth-таблицы) — план ALX-5285. В БД только хэши секретов. Активен на срезе 4d4ef9007.",
         contracts=["@madarch/contract-auth", "@madarch/contract-storage"],
     ),
     dict(
@@ -193,7 +193,7 @@ NEW_COMPONENTS = [
         title="plugins/auth/local — Локальные правила авторизации и операции auth.*",
         componentKind="plugin",
         status="active",
-        description="@madarch/plugin-auth-local (madarch.id auth-local): экспортирует createLocalAuth и authOperations (operations.provider.auth). Требует authStore (НЕ storage), публикует auth и операции auth.tokens.issue/list/revoke, auth.pairing.approve/reject (permission auth.manage, только прямой доступ без runPrincipal). Подключён в apps/madarch/src/main.ts (grant auth-local читает auth.store, предоставляет auth и operations.provider.auth), описан в gates/auth-policy.ts; лимит пакета 209 строк. Импорт @madarch/contract-storage, разрешения storage/pg, SQL и statements.ts запрещены. Активен на срезе 3fabed4b4.",
+        description="@madarch/plugin-auth-local (madarch.id auth-local): экспортирует createLocalAuth и authOperations (operations.provider.auth). Требует authStore (НЕ storage), публикует auth и операции auth.tokens.issue/list/revoke, auth.pairing.approve/reject (permission auth.manage, только прямой доступ без runPrincipal). Подключён в apps/madarch/src/main.ts (grant auth-local читает auth.store, предоставляет auth и operations.provider.auth), описан в gates/auth-policy.ts; лимит пакета 209 строк. Импорт @madarch/contract-storage, разрешения storage/pg, SQL и statements.ts запрещены. Активен на срезе 4d4ef9007.",
         contracts=["@madarch/contract-auth", "@madarch/contract-operations"],
     ),
     dict(
@@ -241,7 +241,7 @@ NEW_COMPONENTS = [
         title="plugins/platform/contract-validator — Валидация контрактов (план ALX-5303)",
         componentKind="plugin",
         status="planned",
-        description="Целевой системный плагин строгой декларативной валидации вызовов контрактов в режимах strict (dev/CI — все вызовы) и boundary (прод — внешняя граница и неподписанные плагины). Ядро даёт interceptor и fail-closed; модель доверия — ADR-0009 (ALX-5303). На срезе 3fabed4b4 отсутствует.",
+        description="Целевой системный плагин строгой декларативной валидации вызовов контрактов в режимах strict (dev/CI — все вызовы) и boundary (прод — внешняя граница и неподписанные плагины). Ядро даёт interceptor и fail-closed; модель доверия — ADR-0009 (ALX-5303). На срезе 4d4ef9007 отсутствует.",
         contracts=["@madarch/contract-operations"],
     ),
     dict(
@@ -344,7 +344,7 @@ NEW_COMPONENTS = [
 EXISTING_UPDATES = {
     "packages/kernel": dict(
         status="active",
-        description="Микроядро композиции (срез 3fabed4b4): bootstrap, composition, activation, capabilities, lifecycle, supervisor, health, observability, tracing, effects. Без ajv/TypeBox и new Function; потолок 999 LOC в 10 файлах.",
+        description="Микроядро композиции (срез 4d4ef9007): bootstrap, composition, activation, capabilities, lifecycle, supervisor, health, observability, tracing, effects. Без ajv/TypeBox и new Function; потолок 999 LOC в 10 файлах.",
     ),
     "plugins/interface/web": dict(
         status="active",
@@ -352,7 +352,7 @@ EXISTING_UPDATES = {
     ),
     "plugins/storage/postgres": dict(
         status="active",
-        description="Единственный владелец пула pg и контракта storage (срез 3fabed4b4): madarch_migrations, madarch_outbox, madarch_events; остальные плагины работают через storage и не импортируют pg.",
+        description="Единственный владелец пула pg и контракта storage (срез 4d4ef9007): madarch_migrations, madarch_outbox, madarch_events; остальные плагины работают через storage и не импортируют pg.",
     ),
     "plugins/platform/operations": dict(
         status="active",
@@ -360,23 +360,23 @@ EXISTING_UPDATES = {
     ),
     "plugins/data/graph": dict(
         status="active",
-        description="Реализация Graph поверх graph.storage без TypeGraph (ADR-0007): apply/read; срез 3fabed4b4.",
+        description="Реализация Graph поверх graph.storage без TypeGraph (ADR-0007): apply/read; срез 4d4ef9007.",
     ),
     "plugins/view/catalog": dict(
         status="active",
-        description="Каталог типов и плагинов через UI Kit; срез 3fabed4b4.",
+        description="Каталог типов и плагинов через UI Kit; срез 4d4ef9007.",
     ),
     "plugins/view/home": dict(
         status="active",
-        description="Главная «Карта проекта» через UI Kit и operations; срез 3fabed4b4.",
+        description="Главная «Карта проекта» через UI Kit и operations; срез 4d4ef9007.",
     ),
     "plugins/view/logs": dict(
         status="active",
-        description="События и логи заполнения (view.events) через UI Kit; срез 3fabed4b4.",
+        description="События и логи заполнения (view.events) через UI Kit; срез 4d4ef9007.",
     ),
     "plugins/ai/acp": dict(
         status="active",
-        description="Драйвер AiProvider плагина plugins/ai/acp (@madarch/plugin-ai-acp, madarch.id ai.acp): профили ACP из MADARCH_AI_PROFILES, запуск процесса, сессия и MCP-мост; публикует ai.provider(\"acp\"). Активен на срезе 3fabed4b4, подключается в apps/madarch/src/ai.ts при заданных профилях.",
+        description="Драйвер AiProvider плагина plugins/ai/acp (@madarch/plugin-ai-acp, madarch.id ai.acp): профили ACP из MADARCH_AI_PROFILES, запуск процесса, сессия и MCP-мост; публикует ai.provider(\"acp\"). Активен на срезе 4d4ef9007, подключается в apps/madarch/src/ai.ts при заданных профилях.",
     ),
 }
 
@@ -523,7 +523,7 @@ def main():
             status="accepted",
             context="Временная заглушка #889 хранила сессии CLI/MCP в памяти процесса (Map на 24 часа), использовала HTTP Basic, MADARCH_PAIRING_APPROVAL, Bearer фиксированной длины 72 символа и наследовала права хоста. Это не переживало перезапуск и смешивало субъектов. Владелец 22.12.2026 потребовал переделать авторизацию «как положено»; ALX-5285 добавляет Streamable HTTP /mcp и OAuth 2.1.",
             decision="Разделить ответственность по SRP: @madarch/contract-auth (Auth/auth, AuthStore/authStore, AuthAction/AuthGrant/Delegation без SQL/storage/pg, лимит 70 строк); plugins/storage/auth — единственный владелец таблиц auth_*, миграций auth.storage.001 (реализована) / auth.storage.002 (план ALX-5285) и SQL в statements.ts, требует storage и публикует authStore; plugins/auth/local (auth-local, лимит 209 строк) — реализованные правила входа/выдачи/спаривания/отзыва, требует authStore (НЕ storage), публикует auth и operations.provider.auth (auth.tokens.issue/list/revoke, auth.pairing.approve/reject, permission auth.manage, без runPrincipal), без contract-storage/SQL/statements.ts; подключён в apps/madarch/src/main.ts и gates/auth-policy.ts. apps/madarch только собирает сервисы и grants; без БД защищённый доступ закрыт. На каждый запрос auth.authenticate(credential, audience, signal); Operations.forClient передаёт пересечение прав субъекта и делегации; фильтрация данных графа — до snapshotOf, поиска, подсчёта и пагинации. Удалить заглушки #889 (pairing-store.ts, Basic, MADARCH_PAIRING_APPROVAL, анонимный доступ, Bearer 72, особый approve).",
-            consequences="Сессии, коды, делегированные токены, pairing и OAuth-состояния хранятся в PostgreSQL одним владельцем и переживают перезапуск; новые интерфейсы не читают auth_* и не пишут SQL. plugins/auth/local тестируется с тестовым AuthStore без PostgreSQL. Требуется завершить ALX-5284 (интеграция интерфейсов с auth.authenticate и удаление #889) и ALX-5285 (часть 2/2); на срезе 3fabed4b4 уже есть packages/contracts/auth (Auth/AuthStore), plugins/storage/auth (миграция auth.storage.001) и plugins/auth/local, а packages/contracts/mcp, Streamable HTTP /mcp, OAuth 2.1 и auth.storage.002 ещё отсутствуют. Проверки: работа токена после рестарта, отзыв токена/прав, атомарность claim, изоляция ограниченного токена, отсутствие секретов в логах/ответах/квитанциях.",
+            consequences="Сессии, коды, делегированные токены, pairing и OAuth-состояния хранятся в PostgreSQL одним владельцем и переживают перезапуск; новые интерфейсы не читают auth_* и не пишут SQL. plugins/auth/local тестируется с тестовым AuthStore без PostgreSQL. Требуется завершить ALX-5284 (интеграция интерфейсов с auth.authenticate и удаление #889) и ALX-5285 (часть 2/2); на срезе 4d4ef9007 уже есть packages/contracts/auth (Auth/AuthStore), plugins/storage/auth (миграция auth.storage.001) и plugins/auth/local, а packages/contracts/mcp, Streamable HTTP /mcp, OAuth 2.1 и auth.storage.002 ещё отсутствуют. Проверки: работа токена после рестарта, отзыв токена/прав, атомарность claim, изоляция ограниченного токена, отсутствие секретов в логах/ответах/квитанциях.",
             date="2026-12-22",
             decision_reason="Владелец 22.12.2026: «Переделывай как положено», правка границы SRP «Исправляй»; временная заглушка #889 отклонена.",
             decided_at="2026-12-22",
@@ -538,7 +538,7 @@ def main():
             status="accepted",
             context="Микроядро packages/kernel не должно тянуть ajv/TypeBox или new Function (потолок 999 LOC в 10 файлах, включая effects.ts, до 180 строк на файл), но сегодня OperationSpec принимает произвольную parse, включая parse: x => x и пустые схемы {}/any, поэтому лишнее поле { unexpected: 42 } проходит до обработчика. Внутренние вызовы подписанных системных плагинов нельзя нагружать глубокой валидацией на каждом горячем пути, но оставлять контрактный барьер только на внешней границе недостаточно.",
             decision="В packages/kernel — тонкий interceptor вокруг вызовов сервисов рядом с tracing.ts и политика доверия плагинов signed/untrusted рядом с capabilities.ts; при provide — лёгкая проверка полноты обязательных методов контракта; без ajv/TypeBox и new Function. packages/operation-spec и packages/contracts/operations перестают принимать parse: x => x, {} и any; схема операции должна быть строгой декларативной (движок выбирается для системного плагина, например предкомпилированный ajv или TypeBox, по ревью Архитектора), запрещает лишние поля и отказ при функциях, транзакциях и живых ссылках (включая stage(tx)); пользовательский validate может только дополнить проверку и отклонить данные, но не отменить валидатор. plugins/platform/contract-validator работает в strict (dev/CI — все вызовы, включая внутренние подписанные) и boundary (прод — внешние операции и неподписанные плагины на границе процесса). Fail-closed: неподписанный плагин без валидатора/изолятора не стартует (SANDBOX_UNAVAILABLE); для подписанных системных плагинов допустимо отсутствие валидатора в продакшене. In-process валидатор не изолирует враждебный код; полная изоляция (Bubblewrap + JSON IPC с лимитами и сквозным пробросом инициатора/прав через посредников, очереди и автоматизацию) — отдельный следующий этап. Ревью Архитектора до реализации обязательно.",
-            consequences="Контрактный барьер появляется до слияния PR: заглушки parse: x => x, {} и any отклоняются при регистрации, негативный тест с validate: () => true не пропускает лишнее поле. В продакшене горячие пути подписанных системных плагинов не платят за глубокую валидацию, а внешние операции и неподписанные плагины защищены. Неподписанные плагины без валидатора/изолятора не стартуют (fail-closed). Требуется ревью Архитектора (затрагиваются packages/kernel и packages/plugin-api). На срезе 3fabed4b4 plugins/platform/contract-validator и политика доверия ещё отсутствуют; это утверждённая цель ALX-5303. Песочница/IPC остаётся отдельным объёмом.",
+            consequences="Контрактный барьер появляется до слияния PR: заглушки parse: x => x, {} и any отклоняются при регистрации, негативный тест с validate: () => true не пропускает лишнее поле. В продакшене горячие пути подписанных системных плагинов не платят за глубокую валидацию, а внешние операции и неподписанные плагины защищены. Неподписанные плагины без валидатора/изолятора не стартуют (fail-closed). Требуется ревью Архитектора (затрагиваются packages/kernel и packages/plugin-api). На срезе 4d4ef9007 plugins/platform/contract-validator и политика доверия ещё отсутствуют; это утверждённая цель ALX-5303. Песочница/IPC остаётся отдельным объёмом.",
             date="2026-12-22",
             decision_reason="Владелец 22.12.2026 утвердил целевую модель («Да, подходит») для задачи ALX-5303.",
             decided_at="2026-12-22",
