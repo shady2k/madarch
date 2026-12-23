@@ -58,6 +58,11 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   statuses: COMPONENT_STATUSES,
   relationTypes: RELATION_TYPES,
   relations: RELATION_RULES,
+  presentation: Object.freeze({
+    version: "1.0.0" as const,
+    bodyFields: Object.freeze([{ field: "body", format: "markdown" }]),
+    acceptsBlocks: true,
+  }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 export const listComponentsSchema: OperationSchema = {

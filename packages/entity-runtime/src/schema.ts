@@ -33,6 +33,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
+  readonly presentation?: Readonly<Record<string, unknown>>;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
 const types = {
@@ -56,9 +57,8 @@ export const string = (v: unknown): string => {
 };
 export function parseOwner(s: EntitySchema, input: unknown) {
   if (input === undefined) return undefined;
-  const id = string(input);
   if (!s.keyEdge) throw new Error("Unexpected ownerId");
-  return id;
+  return string(input);
 }
 export const integer = (v: unknown, fb: number, min: number, max: number, label = "pagination"): number => {
   if (v === undefined) return fb;

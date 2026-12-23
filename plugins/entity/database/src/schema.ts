@@ -38,4 +38,5 @@ export const schema = {
     in: ["dependsOn", "partOf", "code.table-database"],
     keyOnly: ["code.table-database"],
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

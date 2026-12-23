@@ -49,4 +49,5 @@ export const schema = {
     },
     in: ["authored", "owns", "executes", "partOf", "contains", "describes", "documents"],
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

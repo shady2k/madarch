@@ -48,4 +48,5 @@ export const schema = {
       "work.depends-on",
     ],
   },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
