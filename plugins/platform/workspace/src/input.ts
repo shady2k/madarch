@@ -23,25 +23,21 @@ function parseStringList(value: unknown, field: string): readonly string[] | und
   return out;
 }
 
+const pick = <K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } =>
+  (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+const createFields = (input: Record<string, unknown>) => ({
+  ...pick("id", optStr(input.id)),
+  ...pick("template", optStr(input.template)),
+  ...pick("contentLanguage", parseOptionalContentLanguage(input.contentLanguage)),
+  ...pick("timeZone", parseOptionalTimeZone(input.timeZone)),
+  ...pick("plugins", parseStringList(input.plugins, "plugins")),
+  ...pick("translationLanguages", parseStringList(input.translationLanguages, "translationLanguages")),
+});
 export function parseCreate(input: unknown) {
   if (!isRecord(input)) throw new Error("Invalid name");
   const name = optStr(input.name);
   if (!name) throw new Error("Invalid name");
-  const id = optStr(input.id);
-  const template = optStr(input.template);
-  const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
-  const timeZone = parseOptionalTimeZone(input.timeZone);
-  const plugins = parseStringList(input.plugins, "plugins");
-  const translationLanguages = parseStringList(input.translationLanguages, "translationLanguages");
-  return {
-    name,
-    ...(id ? { id } : {}),
-    ...(template ? { template } : {}),
-    ...(contentLanguage ? { contentLanguage } : {}),
-    ...(timeZone ? { timeZone } : {}),
-    ...(plugins ? { plugins } : {}),
-    ...(translationLanguages ? { translationLanguages } : {}),
-  };
+  return { name, ...createFields(input) };
 }
 
 export function parseOpen(input: unknown): { readonly workspaceId: string } {
@@ -58,18 +54,18 @@ export function parseUpdatePlugins(input: unknown) {
   return { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}), ...(template ? { template } : {}) };
 }
 
+const SETTING_KEYS = ["contentLanguage", "translationLanguages", "timeZone"];
+const hasUnknownSetting = (input: Record<string, unknown>) =>
+  Object.keys(input).some((key) => !SETTING_KEYS.includes(key));
+const normalizeSettingList = (raw: readonly string[] | undefined) =>
+  raw === undefined ? undefined : normalizeTranslationLanguages(raw, "");
 export function parseUpdateSettings(input: unknown) {
   if (!isRecord(input)) throw new Error("Expected object");
-  const allowed = ["contentLanguage", "translationLanguages", "timeZone"];
-  if (Object.keys(input).some((key) => !allowed.includes(key))) throw new Error("Unexpected settings field");
+  if (hasUnknownSetting(input)) throw new Error("Unexpected settings field");
   const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
   const timeZone = parseOptionalTimeZone(input.timeZone);
-  const raw = parseStringList(input.translationLanguages, "translationLanguages");
-  if (contentLanguage === undefined && raw === undefined && timeZone === undefined)
+  const translationLanguages = normalizeSettingList(parseStringList(input.translationLanguages, "translationLanguages"));
+  if (contentLanguage === undefined && translationLanguages === undefined && timeZone === undefined)
     throw new Error("Expected at least one setting");
-  return {
-    ...(contentLanguage === undefined ? {} : { contentLanguage }),
-    ...(timeZone === undefined ? {} : { timeZone }),
-    ...(raw === undefined ? {} : { translationLanguages: normalizeTranslationLanguages(raw, "") }),
-  };
+  return { ...pick("contentLanguage", contentLanguage), ...pick("timeZone", timeZone), ...pick("translationLanguages", translationLanguages) };
 }

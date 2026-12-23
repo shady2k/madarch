@@ -17,28 +17,38 @@ export const PRESETS = [
 const pad = (n: number) => String(n).padStart(2, "0");
 export type SimpleCron = { hour: number; minute: number; days: number[] };
 export const formatTime = (hour: number, minute: number) => `${pad(hour)}:${pad(minute)}`;
+const inDayRange = (value: number) => Number.isInteger(value) && value >= 1 && value <= 7;
+function parseDayPart(part: string): number[] | undefined {
+  const [startText, endText] = part.split("-");
+  const start = Number(startText);
+  const end = endText === undefined ? start : Number(endText);
+  if (!inDayRange(start) || !inDayRange(end)) return undefined;
+  const out: number[] = [];
+  for (let day = start; day <= end; day += 1) out.push(day);
+  return out;
+}
 function parseDays(raw: string): number[] | undefined {
   if (raw === "*") return [...DAYS];
-  const days = new Set<number>();
+  const days: number[] = [];
   for (const part of raw.split(",")) {
-    const [startText, endText] = part.split("-");
-    const start = Number(startText);
-    const end = endText === undefined ? start : Number(endText);
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end > 7) return undefined;
-    for (let day = start; day <= end; day += 1) days.add(day);
+    const range = parseDayPart(part);
+    if (!range) return undefined;
+    days.push(...range);
   }
-  return [...days].sort((a, b) => a - b);
+  return [...new Set(days)].sort((a, b) => a - b);
 }
+const validPart = (value: string | undefined) => /^\d{1,2}$/.test(value ?? "");
 export function parseSimple(cron: string): SimpleCron | undefined {
   const parts = cron.trim().split(/\s+/);
   if (parts.length !== 5 || parts[2] !== "*" || parts[3] !== "*") return undefined;
-  const [minute, hour, , , dow] = parts;
-  if (!/^\d{1,2}$/.test(minute ?? "") || !/^\d{1,2}$/.test(hour ?? "")) return undefined;
-  const days = parseDays(dow ?? "*");
-  if (!days?.length) return undefined;
+  const minute = parts[0] ?? "";
+  const hour = parts[1] ?? "";
+  if (!validPart(minute) || !validPart(hour)) return undefined;
+  const days = parseDays(parts[4] ?? "*");
   const h = Number(hour);
   const m = Number(minute);
-  return h <= 23 && m <= 59 ? { hour: h, minute: m, days } : undefined;
+  if (!days?.length || h > 23 || m > 59) return undefined;
+  return { hour: h, minute: m, days };
 }
 function daysCron(days: readonly number[]): string {
   const sorted = [...new Set(days)].sort((a, b) => a - b);
@@ -51,15 +61,15 @@ function daysCron(days: readonly number[]): string {
       prev = day;
       continue;
     }
-    ranges.push(start === prev ? String(start) : `${start}-${prev}`);
+    ranges.push(start === prev ? String(start) : `${String(start)}-${String(prev)}`);
     start = day;
     prev = day;
   }
-  ranges.push(start === prev ? String(start) : `${start}-${prev}`);
+  ranges.push(start === prev ? String(start) : `${String(start)}-${String(prev)}`);
   return ranges.join(",");
 }
 export function buildCron(time: string, days: readonly number[]): string | undefined {
   const [hour, minute] = time.split(":").map(Number);
   if (!Number.isInteger(hour) || !Number.isInteger(minute)) return undefined;
-  return `${minute} ${hour} * * ${daysCron(days)}`;
+  return `${String(minute)} ${String(hour)} * * ${daysCron(days)}`;
 }

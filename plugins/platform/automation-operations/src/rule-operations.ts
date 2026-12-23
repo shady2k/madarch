@@ -36,18 +36,21 @@ export function reads(store: A.AutomationStore): readonly O.OperationSpec[] {
         return run ? { run, progress: await store.listProgress(ctx.workspaceId, id, ctx.signal) } : { run: null };
       },
     ),
-    operation(
-      "automation.schedule.preview",
-      "Preview the next runs for a cron schedule and time zone",
-      AUTO_LOC.schedulePreview,
-      "read",
-      schedulePreviewSchema,
-      parseSchedulePreview,
-      async ({ cron, timeZone, count }) => {
-        const parser = CronExpressionParser.parse(cron, { tz: timeZone, currentDate: new Date() });
-        const occurrences = Array.from({ length: count }, () => parser.next().toISOString());
-        return { occurrences };
-      },
-    ),
+    schedulePreviewOp(),
   ];
+}
+function previewOccurrences(cron: string, timeZone: string, count: number): string[] {
+  const parser = CronExpressionParser.parse(cron, { tz: timeZone, currentDate: new Date() });
+  return Array.from({ length: count }, () => parser.next().toISOString());
+}
+function schedulePreviewOp(): O.OperationSpec {
+  return operation(
+    "automation.schedule.preview",
+    "Preview the next runs for a cron schedule and time zone",
+    AUTO_LOC.schedulePreview,
+    "read",
+    schedulePreviewSchema,
+    parseSchedulePreview,
+    ({ cron, timeZone, count }) => Promise.resolve({ occurrences: previewOccurrences(cron, timeZone, count) }),
+  );
 }

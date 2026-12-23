@@ -7,7 +7,6 @@ import {
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import type { Page } from "./model.ts";
 import {
   available,
   EmptyState,
@@ -16,6 +15,7 @@ import {
   labelOf,
   RunRow,
   workflowTitle,
+  type Bindings,
   type Row,
 } from "./rows.tsx";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
@@ -54,14 +54,27 @@ function History({ ctx, b, page, id }: ViewProps) {
     />
   );
 }
-
-function Overview(props: ViewProps & { rule: Row }): ReturnType<typeof History> {
+function RunAction(props: { ctx: ViewProps["ctx"]; prefix?: string; id: string; show: boolean }) {
+  const Button = props.ctx.component<UiButtonProps>("ui.button");
+  if (!props.show || !props.prefix) return null;
+  return (
+    <Button href={hashHref(props.prefix, props.id, "run")} size="sm">
+      {t("start")}
+    </Button>
+  );
+}
+function SettingsAction(props: { ctx: ViewProps["ctx"]; prefix?: string; id: string; show: boolean }) {
+  const Button = props.ctx.component<UiButtonProps>("ui.button");
+  if (!props.show || !props.prefix) return null;
+  return (
+    <Button href={hashHref(props.prefix, props.id, "settings")} variant="outline" size="sm">
+      {t("settings")}
+    </Button>
+  );
+}
+function Overview(props: ViewProps & { rule: Row }) {
   const { ctx, b, id, rule } = props;
-  const Button = ctx.component<UiButtonProps>("ui.button");
-  const prefix = ctx.route?.[0];
   const enabled = isRuleEnabled(b, rule);
-  const canRun = available(ctx, b.operations?.run?.start);
-  const canSettings = available(ctx, b.operations?.rule?.update);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -69,25 +82,58 @@ function Overview(props: ViewProps & { rule: Row }): ReturnType<typeof History> 
           {labelOf(b, enabled ? "enabled" : "paused")}
         </p>
         <div className="ml-auto flex flex-wrap gap-2">
-          {canRun &&
-            (prefix ? (
-              <Button href={hashHref(prefix, id, "run")} size="sm">
-                {t("start")}
-              </Button>
-            ) : null)}
-          {canSettings &&
-            (prefix ? (
-              <Button href={hashHref(prefix, id, "settings")} variant="outline" size="sm">
-                {t("settings")}
-              </Button>
-            ) : null)}
+          <RunAction ctx={ctx} prefix={ctx.route?.[0]} id={id} show={available(ctx, b.operations?.run?.start)} />
+          <SettingsAction ctx={ctx} prefix={ctx.route?.[0]} id={id} show={available(ctx, b.operations?.rule?.update)} />
         </div>
       </div>
       <History {...props} />
     </>
   );
 }
-
+const doneFor = (props: ViewProps, mode: Mode) => {
+  if (mode !== "run") return undefined;
+  const prefix = props.ctx.route?.[0];
+  if (!prefix) return undefined;
+  return () => {
+    location.hash = hashHref(prefix, props.id);
+  };
+};
+function FailureAlert({ ctx, failed }: { readonly ctx: ViewProps["ctx"]; readonly failed: boolean }) {
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  return failed ? <Alert variant="problem">{t("write-error")}</Alert> : null;
+}
+type LoadedProps = {
+  readonly props: ViewProps;
+  readonly rule: Row;
+  readonly schema: OperationDispatch;
+  readonly operation: string;
+  readonly mode: Mode;
+};
+function LoadedWorkflow({ props, rule, schema, operation, mode }: LoadedProps) {
+  const { ctx, page, id } = props;
+  if (mode === "overview") {
+    return (
+      <>
+        <FailureAlert ctx={ctx} failed={page.failed} />
+        <Overview {...props} rule={rule} />
+      </>
+    );
+  }
+  return (
+    <>
+      <FailureAlert ctx={ctx} failed={page.failed} />
+      <WorkflowForm
+        key={`${id}:${fText(rule, props.b.ruleFields?.revision)}:${mode}`}
+        {...props}
+        rule={rule}
+        operation={operation}
+        schema={schema}
+        settings={mode === "settings"}
+        onDone={doneFor(props, mode)}
+      />
+    </>
+  );
+}
 function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
   const { ctx, b, page } = props;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
@@ -97,56 +143,38 @@ function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | 
   const operation = fText(rule, b.ruleFields?.operation);
   const schema: OperationDispatch | undefined = ctx.operations.find((op) => op.name === operation)?.dispatch;
   if (!rule || !schema) return <Alert variant="problem">{t("workflow-missing")}</Alert>;
+  return <LoadedWorkflow props={props} rule={rule} schema={schema} operation={operation} mode={mode} />;
+}
+const headerTitle = (title: string, mode: Mode) => {
+  if (mode === "settings") return `${title} · ${t("settings")}`;
+  if (mode === "run") return `${title} · ${t("parameters")}`;
+  return title;
+};
+function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string; id: string; mode: Mode }) {
+  const Button = props.ctx.component<UiButtonProps>("ui.button");
+  if (!props.prefix) return null;
+  const href = props.mode === "overview" ? hashHref(props.prefix) : hashHref(props.prefix, props.id);
+  const label = props.mode === "overview" ? t("back") : t("back-workflow");
   return (
-    <>
-      {page.failed && <Alert variant="problem">{t("write-error")}</Alert>}
-      {mode === "overview" ? (
-        <Overview {...props} rule={rule} />
-      ) : (
-        <WorkflowForm
-          key={`${props.id}:${fText(rule, b.ruleFields?.revision)}:${mode}`}
-          {...props}
-          rule={rule}
-          operation={operation}
-          schema={schema}
-          settings={mode === "settings"}
-          {...(mode === "run" && ctx.route?.[0]
-            ? {
-                onDone: () => {
-                  location.hash = hashHref(ctx.route?.[0] ?? "", props.id);
-                },
-              }
-            : {})}
-        />
-      )}
-    </>
+    <Button href={href} variant="outline" size="sm">
+      {label}
+    </Button>
   );
 }
-
+const titleFor = (rule: Row | undefined, b: Bindings) => {
+  if (rule) return workflowTitle(rule, b);
+  return t("title");
+};
 export function WorkflowPage(props: ViewProps) {
   const { ctx, b, page, id } = props;
   const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
-  const Button = ctx.component<UiButtonProps>("ui.button");
-  const prefix = ctx.route?.[0];
   const mode = modeOf(ctx.route);
-  const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id) as Row | undefined;
-  const title = rule ? workflowTitle(rule, b) : t("title");
-  const suffix = mode === "settings" ? t("settings") : mode === "run" ? t("parameters") : "";
+  const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
   return (
     <>
       <Header
-        title={suffix ? `${title} · ${suffix}` : title}
-        actions={
-          prefix && mode !== "overview" ? (
-            <Button href={hashHref(prefix, id)} variant="outline" size="sm">
-              {t("back-workflow")}
-            </Button>
-          ) : prefix ? (
-            <Button href={hashHref(prefix)} variant="outline" size="sm">
-              {t("back")}
-            </Button>
-          ) : undefined
-        }
+        title={headerTitle(titleFor(rule, b), mode)}
+        actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />}
       />
       <WorkflowContent props={props} rule={rule} mode={mode} />
     </>

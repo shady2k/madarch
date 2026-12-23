@@ -72,6 +72,21 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
 }
 const hasRevision = (row: Row | undefined) =>
   Boolean(row) && (typeof row?.branch === "string" || typeof row?.commit === "string");
+type Selection = NonNullable<OperationDispatch["sourceSelection"]>;
+function pickSelected(sources: readonly Row[] | null | undefined, selection: Selection, input: Row): Row | undefined {
+  const id = fieldValue(input, selection.path);
+  return sources?.find((row) => row.id === id);
+}
+function sourceSchema(schema: OperationDispatch, selection: Selection, selected: Row | undefined) {
+  if (selected && hasRevision(selected)) return schema;
+  return { ...schema, fields: schema.fields.filter(({ path }) => path[0] !== selection.path[0]) };
+}
+function sourceChange(state: FormState, selection: Selection) {
+  return (id: string) => {
+    const cleared = setField(state.input, selection.path.slice(0, -1), {});
+    state.change(setField(cleared, selection.path, id || undefined));
+  };
+}
 export function useSourceField(
   ctx: UiComponentContext,
   schema: OperationDispatch,
@@ -80,15 +95,11 @@ export function useSourceField(
 ) {
   const selection = schema.sourceSelection;
   const sources = useSourceOptions(ctx, selection?.operation);
-  const selected = selection && sources?.find(({ id }) => id === fieldValue(state.input, selection.path));
-  const hideDetail =
-    selection && (!selected || !hasRevision(selected))
-      ? { ...schema, fields: schema.fields.filter(({ path }) => path[0] !== selection.path[0]) }
-      : schema;
   if (!selection) return { schema, ready: true };
-  const change = (id: string) => {
-    state.change(setField(setField(state.input, selection.path.slice(0, -1), {}), selection.path, id || undefined));
+  const selected = pickSelected(sources, selection, state.input);
+  return {
+    schema: sourceSchema(schema, selection, selected),
+    ready: !required || Boolean(selected),
+    control: { rows: sources, selection, selected, change: sourceChange(state, selection) },
   };
-  const ready = required ? Boolean(selected) : true;
-  return { schema: hideDetail, ready, control: { rows: sources, selection, selected, change } };
 }

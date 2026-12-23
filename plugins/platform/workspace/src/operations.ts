@@ -98,10 +98,32 @@ function createSelection(request: ReturnType<typeof parseCreate>) {
   };
 }
 
-function createOp(
-  { store, available, policy, onActiveChange, navigationDefaults }: WorkspaceOptions,
+type OpCtx = Parameters<OperationSpec["handler"]>[1];
+type CreateDeps = Pick<WorkspaceOptions, "store" | "available" | "policy" | "onActiveChange" | "navigationDefaults">;
+function createWorkspace(
+  request: ReturnType<typeof parseCreate>,
+  { store, available, policy, onActiveChange, navigationDefaults }: CreateDeps,
   catalog: CatalogLookup,
-): OperationSpec {
+  ctx: OpCtx,
+) {
+  const create = async (selection: { enable?: readonly string[] }) => {
+    ctx.signal.throwIfAborted();
+    const navigation = navigationDefaults?.(request.template);
+    const record = store.create({
+      ...request,
+      plugins: selection.enable ?? [],
+      ...(navigation ? { navigation } : {}),
+    });
+    await onActiveChange?.(record);
+    return { outcome: "committed" as const, value: record };
+  };
+  if (!request.template && !request.plugins?.length) return create({});
+  return readCatalog(catalog, ctx.signal, (snapshot) =>
+    create(resolveComposition({ catalog: snapshot, available, policy }, { plugins: [] }, createSelection(request))),
+  );
+}
+function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
+  const { store, available, policy, onActiveChange, navigationDefaults } = options;
   return {
     name: "workspace.create",
     description: "Create a workspace, remember it on disk, and open it",
@@ -123,24 +145,13 @@ function createOp(
       translationLanguages: ["ru"],
       timeZone: "Europe/Moscow",
     },
-    handler: async (input, ctx) => {
-      const request = parseCreate(input);
-      const create = async (selection: { enable?: readonly string[] }) => {
-        ctx.signal.throwIfAborted();
-        const navigation = navigationDefaults?.(request.template);
-        const record = store.create({
-          ...request,
-          plugins: selection.enable ?? [],
-          ...(navigation ? { navigation } : {}),
-        });
-        await onActiveChange?.(record);
-        return { outcome: "committed" as const, value: record };
-      };
-      if (!request.template && !request.plugins?.length) return create({});
-      return readCatalog(catalog, ctx.signal, (snapshot) =>
-        create(resolveComposition({ catalog: snapshot, available, policy }, { plugins: [] }, createSelection(request))),
-      );
-    },
+    handler: (input, ctx) =>
+      createWorkspace(
+        parseCreate(input),
+        { store, available, policy, onActiveChange, navigationDefaults },
+        catalog,
+        ctx,
+      ),
   };
 }
 

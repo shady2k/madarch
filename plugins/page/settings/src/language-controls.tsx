@@ -36,6 +36,11 @@ const helpKey = (mode: Props["mode"]) =>
 const placeholderKey = (mode: Props["mode"]) =>
   mode === "single" ? "lang-code-placeholder" : mode === "zone" ? "time-zone-example" : "translation-languages-example";
 
+const canSave = (canEdit: boolean, saving: boolean, dirty: boolean) => canEdit && !saving && dirty;
+const saveStatus = (mode: Props["mode"], outcome: string) => {
+  const prefix = mode === "zone" ? "time-zone" : "lang";
+  return outcome === "committed" ? t(`${prefix}-saved`) : t(`${prefix}-save-failed`);
+};
 function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(saved);
@@ -48,13 +53,12 @@ function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   };
   const save = async () => {
     const text = input.current?.value ?? draft;
-    if (!canEdit || saving || text === saved) return;
+    if (!canSave(canEdit, saving, text !== saved)) return;
     const patch = languagePatch(mode, text);
     setSaving(true);
     const outcome = await invokeFormWrite(() => context.invoke("workspace.update-settings", patch, context.signal));
     setSaving(false);
-    const prefix = mode === "zone" ? "time-zone" : "lang";
-    setStatus(outcome === "committed" ? t(`${prefix}-saved`) : t(`${prefix}-save-failed`));
+    setStatus(saveStatus(mode, outcome));
     if (outcome === "committed") onSaved();
   };
   return { input, draft, status, saving, dirty: draft !== saved, cancel, setDraft, save };

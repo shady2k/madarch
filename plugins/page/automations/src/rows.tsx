@@ -96,6 +96,30 @@ const RuleStatus = (p: { b: Bindings; on: boolean; latest?: Row | undefined }) =
     )}
   </div>
 );
+function StartAction({ row, b, ctx, start, pending }: Base & { readonly start: (r: Row) => void }) {
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const typed = isTypedWorkflow(ctx, b, row);
+  const prefix = ctx.route?.[0];
+  if (typed && prefix) {
+    return (
+      <Button variant="outline" size="sm" href={hashHref(prefix, fText(row, b.ruleFields?.id), "run")}>
+        {t("start")}
+      </Button>
+    );
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={pending}
+      onClick={() => {
+        start(row);
+      }}
+    >
+      {t("start")}
+    </Button>
+  );
+}
 export function RuleRow({
   row,
   b,
@@ -105,10 +129,7 @@ export function RuleRow({
   latest,
   pending,
 }: Base & { readonly edit: (r: Row) => void; readonly start: (r: Row) => void; readonly latest?: Row | undefined }) {
-  const [Button, on] = [ctx.component<UiButtonProps>("ui.button"), isRuleEnabled(b, row)];
-  const typed = isTypedWorkflow(ctx, b, row);
-  const prefix = ctx.route?.[0];
-  const runHref = typed && prefix ? hashHref(prefix, fText(row, b.ruleFields?.id), "run") : undefined;
+  const on = isRuleEnabled(b, row);
   return (
     <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
@@ -117,23 +138,7 @@ export function RuleRow({
       </div>
       <RuleStatus b={b} on={on} latest={latest} />
       <div>{latest && <RunBadge ctx={ctx} b={b} run={latest} />}</div>
-      {canStart(ctx, b, on) &&
-        (runHref ? (
-          <Button variant="outline" size="sm" href={runHref}>
-            {t("start")}
-          </Button>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={pending}
-            onClick={() => {
-              start(row);
-            }}
-          >
-            {t("start")}
-          </Button>
-        ))}
+      {canStart(ctx, b, on) && <StartAction row={row} b={b} ctx={ctx} start={start} pending={pending} />}
     </div>
   );
 }

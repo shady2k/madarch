@@ -90,6 +90,29 @@ function resolveChoiceMeta(raw: UiChoiceMenuProps) {
   return { currentLabel, disabled, triggerText, rootProps, testAttr };
 }
 
+function compactTrigger(
+  context: UiComponentContext,
+  raw: UiChoiceMenuProps,
+  meta: ReturnType<typeof resolveChoiceMeta>,
+  triggerLabel: string,
+): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      disabled={meta.disabled}
+      disabledReason={raw.disabledReason ?? ""}
+      className={cn("shrink-0", raw.className)}
+      aria-label={triggerLabel}
+      title={triggerLabel}
+      {...meta.testAttr}
+    >
+      <Icon name={raw.compactIcon ?? "chevron-down"} size={16} className="shrink-0" />
+    </Button>
+  );
+}
 function renderTrigger(
   context: UiComponentContext,
   raw: UiChoiceMenuProps,
@@ -98,22 +121,7 @@ function renderTrigger(
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   const triggerLabel = `${raw.label}: ${meta.currentLabel}`;
-  if (raw.compactIcon) {
-    return (
-      <Button
-        variant="ghost"
-        size="icon"
-        disabled={meta.disabled}
-        disabledReason={raw.disabledReason ?? ""}
-        className={cn("shrink-0", raw.className)}
-        aria-label={triggerLabel}
-        title={triggerLabel}
-        {...meta.testAttr}
-      >
-        <Icon name={raw.compactIcon} size={16} className="shrink-0" />
-      </Button>
-    );
-  }
+  if (raw.compactIcon) return compactTrigger(context, raw, meta, triggerLabel);
   return (
     <Button
       variant="outline"
