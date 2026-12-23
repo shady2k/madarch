@@ -6,6 +6,7 @@ import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -44,7 +45,7 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
       createMemoryGraphStorage(),
       createGraph(),
       ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage.name] },
@@ -149,6 +150,12 @@ test("block.list-by-owner distinguishes missing owner from empty owner", async (
       owner: { entityKind: "milestone", id: emptyMs.value.entity.id },
     });
     expect(res).toEqual({ items: [], blocks: [] });
+    await expectRejects(
+      call("block.list-by-owner", {
+        owner: { entityKind: "milestone", id: emptyMs.value.entity.id, unexpected: true },
+      }),
+      /Invalid input/,
+    );
   } finally {
     await kernel.stop();
   }

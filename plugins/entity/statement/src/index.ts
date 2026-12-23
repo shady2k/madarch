@@ -2,6 +2,7 @@ import { graph } from "@madarch/contract-graph";
 import type { OperationSpec } from "@madarch/contract-operations";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { defineEntity } from "@madarch/entity-runtime";
+import { dependentsInput, invalidateInput, orphansInput, pageInput } from "./statement.operation-schemas.ts";
 import { schema } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
 import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
@@ -26,6 +27,7 @@ const custom = (
   o: Options,
   s: string,
   fn: Handler,
+  inputSchema: OperationSpec["inputSchema"],
   mode: "read" | "write" = "read",
 ): OperationSpec => ({
   name: `statement.${s}`,
@@ -33,7 +35,7 @@ const custom = (
   permission: `statement.${mode}`,
   entityKind: schema.kind,
   mode,
-  inputSchema: { parse: (v) => record(v ?? {}) },
+  inputSchema,
   handler: query(ctx, o, fn),
 });
 const project = (v: unknown) => publicNode(record(v));
@@ -56,10 +58,10 @@ function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationS
 export function createEntityStatement(o: Options): Plugin {
   const plugin = base.create(o);
   const extra = (ctx: PluginContext) => [
-    custom(ctx, o, "page", page),
-    custom(ctx, o, "orphans", (a, i) => page(a, i, true)),
-    custom(ctx, o, "dependents", dependents),
-    custom(ctx, o, "invalidate-source", invalidate, "write"),
+    custom(ctx, o, "page", page, pageInput),
+    custom(ctx, o, "orphans", (a, i) => page(a, i, true), orphansInput),
+    custom(ctx, o, "dependents", dependents, dependentsInput),
+    custom(ctx, o, "invalidate-source", invalidate, invalidateInput, "write"),
   ];
   const wrap = (ctx: PluginContext, v: unknown) => {
     const p = v as NonNullable<typeof entityStatement.type>;

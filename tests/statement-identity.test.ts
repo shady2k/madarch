@@ -6,6 +6,7 @@ import { entityId } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createPostgresGraphStorage } from "../plugins/storage/graph/src/index.ts";
 import { createPostgres } from "../plugins/storage/postgres/src/index.ts";
@@ -39,6 +40,7 @@ async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, 
   const host = createTestHost("fixture", graphId, ["statement.read", "statement.write"]);
   const registry = createOperations({
     host,
+    validator: createContractValidator(),
     ruleHost: () => host,
     onReceipt: { append: () => undefined },
     providers: [{ token: entityStatement, owner: "statement", prefix: "statement" }],
@@ -153,7 +155,12 @@ void test("page reads distinguish accepted facts, proposals, and stale facts on 
     await seed("node", { ...draft, id: "suggestion", entityType: "statement" });
     await seed("node", { ...draft, id: "old", entityType: "statement", acceptance: "accepted", freshness: "stale" });
     const select = async (acceptance: string, freshness?: string) => {
-      const result = await invoke("page", { page: "home", acceptance, freshness, includeRelations: false });
+      const result = await invoke("page", {
+        page: "home",
+        acceptance,
+        ...(freshness === undefined ? {} : { freshness }),
+        includeRelations: false,
+      });
       return (result as { items: Value[] }).items.map(({ entity }) => entity.id);
     };
     assert.deepEqual(await select("accepted", "fresh"), ["current"]);
@@ -185,7 +192,12 @@ for (const [label, delegated, patch, expectedVersion] of [
       const before = await read();
       const update = delegated ? scoped : invoke;
       await assert.rejects(
-        update("update", { id: entity.id, patch, expectedVersion, requestId: "try" }),
+        update("update", {
+          id: entity.id,
+          patch,
+          ...(expectedVersion === undefined ? {} : { expectedVersion }),
+          requestId: "try",
+        }),
         /operation failed/i,
       );
       assert.deepEqual(await read(), before);

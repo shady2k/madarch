@@ -3,7 +3,6 @@
 
 // plugins/platform/contract-validator/standalone-build.mjs
 var schema0 = validate10;
-var schema11 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: ["string", "null"] }, name: { type: "string" }, participants: { type: ["string", "null"] }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
 var func0 = Object.prototype.hasOwnProperty;
 var pattern0 = new RegExp("\\S", "u");
 function validate10(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -12,14 +11,648 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
   if (errors === 0) {
     if (data && typeof data == "object" && !Array.isArray(data)) {
       let missing0;
-      if ((data.id === undefined || !func0.call(data, "id")) && (missing0 = "id") || (data.requestId === undefined || !func0.call(data, "requestId")) && (missing0 = "requestId") || (data.patch === undefined || !func0.call(data, "patch")) && (missing0 = "patch")) {
+      if ((data.owner === undefined || !func0.call(data, "owner")) && (missing0 = "owner")) {
         validate10.errors = [{ instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: missing0 }, message: "must have required property '" + missing0 + "'" }];
         return false;
       } else {
         const _errs1 = errors;
         for (const key0 of Object.keys(data)) {
-          if (!(key0 === "expectedVersion" || key0 === "id" || key0 === "patch" || key0 === "requestId")) {
+          if (!(key0 === "owner")) {
             validate10.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.owner !== undefined && func0.call(data, "owner")) {
+            let data0 = data.owner;
+            const _errs2 = errors;
+            if (errors === _errs2) {
+              if (data0 && typeof data0 == "object" && !Array.isArray(data0)) {
+                let missing1;
+                if ((data0.entityKind === undefined || !func0.call(data0, "entityKind")) && (missing1 = "entityKind") || (data0.id === undefined || !func0.call(data0, "id")) && (missing1 = "id")) {
+                  validate10.errors = [{ instancePath: instancePath + "/owner", schemaPath: "#/properties/owner/required", keyword: "required", params: { missingProperty: missing1 }, message: "must have required property '" + missing1 + "'" }];
+                  return false;
+                } else {
+                  const _errs4 = errors;
+                  for (const key1 of Object.keys(data0)) {
+                    if (!(key1 === "entityKind" || key1 === "id")) {
+                      validate10.errors = [{ instancePath: instancePath + "/owner", schemaPath: "#/properties/owner/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" }];
+                      return false;
+                      break;
+                    }
+                  }
+                  if (_errs4 === errors) {
+                    if (data0.entityKind !== undefined && func0.call(data0, "entityKind")) {
+                      let data1 = data0.entityKind;
+                      const _errs5 = errors;
+                      if (errors === _errs5) {
+                        if (typeof data1 === "string") {
+                          if (!pattern0.test(data1)) {
+                            validate10.errors = [{ instancePath: instancePath + "/owner/entityKind", schemaPath: "#/properties/owner/properties/entityKind/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                            return false;
+                          }
+                        } else {
+                          validate10.errors = [{ instancePath: instancePath + "/owner/entityKind", schemaPath: "#/properties/owner/properties/entityKind/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                          return false;
+                        }
+                      }
+                      var valid1 = _errs5 === errors;
+                    } else {
+                      var valid1 = true;
+                    }
+                    if (valid1) {
+                      if (data0.id !== undefined && func0.call(data0, "id")) {
+                        let data2 = data0.id;
+                        const _errs7 = errors;
+                        if (errors === _errs7) {
+                          if (typeof data2 === "string") {
+                            if (!pattern0.test(data2)) {
+                              validate10.errors = [{ instancePath: instancePath + "/owner/id", schemaPath: "#/properties/owner/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                              return false;
+                            }
+                          } else {
+                            validate10.errors = [{ instancePath: instancePath + "/owner/id", schemaPath: "#/properties/owner/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                            return false;
+                          }
+                        }
+                        var valid1 = _errs7 === errors;
+                      } else {
+                        var valid1 = true;
+                      }
+                    }
+                  }
+                }
+              } else {
+                validate10.errors = [{ instancePath: instancePath + "/owner", schemaPath: "#/properties/owner/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                return false;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      validate10.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      return false;
+    }
+  }
+  validate10.errors = vErrors;
+  return errors === 0;
+}
+var schema1 = validate11;
+function validate11(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      const _errs1 = errors;
+      for (const key0 of Object.keys(data)) {
+        if (!(key0 === "requestId" || key0 === "space")) {
+          validate11.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
+          return false;
+          break;
+        }
+      }
+      if (_errs1 === errors) {
+        if (data.requestId !== undefined && func0.call(data, "requestId")) {
+          const _errs2 = errors;
+          if (typeof data.requestId !== "string") {
+            validate11.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+            return false;
+          }
+          var valid0 = _errs2 === errors;
+        } else {
+          var valid0 = true;
+        }
+        if (valid0) {
+          if (data.space !== undefined && func0.call(data, "space")) {
+            const _errs4 = errors;
+            if (typeof data.space !== "string") {
+              validate11.errors = [{ instancePath: instancePath + "/space", schemaPath: "#/properties/space/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+              return false;
+            }
+            var valid0 = _errs4 === errors;
+          } else {
+            var valid0 = true;
+          }
+        }
+      }
+    } else {
+      validate11.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      return false;
+    }
+  }
+  validate11.errors = vErrors;
+  return errors === 0;
+}
+var schema2 = validate12;
+function validate12(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.page === undefined || !func0.call(data, "page")) && (missing0 = "page")) {
+        validate12.errors = [{ instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: missing0 }, message: "must have required property '" + missing0 + "'" }];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!(key0 === "acceptance" || key0 === "freshness" || key0 === "includeRelations" || key0 === "includeStale" || key0 === "language" || key0 === "page" || key0 === "section")) {
+            validate12.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.acceptance !== undefined && func0.call(data, "acceptance")) {
+            let data0 = data.acceptance;
+            const _errs2 = errors;
+            if (errors === _errs2) {
+              if (typeof data0 === "string") {
+                if (!pattern0.test(data0)) {
+                  validate12.errors = [{ instancePath: instancePath + "/acceptance", schemaPath: "#/properties/acceptance/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                  return false;
+                }
+              } else {
+                validate12.errors = [{ instancePath: instancePath + "/acceptance", schemaPath: "#/properties/acceptance/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                return false;
+              }
+            }
+            var valid0 = _errs2 === errors;
+          } else {
+            var valid0 = true;
+          }
+          if (valid0) {
+            if (data.freshness !== undefined && func0.call(data, "freshness")) {
+              let data1 = data.freshness;
+              const _errs4 = errors;
+              if (errors === _errs4) {
+                if (typeof data1 === "string") {
+                  if (!pattern0.test(data1)) {
+                    validate12.errors = [{ instancePath: instancePath + "/freshness", schemaPath: "#/properties/freshness/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                    return false;
+                  }
+                } else {
+                  validate12.errors = [{ instancePath: instancePath + "/freshness", schemaPath: "#/properties/freshness/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                  return false;
+                }
+              }
+              var valid0 = _errs4 === errors;
+            } else {
+              var valid0 = true;
+            }
+            if (valid0) {
+              if (data.includeRelations !== undefined && func0.call(data, "includeRelations")) {
+                const _errs6 = errors;
+                if (typeof data.includeRelations !== "boolean") {
+                  validate12.errors = [{ instancePath: instancePath + "/includeRelations", schemaPath: "#/properties/includeRelations/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                  return false;
+                }
+                var valid0 = _errs6 === errors;
+              } else {
+                var valid0 = true;
+              }
+              if (valid0) {
+                if (data.includeStale !== undefined && func0.call(data, "includeStale")) {
+                  const _errs8 = errors;
+                  if (typeof data.includeStale !== "boolean") {
+                    validate12.errors = [{ instancePath: instancePath + "/includeStale", schemaPath: "#/properties/includeStale/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                    return false;
+                  }
+                  var valid0 = _errs8 === errors;
+                } else {
+                  var valid0 = true;
+                }
+                if (valid0) {
+                  if (data.language !== undefined && func0.call(data, "language")) {
+                    let data4 = data.language;
+                    const _errs10 = errors;
+                    if (errors === _errs10) {
+                      if (typeof data4 === "string") {
+                        if (!pattern0.test(data4)) {
+                          validate12.errors = [{ instancePath: instancePath + "/language", schemaPath: "#/properties/language/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                          return false;
+                        }
+                      } else {
+                        validate12.errors = [{ instancePath: instancePath + "/language", schemaPath: "#/properties/language/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                        return false;
+                      }
+                    }
+                    var valid0 = _errs10 === errors;
+                  } else {
+                    var valid0 = true;
+                  }
+                  if (valid0) {
+                    if (data.page !== undefined && func0.call(data, "page")) {
+                      let data5 = data.page;
+                      const _errs12 = errors;
+                      if (errors === _errs12) {
+                        if (typeof data5 === "string") {
+                          if (!pattern0.test(data5)) {
+                            validate12.errors = [{ instancePath: instancePath + "/page", schemaPath: "#/properties/page/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                            return false;
+                          }
+                        } else {
+                          validate12.errors = [{ instancePath: instancePath + "/page", schemaPath: "#/properties/page/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                          return false;
+                        }
+                      }
+                      var valid0 = _errs12 === errors;
+                    } else {
+                      var valid0 = true;
+                    }
+                    if (valid0) {
+                      if (data.section !== undefined && func0.call(data, "section")) {
+                        let data6 = data.section;
+                        const _errs14 = errors;
+                        if (errors === _errs14) {
+                          if (typeof data6 === "string") {
+                            if (!pattern0.test(data6)) {
+                              validate12.errors = [{ instancePath: instancePath + "/section", schemaPath: "#/properties/section/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                              return false;
+                            }
+                          } else {
+                            validate12.errors = [{ instancePath: instancePath + "/section", schemaPath: "#/properties/section/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                            return false;
+                          }
+                        }
+                        var valid0 = _errs14 === errors;
+                      } else {
+                        var valid0 = true;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } else {
+      validate12.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      return false;
+    }
+  }
+  validate12.errors = vErrors;
+  return errors === 0;
+}
+var schema3 = validate13;
+function validate13(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      const _errs1 = errors;
+      for (const key0 of Object.keys(data)) {
+        if (!(key0 === "acceptance" || key0 === "freshness" || key0 === "includeStale" || key0 === "language" || key0 === "page" || key0 === "section")) {
+          validate13.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
+          return false;
+          break;
+        }
+      }
+      if (_errs1 === errors) {
+        if (data.acceptance !== undefined && func0.call(data, "acceptance")) {
+          let data0 = data.acceptance;
+          const _errs2 = errors;
+          if (errors === _errs2) {
+            if (typeof data0 === "string") {
+              if (!pattern0.test(data0)) {
+                validate13.errors = [{ instancePath: instancePath + "/acceptance", schemaPath: "#/properties/acceptance/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                return false;
+              }
+            } else {
+              validate13.errors = [{ instancePath: instancePath + "/acceptance", schemaPath: "#/properties/acceptance/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+              return false;
+            }
+          }
+          var valid0 = _errs2 === errors;
+        } else {
+          var valid0 = true;
+        }
+        if (valid0) {
+          if (data.freshness !== undefined && func0.call(data, "freshness")) {
+            let data1 = data.freshness;
+            const _errs4 = errors;
+            if (errors === _errs4) {
+              if (typeof data1 === "string") {
+                if (!pattern0.test(data1)) {
+                  validate13.errors = [{ instancePath: instancePath + "/freshness", schemaPath: "#/properties/freshness/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                  return false;
+                }
+              } else {
+                validate13.errors = [{ instancePath: instancePath + "/freshness", schemaPath: "#/properties/freshness/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                return false;
+              }
+            }
+            var valid0 = _errs4 === errors;
+          } else {
+            var valid0 = true;
+          }
+          if (valid0) {
+            if (data.includeStale !== undefined && func0.call(data, "includeStale")) {
+              const _errs6 = errors;
+              if (typeof data.includeStale !== "boolean") {
+                validate13.errors = [{ instancePath: instancePath + "/includeStale", schemaPath: "#/properties/includeStale/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+                return false;
+              }
+              var valid0 = _errs6 === errors;
+            } else {
+              var valid0 = true;
+            }
+            if (valid0) {
+              if (data.language !== undefined && func0.call(data, "language")) {
+                let data3 = data.language;
+                const _errs8 = errors;
+                if (errors === _errs8) {
+                  if (typeof data3 === "string") {
+                    if (!pattern0.test(data3)) {
+                      validate13.errors = [{ instancePath: instancePath + "/language", schemaPath: "#/properties/language/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                      return false;
+                    }
+                  } else {
+                    validate13.errors = [{ instancePath: instancePath + "/language", schemaPath: "#/properties/language/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                    return false;
+                  }
+                }
+                var valid0 = _errs8 === errors;
+              } else {
+                var valid0 = true;
+              }
+              if (valid0) {
+                if (data.page !== undefined && func0.call(data, "page")) {
+                  let data4 = data.page;
+                  const _errs10 = errors;
+                  if (errors === _errs10) {
+                    if (typeof data4 === "string") {
+                      if (!pattern0.test(data4)) {
+                        validate13.errors = [{ instancePath: instancePath + "/page", schemaPath: "#/properties/page/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                        return false;
+                      }
+                    } else {
+                      validate13.errors = [{ instancePath: instancePath + "/page", schemaPath: "#/properties/page/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                      return false;
+                    }
+                  }
+                  var valid0 = _errs10 === errors;
+                } else {
+                  var valid0 = true;
+                }
+                if (valid0) {
+                  if (data.section !== undefined && func0.call(data, "section")) {
+                    let data5 = data.section;
+                    const _errs12 = errors;
+                    if (errors === _errs12) {
+                      if (typeof data5 === "string") {
+                        if (!pattern0.test(data5)) {
+                          validate13.errors = [{ instancePath: instancePath + "/section", schemaPath: "#/properties/section/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                          return false;
+                        }
+                      } else {
+                        validate13.errors = [{ instancePath: instancePath + "/section", schemaPath: "#/properties/section/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                        return false;
+                      }
+                    }
+                    var valid0 = _errs12 === errors;
+                  } else {
+                    var valid0 = true;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } else {
+      validate13.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      return false;
+    }
+  }
+  validate13.errors = vErrors;
+  return errors === 0;
+}
+var schema4 = validate14;
+function validate14(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.sourceId === undefined || !func0.call(data, "sourceId")) && (missing0 = "sourceId")) {
+        validate14.errors = [{ instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: missing0 }, message: "must have required property '" + missing0 + "'" }];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!(key0 === "includeRelations" || key0 === "sourceId")) {
+            validate14.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.includeRelations !== undefined && func0.call(data, "includeRelations")) {
+            const _errs2 = errors;
+            if (typeof data.includeRelations !== "boolean") {
+              validate14.errors = [{ instancePath: instancePath + "/includeRelations", schemaPath: "#/properties/includeRelations/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" }];
+              return false;
+            }
+            var valid0 = _errs2 === errors;
+          } else {
+            var valid0 = true;
+          }
+          if (valid0) {
+            if (data.sourceId !== undefined && func0.call(data, "sourceId")) {
+              let data1 = data.sourceId;
+              const _errs4 = errors;
+              if (errors === _errs4) {
+                if (typeof data1 === "string") {
+                  if (!pattern0.test(data1)) {
+                    validate14.errors = [{ instancePath: instancePath + "/sourceId", schemaPath: "#/properties/sourceId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                    return false;
+                  }
+                } else {
+                  validate14.errors = [{ instancePath: instancePath + "/sourceId", schemaPath: "#/properties/sourceId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                  return false;
+                }
+              }
+              var valid0 = _errs4 === errors;
+            } else {
+              var valid0 = true;
+            }
+          }
+        }
+      }
+    } else {
+      validate14.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      return false;
+    }
+  }
+  validate14.errors = vErrors;
+  return errors === 0;
+}
+var schema5 = validate15;
+var schema16 = { additionalProperties: false, properties: { availability: { enum: ["available", "changed", "unavailable", "missing"], type: "string" }, commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, reason: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, sourceId: { pattern: "\\S", type: "string" } }, required: ["sourceId", "requestId"], type: "object" };
+function validate15(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.sourceId === undefined || !func0.call(data, "sourceId")) && (missing0 = "sourceId") || (data.requestId === undefined || !func0.call(data, "requestId")) && (missing0 = "requestId")) {
+        validate15.errors = [{ instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: missing0 }, message: "must have required property '" + missing0 + "'" }];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!(key0 === "availability" || key0 === "commitSha" || key0 === "digest" || key0 === "reason" || key0 === "requestId" || key0 === "sourceId")) {
+            validate15.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.availability !== undefined && func0.call(data, "availability")) {
+            let data0 = data.availability;
+            const _errs2 = errors;
+            if (typeof data0 !== "string") {
+              validate15.errors = [{ instancePath: instancePath + "/availability", schemaPath: "#/properties/availability/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+              return false;
+            }
+            if (!(data0 === "available" || data0 === "changed" || data0 === "unavailable" || data0 === "missing")) {
+              validate15.errors = [{ instancePath: instancePath + "/availability", schemaPath: "#/properties/availability/enum", keyword: "enum", params: { allowedValues: schema16.properties.availability.enum }, message: "must be equal to one of the allowed values" }];
+              return false;
+            }
+            var valid0 = _errs2 === errors;
+          } else {
+            var valid0 = true;
+          }
+          if (valid0) {
+            if (data.commitSha !== undefined && func0.call(data, "commitSha")) {
+              let data1 = data.commitSha;
+              const _errs4 = errors;
+              if (errors === _errs4) {
+                if (typeof data1 === "string") {
+                  if (!pattern0.test(data1)) {
+                    validate15.errors = [{ instancePath: instancePath + "/commitSha", schemaPath: "#/properties/commitSha/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                    return false;
+                  }
+                } else {
+                  validate15.errors = [{ instancePath: instancePath + "/commitSha", schemaPath: "#/properties/commitSha/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                  return false;
+                }
+              }
+              var valid0 = _errs4 === errors;
+            } else {
+              var valid0 = true;
+            }
+            if (valid0) {
+              if (data.digest !== undefined && func0.call(data, "digest")) {
+                let data2 = data.digest;
+                const _errs6 = errors;
+                if (errors === _errs6) {
+                  if (typeof data2 === "string") {
+                    if (!pattern0.test(data2)) {
+                      validate15.errors = [{ instancePath: instancePath + "/digest", schemaPath: "#/properties/digest/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                      return false;
+                    }
+                  } else {
+                    validate15.errors = [{ instancePath: instancePath + "/digest", schemaPath: "#/properties/digest/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                    return false;
+                  }
+                }
+                var valid0 = _errs6 === errors;
+              } else {
+                var valid0 = true;
+              }
+              if (valid0) {
+                if (data.reason !== undefined && func0.call(data, "reason")) {
+                  let data3 = data.reason;
+                  const _errs8 = errors;
+                  if (errors === _errs8) {
+                    if (typeof data3 === "string") {
+                      if (!pattern0.test(data3)) {
+                        validate15.errors = [{ instancePath: instancePath + "/reason", schemaPath: "#/properties/reason/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                        return false;
+                      }
+                    } else {
+                      validate15.errors = [{ instancePath: instancePath + "/reason", schemaPath: "#/properties/reason/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                      return false;
+                    }
+                  }
+                  var valid0 = _errs8 === errors;
+                } else {
+                  var valid0 = true;
+                }
+                if (valid0) {
+                  if (data.requestId !== undefined && func0.call(data, "requestId")) {
+                    let data4 = data.requestId;
+                    const _errs10 = errors;
+                    if (errors === _errs10) {
+                      if (typeof data4 === "string") {
+                        if (!pattern0.test(data4)) {
+                          validate15.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                          return false;
+                        }
+                      } else {
+                        validate15.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                        return false;
+                      }
+                    }
+                    var valid0 = _errs10 === errors;
+                  } else {
+                    var valid0 = true;
+                  }
+                  if (valid0) {
+                    if (data.sourceId !== undefined && func0.call(data, "sourceId")) {
+                      let data5 = data.sourceId;
+                      const _errs12 = errors;
+                      if (errors === _errs12) {
+                        if (typeof data5 === "string") {
+                          if (!pattern0.test(data5)) {
+                            validate15.errors = [{ instancePath: instancePath + "/sourceId", schemaPath: "#/properties/sourceId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                            return false;
+                          }
+                        } else {
+                          validate15.errors = [{ instancePath: instancePath + "/sourceId", schemaPath: "#/properties/sourceId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                          return false;
+                        }
+                      }
+                      var valid0 = _errs12 === errors;
+                    } else {
+                      var valid0 = true;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } else {
+      validate15.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      return false;
+    }
+  }
+  validate15.errors = vErrors;
+  return errors === 0;
+}
+var schema6 = validate16;
+var schema17 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: ["string", "null"] }, name: { type: "string" }, participants: { type: ["string", "null"] }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+function validate16(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.id === undefined || !func0.call(data, "id")) && (missing0 = "id") || (data.requestId === undefined || !func0.call(data, "requestId")) && (missing0 = "requestId") || (data.patch === undefined || !func0.call(data, "patch")) && (missing0 = "patch")) {
+        validate16.errors = [{ instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: missing0 }, message: "must have required property '" + missing0 + "'" }];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!(key0 === "expectedVersion" || key0 === "id" || key0 === "patch" || key0 === "requestId")) {
+            validate16.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
             return false;
             break;
           }
@@ -29,17 +662,17 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
             let data0 = data.expectedVersion;
             const _errs2 = errors;
             if (!(typeof data0 == "number" && (!(data0 % 1) && !isNaN(data0)) && isFinite(data0))) {
-              validate10.errors = [{ instancePath: instancePath + "/expectedVersion", schemaPath: "#/properties/expectedVersion/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+              validate16.errors = [{ instancePath: instancePath + "/expectedVersion", schemaPath: "#/properties/expectedVersion/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
               return false;
             }
             if (errors === _errs2) {
               if (typeof data0 == "number" && isFinite(data0)) {
                 if (data0 > 9007199254740991 || isNaN(data0)) {
-                  validate10.errors = [{ instancePath: instancePath + "/expectedVersion", schemaPath: "#/properties/expectedVersion/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" }];
+                  validate16.errors = [{ instancePath: instancePath + "/expectedVersion", schemaPath: "#/properties/expectedVersion/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" }];
                   return false;
                 } else {
                   if (data0 < 1 || isNaN(data0)) {
-                    validate10.errors = [{ instancePath: instancePath + "/expectedVersion", schemaPath: "#/properties/expectedVersion/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" }];
+                    validate16.errors = [{ instancePath: instancePath + "/expectedVersion", schemaPath: "#/properties/expectedVersion/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" }];
                     return false;
                   }
                 }
@@ -56,11 +689,11 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
               if (errors === _errs4) {
                 if (typeof data1 === "string") {
                   if (!pattern0.test(data1)) {
-                    validate10.errors = [{ instancePath: instancePath + "/id", schemaPath: "#/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                    validate16.errors = [{ instancePath: instancePath + "/id", schemaPath: "#/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                     return false;
                   }
                 } else {
-                  validate10.errors = [{ instancePath: instancePath + "/id", schemaPath: "#/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                  validate16.errors = [{ instancePath: instancePath + "/id", schemaPath: "#/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                   return false;
                 }
               }
@@ -76,8 +709,8 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                   if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
                     const _errs8 = errors;
                     for (const key1 of Object.keys(data2)) {
-                      if (!func0.call(schema11.properties.patch.properties, key1)) {
-                        validate10.errors = [{ instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" }];
+                      if (!func0.call(schema17.properties.patch.properties, key1)) {
+                        validate16.errors = [{ instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" }];
                         return false;
                         break;
                       }
@@ -89,11 +722,11 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                         if (errors === _errs9) {
                           if (typeof data3 === "string") {
                             if (!pattern0.test(data3)) {
-                              validate10.errors = [{ instancePath: instancePath + "/patch/commitSha", schemaPath: "#/properties/patch/properties/commitSha/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                              validate16.errors = [{ instancePath: instancePath + "/patch/commitSha", schemaPath: "#/properties/patch/properties/commitSha/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                               return false;
                             }
                           } else {
-                            validate10.errors = [{ instancePath: instancePath + "/patch/commitSha", schemaPath: "#/properties/patch/properties/commitSha/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                            validate16.errors = [{ instancePath: instancePath + "/patch/commitSha", schemaPath: "#/properties/patch/properties/commitSha/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                             return false;
                           }
                         }
@@ -412,7 +1045,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                               vErrors.push(err21);
                             }
                             errors++;
-                            validate10.errors = vErrors;
+                            validate16.errors = vErrors;
                             return false;
                           } else {
                             errors = _errs12;
@@ -433,11 +1066,11 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                             let data12 = data2.fillMode;
                             const _errs32 = errors;
                             if (typeof data12 !== "string") {
-                              validate10.errors = [{ instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                              validate16.errors = [{ instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                               return false;
                             }
                             if (!(data12 === "deterministic" || data12 === "agent")) {
-                              validate10.errors = [{ instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema11.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" }];
+                              validate16.errors = [{ instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema17.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" }];
                               return false;
                             }
                             var valid1 = _errs32 === errors;
@@ -449,7 +1082,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                               let data13 = data2.goal;
                               const _errs34 = errors;
                               if (typeof data13 !== "string" && data13 !== null) {
-                                validate10.errors = [{ instancePath: instancePath + "/patch/goal", schemaPath: "#/properties/patch/properties/goal/type", keyword: "type", params: { type: schema11.properties.patch.properties.goal.type }, message: "must be string,null" }];
+                                validate16.errors = [{ instancePath: instancePath + "/patch/goal", schemaPath: "#/properties/patch/properties/goal/type", keyword: "type", params: { type: schema17.properties.patch.properties.goal.type }, message: "must be string,null" }];
                                 return false;
                               }
                               var valid1 = _errs34 === errors;
@@ -460,7 +1093,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                               if (data2.name !== undefined && func0.call(data2, "name")) {
                                 const _errs36 = errors;
                                 if (typeof data2.name !== "string") {
-                                  validate10.errors = [{ instancePath: instancePath + "/patch/name", schemaPath: "#/properties/patch/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                  validate16.errors = [{ instancePath: instancePath + "/patch/name", schemaPath: "#/properties/patch/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                   return false;
                                 }
                                 var valid1 = _errs36 === errors;
@@ -472,7 +1105,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                                   let data15 = data2.participants;
                                   const _errs38 = errors;
                                   if (typeof data15 !== "string" && data15 !== null) {
-                                    validate10.errors = [{ instancePath: instancePath + "/patch/participants", schemaPath: "#/properties/patch/properties/participants/type", keyword: "type", params: { type: schema11.properties.patch.properties.participants.type }, message: "must be string,null" }];
+                                    validate16.errors = [{ instancePath: instancePath + "/patch/participants", schemaPath: "#/properties/patch/properties/participants/type", keyword: "type", params: { type: schema17.properties.patch.properties.participants.type }, message: "must be string,null" }];
                                     return false;
                                   }
                                   var valid1 = _errs38 === errors;
@@ -484,7 +1117,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                                     let data16 = data2.postconditions;
                                     const _errs40 = errors;
                                     if (typeof data16 !== "string" && data16 !== null) {
-                                      validate10.errors = [{ instancePath: instancePath + "/patch/postconditions", schemaPath: "#/properties/patch/properties/postconditions/type", keyword: "type", params: { type: schema11.properties.patch.properties.postconditions.type }, message: "must be string,null" }];
+                                      validate16.errors = [{ instancePath: instancePath + "/patch/postconditions", schemaPath: "#/properties/patch/properties/postconditions/type", keyword: "type", params: { type: schema17.properties.patch.properties.postconditions.type }, message: "must be string,null" }];
                                       return false;
                                     }
                                     var valid1 = _errs40 === errors;
@@ -496,7 +1129,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                                       let data17 = data2.preconditions;
                                       const _errs42 = errors;
                                       if (typeof data17 !== "string" && data17 !== null) {
-                                        validate10.errors = [{ instancePath: instancePath + "/patch/preconditions", schemaPath: "#/properties/patch/properties/preconditions/type", keyword: "type", params: { type: schema11.properties.patch.properties.preconditions.type }, message: "must be string,null" }];
+                                        validate16.errors = [{ instancePath: instancePath + "/patch/preconditions", schemaPath: "#/properties/patch/properties/preconditions/type", keyword: "type", params: { type: schema17.properties.patch.properties.preconditions.type }, message: "must be string,null" }];
                                         return false;
                                       }
                                       var valid1 = _errs42 === errors;
@@ -510,11 +1143,11 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                                         if (errors === _errs44) {
                                           if (typeof data18 === "string") {
                                             if (!pattern0.test(data18)) {
-                                              validate10.errors = [{ instancePath: instancePath + "/patch/producerId", schemaPath: "#/properties/patch/properties/producerId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                              validate16.errors = [{ instancePath: instancePath + "/patch/producerId", schemaPath: "#/properties/patch/properties/producerId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                                               return false;
                                             }
                                           } else {
-                                            validate10.errors = [{ instancePath: instancePath + "/patch/producerId", schemaPath: "#/properties/patch/properties/producerId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                            validate16.errors = [{ instancePath: instancePath + "/patch/producerId", schemaPath: "#/properties/patch/properties/producerId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                             return false;
                                           }
                                         }
@@ -527,7 +1160,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                                           let data19 = data2.steps;
                                           const _errs46 = errors;
                                           if (typeof data19 !== "string" && data19 !== null) {
-                                            validate10.errors = [{ instancePath: instancePath + "/patch/steps", schemaPath: "#/properties/patch/properties/steps/type", keyword: "type", params: { type: schema11.properties.patch.properties.steps.type }, message: "must be string,null" }];
+                                            validate16.errors = [{ instancePath: instancePath + "/patch/steps", schemaPath: "#/properties/patch/properties/steps/type", keyword: "type", params: { type: schema17.properties.patch.properties.steps.type }, message: "must be string,null" }];
                                             return false;
                                           }
                                           var valid1 = _errs46 === errors;
@@ -541,11 +1174,11 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                                             if (errors === _errs48) {
                                               if (typeof data20 === "string") {
                                                 if (!pattern0.test(data20)) {
-                                                  validate10.errors = [{ instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                  validate16.errors = [{ instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                                                   return false;
                                                 }
                                               } else {
-                                                validate10.errors = [{ instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                validate16.errors = [{ instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                 return false;
                                               }
                                             }
@@ -560,11 +1193,11 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                                               if (errors === _errs50) {
                                                 if (typeof data21 === "string") {
                                                   if (!pattern0.test(data21)) {
-                                                    validate10.errors = [{ instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                    validate16.errors = [{ instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                                                     return false;
                                                   }
                                                 } else {
-                                                  validate10.errors = [{ instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                  validate16.errors = [{ instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                   return false;
                                                 }
                                               }
@@ -585,7 +1218,7 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                       }
                     }
                   } else {
-                    validate10.errors = [{ instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                    validate16.errors = [{ instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
                     return false;
                   }
                 }
@@ -600,11 +1233,11 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
                   if (errors === _errs52) {
                     if (typeof data22 === "string") {
                       if (!pattern0.test(data22)) {
-                        validate10.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                        validate16.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                         return false;
                       }
                     } else {
-                      validate10.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                      validate16.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                       return false;
                     }
                   }
@@ -618,15 +1251,594 @@ function validate10(data, { instancePath = "", parentData, parentDataProperty, r
         }
       }
     } else {
-      validate10.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      validate16.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
       return false;
     }
   }
-  validate10.errors = vErrors;
+  validate16.errors = vErrors;
   return errors === 0;
 }
-var validators = new Map([['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":["string","null"]},"name":{"type":"string"},"participants":{"type":["string","null"]},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', schema0]]);
+var schema7 = validate17;
+var schema18 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: ["string", "null"] }, identifier: { type: "string" }, name: { type: "string" }, participants: { type: ["string", "null"] }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "identifier", "name"], type: "object" };
+function validate17(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.requestId === undefined || !func0.call(data, "requestId")) && (missing0 = "requestId") || (data.identifier === undefined || !func0.call(data, "identifier")) && (missing0 = "identifier") || (data.name === undefined || !func0.call(data, "name")) && (missing0 = "name")) {
+        validate17.errors = [{ instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: missing0 }, message: "must have required property '" + missing0 + "'" }];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!func0.call(schema18.properties, key0)) {
+            validate17.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.commitSha !== undefined && func0.call(data, "commitSha")) {
+            let data0 = data.commitSha;
+            const _errs2 = errors;
+            if (errors === _errs2) {
+              if (typeof data0 === "string") {
+                if (!pattern0.test(data0)) {
+                  validate17.errors = [{ instancePath: instancePath + "/commitSha", schemaPath: "#/properties/commitSha/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                  return false;
+                }
+              } else {
+                validate17.errors = [{ instancePath: instancePath + "/commitSha", schemaPath: "#/properties/commitSha/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                return false;
+              }
+            }
+            var valid0 = _errs2 === errors;
+          } else {
+            var valid0 = true;
+          }
+          if (valid0) {
+            if (data.evidence !== undefined && func0.call(data, "evidence")) {
+              let data1 = data.evidence;
+              const _errs4 = errors;
+              const _errs5 = errors;
+              let valid1 = false;
+              const _errs6 = errors;
+              if (errors === _errs6) {
+                if (typeof data1 === "string") {
+                  if (!pattern0.test(data1)) {
+                    const err0 = { instancePath: instancePath + "/evidence", schemaPath: "#/properties/evidence/anyOf/0/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                    if (vErrors === null) {
+                      vErrors = [err0];
+                    } else {
+                      vErrors.push(err0);
+                    }
+                    errors++;
+                  }
+                } else {
+                  const err1 = { instancePath: instancePath + "/evidence", schemaPath: "#/properties/evidence/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                  if (vErrors === null) {
+                    vErrors = [err1];
+                  } else {
+                    vErrors.push(err1);
+                  }
+                  errors++;
+                }
+              }
+              var _valid0 = _errs6 === errors;
+              valid1 = valid1 || _valid0;
+              if (!valid1) {
+                const _errs8 = errors;
+                if (errors === _errs8) {
+                  if (data1 && typeof data1 == "object" && !Array.isArray(data1)) {
+                    let missing1;
+                    if ((data1.source === undefined || !func0.call(data1, "source")) && (missing1 = "source") || (data1.path === undefined || !func0.call(data1, "path")) && (missing1 = "path") || (data1.commitSha === undefined || !func0.call(data1, "commitSha")) && (missing1 = "commitSha") || (data1.digest === undefined || !func0.call(data1, "digest")) && (missing1 = "digest") || (data1.verifiedAt === undefined || !func0.call(data1, "verifiedAt")) && (missing1 = "verifiedAt") || (data1.lineStart === undefined || !func0.call(data1, "lineStart")) && (missing1 = "lineStart") || (data1.lineEnd === undefined || !func0.call(data1, "lineEnd")) && (missing1 = "lineEnd")) {
+                      const err2 = { instancePath: instancePath + "/evidence", schemaPath: "#/properties/evidence/anyOf/1/required", keyword: "required", params: { missingProperty: missing1 }, message: "must have required property '" + missing1 + "'" };
+                      if (vErrors === null) {
+                        vErrors = [err2];
+                      } else {
+                        vErrors.push(err2);
+                      }
+                      errors++;
+                    } else {
+                      const _errs10 = errors;
+                      for (const key1 of Object.keys(data1)) {
+                        if (!(key1 === "commitSha" || key1 === "digest" || key1 === "lineEnd" || key1 === "lineStart" || key1 === "path" || key1 === "source" || key1 === "verifiedAt")) {
+                          const err3 = { instancePath: instancePath + "/evidence", schemaPath: "#/properties/evidence/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
+                          if (vErrors === null) {
+                            vErrors = [err3];
+                          } else {
+                            vErrors.push(err3);
+                          }
+                          errors++;
+                          break;
+                        }
+                      }
+                      if (_errs10 === errors) {
+                        if (data1.commitSha !== undefined && func0.call(data1, "commitSha")) {
+                          let data2 = data1.commitSha;
+                          const _errs11 = errors;
+                          if (errors === _errs11) {
+                            if (typeof data2 === "string") {
+                              if (!pattern0.test(data2)) {
+                                const err4 = { instancePath: instancePath + "/evidence/commitSha", schemaPath: "#/properties/evidence/anyOf/1/properties/commitSha/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                                if (vErrors === null) {
+                                  vErrors = [err4];
+                                } else {
+                                  vErrors.push(err4);
+                                }
+                                errors++;
+                              }
+                            } else {
+                              const err5 = { instancePath: instancePath + "/evidence/commitSha", schemaPath: "#/properties/evidence/anyOf/1/properties/commitSha/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                              if (vErrors === null) {
+                                vErrors = [err5];
+                              } else {
+                                vErrors.push(err5);
+                              }
+                              errors++;
+                            }
+                          }
+                          var valid2 = _errs11 === errors;
+                        } else {
+                          var valid2 = true;
+                        }
+                        if (valid2) {
+                          if (data1.digest !== undefined && func0.call(data1, "digest")) {
+                            let data3 = data1.digest;
+                            const _errs13 = errors;
+                            if (errors === _errs13) {
+                              if (typeof data3 === "string") {
+                                if (!pattern0.test(data3)) {
+                                  const err6 = { instancePath: instancePath + "/evidence/digest", schemaPath: "#/properties/evidence/anyOf/1/properties/digest/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                                  if (vErrors === null) {
+                                    vErrors = [err6];
+                                  } else {
+                                    vErrors.push(err6);
+                                  }
+                                  errors++;
+                                }
+                              } else {
+                                const err7 = { instancePath: instancePath + "/evidence/digest", schemaPath: "#/properties/evidence/anyOf/1/properties/digest/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                if (vErrors === null) {
+                                  vErrors = [err7];
+                                } else {
+                                  vErrors.push(err7);
+                                }
+                                errors++;
+                              }
+                            }
+                            var valid2 = _errs13 === errors;
+                          } else {
+                            var valid2 = true;
+                          }
+                          if (valid2) {
+                            if (data1.lineEnd !== undefined && func0.call(data1, "lineEnd")) {
+                              let data4 = data1.lineEnd;
+                              const _errs15 = errors;
+                              if (!(typeof data4 == "number" && (!(data4 % 1) && !isNaN(data4)) && isFinite(data4))) {
+                                const err8 = { instancePath: instancePath + "/evidence/lineEnd", schemaPath: "#/properties/evidence/anyOf/1/properties/lineEnd/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                                if (vErrors === null) {
+                                  vErrors = [err8];
+                                } else {
+                                  vErrors.push(err8);
+                                }
+                                errors++;
+                              }
+                              if (errors === _errs15) {
+                                if (typeof data4 == "number" && isFinite(data4)) {
+                                  if (data4 > 9007199254740991 || isNaN(data4)) {
+                                    const err9 = { instancePath: instancePath + "/evidence/lineEnd", schemaPath: "#/properties/evidence/anyOf/1/properties/lineEnd/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+                                    if (vErrors === null) {
+                                      vErrors = [err9];
+                                    } else {
+                                      vErrors.push(err9);
+                                    }
+                                    errors++;
+                                  } else {
+                                    if (data4 < -9007199254740991 || isNaN(data4)) {
+                                      const err10 = { instancePath: instancePath + "/evidence/lineEnd", schemaPath: "#/properties/evidence/anyOf/1/properties/lineEnd/minimum", keyword: "minimum", params: { comparison: ">=", limit: -9007199254740991 }, message: "must be >= -9007199254740991" };
+                                      if (vErrors === null) {
+                                        vErrors = [err10];
+                                      } else {
+                                        vErrors.push(err10);
+                                      }
+                                      errors++;
+                                    }
+                                  }
+                                }
+                              }
+                              var valid2 = _errs15 === errors;
+                            } else {
+                              var valid2 = true;
+                            }
+                            if (valid2) {
+                              if (data1.lineStart !== undefined && func0.call(data1, "lineStart")) {
+                                let data5 = data1.lineStart;
+                                const _errs17 = errors;
+                                if (!(typeof data5 == "number" && (!(data5 % 1) && !isNaN(data5)) && isFinite(data5))) {
+                                  const err11 = { instancePath: instancePath + "/evidence/lineStart", schemaPath: "#/properties/evidence/anyOf/1/properties/lineStart/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+                                  if (vErrors === null) {
+                                    vErrors = [err11];
+                                  } else {
+                                    vErrors.push(err11);
+                                  }
+                                  errors++;
+                                }
+                                if (errors === _errs17) {
+                                  if (typeof data5 == "number" && isFinite(data5)) {
+                                    if (data5 > 9007199254740991 || isNaN(data5)) {
+                                      const err12 = { instancePath: instancePath + "/evidence/lineStart", schemaPath: "#/properties/evidence/anyOf/1/properties/lineStart/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+                                      if (vErrors === null) {
+                                        vErrors = [err12];
+                                      } else {
+                                        vErrors.push(err12);
+                                      }
+                                      errors++;
+                                    } else {
+                                      if (data5 < -9007199254740991 || isNaN(data5)) {
+                                        const err13 = { instancePath: instancePath + "/evidence/lineStart", schemaPath: "#/properties/evidence/anyOf/1/properties/lineStart/minimum", keyword: "minimum", params: { comparison: ">=", limit: -9007199254740991 }, message: "must be >= -9007199254740991" };
+                                        if (vErrors === null) {
+                                          vErrors = [err13];
+                                        } else {
+                                          vErrors.push(err13);
+                                        }
+                                        errors++;
+                                      }
+                                    }
+                                  }
+                                }
+                                var valid2 = _errs17 === errors;
+                              } else {
+                                var valid2 = true;
+                              }
+                              if (valid2) {
+                                if (data1.path !== undefined && func0.call(data1, "path")) {
+                                  let data6 = data1.path;
+                                  const _errs19 = errors;
+                                  if (errors === _errs19) {
+                                    if (typeof data6 === "string") {
+                                      if (!pattern0.test(data6)) {
+                                        const err14 = { instancePath: instancePath + "/evidence/path", schemaPath: "#/properties/evidence/anyOf/1/properties/path/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                                        if (vErrors === null) {
+                                          vErrors = [err14];
+                                        } else {
+                                          vErrors.push(err14);
+                                        }
+                                        errors++;
+                                      }
+                                    } else {
+                                      const err15 = { instancePath: instancePath + "/evidence/path", schemaPath: "#/properties/evidence/anyOf/1/properties/path/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                      if (vErrors === null) {
+                                        vErrors = [err15];
+                                      } else {
+                                        vErrors.push(err15);
+                                      }
+                                      errors++;
+                                    }
+                                  }
+                                  var valid2 = _errs19 === errors;
+                                } else {
+                                  var valid2 = true;
+                                }
+                                if (valid2) {
+                                  if (data1.source !== undefined && func0.call(data1, "source")) {
+                                    let data7 = data1.source;
+                                    const _errs21 = errors;
+                                    if (errors === _errs21) {
+                                      if (typeof data7 === "string") {
+                                        if (!pattern0.test(data7)) {
+                                          const err16 = { instancePath: instancePath + "/evidence/source", schemaPath: "#/properties/evidence/anyOf/1/properties/source/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                                          if (vErrors === null) {
+                                            vErrors = [err16];
+                                          } else {
+                                            vErrors.push(err16);
+                                          }
+                                          errors++;
+                                        }
+                                      } else {
+                                        const err17 = { instancePath: instancePath + "/evidence/source", schemaPath: "#/properties/evidence/anyOf/1/properties/source/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                        if (vErrors === null) {
+                                          vErrors = [err17];
+                                        } else {
+                                          vErrors.push(err17);
+                                        }
+                                        errors++;
+                                      }
+                                    }
+                                    var valid2 = _errs21 === errors;
+                                  } else {
+                                    var valid2 = true;
+                                  }
+                                  if (valid2) {
+                                    if (data1.verifiedAt !== undefined && func0.call(data1, "verifiedAt")) {
+                                      let data8 = data1.verifiedAt;
+                                      const _errs23 = errors;
+                                      if (errors === _errs23) {
+                                        if (typeof data8 === "string") {
+                                          if (!pattern0.test(data8)) {
+                                            const err18 = { instancePath: instancePath + "/evidence/verifiedAt", schemaPath: "#/properties/evidence/anyOf/1/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                                            if (vErrors === null) {
+                                              vErrors = [err18];
+                                            } else {
+                                              vErrors.push(err18);
+                                            }
+                                            errors++;
+                                          }
+                                        } else {
+                                          const err19 = { instancePath: instancePath + "/evidence/verifiedAt", schemaPath: "#/properties/evidence/anyOf/1/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                          if (vErrors === null) {
+                                            vErrors = [err19];
+                                          } else {
+                                            vErrors.push(err19);
+                                          }
+                                          errors++;
+                                        }
+                                      }
+                                      var valid2 = _errs23 === errors;
+                                    } else {
+                                      var valid2 = true;
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  } else {
+                    const err20 = { instancePath: instancePath + "/evidence", schemaPath: "#/properties/evidence/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+                    if (vErrors === null) {
+                      vErrors = [err20];
+                    } else {
+                      vErrors.push(err20);
+                    }
+                    errors++;
+                  }
+                }
+                var _valid0 = _errs8 === errors;
+                valid1 = valid1 || _valid0;
+              }
+              if (!valid1) {
+                const err21 = { instancePath: instancePath + "/evidence", schemaPath: "#/properties/evidence/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                if (vErrors === null) {
+                  vErrors = [err21];
+                } else {
+                  vErrors.push(err21);
+                }
+                errors++;
+                validate17.errors = vErrors;
+                return false;
+              } else {
+                errors = _errs5;
+                if (vErrors !== null) {
+                  if (_errs5) {
+                    vErrors.length = _errs5;
+                  } else {
+                    vErrors = null;
+                  }
+                }
+              }
+              var valid0 = _errs4 === errors;
+            } else {
+              var valid0 = true;
+            }
+            if (valid0) {
+              if (data.fillMode !== undefined && func0.call(data, "fillMode")) {
+                let data9 = data.fillMode;
+                const _errs25 = errors;
+                if (typeof data9 !== "string") {
+                  validate17.errors = [{ instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                  return false;
+                }
+                if (!(data9 === "deterministic" || data9 === "agent")) {
+                  validate17.errors = [{ instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema18.properties.fillMode.enum }, message: "must be equal to one of the allowed values" }];
+                  return false;
+                }
+                var valid0 = _errs25 === errors;
+              } else {
+                var valid0 = true;
+              }
+              if (valid0) {
+                if (data.goal !== undefined && func0.call(data, "goal")) {
+                  let data10 = data.goal;
+                  const _errs27 = errors;
+                  if (typeof data10 !== "string" && data10 !== null) {
+                    validate17.errors = [{ instancePath: instancePath + "/goal", schemaPath: "#/properties/goal/type", keyword: "type", params: { type: schema18.properties.goal.type }, message: "must be string,null" }];
+                    return false;
+                  }
+                  var valid0 = _errs27 === errors;
+                } else {
+                  var valid0 = true;
+                }
+                if (valid0) {
+                  if (data.identifier !== undefined && func0.call(data, "identifier")) {
+                    const _errs29 = errors;
+                    if (typeof data.identifier !== "string") {
+                      validate17.errors = [{ instancePath: instancePath + "/identifier", schemaPath: "#/properties/identifier/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                      return false;
+                    }
+                    var valid0 = _errs29 === errors;
+                  } else {
+                    var valid0 = true;
+                  }
+                  if (valid0) {
+                    if (data.name !== undefined && func0.call(data, "name")) {
+                      const _errs31 = errors;
+                      if (typeof data.name !== "string") {
+                        validate17.errors = [{ instancePath: instancePath + "/name", schemaPath: "#/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                        return false;
+                      }
+                      var valid0 = _errs31 === errors;
+                    } else {
+                      var valid0 = true;
+                    }
+                    if (valid0) {
+                      if (data.participants !== undefined && func0.call(data, "participants")) {
+                        let data13 = data.participants;
+                        const _errs33 = errors;
+                        if (typeof data13 !== "string" && data13 !== null) {
+                          validate17.errors = [{ instancePath: instancePath + "/participants", schemaPath: "#/properties/participants/type", keyword: "type", params: { type: schema18.properties.participants.type }, message: "must be string,null" }];
+                          return false;
+                        }
+                        var valid0 = _errs33 === errors;
+                      } else {
+                        var valid0 = true;
+                      }
+                      if (valid0) {
+                        if (data.postconditions !== undefined && func0.call(data, "postconditions")) {
+                          let data14 = data.postconditions;
+                          const _errs35 = errors;
+                          if (typeof data14 !== "string" && data14 !== null) {
+                            validate17.errors = [{ instancePath: instancePath + "/postconditions", schemaPath: "#/properties/postconditions/type", keyword: "type", params: { type: schema18.properties.postconditions.type }, message: "must be string,null" }];
+                            return false;
+                          }
+                          var valid0 = _errs35 === errors;
+                        } else {
+                          var valid0 = true;
+                        }
+                        if (valid0) {
+                          if (data.preconditions !== undefined && func0.call(data, "preconditions")) {
+                            let data15 = data.preconditions;
+                            const _errs37 = errors;
+                            if (typeof data15 !== "string" && data15 !== null) {
+                              validate17.errors = [{ instancePath: instancePath + "/preconditions", schemaPath: "#/properties/preconditions/type", keyword: "type", params: { type: schema18.properties.preconditions.type }, message: "must be string,null" }];
+                              return false;
+                            }
+                            var valid0 = _errs37 === errors;
+                          } else {
+                            var valid0 = true;
+                          }
+                          if (valid0) {
+                            if (data.producerId !== undefined && func0.call(data, "producerId")) {
+                              let data16 = data.producerId;
+                              const _errs39 = errors;
+                              if (errors === _errs39) {
+                                if (typeof data16 === "string") {
+                                  if (!pattern0.test(data16)) {
+                                    validate17.errors = [{ instancePath: instancePath + "/producerId", schemaPath: "#/properties/producerId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                    return false;
+                                  }
+                                } else {
+                                  validate17.errors = [{ instancePath: instancePath + "/producerId", schemaPath: "#/properties/producerId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                  return false;
+                                }
+                              }
+                              var valid0 = _errs39 === errors;
+                            } else {
+                              var valid0 = true;
+                            }
+                            if (valid0) {
+                              if (data.requestId !== undefined && func0.call(data, "requestId")) {
+                                let data17 = data.requestId;
+                                const _errs41 = errors;
+                                if (errors === _errs41) {
+                                  if (typeof data17 === "string") {
+                                    if (!pattern0.test(data17)) {
+                                      validate17.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                      return false;
+                                    }
+                                  } else {
+                                    validate17.errors = [{ instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                    return false;
+                                  }
+                                }
+                                var valid0 = _errs41 === errors;
+                              } else {
+                                var valid0 = true;
+                              }
+                              if (valid0) {
+                                if (data.steps !== undefined && func0.call(data, "steps")) {
+                                  let data18 = data.steps;
+                                  const _errs43 = errors;
+                                  if (typeof data18 !== "string" && data18 !== null) {
+                                    validate17.errors = [{ instancePath: instancePath + "/steps", schemaPath: "#/properties/steps/type", keyword: "type", params: { type: schema18.properties.steps.type }, message: "must be string,null" }];
+                                    return false;
+                                  }
+                                  var valid0 = _errs43 === errors;
+                                } else {
+                                  var valid0 = true;
+                                }
+                                if (valid0) {
+                                  if (data.validFrom !== undefined && func0.call(data, "validFrom")) {
+                                    let data19 = data.validFrom;
+                                    const _errs45 = errors;
+                                    if (errors === _errs45) {
+                                      if (typeof data19 === "string") {
+                                        if (!pattern0.test(data19)) {
+                                          validate17.errors = [{ instancePath: instancePath + "/validFrom", schemaPath: "#/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                          return false;
+                                        }
+                                      } else {
+                                        validate17.errors = [{ instancePath: instancePath + "/validFrom", schemaPath: "#/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                        return false;
+                                      }
+                                    }
+                                    var valid0 = _errs45 === errors;
+                                  } else {
+                                    var valid0 = true;
+                                  }
+                                  if (valid0) {
+                                    if (data.verifiedAt !== undefined && func0.call(data, "verifiedAt")) {
+                                      let data20 = data.verifiedAt;
+                                      const _errs47 = errors;
+                                      if (errors === _errs47) {
+                                        if (typeof data20 === "string") {
+                                          if (!pattern0.test(data20)) {
+                                            validate17.errors = [{ instancePath: instancePath + "/verifiedAt", schemaPath: "#/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                            return false;
+                                          }
+                                        } else {
+                                          validate17.errors = [{ instancePath: instancePath + "/verifiedAt", schemaPath: "#/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                          return false;
+                                        }
+                                      }
+                                      var valid0 = _errs47 === errors;
+                                    } else {
+                                      var valid0 = true;
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } else {
+      validate17.errors = [{ instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+      return false;
+    }
+  }
+  validate17.errors = vErrors;
+  return errors === 0;
+}
+var validators = new Map([
+  ['{"additionalProperties":false,"properties":{"owner":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["owner"],"type":"object"}', schema0],
+  ['{"additionalProperties":false,"properties":{"requestId":{"type":"string"},"space":{"type":"string"}},"type":"object"}', schema1],
+  ['{"additionalProperties":false,"properties":{"acceptance":{"pattern":"\\\\S","type":"string"},"freshness":{"pattern":"\\\\S","type":"string"},"includeRelations":{"type":"boolean"},"includeStale":{"type":"boolean"},"language":{"pattern":"\\\\S","type":"string"},"page":{"pattern":"\\\\S","type":"string"},"section":{"pattern":"\\\\S","type":"string"}},"required":["page"],"type":"object"}', schema2],
+  ['{"additionalProperties":false,"properties":{"acceptance":{"pattern":"\\\\S","type":"string"},"freshness":{"pattern":"\\\\S","type":"string"},"includeStale":{"type":"boolean"},"language":{"pattern":"\\\\S","type":"string"},"page":{"pattern":"\\\\S","type":"string"},"section":{"pattern":"\\\\S","type":"string"}},"type":"object"}', schema3],
+  ['{"additionalProperties":false,"properties":{"includeRelations":{"type":"boolean"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId"],"type":"object"}', schema4],
+  ['{"additionalProperties":false,"properties":{"availability":{"enum":["available","changed","unavailable","missing"],"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId","requestId"],"type":"object"}', schema5],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":["string","null"]},"name":{"type":"string"},"participants":{"type":["string","null"]},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', schema6],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":["string","null"]},"identifier":{"type":"string"},"name":{"type":"string"},"participants":{"type":["string","null"]},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","identifier","name"],"type":"object"}', schema7]
+]);
 export {
   schema0,
+  schema1,
+  schema2,
+  schema3,
+  schema4,
+  schema5,
+  schema6,
+  schema7,
   validators
 };

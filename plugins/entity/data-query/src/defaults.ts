@@ -3,6 +3,7 @@ import type { OperationContext, OperationDescriptor, OperationSpec } from "@mada
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
 import { isRec, nonEmpty } from "./eval.ts";
+import { defaultsInput } from "./defaults.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
@@ -98,7 +99,7 @@ export function createEnsureDefaultsOp(
     entityKind: schema.kind,
     mode: "write",
     scope: "workspace",
-    inputSchema: { parse: parseDefaultsInput },
+    inputSchema: defaultsInput,
     async handler(raw, context) {
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();

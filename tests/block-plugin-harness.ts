@@ -7,6 +7,7 @@ import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/inde
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -70,7 +71,7 @@ function buildKernel(withPeers: boolean) {
       createMemoryGraphStorage(),
       createGraph(),
       ...specs.map(([, , c]) => c({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage.name] },

@@ -30,6 +30,7 @@ void test("use-case writes accept legacy records and preserve validated diagram 
       participants: JSON.stringify(participants),
       steps: JSON.stringify(steps),
     };
+    await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
     const fresh = await invoke<Write>("use-case.create", data);
     assert.equal(fresh.value.entity.steps, data.steps);
     const id = fresh.value.entity.id;

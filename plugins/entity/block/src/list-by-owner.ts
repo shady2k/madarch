@@ -8,8 +8,8 @@ import {
   unwrapDetailEntity,
   verifyOwnerAccess,
   type Data,
-  type OwnerInput,
 } from "./list-owner-access.ts";
+import { ownerListInput } from "./list-by-owner.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
@@ -157,7 +157,7 @@ export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: Resol
     mode: "read",
     scope: "workspace",
     objectRole: "blocks",
-    inputSchema: { parse: (raw) => parseOwnerInput(raw) },
+    inputSchema: ownerListInput,
     async handler(raw, context) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
@@ -165,7 +165,7 @@ export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: Resol
       signal.throwIfAborted();
       const reads = context.describeWorkspaceReads?.();
       if (!reads) throw new Error("Owner unavailable");
-      const owner = raw as OwnerInput;
+      const owner = parseOwnerInput(raw);
       await verifyOwnerAccess(owner, reads, context, signal);
       return loadOrderedBlocks(backend, resolveScope(context), owner.id, reads, context, signal);
     },
