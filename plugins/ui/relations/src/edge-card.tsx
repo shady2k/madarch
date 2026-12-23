@@ -38,7 +38,11 @@ function edgeLink(edge: EdgeRecord, links: RelatedLinkMap): ResolvedLink | undef
     : links.get(edge.targetId);
 }
 
-function TargetDisplay(p: { readonly link: ResolvedLink | undefined; readonly targetId: string; readonly loading: boolean }): ReactElement {
+function TargetDisplay(p: {
+  readonly link: ResolvedLink | undefined;
+  readonly targetId: string;
+  readonly loading: boolean;
+}): ReactElement {
   if (p.link) {
     return (
       <a href={p.link.href} className="break-words text-ink underline underline-offset-2">
@@ -81,5 +85,10 @@ export function EdgeListCard(p: CardProps): ReactElement | null {
       })}
     </ul>
   );
-  return <Card title={p.title} content={p.edges.length ? list : <p className="m-0 text-small text-muted">{t("no-links")}</p>} />;
+  return (
+    <Card
+      title={p.title}
+      content={p.edges.length ? list : <p className="m-0 text-small text-muted">{t("no-links")}</p>}
+    />
+  );
 }

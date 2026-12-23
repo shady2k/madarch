@@ -51,7 +51,12 @@ function useUnlinkAction(context: UiComponentContext, prefix: string, onChanged:
   const [error, setError] = useState<string | null>(null);
   const unlink = async (edge: EdgeRow) => {
     setError(null);
-    const input = { relationType: edge.relationType, fromId: edge.fromId, toId: edge.toId, requestId: createRequestId() };
+    const input = {
+      relationType: edge.relationType,
+      fromId: edge.fromId,
+      toId: edge.toId,
+      requestId: createRequestId(),
+    };
     const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.relation.unlink`, input, context.signal));
     if (outcome === "committed") onChanged();
     else setError(t("relation-failed"));

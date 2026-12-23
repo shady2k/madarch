@@ -18,7 +18,9 @@ function group(ctx: UiComponentContext, title: string, items: readonly GroupItem
 function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number) {
   if (!sec.hasLinks) {
     return sec.cards.map((c) =>
-      has(ctx, c.name) ? group(ctx, c.title, c.items.slice(0, limit), { key: c.name, href: c.href, emptyMessage: c.emptyMessage }) : null,
+      has(ctx, c.name)
+        ? group(ctx, c.title, c.items.slice(0, limit), { key: c.name, href: c.href, emptyMessage: c.emptyMessage })
+        : null,
     );
   }
   const items = combinedItems(sec);
@@ -31,7 +33,17 @@ function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode:
   const sections = Object.fromEntries(Object.entries(smap(config.ev.sections)).map(([k, v]) => [k, tKey(v)]));
   const extra = mode === "body" ? { indexStart: data.stmts.lead.length } : {};
   const page = str(record(config.ev.input)?.page) ?? "";
-  return <Evidence page={page} Link={Link} bindings={context.props?.evidencePanel} sections={sections} sectionMode={mode} rows={rows} {...extra} />;
+  return (
+    <Evidence
+      page={page}
+      Link={Link}
+      bindings={context.props?.evidencePanel}
+      sections={sections}
+      sectionMode={mode}
+      rows={rows}
+      {...extra}
+    />
+  );
 }
 function ProjectMap(props: Props) {
   const { context, config, data } = props;
@@ -55,7 +67,10 @@ function ProjectMap(props: Props) {
 }
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
   if (!changes) return group(context, t("work"), data.sections.filter((s) => s.hasLinks).flatMap(combinedItems));
-  const items = bodySections(data.sections).flatMap((s) => s.cards.flatMap((c) => c.items)).filter((i) => i.date).sort((a, b) => b.date.localeCompare(a.date));
+  const items = bodySections(data.sections)
+    .flatMap((s) => s.cards.flatMap((c) => c.items))
+    .filter((i) => i.date)
+    .sort((a, b) => b.date.localeCompare(a.date));
   const evOp = config.evn ? strOf(config.evn, "operation") : "";
   if (config.evn && has(context, evOp) && (data.hasEvents || !items.length)) {
     const Events = context.component<UiEventsProps>("page.events");
@@ -65,7 +80,11 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
 }
 function HomePage(props: Props) {
   const { context, data } = props;
-  const [Header, Tabs, Badge] = [context.component("ui.page-header"), context.component("ui.tabs"), context.component<UiBadgeProps>("ui.badge")];
+  const [Header, Tabs, Badge] = [
+    context.component("ui.page-header"),
+    context.component("ui.tabs"),
+    context.component<UiBadgeProps>("ui.badge"),
+  ];
   const [tab, select] = useState(initialTab);
   const items = tabIds.map((id) => ({ id, label: t(id === "map" ? "project-map" : id) }));
   const onSelect = (id: string) => {
@@ -73,7 +92,11 @@ function HomePage(props: Props) {
     select(id);
   };
   const badge = badgeOf(data);
-  const actions = badge ? <Badge variant="neutral" className="tabular-nums">{badge}</Badge> : null;
+  const actions = badge ? (
+    <Badge variant="neutral" className="tabular-nums">
+      {badge}
+    </Badge>
+  ) : null;
   const label = items.find((i) => i.id === tab)?.label ?? t("project-map");
   return (
     <div className="ui-home-view home-project-map">
@@ -85,7 +108,13 @@ function HomePage(props: Props) {
     </div>
   );
 }
-export default function HomeView({ context, props }: { readonly context: UiComponentContext; readonly props?: unknown }) {
+export default function HomeView({
+  context,
+  props,
+}: {
+  readonly context: UiComponentContext;
+  readonly props?: unknown;
+}) {
   const raw = props ?? context.props;
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const [data, save] = useState<HomeData>();

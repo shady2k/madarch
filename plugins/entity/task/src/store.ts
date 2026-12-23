@@ -42,7 +42,11 @@ export interface EntityRuntime {
   readonly pageSize: number;
   readonly now: () => string;
 }
-type MutableSnapshot<T extends EntityBase> = { nodeIds: Set<string>; entities: Map<string, T>; edges: Map<string, RelationEdge> };
+type MutableSnapshot<T extends EntityBase> = {
+  nodeIds: Set<string>;
+  entities: Map<string, T>;
+  edges: Map<string, RelationEdge>;
+};
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const shouldReplace = (cur: { readonly version?: number } | undefined, next: { readonly version?: number }) =>
   !cur || (next.version ?? 0) >= (cur.version ?? 0);
@@ -51,8 +55,10 @@ const isRelationEdge = (v: Record<string, unknown>): v is Record<string, unknown
   (RELATION_TYPES as readonly string[]).includes(v["relationType"] as string) &&
   typeof v["active"] === "boolean" &&
   (v["version"] === undefined || typeof v["version"] === "number");
-const isEntity = <T extends EntityBase>(val: Record<string, unknown>, kind: T["entityType"]): val is Record<string, unknown> & T =>
-  val["entityType"] === kind && typeof val["version"] === "number";
+const isEntity = <T extends EntityBase>(
+  val: Record<string, unknown>,
+  kind: T["entityType"],
+): val is Record<string, unknown> & T => val["entityType"] === kind && typeof val["version"] === "number";
 function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
   const id = val["id"];
   if (typeof id !== "string") return;

@@ -12,7 +12,9 @@ import {
 import { t } from "./messages.ts";
 
 type Row = Record<string, unknown>;
-type State = { readonly status: "loading" | "unlinked" | "error" } | { readonly status: "ready"; readonly tasks: readonly Row[] };
+type State =
+  | { readonly status: "loading" | "unlinked" | "error" }
+  | { readonly status: "ready"; readonly tasks: readonly Row[] };
 
 async function readTasks(ctx: UiComponentContext, assignee: string, signal: AbortSignal): Promise<Row[]> {
   const rows: Row[] = [];
@@ -26,7 +28,11 @@ async function readTasks(ctx: UiComponentContext, assignee: string, signal: Abor
   }
 }
 
-async function loadPersonTasks(ctx: UiComponentContext, card: UiObjectCardContext, signal: AbortSignal): Promise<State> {
+async function loadPersonTasks(
+  ctx: UiComponentContext,
+  card: UiObjectCardContext,
+  signal: AbortSignal,
+): Promise<State> {
   if (!ctx.operations.some((o) => o.name === "task.list")) return { status: "error" };
   const detail = record(await ctx.invoke("person.get", { id: card.id }, signal));
   const rawKey = detail?.assignmentKey;
@@ -68,7 +74,11 @@ function TaskProgress(p: { readonly context: UiComponentContext; readonly tasks:
   const fallback = () => <p className="m-0 text-small text-secondary">{summary}</p>;
   return (
     <div role="region" aria-label={t("my-tasks-block")}>
-      {total > 0 ? <Charts kind="progress" max={total} rows={[{ label: summary, value: done }]} fallback={fallback} /> : fallback()}
+      {total > 0 ? (
+        <Charts kind="progress" max={total} rows={[{ label: summary, value: done }]} fallback={fallback} />
+      ) : (
+        fallback()
+      )}
     </div>
   );
 }
@@ -116,5 +126,11 @@ export default function PersonTasksBlock({ context }: UiReactComponentProps): Re
   const card = context.objectCard;
   if (!card) return null;
   const Card = context.component("ui.card");
-  return <Card variant="reading" title={t("my-tasks-block")} content={<TasksBody context={context} state={usePersonTasks(context, card)} />} />;
+  return (
+    <Card
+      variant="reading"
+      title={t("my-tasks-block")}
+      content={<TasksBody context={context} state={usePersonTasks(context, card)} />}
+    />
+  );
 }

@@ -57,7 +57,12 @@ const negatives = [
     "term",
   ],
   ["entity/thing/dep.ts", 'import "@madarch/plugin-tracker";', "tracker-dependency", "@madarch/plugin-tracker"],
-  ["page/object/dep.ts", 'export * from "../../view/tracker/index.ts";', "tracker-dependency", "../../view/tracker/index.ts"],
+  [
+    "page/object/dep.ts",
+    'export * from "../../view/tracker/index.ts";',
+    "tracker-dependency",
+    "../../view/tracker/index.ts",
+  ],
   [
     "entity/manifest/package.json",
     '{"dependencies":{"@madarch/plugin-tracker":"workspace:*"}}',

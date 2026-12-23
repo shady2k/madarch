@@ -47,7 +47,15 @@ export function FieldInput(p: {
       { value: "true", label: t("bool-true") },
       { value: "false", label: t("bool-false") },
     ];
-    return <ChoiceField context={context} label={field.name} value={value || "false"} options={options} onChange={onChange} />;
+    return (
+      <ChoiceField
+        context={context}
+        label={field.name}
+        value={value || "false"}
+        options={options}
+        onChange={onChange}
+      />
+    );
   }
   return <TextField context={context} kind={field.kind} value={value} onChange={onChange} />;
 }

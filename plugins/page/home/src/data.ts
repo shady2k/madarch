@@ -1,5 +1,11 @@
 import { translateDefault } from "@madarch/contract-i18n";
-import { hashHref, loadQueryHrefs, objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  hashHref,
+  loadQueryHrefs,
+  objectHrefForOperation,
+  record,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
 import { num, str, strOf, type HomeConfig, type HomeSectionConfig, type ListItem, type Row } from "./config.ts";
 import { label as tKey, t } from "./messages.ts";
 
@@ -28,9 +34,20 @@ async function list(ctx: UiComponentContext, name: string, cfg: HomeConfig, inpu
 async function loadCard(ctx: UiComponentContext, item: ListItem, cfg: HomeConfig, title: string, href: string) {
   const p = await list(ctx, item.operation, cfg, item.input);
   const items = p && !p.length && item.fallbackInput ? await list(ctx, item.operation, cfg, item.fallbackInput) : p;
-  return { name: item.operation, title, href, items: items ?? [], emptyMessage: items ? t("empty-section") : t("unavailable-section") };
+  return {
+    name: item.operation,
+    title,
+    href,
+    items: items ?? [],
+    emptyMessage: items ? t("empty-section") : t("unavailable-section"),
+  };
 }
-async function loadSection(ctx: UiComponentContext, sec: HomeSectionConfig, cfg: HomeConfig, hrefs: ReadonlyMap<string, string>) {
+async function loadSection(
+  ctx: UiComponentContext,
+  sec: HomeSectionConfig,
+  cfg: HomeConfig,
+  hrefs: ReadonlyMap<string, string>,
+) {
   const hrefOf = (op: string) => hrefs.get(op) ?? hashHref("catalog");
   const hasLinks = sec.items.some((i) => i.kind === "link");
   const links = sec.items.flatMap((i) => {
@@ -41,8 +58,11 @@ async function loadSection(ctx: UiComponentContext, sec: HomeSectionConfig, cfg:
   const listItems = sec.items.filter((i): i is ListItem => i.kind === "list" && has(ctx, i.operation));
   const fallback = tKey(sec.labelKey);
   const titleFor = (op: string) =>
-    (!hasLinks && listItems.length > 1 ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ?? fallback;
-  const cards = await Promise.all(listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), hrefOf(i.operation))));
+    (!hasLinks && listItems.length > 1 ? ctx.operations.find((o) => o.name === op)?.collection?.label : undefined) ??
+    fallback;
+  const cards = await Promise.all(
+    listItems.map((i) => loadCard(ctx, i, cfg, titleFor(i.operation), hrefOf(i.operation))),
+  );
   return { key: sec.key, labelKey: sec.labelKey, hasLinks, links, cards };
 }
 function parseStmt(raw: unknown, field: string): Stmt[] {
@@ -66,11 +86,17 @@ function titleOf(raw: Row = {}, cfg: HomeConfig) {
   return translateDefault(preset.presentation, key, str(state[key] ?? preset[key]) ?? t("project-map"));
 }
 const revOf = (r0: Row | undefined, rev: Row | undefined) =>
-  rev ? (firstStr(r0, [strOf(rev, "snapshotField")])?.slice(0, num(rev.snapshotLength, 7)) ?? firstStr(r0, [strOf(rev, "branchField")])) : undefined;
+  rev
+    ? (firstStr(r0, [strOf(rev, "snapshotField")])?.slice(0, num(rev.snapshotLength, 7)) ??
+      firstStr(r0, [strOf(rev, "branchField")]))
+    : undefined;
 function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig) {
   const r0 = record(Array.isArray(src?.items) ? (src.items as unknown[])[0] : undefined);
   const wsName = cfg.ws ? firstStr(record(ws?.[strOf(cfg.ws, "select")]), [strOf(cfg.ws, "titleField")]) : undefined;
-  return { rev: revOf(r0, cfg.rev), project: wsName ?? (cfg.rev ? firstStr(r0, [strOf(cfg.rev, "titleField")]) : undefined) };
+  return {
+    rev: revOf(r0, cfg.rev),
+    project: wsName ?? (cfg.rev ? firstStr(r0, [strOf(cfg.rev, "titleField")]) : undefined),
+  };
 }
 export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
   const hrefs = await loadQueryHrefs(ctx.operations, ctx.invoke, ctx.signal);
@@ -79,7 +105,13 @@ export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
     readStmts(ctx, cfg),
     Promise.all(cfg.sections.map((s) => loadSection(ctx, s, cfg, hrefs))),
   ]);
-  return { title: titleOf(raw, cfg), ...projectMeta(ws, src, cfg), stmts, hasEvents: Boolean(Array.isArray(ev?.items) && ev.items.length), sections };
+  return {
+    title: titleOf(raw, cfg),
+    ...projectMeta(ws, src, cfg),
+    stmts,
+    hasEvents: Boolean(Array.isArray(ev?.items) && ev.items.length),
+    sections,
+  };
 }
 export type HomeData = Awaited<ReturnType<typeof loadHome>>;
 export type SectionData = HomeData["sections"][number];

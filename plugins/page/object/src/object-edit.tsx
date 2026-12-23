@@ -11,9 +11,20 @@ import {
 import { FieldInput } from "./edit-field.tsx";
 import { fieldLabel, t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
-import { buildInitialDraft, buildPatch, parseEditSchema, type EditableField, type ParsedEditSchema } from "./schema-edit.ts";
+import {
+  buildInitialDraft,
+  buildPatch,
+  parseEditSchema,
+  type EditableField,
+  type ParsedEditSchema,
+} from "./schema-edit.ts";
 
-function useEditState(ctx: UiComponentContext, loaded: LoadedObjectModel, schema: ParsedEditSchema, onSaved: () => void) {
+function useEditState(
+  ctx: UiComponentContext,
+  loaded: LoadedObjectModel,
+  schema: ParsedEditSchema,
+  onSaved: () => void,
+) {
   const original = useRef(loaded.rawEntity).current;
   const [draft, setDraft] = useState(() => buildInitialDraft(schema, original));
   const [busy, setBusy] = useState(false);
@@ -26,7 +37,12 @@ function useEditState(ctx: UiComponentContext, loaded: LoadedObjectModel, schema
     }
     setBusy(true);
     setError(null);
-    const input = { id: loaded.model.ref.id, expectedVersion: loaded.model.revision, patch, requestId: createRequestId() };
+    const input = {
+      id: loaded.model.ref.id,
+      expectedVersion: loaded.model.revision,
+      patch,
+      requestId: createRequestId(),
+    };
     const outcome = await invokeFormWrite(() => ctx.invoke(`${loaded.prefix}.update`, input, ctx.signal));
     setBusy(false);
     if (outcome === "committed") onSaved();

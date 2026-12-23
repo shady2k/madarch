@@ -152,7 +152,15 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
     <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1 overflow-hidden">
       <div className={TOP_CLASS} data-section="top">
         <HomeLink context={context} isHome={isHome} {...navProp} />
-        <PageLinks context={context} section="top" route={route} counts={counts} pageCountOps={sidebarConfig.pageCountOps} onNavigate={raw.onNavigate} {...pageLinksExtra} />
+        <PageLinks
+          context={context}
+          section="top"
+          route={route}
+          counts={counts}
+          pageCountOps={sidebarConfig.pageCountOps}
+          onNavigate={raw.onNavigate}
+          {...pageLinksExtra}
+        />
       </div>
       <div className={SCROLL_CLASS} data-section="groups">
         {visible.map((g) => (

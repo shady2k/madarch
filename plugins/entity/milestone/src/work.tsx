@@ -25,7 +25,12 @@ const KEYS = [
   "dueDateField",
 ] as const;
 type WorkFields = Partial<Record<(typeof KEYS)[number] | "entityKind", string>>;
-type WorkProps = WorkFields & { readonly context: UiComponentContext; readonly id: string; readonly titleFields?: readonly string[]; readonly revision?: number };
+type WorkProps = WorkFields & {
+  readonly context: UiComponentContext;
+  readonly id: string;
+  readonly titleFields?: readonly string[];
+  readonly revision?: number;
+};
 interface MilestoneState {
   readonly tasks?: readonly Row[] | null;
   readonly entity?: Row | null;
@@ -92,10 +97,21 @@ function WorkBody(p: {
   return (
     <>
       {p.stages?.length ? (
-        <StagePicker context={p.props.context} stages={p.stages} titleFields={p.props.titleFields ?? []} selected={selectedStage} onSelect={setSelectedStage} />
+        <StagePicker
+          context={p.props.context}
+          stages={p.stages}
+          titleFields={p.props.titleFields ?? []}
+          selected={selectedStage}
+          onSelect={setSelectedStage}
+        />
       ) : null}
       {activeTasks ? (
-        <TasksList context={p.props.context} taskOp={taskOp} statusField={str(p.props.statusField)} tasks={activeTasks} />
+        <TasksList
+          context={p.props.context}
+          taskOp={taskOp}
+          statusField={str(p.props.statusField)}
+          tasks={activeTasks}
+        />
       ) : (
         <p className="m-0 text-small text-muted">{loading ? t("loading") : t("tasks-unavailable")}</p>
       )}
@@ -103,7 +119,10 @@ function WorkBody(p: {
   );
 }
 
-function parseWorkProps(context: UiComponentContext, raw: Readonly<Record<string, unknown>> | undefined): WorkProps | null {
+function parseWorkProps(
+  context: UiComponentContext,
+  raw: Readonly<Record<string, unknown>> | undefined,
+): WorkProps | null {
   const card = context.objectCard;
   if (!card) return null;
   const fields = Object.fromEntries(KEYS.map((k) => [k, propString(raw, k)])) as WorkFields;
@@ -124,8 +143,14 @@ export default function MilestoneWorkExtension({ context, props }: UiReactCompon
   const dueDate = entity?.[str(wp.dueDateField)];
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Criteria context={context} criteria={entity?.[str(wp.criteriaField)]} criterion={entity?.[str(wp.criterionField)]} />
-      {typeof dueDate === "string" && dueDate ? <p className="m-0 text-small text-secondary">{t("due-date", { date: dueDate })}</p> : null}
+      <Criteria
+        context={context}
+        criteria={entity?.[str(wp.criteriaField)]}
+        criterion={entity?.[str(wp.criterionField)]}
+      />
+      {typeof dueDate === "string" && dueDate ? (
+        <p className="m-0 text-small text-secondary">{t("due-date", { date: dueDate })}</p>
+      ) : null}
       <WorkBody props={wp} tasks={tasks} stages={stages} />
     </div>
   );

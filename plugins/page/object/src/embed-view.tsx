@@ -63,7 +63,13 @@ function AboutBanner(p: {
     <div data-testid="embed-about">
       <Card
         title={`${t("about-type")} · ${p.source.entityKind}/${p.source.id}`}
-        content={items.length ? <DefinitionList items={items} /> : <p className="m-0 text-meta text-muted">{p.source.entityKind}</p>}
+        content={
+          items.length ? (
+            <DefinitionList items={items} />
+          ) : (
+            <p className="m-0 text-meta text-muted">{p.source.entityKind}</p>
+          )
+        }
       />
     </div>
   );

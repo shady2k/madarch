@@ -1,6 +1,12 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { createRequestId, record } from "@madarch/contract-ui";
-import type { UiAlertProps, UiButtonProps, UiComponentContext, UiObjectCardContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type {
+  UiAlertProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiObjectCardContext,
+  UiReactComponentProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 type Row = Record<string, unknown>;
@@ -11,8 +17,19 @@ const labelOf = (r: Row) => str(r.name) || str(r.title) || str(r.id);
 async function loadStages(ctx: UiComponentContext, id: string, signal: AbortSignal) {
   const detail = record(await ctx.invoke("task.get", { id }, signal));
   const out = Array.isArray(detail?.outgoing) ? detail.outgoing.map(record) : [];
-  const ids = [...new Set(out.filter((e) => e?.relationType === "partOf" && e.active !== false).map((e) => str(e?.toId)).filter(Boolean))];
-  const hits = (await Promise.all(ids.map(async (m) => ((await ctx.invoke("milestone.get", { id: m }, signal).catch(() => null)) ? m : "")))).filter(Boolean);
+  const ids = [
+    ...new Set(
+      out
+        .filter((e) => e?.relationType === "partOf" && e.active !== false)
+        .map((e) => str(e?.toId))
+        .filter(Boolean),
+    ),
+  ];
+  const hits = (
+    await Promise.all(
+      ids.map(async (m) => ((await ctx.invoke("milestone.get", { id: m }, signal).catch(() => null)) ? m : "")),
+    )
+  ).filter(Boolean);
   if (hits.length !== 1) return null;
   const res = record(await ctx.invoke("stage.list", { partOf: hits[0], limit: 500 }, signal));
   const items = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
@@ -33,7 +50,15 @@ async function runMove(ctx: UiComponentContext, card: UiObjectCardContext, toSta
   }
 }
 
-function StagePickerBody({ ctx, card, stages }: { ctx: UiComponentContext; card: UiObjectCardContext; stages: readonly Row[] }): ReactElement {
+function StagePickerBody({
+  ctx,
+  card,
+  stages,
+}: {
+  ctx: UiComponentContext;
+  card: UiObjectCardContext;
+  stages: readonly Row[];
+}): ReactElement {
   const [Alert, Button] = [ctx.component<UiAlertProps>("ui.alert"), ctx.component<UiButtonProps>("ui.button")];
   const [st, setSt] = useState<{ busy: boolean; error?: string | undefined }>({ busy: false });
   const move = async (id: string) => {

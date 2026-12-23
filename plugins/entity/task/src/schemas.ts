@@ -25,14 +25,24 @@ export const createSchema: OperationSchema = {
   parse: (input: unknown) => {
     const obj = asRecord(input, "input");
     const id = optString(obj, "id");
-    return { requestId: reqString(obj, "requestId"), ...(id !== undefined ? { id: checkEntityId(id) } : {}), data: obj };
+    return {
+      requestId: reqString(obj, "requestId"),
+      ...(id !== undefined ? { id: checkEntityId(id) } : {}),
+      data: obj,
+    };
   },
 };
 export const updateSchema: OperationSchema = {
   parse: (input: unknown) => {
     const obj = asRecord(input, "input");
     assertAllowedKeys(obj, ["requestId", "id", "patch", "expectedVersion"], "input");
-    const exp = obj["expectedVersion"] === undefined ? undefined : optInt(obj, "expectedVersion", 1, 1, Number.MAX_SAFE_INTEGER);
-    return { requestId: reqString(obj, "requestId"), id: checkEntityId(reqString(obj, "id")), patch: asRecord(obj["patch"], "patch"), expectedVersion: exp };
+    const exp =
+      obj["expectedVersion"] === undefined ? undefined : optInt(obj, "expectedVersion", 1, 1, Number.MAX_SAFE_INTEGER);
+    return {
+      requestId: reqString(obj, "requestId"),
+      id: checkEntityId(reqString(obj, "id")),
+      patch: asRecord(obj["patch"], "patch"),
+      expectedVersion: exp,
+    };
   },
 };

@@ -22,12 +22,21 @@ const extQuery = (e: ExternalKeyed): Query => ({
     { field: "externalKey", value: e.externalKey ?? "" },
   ],
 });
-export async function checkExternalKey(rt: EntityRuntime, ctx: OperationContext, entity: ExternalKeyed, exceptId?: string) {
+export async function checkExternalKey(
+  rt: EntityRuntime,
+  ctx: OperationContext,
+  entity: ExternalKeyed,
+  exceptId?: string,
+) {
   if (entity.tracker === undefined || entity.externalKey === undefined) return;
   const { snapshot } = await loadSnapshot<ExternalKeyed>(rt, ctx, "task", extQuery(entity));
   const target = keyOf(entity.tracker, entity.externalKey);
   const dup = [...snapshot.entities.values()].some(
-    (o) => o.id !== exceptId && o.tracker !== undefined && o.externalKey !== undefined && keyOf(o.tracker, o.externalKey) === target,
+    (o) =>
+      o.id !== exceptId &&
+      o.tracker !== undefined &&
+      o.externalKey !== undefined &&
+      keyOf(o.tracker, o.externalKey) === target,
   );
   if (dup) throw new Error(`Task external key already exists: ${entity.tracker}/${entity.externalKey}`);
 }

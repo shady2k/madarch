@@ -134,9 +134,18 @@ void test("tracker extensions are owned by milestone, task, and person plugins",
   assert.ok(msMods.some((m) => m.slot === "object-extension" && m.extensionId === "entity.milestone:work"));
   assert.ok(taskMods.some((m) => m.slot === "object-extension" && m.extensionId === "entity.task:move-stage"));
   assert.ok(personMods.some((m) => m.slot === "object-extension" && m.extensionId === "entity.person:tasks"));
-  assert.equal(msMods.some((m) => m.slot === "page"), false);
-  assert.equal(taskMods.some((m) => m.slot === "page"), false);
-  assert.equal(personMods.some((m) => m.slot === "page"), false);
+  assert.equal(
+    msMods.some((m) => m.slot === "page"),
+    false,
+  );
+  assert.equal(
+    taskMods.some((m) => m.slot === "page"),
+    false,
+  );
+  assert.equal(
+    personMods.some((m) => m.slot === "page"),
+    false,
+  );
 });
 
 void test("system pages preserve logs/events registration and onboarding/home startup defaults", () => {

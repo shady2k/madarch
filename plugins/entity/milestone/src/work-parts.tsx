@@ -11,7 +11,12 @@ function readCriteria(criteria: unknown, criterion: unknown): string[] {
   return typeof criterion === "string"
     ? criterion
         .split(/\r?\n/)
-        .map((line) => line.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "").trim())
+        .map((line) =>
+          line
+            .trim()
+            .replace(/^(?:[-*•]|\d+[.)])\s+/, "")
+            .trim(),
+        )
         .filter(Boolean)
     : [];
 }

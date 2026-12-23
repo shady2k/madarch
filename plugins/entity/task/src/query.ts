@@ -1,6 +1,13 @@
 import type { OperationContext } from "@madarch/contract-operations";
 import { countActiveRelations } from "@madarch/entity-runtime";
-import { RELATION_TYPES, initCounts, loadByIds, loadSnapshot, type EntityRuntime, type EntitySnapshot } from "./store.ts";
+import {
+  RELATION_TYPES,
+  initCounts,
+  loadByIds,
+  loadSnapshot,
+  type EntityRuntime,
+  type EntitySnapshot,
+} from "./store.ts";
 import type { TaskEntity, TaskListInput, TaskPriority, TaskStatus } from "./spec.ts";
 
 function matchesRef(task: TaskEntity, input: TaskListInput): boolean {
@@ -15,24 +22,49 @@ const matchesTask = (t: TaskEntity, i: TaskListInput): boolean =>
   matchesMeta(t, i) && matchesRef(t, i) && (i.tag === undefined || t.tags.includes(i.tag));
 
 function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput) {
-  const matched = [...snapshot.entities.values()].filter((t) => matchesTask(t, input)).sort((a, b) => a.id.localeCompare(b.id));
+  const matched = [...snapshot.entities.values()]
+    .filter((t) => matchesTask(t, input))
+    .sort((a, b) => a.id.localeCompare(b.id));
   return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
 }
 const taskText = (t: TaskEntity) =>
-  [t.id, t.title, t.summary ?? "", t.body ?? "", ...t.tags, t.status, t.priority, t.assignee ?? "", t.tracker ?? "", t.externalKey ?? ""].join("\n");
+  [
+    t.id,
+    t.title,
+    t.summary ?? "",
+    t.body ?? "",
+    ...t.tags,
+    t.status,
+    t.priority,
+    t.assignee ?? "",
+    t.tracker ?? "",
+    t.externalKey ?? "",
+  ].join("\n");
 
 export function searchTasks(snapshot: EntitySnapshot<TaskEntity>, query: string, limit: number) {
   const needle = query.trim().toLowerCase();
-  const matched = [...snapshot.entities.values()].filter((t) => taskText(t).toLowerCase().includes(needle)).sort((a, b) => a.id.localeCompare(b.id));
+  const matched = [...snapshot.entities.values()]
+    .filter((t) => taskText(t).toLowerCase().includes(needle))
+    .sort((a, b) => a.id.localeCompare(b.id));
   return { items: matched.slice(0, limit), total: matched.length };
 }
-export function buildTaskSummary(snapshot: EntitySnapshot<TaskEntity>, statuses: readonly TaskStatus[], priorities: readonly TaskPriority[]) {
+export function buildTaskSummary(
+  snapshot: EntitySnapshot<TaskEntity>,
+  statuses: readonly TaskStatus[],
+  priorities: readonly TaskPriority[],
+) {
   const [byStatus, byPriority] = [initCounts(statuses), initCounts(priorities)];
   for (const task of snapshot.entities.values()) {
     byStatus[task.status] += 1;
     byPriority[task.priority] += 1;
   }
-  return { entityType: "task", total: snapshot.entities.size, byStatus, byPriority, activeRelationsByType: countActiveRelations(snapshot, RELATION_TYPES) };
+  return {
+    entityType: "task",
+    total: snapshot.entities.size,
+    byStatus,
+    byPriority,
+    activeRelationsByType: countActiveRelations(snapshot, RELATION_TYPES),
+  };
 }
 export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input: TaskListInput) {
   const target = input.relatedTo;
@@ -41,5 +73,7 @@ export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input:
   const ids = [...snapshot.edges.values()]
     .filter((e) => e.active && e.toId === target && e.relationType === input.relationType)
     .map((e) => `node:${e.fromId}`);
-  return ids.length ? filterTasks((await loadByIds<TaskEntity>(rt, ctx, "task", ids)).snapshot, input) : { items: [], total: 0 };
+  return ids.length
+    ? filterTasks((await loadByIds<TaskEntity>(rt, ctx, "task", ids)).snapshot, input)
+    : { items: [], total: 0 };
 }
