@@ -13,7 +13,7 @@ flowchart TD
     C_OP["contract-operations: Operations, OperationSpec, operations"]
     C_AI["contract-ai: Ai, AiStore, ai.store"]
     C_UI["contract-ui: UI Kit, страницы и компоненты"]
-    C_AUTH["contract-auth: Auth + AuthStore — план ALX-5284"]
+    C_AUTH["contract-auth: AuthStore, auth.store — active"]
     C_MCP["contract-mcp: MCP HTTP — план ALX-5285"]
     C_OTHER["event-log, queue, automation, fill, renderer, network, i18n, operation-receipt"]
   end
@@ -27,7 +27,7 @@ flowchart TD
     ST_AI["plugins/storage/ai: ai_workspace_policies / ai_budget_reservations"]
     ST_AUTO["plugins/storage/automation: automation_rules / runs / progress"]
     ST_RECEIPT["plugins/storage/operation-receipts: квитанции в eventLog"]
-    ST_AUTH["plugins/storage/auth: auth_* — план ALX-5284/5285"]
+    ST_AUTH["plugins/storage/auth: auth_* — active (auth.storage.001)"]
     QUEUE_PG["plugins/queue/pg-boss: очередь и задания"]
   end
   subgraph AuthLayer["Авторизация"]
@@ -76,8 +76,8 @@ flowchart TD
   ST_AUTO -. реализует .-> C_OTHER
   ST_RECEIPT --> C_OTHER
   QUEUE_PG -. реализует .-> C_OTHER
-  ST_AUTH -.-> C_ST
-  ST_AUTH -.-> C_AUTH
+  ST_AUTH --> C_ST
+  ST_AUTH -. реализует .-> C_AUTH
   DATA_GRAPH --> C_GR
   DATA_OPS --> C_GR
   DATA_OPS --> C_OP

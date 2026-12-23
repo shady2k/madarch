@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parent
 STAND_URL = "http://192.168.0.25:7823"
 SERVICE_ID = "service-fc1436431d1426ef647c24ea62834cb364cb3079fb4a918d8306c7de30164eee"
 MILESTONE_ID = "milestone-5fccc9bbd18e083dcadce0f17cd90263230c275b621464064f7e4cf121fea604"
-COMMIT = "6e42c17a49cfcd5672a07f84efe921750e16e406"
-COMMIT_SHORT = "6e42c17a4"
+COMMIT = "106cc03c2e956f0bd1d67935267a7a314d87d2ce"
+COMMIT_SHORT = "106cc03c2"
 NS = uuid.UUID("6f3a0f1e-8f2d-5b7a-9c4e-528600000000")
 
 
@@ -102,10 +102,10 @@ NEW_COMPONENTS = [
     ),
     dict(
         name="packages/contracts/auth",
-        title="packages/contracts/auth — Контракт Auth и AuthStore (план ALX-5284)",
+        title="packages/contracts/auth — Контракт AuthStore и токен auth.store",
         componentKind="contract",
-        status="planned",
-        description="Целевой @madarch/contract-auth (план ALX-5284, v1.0.0): Auth.authenticate(credential, audience, signal) → principalId/grantId/workspaceId/actions/types/expiresAt или отказ; AuthStore — доменные методы хранения без SQL/storage/pg. На срезе 6e42c17a4 ещё отсутствует.",
+        status="active",
+        description="@madarch/contract-auth (v1.0.0): экспортирует AuthStore, токен authStore = { name: \"auth.store\", version: \"1.0.0\" } и типы Delegation/AuthGrant; interface Auth объявлен в исходнике, но пока не экспортируется. Методы AuthStore: createLoginCode, createSession, consumeLoginCode, revokeSession, findSession, findToken, issueToken, listTokens, revokeToken, createPairing, approvePairing, rejectPairing, claimPairing; без SQL/storage/pg. Активен на срезе 106cc03c2.",
         contracts=["@madarch/contract-auth"],
     ),
     dict(
@@ -113,7 +113,7 @@ NEW_COMPONENTS = [
         title="packages/contracts/mcp — Контракт MCP Streamable HTTP (план ALX-5285)",
         componentKind="contract",
         status="planned",
-        description="Целевой @madarch/contract-mcp (план ALX-5285): mcp.http.handle(request, scopedOps) для Streamable HTTP /mcp поверх общей проверки auth.authenticate и Operations.forClient. На срезе 6e42c17a4 отсутствует.",
+        description="Целевой @madarch/contract-mcp (план ALX-5285): mcp.http.handle(request, scopedOps) для Streamable HTTP /mcp поверх общей проверки auth.authenticate и Operations.forClient. На срезе 106cc03c2 отсутствует.",
         contracts=["@madarch/contract-mcp"],
     ),
     dict(
@@ -158,10 +158,10 @@ NEW_COMPONENTS = [
     ),
     dict(
         name="plugins/storage/auth",
-        title="plugins/storage/auth — Хранилище auth_* (план ALX-5284/5285)",
+        title="plugins/storage/auth — Хранилище auth_* (auth.storage.001)",
         componentKind="plugin",
-        status="planned",
-        description="Целевой единственный владелец таблиц auth_*, миграций auth.storage.001/002 и параметризованного SQL в statements.ts; требует storage, публикует authStore. В БД только хэши секретов. На срезе 6e42c17a4 отсутствует.",
+        status="active",
+        description="@madarch/plugin-auth-storage (madarch.id auth-storage-postgres): единственный владелец таблиц auth_* и параметризованного SQL в statements.ts; миграция auth.storage.001 (auth_principals, auth_login_codes, auth_browser_sessions, auth_delegated_tokens, auth_pairing_requests). Требует storage, публикует auth.store (authStore); подключён в apps/madarch/src/main.ts и gates/storage-owners.json. auth.storage.002 (OAuth-таблицы) — план ALX-5285. В БД только хэши секретов. Активен на срезе 106cc03c2.",
         contracts=["@madarch/contract-auth", "@madarch/contract-storage"],
     ),
     dict(
@@ -170,7 +170,7 @@ NEW_COMPONENTS = [
         componentKind="plugin",
         status="active",
         description="Преобразует квитанцию операции в событие operation.receipt и добавляет через eventLog в madarch_events; собственных таблиц не имеет.",
-        contracts=[],
+        contracts=["@madarch/contract-operation-receipt", "@madarch/contract-event-log"],
     ),
     dict(
         name="plugins/queue/pg-boss",
@@ -186,14 +186,14 @@ NEW_COMPONENTS = [
         componentKind="plugin",
         status="active",
         description="Прогрессивные операции graph.read/counts/apply/schema/search/show/text и регистрация событий-операций; поиск/просмотр/текст — через @madarch/graph-query. В ALX-5284 права фильтруют данные до snapshotOf, поиска, подсчёта и пагинации.",
-        contracts=[],
+        contracts=["@madarch/contract-graph", "@madarch/contract-operations"],
     ),
     dict(
         name="plugins/auth/local",
         title="plugins/auth/local — Правила авторизации (план ALX-5284/5285)",
         componentKind="plugin",
         status="planned",
-        description="Целевой плагин правил входа, выдачи, спаривания, проверки и отзыва. Требует authStore (НЕ storage), публикует auth и операции auth.*. Импорт @madarch/contract-storage, разрешения storage/pg, SQL и statements.ts запрещены. На срезе 6e42c17a4 отсутствует.",
+        description="Целевой плагин правил входа, выдачи, спаривания, проверки и отзыва. Требует authStore (НЕ storage), публикует auth и операции auth.*. Импорт @madarch/contract-storage, разрешения storage/pg, SQL и statements.ts запрещены. На срезе 106cc03c2 отсутствует.",
         contracts=["@madarch/contract-auth", "@madarch/contract-operations"],
     ),
     dict(
@@ -202,7 +202,7 @@ NEW_COMPONENTS = [
         componentKind="plugin",
         status="active",
         description="Публикует сервис events (platformEvents) поверх queue: подписки, emit и stage доставок.",
-        contracts=["@madarch/contract-event-log", "@madarch/contract-queue"],
+        contracts=["@madarch/contract-queue"],
     ),
     dict(
         name="plugins/platform/automation",
@@ -226,7 +226,7 @@ NEW_COMPONENTS = [
         componentKind="plugin",
         status="active",
         description="Платформенный слой AI: открытие сессий провайдеров, бюджеты и резервы, отмена и права запуска через @madarch/contract-ai и ai.store. Драйвер провайдера ai.provider(\"acp\") поставляет plugins/ai/acp через тот же контракт.",
-        contracts=[],
+        contracts=["@madarch/contract-ai"],
     ),
     dict(
         name="plugins/platform/translation",
@@ -241,7 +241,7 @@ NEW_COMPONENTS = [
         title="plugins/platform/contract-validator — Валидация контрактов (план ALX-5303)",
         componentKind="plugin",
         status="planned",
-        description="Целевой системный плагин строгой декларативной валидации вызовов контрактов в режимах strict (dev/CI — все вызовы) и boundary (прод — внешняя граница и неподписанные плагины). Ядро даёт interceptor и fail-closed; модель доверия — ADR-0009 (ALX-5303). На срезе 6e42c17a4 отсутствует.",
+        description="Целевой системный плагин строгой декларативной валидации вызовов контрактов в режимах strict (dev/CI — все вызовы) и boundary (прод — внешняя граница и неподписанные плагины). Ядро даёт interceptor и fail-closed; модель доверия — ADR-0009 (ALX-5303). На срезе 106cc03c2 отсутствует.",
         contracts=["@madarch/contract-operations"],
     ),
     dict(
@@ -344,7 +344,7 @@ NEW_COMPONENTS = [
 EXISTING_UPDATES = {
     "packages/kernel": dict(
         status="active",
-        description="Микроядро композиции (срез 6e42c17a4): bootstrap, composition, activation, capabilities, lifecycle, supervisor, health, observability, tracing, effects. Без ajv/TypeBox и new Function; потолок 999 LOC в 10 файлах.",
+        description="Микроядро композиции (срез 106cc03c2): bootstrap, composition, activation, capabilities, lifecycle, supervisor, health, observability, tracing, effects. Без ajv/TypeBox и new Function; потолок 999 LOC в 10 файлах.",
     ),
     "plugins/interface/web": dict(
         status="active",
@@ -352,7 +352,7 @@ EXISTING_UPDATES = {
     ),
     "plugins/storage/postgres": dict(
         status="active",
-        description="Единственный владелец пула pg и контракта storage (срез 6e42c17a4): madarch_migrations, madarch_outbox, madarch_events; остальные плагины работают через storage и не импортируют pg.",
+        description="Единственный владелец пула pg и контракта storage (срез 106cc03c2): madarch_migrations, madarch_outbox, madarch_events; остальные плагины работают через storage и не импортируют pg.",
     ),
     "plugins/platform/operations": dict(
         status="active",
@@ -360,23 +360,23 @@ EXISTING_UPDATES = {
     ),
     "plugins/data/graph": dict(
         status="active",
-        description="Реализация Graph поверх graph.storage без TypeGraph (ADR-0007): apply/read; срез 6e42c17a4.",
+        description="Реализация Graph поверх graph.storage без TypeGraph (ADR-0007): apply/read; срез 106cc03c2.",
     ),
     "plugins/view/catalog": dict(
         status="active",
-        description="Каталог типов и плагинов через UI Kit; срез 6e42c17a4.",
+        description="Каталог типов и плагинов через UI Kit; срез 106cc03c2.",
     ),
     "plugins/view/home": dict(
         status="active",
-        description="Главная «Карта проекта» через UI Kit и operations; срез 6e42c17a4.",
+        description="Главная «Карта проекта» через UI Kit и operations; срез 106cc03c2.",
     ),
     "plugins/view/logs": dict(
         status="active",
-        description="События и логи заполнения (view.events) через UI Kit; срез 6e42c17a4.",
+        description="События и логи заполнения (view.events) через UI Kit; срез 106cc03c2.",
     ),
     "plugins/ai/acp": dict(
         status="active",
-        description="Драйвер AiProvider плагина plugins/ai/acp (@madarch/plugin-ai-acp, madarch.id ai.acp): профили ACP из MADARCH_AI_PROFILES, запуск процесса, сессия и MCP-мост; публикует ai.provider(\"acp\"). Активен на срезе 6e42c17a4, подключается в apps/madarch/src/ai.ts при заданных профилях.",
+        description="Драйвер AiProvider плагина plugins/ai/acp (@madarch/plugin-ai-acp, madarch.id ai.acp): профили ACP из MADARCH_AI_PROFILES, запуск процесса, сессия и MCP-мост; публикует ai.provider(\"acp\"). Активен на срезе 106cc03c2, подключается в apps/madarch/src/ai.ts при заданных профилях.",
     ),
 }
 
@@ -442,11 +442,11 @@ def main():
     diagram_id = "dgm-kernel-v2-plugin-boundaries"
     current_diagram = get_entity_or_none("diagram.get", {"id": diagram_id})
     diagram_patch = {
-        "title": "Карта архитектуры kernel-v2: слои, контракты и системные таблицы (6e42c17a4)",
+        "title": "Карта архитектуры kernel-v2: слои, контракты и системные таблицы (106cc03c2)",
         "format": "mermaid",
         "content": markdown("diagram.mmd"),
         "description": f"Архитектурная карта `kernel-v2` на ветке `work/kernel-v2-stand`, коммит [`{COMMIT_SHORT}`](https://github.com/shady2k/madarch/commit/{COMMIT}). Пунктир — утверждённые, но ещё не реализованные на этом срезе части (`ALX-5284`, `ALX-5285`, `ALX-5303`). Пояснение — в документе «Архитектура kernel-v2» и ADR-0008/ADR-0009.",
-        "tags": ["kernel-v2", "architecture", "boundaries", "contracts", "commit:6e42c17a4"],
+        "tags": ["kernel-v2", "architecture", "boundaries", "contracts", "commit:106cc03c2"],
     }
     if current_diagram is None:
         raise RuntimeError("diagram dgm-kernel-v2-plugin-boundaries not found")
@@ -517,13 +517,13 @@ def main():
             id="adr-0008-cli-mcp-authorization",
             identifier="ADR-0008",
             title="Авторизация CLI и MCP: Auth/AuthStore, единый владелец auth_* и закрытие наследования прав хоста",
-            summary="Контракт @madarch/contract-auth (Auth + AuthStore), хранилище plugins/storage/auth как единственный владелец auth_*, правила plugins/auth/local поверх authStore без SQL, закрытие наследования прав хоста и отказ от временной заглушки #889; MCP Streamable HTTP и OAuth 2.1 — часть ALX-5285.",
+            summary="Контракт @madarch/contract-auth (AuthStore, authStore; interface Auth пока не экспортируется), хранилище plugins/storage/auth как единственный владелец auth_*, правила plugins/auth/local поверх authStore без SQL, закрытие наследования прав хоста и отказ от временной заглушки #889; MCP Streamable HTTP и OAuth 2.1 — часть ALX-5285.",
             body=markdown("adr-0008.md"),
             tags=["kernel-v2", "auth", "cli", "mcp", "postgres", "security", "ADR-0008"],
             status="accepted",
             context="Временная заглушка #889 хранила сессии CLI/MCP в памяти процесса (Map на 24 часа), использовала HTTP Basic, MADARCH_PAIRING_APPROVAL, Bearer фиксированной длины 72 символа и наследовала права хоста. Это не переживало перезапуск и смешивало субъектов. Владелец 22.12.2026 потребовал переделать авторизацию «как положено»; ALX-5285 добавляет Streamable HTTP /mcp и OAuth 2.1.",
-            decision="Разделить ответственность по SRP: @madarch/contract-auth (Auth и AuthStore без SQL/storage/pg); plugins/storage/auth — единственный владелец таблиц auth_*, миграций auth.storage.001/002 и SQL в statements.ts, требует storage и публикует authStore; plugins/auth/local — только правила входа/выдачи/спаривания/отзыва, требует authStore (НЕ storage), публикует auth и операции auth.*, без contract-storage/SQL/statements.ts. apps/madarch только собирает сервисы и grants; без БД защищённый доступ закрыт. На каждый запрос auth.authenticate(credential, audience, signal); Operations.forClient передаёт пересечение прав субъекта и делегации; фильтрация данных графа — до snapshotOf, поиска, подсчёта и пагинации. Удалить заглушки #889 (pairing-store.ts, Basic, MADARCH_PAIRING_APPROVAL, анонимный доступ, Bearer 72, особый approve).",
-            consequences="Сессии, коды, делегированные токены, pairing и OAuth-состояния переживают перезапуск и принадлежат одному владельцу в PostgreSQL; новые интерфейсы не читают auth_* и не пишут SQL. plugins/auth/local тестируется с тестовым AuthStore без PostgreSQL. Требуется реализовать ALX-5284 (часть 1/2) и ALX-5285 (часть 2/2); на срезе 6e42c17a4 пакеты packages/contracts/auth, plugins/storage/auth, plugins/auth/local и packages/contracts/mcp ещё отсутствуют. Проверки: работа токена после рестарта, отзыв токена/прав, атомарность claim, изоляция ограниченного токена, отсутствие секретов в логах/ответах/квитанциях.",
+            decision="Разделить ответственность по SRP: @madarch/contract-auth (AuthStore/authStore и типы AuthGrant/Delegation без SQL/storage/pg; interface Auth пока не экспортируется); plugins/storage/auth — единственный владелец таблиц auth_*, миграций auth.storage.001 (реализована) / auth.storage.002 (план) и SQL в statements.ts, требует storage и публикует authStore; plugins/auth/local — только правила входа/выдачи/спаривания/отзыва, требует authStore (НЕ storage), публикует auth и операции auth.*, без contract-storage/SQL/statements.ts. apps/madarch только собирает сервисы и grants; без БД защищённый доступ закрыт. На каждый запрос auth.authenticate(credential, audience, signal); Operations.forClient передаёт пересечение прав субъекта и делегации; фильтрация данных графа — до snapshotOf, поиска, подсчёта и пагинации. Удалить заглушки #889 (pairing-store.ts, Basic, MADARCH_PAIRING_APPROVAL, анонимный доступ, Bearer 72, особый approve).",
+            consequences="Сессии, коды, делегированные токены, pairing и OAuth-состояния переживают перезапуск и принадлежат одному владельцу в PostgreSQL; новые интерфейсы не читают auth_* и не пишут SQL. plugins/auth/local тестируется с тестовым AuthStore без PostgreSQL. Требуется завершить ALX-5284 (часть 1/2) и ALX-5285 (часть 2/2); на срезе 106cc03c2 уже есть packages/contracts/auth (AuthStore/authStore) и plugins/storage/auth (миграция auth.storage.001), а plugins/auth/local, packages/contracts/mcp и auth.storage.002 ещё отсутствуют. Проверки: работа токена после рестарта, отзыв токена/прав, атомарность claim, изоляция ограниченного токена, отсутствие секретов в логах/ответах/квитанциях.",
             date="2026-12-22",
             decision_reason="Владелец 22.12.2026: «Переделывай как положено», правка границы SRP «Исправляй»; временная заглушка #889 отклонена.",
             decided_at="2026-12-22",
@@ -538,7 +538,7 @@ def main():
             status="accepted",
             context="Микроядро packages/kernel не должно тянуть ajv/TypeBox или new Function (потолок 999 LOC в 10 файлах, включая effects.ts, до 180 строк на файл), но сегодня OperationSpec принимает произвольную parse, включая parse: x => x и пустые схемы {}/any, поэтому лишнее поле { unexpected: 42 } проходит до обработчика. Внутренние вызовы подписанных системных плагинов нельзя нагружать глубокой валидацией на каждом горячем пути, но оставлять контрактный барьер только на внешней границе недостаточно.",
             decision="В packages/kernel — тонкий interceptor вокруг вызовов сервисов рядом с tracing.ts и политика доверия плагинов signed/untrusted рядом с capabilities.ts; при provide — лёгкая проверка полноты обязательных методов контракта; без ajv/TypeBox и new Function. packages/operation-spec и packages/contracts/operations перестают принимать parse: x => x, {} и any; схема операции должна быть строгой декларативной (движок выбирается для системного плагина, например предкомпилированный ajv или TypeBox, по ревью Архитектора), запрещает лишние поля и отказ при функциях, транзакциях и живых ссылках (включая stage(tx)); пользовательский validate может только дополнить проверку и отклонить данные, но не отменить валидатор. plugins/platform/contract-validator работает в strict (dev/CI — все вызовы, включая внутренние подписанные) и boundary (прод — внешние операции и неподписанные плагины на границе процесса). Fail-closed: неподписанный плагин без валидатора/изолятора не стартует (SANDBOX_UNAVAILABLE); для подписанных системных плагинов допустимо отсутствие валидатора в продакшене. In-process валидатор не изолирует враждебный код; полная изоляция (Bubblewrap + JSON IPC с лимитами и сквозным пробросом инициатора/прав через посредников, очереди и автоматизацию) — отдельный следующий этап. Ревью Архитектора до реализации обязательно.",
-            consequences="Контрактный барьер появляется до слияния PR: заглушки parse: x => x, {} и any отклоняются при регистрации, негативный тест с validate: () => true не пропускает лишнее поле. В продакшене горячие пути подписанных системных плагинов не платят за глубокую валидацию, а внешние операции и неподписанные плагины защищены. Неподписанные плагины без валидатора/изолятора не стартуют (fail-closed). Требуется ревью Архитектора (затрагиваются packages/kernel и packages/plugin-api). На срезе 6e42c17a4 plugins/platform/contract-validator и политика доверия ещё отсутствуют; это утверждённая цель ALX-5303. Песочница/IPC остаётся отдельным объёмом.",
+            consequences="Контрактный барьер появляется до слияния PR: заглушки parse: x => x, {} и any отклоняются при регистрации, негативный тест с validate: () => true не пропускает лишнее поле. В продакшене горячие пути подписанных системных плагинов не платят за глубокую валидацию, а внешние операции и неподписанные плагины защищены. Неподписанные плагины без валидатора/изолятора не стартуют (fail-closed). Требуется ревью Архитектора (затрагиваются packages/kernel и packages/plugin-api). На срезе 106cc03c2 plugins/platform/contract-validator и политика доверия ещё отсутствуют; это утверждённая цель ALX-5303. Песочница/IPC остаётся отдельным объёмом.",
             date="2026-12-22",
             decision_reason="Владелец 22.12.2026 утвердил целевую модель («Да, подходит») для задачи ALX-5303.",
             decided_at="2026-12-22",
