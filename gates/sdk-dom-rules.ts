@@ -141,7 +141,7 @@ function checkArbitrary(
 ): void {
   const line = lineOf(sf, node.getStart(sf));
   const escapesScope =
-    file.startsWith("plugins/view/") ||
+    file.startsWith("plugins/page/") ||
     file.startsWith("plugins/nav/") ||
     insideSdkComponentJsx(node, compVars, checker);
   for (const variant of extractArbitraryVariants(text)) {

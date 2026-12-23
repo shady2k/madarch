@@ -23,7 +23,6 @@ export interface UiComponentNode {
 
 export interface UiPageRoute {
   readonly prefix: string;
-  readonly arity?: number;
 }
 
 export interface UiPageDefaultRule {

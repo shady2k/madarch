@@ -37,27 +37,20 @@ async function pickDefaultPage(pages: ReadonlyMap<string, PageEntry>, env: Compo
 function matchRoutePage(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[]): PageEntry | undefined {
   const prefix = parts[0];
   if (!prefix) return undefined;
-  const matches = (route: UiPageRoute | undefined) =>
-    route?.prefix === prefix && (route.arity === undefined || route.arity === parts.length);
+  const matches = (route: UiPageRoute | undefined) => route?.prefix === prefix;
   return [...pages.values()].find(({ page }) => matches(page.route));
 }
 
-function matchLegacyObject(pages: ReadonlyMap<string, PageEntry>, opName: string, env: ComposeEnv) {
-  const matches = env.operations.filter((op) => op.name === opName && Boolean(op.entityKind));
-  return matches.length === 1 ? pages.get("object") : undefined;
-}
-
-function matchObjectEntry(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[], env: ComposeEnv) {
+function matchObjectEntry(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[]) {
   const [head, second, third] = parts;
   if (parts.length !== 3 || !second || !third) return undefined;
-  if (head === "object") return pages.get("object");
-  return head === "collection" ? matchLegacyObject(pages, second, env) : undefined;
+  return head === "object" ? pages.get("object") : undefined;
 }
 
 async function matchRouteEntry(pages: ReadonlyMap<string, PageEntry>, parts: readonly string[], env: ComposeEnv) {
   const [head, second] = parts;
   if (head === "page" && second && parts.length === 2) return pages.get(second);
-  const obj = matchObjectEntry(pages, parts, env);
+  const obj = matchObjectEntry(pages, parts);
   if (obj || head === "object") return obj;
   return head ? matchRoutePage(pages, parts) : pickDefaultPage(pages, env);
 }

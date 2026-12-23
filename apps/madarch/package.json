@@ -59,8 +59,6 @@
     "@madarch/plugin-ui-breadcrumb": "workspace:*",
     "@madarch/plugin-ui-file-card": "workspace:*",
     "@madarch/plugin-ui-log-viewer": "workspace:*",
-    "@madarch/plugin-collection": "workspace:*",
-    "@madarch/plugin-object-page": "workspace:*",
     "@madarch/plugin-page-object": "workspace:*",
     "@madarch/plugin-ui-relations": "workspace:*",
     "@madarch/plugin-page-onboarding": "workspace:*",

@@ -4,7 +4,7 @@ import { knownStrings } from "./fill-values.ts";
 import { lineOf, resolveSpec } from "./scan.ts";
 import type { Report } from "./ui-ownership-assets.ts";
 const entityDir = /^plugins\/entity\//;
-const objectPage = /^plugins\/view\/object-page\//;
+const objectPage = /^plugins\/page\/object\//;
 const trackerDir = /^plugins\/view\/tracker\//;
 const trackerPackage = /^@madarch\/plugin-(?:[\w-]+-)?tracker(?:\/|$)/;
 const slotValue = /^Ui(?:Contribution|Module|Slots|Token|ObjectExtension)$/;

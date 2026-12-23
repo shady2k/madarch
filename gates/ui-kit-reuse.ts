@@ -8,7 +8,7 @@ import { loadUiContractSymbols } from "./ui-registration.ts";
 import { jsxAttribute, isChoiceMenu, staticStrings } from "./ui-static-values.ts";
 import { checkVisualPrimitives } from "./ui-visual-primitives.ts";
 
-const SURFACE = /^plugins\/(?:view|nav)\//;
+const SURFACE = /^plugins\/(?:page|nav)\//;
 const UI_PLUGIN = /^plugins\/ui\/(?!theme-)[^/]+\//;
 const CARD_TAGS = new Set(["section", "div", "article"]);
 const SPACE_BUTTON = /\b(?:space|spaces|selectedSpace|setSelectedSpace|spaceOptions)\b/i;

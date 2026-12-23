@@ -56,8 +56,6 @@ const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> =
   "plugins/page/onboarding": ["page.onboarding"],
   "plugins/page/settings": ["page.settings"],
   "plugins/page/sources": ["page.sources"],
-  "plugins/view/collection": ["view.collection"],
-  "plugins/view/object-page": ["view.object"],
 };
 
 export function approvedComponentIds(pkg: string): ReadonlySet<string> | undefined {

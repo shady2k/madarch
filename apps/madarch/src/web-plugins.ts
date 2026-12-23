@@ -1,4 +1,3 @@
-import { OBJECT_STATUS_VARIANTS, STATUS_VARIANTS, TABLE_CONFIG } from "./web-view-config.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
@@ -49,9 +48,7 @@ import { createReadingContent, readingContentUi } from "@madarch/plugin-ui-readi
 import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
 import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
 import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
-import { createCollection, collectionUi } from "@madarch/plugin-collection";
 import { createPageObject, pageObjectUi } from "@madarch/plugin-page-object";
-import { createObjectPage, objectPageUi } from "@madarch/plugin-object-page";
 import { createRelations, relationsUi } from "@madarch/plugin-ui-relations";
 import { createOnboarding, onboardingUi } from "@madarch/plugin-page-onboarding";
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
@@ -114,27 +111,7 @@ const UI_ENTRIES = [
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
-  [
-    collectionUi,
-    () =>
-      createCollection().withNodeProps(collectionUi.name, {
-        table: TABLE_CONFIG,
-        statusVariants: STATUS_VARIANTS,
-        presentation: views.catalog.presentation,
-      }),
-  ],
   [pageObjectUi, createPageObject],
-  [
-    objectPageUi,
-    () =>
-      createObjectPage().withNodeProps("view.object", {
-        evidencePanel: views.evidencePanel,
-        statusVariants: OBJECT_STATUS_VARIANTS,
-        statusField: TABLE_CONFIG.statusField,
-        presentation: views.catalog.presentation,
-        collections: views.catalog.collections,
-      }),
-  ],
   [relationsUi, createRelations],
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],

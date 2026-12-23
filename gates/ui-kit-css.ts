@@ -4,8 +4,8 @@ import path from "node:path";
 // Reserve these container classes for their corresponding view or navigation roots.
 export const ROOT_HOOKS: Readonly<Record<string, string>> = {
   "plugins/nav/sidebar": "ui-sidebar",
-  "plugins/view/collection": "ui-collection-view",
   "plugins/page/home": "ui-home-view",
+  "plugins/page/object": "ui-object-page",
   "plugins/page/onboarding": "ui-onboarding-view",
 };
 

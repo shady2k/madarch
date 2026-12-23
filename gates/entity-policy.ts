@@ -144,8 +144,6 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
     ...wave2PluginSpecs(ui, cob, react),
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
     ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
-    ["plugins/view/collection", "@madarch/plugin-collection", "createCollection,collectionUi", ui, react],
-    ["plugins/view/object-page", "@madarch/plugin-object-page", "createObjectPage,objectPageUi", ui, react],
     ...COMPOSITE_UI_PLUGINS.map(
       ([dir, pascal, token]) =>
         [`plugins/ui/${dir}`, `@madarch/plugin-ui-${dir}`, `create${pascal},${token}`, ui, react] as const,
