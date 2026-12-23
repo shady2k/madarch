@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Auth, AuthGrant, AuthStore } from "@madarch/contract-auth";
 import { actions, text, types, validateDelegation } from "./credentials.ts";
-import { createOAuthService, validUri } from "./oauth.ts";
+import { createOAuthService, validResource } from "./oauth.ts";
 const secret = (kind: string) => `${kind}.${randomBytes(32).toString("base64url")}`;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const matches = (value: string, kind: string) =>
@@ -33,7 +33,7 @@ const validClient = (g: AuthGrant | undefined) =>
   actions(g.actions) &&
   types(g.types) &&
   Date.parse(g.expiresAt) > Date.now() &&
-  (g.resource === undefined || validUri(g.resource));
+  (g.resource === undefined || validResource(g.resource));
 function sessions(
   s: AuthStore,
 ): Pick<Auth, "authenticate" | "createLoginCode" | "openLocalSession" | "login" | "logout"> {

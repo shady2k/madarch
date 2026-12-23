@@ -48,29 +48,35 @@ async function setupCode(svc: Auth, sig: AbortSignal) {
     },
     sig,
   );
-  return { client, code, ws, ex: { code, clientId: client.id, redirectUri: REDIR, resource: RES, codeVerifier: VER } };
+  return { client, code, ex: { code, clientId: client.id, redirectUri: REDIR, resource: RES, codeVerifier: VER } };
+}
+async function updateSql(name: string, sql: string, params: readonly unknown[]) {
+  const res = await withStorage(name, 1, (db) => db.transaction(NO_ABORT(), (tx) => tx.query(sql, params)));
+  expect(res.outcome).toBe("committed");
 }
 async function assertHashOnly(code: string, tok: OAuthTokens, sig: AbortSignal) {
   await withStorage("oauth_hash_check", 1, async (db) => {
     const res = await db.transaction(sig, async (tx) => {
-      const pairs = [
-        ["auth_oauth_codes", sha(code)],
-        ["auth_access_tokens", sha(tok.accessToken)],
-        ["auth_refresh_tokens", sha(tok.refreshToken)],
-        ["auth_access_tokens", tok.accessToken],
+      const rows = [
+        ["auth_oauth_codes", sha(code), 1],
+        ["auth_oauth_codes", code, 0],
+        ["auth_access_tokens", sha(tok.accessToken), 1],
+        ["auth_access_tokens", tok.accessToken, 0],
+        ["auth_refresh_tokens", sha(tok.refreshToken), 1],
+        ["auth_refresh_tokens", tok.refreshToken, 0],
       ] as const;
       const counts: number[] = [];
-      for (const [t, v] of pairs)
+      for (const [t, v] of rows)
         counts.push((await tx.query(`SELECT secret_hash FROM ${t} WHERE secret_hash = $1`, [v])).rows.length);
       return counts;
     });
     expect(res.outcome).toBe("committed");
-    if (res.outcome === "committed") expect(res.value).toEqual([1, 1, 1, 0]);
+    if (res.outcome === "committed") expect(res.value).toEqual([1, 0, 1, 0, 1, 0]);
   });
 }
 test("PG OAuth store consumes codes atomically under race and stores only hashes", async () => {
   const { code, tok } = await withAuth(async (svc, sig) => {
-    const { code, ws, ex } = await setupCode(svc, sig);
+    const { code, ex } = await setupCode(svc, sig);
     expect(await svc.exchangeOAuthCode({ ...ex, codeVerifier: "x".repeat(48) }, sig)).toBeUndefined();
     const wins = (await Promise.all([svc.exchangeOAuthCode(ex, sig), svc.exchangeOAuthCode(ex, sig)])).filter(
       (t): t is OAuthTokens => t !== undefined,
@@ -78,7 +84,8 @@ test("PG OAuth store consumes codes atomically under race and stores only hashes
     expect(wins).toHaveLength(1);
     const tok = wins[0];
     if (!tok) throw new Error("Expected winning token");
-    expect(await svc.authenticate(tok.accessToken, "client", sig)).toMatchObject({ workspaceId: ws, resource: RES });
+    const grant = await svc.authenticate(tok.accessToken, "client", sig);
+    expect(grant).toMatchObject({ grantId: tok.grantId, resource: RES });
     return { code, tok };
   });
   await assertHashOnly(code, tok, NO_ABORT());
@@ -89,32 +96,62 @@ test("PG refresh rotation narrows without widening and replay revokes entire fam
     const t1 = await svc.exchangeOAuthCode(ex, sig);
     if (!t1) throw new Error("Expected initial tokens");
     const base = { refreshToken: t1.refreshToken, clientId: client.id, resource: RES };
+    expect(await svc.authenticate(t1.accessToken, "client", sig)).toMatchObject({ grantId: t1.grantId });
+    expect(await svc.rotateOAuthToken({ ...base, clientId: crypto.randomUUID() }, sig)).toBeUndefined();
+    expect(await svc.rotateOAuthToken({ ...base, resource: "https://other.example/mcp" }, sig)).toBeUndefined();
+    expect(await svc.authenticate(t1.accessToken, "client", sig)).toMatchObject({ grantId: t1.grantId });
     expect(await svc.rotateOAuthToken({ ...base, actions: ["delete"] }, sig)).toBeUndefined();
     const t2 = await svc.rotateOAuthToken({ ...base, actions: ["read"], types: ["adr"] }, sig);
     if (!t2) throw new Error("Expected rotated tokens");
-    expect(await svc.authenticate(t2.accessToken, "client", sig)).toMatchObject({ actions: ["read"], types: ["adr"] });
+    expect(t2.grantId).toBe(t1.grantId);
+    expect(await svc.authenticate(t2.accessToken, "client", sig)).toMatchObject({
+      grantId: t1.grantId,
+      actions: ["read"],
+      types: ["adr"],
+    });
+    expect(await svc.rotateOAuthToken({ ...base, clientId: crypto.randomUUID() }, sig)).toBeUndefined();
+    expect(await svc.rotateOAuthToken({ ...base, resource: "https://other.example/mcp" }, sig)).toBeUndefined();
+    expect(await svc.authenticate(t2.accessToken, "client", sig)).toMatchObject({ grantId: t1.grantId });
     expect(await svc.rotateOAuthToken(base, sig)).toBeUndefined();
     expect(await svc.authenticate(t2.accessToken, "client", sig)).toBeUndefined();
     expect(await svc.rotateOAuthToken({ ...base, refreshToken: t2.refreshToken }, sig)).toBeUndefined();
   }));
-test("PG OAuth store enforces expiration and revocation", () =>
+test("PG OAuth store enforces code, access, and refresh expiration and revocation", () =>
   withAuth(async (svc, sig) => {
-    const { client, ex } = await setupCode(svc, sig);
-    const tok = await svc.exchangeOAuthCode(ex, sig);
-    if (!tok) throw new Error("Expected tokens");
-    await withStorage("oauth_expire", 1, (db) =>
-      db.transaction(sig, (tx) =>
-        tx.query(
-          "UPDATE auth_access_tokens SET expires_at = created_at + interval '1 millisecond' WHERE secret_hash = $1",
-          [sha(tok.accessToken)],
-        ),
-      ),
+    const { ex } = await setupCode(svc, sig);
+    await updateSql(
+      "oauth_code_expire",
+      "UPDATE auth_oauth_codes SET expires_at = clock_timestamp() - interval '1 second' WHERE secret_hash = $1",
+      [sha(ex.code)],
     );
-    await new Promise((r) => setTimeout(r, 10));
+    expect(await svc.exchangeOAuthCode(ex, sig)).toBeUndefined();
+    const live = await setupCode(svc, sig);
+    const tok = await svc.exchangeOAuthCode(live.ex, sig);
+    if (!tok) throw new Error("Expected tokens");
+    await updateSql(
+      "oauth_access_expire",
+      `UPDATE auth_access_tokens SET created_at = clock_timestamp() - interval '2 seconds',
+        expires_at = clock_timestamp() - interval '1 second' WHERE secret_hash = $1`,
+      [sha(tok.accessToken)],
+    );
     expect(await svc.authenticate(tok.accessToken, "client", sig)).toBeUndefined();
-    expect(await svc.revokeOAuthToken(tok.refreshToken, "wrong-client", sig)).toBe(false);
-    expect(await svc.revokeOAuthToken(tok.refreshToken, client.id, sig)).toBe(true);
+    await updateSql(
+      "oauth_refresh_expire",
+      `UPDATE auth_refresh_tokens SET created_at = clock_timestamp() - interval '2 seconds',
+        expires_at = clock_timestamp() - interval '1 second' WHERE secret_hash = $1`,
+      [sha(tok.refreshToken)],
+    );
+    const rot = { refreshToken: tok.refreshToken, clientId: live.client.id, resource: RES };
+    expect(await svc.rotateOAuthToken(rot, sig)).toBeUndefined();
+    const active = await setupCode(svc, sig);
+    const current = await svc.exchangeOAuthCode(active.ex, sig);
+    if (!current) throw new Error("Expected active tokens");
+    expect(await svc.revokeOAuthToken(current.refreshToken, "wrong-client", sig)).toBe(false);
+    expect(await svc.revokeOAuthToken(current.refreshToken, active.client.id, sig)).toBe(true);
     expect(
-      await svc.rotateOAuthToken({ refreshToken: tok.refreshToken, clientId: client.id, resource: RES }, sig),
+      await svc.rotateOAuthToken(
+        { refreshToken: current.refreshToken, clientId: active.client.id, resource: RES },
+        sig,
+      ),
     ).toBeUndefined();
   }));
