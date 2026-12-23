@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiInputProps } from "@madarch/contract-ui";
+import { SECTION_TITLE_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 import type { CatalogSource, PluginEntry } from "./model.ts";
 const FILTER_CYCLE = ["all", "enabled", "disabled"] as const;
@@ -78,10 +79,8 @@ export function EntityPluginsSection(p: {
     setFilter(FILTER_CYCLE[(FILTER_CYCLE.indexOf(filter) + 1) % FILTER_CYCLE.length] ?? "all");
   };
   return (
-    <section className="order-2 mt-7 min-w-0 max-[900px]:mt-2">
-      <h2 className="m-0 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
-        {t("entity-plugins")}
-      </h2>
+    <section className="mt-7 min-w-0">
+      <h2 className={SECTION_TITLE_CLS}>{t("entity-plugins")}</h2>
       <p className="mb-3 mt-1 text-[var(--fs-body)] text-secondary">{t("entity-plugins-desc")}</p>
       <PluginToolbar
         context={p.context}
@@ -112,10 +111,8 @@ export function CatalogsAside({
   const Button = context.component<UiButtonProps>("ui.button");
   const addReasonId = useId();
   return (
-    <aside className="pref-side order-1 min-w-0 [overflow-wrap:anywhere] max-[900px]:py-4 min-[901px]:border-l min-[901px]:border-line min-[901px]:pl-7">
-      <h2 className="m-0 text-[var(--fs-h2)] font-semibold text-ink [font-family:var(--font-serif)]">
-        {t("catalogs")}
-      </h2>
+    <aside className="pref-side mt-7 min-w-0 [overflow-wrap:anywhere]">
+      <h2 className={SECTION_TITLE_CLS}>{t("catalogs")}</h2>
       <div className="border-b border-line py-3.5 max-[900px]:py-2">
         <div className="text-[var(--fs-body)] font-medium text-ink">{t("builtin-catalog")}</div>
         <p className="mb-0 mt-1 text-[var(--fs-small)] text-secondary">{t("builtin-catalog-desc")}</p>

@@ -56,16 +56,11 @@ function AdminPanel({
   const Skeleton = context.component("ui.skeleton");
   if (!data) return <Skeleton label={t("loading")} />;
   return (
-    <div
-      role="tabpanel"
-      className="pref-wrap mt-4 flex flex-col gap-0 min-[901px]:mt-5 min-[901px]:grid min-[901px]:grid-cols-[minmax(0,1.9fr)_minmax(240px,1fr)] min-[901px]:items-start min-[901px]:gap-[50px]"
-    >
-      <div className="contents min-[901px]:block min-[901px]:min-w-0">
-        <WorkspaceSection context={context} workspace={data.workspace} template={data.template} onSaved={onSaved} />
-        <EntityPluginsSection context={context} plugins={data.plugins} />
-      </div>
-      <CatalogsAside context={context} sources={data.sources} />
+    <div role="tabpanel" className="pref-wrap mt-4 flex min-w-0 flex-col gap-0 min-[901px]:mt-5">
+      <WorkspaceSection context={context} workspace={data.workspace} template={data.template} onSaved={onSaved} />
       <PairingForm context={context} />
+      <EntityPluginsSection context={context} plugins={data.plugins} />
+      <CatalogsAside context={context} sources={data.sources} />
     </div>
   );
 }
