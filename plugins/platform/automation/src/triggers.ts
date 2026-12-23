@@ -1,14 +1,12 @@
 import type { AutomationRule, AutomationStore } from "@madarch/contract-automation";
 import type { Delivery, Queue } from "@madarch/contract-queue";
 import { CronExpressionParser } from "cron-parser";
-
 export type Broker = { store: AutomationStore; queue: Queue; translations?: boolean };
 export const RUN = "automation.run";
 export const CRON = "automation.schedule";
 export const TRANSLATION_EVENT = "translation.event";
 export const TRANSLATION_RUN = "translation.run";
 const identity = (rule: AutomationRule) => [rule.ruleId, rule.revision];
-
 export function nextOccurrence(rule: AutomationRule, after: string): Delivery | undefined {
   if (!("cron" in rule.trigger)) return;
   const { cron, timeZone } = rule.trigger;
@@ -22,7 +20,6 @@ export function nextOccurrence(rule: AutomationRule, after: string): Delivery | 
   };
   return { channel: "automation", subscriptionId: CRON, event, notBefore: at };
 }
-
 export async function enqueueRun(
   { store, queue }: Broker,
   rule: AutomationRule,
@@ -52,7 +49,6 @@ export async function enqueueRun(
   if (await store.queueRun(run, (tx) => queue.stage(tx, [job]), signal, delivery?.notBefore)) return run;
   return undefined;
 }
-
 async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonly unknown[], signal: AbortSignal) {
   const [id, revision] = payload;
   if (typeof id !== "string") return;
