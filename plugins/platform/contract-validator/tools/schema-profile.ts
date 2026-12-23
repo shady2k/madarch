@@ -1,27 +1,9 @@
 import { assertJsonData } from "../src/json-data.ts";
-import { isRecord } from "../src/profile.ts";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 type SchemaType = "object" | "array" | "string" | "integer" | "number" | "boolean" | "null";
-
-interface ClosedSchema {
-  readonly type: SchemaType;
-  readonly description?: string;
-  readonly enum?: readonly unknown[];
-  readonly properties?: Readonly<Record<string, ClosedSchema>>;
-  readonly required?: readonly string[];
-  readonly additionalProperties?: false;
-  readonly items?: ClosedSchema;
-  readonly minItems?: number;
-  readonly maxItems?: number;
-  readonly minLength?: number;
-  readonly maxLength?: number;
-  readonly pattern?: string;
-  readonly minimum?: number;
-  readonly maximum?: number;
-  readonly exclusiveMinimum?: number;
-  readonly exclusiveMaximum?: number;
-  readonly multipleOf?: number;
-}
 
 const TYPES = new Set<SchemaType>(["object", "array", "string", "integer", "number", "boolean", "null"]);
 const COMMON = ["type", "description", "enum"];
@@ -40,8 +22,12 @@ function fail(path: string, message: string): never {
 }
 
 function schemaType(record: Record<string, unknown>, path: string): SchemaType {
-  const type = record.type;
-  if (typeof type !== "string" || !TYPES.has(type as SchemaType)) fail(path, ` must declare one closed profile type`);
+  const type: unknown =
+    Array.isArray(record.type) && record.type.length === 2 && record.type.includes("null")
+      ? record.type.find((part: unknown) => part !== "null")
+      : record.type;
+  if (typeof type !== "string" || !TYPES.has(type as SchemaType))
+    fail(`${path}.type`, " must declare one closed profile type, optionally nullable");
   return type as SchemaType;
 }
 
@@ -103,7 +89,10 @@ function readProperties(record: Record<string, unknown>, path: string): Record<s
   const properties = record.properties;
   if (properties === undefined) return undefined;
   if (!isRecord(properties)) fail(`${path}.properties`, " must be a plain object map");
-  for (const [key, value] of Object.entries(properties)) validateSchema(value, `${path}.properties.${key}`);
+  for (const [key, value] of Object.entries(properties)) {
+    if (key === "__proto__") fail(`${path}.properties.${key}`, " is not supported by standalone Ajv");
+    validateSchema(value, `${path}.properties.${key}`);
+  }
   return properties;
 }
 
@@ -139,7 +128,14 @@ function assertStringProfile(record: Record<string, unknown>, path: string): voi
   assertNonNegativeInteger(record, "minLength", path);
   assertNonNegativeInteger(record, "maxLength", path);
   assertRange(record, "minLength", "maxLength", path);
-  if (record.pattern !== undefined && typeof record.pattern !== "string") fail(`${path}.pattern`, " must be a string");
+  const pattern = record.pattern;
+  if (pattern === undefined) return;
+  if (typeof pattern !== "string") fail(`${path}.pattern`, " must be a string");
+  try {
+    new RegExp(pattern, "u");
+  } catch {
+    fail(`${path}.pattern`, " must be a valid Unicode pattern");
+  }
 }
 
 function assertNumberProfile(record: Record<string, unknown>, path: string): void {
@@ -162,16 +158,28 @@ const PROFILE_CHECK: Readonly<
   null: undefined,
 };
 
+function assertUnion(value: Record<string, unknown>, path: string): void {
+  assertKnownKeys(value, ["anyOf", "description"], path);
+  const branches = value.anyOf;
+  if (!isUnknownArray(branches) || branches.length === 0) fail(`${path}.anyOf`, " must be a non-empty array");
+  for (const [index, branch] of branches.entries()) validateSchema(branch, `${path}.anyOf[${String(index)}]`);
+}
+
 function validateSchema(value: unknown, path: string): void {
   if (!isRecord(value)) fail(path, " must be a closed object schema");
-  const type = schemaType(value, path);
-  assertKnownKeys(value, TYPE_KEYS[type], path);
   if (value.description !== undefined && typeof value.description !== "string")
     fail(`${path}.description`, " must be a string");
+  if (Object.hasOwn(value, "anyOf")) {
+    assertUnion(value, path);
+    return;
+  }
+  const type = schemaType(value, path);
+  assertKnownKeys(value, TYPE_KEYS[type], path);
   assertEnum(value, path);
   PROFILE_CHECK[type]?.(value, path);
 }
 
-export function assertClosedSchema(value: unknown, path = "$"): asserts value is ClosedSchema {
+export function assertClosedSchema(value: unknown, path = "$"): void {
+  assertJsonData(value, path);
   validateSchema(value, path);
 }
