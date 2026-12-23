@@ -114,6 +114,7 @@ export async function translateEntityRecord(
   signal?: AbortSignal,
   context?: GraphCallContext,
 ): Promise<TranslateRecordOutcome> {
+  abortIfNeeded(signal);
   const lang = canonicalizeLocale(input.targetLang);
   const prepared = await prepare(deps, input, lang, context, signal);
   if ("outcome" in prepared) return prepared.outcome;

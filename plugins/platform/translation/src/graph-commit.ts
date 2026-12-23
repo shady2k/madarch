@@ -1,3 +1,4 @@
+import { canonicalizeLocale } from "./digest.ts";
 import type { GraphCallContext } from "./call.ts";
 import { sha256Hex, sourceLanguage } from "./digest.ts";
 import { validateGraphTranslation } from "./field-guard.ts";
@@ -116,7 +117,9 @@ export async function commitTranslatedFields(params: CommitParams): Promise<Appl
         lang: params.lang,
         fields: applied.fields,
         expectedRevision: snapshotRevision(snapshot),
-        ...(params.context?.requestId ? { requestId: params.context.requestId } : {}),
+        ...(params.context?.requestId
+          ? { requestId: `${params.context.requestId}:${canonicalizeLocale(params.lang)}` }
+          : {}),
       },
       { ...params.context, sourceVersion: params.record.sourceVersion },
     );

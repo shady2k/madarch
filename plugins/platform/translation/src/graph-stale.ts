@@ -48,7 +48,7 @@ async function writeStaleAttempt(
       lang,
       fields: next.fields,
       expectedRevision: current.revision,
-      ...(context?.requestId ? { requestId: context.requestId } : {}),
+      ...(context?.requestId ? { requestId: `${context.requestId}:stale:${lang}` } : {}),
     },
     { ...context, sourceVersion: record.sourceVersion },
   );
