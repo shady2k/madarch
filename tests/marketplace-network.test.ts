@@ -17,6 +17,7 @@ import {
 } from "../packages/contracts/network/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
@@ -162,9 +163,10 @@ function invokeAddSource(kernel: ReturnType<typeof createKernel>, input: unknown
       opaque: undefined,
       signal: new AbortController().signal,
     };
-    const schema = spec.inputSchema;
-    if (typeof schema.parse !== "function") throw new Error("Expected legacy schema");
-    return spec.handler((schema.parse as (input: unknown) => unknown).call(schema, input), ctx);
+    const assertInput = createContractValidator().compile(spec.inputSchema);
+    assertInput(input);
+    if (spec.validate && !spec.validate(input)) throw new Error("Invalid input");
+    return spec.handler(input, ctx);
   });
 }
 

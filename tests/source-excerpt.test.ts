@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -39,6 +40,7 @@ async function start(git = createGitSource(process.cwd())) {
       git,
       createSourceExcerpt(),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [],
         allowRegistration: true,

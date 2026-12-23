@@ -1,4 +1,5 @@
 import { type FieldInput, parseRead, parseWrite, type WriteInput } from "./owner-parse.ts";
+import { translationReadSchema } from "./translation.operation-schemas.ts";
 import {
   checkedFields,
   type Ctx,
@@ -74,7 +75,11 @@ function baseSpec(prefix: string, mode: "read" | "write", description: string) {
 function readSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
   return {
     ...baseSpec(prefix, "read", `Read ${prefix} source fields or overlay for a locale`),
-    inputSchema: { parse: parseRead },
+    inputSchema: translationReadSchema,
+    validate: (raw) => {
+      parseRead(raw);
+      return true;
+    },
     inputDescription: "Object with id and optional locale (BCP 47); source record is returned without locale",
     inputExample: { id: "entity-id", locale: "ru" },
     handler: async (raw, context) => {

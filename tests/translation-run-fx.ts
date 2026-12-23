@@ -1,4 +1,5 @@
 import { AiError, type RunPrincipal } from "../packages/contracts/ai/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import {
   operations as operationsToken,
@@ -110,6 +111,7 @@ function makeKernel(host: Host, settings: { languages: string[] }, ai: Translati
   const ruleHost = (authority: { workspaceId: string; principalId: string }) =>
     authority.workspaceId === "ws" && authority.principalId === "alice" ? host : undefined;
   const operations = createOperations({
+        validator: createContractValidator(),
     host,
     ruleHost,
     providers: [
