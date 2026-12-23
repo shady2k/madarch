@@ -3,7 +3,9 @@ interface ServiceContract {
   readonly requiredMethods?: readonly string[];
   readonly nested?: readonly string[];
   readonly facades?: readonly string[];
-  readonly controls?: Readonly<Record<string, Readonly<Record<number, "signal" | "callback" | "handle">>>>;
+  readonly controls?: Readonly<
+    Record<string, Readonly<Record<number, "signal" | "callback" | "handle" | "operation-provider">>>
+  >;
 }
 export type ServiceToken<T> = {
   readonly name: string;

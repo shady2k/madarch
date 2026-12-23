@@ -35,7 +35,14 @@ function compile(schema: unknown): (input: unknown) => void {
 function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown): boolean {
   if (kind === "signal") return value instanceof AbortSignal;
   if (kind === "callback") return typeof value === "function";
-  return kind === "handle" && typeof value === "symbol";
+  if (kind === "handle") return typeof value === "symbol";
+  // The registry validates this host-only declaration (which carries legacy parsers and handlers).
+  return (
+    kind === "operation-provider" &&
+    !!value &&
+    typeof value === "object" &&
+    Array.isArray((value as { operations?: unknown }).operations)
+  );
 }
 
 /** @public */
