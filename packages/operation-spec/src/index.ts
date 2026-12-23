@@ -37,12 +37,14 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
   const ex = s.inputExample === undefined ? undefined : cloneEx(s.name, s.inputExample);
   const col = s.collection && s.mode !== "write" ? cloneEx(s.name, s.collection) : undefined;
+  const loc = s.locales === undefined ? undefined : cloneEx(s.name, s.locales);
   const optional = {
     entityKind: s.entityKind,
     objectRole: s.objectRole,
     inputDescription: s.inputDescription,
     inputExample: ex,
     collection: col,
+    locales: loc,
   };
   const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
   return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });

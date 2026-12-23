@@ -7,6 +7,7 @@ import type {
   UiReactComponentProps,
   UiSkeletonProps,
 } from "@madarch/contract-ui";
+import { categoryFacet, classifyEvent, DEFAULT_CATEGORY_VALUE, parseEnabledCategories } from "./categories.ts";
 import { isEventItem, toFeedItem, topicFacets, type EventItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
 import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
@@ -51,10 +52,11 @@ async function fetchFeed(ctx: UiComponentContext, names: Names, { op, limit, top
   return extra.length ? mergeFeeds([raw, ...(await Promise.all(extra.map((id) => call(id))))], limit) : raw;
 }
 function useEventFeed(ctx: UiComponentContext, { enabled, op, limit }: FeedCfg, namesRef: { current: Names }) {
-  const [[query, setQuery], [topic, setTopic], [tick, setTick]] = [useState(""), useState(""), useState(0)];
+  const [[query, setQuery], [topic, setTopic]] = [useState(""), useState("")];
+  const [[categories, setCategories], [tick, setTick]] = [useState(DEFAULT_CATEGORY_VALUE), useState(0)];
   const [state, setState] = useState<State>({ items: [], status: "loading" });
   const [reqId, ctrl, busy] = [useRef(0), useRef<AbortController | null>(null), useRef(false)];
-  const filtered = Boolean(topic || query.trim());
+  const filtered = Boolean(topic || query.trim() || categories !== DEFAULT_CATEGORY_VALUE);
   const load = useCallback(
     async (cursor?: string) => {
       if (!enabled || (cursor && busy.current)) return;
@@ -80,12 +82,13 @@ function useEventFeed(ctx: UiComponentContext, { enabled, op, limit }: FeedCfg, 
   const reset = () => {
     setQuery("");
     setTopic("");
+    setCategories(DEFAULT_CATEGORY_VALUE);
   };
   const refresh = () => {
     setTick((n) => n + 1);
     void load();
   };
-  return { query, topic, setQuery, setTopic, state, load, refresh, reset, tick, filtered };
+  return { query, topic, categories, setQuery, setTopic, setCategories, state, load, refresh, reset, tick, filtered };
 }
 function EventHeader({
   ctx,
@@ -115,12 +118,14 @@ function EventHeader({
   );
 }
 type BodyProps = { ctx: UiComponentContext; enabled: boolean; feed: ReturnType<typeof useEventFeed>; names: Names };
-function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, names }: BodyProps) {
+function EventFeedBody({ ctx, enabled, feed: { state, filtered, categories, load, reset }, names }: BodyProps) {
   const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const LogViewer = ctx.component("ui.log-viewer");
   if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
   if (state.status === "loading") return <Skeleton label={t("loading")} />;
+  const allowed = parseEnabledCategories(categories);
+  const visible = state.items.filter((item) => allowed.has(classifyEvent(item)));
   const more = state.cursor
     ? {
         loadMoreLabel: t("load-more"),
@@ -130,7 +135,7 @@ function EventFeedBody({ ctx, enabled, feed: { state, filtered, load, reset }, n
     : {};
   return (
     <LogViewer
-      feed={state.items.map((item) => toFeedItem(ctx, item, names))}
+      feed={visible.map((item) => toFeedItem(ctx, item, names))}
       filtered={filtered}
       emptyTitle={t("events-empty-title")}
       emptyDescription={t("events-empty")}
@@ -158,12 +163,13 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
         <FilterBar
           collapsible
           placeholder={t("search-placeholder")}
-          facets={topicFacets()}
+          facets={[categoryFacet(), ...topicFacets()]}
           query={feed.query}
-          selected={{ topic: feed.topic }}
+          selected={{ category: feed.categories, topic: feed.topic }}
           onChange={({ query, facets }: { query: string; facets: Readonly<Record<string, string>> }) => {
             feed.setQuery(query);
             feed.setTopic(facets.topic ?? "");
+            feed.setCategories(facets.category ?? DEFAULT_CATEGORY_VALUE);
           }}
         />
       ) : null}

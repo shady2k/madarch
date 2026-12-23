@@ -35,12 +35,14 @@ export interface OperationSpec extends OperationMetadata {
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
+export type OperationLocales = Readonly<Record<string, Readonly<{ readonly title: string }>>>;
 interface OperationMetadata {
   readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
+  readonly locales?: OperationLocales;
 }
 export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;
