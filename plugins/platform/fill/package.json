@@ -16,7 +16,20 @@
   "madarch": {
     "id": "fill",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "source.git",
+        "version": "1.0.0"
+      }
+    ],
+    "provides": [
+      {
+        "name": "fill",
+        "version": "1.0.0"
+      }
     ]
   }
 }

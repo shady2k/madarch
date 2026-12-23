@@ -64,11 +64,11 @@ export function runtimePluginPolicy(mode: Mode, serve: boolean) {
   const defaults = defaultPlugins(mode, serve);
   for (const id of required.keys()) defaults.delete(id);
   const available = new Set([...required.keys(), ...defaults]);
-  const dependencies = new Map<string, readonly string[]>([
-    ["translation", ["graph"]],
-    ["fill", ["source.git"]],
-    ["source-excerpt", ["source.git", "graph"]],
-    ["automation-operations", ["automation-runtime"]],
-  ]);
-  return { required, available, defaults, dependencies };
+  return {
+    required,
+    available,
+    defaults,
+    storageReady: (id: string, contract: { readonly name: string }) =>
+      id === "postgres" && contract.name === "storage" && mode === "postgres",
+  };
 }
