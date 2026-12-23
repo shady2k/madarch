@@ -1,6 +1,7 @@
 {
   "no-matching-records": "Нет подходящих записей.",
   "details": "Подробности",
+  "copy-key": "Скопировать ключ",
   "records_few": "{{count}} записи",
   "records_many": "{{count}} записей",
   "records_one": "{{count}} запись",

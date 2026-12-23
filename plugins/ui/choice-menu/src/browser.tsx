@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import {
   cn,
@@ -14,6 +14,32 @@ const CONTENT_CLASS =
 
 const ITEM_CLASS =
   "relative flex min-w-0 cursor-pointer select-none items-start gap-2 rounded-[var(--radius-control)] py-1.5 pl-7 pr-2.5 text-small text-ink whitespace-normal break-words [overflow-wrap:anywhere] outline-none focus:bg-[var(--surface-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
+
+function ChoiceMenuItem({
+  option,
+  testId,
+  Icon,
+}: {
+  readonly option: UiChoiceMenuProps["options"][number];
+  readonly testId?: string;
+  readonly Icon: ReturnType<UiComponentContext["component"]>;
+}): ReactElement {
+  return (
+    <Fragment>
+      {option.separatorBefore ? <DropdownMenuPrimitive.Separator className="my-1 h-px bg-line" /> : null}
+      <DropdownMenuPrimitive.RadioItem
+        value={option.value}
+        data-testid={testId === undefined ? undefined : `${testId}-${option.value}`}
+        className={ITEM_CLASS}
+      >
+        <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 top-2 inline-flex items-center">
+          <Icon name="check" size={14} />
+        </DropdownMenuPrimitive.ItemIndicator>
+        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{option.label}</span>
+      </DropdownMenuPrimitive.RadioItem>
+    </Fragment>
+  );
+}
 
 function ChoiceMenuList({
   context,
@@ -37,17 +63,12 @@ function ChoiceMenuList({
         <DropdownMenuPrimitive.Separator className="my-1 h-px bg-line" />
         <DropdownMenuPrimitive.RadioGroup value={raw.value} onValueChange={raw.onChange}>
           {raw.options.map((option) => (
-            <DropdownMenuPrimitive.RadioItem
+            <ChoiceMenuItem
               key={option.value}
-              value={option.value}
-              data-testid={raw.testId === undefined ? undefined : `${raw.testId}-${option.value}`}
-              className={ITEM_CLASS}
-            >
-              <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 top-2 inline-flex items-center">
-                <Icon name="check" size={14} />
-              </DropdownMenuPrimitive.ItemIndicator>
-              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{option.label}</span>
-            </DropdownMenuPrimitive.RadioItem>
+              option={option}
+              Icon={Icon}
+              {...(raw.testId !== undefined ? { testId: raw.testId } : {})}
+            />
           ))}
         </DropdownMenuPrimitive.RadioGroup>
       </DropdownMenuPrimitive.Content>

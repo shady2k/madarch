@@ -37,12 +37,22 @@ export interface TableInspectEvent {
   readonly value: unknown;
 }
 
+export interface TableSort {
+  readonly field: string;
+  readonly direction: "asc" | "desc";
+}
+
 interface TableConfig {
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
   readonly rows: readonly Record<string, unknown>[];
   readonly operation?: string;
   readonly idField?: string;
+  readonly keyColumn?: string;
+  readonly density: "normal" | "compact";
+  readonly sort?: TableSort;
+  readonly sortableColumns?: ReadonlySet<string>;
+  readonly onSort?: (field: string) => void;
   readonly emptyMessage: string;
   readonly stickyHeader: boolean;
   readonly presentation: TablePresentation;
@@ -120,20 +130,48 @@ export function displayValue(context: UiComponentContext, operation: string | un
   return descriptor ? enumLabel(descriptor.owner, descriptor.collection?.locales, label) : label;
 }
 
+function parseSort(raw: unknown): TableSort | undefined {
+  const obj = record(raw);
+  const field = optStr(obj?.field);
+  const dir = obj?.direction;
+  return field && (dir === "asc" || dir === "desc") ? { field, direction: dir } : undefined;
+}
+
+function parseSortProps(props: Readonly<Record<string, unknown>>) {
+  const sort = parseSort(props.sort);
+  const sortableColumns = Array.isArray(props.sortableColumns) ? parseStringSet(props.sortableColumns) : undefined;
+  const onSort = typeof props.onSort === "function" ? (props.onSort as TableConfig["onSort"]) : undefined;
+  return {
+    ...(sort ? { sort } : {}),
+    ...(sortableColumns ? { sortableColumns } : {}),
+    ...(onSort ? { onSort } : {}),
+  };
+}
+
+function parseExtraProps(props: Readonly<Record<string, unknown>>) {
+  const columnLabels = parseLabels(props.columnLabels);
+  const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
+  const keyColumn = optStr(props.keyColumn);
+  return {
+    ...(columnLabels ? { columnLabels } : {}),
+    ...(keyColumn ? { keyColumn } : {}),
+    ...(onInspect ? { onInspect } : {}),
+    density: props.density === "compact" ? ("compact" as const) : ("normal" as const),
+  };
+}
+
 export function readConfig(context: UiReactComponentProps["context"]): TableConfig {
   const props = context.props ?? {};
   const rows = parseRows(props.rows ?? context.data);
-  const columnLabels = parseLabels(props.columnLabels);
-  const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
   return {
     columns: parseColumns(props.columns, rows),
-    ...(columnLabels ? { columnLabels } : {}),
     rows,
     ...optField("operation", props.operation),
     ...optField("idField", props.idField),
+    ...parseExtraProps(props),
+    ...parseSortProps(props),
     emptyMessage: optStr(props.emptyMessage) ?? t("no-matching-records"),
     stickyHeader: props.stickyHeader === true,
     presentation: parsePresentation(props),
-    ...(onInspect ? { onInspect } : {}),
   };
 }

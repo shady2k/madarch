@@ -1,6 +1,7 @@
 import { t } from "./messages.ts";
+import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
 import { cellVisibility, readConfig, type TableInspectEvent, type TablePresentation } from "./table-config.ts";
-import { MobileRecordList, renderBadgeOrText, TableHeaderRow } from "./table-views.tsx";
+import { MobileRecordList, renderBadgeOrText } from "./table-views.tsx";
 import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
@@ -27,6 +28,8 @@ const useIsDesktop = () => useSyncExternalStore(subscribeDesktop, getIsDesktop, 
 interface RowOpts {
   readonly operation?: string;
   readonly idField?: string;
+  readonly keyColumn?: string;
+  readonly density?: "normal" | "compact";
   readonly presentation: TablePresentation;
   readonly onInspect?: (selection: TableInspectEvent) => void;
 }
@@ -34,6 +37,8 @@ const tableOpt = (c: RowOpts): RowOpts => ({
   presentation: c.presentation,
   ...(c.operation ? { operation: c.operation } : {}),
   ...(c.idField ? { idField: c.idField } : {}),
+  ...(c.keyColumn ? { keyColumn: c.keyColumn } : {}),
+  ...(c.density ? { density: c.density } : {}),
   ...(c.onInspect ? { onInspect: c.onInspect } : {}),
 });
 const TABLE_SCROLL =
@@ -78,10 +83,17 @@ function PrimaryCell(
     </div>
   );
 }
+const primaryId = (p: CellProps): string | undefined => {
+  if (!p.isPrimary || !p.operation || !p.idField) return undefined;
+  const raw = p.row[p.idField];
+  return typeof raw === "string" ? raw : undefined;
+};
+
 function TableCellValue(p: CellProps): ReactElement | string {
   const label = text(p.value);
-  const id = p.isPrimary && p.operation && p.idField ? p.row[p.idField] : undefined;
-  if (typeof id === "string" && p.operation) return <PrimaryCell {...p} id={id} op={p.operation} label={label} />;
+  if (p.keyColumn && p.column === p.keyColumn && label) return <CopyableKeyCell context={p.context} value={label} />;
+  const id = primaryId(p);
+  if (id && p.operation) return <PrimaryCell {...p} id={id} op={p.operation} label={label} />;
   const content = renderBadgeOrText(p.context, p.operation, p.column, label, p.presentation);
   if (!p.onInspect || !label) return content;
   const Button = p.context.component<UiButtonProps>("ui.button");
@@ -112,7 +124,7 @@ function TableDataRow({ context, row, columns, ...opt }: TableRowProps): ReactEl
         <td
           key={column}
           className={cn(
-            "px-2 py-2 align-top text-ink md:px-3",
+            opt.density === "compact" ? "px-2 py-1 align-top text-ink md:px-3" : "px-2 py-2 align-top text-ink md:px-3",
             colIdx === 0 ? "min-w-0 break-words" : "whitespace-normal md:whitespace-nowrap",
             cellVisibility(column, colIdx, opt.presentation.mobileColumns),
           )}
@@ -131,6 +143,19 @@ function TableDataRow({ context, row, columns, ...opt }: TableRowProps): ReactEl
     </tr>
   );
 }
+function headerPropsOf(cfg: ReturnType<typeof readConfig>) {
+  return {
+    columns: cfg.columns,
+    stickyHeader: cfg.stickyHeader,
+    mobileColumns: cfg.presentation.mobileColumns,
+    ...(cfg.operation ? { operation: cfg.operation } : {}),
+    ...(cfg.columnLabels ? { columnLabels: cfg.columnLabels } : {}),
+    ...(cfg.sort ? { sort: cfg.sort } : {}),
+    ...(cfg.sortableColumns ? { sortableColumns: cfg.sortableColumns } : {}),
+    ...(cfg.onSort ? { onSort: cfg.onSort } : {}),
+  };
+}
+
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
   const cfg = useMemo(() => readConfig(context), [context]);
   const isDesktop = useIsDesktop();
@@ -140,15 +165,8 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
   return (
     <div className="ui-table-wrap flex min-w-0 w-full max-w-full flex-col gap-2">
       <div className={cn(TABLE_SCROLL, cfg.stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
-        <table className="ui-table w-full border-collapse text-left text-small">
-          <TableHeaderRow
-            context={context}
-            columns={cfg.columns}
-            stickyHeader={cfg.stickyHeader}
-            mobileColumns={cfg.presentation.mobileColumns}
-            {...(cfg.operation ? { operation: cfg.operation } : {})}
-            {...(cfg.columnLabels ? { columnLabels: cfg.columnLabels } : {})}
-          />
+        <table className="ui-table w-full border-collapse text-left text-small" data-density={cfg.density}>
+          <TableHeaderRow context={context} {...headerPropsOf(cfg)} />
           <tbody className="divide-y divide-line">
             {cfg.rows.map((row, rowIdx) => (
               <TableDataRow key={String(rowIdx)} context={context} row={row} columns={cfg.columns} {...opt} />
