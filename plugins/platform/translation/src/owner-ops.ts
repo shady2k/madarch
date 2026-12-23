@@ -1,5 +1,5 @@
-import { type FieldInput, parseRead, parseWrite, type WriteInput } from "./owner-parse.ts";
-import { translationReadSchema } from "./translation.operation-schemas.ts";
+import { type FieldInput, parseRead, parseWrite, validateWrite, type WriteInput } from "./owner-parse.ts";
+import { translationReadSchema, translationWriteSchema } from "./translation.operation-schemas.ts";
 import {
   checkedFields,
   type Ctx,
@@ -98,7 +98,8 @@ function readSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
 function writeSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
   return {
     ...baseSpec(prefix, "write", `Write ${prefix} translation fields through the graph owner`),
-    inputSchema: { parse: parseWrite },
+    inputSchema: translationWriteSchema,
+    validate: validateWrite,
     inputDescription: "Object with id, locale, requestId, expectedSourceVersion, expectedOverlayRevision, fields",
     inputExample: {
       id: "e",

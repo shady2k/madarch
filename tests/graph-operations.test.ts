@@ -16,6 +16,8 @@ import { operations, type OperationContext } from "../packages/contracts/operati
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { mcp } from "../packages/contracts/mcp/src/index.ts";
+import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 
 interface Hooks {
   loseNextConfirmation?: boolean;
@@ -138,6 +140,7 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
     plugins: [
       store,
       createGraph(),
+      createMcp(),
       createGraphOperations({ resolveScope, onAccessChange: f.onAccessChange }),
       createOperations({
         validator: createContractValidator(),
@@ -150,6 +153,7 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
       "system.graph": { read: [graphStorage], provide: [graph] },
       "graph-operations": { read: [graph], provide: [graphOperations] },
       operations: { read: [graphOperations], provide: [operations] },
+      mcp: { read: [], provide: [mcp] },
     },
   });
 }
@@ -165,6 +169,8 @@ const BAD_CALLS: Array<[string, Record<string, unknown>]> = [
   ["graph.apply", { requestId: "1", changes: [{ kind: "node", value: { id: "1" } }] }],
   ["graph.apply", { requestId: "1", changes: [{ kind: "edge", value: { id: "1" } }] }],
   ["graph.apply", { requestId: "1", changes: [{ kind: "support", value: { id: "j1", fact: "f1" } }] }],
+  ["graph.apply", { requestId: "1", changes: [{ kind: "support", value: { id: "j1", validFrom: T0 } }] }],
+  ["graph.apply", { requestId: "1", changes: [sup("j1", null, "not-a-date")] }],
   [
     "graph.apply",
     { requestId: "1", changes: [{ kind: "support", value: { id: "j1", fact: "f1", validFrom: T0, revokedAt: T0 } }] },
@@ -218,8 +224,13 @@ void test("graph operations handle canonical retry after unknown and in-flight a
   });
   await kernel.start();
   await kernel.use(operations, async (ops) => {
-    const first = [sup("j1", { z: 1, nested: { b: 2, a: 3 } }, T0)];
-    const reordered = [{ kind: "support", value: { validFrom: T0, fact: { nested: { a: 3, b: 2 }, z: 1 }, id: "j1" } }];
+    const first = [sup("j1", { z: 1, nested: { b: [null, false, { "custom:key": 2 }], a: 3 } }, T0)];
+    const reordered = [
+      {
+        kind: "support",
+        value: { validFrom: T0, fact: { nested: { a: 3, b: [null, false, { "custom:key": 2 }] }, z: 1 }, id: "j1" },
+      },
+    ];
     assert.deepEqual(await ops.invoke("graph.apply", { requestId: "r1", changes: first }), { outcome: "unknown" });
     assert.deepEqual(await ops.invoke("graph.apply", { requestId: "r1", changes: reordered }), {
       outcome: "committed",
@@ -238,4 +249,63 @@ void test("graph operations handle canonical retry after unknown and in-flight a
     assert.deepEqual(ops.list(), []);
   });
   await kernel.stop();
+});
+
+const deepApplyInput = (depth: number, path: string) => ({
+  requestId: `${path}-${String(depth)}`,
+  changes: [
+    sup(
+      path,
+      Array.from({ length: depth }).reduce<unknown>((value) => [value], "leaf"),
+      T0,
+    ),
+  ],
+});
+
+void test("graph.apply accepts a fact at its operation-root JSON depth limit", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const apply = (depth: number) => ops.invoke("graph.apply", deepApplyInput(depth, "direct"));
+      await assert.rejects(() => apply(61), /Invalid input/);
+      assert.deepEqual(await apply(60), { outcome: "committed" });
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function mcpApplyRequest(depth: number): Request {
+  return new Request("https://example.test/mcp", {
+    method: "POST",
+    headers: { accept: "application/json, text/event-stream", "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "operations.invoke", arguments: { name: "graph.apply", input: deepApplyInput(depth, "mcp") } },
+    }),
+  });
+}
+
+void test("operations.invoke preserves the graph.apply depth limit over MCP HTTP", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, (ops) =>
+      kernel.use(mcp, async ({ http }) => {
+        const accepted = (await (await http.handle(mcpApplyRequest(60), ops)).json()) as {
+          result: { structuredContent?: unknown };
+        };
+        assert.deepEqual(accepted.result.structuredContent, { outcome: "committed" });
+        const rejected = (await (await http.handle(mcpApplyRequest(61), ops)).json()) as {
+          result: { isError?: boolean };
+        };
+        assert.equal(rejected.result.isError, true);
+      }),
+    );
+  } finally {
+    await kernel.stop();
+  }
 });

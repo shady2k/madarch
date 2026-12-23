@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -100,7 +101,11 @@ function makeCommitCase(mode: Mode) {
     plugins: [
       gPlugin,
       createGraphOperations({ resolveScope: scopeFromCtx, onAccessChange: host.subscribe }),
-      createOperations({ host, providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }] }),
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
+      }),
     ],
     grants: {
       graph: { provide: [graph] },

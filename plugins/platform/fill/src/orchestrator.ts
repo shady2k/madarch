@@ -7,7 +7,12 @@ import * as FP from "@madarch/fill-plan";
 import { runAgentFill, type AgentRt } from "./agent.ts";
 import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import { discoverKinds } from "./plan.ts";
-type ResolveSrc = (source: F.FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
+type ResolveSrc = (
+  source: F.FillSource,
+  signal: AbortSignal,
+  consumers: readonly string[],
+  workspace: string,
+) => Promise<SourceSnapshot>;
 type FillRt = AgentRt & {
   ops: Operations;
   producers: readonly FP.AnyProducer[];
@@ -119,6 +124,13 @@ function producersFor(rt: FillRt, input: F.FillRunInput) {
     throw new Error("No agent fill producer is available");
   return result;
 }
+function withSnapshot(input: F.FillRunInput, snap?: SourceSnapshot): F.FillRunInput {
+  if (!snap || !input.source.connectionId) return input;
+  return {
+    ...input,
+    source: { ...input.source, repository: snap.repository, kind: snap.kind === "git" ? "git-repo" : "directory" },
+  };
+}
 async function executeRun(
   rt: FillRt,
   input: F.FillRunInput,
@@ -129,7 +141,7 @@ async function executeRun(
 ) {
   const [startedAt, { selected, skipped }] = [rt.now(), producersFor(rt, input)];
   const detIds = selected.filter((p) => p.mode === "deterministic").map((p) => p.id);
-  const snap = await rt.resolveSource?.(input.source, signal, detIds);
+  const snap = await rt.resolveSource?.(input.source, signal, detIds, input.scope.graphId);
   const s = mkState(rt, signal, rp, inv);
   let usage: F.FillRunReport["usage"];
   s.usage = (snapshot) => (usage = FP.addUsage(usage, snapshot));
@@ -140,7 +152,7 @@ async function executeRun(
     const res = await runOne(
       p.mode === "agent" ? { ...s, refToId: new Map() } : s,
       rt,
-      stepIn(input, p, acc.sha),
+      stepIn(withSnapshot(input, snap), p, acc.sha),
       runId,
       p,
       snap,

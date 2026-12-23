@@ -1,3 +1,5 @@
+import { jsonDictionary } from "@madarch/plugin-api";
+
 const nonEmpty = { type: "string", minLength: 1 } as const;
 const positiveInt = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
 
@@ -33,4 +35,15 @@ export const textSchema = {
   },
 } as const;
 
-export const operationSchemas = [emptySchema, showSchema, textSchema] as const;
+export const searchSchema = {
+  ...emptySchema,
+  properties: {
+    query: nonEmpty,
+    type: nonEmpty,
+    fields: jsonDictionary({ anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }] }),
+    cursor: nonEmpty,
+    limit: { ...positiveInt, maximum: 100 },
+  },
+} as const;
+
+export const operationSchemas = [emptySchema, showSchema, textSchema, searchSchema] as const;

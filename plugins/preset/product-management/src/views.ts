@@ -42,7 +42,7 @@ const sections = [
 ] as const;
 
 const navigation = {
-  pages: ["home", "catalog", "automations", "events", "settings"],
+  pages: ["home", "catalog", "sources", "automations", "events", "settings"],
   views: catalogAreas.flatMap(({ sections }) =>
     Object.values(sections).flatMap((ops): { operation: string; view: string }[] =>
       ops.flatMap((operation) =>

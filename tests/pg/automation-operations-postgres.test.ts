@@ -1,3 +1,4 @@
+import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { automationStore, type AutomationRule } from "../../packages/contracts/automation/src/index.ts";
@@ -15,12 +16,19 @@ import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
 
 async function exerciseCrud(ops: Operations, permissions: string[]) {
   const definition = { name: "Fill", enabled: true, trigger: { topic: "source.changed" }, operation: "fill.run" };
-  const result = (await ops.invoke("automation.rule.create", {
-    ...definition,
-    input: { revision: "HEAD" },
-    principalId: "mallory",
-    permissions: ["admin"],
-  })) as { value: AutomationRule };
+  const input = { revision: "HEAD", nested: [null, false, { "custom:key": 0 }] };
+  await assert.rejects(
+    () =>
+      ops.invoke("automation.rule.create", {
+        ...definition,
+        input,
+        principalId: "mallory",
+        permissions: ["admin"],
+      }),
+    /Invalid input/,
+  );
+  const result = (await ops.invoke("automation.rule.create", { ...definition, input })) as { value: AutomationRule };
+  assert.deepEqual(result.value.input, input);
   const { ruleId: id, revision } = result.value;
   assert.equal(result.value.principalId, "alice");
   assert.deepEqual(result.value.permissions, permissions);
@@ -29,13 +37,21 @@ async function exerciseCrud(ops: Operations, permissions: string[]) {
   };
   assert.equal(updated.value.enabled, false);
   assert.equal(Object.hasOwn(updated.value, "input"), false);
-  assert.deepEqual(await ops.invoke("automation.rule.get", { id }), { rule: updated.value });
+  const cleared = (await ops.invoke("automation.rule.update", {
+    id,
+    revision: updated.value.revision,
+    ...definition,
+    enabled: false,
+    input: null,
+  })) as { value: AutomationRule };
+  assert.equal(cleared.value.input, null);
+  assert.deepEqual(await ops.invoke("automation.rule.get", { id }), { rule: cleared.value });
   await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision }), /Operation failed/);
   permissions.splice(1, 1);
-  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision: updated.value.revision }));
-  assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [updated.value] });
+  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision: cleared.value.revision }));
+  assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [cleared.value] });
   permissions.push("automation.write");
-  await ops.invoke("automation.rule.delete", { id, revision: updated.value.revision });
+  await ops.invoke("automation.rule.delete", { id, revision: cleared.value.revision });
   assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [] });
 }
 
@@ -59,6 +75,7 @@ void test("automation registry persists rules and rejects unauthorized writes an
       createPostgresAutomationStorage(),
       createAutomationOperations(() => permissions),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
       }),

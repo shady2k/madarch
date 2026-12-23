@@ -32,7 +32,9 @@ function isJsonPrimitive(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-export function isJsonValue(value: unknown, maxDepth = 16): value is JsonValue {
+export const MAX_JSON_VALUE_DEPTH = 16;
+
+export function isJsonValue(value: unknown, maxDepth = MAX_JSON_VALUE_DEPTH): value is JsonValue {
   if (maxDepth < 0) return false;
   if (isJsonPrimitive(value)) return true;
   if (Array.isArray(value)) return value.every((item) => isJsonValue(item, maxDepth - 1));
