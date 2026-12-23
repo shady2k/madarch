@@ -19,7 +19,12 @@ function Dependencies({
       <div>{message}</div>
       <ul className="m-0 list-inside list-disc p-0">
         {plugins.map((plugin) => (
-          <li key={plugin.id}>{plugin.label}</li>
+          <li key={plugin.id}>
+            {plugin.label}
+            {plugin.contracts?.length ? (
+              <span> — {t("missing-contracts", { contracts: plugin.contracts.join(", ") })}</span>
+            ) : null}
+          </li>
         ))}
       </ul>
     </div>

@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.plugin-directory"
+    "id": "ui.plugin-directory",
+    "provides": [
+      {
+        "name": "ui.plugin-directory",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

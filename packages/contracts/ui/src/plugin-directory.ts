@@ -1,6 +1,8 @@
 export interface UiPluginDependency {
   readonly id: string;
   readonly label: string;
+  /** Public contract names@versions that the dependency would lose. */
+  readonly contracts?: readonly string[];
 }
 
 export type UiPluginSwitchState =

@@ -14,7 +14,10 @@
   "madarch": {
     "id": "product-management",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ],
     "plugins": [
       "graph",
