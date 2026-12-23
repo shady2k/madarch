@@ -114,6 +114,10 @@ void test("an unrelated resolved commit cannot supply the requested excerpt", as
     manifest: { version: "0.1.0", id: gitSource.name, requires: [], provides: [gitSource] },
     setup(ctx) {
       ctx.provide(gitSource, {
+        type: { title: {}, field: {} },
+        inspect: () => Promise.reject(new Error("unused")),
+        snapshotAt: () => Promise.reject(new Error("unused")),
+        remove: () => Promise.resolve(),
         snapshot: () =>
           Promise.resolve({
             kind: "git",

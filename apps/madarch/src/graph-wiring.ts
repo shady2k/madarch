@@ -64,28 +64,30 @@ const receiptOpt = (
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
-  lang: (ws: string) => string | undefined,
+  start: ReturnType<typeof buildStartWiring>,
   enabled: (ws: string, id: string) => boolean,
 ) {
-  const onAccessChange = (listener: () => void) => host.subscribe(listener);
   const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const entities = mergeEntityWiring(
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
-  const fill = buildFillWiring(process.env, process.cwd(), progressiveReadToolSchemas(), lang, enabled);
+  const fill = buildFillWiring(
+    process.env,
+    start.stateDir,
+    start.workspace.sources,
+    progressiveReadToolSchemas(),
+    start.workspace.contentLanguage,
+    enabled,
+  );
   const sw = storageWiring(mode === "postgres");
-  const baseOps = { resolveScope, onAccessChange };
+  const baseOps = { resolveScope, onAccessChange: (listener: () => void) => host.subscribe(listener) };
   const owners = fillPrefixes(entities.providers);
   const gOps = createGraphOperations(baseOps);
   const evOps = createGraphOperations({ ...baseOps, mode: "events", translation, ownerPrefixes: owners });
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
-    providers: [
-      { token: graphOperations, owner: "graph-operations", prefix: "graph" },
-      ...entities.providers,
-      ...fill.providers,
-    ],
+    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
     grants: {
       ...sw.grants,
       "system.graph": { read: [graphStorage], provide: [graph] },
@@ -94,7 +96,7 @@ function buildGraphWiring(
       ...entities.grants,
       ...fill.grants,
     },
-    opReads: [...sw.opReads, graphOperations, ...entities.opReads, ...fill.opReads],
+    opReads: [...sw.opReads, graphOperations, ...entities.opReads],
     producerIds: fill.producerIds,
     legacyOwners: new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]),
   };
@@ -163,8 +165,7 @@ function composeWorkspace(
   const start = buildStartWiring(host, process.env, available, { builtinCatalog, initializeWorkspace, policy });
   const pluginEnabled = (ws: string, id: string) =>
     start.workspace.enabledPlugins(ws)?.has(id) ?? (required.has(id) || defaults.has(id));
-  const graph =
-    mode === "none" ? EMPTY_WIRING : buildGraphWiring(host, mode, start.workspace.contentLanguage, pluginEnabled);
+  const graph = mode === "none" ? EMPTY_WIRING : buildGraphWiring(host, mode, start, pluginEnabled);
   for (const id of graph.producerIds) {
     available.add(id);
     defaults.add(id);

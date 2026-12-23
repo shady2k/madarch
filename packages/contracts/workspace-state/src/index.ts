@@ -58,6 +58,7 @@ export interface RawWorkspaceRecord {
 export interface WorkspaceDiskState {
   lastWorkspaceId: string | null;
   workspaces: RawWorkspaceRecord[];
+  sources?: Record<string, readonly unknown[]>;
 }
 
 export interface WorkspaceStateStore {

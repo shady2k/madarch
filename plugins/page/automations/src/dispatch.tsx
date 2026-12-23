@@ -138,7 +138,13 @@ export function DispatchFields({
           label: title(field.label),
           value: fieldValue(input, field.path),
           change: (value) => {
-            change(setField(input, field.path, value));
+            change(
+              setField(
+                input,
+                field.path,
+                field.type === "string" && !field.required && value === "" ? undefined : value,
+              ),
+            );
           },
           disabled,
         },
