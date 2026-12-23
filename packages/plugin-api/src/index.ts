@@ -1,5 +1,22 @@
 export type Disposable = () => void | Promise<void>;
-export type ServiceToken<T> = { readonly name: string; readonly version: string; readonly type?: T };
+interface ServiceContract {
+  readonly requiredMethods?: readonly string[];
+  readonly nested?: readonly string[];
+  readonly facades?: readonly string[];
+  readonly controls?: Readonly<Record<string, Readonly<Record<number, "signal" | "callback" | "handle">>>>;
+}
+export type ServiceToken<T> = {
+  readonly name: string;
+  readonly version: string;
+  readonly type?: T;
+  readonly contract?: ServiceContract;
+};
+export interface ServiceCall {
+  readonly service: string;
+  readonly method: string;
+  readonly args: readonly unknown[];
+  readonly controls: NonNullable<ServiceContract["controls"]>[string] | undefined;
+}
 export interface Migration {
   id: string;
   checksum: string;

@@ -1,17 +1,62 @@
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, ServiceCall } from "@madarch/plugin-api";
 import { cappedInteger, closedEmpty, nonEmptyString, optionalId, positiveInteger } from "./generated.ts";
+import { assertJsonData } from "./json-data.ts";
+import { SCHEMAS } from "./schemas.ts";
 
-const PRECOMPILED = [closedEmpty, optionalId, nonEmptyString, positiveInteger, cappedInteger] as const;
+const validators = { closedEmpty, optionalId, nonEmptyString, positiveInteger, cappedInteger };
+
+function schemaKey(value: unknown): string {
+  return JSON.stringify(value, (_key, part: unknown): unknown => {
+    if (!part || typeof part !== "object" || Array.isArray(part)) return part;
+    return Object.fromEntries(
+      Object.keys(part)
+        .sort()
+        .map((key) => [key, Reflect.get(part, key)]),
+    );
+  });
+}
+
+const compiled = new Map(
+  Object.entries(SCHEMAS).map(([name, schema]) => {
+    const validation = Object.fromEntries(Object.entries(schema).filter(([key]) => key !== "description"));
+    return [schemaKey(validation), validators[name as keyof typeof validators]] as const;
+  }),
+);
+
+function compile(schema: unknown): (input: unknown) => void {
+  assertJsonData(schema);
+  const validator = compiled.get(schemaKey(schema));
+  if (!validator) throw new Error("Schema has no standalone validator; register it at build time");
+  return (input) => {
+    if (!validator(input)) throw new Error("Input does not match its closed schema");
+  };
+}
+
+function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown): boolean {
+  if (kind === "signal") return value instanceof AbortSignal;
+  if (kind === "callback") return typeof value === "function";
+  return kind === "handle" && typeof value === "symbol";
+}
 
 /** @public */
-export function createContractValidator(): Plugin {
-  return {
-    manifest: {
-      id: "contract-validator",
-      requires: [],
-      provides: [],
-      description: `Strict contract validator skeleton (strict/boundary modes, ${String(PRECOMPILED.length)} precompiled closed-profile schemas).`,
-    },
+export function createContractValidator(options: { mode?: "strict" | "boundary" } = {}) {
+  const mode = options.mode ?? "boundary";
+  const plugin: Plugin = {
+    manifest: { id: "contract-validator", requires: [], provides: [], description: "Standalone contract validation" },
     setup() {},
+  };
+  return {
+    ...plugin,
+    compile,
+    assertInput(input: unknown) {
+      if (input !== undefined) assertJsonData(input);
+    },
+    interceptServiceCall: ({ args, controls, service, method }: ServiceCall) => {
+      if (mode !== "strict") return;
+      for (const [index, arg] of args.entries()) {
+        if (arg === undefined || isControl(controls?.[index], arg)) continue;
+        assertJsonData(arg, `${service}.${method}[${String(index)}]`);
+      }
+    },
   };
 }
