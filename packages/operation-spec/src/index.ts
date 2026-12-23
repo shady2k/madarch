@@ -24,13 +24,23 @@ function compileValidator(spec: OperationSpec, compile?: Compile): (input: unkno
   if (!schema || typeof schema !== "object") throw new Error(`Invalid input schema for operation: ${name}`);
   const parse = legacyParser(schema);
   if (parse && validate === undefined) return parse;
-  if (!compile || "parse" in schema) throw new Error(`Invalid input schema for operation: ${name}`);
-  const assert = compile(schema);
+  if ("parse" in schema) throw new Error(`Invalid input schema for operation: ${name}`);
+  if (!compile) throw new Error(`Invalid input schema for operation: ${name}; configure a contract validator`);
+  const assert = compileDeclaration(name, schema, compile);
   return (input) => {
     assert(input);
     if (validate && !validate(input)) throw new Error(`Input rejected by operation: ${name}`);
     return input;
   };
+}
+function compileDeclaration(name: string, schema: object, compile: Compile): (input: unknown) => void {
+  try {
+    return compile(schema);
+  } catch (cause) {
+    throw new Error(`Invalid input schema for operation: ${name}; declare it and regenerate standalone validators`, {
+      cause,
+    });
+  }
 }
 const jsonReplacer = (_k: string, v: unknown): unknown => {
   if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw new Error("Non-JSON value");
