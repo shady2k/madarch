@@ -20,7 +20,7 @@ export function ruleDescription(r: Row, b: Bindings): string {
   const [rf, tf] = [b.ruleFields, b.triggerFields];
   const trig = rf ? record(r[rf.trigger]) : undefined;
   const sched = [fText(trig, tf?.cron), fText(trig, tf?.timeZone)].filter(Boolean).join(" · ");
-  return [fText(trig, tf?.topic) || sched, fText(r, rf?.operation)].filter(Boolean).join(" → ");
+  return fText(trig, tf?.topic) || sched || t("manual");
 }
 type EmptyProps = {
   readonly context: UiComponentContext;
@@ -106,6 +106,9 @@ export function RuleRow({
   pending,
 }: Base & { readonly edit: (r: Row) => void; readonly start: (r: Row) => void; readonly latest?: Row | undefined }) {
   const [Button, on] = [ctx.component<UiButtonProps>("ui.button"), isRuleEnabled(b, row)];
+  const typed = isTypedWorkflow(ctx, b, row);
+  const prefix = ctx.route?.[0];
+  const runHref = typed && prefix ? hashHref(prefix, fText(row, b.ruleFields?.id), "run") : undefined;
   return (
     <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
@@ -114,18 +117,23 @@ export function RuleRow({
       </div>
       <RuleStatus b={b} on={on} latest={latest} />
       <div>{latest && <RunBadge ctx={ctx} b={b} run={latest} />}</div>
-      {canStart(ctx, b, on) && !isTypedWorkflow(ctx, b, row) && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={() => {
-            start(row);
-          }}
-        >
-          {t("start")}
-        </Button>
-      )}
+      {canStart(ctx, b, on) &&
+        (runHref ? (
+          <Button variant="outline" size="sm" href={runHref}>
+            {t("start")}
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              start(row);
+            }}
+          >
+            {t("start")}
+          </Button>
+        ))}
     </div>
   );
 }

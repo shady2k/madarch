@@ -120,11 +120,16 @@ function renderTrigger(
       size="default"
       disabled={meta.disabled}
       disabledReason={raw.disabledReason ?? ""}
-      className={cn("w-full max-w-full min-w-0 justify-between gap-2 overflow-hidden", raw.className ?? "sm:w-48")}
+      className={cn(
+        "h-auto min-h-9 w-full max-w-full min-w-0 justify-between gap-2 whitespace-normal text-left",
+        raw.className ?? "sm:w-48",
+      )}
       aria-label={triggerLabel}
       {...meta.testAttr}
     >
-      <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
+      <span className="min-w-0 flex-1 whitespace-normal break-words text-left [overflow-wrap:anywhere]">
+        {meta.triggerText}
+      </span>
       <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
     </Button>
   );
