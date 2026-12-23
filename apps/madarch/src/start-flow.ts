@@ -2,8 +2,10 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
+import { marketplaceFiles } from "@madarch/contract-marketplace-files";
 import { workspaceState } from "@madarch/contract-workspace-state";
 import { createMarketplace, marketplaceOperations } from "@madarch/plugin-marketplace";
+import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import { createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
@@ -67,6 +69,19 @@ function resolveStateDir(env: NodeJS.ProcessEnv): string {
   return custom || path.join(os.homedir(), ".madarch");
 }
 
+function startGrants() {
+  return {
+    network: { read: [], provide: ["network"] },
+    "workspace-storage": { read: [], provide: [workspaceState.name] },
+    "marketplace-storage": { read: [], provide: [marketplaceFiles.name] },
+    workspace: { read: [marketplaceCatalog.name, workspaceState.name], provide: [workspaceOperations.name] },
+    marketplace: {
+      read: ["network", marketplaceFiles.name],
+      provide: [marketplaceOperations.name, marketplaceCatalog.name],
+    },
+  };
+}
+
 export function buildStartWiring(
   host: Host,
   env: NodeJS.ProcessEnv,
@@ -75,6 +90,7 @@ export function buildStartWiring(
 ) {
   const stateDir = resolveStateDir(env);
   const workspaceStorage = createWorkspaceStorage();
+  const marketplaceStorage = createMarketplaceStorage();
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
@@ -87,22 +103,22 @@ export function buildStartWiring(
       host.setWorkspace(record.id, true);
     },
   });
-  const plugins = [createNetwork(), workspaceStorage.plugin, workspace.plugin, marketplace.plugin];
+  const plugins = [
+    createNetwork(),
+    workspaceStorage.plugin,
+    marketplaceStorage.plugin,
+    workspace.plugin,
+    marketplace.plugin,
+  ];
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
-  const grants = {
-    network: { read: [], provide: ["network"] },
-    "workspace-storage": { read: [], provide: [workspaceState.name] },
-    workspace: { read: [marketplaceCatalog.name, workspaceState.name], provide: [workspaceOperations.name] },
-    marketplace: { read: ["network"], provide: [marketplaceOperations.name, marketplaceCatalog.name] },
-  };
   return {
     workspace,
     plugins,
     providers,
-    grants,
+    grants: startGrants(),
     opReads: [workspaceOperations.name, marketplaceOperations.name],
   };
 }

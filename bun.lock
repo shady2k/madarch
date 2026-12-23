@@ -35,6 +35,7 @@
         "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-marketplace": "workspace:*",
+        "@madarch/contract-marketplace-files": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
@@ -98,6 +99,7 @@
         "@madarch/plugin-logs": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
         "@madarch/plugin-marketplace": "workspace:*",
+        "@madarch/plugin-marketplace-storage": "workspace:*",
         "@madarch/plugin-mcp": "workspace:*",
         "@madarch/plugin-mermaid": "workspace:*",
         "@madarch/plugin-milestone": "workspace:*",
@@ -239,6 +241,12 @@
     },
     "packages/contracts/marketplace": {
       "name": "@madarch/contract-marketplace",
+      "dependencies": {
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "packages/contracts/marketplace-files": {
+      "name": "@madarch/contract-marketplace-files",
       "dependencies": {
         "@madarch/plugin-api": "workspace:*",
       },
@@ -888,6 +896,7 @@
       "name": "@madarch/plugin-marketplace",
       "dependencies": {
         "@madarch/contract-marketplace": "workspace:*",
+        "@madarch/contract-marketplace-files": "workspace:*",
         "@madarch/contract-network": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -1060,6 +1069,13 @@
       "name": "@madarch/plugin-graph-memory",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/storage/marketplace": {
+      "name": "@madarch/plugin-marketplace-storage",
+      "dependencies": {
+        "@madarch/contract-marketplace-files": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1638,6 +1654,8 @@
 
     "@madarch/contract-marketplace": ["@madarch/contract-marketplace@workspace:packages/contracts/marketplace"],
 
+    "@madarch/contract-marketplace-files": ["@madarch/contract-marketplace-files@workspace:packages/contracts/marketplace-files"],
+
     "@madarch/contract-mcp": ["@madarch/contract-mcp@workspace:packages/contracts/mcp"],
 
     "@madarch/contract-network": ["@madarch/contract-network@workspace:packages/contracts/network"],
@@ -1785,6 +1803,8 @@
     "@madarch/plugin-markdown": ["@madarch/plugin-markdown@workspace:plugins/renderer/markdown"],
 
     "@madarch/plugin-marketplace": ["@madarch/plugin-marketplace@workspace:plugins/platform/marketplace"],
+
+    "@madarch/plugin-marketplace-storage": ["@madarch/plugin-marketplace-storage@workspace:plugins/storage/marketplace"],
 
     "@madarch/plugin-mcp": ["@madarch/plugin-mcp@workspace:plugins/interface/mcp"],
 

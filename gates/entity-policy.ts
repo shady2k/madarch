@@ -152,8 +152,6 @@ export const UI_KIT_APP_INT =
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
   "plugins/renderer/archify",
-  "plugins/platform/workspace",
-  "plugins/platform/marketplace",
   "plugins/storage/workspace",
   "plugins/storage/marketplace",
   "apps/madarch",

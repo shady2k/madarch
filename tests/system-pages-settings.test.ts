@@ -1,6 +1,4 @@
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
-import { createNetwork } from "../plugins/platform/network/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -129,10 +127,10 @@ function makeHost(workspaceId = "") {
         signal,
       }),
     subscribe: (fn: (c?: { workspaceId?: string }) => void) => (listeners.add(fn), () => void listeners.delete(fn)),
-    setWorkspace: (next: string) => {
-      if (next === active) return;
+    setWorkspace: (ws: { id: string }) => {
+      if (ws.id === active) return;
       const prev = active;
-      active = next;
+      active = ws.id;
       for (const listener of listeners) listener({ workspaceId: prev });
     },
   };
@@ -144,14 +142,10 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
   const workspace = createWorkspace({
     stateFile,
     available: new Set(["graph"]),
-    onActiveChange: (ws) => {
-      host.setWorkspace(ws.id);
-    },
+    onActiveChange: host.setWorkspace,
   });
   const kernel = createKernel({
     plugins: [
-      createNetwork(),
-      createMarketplace({ pluginsRoot: "", builtin: { templates: [], plugins: [] } }).plugin,
       storage.plugin,
       workspace.plugin,
       createOperations({
@@ -161,8 +155,6 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
       }),
     ],
     grants: {
-      network: { provide: ["network"] },
-      marketplace: { read: ["network"], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
       "workspace-storage": { provide: ["workspace.state"] },
       workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
       operations: { read: [workspaceOperations.name], provide: ["operations"] },
