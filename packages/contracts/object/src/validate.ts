@@ -4,7 +4,14 @@ const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const OBJECT_REF_KEYS = new Set(["entityKind", "id"]);
 const BLOCK_REF_KEYS = new Set(["source", "view"]);
 const BODY_FIELD_KEYS = new Set(["field", "format"]);
-const PRESENTATION_KEYS = new Set(["version", "bodyFields", "acceptsBlocks", "selfEmbed", "layout"]);
+const PRESENTATION_KEYS = new Set([
+  "version",
+  "bodyFields",
+  "acceptsBlocks",
+  "selfEmbed",
+  "navigationSourceField",
+  "layout",
+]);
 
 export function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -69,7 +76,17 @@ function parseBodyFields(raw: unknown): readonly ObjectBodyField[] | undefined {
 
 function validPresentationHeader(raw: Readonly<Record<string, unknown>>): boolean {
   if (raw.version !== "1.0.0" || typeof raw.acceptsBlocks !== "boolean") return false;
-  return raw.selfEmbed === undefined || raw.selfEmbed === true;
+  return (
+    (raw.selfEmbed === undefined || raw.selfEmbed === true) &&
+    (raw.navigationSourceField === undefined ||
+      (raw.selfEmbed === true && nonEmptyString(raw.navigationSourceField) !== undefined))
+  );
+}
+
+function embedPresentation(raw: Readonly<Record<string, unknown>>) {
+  if (raw.selfEmbed !== true) return {};
+  const field = nonEmptyString(raw.navigationSourceField);
+  return { selfEmbed: true as const, ...(field ? { navigationSourceField: field } : {}) };
 }
 
 export function parseObjectPresentation(raw: unknown): ObjectPresentation | undefined {
@@ -80,7 +97,7 @@ export function parseObjectPresentation(raw: unknown): ObjectPresentation | unde
     version: "1.0.0" as const,
     bodyFields,
     acceptsBlocks: raw.acceptsBlocks as boolean,
-    ...(raw.selfEmbed === true ? { selfEmbed: true as const } : {}),
+    ...embedPresentation(raw),
     ...(raw.layout !== undefined ? { layout: raw.layout as ObjectLayout } : {}),
   });
 }
