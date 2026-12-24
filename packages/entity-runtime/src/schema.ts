@@ -13,6 +13,7 @@ export interface KeyEdge {
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;
+  readonly requiredForFill?: true;
 }
 export interface RelationRules {
   readonly out: readonly string[];

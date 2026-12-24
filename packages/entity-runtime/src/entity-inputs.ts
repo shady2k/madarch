@@ -10,6 +10,7 @@ import {
   provenanceInput,
   text,
 } from "./input-schema.ts";
+import { batchInput } from "./batch.ts";
 import type { EntitySchema } from "./schema.ts";
 
 const int = integerInput(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
@@ -100,6 +101,7 @@ export function entityInputs(s: EntitySchema) {
     search: closed({ ...pagination, query: nonBlank }, ["query"]),
     create: write,
     upsert: write,
+    upsertBatch: batchInput(write),
     update: closed({ id: nonBlank, requestId, expectedVersion, patch }, ["id", "requestId", "patch"]),
     delete: entityDeleteInput,
   };
