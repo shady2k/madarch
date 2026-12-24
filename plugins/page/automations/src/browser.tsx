@@ -153,3 +153,141 @@ function buildRulesView(
     ruleRowControls(ctx, b, page, byId),
   );
 }
+function Items({
+  ctx,
+  b,
+  page,
+  shown,
+  runs,
+}: ViewProps & { readonly shown: readonly Row[]; readonly runs: readonly Row[] }) {
+  const CollectionView = ctx.component<UiCollectionViewProps>("ui.collection-view");
+  const viewProps =
+    page.tab === "rules"
+      ? buildRulesView(ctx, b, page, shown, latestRuns(runs, b))
+      : buildRunsView(ctx, b, page, shown, cancelRun(b, page));
+  return <CollectionView {...viewProps} />;
+}
+function ListBody({
+  ctx,
+  b,
+  page,
+  shown,
+  runs,
+  reset,
+}: ViewProps & { readonly shown: readonly Row[]; readonly runs: readonly Row[]; readonly reset: () => void }) {
+  if (!shown.length) return <EmptyState context={ctx} tab={page.tab} filtered reset={reset} />;
+  return <Items ctx={ctx} b={b} page={page} shown={shown} runs={runs} />;
+}
+function Rows({ ctx, b, page }: ViewProps) {
+  const data = page.data;
+  const [Skel, Alert] = [ctx.component<UiSkeletonProps>("ui.skeleton"), ctx.component<UiAlertProps>("ui.alert")];
+  if (data === undefined) return <Skel label={t("loading")} />;
+  if (data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
+  const [all, isRule] = [data[page.tab], page.tab === "rules"];
+  const reset = () => {
+    page.setQuery("");
+    page.setFilter(false);
+  };
+  if (!all.length) return <EmptyState context={ctx} tab={page.tab} filtered={false} reset={reset} />;
+  const shown = all.filter((row) => visible(row, page, b, ctx));
+  const FilterBar = ctx.component("ui.filter-bar");
+  const count = t("count", { shown: String(shown.length), total: String(all.length) });
+  return (
+    <>
+      <FilterBar
+        collapsible
+        placeholder={isRule ? t("find-rule") : t("find-run")}
+        query={page.query}
+        onChange={(n: { query: string }) => {
+          page.setQuery(n.query);
+        }}
+        countLabel={count}
+        filterActive={page.filter}
+        filterLabel={filterLabelOf(b, isRule)}
+        onToggleFilter={() => {
+          page.setFilter(!page.filter);
+        }}
+      />
+      <ListBody ctx={ctx} b={b} page={page} shown={shown} runs={data.runs} reset={reset} />
+    </>
+  );
+}
+const createBtn = (ctx: UiComponentContext, b: Bindings | undefined, page: Page) => {
+  if (!b || page.tab !== "rules" || !available(ctx, b.operations?.rule?.create)) return undefined;
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      size="sm"
+      onClick={() => {
+        page.edit({});
+      }}
+    >
+      + {t("create")}
+    </Button>
+  );
+};
+function ErrorToast({ ctx, page }: { readonly ctx: UiComponentContext; readonly page: Page }) {
+  if (!page.failed) return null;
+  const [Alert, Button] = [ctx.component<UiAlertProps>("ui.alert"), ctx.component<UiButtonProps>("ui.button")];
+  return (
+    <Alert
+      data-testid="automation-toast"
+      className="fixed bottom-4 right-4 z-[4000] max-w-md shadow-[var(--shadow-medium)]"
+      variant="problem"
+      title={t("write-error")}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <span>{page.errorReason ?? t("write-error")}</span>
+        <Button type="button" variant="ghost" size="sm" onClick={page.dismissError} aria-label={t("close")}>
+          ×
+        </Button>
+      </div>
+    </Alert>
+  );
+}
+function AutomationList({ ctx, b, page }: { ctx: UiComponentContext; b: Bindings | undefined; page: Page }) {
+  const [Header, Tabs, Alert] = [
+    ctx.component<UiPageHeaderProps>("ui.page-header"),
+    ctx.component<UiTabsProps>("ui.tabs"),
+    ctx.component<UiAlertProps>("ui.alert"),
+  ];
+  const items = [
+    { id: "rules", label: t("rules") },
+    { id: "runs", label: t("runs") },
+  ];
+  const saved = () => {
+    page.edit(undefined);
+    page.refresh();
+  };
+  return (
+    <section className="mx-auto w-full min-w-0">
+      <Header title={t("title")} actions={createBtn(ctx, b, page)}>
+        <Tabs activeId={page.tab} label={t("title")} onSelect={page.select} items={items} />
+      </Header>
+      <ErrorToast ctx={ctx} page={page} />
+      {b ? <Rows ctx={ctx} b={b} page={page} /> : <Alert variant="problem">{t("load-error")}</Alert>}
+      {b && page.editor && (
+        <RuleEditor
+          context={ctx}
+          bindings={b}
+          rule={page.editor}
+          close={() => {
+            page.edit(undefined);
+          }}
+          saved={saved}
+        />
+      )}
+    </section>
+  );
+}
+
+export default function Automations({ context: ctx }: UiReactComponentProps) {
+  const b = ctx.props?.automations;
+  const page = usePage(ctx, b);
+  const id = ctx.route?.[1];
+  return b && id ? (
+    <WorkflowPage key={id} ctx={ctx} b={b} page={page} id={id} />
+  ) : (
+    <AutomationList ctx={ctx} b={b} page={page} />
+  );
+}
