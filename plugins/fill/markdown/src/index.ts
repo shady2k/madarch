@@ -29,7 +29,7 @@ export function createFillMarkdown(options: FillMarkdownOptions): Plugin {
   };
   Object.freeze(producer);
   return {
-    manifest: { id: "fill.markdown", requires: [], provides: [fillMarkdown.name] },
+    manifest: { version: "0.1.0", id: "fill.markdown", requires: [], provides: [fillMarkdown] },
     setup(ctx) {
       ctx.provide(fillMarkdown, producer);
     },

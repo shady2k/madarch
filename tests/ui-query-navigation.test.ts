@@ -39,3 +39,28 @@ void test("a failed row collection does not hide links from another collection",
   );
   assert.equal(hrefs.get("task.list"), "#object/view.query/q-task");
 });
+
+void test("sidebar route resolution rejects contextual queries and missing object access", async () => {
+  const [list, rows] = rowOperations("fixture", "fixture.query");
+  assert.ok(list?.collection && rows);
+  const collection = { ...list.collection, detail: { operation: "fixture.get", idField: "id", inputField: "id" } };
+  const ops = [
+    { ...list, collection },
+    rows,
+    { name: "fixture.schema", owner: "fixture", description: "Schema" },
+    { name: "fixture.get", owner: "fixture", description: "Object" },
+  ];
+  const invoke = () =>
+    Promise.resolve({
+      items: [
+        { id: "contextual", sourceOperation: "source.list", requiredParentRelation: "parent" },
+        { id: "standalone", sourceOperation: "source.list" },
+      ],
+    });
+  const signal = new AbortController().signal;
+  assert.deepEqual(await loadQueryHrefs(ops.slice(0, -1), invoke, signal, true), new Map());
+  assert.equal(
+    (await loadQueryHrefs(ops, invoke, signal, true)).get("source.list"),
+    "#object/fixture.query/standalone",
+  );
+});

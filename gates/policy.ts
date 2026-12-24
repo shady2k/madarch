@@ -11,6 +11,7 @@ import type { PackagePolicy, Spec } from "./auth-policy.ts";
 export type { PackagePolicy } from "./auth-policy.ts";
 const s = (c: string): ReadonlySet<string> => new Set(c ? c.split(",") : []);
 const STD: Readonly<Record<string, string>> = { ".": "./src/index.ts" };
+const CA = "packages/contracts/audit";
 const [API, K, CS] = ["packages/plugin-api", "packages/kernel", "packages/contracts/storage"];
 const [CG, CO, CR] = ["packages/contracts/graph", "packages/contracts/operations", "packages/contracts/renderer"];
 const [CR_REC, OR_PG] = ["packages/contracts/operation-receipt", "plugins/storage/operation-receipts"];
@@ -20,9 +21,9 @@ const [OP, OS, OSCOPE] = ["plugins/platform/operations", "packages/operation-spe
 const [APP, CLI, WEB] = ["apps/madarch", "plugins/interface/cli", "plugins/interface/web"];
 const [UI, COB] = ["packages/contracts/ui", "packages/contracts/object"];
 const COB_S =
-  "BlockRef,FieldRule,JsonValue,LayoutNode,ObjectBodyField,ObjectLayout,ObjectRef,Region,QueryFilter,QueryFilterLeaf,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,extractBodyFields,extractFieldRules,extractRelationMeta,extractSchemaIdentity,isJsonValue,parseRawBodyItems,parseQueryFilter,parseQuerySort,parseViewSpec";
+  "BlockRef,FieldRule,JsonValue,LayoutNode,ObjectBodyField,ObjectLayout,ObjectRef,RelationScope,Region,QueryFilter,QueryFilterLeaf,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,extractBodyFields,extractFieldRules,extractRelationMeta,extractSchemaIdentity,isJsonValue,parseRawBodyItems,parseQueryFilter,parseQuerySort,parseViewSpec,viewSpecDefinitions,viewSpecSchema";
 const UI_S =
-  "cn,ColorTheme,installColorTheme,readProvenance,provenanceProps,colorTheme,UiColorTheme,createRequestId,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiSkeletonProps,UiEventsProps,UiDiagramFrameProps,UiReadingContentProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiActiveTab,UiTabState,UiTarget,loadQueryHrefs,objectHrefForOperation,parseTarget,targetHref,targetKey,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,ownerPresentation,readPresentation,relationSources,resolveRelationLabel,schemaPresentation,UiPresentation,UiRelationDirection,UiRelationSourceMap,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiRenderOptions,UiModule,UiToken,UiContribution,uiPlugin,resolveObjectBinding,UiBodyItem,UiLayout,UiObjectBinding,UiObjectModel,UiObjectSchema,UiRelation,selectLayout,validateLayout,LayoutAvailable,JsonValue,LayoutNode,ObjectRef,QueryFilter,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,UiCollectionViewProps,UiIntent,UiIntentKind,UiViewInspectorProps,UiViewOptionsProps,UiViewSelectorProps,UiViewToolsProps";
+  "cn,ColorTheme,installColorTheme,readProvenance,provenanceProps,colorTheme,UiColorTheme,createRequestId,fillTarget,DispatchField,OperationDispatch,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiPluginDependency,UiPluginDirectoryItem,UiPluginDirectoryProps,UiPluginSwitchProps,UiPluginSwitchState,UiNavigationPinScope,UiNavigationStorage,UiSkeletonProps,UiEventsProps,UiDiagramFrameProps,UiDisclosureProps,UiReadingContentProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiActiveTab,UiTabState,UiTarget,loadQueryHrefs,objectHrefForOperation,parseTarget,targetHref,targetKey,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,UiNavigationView,UiNavigationSnapshot,WorkspaceNavigation,WorkspaceNavigationView,DEFAULT_COLLECTION_VIEW,navigationViewHref,navigationViewLabel,readNavigationViews,NAVIGATION_PINS_EVENT,defaultWorkspaceNavigation,navigationPinsStorageKey,navigationViewKey,parseNavigationPins,readNavigationPins,resolveNavigationPages,resolveNavigationViews,toggledNavigationPins,writeNavigationPins,ownerPresentation,readPresentation,relationSources,resolveRelationLabel,schemaPresentation,UiPresentation,UiRelationDirection,UiRelationSourceMap,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiRenderOptions,UiModule,UiToken,UiContribution,uiExtensions,uiPlugin,resolveObjectBinding,UiBodyItem,UiLayout,UiObjectBinding,UiObjectModel,UiObjectSchema,UiRelation,selectLayout,validateLayout,LayoutAvailable,JsonValue,LayoutNode,ObjectRef,RelationScope,QueryFilter,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,staticCollection,UiCollectionViewProps,UiIntent,UiIntentKind,UiViewInspectorProps,UiViewOptionsProps,UiViewSelectorProps,UiViewToolsProps,showToast,subscribeToToasts,UiToast,UiCollectionRowControls,UiRowAction,UiRowToggle,UiWorkspaceNavigationPageOption,UiWorkspaceNavigationProps,UiWorkspaceNavigationStatus,UiWorkspaceNavigationViewOption";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
 const GP_S = "graphOperations,createGraphOperations,progressiveReadToolSchemas";
 const K_EX = {
@@ -32,45 +33,56 @@ const K_EX = {
 };
 const GR_NPM = { "fractional-indexing": "4.0.0" };
 const GR_EX = { externalFileOnly: { "fractional-indexing": `${GR}/src/placement.ts` } };
-const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
+const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO},${I18N}`];
 const UI_EX = { ...TO, externalTypeOnly: { react: `${UI}/src/runtime.ts` } };
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
   "DiagramFormat,RenderSurface,GraphNodeData,GraphEdgeData,ErdAttribute,ErdEntity,ErdRelationship,ErdDocument,RenderInput,RenderDiagnostic,RenderOutput,RendererMetadata,Renderer,RendererRegistry,renderer,mermaidRenderer,likec4Renderer,archifyRenderer";
-const [GQ, GOP_NPM] = ["packages/graph-query", { zod: "4.6.7" }];
+const GQ = "packages/graph-query";
 const RM_NPM = { "@happy-dom/global-registrator": "20.14.5", dompurify: "3.3.3", mermaid: "12.0.0" };
 const CV = "plugins/platform/contract-validator";
 const [MCP, DW, PM] = ["plugins/interface/mcp", "plugins/preset/dev-workspace", "plugins/preset/product-management"];
-const APP_INT = `plugins/auth/local,plugins/storage/auth,packages/contracts/marketplace,packages/contracts/marketplace-files,packages/contracts/workspace-state,plugins/storage/workspace,plugins/storage/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/page/object,plugins/page/home,plugins/page/onboarding,plugins/page/logs,plugins/page/sources,plugins/page/automations,plugins/page/catalog,plugins/page/settings,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/data-collection,plugins/entity/data-query,plugins/entity/saved-view,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/block,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${E.EXTENDED_ENTITIES},${DW},plugins/preset/product-management`;
+const APP_INT = `${CG},packages/contracts/auth,packages/contracts/event-log,packages/contracts/mcp,packages/contracts/network,packages/contracts/queue,plugins/auth/local,plugins/storage/auth,packages/contracts/marketplace,packages/contracts/marketplace-files,packages/contracts/workspace-state,plugins/storage/workspace,plugins/storage/marketplace,${LOCALIZATION},plugins/platform/automation,plugins/queue/pg-boss,packages/contracts/automation,plugins/storage/automation,plugins/platform/automation-operations,${CO},${UI},${ER},plugins/platform/i18n,plugins/ui/language-switcher,${K},${API},${CR},${CR_REC},${AI_APP_INT},${PG},${GS},${GM},${OR_PG},${GR},${GOP},${OP},${CV},${FILL_APP_INT},plugins/platform/telemetry,plugins/platform/translation,plugins/platform/network,plugins/platform/workspace,plugins/platform/marketplace,${CLI},${WEB},${MCP},plugins/interface/webhooks,plugins/entity/service,plugins/entity/repository,plugins/entity/directory,plugins/entity/file,plugins/entity/module,plugins/entity/symbol,plugins/entity/database,plugins/entity/table,plugins/nav/sidebar,plugins/ui/space-switcher,plugins/ui/search,plugins/ui/tabs,plugins/ui/provenance-badge,plugins/ui/theme-default,${E.UI_KIT_APP_INT},plugins/page/object,plugins/page/home,plugins/page/onboarding,plugins/page/logs,plugins/page/sources,plugins/page/automations,plugins/page/catalog,plugins/page/settings,${MARKDOWN},${RM},plugins/renderer/likec4,plugins/renderer/archify,${RR},plugins/entity/task,plugins/entity/data-collection,plugins/entity/data-query,plugins/entity/saved-view,plugins/entity/requirement,plugins/entity/use-case,plugins/entity/block,plugins/entity/statement,plugins/entity/milestone,plugins/entity/adr,plugins/entity/open-question,plugins/entity/rule,plugins/entity/diagram,plugins/entity/component,plugins/entity/glossary-term,plugins/entity/account,plugins/entity/person,plugins/entity/document,plugins/entity/environment,plugins/entity/deployment,plugins/entity/host,${E.EXTENDED_ENTITIES},${DW},plugins/preset/product-management`;
 const ER_S =
-  "defineEntity,loadEntitySchemas,entityId,keyRelation,readSnapshot,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot";
-const API_S = "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,Disposable";
+  "defineEntity,entityExtensions,loadEntitySchemas,entityId,keyRelation,readSnapshot,readListRows,rowSetHints,readRelatedIds,relationScopeInput,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot," +
+  "choices,closed,createInput,emptyInput,entityIdInput,entityProperties,evidenceInput,expectedVersion,idInput,nonBlank,pageInput,provenanceInput,searchInput,text,unpackCreate,updateInput,withPage,relationInputs";
+const API_S =
+  "Plugin,PluginContext,ServiceConsumer,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,ExtensionDeclaration,ExtensionInspector,ExtensionMap,ExtensionResolver,checkExtensionGrant,extensionKey,extensionMap,extensionsChecksum,normalizeExtensions,verifyProvidedExtensions,Disposable,ServiceCall,isReleaseVersion,contractReference,snapshotManifest,requireMethods,JSON_DICTIONARY_PATTERN,MAX_JSON_DEPTH,jsonDictionary,jsonValueDefinitions,jsonValueRef";
 const OP_S =
-  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,OperationProvider,OperationRegistry,OperationSchema,OperationSpec,operationRegistry";
-const OSCOPE_S = "bindAuthority,isLive,canOp,scopedHost,buildReceipt,clientOperation,clientHost,awaitWithSignal";
+  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry,OperationErrorCode,isOperationErrorCode,readOperationErrorCode,PublicOperationError";
+const OSCOPE_S =
+  "bindAuthority,isLive,canOp,scopedHost,buildReceipt,safeArgsFrom,clientOperation,clientHost,awaitWithSignal";
 const CG_S =
-  "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
-const WEB_CONTRACTS = `${API},${CO},${UI},${LOCALIZATION},packages/contracts/auth,packages/contracts/mcp`;
+  "graph,GRAPH_EVENTS,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
+const WEB_CONTRACTS = `${API},${CO},${UI},${LOCALIZATION},packages/contracts/auth,packages/contracts/mcp,packages/contracts/workspace-state`;
 const SPECS: readonly Spec[] = [
   ...i18nPluginSpecs(UI, API),
   [API, "@madarch/plugin-api", API_S, ""],
-  [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
+  [K, "@madarch/kernel", K_S, `${API},packages/contracts/queue`, K_NPM, K_EX],
   ...queuePluginSpecs(API, CS, CO, TO),
-  [CG, "@madarch/contract-graph", CG_S, API, {}, TO],
+  [CA, "@madarch/contract-audit", "Actor,Via,GrantedScope,Audit,SafeJson", "", {}, TO],
+  [CG, "@madarch/contract-graph", CG_S, `${API},${CA}`, {}, TO],
   ...authPluginSpecs(API, CS, CO, TO),
   ["packages/contracts/mcp", "@madarch/contract-mcp", "mcp", `${API},${CO}`, {}, TO],
-  [CO, "@madarch/contract-operations", OP_S, API, {}, TO],
-  [CR_REC, "@madarch/contract-operation-receipt", "OperationReceipt,ReceiptSink,operationReceipts", API, {}, TO],
+  [CO, "@madarch/contract-operations", OP_S, `${API},${CA}`, {}, TO],
+  [
+    CR_REC,
+    "@madarch/contract-operation-receipt",
+    "OperationReceipt,ReceiptSink,operationReceipts",
+    `${API},${CA}`,
+    {},
+    TO,
+  ],
   [CR, "@madarch/contract-renderer", CR_S, API, {}, TO],
-  [COB, "@madarch/contract-object", COB_S, "", {}, TO],
-  [UI, "@madarch/contract-ui", UI_S, `${API},${CO},${COB}`, {}, UI_EX],
+  [COB, "@madarch/contract-object", COB_S, API, {}, TO],
+  [UI, "@madarch/contract-ui", UI_S, `${API},${CO},${COB},packages/contracts/workspace-state`, {}, UI_EX],
   [GM, "@madarch/plugin-graph-memory", "MemoryGraphSeed,createMemoryGraphStorage", `${API},${CG}`, {}],
   [GR, "@madarch/plugin-graph", "createGraph", `${API},${CG}`, GR_NPM, GR_EX],
-  [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, GOP_NPM],
-  [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${CG},${CO}`, GOP_NPM],
+  [GOP, "@madarch/plugin-graph-operations", GP_S, `${API},${CG},${CO},${GQ}`, { zod: "4.6.7" }],
+  [GQ, "@madarch/graph-query", "progressiveReads,progressiveReadToolSchemas,snapshotOf", `${API},${CG},${CO}`],
   [OS, "@madarch/operation-spec", "OperationBase,CompiledOperation,assertBindingId,compileSpec", CO, {}, TO],
-  [OSCOPE, "@madarch/operation-scope", OSCOPE_S, `${CO},${CR_REC}`, {}, TO],
-  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE}`, {}],
+  [OSCOPE, "@madarch/operation-scope", OSCOPE_S, `${CO},${CR_REC},${CA}`, {}, TO],
+  [OP, "@madarch/plugin-operations", "createOperations", `${API},${CO},${CR_REC},${OS},${OSCOPE},${CA}`, {}],
   [CV, "@madarch/plugin-contract-validator", "createContractValidator", API, { ajv: "8.17.1" }, TO],
   ["plugins/platform/telemetry", "@madarch/plugin-telemetry", "createTelemetry", API, {}, TO],
   ...aiPluginSpecs(API, CS, TO),
@@ -80,7 +92,7 @@ const SPECS: readonly Spec[] = [
   [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", WEB_CONTRACTS, E.WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],
   ...E.entityPluginSpecs(EI, ER),
-  ...E.startPluginSpecs(API, UI),
+  ...E.startPluginSpecs(API, UI, CO),
   ...fileStoragePluginSpecs(API, CO),
   [
     MCP,
@@ -91,7 +103,7 @@ const SPECS: readonly Spec[] = [
   ],
   [DW, "@madarch/plugin-dev-workspace", E.DW_S, EI],
   [PM, "@madarch/plugin-product-management", E.PM_S, EI],
-  ...E.uiKitPluginSpecs(UI, COB),
+  ...E.uiKitPluginSpecs(UI, COB, CO),
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
   ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, { likec4: "1.59.4" }],
