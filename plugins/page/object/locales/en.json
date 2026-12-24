@@ -1,5 +1,7 @@
 {
   "copy-key": "Copy {{field}}",
+  "records": "Records",
+  "default-view": "List",
   "about-type": "About type",
   "add-relation": "Add relation",
   "around": "Around",
@@ -52,7 +54,6 @@
   "update-conflict": "Object was modified by another request. Reload and try again.",
   "update-failed": "Failed to save changes.",
   "create": "Create",
-  "query-settings": "Query settings",
   "create-failed": "Could not create the record. Check the fields and try again.",
   "about-view": "About view",
   "close": "Close"
