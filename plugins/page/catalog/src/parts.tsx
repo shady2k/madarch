@@ -170,7 +170,7 @@ export function AreaMenu(p: MenuProps): ReactElement {
         aria-expanded={p.open}
         aria-controls="catalog-area-menu"
         data-testid="catalog-area-toggle"
-        className="max-w-full min-[1180px]:hidden"
+        className="h-[var(--control-page)] max-w-full min-[1180px]:hidden"
         onClick={p.onToggle}
       >
         <span className="truncate">{p.selectedLabel}</span>

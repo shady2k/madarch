@@ -147,10 +147,9 @@ function ConnectForm({ context, types, busy, cancel, connect }: FormProps) {
   const [value, change] = useState("");
   const type = types.find(({ id }) => id === selected) ?? types[0];
   const id = text(type?.id);
-  const { component: ui } = context;
-  const Form = ui<UiFormProps>("ui.form");
-  const Choice = ui<UiChoiceMenuProps>("ui.choice-menu");
-  const Button = ui<UiButtonProps>("ui.button");
+  const Form = context.component<UiFormProps>("ui.form");
+  const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form
       aria-label={t("connect")}
@@ -162,6 +161,7 @@ function ConnectForm({ context, types, busy, cancel, connect }: FormProps) {
       <Choice
         label={t("type")}
         labelled
+        className="sm:w-auto"
         value={id}
         options={types.map((item) => ({ value: text(item.id), label: translated(item.displayNames) }))}
         onChange={(next) => {
