@@ -72,6 +72,7 @@ interface EmbedDataArgs {
   readonly source: ObjectRef;
   readonly contextRef?: ObjectRef;
   readonly initialView?: ObjectRef;
+  readonly initialSettings?: ViewSpec | undefined;
   readonly rowsOpName: string;
   readonly viewsOpName?: string;
 }
@@ -114,6 +115,7 @@ export function useEmbedData(p: EmbedDataArgs) {
     search: "",
     offset: 0,
     ...(p.initialView ? { active: p.initialView } : {}),
+    ...(p.initialSettings ? { settings: p.initialSettings } : {}),
     tick: 0,
   }));
   const [res, setRes] = useState<LoadResult>({ views: [], data: null, error: null });

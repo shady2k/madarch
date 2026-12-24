@@ -41,7 +41,11 @@ export default function InputPlugin({ context, props }: UiReactComponentProps<Ui
       data-disabled={String(disabled)}
       data-read-only={String(readOnly)}
       data-aria-invalid={String(invalid)}
-      className={cn(INPUT_CLASS, shellSearch && "shell-search-input h-[34px] rounded-[var(--radius-card)]", className)}
+      className={cn(
+        type === "checkbox" ? "size-4 accent-ink" : INPUT_CLASS,
+        shellSearch && "shell-search-input h-[34px] rounded-[var(--radius-card)]",
+        className,
+      )}
       {...(rest as InputHTMLAttributes<HTMLInputElement>)}
     />
   );

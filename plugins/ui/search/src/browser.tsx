@@ -17,6 +17,7 @@ function propString(raw: UiSearchProps, key: "placeholder" | "label" | "query", 
 const propLimit = (raw: UiSearchProps): number =>
   typeof raw.limit === "number" && Number.isInteger(raw.limit) && raw.limit > 0 ? raw.limit : 20;
 function hitHref(hit: SearchHit, operations: UiComponentContext["operations"]): string | undefined {
+  if (hit.href) return hit.href;
   if (hit.operation && hit.id) return objectHrefForOperation(operations, hit.operation, hit.id);
   return hit.operation ? hashHref("operation", hit.operation) : undefined;
 }
