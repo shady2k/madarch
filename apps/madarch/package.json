@@ -154,6 +154,7 @@
     "@madarch/plugin-ui-disclosure": "workspace:*",
     "@madarch/plugin-ui-view-selector": "workspace:*",
     "@madarch/plugin-ui-view-tools": "workspace:*",
+    "@madarch/plugin-ui-component-inspector": "workspace:*",
     "@madarch/plugin-ui-view-inspector": "workspace:*",
     "@madarch/plugin-ui-view-options": "workspace:*",
     "@madarch/plugin-ui-collection-view": "workspace:*",

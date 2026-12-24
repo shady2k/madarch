@@ -128,6 +128,7 @@ export function SearchBox({ context, labels }: SearchBoxProps): ReactElement {
         <Search
           {...searchProps(context)}
           shellSearch
+          commandsOpen={searchOpen}
           label={labels.search}
           placeholder={labels.searchPlaceholder}
           onNavigate={() => {
