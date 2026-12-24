@@ -62,7 +62,7 @@ function snapshot(root: string, selection: SourceSelection, signal: AbortSignal)
 
 export function createWorktreeSource(directory?: string, localPath?: (path: string) => Promise<string>): Plugin {
   const checked = async (location: string) => {
-    if (!localPath) throw new PublicOperationError("source_roots_unconfigured");
+    if (!localPath) throw new PublicOperationError("access_denied");
     return localPath(location);
   };
   return {

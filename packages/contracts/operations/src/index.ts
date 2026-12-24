@@ -157,7 +157,6 @@ const publicErrorCodes = [
   "source_absolute_path_required",
   "source_git_url_invalid",
   "access_denied",
-  "source_roots_unconfigured",
   "source_root_not_allowed",
   "source_location_unavailable",
   "source_git_root_required",

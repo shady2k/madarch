@@ -234,10 +234,31 @@ void test(
   },
 );
 
+async function checkUnrestrictedConnection(
+  page: CdpPage,
+  server: MemoryServer,
+  input: string,
+  folder: string,
+): Promise<void> {
+  await page.setViewport(390, 900);
+  await setInput(page, input, folder);
+  await submitSource(page, input);
+  await page.waitFor(`document.querySelector(${JSON.stringify(input)}) === null`);
+  const { items } = await server.invoke("connections.list", {});
+  assert.deepEqual(
+    (items as { connectorId: string; displayName: string }[]).map(({ connectorId, displayName }) => ({
+      connectorId,
+      displayName,
+    })),
+    [{ connectorId: "source.worktree", displayName: path.basename(folder) }],
+  );
+}
+
 void test(
-  "Sources reports unconfigured roots in a mobile toast and keeps field errors in the form",
+  "Sources connects a readable folder without configured roots and keeps field errors in the form",
   { timeout: 60_000 },
   async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-unrestricted-source-"));
     const server = await startMemoryWebServer({ MADARCH_SOURCE_LOCAL_ROOTS: "" });
     try {
       const page = await launchCdpPage();
@@ -260,18 +281,13 @@ void test(
           `[...document.querySelectorAll('[role="menuitemradio"]')].find(el => el.textContent.includes("Локальная папка")).click()`,
         );
         await checkInvalidLocation(page, input, "relative/path", "Введите абсолютный путь к папке.");
-        await checkPolicyToast(
-          page,
-          input,
-          os.tmpdir(),
-          "На сервере не настроен список разрешённых папок для локальных источников.",
-        );
-        assert.deepEqual(await server.invoke("connections.list", {}), { items: [] });
+        await checkUnrestrictedConnection(page, server, input, folder);
       } finally {
         await page.close();
       }
     } finally {
       await server.stop();
+      fs.rmSync(folder, { recursive: true, force: true });
     }
   },
 );

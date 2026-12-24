@@ -72,7 +72,7 @@ async function prepareRemote(
 const remove = (cache: string) => rm(cache, { recursive: true, force: true });
 export function gitConnection(options: GitConnectionOptions) {
   async function prepareLocal(location: string, signal: AbortSignal) {
-    if (!options.localPath) throw new PublicOperationError("source_roots_unconfigured");
+    if (!options.localPath) throw new PublicOperationError("access_denied");
     const path = await options.localPath(location);
     const dir = (
       await git(path, ["rev-parse", "--absolute-git-dir"], signal).catch(() => {
@@ -113,10 +113,16 @@ function assertAbsoluteSourcePath(path: string): void {
   if (!isAbsolute(path) || path.includes("\0")) throw new PublicOperationError("source_absolute_path_required");
 }
 
+function unrestrictedLocation(path: string): Promise<string> {
+  return realpath(path).catch(() => {
+    throw new PublicOperationError("source_location_unavailable");
+  });
+}
+
 export function localSourcePolicy(allowed: readonly string[]) {
   return async (path: string) => {
     assertAbsoluteSourcePath(path);
-    if (!allowed.length) throw new PublicOperationError("source_roots_unconfigured");
+    if (!allowed.length) return unrestrictedLocation(path);
     const source = await realpath(path).catch(() => undefined);
     for (const folder of allowed) {
       const root = await realpath(folder).catch(() => undefined);
