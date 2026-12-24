@@ -188,8 +188,8 @@ test("selection mode selects and clears a whole group with an indeterminate stat
     expect(core?.checked).toBe(false);
     expect(core?.indeterminate).toBe(true);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
-    if (search) setValue(search, "beta");
-    expect(host.textContent).not.toContain("Alpha type");
+    if (search) setValue(search, "alpha");
+    expect(host.textContent).not.toContain("Beta type");
     const filteredCore = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]');
     expect(filteredCore?.checked).toBe(false);
     expect(filteredCore?.indeterminate).toBe(false);
@@ -202,8 +202,10 @@ test("selection mode selects and clears a whole group with an indeterminate stat
     });
     expect(host.textContent).toContain("1 of 3 selected");
     if (search) setValue(search, "");
-    expect(host.textContent).toContain("Alpha type");
-    expect(host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]')?.indeterminate).toBe(true);
+    expect(host.textContent).toContain("Beta type");
+    expect(host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]')?.indeterminate).toBe(
+      true,
+    );
   } finally {
     act(() => {
       root.unmount();

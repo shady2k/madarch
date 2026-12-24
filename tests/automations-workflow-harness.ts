@@ -14,6 +14,7 @@ import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
@@ -53,6 +54,7 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: Badge, framework: "react" as const }],
     ["ui.button", { render: Button, framework: "react" as const }],
     ["ui.card", { render: Card, framework: "react" as const }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" as const }],
     ["ui.choice-menu", { render: ChoiceStub, framework: "react" as const }],
     ["ui.field-label", { render: Form, framework: "react" as const }],
     ["ui.filter-bar", { render: FilterBar, framework: "react" as const }],

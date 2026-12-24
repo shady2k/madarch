@@ -30,7 +30,9 @@ function readArea(raw: unknown): UiCatalogArea | undefined {
   const sections: Record<string, readonly string[]> = {};
   for (const [section, operations] of Object.entries(sectionsRaw)) {
     if (!Array.isArray(operations)) continue;
-    sections[section] = operations.filter((operation): operation is string => typeof operation === "string" && !!operation);
+    sections[section] = operations.filter(
+      (operation): operation is string => typeof operation === "string" && !!operation,
+    );
   }
   const label = strVal(area.label);
   return label ? { id, sections, label } : { id, sections };
@@ -57,7 +59,10 @@ export function readCatalogConfig(pages: readonly UiNavPage[] | undefined = []):
   return { areas, ...(presentation ? { presentation } : {}) };
 }
 
-export function catalogAreaOf(operation: string, config: Pick<UiCatalogConfig, "areas">): UiCatalogPlacement | undefined {
+export function catalogAreaOf(
+  operation: string,
+  config: Pick<UiCatalogConfig, "areas">,
+): UiCatalogPlacement | undefined {
   for (const [areaOrder, area] of config.areas.entries()) {
     for (const [section, operations] of Object.entries(area.sections)) {
       if (operations.includes(operation)) return { areaId: area.id, areaOrder, section };

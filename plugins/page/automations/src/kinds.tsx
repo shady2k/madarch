@@ -38,7 +38,9 @@ type KindEntry = {
 };
 function placement(op: Op, config: UiCatalogConfig): Pick<KindEntry, "areaId" | "areaOrder"> {
   const found = catalogAreaOf(op.name, config);
-  return found ? { areaId: found.areaId, areaOrder: found.areaOrder } : { areaId: "other", areaOrder: config.areas.length };
+  return found
+    ? { areaId: found.areaId, areaOrder: found.areaOrder }
+    : { areaId: "other", areaOrder: config.areas.length };
 }
 function kindEntry(op: Op, config: UiCatalogConfig): KindEntry | undefined {
   const { entityKind, collection } = op;
@@ -77,8 +79,14 @@ function areaTitle(areaId: string, areaOrder: number, config: UiCatalogConfig): 
   if (label) return label;
   return areaId === "other" ? t("types-group") : areaId;
 }
-function kindGroups(entries: readonly KindEntry[], config: UiCatalogConfig): readonly UiPluginDirectoryProps["groups"][number][] {
-  const groups = new Map<string, { order: number; group: { id: string; title: string; items: UiPluginDirectoryItem[] } }>();
+function kindGroups(
+  entries: readonly KindEntry[],
+  config: UiCatalogConfig,
+): readonly UiPluginDirectoryProps["groups"][number][] {
+  const groups = new Map<
+    string,
+    { order: number; group: { id: string; title: string; items: UiPluginDirectoryItem[] } }
+  >();
   for (const entry of entries) {
     let current = groups.get(entry.areaId);
     if (!current) {
