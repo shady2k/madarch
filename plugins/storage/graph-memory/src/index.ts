@@ -155,7 +155,7 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
 export function createMemoryGraphStorage(seed?: MemoryGraphSeed): Plugin {
   const store = createMemoryStorage(seed);
   return {
-    manifest: { id: "graph-storage-memory", requires: [], provides: [graphStorage.name] },
+    manifest: { version: "0.1.0", id: "graph-storage-memory", requires: [], provides: [graphStorage] },
     setup: (ctx) => void ctx.provide(graphStorage, store),
   };
 }

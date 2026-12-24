@@ -6,10 +6,17 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-source": "workspace:*"
   },
   "madarch": {
-    "id": "source.git"
+    "id": "source.git",
+    "provides": [
+      {
+        "name": "source.git",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

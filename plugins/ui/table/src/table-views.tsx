@@ -1,13 +1,139 @@
-import type { ReactElement } from "react";
+import { useId, type ReactElement } from "react";
 import {
+  cn,
   objectHrefForOperation,
   text,
+  type JsonValue,
   type UiBadgeProps,
   type UiButtonProps,
+  type UiCollectionRowControls,
   type UiComponentContext,
+  type UiRowAction,
+  type UiRowToggle,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { badgeVariant, displayValue, type TableInspectEvent, type TablePresentation } from "./table-config.ts";
+import {
+  badgeVariant,
+  displayValue,
+  recordId,
+  type TableInspectEvent,
+  type TablePresentation,
+  type TableRowActions,
+} from "./table-config.ts";
+
+export function RecordOpenButton(p: {
+  readonly context: UiComponentContext;
+  readonly id: string;
+  readonly label: string;
+  readonly className: string;
+  readonly onOpen: NonNullable<TableRowActions["onOpen"]>;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      type="button"
+      variant="link"
+      size="content"
+      className={p.className}
+      onClick={() => {
+        p.onOpen(p.id);
+      }}
+    >
+      {p.label || p.id}
+    </Button>
+  );
+}
+
+export function RowSwitch({ toggle }: { readonly toggle: UiRowToggle }): ReactElement {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={toggle.checked}
+      aria-label={toggle.label}
+      disabled={toggle.disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        toggle.onChange(!toggle.checked);
+      }}
+      className={cn(
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-50",
+        toggle.checked ? "border-action-bg bg-action-bg" : "border-[var(--border-strong)] bg-[var(--surface-subtle)]",
+      )}
+    >
+      <span
+        className={cn(
+          "pointer-events-none inline-block h-3.5 w-3.5 rounded-full shadow transition-transform",
+          toggle.checked ? "translate-x-4 bg-action-ink" : "translate-x-0.5 bg-[var(--text-secondary)]",
+        )}
+      />
+    </button>
+  );
+}
+
+function actionA11yProps(action: UiRowAction, reasonId: string, hasReason: boolean) {
+  return {
+    ...(action.disabled !== undefined ? { disabled: action.disabled } : {}),
+    ...(action.ariaLabel ? { "aria-label": action.ariaLabel } : {}),
+    ...(hasReason ? { "aria-describedby": reasonId } : action.title ? { title: action.title } : {}),
+  };
+}
+
+function RowActionItem({
+  context,
+  action,
+}: {
+  readonly context: UiComponentContext;
+  readonly action: UiRowAction;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const reasonId = useId();
+  const reason = action.disabled && action.title ? action.title : undefined;
+  return (
+    <div className="inline-flex flex-col items-start gap-0.5">
+      <Button
+        type="button"
+        variant={action.variant ?? "outline"}
+        size="sm"
+        {...actionA11yProps(action, reasonId, Boolean(reason))}
+        className="shrink-0 whitespace-nowrap"
+        onClick={(e: unknown) => {
+          const target = (e as { currentTarget?: HTMLElement | null } | null | undefined)?.currentTarget ?? null;
+          action.onClick(target);
+        }}
+      >
+        {action.label}
+      </Button>
+      {reason ? (
+        <span
+          id={reasonId}
+          tabIndex={0}
+          className="rounded-[var(--radius-pill)] text-meta text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+        >
+          {reason}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function RowActions({
+  context,
+  actions,
+}: {
+  readonly context: UiComponentContext;
+  readonly actions: readonly UiRowAction[];
+}): ReactElement | null {
+  if (!actions.length) return null;
+  return (
+    <div className="flex flex-wrap items-start gap-2">
+      {actions.map((action) => (
+        <RowActionItem key={action.id} context={context} action={action} />
+      ))}
+    </div>
+  );
+}
 
 export function renderBadgeOrText(
   context: UiComponentContext,
@@ -27,14 +153,14 @@ export function renderBadgeOrText(
   return label;
 }
 
-interface MobileListProps {
+interface MobileListProps extends TableRowActions {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
   readonly rows: readonly Record<string, unknown>[];
   readonly operation?: string;
   readonly idField?: string;
   readonly presentation: TablePresentation;
-  readonly onInspect?: (selection: TableInspectEvent) => void;
+  readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
 }
 type MobileRowProps = Omit<MobileListProps, "rows"> & { readonly row: Record<string, unknown> };
 const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: number): string => {
@@ -42,22 +168,68 @@ const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: 
   return typeof id === "string" && id ? id : String(idx);
 };
 const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) => text(row[primary] ?? id);
-const linkId = (row: Record<string, unknown>, op?: string, idField?: string): string | undefined => {
-  const id = op && idField ? row[idField] : undefined;
-  return typeof id === "string" && id ? id : undefined;
-};
-function MobileTitle(p: MobileRowProps & { readonly primary: string }): ReactElement {
-  const id = linkId(p.row, p.operation, p.idField);
-  const title = rowLabel(p.row, p.primary, id);
-  const cls = "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
-  const href = id && p.operation ? objectHrefForOperation(p.context.operations, p.operation, id) : undefined;
-  return href ? (
-    <a href={href} className={`${cls} no-underline hover:underline`}>
-      {title}
-    </a>
-  ) : (
-    <span className={cls}>{title}</span>
+const mobileTitleCls =
+  "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
+
+function mobileTitleHref(
+  p: MobileRowProps,
+  id: string | undefined,
+  controls?: UiCollectionRowControls,
+): string | undefined {
+  if (controls?.href) return controls.href;
+  return id && p.operation ? objectHrefForOperation(p.context.operations, p.operation, id) : undefined;
+}
+
+function MobileTitleLink(p: {
+  readonly context: UiComponentContext;
+  readonly href: string | undefined;
+  readonly title: string;
+}): ReactElement {
+  if (!p.href) return <span className={mobileTitleCls}>{p.title}</span>;
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      href={p.href}
+      variant="ghost"
+      size="content"
+      className={`${mobileTitleCls} justify-start text-left hover:underline`}
+    >
+      {p.title}
+    </Button>
   );
+}
+
+function MobileTitle(
+  p: MobileRowProps & { readonly primary: string; readonly controls?: UiCollectionRowControls | undefined },
+): ReactElement {
+  const id = p.onOpen || p.operation ? recordId(p.row, p.idField) : undefined;
+  const title = rowLabel(p.row, p.primary, id);
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  if (p.controls?.onOpen) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="content"
+        className={`${mobileTitleCls} justify-start text-left`}
+        onClick={p.controls.onOpen}
+      >
+        {title}
+      </Button>
+    );
+  }
+  if (id && p.onOpen) {
+    return (
+      <RecordOpenButton
+        context={p.context}
+        id={id}
+        label={title}
+        className={`${mobileTitleCls} whitespace-normal text-left`}
+        onOpen={p.onOpen}
+      />
+    );
+  }
+  return <MobileTitleLink context={p.context} href={mobileTitleHref(p, id, p.controls)} title={title} />;
 }
 function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
   const raw = text(p.row[p.column]);
@@ -111,22 +283,64 @@ function MobileInspectBtn(p: {
     </Button>
   );
 }
-function MobileRecordRow(p: MobileRowProps): ReactElement {
-  const primary = p.presentation.titleField ?? p.columns[0] ?? p.idField ?? "id";
-  const secondary = p.columns.slice(1, 4);
+function MobileRowTop(
+  p: MobileRowProps & {
+    readonly primary: string;
+    readonly showInspect: boolean;
+    readonly controls?: UiCollectionRowControls | undefined;
+  },
+): ReactElement {
   return (
-    <div className="flex min-w-0 flex-col gap-1 py-2" data-testid="mobile-record-row">
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <MobileTitle {...p} primary={primary} />
-        {secondary.length === 0 ? <MobileInspectBtn {...p} column={primary} /> : null}
+    <div className="flex min-w-0 items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        {p.controls?.toggle ? <RowSwitch toggle={p.controls.toggle} /> : null}
+        <MobileTitle {...p} primary={p.primary} controls={p.controls} />
       </div>
-      {secondary.length > 0 ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {secondary.map((col) => (
-            <MobileMetaCell key={col} {...p} column={col} />
-          ))}
-        </div>
-      ) : null}
+      {p.showInspect ? <MobileInspectBtn {...p} column={p.primary} /> : null}
+    </div>
+  );
+}
+
+function MobileRowMeta(p: MobileRowProps & { readonly secondary: readonly string[] }): ReactElement | null {
+  if (!p.secondary.length) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      {p.secondary.map((col) => (
+        <MobileMetaCell key={col} {...p} column={col} />
+      ))}
+    </div>
+  );
+}
+
+function MobileSubtitle({ text }: { readonly text?: string }): ReactElement | null {
+  return text ? <p className="m-0 break-words text-meta text-secondary">{text}</p> : null;
+}
+
+const mobilePrimary = (p: MobileRowProps): string => p.presentation.titleField ?? p.columns[0] ?? p.idField ?? "id";
+
+function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRowControls | undefined }): ReactElement {
+  const primary = mobilePrimary(p);
+  const secondary = p.columns.filter((column) => column !== primary).slice(0, 3);
+  const actions = p.controls?.actions ?? [];
+  const subtitle = p.controls?.subtitle;
+  return (
+    <>
+      <MobileRowTop {...p} primary={primary} showInspect={!secondary.length && !actions.length} controls={p.controls} />
+      <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
+      <MobileRowMeta {...p} secondary={secondary} />
+      <RowActions context={p.context} actions={actions} />
+    </>
+  );
+}
+
+function MobileRecordRow(p: MobileRowProps): ReactElement {
+  const controls = p.rowControls?.(p.row as Readonly<Record<string, JsonValue>>);
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-1.5 px-1 py-2.5 transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]"
+      data-testid={controls?.testId ?? "mobile-record-row"}
+    >
+      <MobileRowBody {...p} controls={controls} />
     </div>
   );
 }

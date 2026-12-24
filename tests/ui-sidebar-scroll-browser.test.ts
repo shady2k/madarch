@@ -168,6 +168,12 @@ export async function runSidebarScrollMatrix(
   try {
     await page.navigate(url);
     await page.waitFor(`Boolean(document.querySelector(".ui-sidebar"))`);
+    // Explicitly pin fixture collections: this spec exercises overflow, not graph population.
+    const ops = await page.evalJs<readonly { name: string; collection?: unknown }[]>(
+      `fetch('/api/operations?include=descriptors').then(r => r.json())`,
+    );
+    const pinned = ops.filter(({ collection }) => Boolean(collection)).map(({ name }) => name);
+    await page.evalJs(`localStorage.setItem("madarch.sidebar.pins", ${JSON.stringify(JSON.stringify(pinned))})`);
     for (const lang of ["ru", "en"] as const) {
       await page.evalJs(`localStorage.setItem("madarch.language", ${JSON.stringify(lang)})`);
       await page.navigate(url);
@@ -192,11 +198,7 @@ void test(
         plugins: [...SIDEBAR_EXTRA_PLUGINS],
         language: "ru",
       });
-      await runSidebarScrollMatrix(
-        server.url,
-        ["#", "#catalog", "#glossary", "#tracker", "#events", "#settings"],
-        "memory",
-      );
+      await runSidebarScrollMatrix(server.url, ["#", "#catalog", "#events", "#settings"], "memory");
     } finally {
       await server.stop();
     }

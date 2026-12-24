@@ -34,6 +34,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
+  readonly stampsRelationEvidence?: true;
   readonly presentation?: Readonly<Record<string, unknown>>;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }

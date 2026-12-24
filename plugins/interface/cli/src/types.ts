@@ -12,7 +12,7 @@ export interface CliRuntime {
   readonly observability?: CliObservability;
   readonly operations?: Operations;
   readonly client?: (url?: string) => Remote;
-  readonly connect?: (url?: string) => Promise<unknown>;
+  readonly connect?: (url?: string, adapter?: "cli" | "mcp") => Promise<unknown>;
   readonly mcp?: (url?: string) => Promise<void>;
 }
 export type Remote = {
