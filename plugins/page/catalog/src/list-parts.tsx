@@ -21,6 +21,7 @@ function catalogRowControls(
       testId: `catalog-row-${entry.prefix}`,
       href: entryHref(entry),
       subtitle: entry.about,
+      ...(entry.count === undefined ? {} : { cellLinks: { count: entryHref(entry) } }),
       actions: [
         {
           id: "about",

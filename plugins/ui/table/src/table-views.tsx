@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useId, type ReactElement } from "react";
 import {
   cn,
   objectHrefForOperation,
@@ -28,17 +28,63 @@ export function RowSwitch({ toggle }: { readonly toggle: UiRowToggle }): ReactEl
       }}
       className={cn(
         "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50",
-        toggle.checked ? "border-[var(--accent)] bg-[var(--accent)]" : "border-line bg-[var(--surface-subtle)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-50",
+        toggle.checked ? "border-action-bg bg-action-bg" : "border-[var(--border-strong)] bg-[var(--surface-subtle)]",
       )}
     >
       <span
         className={cn(
-          "pointer-events-none inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform",
-          toggle.checked ? "translate-x-4" : "translate-x-0.5",
+          "pointer-events-none inline-block h-3.5 w-3.5 rounded-full shadow transition-transform",
+          toggle.checked ? "translate-x-4 bg-action-ink" : "translate-x-0.5 bg-[var(--text-secondary)]",
         )}
       />
     </button>
+  );
+}
+
+function actionA11yProps(action: UiRowAction, reasonId: string, hasReason: boolean) {
+  return {
+    ...(action.disabled !== undefined ? { disabled: action.disabled } : {}),
+    ...(action.ariaLabel ? { "aria-label": action.ariaLabel } : {}),
+    ...(hasReason ? { "aria-describedby": reasonId } : action.title ? { title: action.title } : {}),
+  };
+}
+
+function RowActionItem({
+  context,
+  action,
+}: {
+  readonly context: UiComponentContext;
+  readonly action: UiRowAction;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const reasonId = useId();
+  const reason = action.disabled && action.title ? action.title : undefined;
+  return (
+    <div className="inline-flex flex-col items-start gap-0.5">
+      <Button
+        type="button"
+        variant={action.variant ?? "outline"}
+        size="sm"
+        {...actionA11yProps(action, reasonId, Boolean(reason))}
+        className="shrink-0 whitespace-nowrap"
+        onClick={(e: unknown) => {
+          const target = (e as { currentTarget?: HTMLElement | null } | null | undefined)?.currentTarget ?? null;
+          action.onClick(target);
+        }}
+      >
+        {action.label}
+      </Button>
+      {reason ? (
+        <span
+          id={reasonId}
+          tabIndex={0}
+          className="rounded-[var(--radius-pill)] text-meta text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+        >
+          {reason}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -50,26 +96,10 @@ export function RowActions({
   readonly actions: readonly UiRowAction[];
 }): ReactElement | null {
   if (!actions.length) return null;
-  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-start gap-2">
       {actions.map((action) => (
-        <Button
-          key={action.id}
-          type="button"
-          variant={action.variant ?? "outline"}
-          size="sm"
-          {...(action.disabled !== undefined ? { disabled: action.disabled } : {})}
-          {...(action.ariaLabel ? { "aria-label": action.ariaLabel } : {})}
-          {...(action.title ? { title: action.title } : {})}
-          className="shrink-0 whitespace-nowrap"
-          onClick={(e: unknown) => {
-            const target = (e as { currentTarget?: HTMLElement | null } | null | undefined)?.currentTarget ?? null;
-            action.onClick(target);
-          }}
-        >
-          {action.label}
-        </Button>
+        <RowActionItem key={action.id} context={context} action={action} />
       ))}
     </div>
   );
@@ -136,17 +166,30 @@ function MobileTitle(
   }
   const href =
     p.controls?.href ?? (id && p.operation ? objectHrefForOperation(p.context.operations, p.operation, id) : undefined);
-  return href ? (
-    <a href={href} className={`${cls} no-underline hover:underline`}>
-      {title}
-    </a>
-  ) : (
-    <span className={cls}>{title}</span>
-  );
+  if (href) {
+    const Button = p.context.component<UiButtonProps>("ui.button");
+    return (
+      <Button href={href} variant="ghost" size="content" className={`${cls} justify-start text-left hover:underline`}>
+        {title}
+      </Button>
+    );
+  }
+  return <span className={cls}>{title}</span>;
 }
-function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
+function MobileMetaCell(
+  p: MobileRowProps & { readonly column: string; readonly controls?: UiCollectionRowControls | undefined },
+): ReactElement | null {
   const raw = text(p.row[p.column]);
   if (!raw || raw === "—") return null;
+  const cellHref = p.controls?.cellLinks?.[p.column];
+  if (cellHref) {
+    const Button = p.context.component<UiButtonProps>("ui.button");
+    return (
+      <Button href={cellHref} variant="link" size="content" className="whitespace-nowrap tabular-nums">
+        {raw}
+      </Button>
+    );
+  }
   const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
   const content =
     typeof badgeOrText === "string" ? (
@@ -214,12 +257,17 @@ function MobileRowTop(
   );
 }
 
-function MobileRowMeta(p: MobileRowProps & { readonly secondary: readonly string[] }): ReactElement | null {
+function MobileRowMeta(
+  p: MobileRowProps & {
+    readonly secondary: readonly string[];
+    readonly controls?: UiCollectionRowControls | undefined;
+  },
+): ReactElement | null {
   if (!p.secondary.length) return null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {p.secondary.map((col) => (
-        <MobileMetaCell key={col} {...p} column={col} />
+        <MobileMetaCell key={col} {...p} column={col} controls={p.controls} />
       ))}
     </div>
   );
@@ -244,7 +292,7 @@ function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRow
         controls={p.controls}
       />
       <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-      <MobileRowMeta {...p} secondary={secondary} />
+      <MobileRowMeta {...p} secondary={secondary} controls={p.controls} />
       <RowActions context={p.context} actions={actions} />
     </>
   );

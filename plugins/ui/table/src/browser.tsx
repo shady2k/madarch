@@ -168,6 +168,27 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
   );
 }
 
+function renderCellLink(p: CellProps & { readonly controls?: UiCollectionRowControls | undefined }, label: string) {
+  const href = !p.isPrimary && label ? p.controls?.cellLinks?.[p.column] : undefined;
+  if (!href) return null;
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="link" size="content" className="whitespace-nowrap tabular-nums">
+      {label}
+    </Button>
+  );
+}
+
+function renderSpecialCell(
+  p: CellProps & { readonly controls?: UiCollectionRowControls | undefined },
+  label: string,
+): ReactElement | null {
+  const link = renderCellLink(p, label);
+  if (link) return link;
+  if (p.keyColumn && p.column === p.keyColumn && label) return <CopyableKeyCell context={p.context} value={label} />;
+  return null;
+}
+
 function TableCellValue(
   p: CellProps & { readonly controls?: UiCollectionRowControls | undefined },
 ): ReactElement | string {
@@ -175,7 +196,8 @@ function TableCellValue(
   if (p.isPrimary && hasTitleControls(p.controls)) {
     return <ControlTitle context={p.context} label={label} controls={p.controls} />;
   }
-  if (p.keyColumn && p.column === p.keyColumn && label) return <CopyableKeyCell context={p.context} value={label} />;
+  const special = renderSpecialCell(p, label);
+  if (special) return special;
   const id = primaryId(p);
   if (id && p.operation) return <PrimaryCell {...p} id={id} op={p.operation} label={label} />;
   return <InspectCellValue {...p} label={label} />;
@@ -248,7 +270,9 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
   const rowControlsList = cfg.rows.map((row) => cfg.rowControls?.(row as Readonly<Record<string, JsonValue>>));
   const hasActions = rowControlsList.some((c) => Boolean(c?.actions?.length));
   return (
-    <div className={cn("ui-table-wrap flex min-w-0 w-full max-w-full flex-col gap-2", cfg.compact && "max-w-[760px]")}>
+    <div
+      className={cn("ui-table-wrap flex min-w-0 w-full flex-col gap-2", cfg.compact ? "max-w-[760px]" : "max-w-full")}
+    >
       <div className={cn(TABLE_SCROLL, cfg.stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small" data-density={cfg.density}>
           <TableHeaderRow context={context} {...headerPropsOf(cfg, hasActions)} />

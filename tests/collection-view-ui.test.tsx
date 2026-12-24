@@ -231,6 +231,11 @@ test("collection-view supports rowControls toggle, disabled action tooltip, hide
   const runBtn = [...row.querySelectorAll("button")].find((b) => b.textContent === "Run");
   assert.ok(runBtn);
   assert.equal(runBtn.disabled, true);
-  assert.equal(runBtn.title, "Enable first");
+  const describedBy = runBtn.getAttribute("aria-describedby");
+  assert.ok(describedBy);
+  const reasonEl = row.querySelector<HTMLElement>(`#${CSS.escape(describedBy)}`);
+  assert.ok(reasonEl);
+  assert.equal(reasonEl.textContent, "Enable first");
+  assert.equal(reasonEl.tabIndex, 0);
   assert.ok(host.querySelector(".ui-table-wrap")?.className.includes("max-w-[760px]"));
 });

@@ -139,7 +139,7 @@ void test("theme compiler emits the responsive area column and no permanent deta
   } as never);
   assert.ok(themeMod);
   const files = [
-    ...["browser", "parts", "list-parts", "entry-row"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
+    ...["browser", "parts", "list-parts"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
     "plugins/ui/button/src/browser.tsx",
     "plugins/ui/button/src/styles.ts",
     "plugins/ui/tabs/src/tab-item.tsx",
