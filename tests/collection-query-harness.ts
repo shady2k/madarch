@@ -54,10 +54,7 @@ export async function bootEnv(
       "system.graph": { read: [graphStorage], provide: [graph] },
       operations: { read: providers.map((p) => p.token), provide: [operations] },
       ...Object.fromEntries(
-        entityPlugins.map((plugin) => [
-          plugin.manifest.id,
-          { read: [graph], provide: plugin.manifest.provides },
-        ]),
+        entityPlugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
       ),
     },
   });
