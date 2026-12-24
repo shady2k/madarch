@@ -230,6 +230,10 @@ li.ui-plugin-directory-row {
   margin-block: 0;
 }
 
+.ui-plugin-directory-row > p {
+  margin-block: 0;
+}
+
 .ui-plugin-directory-row > [data-state] {
   display: contents;
 }
