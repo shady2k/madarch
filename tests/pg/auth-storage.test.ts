@@ -9,7 +9,7 @@ import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
 function storageKernel() {
   return createKernel({
     plugins: [createPostgres({ connectionString: PG_URL }), createPostgresAuthStorage()],
-    grants: { ...PG_GRANTS, "auth-storage-postgres": { read: [storage.name], provide: [authStore.name] } },
+    grants: { ...PG_GRANTS, "auth-storage-postgres": { read: [storage], provide: [authStore] } },
   });
 }
 test("PostgreSQL auth store consumes pairing once and revokes its token", async () => {

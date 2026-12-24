@@ -26,4 +26,5 @@ export {
   parseRawBodyItems,
 } from "./normalize.ts";
 export { isJsonValue } from "./validate.ts";
-export { parseQueryFilter, parseQuerySort, parseViewSpec } from "./view.ts";
+export { parseQueryFilter, parseQuerySort, parseViewSpec } from "./view-parse.ts";
+export { viewSpecDefinitions, viewSpecSchema } from "./view.ts";

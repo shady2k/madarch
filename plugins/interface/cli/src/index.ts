@@ -84,7 +84,8 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
     handleInvoke(name, raw, ops(), signal),
   );
   if (rt.connect && rt.mcp) {
-    add("connect", "Pair CLI and MCP with the server", async () => ok(await rt.connect?.(url())));
+    add("connect", "Pair CLI with the server", async () => ok(await rt.connect?.(url())));
+    add("connect-mcp", "Pair the stdio MCP adapter with the server", async () => ok(await rt.connect?.(url(), "mcp")));
     add("mcp", "Serve newline-delimited MCP over stdio", async () => (await rt.mcp?.(url()), ok(undefined)));
   }
   addGraphCommands(program, async (name, input, json) => {

@@ -7,14 +7,14 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 
 const token = (version: string): ServiceToken<string> => ({ name: "versioned", version });
 const provider = (id: string, provided: ServiceToken<string>): Plugin => ({
-  manifest: { id, requires: [], provides: [provided] },
+  manifest: { version: "0.1.0", id, requires: [], provides: [provided] },
   setup: (context) => {
     context.provide(provided, id);
   },
 });
 function consumer(required: ServiceToken<string>, read: (value: string | undefined) => void): Plugin {
   return {
-    manifest: { id: "consumer", requires: [required], provides: [] },
+    manifest: { version: "0.1.0", id: "consumer", requires: [required], provides: [] },
     setup: (context) => {
       read(context.get(required));
     },
@@ -84,7 +84,7 @@ void test("renderer registry preserves source when only a different Mermaid majo
   const app = compose([
     createRendererRegistryPlugin(),
     {
-      manifest: { id: "mermaid", requires: [renderer], provides: [newer] },
+      manifest: { version: "0.1.0", id: "mermaid", requires: [renderer], provides: [newer] },
       setup(ctx) {
         ctx.provide(newer, {
           metadata: { id: "mermaid", category: "renderer", format: "mermaid", engine: "mermaid" },
@@ -113,7 +113,7 @@ void test("an incompatible optional minor does not form a dependency cycle", asy
   const app = compose([
     { ...old, manifest: { ...old.manifest, requires: [output] } },
     {
-      manifest: { id: "consumer", requires: [], optional: [minimum], provides: [output] },
+      manifest: { version: "0.1.0", id: "consumer", requires: [], optional: [minimum], provides: [output] },
       setup(ctx) {
         assert.equal(ctx.get(minimum), undefined);
         ctx.provide(output, true);
@@ -138,10 +138,10 @@ for (const [manifestVersion, tokenVersion] of [
     const reader = consumer(token(tokenVersion), (value) => {
       observed = value;
     });
-    reader.manifest.requires = manifestVersion === "1.0.0" ? [supplied.name] : [token(manifestVersion)];
+    reader.manifest.requires = [token(manifestVersion)];
     const app = createKernel({
       plugins: [reader, provider("version-provider", supplied)],
-      grants: { consumer: { read: [supplied.name] }, "version-provider": { provide: [supplied] } },
+      grants: { consumer: { read: [token("1.0.0")] }, "version-provider": { provide: [supplied] } },
     });
     try {
       await app.start();
