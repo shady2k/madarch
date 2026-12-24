@@ -1592,3 +1592,171 @@ void test("Structural gate: single unified FillProducer contract without FillAge
   assert.equal(orchSrc.includes("createSession"), false);
   assert.equal(orchSrc.includes("runAgentFill"), false);
 });
+
+void test("Scheduler flushes ready cross-kind relations for unblocked dependent while unrelated branch X is still running", async () => {
+  const events: string[] = [];
+  let releaseX!: () => void;
+  const xGate = new Promise<void>((resolve) => {
+    releaseX = resolve;
+  });
+  let releaseB!: () => void;
+  const bGate = new Promise<void>((resolve) => {
+    releaseB = resolve;
+  });
+  const base = mockOps({
+    "kind.a": { relations: { out: ["rel.ab"] } },
+    "kind.b": { relations: { in: ["rel.ab"] } },
+    "kind.c": {},
+    "kind.x": {},
+  });
+  const ops: Operations = {
+    list: () => [...base.list(), "kind.a.relation.link"],
+    describe: (name) =>
+      name === "kind.a.relation.link"
+        ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
+        : base.describe(name),
+    invoke: (name, input, ctx) => {
+      if (name === "kind.a.relation.link") {
+        events.push("write:rel.ab");
+        return Promise.resolve({ outcome: "committed", value: { unchanged: false } });
+      }
+      if (name === "kind.a.upsert") {
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
+      }
+      if (name === "kind.b.upsert") {
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } });
+      }
+      return base.invoke(name, input, ctx);
+    },
+  };
+  const prodA: FillProducer = {
+    id: "prod-a",
+    name: "Producer A",
+    coverage: "full",
+    produces: ["kind.a"],
+    run: () => {
+      events.push("run:prod-a");
+      return Promise.resolve({
+        producerId: "prod-a",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-a",
+            entityKind: "kind.a",
+            fields: { name: "A" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "relation",
+            relationType: "rel.ab",
+            fromKind: "kind.a",
+            fromRef: "ref-a",
+            toKind: "kind.b",
+            toRef: "ref-b",
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const prodB: FillProducer = {
+    id: "prod-b",
+    name: "Producer B",
+    coverage: "full",
+    produces: ["kind.b"],
+    run: async () => {
+      events.push("run:prod-b");
+      await bGate;
+      events.push("done:prod-b");
+      return {
+        producerId: "prod-b",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-b",
+            entityKind: "kind.b",
+            fields: { name: "B" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      };
+    },
+  };
+  const prodC: FillProducer = {
+    id: "prod-c",
+    name: "Producer C",
+    coverage: "full",
+    produces: ["kind.c"],
+    reads: ["kind.a", "kind.b"],
+    run: () => {
+      events.push("run:prod-c");
+      releaseX();
+      return Promise.resolve({
+        producerId: "prod-c",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-c",
+            entityKind: "kind.c",
+            fields: { name: "C" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const prodX: FillProducer = {
+    id: "prod-x",
+    name: "Producer X",
+    coverage: "full",
+    produces: ["kind.x"],
+    run: async () => {
+      events.push("run:prod-x");
+      releaseB();
+      const timedOut = await Promise.race([
+        xGate.then(() => false),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 2000)),
+      ]);
+      events.push(timedOut ? "timeout:prod-x" : "done:prod-x");
+      assert.equal(timedOut, false, "Dependent node C must start while unrelated node X is still running");
+      return {
+        producerId: "prod-x",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-x",
+            entityKind: "kind.x",
+            fields: { name: "X" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      };
+    },
+  };
+  const svc = createFillService({
+    ops,
+    producers: [prodA, prodB, prodC, prodX],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const rep = await svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+  );
+  assert.equal(rep.status, "completed", JSON.stringify({ status: rep.status, problems: rep.problems }));
+  assert.ok(events.indexOf("write:rel.ab") < events.indexOf("run:prod-c"), JSON.stringify(events));
+  assert.ok(events.indexOf("run:prod-c") < events.indexOf("done:prod-x"), JSON.stringify(events));
+});

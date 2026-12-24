@@ -481,14 +481,21 @@ async function executeRun(
         releaseBudget(reservation, nodeTokens);
       });
   };
-  const hasReadyCrossRelation = (): boolean => {
-    if (pendingByPair.size === 0 || s.signal.aborted || emitter.failed()) return false;
+  const getNotDoneKinds = (): Set<string> => {
     const notDoneKinds = new Set<string>();
     for (const n of nodeMap.values()) {
       if (n.status !== "done") notDoneKinds.add(n.kind);
     }
+    return notDoneKinds;
+  };
+  const hasReadyCrossRelation = (depKinds?: ReadonlySet<string>, notDoneKinds?: ReadonlySet<string>): boolean => {
+    if (pendingByPair.size === 0 || s.signal.aborted || emitter.failed()) return false;
+    const pendingKinds = notDoneKinds ?? getNotDoneKinds();
     for (const bucket of pendingByPair.values()) {
-      if (!notDoneKinds.has(bucket.fromKind) && !notDoneKinds.has(bucket.toKind)) return true;
+      if (pendingKinds.has(bucket.fromKind) || pendingKinds.has(bucket.toKind)) continue;
+      if (!depKinds || depKinds.has("*") || (depKinds.has(bucket.fromKind) && depKinds.has(bucket.toKind))) {
+        return true;
+      }
     }
     return false;
   };
@@ -618,6 +625,8 @@ async function executeRun(
       break;
     }
     let progressed = false;
+    let blockedByReadyRelation = false;
+    let notDoneKinds: Set<string> | undefined;
     for (const n of nodeMap.values()) {
       if (done(n.status) || n.status === "running") continue;
       if (s.signal.aborted) {
@@ -653,7 +662,13 @@ async function executeRun(
         progressed = true;
         continue;
       }
-      if (hasPendingCrossRelation(depKinds)) continue;
+      if (hasPendingCrossRelation(depKinds)) {
+        if (!blockedByReadyRelation) {
+          notDoneKinds ??= getNotDoneKinds();
+          if (hasReadyCrossRelation(depKinds, notDoneKinds)) blockedByReadyRelation = true;
+        }
+        continue;
+      }
       if (n.status === "waiting") {
         setNode(n.id, { status: "pending" });
         progressed = true;
@@ -663,6 +678,10 @@ async function executeRun(
         inFlight.add(p);
         progressed = true;
       }
+    }
+    if (blockedByReadyRelation && inFlight.size < maxConcurrency) {
+      await flushReadyCrossRelations();
+      continue;
     }
     if (inFlight.size > 0) {
       await Promise.race(inFlight);
