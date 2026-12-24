@@ -1,8 +1,8 @@
 import { storageGrant } from "@madarch/plugin-postgres";
 import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
-import { queue } from "@madarch/contract-queue";
+import { queue, type ManifestEvent } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
-import type { ManifestEvent, ServiceToken } from "@madarch/plugin-api";
+import type { ServiceToken } from "@madarch/plugin-api";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { type RuleAuthority, operationRegistry, operations, scopedOperations } from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";

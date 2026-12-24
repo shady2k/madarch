@@ -6,7 +6,7 @@ import {
   type Queue,
   type Subscription,
 } from "@madarch/contract-queue";
-import type { ManifestEvent, Plugin, ServiceConsumer } from "@madarch/plugin-api";
+import type { Plugin, ServiceConsumer } from "@madarch/plugin-api";
 
 const channel = "events" as const;
 const key = ({ workspaceId, id }: Pick<Subscription, "workspaceId" | "id">): string =>
@@ -18,7 +18,7 @@ type Listener = {
 };
 type Listeners = Map<string, Set<Listener>>;
 
-function requireTopic(topic: string, entry?: ManifestEvent): ManifestEvent {
+function requireTopic<T>(topic: string, entry?: T): T {
   if (!entry) throw new Error(`Unregistered event topic: ${topic}`);
   return entry;
 }

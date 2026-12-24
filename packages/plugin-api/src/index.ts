@@ -3,16 +3,12 @@ export {
   extensionKey,
   extensionMap,
   extensionsChecksum,
-  manifestEvents,
   normalizeExtensions,
-  parseCapabilityVersions,
   verifyProvidedExtensions,
   type ExtensionDeclaration,
   type ExtensionInspector,
-  type ExtensionLocale,
   type ExtensionMap,
   type ExtensionResolver,
-  type ManifestEvent,
 } from "./extensions.ts";
 export {
   JSON_DICTIONARY_PATTERN,
@@ -21,7 +17,7 @@ export {
   jsonValueDefinitions,
   jsonValueRef,
 } from "./json-schema.ts";
-import { parseRefExtensions, type ExtensionDeclaration, type ManifestEvent } from "./extensions.ts";
+import { parseRefExtensions, type ExtensionDeclaration } from "./extensions.ts";
 export type Disposable = () => void | Promise<void>;
 type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | "client-grant" | readonly string[];
 
@@ -73,7 +69,7 @@ export interface ServiceConsumer {
   readonly extensions: readonly ExtensionDeclaration[];
   readonly signal: AbortSignal;
   state(): "staging" | "published" | "revoked";
-  event(topic: string): ManifestEvent | undefined;
+  event(topic: string): Readonly<{ owner: string }> | undefined;
 }
 export interface PluginContext {
   get: <T>(token: ServiceToken<T>) => T | undefined;

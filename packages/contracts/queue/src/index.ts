@@ -1,5 +1,14 @@
+export {
+  bindEventConsumer,
+  parseCapabilityVersions,
+  manifestEvents,
+  visibleEvents,
+  scopedService,
+  type ManifestEvent,
+} from "./events.ts";
+import type { ManifestEvent } from "./events.ts";
 import type { Audit } from "@madarch/contract-audit";
-import type { ManifestEvent, ServiceToken } from "@madarch/plugin-api";
+import type { ServiceToken } from "@madarch/plugin-api";
 
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 

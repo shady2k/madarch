@@ -1,12 +1,8 @@
-export interface ExtensionLocale {
-  readonly title: string;
-  readonly description?: string;
-}
 export interface ExtensionDeclaration {
   readonly slot: string;
   readonly id?: string;
   readonly formats?: readonly string[];
-  readonly locales?: Readonly<Record<string, ExtensionLocale>>;
+  readonly locales?: Readonly<Record<string, Readonly<{ title: string; description?: string }>>>;
   readonly description?: string;
   readonly triggerable?: boolean;
 }
@@ -17,66 +13,20 @@ export type ExtensionMap = ReadonlyMap<string, readonly ExtensionDeclaration[]>;
 type Ref = { readonly name: string; readonly version: string; readonly extensions?: readonly ExtensionDeclaration[] };
 
 const isEventSlot = (slot: string) => slot === "event" || slot === "event.subscription";
-const checkFormats = (slot: string, f?: readonly string[]) => {
-  if (f !== undefined && (!f.length || f.some((x) => !x.trim())))
-    throw new Error(`Invalid extension formats for slot: ${slot}`);
-  return f === undefined ? undefined : Object.freeze([...f]);
+const checkFormats = (slot: string, f: readonly string[]) => {
+  if (!f.length || f.some((x) => !x.trim())) throw new Error(`Invalid extension formats for slot: ${slot}`);
+  return Object.freeze([...f]);
 };
-function normalizeLocaleEntry(slot: string, lang: string, entry: ExtensionLocale): ExtensionLocale {
-  if (!lang.trim() || typeof entry.title !== "string" || !entry.title.trim())
-    throw new Error(`Invalid extension locale ${lang} for slot: ${slot}`);
-  if (entry.description !== undefined && typeof entry.description !== "string")
-    throw new Error(`Invalid extension locale description ${lang} for slot: ${slot}`);
-  return Object.freeze({
-    title: entry.title.trim(),
-    ...(entry.description !== undefined ? { description: entry.description } : {}),
-  });
-}
-function normalizeLocales(slot: string, locales: ExtensionDeclaration["locales"]) {
-  if (locales === undefined) return undefined;
-  if (typeof locales !== "object" || Array.isArray(locales))
-    throw new Error(`Invalid extension locales for slot: ${slot}`);
-  const out: Record<string, ExtensionLocale> = {};
-  for (const [lang, entry] of Object.entries(locales)) out[lang] = normalizeLocaleEntry(slot, lang, entry);
-  return Object.freeze(out);
-}
-function checkMetadata(slot: string, description: unknown, triggerable: unknown): void {
-  if (description !== undefined && typeof description !== "string")
-    throw new Error(`Invalid extension description for slot: ${slot}`);
-  if (triggerable !== undefined && typeof triggerable !== "boolean")
-    throw new Error(`Invalid extension triggerable flag for slot: ${slot}`);
-}
-function buildDeclaration(
-  base: Pick<ExtensionDeclaration, "slot" | "id" | "formats">,
-  locales: ExtensionDeclaration["locales"],
-  description: ExtensionDeclaration["description"],
-  triggerable: ExtensionDeclaration["triggerable"],
-): ExtensionDeclaration {
-  const normLocales = normalizeLocales(base.slot, locales);
-  return Object.freeze({
-    ...base,
-    ...(normLocales ? { locales: normLocales } : {}),
-    ...(description !== undefined ? { description } : {}),
-    ...(triggerable !== undefined ? { triggerable } : {}),
-  });
-}
-function normalizeOne({
-  slot,
-  id,
-  formats,
-  locales,
-  description,
-  triggerable,
-}: ExtensionDeclaration): ExtensionDeclaration {
-  if (!slot.trim() || (id !== undefined && !id.trim())) throw new Error(`Invalid extension slot or id: ${slot}`);
-  checkMetadata(slot, description, triggerable);
-  const norm = checkFormats(slot, formats);
-  return buildDeclaration(
-    { slot, ...(id !== undefined ? { id } : {}), ...(norm ? { formats: norm } : {}) },
-    locales,
-    description,
-    triggerable,
-  );
+function normalizeOne(ext: ExtensionDeclaration): ExtensionDeclaration {
+  const { slot, id, formats, locales } = ext;
+  if (!slot.trim() || !(id ?? slot).trim()) throw new Error(`Invalid extension slot or id: ${slot}`);
+  const copy = { ...ext };
+  if (formats) copy.formats = checkFormats(slot, formats);
+  if (locales) {
+    copy.locales = Object.freeze(structuredClone(locales));
+    for (const text of Object.values(copy.locales)) Object.freeze(text);
+  }
+  return Object.freeze(copy);
 }
 export const normalizeExtensions = (exts: readonly ExtensionDeclaration[]) => Object.freeze(exts.map(normalizeOne));
 export const parseRefExtensions = (name: string, version: string, ext: unknown): Ref => {
@@ -133,53 +83,4 @@ export function verifyProvidedExtensions(
   const declaredKeys = new Set((runtimeDeclared ?? []).map(extensionKey));
   const actualKeys = new Set(normalizeExtensions(inspector(value)).map(extensionKey));
   checkExtensionSets(serviceKey, declaredKeys, actualKeys);
-}
-export interface ManifestEvent {
-  readonly topic: string;
-  readonly owner: string;
-  readonly locales: Readonly<Record<string, ExtensionLocale>>;
-  readonly description?: string;
-  readonly triggerable: boolean;
-}
-function toManifestEvent(owner: string, ext: ExtensionDeclaration): ManifestEvent | undefined {
-  if (ext.slot !== "event" || !ext.id || !ext.locales?.en) return undefined;
-  return Object.freeze({
-    topic: ext.id,
-    owner,
-    locales: ext.locales,
-    ...(ext.description !== undefined ? { description: ext.description } : {}),
-    triggerable: ext.triggerable === true,
-  });
-}
-export function manifestEvents(
-  manifests: readonly {
-    readonly id: string;
-    readonly provides: readonly { readonly extensions?: readonly ExtensionDeclaration[] }[];
-  }[],
-): readonly ManifestEvent[] {
-  const seen = new Map<string, ManifestEvent>();
-  for (const manifest of manifests) {
-    const exts = manifest.provides.flatMap((cap) => cap.extensions ?? []);
-    for (const ext of exts) {
-      const event = toManifestEvent(manifest.id, ext);
-      if (!event) continue;
-      const existing = seen.get(event.topic);
-      if (existing) throw new Error(`Duplicate event topic: ${event.topic} (${existing.owner}, ${event.owner})`);
-      seen.set(event.topic, event);
-    }
-  }
-  return Object.freeze([...seen.values()].sort((a, b) => a.topic.localeCompare(b.topic)));
-}
-export function parseCapabilityVersions(
-  refs: readonly Ref[] | undefined,
-  parseRef: (ref: Ref) => { readonly key: string; readonly version: string },
-): ReadonlyMap<string, string> {
-  const result = new Map<string, string>();
-  for (const ref of refs ?? []) {
-    const { key, version } = parseRef(ref);
-    const earlier = result.get(key);
-    if (earlier !== undefined && earlier !== version) throw new Error(`Conflicting versions for ${key}`);
-    result.set(key, version);
-  }
-  return result;
 }

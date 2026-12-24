@@ -1,9 +1,9 @@
+import { parseCapabilityVersions } from "@madarch/contract-queue";
 import {
   checkExtensionGrant,
   contractReference,
   extensionMap,
   extensionsChecksum,
-  parseCapabilityVersions,
   snapshotManifest,
   verifyProvidedExtensions,
   type ExtensionMap,

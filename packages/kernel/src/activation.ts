@@ -1,4 +1,5 @@
-import { manifestEvents, type ManifestEvent, type Plugin, type ServiceToken } from "@madarch/plugin-api";
+import { manifestEvents, type ManifestEvent } from "@madarch/contract-queue";
+import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
   Lifecycle,
   admitPlugin,
@@ -85,9 +86,7 @@ export class Activation {
   manifests = () => (this.current?.published && !this.closed ? this.current.plugins.map((p) => p.manifest) : []);
   events = () =>
     this.current?.published && !this.closed ? this.current.lifecycle.visibleEvents(this.current.events) : [];
-  hasService(name: Capability): boolean {
-    return !this.closed && Boolean(this.current?.lifecycle.has(name));
-  }
+  hasService = (name: Capability) => !this.closed && Boolean(this.current?.lifecycle.has(name));
   async use<T, R>(token: ServiceToken<T>, operation: (service: T) => R | Promise<R>): Promise<R> {
     const generation = this.readyGeneration();
     generation.users++;

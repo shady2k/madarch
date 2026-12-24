@@ -47,7 +47,7 @@ const ER_S =
   "defineEntity,entityExtensions,loadEntitySchemas,entityId,keyRelation,readSnapshot,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot," +
   "choices,closed,createInput,emptyInput,entityIdInput,entityProperties,evidenceInput,expectedVersion,idInput,nonBlank,pageInput,provenanceInput,searchInput,text,unpackCreate,updateInput,withPage,relationInputs";
 const API_S =
-  "Plugin,PluginContext,ServiceConsumer,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,ExtensionDeclaration,ExtensionInspector,ExtensionLocale,ExtensionMap,ExtensionResolver,ManifestEvent,checkExtensionGrant,extensionKey,extensionMap,extensionsChecksum,manifestEvents,normalizeExtensions,parseCapabilityVersions,verifyProvidedExtensions,Disposable,ServiceCall,isReleaseVersion,contractReference,snapshotManifest,requireMethods,JSON_DICTIONARY_PATTERN,MAX_JSON_DEPTH,jsonDictionary,jsonValueDefinitions,jsonValueRef";
+  "Plugin,PluginContext,ServiceConsumer,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,ExtensionDeclaration,ExtensionInspector,ExtensionMap,ExtensionResolver,checkExtensionGrant,extensionKey,extensionMap,extensionsChecksum,normalizeExtensions,verifyProvidedExtensions,Disposable,ServiceCall,isReleaseVersion,contractReference,snapshotManifest,requireMethods,JSON_DICTIONARY_PATTERN,MAX_JSON_DEPTH,jsonDictionary,jsonValueDefinitions,jsonValueRef";
 const OP_S =
   "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry";
 const OSCOPE_S =
@@ -58,7 +58,7 @@ const WEB_CONTRACTS = `${API},${CO},${UI},${LOCALIZATION},packages/contracts/aut
 const SPECS: readonly Spec[] = [
   ...i18nPluginSpecs(UI, API),
   [API, "@madarch/plugin-api", API_S, ""],
-  [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
+  [K, "@madarch/kernel", K_S, `${API},packages/contracts/queue`, K_NPM, K_EX],
   ...queuePluginSpecs(API, CS, CO, TO),
   [CA, "@madarch/contract-audit", "Actor,Via,GrantedScope,Audit,SafeJson", "", {}, TO],
   [CG, "@madarch/contract-graph", CG_S, `${API},${CA}`, {}, TO],

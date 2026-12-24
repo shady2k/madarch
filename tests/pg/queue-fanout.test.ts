@@ -33,11 +33,15 @@ async function countFanout(
   try {
     await events.emit(event);
     await entered.promise;
-    const after = await snapshot(store);
-    assert.deepEqual(
-      after.map((n, i) => n - (before[i] ?? 0)),
-      [1, 1, 1],
-    );
+    const counts = async () => (await snapshot(store)).map((n, i) => n - (before[i] ?? 0));
+    let delta = await counts();
+    // The delivery callback can run before the relay connection flushes its statistics.
+    const deadline = performance.now() + 3000;
+    while (delta.includes(0) && performance.now() < deadline) {
+      await Bun.sleep(50);
+      delta = await counts();
+    }
+    assert.deepEqual(delta, [1, 1, 1]);
     await store.transaction(NO_ABORT(), (tx) =>
       tx.query("DELETE FROM madarch_pgboss.job WHERE name = $1 AND data->'event'->>'id' = $2 AND state = 'created'", [
         "madarch-events",

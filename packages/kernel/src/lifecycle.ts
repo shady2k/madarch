@@ -1,4 +1,5 @@
-import type { ManifestEvent, Migration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import { visibleEvents, type ManifestEvent } from "@madarch/contract-queue";
+import type { Migration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
 import { Composition } from "./composition.ts";
@@ -87,10 +88,10 @@ export class Lifecycle {
     applied: AppliedStore = new Map(),
     events: readonly ManifestEvent[] = [],
   ): Promise<void> {
-    this.composition.stagedEvents = () => events;
-    return (this.starting ??= this.load(plugins, applied));
+    return (this.starting ??= this.load(plugins, applied, events));
   }
-  private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
+  private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore, events: readonly ManifestEvent[]) {
+    this.composition.stagedEvents = events;
     try {
       if (!this.stoppingIds) validateGraph(plugins);
       for (const { plugin, manifest, caps } of plugins) {
@@ -104,22 +105,16 @@ export class Lifecycle {
       throw error;
     }
   }
-  visibleEvents = (events: readonly ManifestEvent[]) => this.composition.visibleEvents(events);
-  has(name: Capability): boolean {
-    return this.composition.has(name);
-  }
+  visibleEvents = (events: readonly ManifestEvent[]) => visibleEvents(events, this.composition.active);
+  has = (name: Capability) => this.composition.has(name);
   get<T>(token: ServiceToken<T>): T {
     return this.composition.get(token);
   }
-  ready(): boolean {
-    return this.composition.ready();
-  }
-  plugins() {
-    return this.composition.plugins();
-  }
-  halt(): void {
+  ready = () => this.composition.ready();
+  plugins = () => this.composition.plugins();
+  halt = () => {
     this.composition.halt(this.stoppingIds);
-  }
+  };
   stop(): Promise<void> {
     this.halt();
     return (this.stopping ??= Promise.allSettled([this.starting]).then(() => this.composition.stop(this.stoppingIds)));
