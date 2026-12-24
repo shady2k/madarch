@@ -186,12 +186,10 @@ void test("stable URLs on slot removal, O(1) workspaceItems read, and shared ent
       compSlot("ui.b", "ui.b", files.compB),
       compSlot("ui.c", "ui.c", files.compB),
     ];
-    const ui = uiAssets(
-      () => {
-        reads += 1;
-        return slots;
-      },
-    );
+    const ui = uiAssets(() => {
+      reads += 1;
+      return slots;
+    });
     const ws = await ui.workspaceItems();
     assert.equal(reads, 1);
     const [a, b, c] = [findComp(ws, "ui.a"), findComp(ws, "ui.b"), findComp(ws, "ui.c")];

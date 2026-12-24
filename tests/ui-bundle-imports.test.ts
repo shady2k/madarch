@@ -44,7 +44,7 @@ function startFullWeb(port: number, localized = true, testProvider?: Plugin) {
   const web = webForServe(
     true,
     {},
-    () => kernel,
+    () => ({ health: () => ({ live: true, ready: true }), manifests: () => [] }),
     () => () => {},
   );
   assert.ok(web);

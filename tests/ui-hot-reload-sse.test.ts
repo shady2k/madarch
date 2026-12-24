@@ -212,10 +212,19 @@ void test("temporarily duplicate componentId keeps SSE subscription alive and re
   fs.writeFileSync(compA, 'export default () => "A";\n');
   let slots = [compSlot("ui.a1", "ui.dup", compA), compSlot("ui.a2", "ui.dup", compA), themeSlot(".a{}")];
   let changed: (() => void) | undefined;
-  const ui = uiAssets(() => slots, [], undefined, undefined, undefined, (listener) => {
-    changed = listener;
-    return () => { changed = undefined; };
-  });
+  const ui = uiAssets(
+    () => slots,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    (listener) => {
+      changed = listener;
+      return () => {
+        changed = undefined;
+      };
+    },
+  );
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => createUiEventsResponse(r, ui, {}) });
   const abort = new AbortController();
   try {

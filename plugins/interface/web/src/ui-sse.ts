@@ -54,7 +54,6 @@ function createLifecycle(signal: AbortSignal) {
   const stop = () => {
     closed = true;
     clearInterval(timer);
-    timer = undefined;
     if (onAbort) signal.removeEventListener("abort", onAbort);
     onAbort = undefined;
     unsub?.();

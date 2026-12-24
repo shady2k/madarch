@@ -13,7 +13,8 @@ import { readHost, type Host as AppHost } from "./host.ts";
 import { workspaceUiPlugins } from "./web-plugins.ts";
 
 type Host = Parameters<typeof createWeb>[0];
-type WebKernel = Pick<ReturnType<typeof createKernel>, "health" | "manifests" | "observability">;
+type WebKernel = Pick<ReturnType<typeof createKernel>, "health" | "manifests"> &
+  Partial<Pick<ReturnType<typeof createKernel>, "observability">>;
 type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 
 const COMPILED_BUILD_SHA = buildShaOption();
@@ -111,9 +112,10 @@ export const webForServe = (
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
-    subscribePlugins: (listener: () => void) => getKernel().observability.logs.subscribe(({ message, fields }) => {
-      if (message === "kernel.plugins-published" && fields.plugin === "kernel") listener();
-    }),
+    subscribePlugins: (listener: () => void) =>
+      getKernel().observability?.logs.subscribe(({ message, fields }) => {
+        if (message === "kernel.plugins-published" && fields.plugin === "kernel") listener();
+      }) ?? (() => {}),
     ...pairingOptions(access),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
     ...(isMcpEnabled ? { isMcpEnabled } : {}),

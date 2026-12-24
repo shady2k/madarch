@@ -38,9 +38,13 @@ function watchDevelopmentBundles(refresh: () => Promise<boolean>, changed: () =>
   const schedule = () => {
     timer = setTimeout(() => {
       void refresh()
-        .then((updated) => { if (active && updated) runSafe(changed); })
+        .then((updated) => {
+          if (active && updated) runSafe(changed);
+        })
         .catch(() => undefined)
-        .finally(() => { if (active) schedule(); });
+        .finally(() => {
+          if (active) schedule();
+        });
     }, 250).unref();
   };
   schedule();
@@ -77,6 +81,21 @@ function createSubscriptions(
   };
 }
 
+function syncLatest(
+  prepare: () => Promise<readonly UiContribution[]>,
+  sync: (items: readonly UiContribution[]) => void,
+) {
+  let change = 0;
+  return () => {
+    const version = ++change;
+    void prepare()
+      .then((items) => {
+        if (version === change) sync(items);
+      })
+      .catch(() => undefined);
+  };
+}
+
 export function createUiEventHub(
   listRaw: () => UiContribution[],
   refresh: () => Promise<boolean>,
@@ -88,11 +107,7 @@ export function createUiEventHub(
   const listeners = new Set<(event: UiUpdateEvent) => void>();
   const state = createSyncer(listeners);
   const check = async () => (await refresh(), state.sync(listRaw()));
-  let change = 0;
-  const pluginsChanged = () => {
-    const version = ++change;
-    void prepare().then((items) => { if (version === change) state.sync(items); }).catch(() => undefined);
-  };
+  const pluginsChanged = syncLatest(prepare, state.sync);
   const accessChanged = () => {
     const event = { revision: state.rev(), changed: [], removed: [], invalidateAccess: true };
     for (const listener of listeners) listener(event);
@@ -101,7 +116,10 @@ export function createUiEventHub(
   const connect = () => [
     subscribeAccess?.(accessChanged),
     subscribePlugins?.(pluginsChanged),
-    refreshBundles && watchDevelopmentBundles(refreshBundles, () => { state.sync(listRaw()); }),
+    refreshBundles &&
+      watchDevelopmentBundles(refreshBundles, () => {
+        state.sync(listRaw());
+      }),
   ];
   const subscriptions = createSubscriptions(listeners, connect);
   return {

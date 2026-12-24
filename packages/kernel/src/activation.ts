@@ -145,7 +145,9 @@ export class Activation {
     this.logReady = true;
     this.tracing.loggerFor("kernel").log("kernel.plugins-published");
     this.retiring = old;
-    await this.drain(old).catch(this.cleanupFailed).finally(() => (this.retiring = undefined));
+    await this.drain(old)
+      .catch(this.cleanupFailed)
+      .finally(() => (this.retiring = undefined));
   }
   private verifyPlugins(old: Generation, incoming: AdmittedPlugin, plugins: readonly AdmittedPlugin[]): void {
     const previous = old.plugins.find(({ caps }) => caps.id === incoming.caps.id);
