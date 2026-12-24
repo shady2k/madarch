@@ -3,6 +3,7 @@ import {
   catalogTypeLocation,
   type UiButtonProps,
   type UiComponentContext,
+  type UiDialogProps,
   type UiIconProps,
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
@@ -60,7 +61,7 @@ function EditDialog({
   readonly context: UiComponentContext;
   readonly actions: ObjectEditActions;
 }): ReactElement | null {
-  const Dialog = context.component("ui.dialog");
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
   const Button = context.component<UiButtonProps>("ui.button");
   const lang = actions.loaded.translation.targetLang ?? "";
   const title = actions.canEditObject ? t("edit-object") : t("edit-translation", { lang });

@@ -85,6 +85,7 @@ export type {
   UiInputChangeEvent,
   UiInputProps,
   UiInputType,
+  UiDialogProps,
   UiPageHeaderProps,
   UiRef,
   UiSheetProps,
