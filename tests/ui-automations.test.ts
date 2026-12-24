@@ -10,6 +10,8 @@ import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import DefinitionList from "../plugins/ui/definition-list/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
@@ -28,6 +30,8 @@ const COMPONENTS = {
   "ui.button": Button,
   "ui.card": Card,
   "ui.collection-view": CollectionView,
+  "ui.definition-list": DefinitionList,
+  "ui.disclosure": Disclosure,
   "ui.filter-bar": FilterBar,
   "ui.input": Input,
   "ui.page-header": Header,

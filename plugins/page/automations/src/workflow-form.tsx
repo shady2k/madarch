@@ -19,7 +19,7 @@ type FormProps = ViewProps & {
   schema: OperationDispatch;
   operation: string;
   settings: boolean;
-  onDone?: (() => void) | undefined;
+  onDone?: ((run?: Row) => void) | undefined;
 };
 const modes = ["manual", "event", "schedule"] as const;
 const defaultTrigger = (trigger: Row) => (trigger.topic ? "event" : trigger.cron ? "schedule" : "manual");
@@ -54,19 +54,24 @@ function useWorkflowForm({
   const [fields, setFields] = useState(() => triggerFields(trigger));
   const op = settings ? b.operations?.rule?.update : b.operations?.run?.start;
   const valid = !settings || validTrigger(mode, fields);
-  function submit() {
+  async function submit(): Promise<{ readonly ok: boolean; readonly run?: Row }> {
     const revision = fText(rule, b.ruleFields?.revision);
     const normalized = normalizeDispatchInput(ctx.operations, schema, input);
     const base = { id, revision, input: normalized };
-    if (!settings) return page.invoke(op, base);
+    if (!settings) {
+      const result = await page.invokeResult(op, base);
+      const run = record(record(result.response)?.value);
+      return { ok: result.ok, ...(run ? { run } : {}) };
+    }
     const { topic, cron } = fields;
-    return page.invoke(op, {
+    const ok = await page.invoke(op, {
       ...base,
       operation,
       name: fText(rule, b.ruleFields?.name),
       enabled: isRuleEnabled(b, rule),
       trigger: mode === "event" ? { topic } : mode === "schedule" ? { cron, timeZone } : { manual: true },
     });
+    return { ok };
   }
   return { input, change, mode, setMode, fields, setFields, op, valid, submit };
 }
@@ -152,12 +157,12 @@ function submitForm(
   ready: boolean,
   state: ReturnType<typeof useWorkflowForm>,
   settings: boolean,
-  onDone?: () => void,
+  onDone?: (run?: Row) => void,
 ) {
   event.preventDefault();
   if (!ready) return;
-  void state.submit().then((ok) => {
-    if (ok && !settings) onDone?.();
+  void state.submit().then((result) => {
+    if (result.ok && !settings) onDone?.(result.run);
   });
 }
 export function WorkflowForm(props: FormProps) {
