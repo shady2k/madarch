@@ -55,6 +55,8 @@ interface CollectionPresentation {
   readonly requiredOwner?: string;
   readonly titleField?: string;
   readonly idPrefix?: string;
+  readonly keyField?: string;
+  readonly badgeColumns?: readonly string[];
   readonly summaryField?: string;
   readonly detail?: Record<"operation" | "idField" | "inputField", string> &
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;

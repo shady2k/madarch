@@ -54,6 +54,8 @@ export interface RowsResult {
   readonly idField?: string;
   readonly keyField?: string;
   readonly titleField?: string;
+  readonly operation?: string;
+  readonly badgeColumns?: readonly string[];
   readonly fields?: readonly RowFieldMeta[];
   readonly view?: ViewSpec;
 }

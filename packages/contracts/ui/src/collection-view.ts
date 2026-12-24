@@ -12,6 +12,7 @@ export type UiIntent =
   | { readonly kind: "open" | "select-view"; readonly ref: ObjectRef }
   | { readonly kind: "search"; readonly text: string }
   | { readonly kind: "page"; readonly offset: number }
+  | { readonly kind: "load-more"; readonly cursor: string }
   | { readonly kind: "preview"; readonly settings: ViewSpec }
   | { readonly kind: "save-as"; readonly title: string; readonly settings: ViewSpec }
   | { readonly kind: "about" };
@@ -25,15 +26,19 @@ export interface UiRowToggle {
   readonly onChange: (next: boolean) => void;
 }
 
-export interface UiRowAction {
+interface UiRowActionLabel {
   readonly id: string;
   readonly label: string;
   readonly ariaLabel?: string;
   readonly disabled?: boolean;
   readonly title?: string;
   readonly variant?: "outline" | "ghost" | "default";
-  readonly onClick: (trigger: HTMLElement | null) => void;
 }
+export type UiRowAction = UiRowActionLabel &
+  (
+    | { readonly href: string; readonly onClick?: never }
+    | { readonly href?: never; readonly onClick: (trigger: HTMLElement | null) => void }
+  );
 
 export interface UiCollectionRowControls {
   readonly toggle?: UiRowToggle;
@@ -42,6 +47,25 @@ export interface UiCollectionRowControls {
   readonly onOpen?: () => void;
   readonly subtitle?: string;
   readonly testId?: string;
+}
+
+/** Adapt a fully loaded page-local projection without inventing server pagination. */
+export function staticCollection(
+  source: ObjectRef,
+  rows: RowsResult["rows"],
+  fields: readonly { readonly key: string; readonly label: string }[],
+  titleField = fields[0]?.key ?? "id",
+): UiCollectionViewProps {
+  const limit = Math.max(1, rows.length);
+  return {
+    data: { format: "row-set", version: "1.0.0", source, rows, total: rows.length, offset: 0, limit, titleField },
+    fields: fields.map((field) => ({ ...field, format: "text", sortable: false })),
+    state: { search: "", offset: 0, limit, busy: false },
+    views: [],
+    allowed: [],
+    onIntent: () => {},
+    hideChrome: true,
+  };
 }
 
 export interface UiCollectionViewProps {
@@ -53,9 +77,22 @@ export interface UiCollectionViewProps {
   readonly allowed: readonly UiIntent["kind"][];
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
+  readonly mobileColumns?: readonly string[];
+  readonly filterPanel?: unknown;
+  readonly statusIcons?: boolean;
   readonly badgeColumns?: readonly string[];
   readonly statusVariants?: Readonly<Record<string, string>>;
+  /** Table mode: insert a localized separator when the local calendar day changes. */
+  readonly groupByDay?: string;
+  /** Cursor mode: the caller supplies accumulated rows and the server's next cursor. */
+  readonly pagination?: { readonly kind: "cursor"; readonly nextCursor?: string };
+  readonly empty?: {
+    readonly title: string;
+    readonly description?: string;
+    readonly reset?: () => void;
+  };
   readonly compact?: boolean;
+  readonly listPage?: boolean;
   readonly hideChrome?: boolean;
 }
 
@@ -75,6 +112,7 @@ export interface UiViewToolsProps {
   readonly shownCount: number;
   readonly totalCount: number;
   readonly activePanel?: "filters" | "sort" | "columns" | "view" | null;
+  readonly hideCommands?: boolean;
   readonly hasFilters?: boolean;
   readonly hasSort?: boolean;
   readonly onSearch: (text: string) => void;

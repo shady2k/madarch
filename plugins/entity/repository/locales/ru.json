@@ -16,6 +16,8 @@
   "rel-code.directory-repository:inverse": "Входящая: Каталог в репозитории",
   "rel-code.file-repository:forward": "Файл в репозитории",
   "rel-code.file-repository:inverse": "Входящая: Файл в репозитории",
+  "rel-commit:forward": "Затрагивает",
+  "rel-commit:inverse": "Коммит",
   "rel-contains:forward": "Содержит",
   "rel-contains:inverse": "Входит в",
   "rel-product.uses-repository:forward": "Исходящая: Использует репозиторий",

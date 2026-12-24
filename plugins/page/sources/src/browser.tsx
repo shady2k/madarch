@@ -2,6 +2,9 @@ import { useEffect, useState, type ReactElement } from "react";
 import {
   objectHrefForOperation,
   record,
+  staticCollection,
+  text,
+  type UiCollectionViewProps,
   type UiComponentContext,
   type UiInputProps,
   type UiPageHeaderProps,
@@ -98,7 +101,7 @@ type ListProps = {
 };
 
 function SourceList({ context, section, sources, query }: ListProps): ReactElement {
-  const Card = context.component("ui.card");
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const Skeleton = context.component("ui.skeleton");
   if (sources === undefined) return <Skeleton label={t("loading")} />;
   if (sources === null) return <p role="status">{t("unavailable")}</p>;
@@ -107,13 +110,15 @@ function SourceList({ context, section, sources, query }: ListProps): ReactEleme
     [title, reference].some((v) => v?.toLowerCase().includes(query)),
   );
   if (!matches.length) return <p role="status">{t("no-match")}</p>;
+  const rows = matches.map(({ id, title, reference }) => ({ id, title, reference: reference ?? "" }));
   return (
-    <div className="grid gap-2">
-      {matches.map(({ id, title, reference }) => {
-        const href = objectHrefForOperation(context.operations, section.operation, id);
-        return <Card key={id} title={title} {...(href ? { href } : {})} meta={reference} />;
-      })}
-    </div>
+    <Collection
+      {...staticCollection({ entityKind: "page", id: section.operation }, rows, [{ key: "title", label: t("title") }])}
+      rowControls={(row) => {
+        const href = objectHrefForOperation(context.operations, section.operation, text(row.id));
+        return { ...(href ? { href } : {}), subtitle: text(row.reference) };
+      }}
+    />
   );
 }
 

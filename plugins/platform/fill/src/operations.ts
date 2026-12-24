@@ -138,7 +138,7 @@ function buildRunOp(
     inputExample: connected ? { source: { id: "connected-source-id" } } : { source: { path: "/path/to/source" } },
     async handler(r, c) {
       const inp = { ...(parseRun(r, sourceRoot) as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
-      const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke);
+      const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke ?? c.invoke);
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },
   });

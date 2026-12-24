@@ -18,6 +18,7 @@ import { createEntityDocument, entityDocument } from "@madarch/plugin-document";
 import { createEntityEnvironment, entityEnvironment } from "@madarch/plugin-environment";
 import { createEntityGlossaryTerm, entityGlossaryTerm } from "@madarch/plugin-glossary-term";
 import { createEntityHost, entityHost } from "@madarch/plugin-host";
+import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
 import { createEntityTask, entityTask } from "@madarch/plugin-task";
@@ -68,6 +69,7 @@ const ENTITY_REGISTRY = {
   diagram: { token: entityDiagram, create: createEntityDiagram },
   component: { token: entityComponent, create: createEntityComponent },
   "glossary-term": { token: entityGlossaryTerm, create: createEntityGlossaryTerm },
+  account: { token: entityAccount, create: createEntityAccount },
   person: { token: entityPerson, create: createEntityPerson },
   block: { token: entityBlock, create: createEntityBlock },
   document: { token: entityDocument, create: createEntityDocument },

@@ -28,6 +28,8 @@
   "rel-code.symbol-file:inverse": "Incoming: Symbol in file",
   "rel-code.writes-table:forward": "Writes table",
   "rel-code.writes-table:inverse": "Written by",
+  "rel-commit:forward": "Touches",
+  "rel-commit:inverse": "Commit",
   "rel-contains:forward": "Contains",
   "rel-contains:inverse": "Contained in",
   "rel-imports:forward": "Imports",

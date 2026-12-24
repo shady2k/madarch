@@ -49,3 +49,33 @@ export function navigationViewLabel(pages: readonly UiNavPage[] | undefined, key
     .map(({ props }) => readPresentation(record(props?.catalog)?.presentation))
     .find((presentation) => presentation?.locales.en && Object.hasOwn(presentation.locales.en, key));
 }
+
+function catalogAreaId(catalog: ReturnType<typeof record>, operation: string): string | undefined {
+  const areas: readonly unknown[] = Array.isArray(catalog?.areas) ? catalog.areas : [];
+  const area = areas
+    .map(record)
+    .find((candidate) =>
+      Object.values(record(candidate?.sections) ?? {}).some((ops) => Array.isArray(ops) && ops.includes(operation)),
+    );
+  return typeof area?.id === "string" ? area.id : undefined;
+}
+
+/** Locate a collection's type in the catalog contributed by the active preset. */
+export function catalogTypeLocation(pages: readonly UiNavPage[] | undefined, operation: string) {
+  for (const page of pages ?? []) {
+    const node = page.page.nodes.find((candidate) => candidate.componentId === "page.catalog");
+    if (!node) continue;
+    const catalog = record(node.props?.catalog);
+    const areaId = catalogAreaId(catalog, operation);
+    const params = new URLSearchParams(areaId ? { area: areaId } : {});
+    const areaHref = params.size ? `${page.href}?${params}` : page.href;
+    params.set("type", operation);
+    return {
+      areaId,
+      areaHref,
+      typeHref: `${page.href}?${params}`,
+      presentation: readPresentation(catalog?.presentation),
+    };
+  }
+  return undefined;
+}

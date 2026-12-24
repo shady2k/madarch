@@ -9,6 +9,12 @@ export const eventsListSchema = {
   properties: {
     id: nonEmpty,
     technical: { type: "boolean" },
+    category: { type: "string", enum: ["changes", "errors", "technical", "all"] },
+    outcome: { type: "string", enum: ["success", "error", "in-progress"] },
+    actor: nonEmpty,
+    runId: nonEmpty,
+    via: nonEmpty,
+    until: nonEmpty,
     topic: nonEmpty,
     entityType: nonEmpty,
     entityId: nonEmpty,
@@ -17,6 +23,12 @@ export const eventsListSchema = {
     cursor: { type: "string", pattern: "^[0-9]{1,19}$" },
     limit: { type: "integer", minimum: 1, maximum: 200 },
   },
+} as const;
+
+export const eventsCatalogSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {},
 } as const;
 
 export const countsSchema = {
@@ -82,4 +94,12 @@ export function makeApplySchema(allowedKinds: readonly string[] = ["support", "r
   return revokeOnly;
 }
 
-export const operationSchemas = [eventsListSchema, countsSchema, readSchema, supportOnly, revokeOnly, both] as const;
+export const operationSchemas = [
+  eventsListSchema,
+  eventsCatalogSchema,
+  countsSchema,
+  readSchema,
+  supportOnly,
+  revokeOnly,
+  both,
+] as const;

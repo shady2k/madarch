@@ -34,8 +34,17 @@ const LABELS: Readonly<Record<string, Labels>> = {
   },
 };
 
-async function checkRunForm(page: CdpPage, title: string, history: string, labels: Labels) {
+async function checkRunForm(page: CdpPage, title: string, history: string, labels: Labels, tabTitle: string) {
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(title)})`);
+  await page.waitFor(
+    `[...document.querySelectorAll('[role="tab"]')].some(el => el.textContent.trim() === ${JSON.stringify(tabTitle)})`,
+  );
+  assert.equal(
+    await page.evalJs(
+      `[...document.querySelectorAll('[role="tab"]')].some(el => /·\\s*(run|settings)$/.test(el.textContent.trim()))`,
+    ),
+    false,
+  );
   assert.equal(await page.evalJs(`document.body.innerText.includes(${JSON.stringify(history)})`), false);
   await page.waitFor(`Boolean(document.querySelector('main form input[type="checkbox"]'))`);
   assert.equal(await page.evalJs("document.querySelector('main form').innerText.includes('JSON')"), false);
@@ -45,6 +54,12 @@ async function checkRunForm(page: CdpPage, title: string, history: string, label
   await page.evalJs(`${byText("main a, main button", labels.back)}.click()`);
   await page.waitFor(`location.hash === ${JSON.stringify(workflowRoute)}`);
   await page.waitFor(`document.body.innerText.includes(${JSON.stringify(history)})`);
+  await page.waitFor(
+    `(document.querySelector("main")?.innerText.split(${JSON.stringify(title)}).length ?? 0) - 1 >= 2`,
+  );
+  if (labels === LABELS.ru) {
+    assert.equal(await page.evalJs('document.body.innerText.includes("Fill from sources")'), false);
+  }
 }
 
 async function checkSettings(page: CdpPage, labels: Labels) {
@@ -61,7 +76,15 @@ async function checkSettings(page: CdpPage, labels: Labels) {
   await page.waitFor(`location.hash === "#sources/connect" && Boolean(document.querySelector("main form"))`);
 }
 
-async function checkLocale(page: CdpPage, url: string, width: number, lang: string, title: string, history: string) {
+async function checkLocale(
+  page: CdpPage,
+  url: string,
+  width: number,
+  lang: string,
+  title: string,
+  history: string,
+  tabTitle: string,
+) {
   const labels = LABELS[lang] ?? LABELS.en;
   if (!labels) throw new Error(`Missing labels for ${lang}`);
   await page.setViewport(width, 850);
@@ -70,7 +93,7 @@ async function checkLocale(page: CdpPage, url: string, width: number, lang: stri
   await page.evalJs(`localStorage.setItem('madarch.language', '${lang}')`);
   await page.navigate(`${url}/?locale-test=${lang}`);
   await openFrom(page, width === 1200 ? "main" : "header");
-  await checkRunForm(page, title, history, labels);
+  await checkRunForm(page, title, history, labels, tabTitle);
   await checkSettings(page, labels);
 }
 
@@ -85,13 +108,24 @@ void test(
         id: `flow-${crypto.randomUUID()}`,
         template: "product-management",
       });
+      await server.invoke("automation.rule.ensure-defaults", {});
+      const rules = (await server.invoke("automation.rule.list", {})) as {
+        items: readonly { ruleId: string; revision: string }[];
+      };
+      const rule = rules.items.find((item) => item.ruleId === "fill-from-sources");
+      assert.ok(rule);
+      await server.invoke("automation.run.start", {
+        id: rule.ruleId,
+        revision: rule.revision,
+        input: { source: {}, mode: "deterministic" },
+      });
       const page = await launchCdpPage();
       try {
-        for (const [width, lang, title, history] of [
-          [1200, "en", "Fill from sources", "Run history"],
-          [390, "ru", "Заполнение из источников", "История запусков"],
+        for (const [width, lang, title, history, tabTitle] of [
+          [1200, "en", "Fill from sources", "Run history", "Fill from sources · Run parameters"],
+          [390, "ru", "Заполнение из источников", "История запусков", "Заполнение из источников · Параметры запуска"],
         ] as const) {
-          await checkLocale(page, server.url, width, lang, title, history);
+          await checkLocale(page, server.url, width, lang, title, history, tabTitle);
         }
       } finally {
         await page.close();

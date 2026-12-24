@@ -42,6 +42,7 @@ export {
   type UiFacet,
 } from "./helpers.ts";
 export { colorTheme, installColorTheme, type ColorTheme, type UiColorTheme } from "./theme.ts";
+export { isNavPageVisible, navLinkProps, SIDEBAR_CLASSES } from "./nav.ts";
 export type {
   UiCollectionBinding,
   UiComponentNode,
@@ -201,6 +202,7 @@ export type {
   ViewDisplayMode,
   ViewSpec,
 } from "@madarch/contract-object";
+export { staticCollection } from "./collection-view.ts";
 export type {
   UiCollectionRowControls,
   UiCollectionViewProps,
@@ -213,7 +215,13 @@ export type {
   UiViewSelectorProps,
   UiViewToolsProps,
 } from "./collection-view.ts";
-export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export {
+  catalogTypeLocation,
+  DEFAULT_COLLECTION_VIEW,
+  navigationViewHref,
+  navigationViewLabel,
+  readNavigationViews,
+} from "./navigation.ts";
 export type {
   UiNavigationPinScope,
   UiNavigationStorage,

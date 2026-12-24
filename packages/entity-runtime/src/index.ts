@@ -5,7 +5,7 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
-export { readListRows } from "./list-rows.ts";
+export { readListRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
 export { readSnapshot, safeApply, type Edge, type Node, type Snapshot } from "./graph.ts";
 export { countActiveRelations, createRelationOps, filterRelations } from "./relation-ops.ts";

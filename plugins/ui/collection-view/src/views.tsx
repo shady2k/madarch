@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { localization } from "@madarch/contract-i18n";
 import {
   text,
   type JsonValue,
@@ -141,7 +142,9 @@ interface ContentProps {
 function rowControlProps(raw: ContentProps["raw"]) {
   return {
     ...(raw.rowControls ? { rowControls: raw.rowControls } : {}),
+    ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
     ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
+    ...(raw.statusIcons ? { statusIcons: true } : {}),
     ...(raw.statusVariants ? { statusVariants: raw.statusVariants } : {}),
     ...(raw.compact ? { compact: true } : {}),
   };
@@ -149,6 +152,29 @@ function rowControlProps(raw: ContentProps["raw"]) {
 
 function tableTitleField(titleField: string | undefined, columns: readonly string[]): string | undefined {
   return titleField && columns.includes(titleField) ? titleField : undefined;
+}
+
+function rowSetContractProps(
+  data: RowsResult,
+  raw: UiCollectionViewProps,
+): { operation?: string; badgeColumns?: readonly string[] } {
+  const out: { operation?: string; badgeColumns?: readonly string[] } = {};
+  if (data.operation) out.operation = data.operation;
+  if (data.badgeColumns?.length && !raw.badgeColumns) out.badgeColumns = data.badgeColumns;
+  return out;
+}
+
+function daySeparators(rows: readonly Row[], field: string): readonly (string | null)[] {
+  const format = new Intl.DateTimeFormat(localization()?.language() || undefined, { dateStyle: "long" });
+  let last: string | undefined;
+  return rows.map((row) => {
+    const raw = text(row[field]);
+    const ms = Date.parse(raw);
+    const label = Number.isFinite(ms) ? format.format(ms) : raw || t("ungrouped");
+    if (label === last) return null;
+    last = label;
+    return label;
+  });
 }
 
 function TableSlot(p: ContentProps): ReactElement {
@@ -164,12 +190,14 @@ function TableSlot(p: ContentProps): ReactElement {
   return (
     <Table
       rows={raw.data.rows}
+      separators={raw.groupByDay ? daySeparators(raw.data.rows, raw.groupByDay) : undefined}
       titleField={tableTitleField(titleField, p.columns)}
       onOpen={onOpen}
       columns={p.columns}
       columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
       idField={raw.data.idField ?? "id"}
       keyColumn={raw.data.keyField}
+      {...rowSetContractProps(raw.data, raw)}
       density={settings.density ?? "normal"}
       sort={settings.sort}
       sortableColumns={raw.fields.filter((f) => f.sortable).map((f) => f.key)}

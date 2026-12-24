@@ -13,7 +13,7 @@
   "field-summary": "Сводка",
   "field-tags": "Теги",
   "field-title": "Название",
-  "label": "Решения",
+  "label": "Архитектурные решения",
   "rel-blocks:forward": "Блокирует",
   "rel-blocks:inverse": "Заблокировано",
   "rel-decides:forward": "Определяет решение",

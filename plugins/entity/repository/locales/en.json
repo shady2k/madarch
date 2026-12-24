@@ -16,6 +16,8 @@
   "rel-code.directory-repository:inverse": "Incoming: Directory in repository",
   "rel-code.file-repository:forward": "File in repository",
   "rel-code.file-repository:inverse": "Incoming: File in repository",
+  "rel-commit:forward": "Touches",
+  "rel-commit:inverse": "Commit",
   "rel-contains:forward": "Contains",
   "rel-contains:inverse": "Contained in",
   "rel-product.uses-repository:forward": "Outgoing: Uses repository",

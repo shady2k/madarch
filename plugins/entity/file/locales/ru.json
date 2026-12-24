@@ -28,6 +28,8 @@
   "rel-code.symbol-file:inverse": "Входящая: Символ в файле",
   "rel-code.writes-table:forward": "Пишет в таблицу",
   "rel-code.writes-table:inverse": "Записывается из",
+  "rel-commit:forward": "Затрагивает",
+  "rel-commit:inverse": "Коммит",
   "rel-contains:forward": "Содержит",
   "rel-contains:inverse": "Входит в",
   "rel-imports:forward": "Импортирует",
