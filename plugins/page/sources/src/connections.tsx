@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import {
+  fillTarget,
   record,
   showToast,
   type UiAlertProps,
@@ -147,23 +148,31 @@ function SourceCard({
   row: Record<string, unknown>;
 }) {
   const Card = context.component("ui.card");
+  const Button = context.component<UiButtonProps>("ui.button");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const title = translated(state.types.find(({ id }) => id === row.connectorId)?.displayNames);
   const meta = [title, text(row.branch), text(row.commit), text(row.remoteAddress)].filter(Boolean).join(" · ");
   const nested = Array.isArray(row.alternatives) && row.alternatives.length > 0;
+  const fill = fillTarget(context);
+  const remove = has(context, actions.remove);
   return (
     <Card
       title={text(row.displayName)}
       meta={meta}
       content={
-        <>
-          {nested && (
-            <Alert>
-              {t("nested")} {(row.alternatives as string[]).join(", ")}
-            </Alert>
-          )}
-          {has(context, actions.remove) && <RemoveButton context={context} state={state} id={row.id} />}
-        </>
+        nested ? (
+          <Alert>
+            {t("nested")} {(row.alternatives as string[]).join(", ")}
+          </Alert>
+        ) : undefined
+      }
+      actions={
+        fill || remove ? (
+          <>
+            {fill ? <Button href={fill}>{t("fill")}</Button> : null}
+            {remove ? <RemoveButton context={context} state={state} id={row.id} /> : null}
+          </>
+        ) : undefined
       }
     />
   );
