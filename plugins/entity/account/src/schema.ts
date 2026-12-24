@@ -44,6 +44,10 @@ export const schema = {
       maintainedBy: [["account"], ["person"]],
       authoredBy: [["commit"], ["account"]],
     },
+    endpointValues: {
+      belongsTo: { from: { kind: ["user"] } },
+      maintainedBy: { from: { kind: ["bot", "service"] } },
+    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

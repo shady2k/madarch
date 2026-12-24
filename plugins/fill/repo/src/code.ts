@@ -144,7 +144,14 @@ function accountUid(commit: SourceCommit): string {
 export function addAuthors(ctx: BuildCtx): void {
   const seenAccounts = new Set<string>();
   const seenCommits = new Set<string>();
-  const seenDeletedFiles = new Set<string>();
+  const seenHistoricalFiles = new Set<string>();
+  const deletedAt = new Map<string, string>();
+  for (const commit of ctx.meta.commits) {
+    if (!commit.deletedFiles?.length || !commit.authorDate) continue;
+    for (const file of commit.deletedFiles) {
+      if (!deletedAt.has(file)) deletedAt.set(file, commit.authorDate);
+    }
+  }
   for (const commit of ctx.meta.commits) {
     const uid = accountUid(commit);
     if (!uid) continue;
@@ -191,8 +198,9 @@ export function addAuthors(ctx: BuildCtx): void {
       );
       if (!fileRef) {
         fileRef = refFor(ctx.kinds.file, ctx.meta.name, file);
-        if (!seenDeletedFiles.has(file)) {
-          seenDeletedFiles.add(file);
+        if (!seenHistoricalFiles.has(file)) {
+          seenHistoricalFiles.add(file);
+          const removedAt = deletedAt.get(file);
           addEntity(
             ctx,
             ctx.kinds.file,
@@ -200,7 +208,7 @@ export function addAuthors(ctx: BuildCtx): void {
             {
               path: file,
               language: languageOf(file),
-              ...(commit.authorDate ? { removed_at: commit.authorDate } : {}),
+              ...(removedAt ? { removed_at: removedAt } : {}),
             },
             ev,
             { ref: ctx.repoRef, kind: ctx.kinds.repository },

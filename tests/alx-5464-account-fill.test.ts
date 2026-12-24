@@ -32,6 +32,8 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { schema as accountSchema } from "../plugins/entity/account/src/schema.ts";
 import { schema as personSchema } from "../plugins/entity/person/src/schema.ts";
 import { schema as commitSchema } from "../plugins/entity/commit/src/schema.ts";
+import { allowedRelationsFor, parseEditSchema } from "../plugins/page/object/src/schema-edit.ts";
+import { schemaView } from "../packages/entity-runtime/src/schema.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 
 const KINDS: RepoKinds = {
@@ -145,7 +147,7 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
     expect(byName.get("shady2k")?.uid).not.toBe(byName.get("Korachentsov Alexander")?.uid);
   });
 
-  test("preserves commit links to deleted files and records removed_at without contains edge", () => {
+  test("preserves commit links to deleted files and records removed_at only from Git deletedFiles", () => {
     const batch = buildRepoBatch(
       {
         name: "madarch",
@@ -158,7 +160,8 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
             sha: "bbb222",
             name: "shady2k",
             email: "shady2k@users.noreply.github.com",
-            files: ["src/old.ts"],
+            files: ["src/old.ts", "src/outside.ts"],
+            deletedFiles: ["src/old.ts"],
             subject: "remove old.ts",
             authorDate: "2026-12-24T12:00:00Z",
           },
@@ -187,6 +190,13 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
     expect(deletedFiles[0]?.fields.path).toBe("src/old.ts");
     expect(deletedFiles[0]?.fields.removed_at).toBe("2026-12-24T12:00:00Z");
 
+    const outsideFileRef = `${KINDS.file}:madarch:src/outside.ts`;
+    const outsideFiles = batch.intents.filter(
+      (i): i is FillEntityIntent => i.intent === "entity" && i.ref === outsideFileRef,
+    );
+    expect(outsideFiles).toHaveLength(1);
+    expect(outsideFiles[0]?.fields.removed_at).toBeUndefined();
+
     const containsOld = batch.intents.filter(
       (i): i is FillRelationIntent =>
         i.intent === "relation" && i.relationType === "contains" && i.toRef === oldFileRef,
@@ -197,6 +207,19 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
       (i): i is FillRelationIntent => i.intent === "relation" && i.relationType === "commit" && i.toRef === oldFileRef,
     );
     expect(commitOld).toHaveLength(2);
+  });
+
+  test("filters outgoing relation types in schema-edit by endpointValues for account kind", () => {
+    const parsed = parseEditSchema(schemaView(accountSchema));
+    expect(allowedRelationsFor(parsed.relationsOut, parsed.relationsEndpointValues, { kind: "user" })).toEqual([
+      "belongsTo",
+    ]);
+    expect(allowedRelationsFor(parsed.relationsOut, parsed.relationsEndpointValues, { kind: "bot" })).toEqual([
+      "maintainedBy",
+    ]);
+    expect(allowedRelationsFor(parsed.relationsOut, parsed.relationsEndpointValues, { kind: "service" })).toEqual([
+      "maintainedBy",
+    ]);
   });
 });
 
@@ -219,6 +242,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
     git("config", "user.email", "alice@example.com");
     put("src/keep.ts", "export const keep = 1;\n");
     put("src/gone.ts", "export const gone = 1;\n");
+    put("apps/outside.ts", "export const outside = 1;\n");
     git("add", ".");
     git("commit", "-m", "initial");
 
@@ -311,7 +335,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
 
     await k.start();
     try {
-      const src = { kind: "git-repo", path: fx.dir };
+      const src = { kind: "git-repo", path: fx.dir, include: ["src"] };
       const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "fill-1" }))) as {
         outcome: string;
       };
@@ -331,6 +355,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
       const goneFile = files.items.find((f) => f.path === "src/gone.ts");
       expect(goneFile).toBeDefined();
       expect(goneFile?.removed_at).toBeTruthy();
+      expect(files.items.find((f) => f.path === "apps/outside.ts")).toBeUndefined();
 
       const commits = (await k.use(operations, (o) => o.invoke("commit.list", { limit: 50 }))) as {
         items: Array<{ id: string; commitSubject?: string | null }>;
@@ -394,6 +419,47 @@ describe("ALX-5464 write validation and rerun persistence", () => {
           }),
         ),
       ).rejects.toThrow(/Operation failed/);
+
+      // Reject wrong account kind from person side (single + batch) and account batch
+      await expect(
+        k.use(operations, (o) =>
+          o.invoke("person.relation.link", {
+            relationType: "belongsTo",
+            fromId: botAcc!.id,
+            toId: personId,
+            requestId: "bad-5",
+          }),
+        ),
+      ).rejects.toThrow(/Operation failed/);
+
+      await expect(
+        k.use(operations, (o) =>
+          o.invoke("person.relation.link", {
+            relationType: "maintainedBy",
+            fromId: userAcc!.id,
+            toId: personId,
+            requestId: "bad-6",
+          }),
+        ),
+      ).rejects.toThrow(/Operation failed/);
+
+      const badBatch1 = (await k.use(operations, (o) =>
+        o.invoke("account.relation.link-batch", {
+          items: [{ relationType: "belongsTo", fromId: botAcc!.id, toId: personId }],
+          progress: { runId: "r-1", producerId: "test", processed: 1, total: 1 },
+          requestId: "bad-batch-1",
+        }),
+      )) as { outcome: string };
+      expect(badBatch1.outcome).not.toBe("committed");
+
+      const badBatch2 = (await k.use(operations, (o) =>
+        o.invoke("person.relation.link-batch", {
+          items: [{ relationType: "maintainedBy", fromId: userAcc!.id, toId: personId }],
+          progress: { runId: "r-2", producerId: "test", processed: 1, total: 1 },
+          requestId: "bad-batch-2",
+        }),
+      )) as { outcome: string };
+      expect(badBatch2.outcome).not.toBe("committed");
 
       const userBefore = (await k.use(operations, (o) => o.invoke("account.get", { id: userAcc!.id }))) as {
         outgoing: Array<{ relationType: string; toId: string }>;

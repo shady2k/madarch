@@ -18,11 +18,12 @@ interface TargetOption {
   readonly label: string;
 }
 
+const PAGE_SIZE = 50;
+
 const strOf = (obj: Readonly<Record<string, unknown>> | undefined, key: string): string =>
   typeof obj?.[key] === "string" ? obj[key] : "";
 
-const hasListOp = (ctx: UiComponentContext, prefix: string): boolean =>
-  ctx.operations.some((op) => op.name === `${prefix}.list`);
+const hasOp = (ctx: UiComponentContext, name: string): boolean => ctx.operations.some((op) => op.name === name);
 
 function labelForTarget(item: Readonly<Record<string, unknown>>, fallbackId: string): string {
   return (
@@ -35,21 +36,38 @@ function labelForTarget(item: Readonly<Record<string, unknown>>, fallbackId: str
   );
 }
 
+interface TargetState {
+  readonly loading: boolean;
+  readonly options: readonly TargetOption[];
+  readonly total: number;
+}
+
 function useTargetOptions(
   context: UiComponentContext,
   targetPrefixes: readonly string[],
   excludeId: string,
-): { readonly loading: boolean; readonly options: readonly TargetOption[]; readonly available: boolean } {
-  const listable = targetPrefixes.filter((prefix) => hasListOp(context, prefix));
+  query: string,
+  offset: number,
+): {
+  readonly loading: boolean;
+  readonly options: readonly TargetOption[];
+  readonly total: number;
+  readonly available: boolean;
+  readonly searchable: boolean;
+} {
+  const listable = targetPrefixes.filter((prefix) => hasOp(context, `${prefix}.list`));
+  const searchable = listable.some((prefix) => hasOp(context, `${prefix}.search`));
   const key = listable.join(",");
-  const [state, setState] = useState<{ loading: boolean; options: readonly TargetOption[] }>({
+  const trimmedQuery = query.trim();
+  const [state, setState] = useState<TargetState>({
     loading: listable.length > 0,
     options: [],
+    total: 0,
   });
 
   useEffect(() => {
     if (!key) {
-      setState({ loading: false, options: [] });
+      setState({ loading: false, options: [], total: 0 });
       return;
     }
     const ctrl = new AbortController();
@@ -57,12 +75,17 @@ function useTargetOptions(
       ctrl.abort();
     };
     context.signal.addEventListener("abort", abort, { once: true });
-    setState((prev) => ({ loading: true, options: prev.options }));
+    setState((prev) => ({ ...prev, loading: true }));
     const prefixes = key.split(",");
     void Promise.all(
       prefixes.map(async (prefix) => {
-        const res = record(await context.invoke(`${prefix}.list`, { offset: 0, limit: 50 }, ctrl.signal));
+        const useSearch = trimmedQuery.length > 0 && hasOp(context, `${prefix}.search`);
+        const rawRes = useSearch
+          ? await context.invoke(`${prefix}.search`, { query: trimmedQuery, offset, limit: PAGE_SIZE }, ctrl.signal)
+          : await context.invoke(`${prefix}.list`, { offset, limit: PAGE_SIZE }, ctrl.signal);
+        const res = record(rawRes);
         const items = Array.isArray(res?.items) ? res.items : [];
+        const total = typeof res?.total === "number" && Number.isFinite(res.total) ? res.total : items.length;
         const out: TargetOption[] = [];
         for (const raw of items) {
           const item = record(raw);
@@ -70,23 +93,35 @@ function useTargetOptions(
           if (!id || id === excludeId) continue;
           out.push({ value: id, label: labelForTarget(item ?? {}, id) });
         }
-        return out;
+        return { out, total };
       }),
     ).then(
       (groups) => {
-        if (!ctrl.signal.aborted) setState({ loading: false, options: groups.flat() });
+        if (!ctrl.signal.aborted) {
+          setState({
+            loading: false,
+            options: groups.flatMap((g) => g.out),
+            total: groups.reduce((max, g) => Math.max(max, g.total), 0),
+          });
+        }
       },
       () => {
-        if (!ctrl.signal.aborted) setState({ loading: false, options: [] });
+        if (!ctrl.signal.aborted) setState({ loading: false, options: [], total: 0 });
       },
     );
     return () => {
       ctrl.abort();
       context.signal.removeEventListener("abort", abort);
     };
-  }, [context, key, excludeId]);
+  }, [context, key, excludeId, trimmedQuery, offset]);
 
-  return { loading: state.loading, options: state.options, available: listable.length > 0 };
+  return {
+    loading: state.loading,
+    options: state.options,
+    total: state.total,
+    available: listable.length > 0,
+    searchable,
+  };
 }
 
 function useLinkAction(p: {
@@ -122,15 +157,20 @@ function AddRelationBox(p: {
 }): ReactElement {
   const [relType, setRelType] = useState(p.types[0] ?? "");
   const [targetId, setTargetId] = useState("");
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
   const { busy, error, link } = useLinkAction(p);
-  const targetPrefixes = p.endpoints[relType]?.[1] ?? [];
-  const targets = useTargetOptions(p.context, targetPrefixes, p.entityId);
+  const activeRelType = p.types.includes(relType) ? relType : (p.types[0] ?? "");
+  const targetPrefixes = p.endpoints[activeRelType]?.[1] ?? [];
+  const targets = useTargetOptions(p.context, targetPrefixes, p.entityId, query, offset);
+  const hasPrev = offset > 0;
+  const hasNext = offset + PAGE_SIZE < targets.total;
   const selectedTarget =
     targets.available && targets.options.length > 0
       ? targets.options.some((opt) => opt.value === targetId)
         ? targetId
         : (targets.options[0]?.value ?? "")
-      : targetId;
+      : targetId || query.trim();
   const [Choice, Input, Button, Alert] = [
     p.context.component<UiChoiceMenuProps>("ui.choice-menu"),
     p.context.component<UiInputProps>("ui.input"),
@@ -147,15 +187,59 @@ function AddRelationBox(p: {
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <Choice
         label={t("relation-type")}
-        value={relType}
+        value={activeRelType}
         options={opts}
         onChange={(next) => {
           setRelType(next);
           setTargetId("");
+          setQuery("");
+          setOffset(0);
         }}
       />
-      {targets.available && targets.options.length > 0 ? (
-        <Choice label={t("target-id")} value={selectedTarget} options={targets.options} onChange={setTargetId} />
+      {targets.available ? (
+        <>
+          <Input
+            type="text"
+            value={query}
+            placeholder={targets.searchable ? t("target-search") : t("target-id")}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setTargetId("");
+              setOffset(0);
+            }}
+          />
+          {targets.options.length > 0 ? (
+            <Choice label={t("target-id")} value={selectedTarget} options={targets.options} onChange={setTargetId} />
+          ) : null}
+          {hasPrev || hasNext ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={targets.loading || !hasPrev}
+                onClick={() => {
+                  setOffset((prev) => Math.max(0, prev - PAGE_SIZE));
+                  setTargetId("");
+                }}
+              >
+                {t("page-prev")}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={targets.loading || !hasNext}
+                onClick={() => {
+                  setOffset((prev) => prev + PAGE_SIZE);
+                  setTargetId("");
+                }}
+              >
+                {t("page-next")}
+              </Button>
+            </>
+          ) : null}
+        </>
       ) : (
         <Input
           type="text"
@@ -170,7 +254,7 @@ function AddRelationBox(p: {
         type="button"
         size="sm"
         disabled={busy || targets.loading || !selectedTarget.trim()}
-        onClick={() => void link(relType, selectedTarget)}
+        onClick={() => void link(activeRelType, selectedTarget)}
       >
         {t("add-relation")}
       </Button>

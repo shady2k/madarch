@@ -11,7 +11,7 @@ import {
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
 import { AddRelationControls } from "./relation-add.tsx";
-import { parseEditSchema } from "./schema-edit.ts";
+import { allowedRelationsFor, parseEditSchema } from "./schema-edit.ts";
 
 interface EdgeRow {
   readonly id: string;
@@ -89,7 +89,11 @@ export function RelationsEditor(p: {
     [loaded.incoming, loaded.model.relations],
   );
   const schema = useMemo(() => parseEditSchema(loaded.rawSchema), [loaded.rawSchema]);
-  const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && schema.relationsOut.length > 0;
+  const allowedOutTypes = useMemo(
+    () => allowedRelationsFor(schema.relationsOut, schema.relationsEndpointValues, loaded.rawEntity),
+    [schema.relationsOut, schema.relationsEndpointValues, loaded.rawEntity],
+  );
+  const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && allowedOutTypes.length > 0;
   const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
   const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
   const [Relations, Alert] = [context.component("ui.relations"), context.component<UiAlertProps>("ui.alert")];
@@ -112,7 +116,7 @@ export function RelationsEditor(p: {
         <AddRelationControls
           context={context}
           loaded={loaded}
-          types={schema.relationsOut}
+          types={allowedOutTypes}
           endpoints={schema.relationsEndpoints}
           onChanged={onChanged}
         />
