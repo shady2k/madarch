@@ -40,9 +40,7 @@ for (const language of ["en", "ru"] as const) {
         for (const label of labels[language]) assert.ok(text.includes(label), label);
 
         const authorLabel = language === "ru" ? "Автор для" : "Author of";
-        await page.navigate(
-          `${server.url}/?testLanguage=${language}&type=person#catalog?q=person`,
-        );
+        await page.navigate(`${server.url}/?testLanguage=${language}&type=person#catalog?q=person`);
         const person = await typeSheet(page, "person");
         assert.ok(person.includes(authorLabel), authorLabel);
         assert.doesNotMatch(person, /authoredBy/);
