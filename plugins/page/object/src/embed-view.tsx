@@ -129,14 +129,17 @@ function EmbedRowsView(p: {
   readonly viewsOpName?: string;
   readonly saveOpName?: string;
 }): ReactElement {
+  const target = p.context.activeTarget;
+  const scope = target?.kind === "object" ? target.relationScope : undefined;
   const state = useEmbedData({
     context: p.context,
     source: p.item.ref.source,
-    ...(p.parentRef ? { contextRef: p.parentRef } : {}),
-    ...(p.item.ref.view ? { initialView: p.item.ref.view } : {}),
+    relationScope: p.item.id === "self-embed" ? scope : undefined,
+    contextRef: p.parentRef,
+    initialView: p.item.ref.view,
     rowsOpName: p.rowsOpName,
     initialSettings: p.initialSettings,
-    ...(p.viewsOpName ? { viewsOpName: p.viewsOpName } : {}),
+    viewsOpName: p.viewsOpName,
   });
   if (state.error) {
     const Alert = p.context.component<UiAlertProps>("ui.alert");

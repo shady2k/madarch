@@ -6,8 +6,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -53,17 +54,17 @@ const RK = {
 const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
-  ["repository", entityRepository, createEntityRepository],
-  ["directory", entityDirectory, createEntityDirectory],
-  ["file", entityFile, createEntityFile],
-  ["module", entityModule, createEntityModule],
-  ["symbol", entitySymbol, createEntitySymbol],
-  ["person", entityPerson, createEntityPerson],
-  ["document", entityDocument, createEntityDocument],
-  ["adr", entityAdr, createEntityAdr],
-  ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
-  ["database", entityDatabase, createEntityDatabase],
-  ["table", entityTable, createEntityTable],
+  ["repository", repositoryKind, entityRepository, createEntityRepository],
+  ["directory", directoryKind, entityDirectory, createEntityDirectory],
+  ["file", fileKind, entityFile, createEntityFile],
+  ["module", moduleKind, entityModule, createEntityModule],
+  ["symbol", symbolKind, entitySymbol, createEntitySymbol],
+  ["person", personKind, entityPerson, createEntityPerson],
+  ["document", documentKind, entityDocument, createEntityDocument],
+  ["adr", adrKind, entityAdr, createEntityAdr],
+  ["glossary-term", glossaryTermKind, entityGlossaryTerm, createEntityGlossaryTerm],
+  ["database", databaseKind, entityDatabase, createEntityDatabase],
+  ["table", tableKind, entityTable, createEntityTable],
 ] as const;
 const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: c.workspaceId,
@@ -78,6 +79,7 @@ function spyStorage() {
     setup(ctx) {
       const cap = Object.create(ctx) as typeof ctx;
       cap.provide = ((t: unknown, s: GraphStorage) => {
+        const listEvents = s.listEvents?.bind(s);
         ctx.provide(t as typeof graphStorage, {
           transaction: (sc, sg, w) => {
             stats.tx += 1;
@@ -87,6 +89,7 @@ function spyStorage() {
             stats.reads += 1;
             return s.read(sc, sg);
           },
+          ...(listEvents && { listEvents }),
           getByIds: (sc, ids, sg) => (s.getByIds ? s.getByIds(sc, ids, sg) : s.read(sc, sg)),
         });
       }) as typeof ctx.provide;
@@ -129,7 +132,12 @@ function makeFixture() {
 const grants = {
   "graph-storage-memory": { read: [], provide: [graphStorage] },
   "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  ...Object.fromEntries(
+    ENT.map(([p, kind, t]) => [
+      `system.entity.${p}`,
+      { read: [graph], provide: [{ ...t, extensions: [{ slot: "entity", id: kind }] }] },
+    ]),
+  ),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },
   "fill.db-schema": { read: [], provide: [fillDbSchema] },
@@ -137,7 +145,7 @@ const grants = {
     read: [operations, operationRegistry, fillRepo, fillMarkdown, fillDbSchema],
     provide: [{ name: "fill", version: "1.0.0" }],
   },
-  operations: { read: ENT.map(([, t]) => t), provide: [operations, operationRegistry] },
+  operations: { read: ENT.map(([, , t]) => t), provide: [operations, operationRegistry] },
 };
 function makeK(now: () => string) {
   const perms = ["graph.read", "fill.read", "fill.write", ...ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
@@ -156,11 +164,11 @@ function makeK(now: () => string) {
   const plugins = [
     spy.plugin,
     createGraph(),
-    ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+    ...ENT.map(([, , , cr]) => cr({ resolveScope: scopeOf, now })),
     createOperations({
-        validator: createContractValidator(),
+      validator: createContractValidator(),
       host,
-      providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      providers: ENT.map(([p, , token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,
     }),
     createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
@@ -168,7 +176,14 @@ function makeK(now: () => string) {
     createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
   ];
-  return { kernel: createKernel({ plugins, grants }), stats: spy.stats };
+  return {
+    kernel: createKernel({
+      plugins,
+      grants,
+      inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    }),
+    stats: spy.stats,
+  };
 }
 const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === "string" ? o[k] : "");
 const readAll = (k: ReturnType<typeof createKernel>) =>
@@ -184,7 +199,26 @@ const readAll = (k: ReturnType<typeof createKernel>) =>
     ).map((r) => r.fact),
   );
 const vers = (items: Row[]) => new Map(items.map((i) => [`${i.kind}:${str(i.value, "id")}`, i.value.version]));
-void test("fill.run writes via entity ops and rerun issues zero writes and zero version bumps", async () => {
+async function assertChunkHistory(k: ReturnType<typeof createKernel>, items1: Row[]) {
+  const scope = { graphId: "g-fill", subject: "alice", revision: "1" };
+  const page = await k.use(graph, (g) =>
+    g.listEvents?.(scope, { topic: "fill.chunk.completed", limit: 200 }, new AbortController().signal),
+  );
+  const events = page?.items.filter((event) => (event.payload as { runId: string }).runId === "r2") ?? [];
+  assert.ok(events.length > 0 && events.length < 20);
+  assert.equal(new Set(events.map((event) => event.id)).size, events.length);
+  const dirs = items1.filter((row) => row.value["entityType"] === "directory");
+  assert.ok(dirs.length > 0);
+  const ids = new Set(items1.filter((row) => row.kind === "node").map((row) => row.value["id"]));
+  assert.ok(
+    items1
+      .filter((row) => row.kind === "edge")
+      .every(({ value }) => ids.has(value["fromId"]) && ids.has(value["toId"])),
+  );
+  assert.equal(items1.filter(({ value }) => value["relationType"] === "code.directory-repository").length, dirs.length);
+  assert.deepEqual(vers(await readAll(k)), vers(items1));
+}
+void test("fill.run writes via entity ops and rerun has zero fact writes and version bumps", async () => {
   const fx = makeFixture();
   let tick = 0;
   const { kernel: k, stats } = makeK(() => `2026-12-20T00:00:${String(tick++).padStart(2, "0")}.000Z`);
@@ -196,14 +230,19 @@ void test("fill.run writes via entity ops and rerun issues zero writes and zero 
       [r1.outcome, r1.value.status, r1.value.commitSha, stats.reads],
       ["committed", "completed", fx.sha, 0],
     );
+    assert.ok(stats.tx < 20, `expected owner chunks, got ${String(stats.tx)} transactions`);
     const items1 = await readAll(k);
     const [txBefore, readsBefore] = [stats.tx, stats.reads];
     const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
     assert.deepEqual(
-      [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.tx, stats.reads],
-      ["committed", 0, 0, txBefore, readsBefore],
+      [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.reads],
+      ["committed", 0, 0, readsBefore],
     );
+    assert.ok(stats.tx - txBefore < 20);
+    const r3 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
+    assert.deepEqual([r3.outcome, r3.value.nodesWritten, r3.value.edgesWritten], ["committed", 0, 0]);
     assert.deepEqual(vers(await readAll(k)), vers(items1));
+    await assertChunkHistory(k, items1);
   } finally {
     await k.stop();
     fx.cleanup();

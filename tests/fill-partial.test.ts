@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { fill, type FillProducer } from "../packages/contracts/fill/src/index.ts";
-import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -32,24 +33,14 @@ const twoProducer = (bad: boolean): FillProducer => ({
     Promise.resolve({
       producerId: "two",
       commitSha: "abc123",
-      intents: [
-        {
-          intent: "entity",
-          ref: "r1",
-          entityKind: repositoryKind,
-          fields: { name: "one" },
-          evidence: ev("one"),
-          validFrom: "2026-12-20T00:00:00.000Z",
-        },
-        {
-          intent: "entity",
-          ref: "r2",
-          entityKind: repositoryKind,
-          fields: bad ? { bad: true } : { name: "two" },
-          evidence: ev("two"),
-          validFrom: "2026-12-20T00:00:00.000Z",
-        },
-      ],
+      intents: Array.from({ length: 401 }, (_, i) => ({
+        intent: "entity" as const,
+        ref: `r${String(i)}`,
+        entityKind: repositoryKind,
+        fields: bad && i === 200 ? { bad: true } : { name: `repo-${String(i)}` },
+        evidence: ev(`repo-${String(i)}`),
+        validFrom: "2026-12-20T00:00:00.000Z",
+      })),
     }),
 });
 function spyStore(onTx?: (n: number) => void): Plugin {
@@ -60,7 +51,9 @@ function spyStore(onTx?: (n: number) => void): Plugin {
     setup(ctx) {
       const cap = Object.create(ctx) as typeof ctx;
       cap.provide = ((t: unknown, s: GraphStorage) => {
+        const listEvents = s.listEvents?.bind(s);
         ctx.provide(t as typeof graphStorage, {
+          ...(listEvents && { listEvents }),
           transaction: async (sc, sg, w) => {
             const r = await s.transaction(sc, sg, w);
             n += 1;
@@ -75,6 +68,16 @@ function spyStore(onTx?: (n: number) => void): Plugin {
     },
   };
 }
+const grants = {
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+  "system.entity.repository": {
+    read: [graph],
+    provide: [{ ...entityRepository, extensions: [{ slot: "entity", id: repositoryKind }] }],
+  },
+  "platform.fill": { read: [operations, operationRegistry], provide: [{ name: "fill", version: "1.0.0" }] },
+  operations: { read: [entityRepository], provide: [operations, operationRegistry] },
+};
 function makeEnv(bad: boolean, onTx?: (n: number) => void) {
   const host = {
     current: () => ({
@@ -104,13 +107,8 @@ function makeEnv(bad: boolean, onTx?: (n: number) => void) {
       }),
       createFill({ producers: [twoProducer(bad)], now }),
     ],
-    grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-      "system.entity.repository": { read: [graph], provide: [entityRepository] },
-      "platform.fill": { read: [operations, operationRegistry], provide: [{ name: "fill", version: "1.0.0" }] },
-      operations: { read: [entityRepository], provide: [operations, operationRegistry] },
-    },
+    inspectExtensions: ({ name }) => (name === entityRepository.name ? entityExtensions : undefined),
+    grants,
   });
 }
 void test("finding #5: cancel after committed write preserves partial counts and outcome", async () => {
@@ -126,7 +124,7 @@ void test("finding #5: cancel after committed write preserves partial counts and
         ac.signal,
       ),
     );
-    assert.deepEqual([r.outcome, r.status, r.nodesWritten], ["committed", "partial", 1]);
+    assert.deepEqual([r.outcome, r.status, r.nodesWritten], ["committed", "partial", 200]);
   } finally {
     await k.stop();
   }
@@ -141,8 +139,17 @@ void test("finding #5: error after committed write preserves partial counts and 
         new AbortController().signal,
       ),
     );
-    assert.deepEqual([r.outcome, r.status, r.nodesWritten], ["committed", "partial", 1]);
+    assert.deepEqual([r.outcome, r.status, r.nodesWritten], ["committed", "partial", 200]);
     assert.ok(r.producers[0]?.error);
+    const rows = await k.use(graph, (g) => g.read(SCOPE, {}, new AbortController().signal));
+    assert.equal(rows.items.length, 200);
+    const page = await k.use(graph, (g) =>
+      g.listEvents?.(SCOPE, { topic: "fill.chunk.completed" }, new AbortController().signal),
+    );
+    assert.deepEqual(
+      page?.items.map((event) => event.payload),
+      [{ runId: "e-1", producerId: "two", processed: 200, total: 401 }],
+    );
   } finally {
     await k.stop();
   }
