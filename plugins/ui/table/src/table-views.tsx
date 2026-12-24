@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import { Fragment, useId, type MouseEvent, type ReactElement } from "react";
 import {
   cn,
@@ -196,7 +197,8 @@ const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: 
   const id = row[idField ?? "id"];
   return typeof id === "string" && id ? id : String(idx);
 };
-const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) => text(row[primary] ?? id);
+const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) =>
+  recordTitle("ui.table", text(row[primary]), id);
 const mobileTitleCls =
   "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
 

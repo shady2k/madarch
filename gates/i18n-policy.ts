@@ -6,7 +6,7 @@ export const i18nPluginSpecs = (UI: string, API: string) =>
     [
       I18N,
       "@madarch/contract-i18n",
-      "LanguageCode,Dictionary,Dictionaries,Values,Localization,installLocalization,localization,messages,enumLabel,entityLabelKeys,missingEntityLabels,lookupLabel,missingLabel,declaredValueLabel,translateDefault,isLocaleOverlay",
+      "LanguageCode,Dictionary,Dictionaries,Values,Localization,installLocalization,localization,messages,enumLabel,entityLabelKeys,missingEntityLabels,lookupLabel,missingLabel,declaredValueLabel,translateDefault,isLocaleOverlay,metadataTitle,recordTitle,catalogTitle",
       "",
     ],
     [

@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { localization } from "@madarch/contract-i18n";
+import { catalogTitle } from "@madarch/contract-i18n";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { available, type Bindings, type Row } from "./rows.tsx";
 
 export type EventOption = { readonly value: string; readonly label: string };
-const nonEmpty = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
-const localeTitleOf = (locales: Row | undefined, lang: string) => nonEmpty(record(locales?.[lang])?.title);
-const localizedEventTitle = (topic: string, rawLocales: unknown): string => {
-  const locales = record(rawLocales);
-  const lang = localization()?.language().split("-")[0] ?? "en";
-  return localeTitleOf(locales, lang) ?? localeTitleOf(locales, "en") ?? topic;
-};
 const parseCatalog = (raw: unknown): EventOption[] => {
   const items = record(raw)?.items;
   if (!Array.isArray(items)) return [];
   return (items as unknown[]).flatMap((entry) => {
     const row = record(entry);
-    const topic = typeof row?.topic === "string" ? row.topic.trim() : "";
-    if (!topic || row?.triggerable === false) return [];
-    return [{ value: topic, label: localizedEventTitle(topic, row?.locales) }];
+    if (!row || typeof row.topic !== "string" || row.triggerable === false) return [];
+    const topic = row.topic.trim();
+    if (!topic) return [];
+    return [
+      {
+        value: topic,
+        label: catalogTitle(topic, row, "page.automations"),
+      },
+    ];
   });
 };
 export function useEventCatalog(context: UiComponentContext): readonly EventOption[] {

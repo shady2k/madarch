@@ -173,7 +173,7 @@ function AroundGroupItems({
               setVisibleCount((prev) => prev + GROUP_PAGE_SIZE);
             }}
           >
-            {t("show-more", { count: new Intl.NumberFormat().format(remaining) })}
+            {t("show-more", { remaining: new Intl.NumberFormat().format(remaining) })}
           </Button>
         </div>
       ) : null}

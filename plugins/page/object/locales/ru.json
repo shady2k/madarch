@@ -34,7 +34,7 @@
   "save-changes": "Сохранить",
   "save-translation": "Сохранить перевод",
   "saving": "Сохранение…",
-  "show-more": "Показать ещё ({{count}})",
+  "show-more": "Показать ещё ({{remaining}})",
   "target-id": "ID объекта",
   "target-search": "Поиск по имени или ID",
   "page-prev": "Назад",

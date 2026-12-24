@@ -1,7 +1,7 @@
 import path from "node:path";
 import { readJson } from "./scan.ts";
 
-export const LOCALE_FILE = /^plugins\/[^/]+\/[^/]+\/locales\/([^/]+)\.json$/;
+export const LOCALE_FILE = /^(?:plugins\/[^/]+|packages\/contracts)\/[^/]+\/locales\/([^/]+)\.json$/;
 export function isLocaleDictionary(root: string, file: string, tag: string): boolean {
   try {
     Intl.getCanonicalLocales(tag);

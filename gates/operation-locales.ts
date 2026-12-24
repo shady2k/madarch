@@ -14,14 +14,19 @@ function getProp(obj: ts.ObjectLiteralExpression, key: string): ts.ObjectLiteral
   return obj.properties.find((prop) => propName(prop) === key);
 }
 
-function isNonEmptyTitle(node: ts.Expression): boolean {
-  if (ts.isStringLiteralLike(node)) return node.text.trim() !== "";
+function isNonEmptyTitle(node: ts.Expression, code: string | undefined): boolean {
+  if (ts.isStringLiteralLike(node)) return node.text.trim() !== "" && node.text.trim() !== code;
   if (ts.isTemplateExpression(node)) return true;
-  if (ts.isConditionalExpression(node)) return isNonEmptyTitle(node.whenTrue) && isNonEmptyTitle(node.whenFalse);
+  if (ts.isConditionalExpression(node))
+    return isNonEmptyTitle(node.whenTrue, code) && isNonEmptyTitle(node.whenFalse, code);
   return true;
 }
 
-function checkLocaleObject(obj: ts.ObjectLiteralExpression, report: (node: ts.Node, message: string) => void): void {
+function checkLocaleObject(
+  obj: ts.ObjectLiteralExpression,
+  report: (node: ts.Node, message: string) => void,
+  code?: string,
+): void {
   for (const lang of REQUIRED_LANGS) {
     const langProp = getProp(obj, lang);
     if (!langProp || !ts.isPropertyAssignment(langProp)) {
@@ -31,8 +36,8 @@ function checkLocaleObject(obj: ts.ObjectLiteralExpression, report: (node: ts.No
     const init = langProp.initializer;
     if (!ts.isObjectLiteralExpression(init)) continue;
     const titleProp = getProp(init, "title");
-    if (!titleProp || !ts.isPropertyAssignment(titleProp) || !isNonEmptyTitle(titleProp.initializer)) {
-      report(init, `Operation locales "${lang}.title" must be a non-empty string`);
+    if (!titleProp || !ts.isPropertyAssignment(titleProp) || !isNonEmptyTitle(titleProp.initializer, code)) {
+      report(init, `Operation locales "${lang}.title" must be a non-empty title distinct from the operation code`);
     }
   }
 }
@@ -47,11 +52,11 @@ function operationLabel(obj: ts.ObjectLiteralExpression, source: ts.SourceFile):
   return nameProp && ts.isPropertyAssignment(nameProp) ? nameProp.initializer.getText(source) : "operation";
 }
 
-function checkLocaleExpr(expr: ts.Expression, report: (node: ts.Node, message: string) => void): void {
-  if (ts.isObjectLiteralExpression(expr)) checkLocaleObject(expr, report);
+function checkLocaleExpr(expr: ts.Expression, report: (node: ts.Node, message: string) => void, code?: string): void {
+  if (ts.isObjectLiteralExpression(expr)) checkLocaleObject(expr, report, code);
   else if (ts.isConditionalExpression(expr)) {
-    checkLocaleExpr(expr.whenTrue, report);
-    checkLocaleExpr(expr.whenFalse, report);
+    checkLocaleExpr(expr.whenTrue, report, code);
+    checkLocaleExpr(expr.whenFalse, report, code);
   }
 }
 
@@ -64,7 +69,12 @@ function checkOperationNode(obj: ts.ObjectLiteralExpression, source: ts.SourceFi
     report(obj, `Operation ${operationLabel(obj, source)} must define locales.{en,ru}.title in metadata`);
     return;
   }
-  if (ts.isPropertyAssignment(locProp)) checkLocaleExpr(locProp.initializer, report);
+  const name = getProp(obj, "name");
+  const code =
+    name && ts.isPropertyAssignment(name) && ts.isStringLiteralLike(name.initializer)
+      ? name.initializer.text
+      : undefined;
+  if (ts.isPropertyAssignment(locProp)) checkLocaleExpr(locProp.initializer, report, code);
 }
 
 function scanOperationLocales(source: ts.SourceFile, out: Violation[]): void {
