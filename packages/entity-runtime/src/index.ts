@@ -24,10 +24,10 @@ export function entityExtensions(value: unknown): readonly ExtensionDeclaration[
   return Object.freeze([...kinds].sort().map((id) => Object.freeze({ slot: "entity", id })));
 }
 export function defineEntity(
-  schema: EntitySchema & { readonly deletable?: true },
+  schema: EntitySchema & { readonly deletable?: true; readonly batching?: false },
   queries: Readonly<Record<string, EntityQuery>> = {},
 ) {
-  const { deletable, ...def } = structuredClone(schema);
+  const { deletable, batching, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
   const token: ServiceToken<OperationProvider> = {
@@ -52,7 +52,7 @@ export function defineEntity(
         signal: life.signal,
         now: o.now ?? (() => new Date().toISOString()),
       };
-      const operations = Object.freeze(operationsFor(rt, def, queries, deletable).map(Object.freeze));
+      const operations = Object.freeze(operationsFor(rt, def, queries, deletable, batching).map(Object.freeze));
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
     },
   });

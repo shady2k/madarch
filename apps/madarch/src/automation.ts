@@ -36,7 +36,12 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
 const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
 function executeWith(entityPrefixes: readonly string[]): Parameters<typeof createQueuedAutomation>[0] {
   const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = entityPrefixes.flatMap((prefix) => [`${prefix}.upsert`, `${prefix}.relation.link`]);
+  const fillWrites = entityPrefixes.flatMap((prefix) => [
+    `${prefix}.upsert`,
+    `${prefix}.upsert-batch`,
+    `${prefix}.relation.link`,
+    `${prefix}.relation.link-batch`,
+  ]);
   return async (rule, run, signal, report, scoped) => {
     const { workspaceId, principalId, ruleId } = rule;
     const { runId } = run;
