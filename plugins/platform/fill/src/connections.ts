@@ -5,8 +5,20 @@ import {
   type OperationSchema,
   type OperationSpec,
 } from "@madarch/contract-operations";
-import { connectSchema, disconnectSchema, emptySchema } from "./fill.operation-schemas.ts";
+import { connectSchema, disconnectSchema, emptySchema, foldersSchema } from "./fill.operation-schemas.ts";
 import type { SourceConnection, SourceConnector, SourceSelection } from "@madarch/contract-source";
+
+export interface SourceFolderEntry {
+  readonly name: string;
+  readonly path: string;
+}
+
+export interface SourceFolderListing {
+  readonly path: string | null;
+  readonly parent: string | null;
+  readonly roots: readonly string[];
+  readonly items: readonly SourceFolderEntry[];
+}
 
 export interface ConnectionOptions {
   readonly cachePath: (workspace: string, source: string) => string;
@@ -15,6 +27,7 @@ export interface ConnectionOptions {
     update(workspace: string, change: (items: readonly unknown[]) => readonly unknown[]): void;
   };
   readonly enabled: (workspace: string, type: string) => boolean;
+  readonly folders?: (path: string | undefined, signal: AbortSignal) => Promise<SourceFolderListing>;
 }
 
 function list(options: ConnectionOptions, workspace: string): readonly SourceConnection[] {
@@ -131,14 +144,7 @@ function providerFor(
     owner: "connections",
     prefix: "connections",
     operations: [
-      op(
-        "connections.list",
-        "List connected sources",
-        "Список подключённых источников",
-        emptySchema,
-        "read",
-        (_input, ctx) => Promise.resolve({ items: publicItems(options, connectors, ctx.workspaceId) }),
-      ),
+      listOperation(options, connectors),
       op("connections.types", "List source types", "Список типов источников", emptySchema, "read", (_input, ctx) =>
         Promise.resolve({
           items: [...connectors]
@@ -158,8 +164,35 @@ function providerFor(
         "write",
         removeHandler(remove),
       ),
+      foldersOperation(options),
     ],
   };
+}
+
+function listOperation(options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>): OperationSpec {
+  return op(
+    "connections.list",
+    "List connected sources",
+    "Список подключённых источников",
+    emptySchema,
+    "read",
+    (_input, ctx) => Promise.resolve({ items: publicItems(options, connectors, ctx.workspaceId) }),
+  );
+}
+
+function foldersOperation(options: ConnectionOptions): OperationSpec {
+  return op(
+    "connections.folders",
+    "List allowed source folders",
+    "Список разрешённых папок источников",
+    foldersSchema,
+    "read",
+    (input, ctx) => {
+      direct(ctx);
+      if (!options.folders) throw new PublicOperationError("access_denied");
+      return options.folders((input as { path?: string }).path, ctx.signal);
+    },
+  );
 }
 
 function removeHandler(remove: (workspace: string, id: string) => Promise<void>): OperationSpec["handler"] {

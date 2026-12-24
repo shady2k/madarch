@@ -24,5 +24,16 @@
   "connect-error": "Could not complete the source connection. Try again.",
   "disconnect-error": "Could not disconnect the source. Try again.",
   "fill": "Fill…",
-  "nested": "Nested repositories found. This source is connected as a folder:"
+  "nested": "Nested repositories found. This source is connected as a folder:",
+  "close": "Close",
+  "choose-folder": "Choose folder…",
+  "location-placeholder": "/srv/sources/project",
+  "location-hint": "Enter an absolute server path, for example /srv/sources/project, or an HTTPS/SSH Git URL.",
+  "folders-title": "Choose a folder",
+  "folders-loading": "Loading folders…",
+  "folders-error": "Could not load server folders.",
+  "folders-root": "Allowed server folders",
+  "folders-empty": "No subfolders here.",
+  "folders-up": "Up one level",
+  "folders-select": "Choose this folder"
 }
