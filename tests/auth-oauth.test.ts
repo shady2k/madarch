@@ -12,8 +12,8 @@ const REDIR = "https://ob.example/cb";
 const VER = "v".repeat(48);
 const s256 = (v: string) => createHash("sha256").update(v).digest("base64url");
 const grants = {
-  "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
-  "mem-auth-store": { read: [], provide: [authStore.name] },
+  "auth-local": { read: [authStore], provide: [auth, authOperations] },
+  "mem-auth-store": { read: [], provide: [authStore] },
 };
 type RefreshRec = Pick<A.AuthGrant, "grantId" | "actions" | "types"> & {
   clientId: string;
@@ -84,7 +84,7 @@ function memoryOAuthStore() {
     },
   } as unknown as A.AuthStore;
   const plugin = {
-    manifest: { id: "mem-auth-store", requires: [], provides: [authStore.name] },
+    manifest: { version: "0.1.0", id: "mem-auth-store", requires: [], provides: [authStore] },
     setup: (ctx: { provide: (t: typeof authStore, v: A.AuthStore) => unknown }) => void ctx.provide(authStore, store),
   };
   return { plugin, hashes: [...st.codes.keys(), ...st.access.keys(), ...st.refresh.keys()] };

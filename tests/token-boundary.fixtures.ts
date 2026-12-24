@@ -110,7 +110,7 @@ function checkViolations(root: string, write: (file: string, content: string) =>
   const consumerLines = writeCopies(write);
   const violations = checkTokenBoundary(root);
   assert.deepEqual(
-    violations.map(({ rule, file, line }) => [rule, file, line]),
+    violations.map(({ rule, file, line }) => [rule, file, line]).sort(),
     [
       ["G2/renderer-no-graph", renderer, 1],
       ["G2/renderer-no-graph", renderer, 2],
@@ -119,13 +119,17 @@ function checkViolations(root: string, write: (file: string, content: string) =>
       ["G2/no-token-copy", renderer, 4],
       ["G2/no-token-copy", standalone, 2],
       ...consumerLines.slice(12).map((line) => ["G2/no-token-copy", consumer, line]),
-    ],
+    ].sort(),
   );
   assert.ok(violations.every(({ severity }) => severity !== "warn"));
 }
 
 function writeValid(write: (file: string, content: string) => void): void {
-  write(sdk, "export type ServiceToken<T> = { readonly name: string; readonly version: string; readonly type?: T };");
+  write(
+    sdk,
+    `export type ServiceToken<T> = { readonly name: string; readonly version: string; readonly type?: T };
+    export interface PluginManifest { id: string; version: string; requires: readonly ServiceToken<unknown>[]; provides: readonly ServiceToken<unknown>[]; }`,
+  );
   write(
     graph,
     `import type { ServiceToken } from "../../../../${sdk}";
@@ -150,6 +154,25 @@ function writeValid(write: (file: string, content: string) => void): void {
   );
 }
 
+function checkManifestVersions(root: string, write: (file: string, content: string) => void): void {
+  const manifest = "plugins/page/demo/src/manifest.ts";
+  write(
+    manifest,
+    `import type { PluginManifest } from "../../../../${sdk}";
+    const base = { id: "demo", requires: [], provides: [] };
+    export const missing: PluginManifest = { ...base };
+    export const malformed: PluginManifest = { ...base, version: "latest" };
+    export const valid: PluginManifest = { ...base, version: "0.3.0" };`,
+  );
+  assert.deepEqual(
+    checkTokenBoundary(root, true).map(({ file, line }) => [file, line]),
+    [
+      [manifest, 3],
+      [manifest, 4],
+    ],
+  );
+}
+
 export function runTokenBoundaryFixtures(): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-token-boundary-"));
   function write(file: string, content: string): void {
@@ -163,6 +186,7 @@ export function runTokenBoundaryFixtures(): void {
     checkVersionForms(root, write);
     checkWrappedVersions(root, write);
     checkViolations(root, write);
+    checkManifestVersions(root, write);
     const versions = "plugins/page/demo/src/versions.ts";
     write(
       versions,

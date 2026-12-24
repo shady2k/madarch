@@ -91,10 +91,10 @@ async function renderOne(input: RenderInput, stopped: () => boolean, signal?: Ab
 export function createLikeC4(): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "likec4",
       requires: [],
-      provides: [likec4Renderer.name],
-      description: "LikeC4 diagram renderer (category: renderer)",
+      provides: [likec4Renderer],
     },
     setup(ctx) {
       let stopped = false;
