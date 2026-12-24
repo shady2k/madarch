@@ -97,7 +97,17 @@ export interface UiInputChangeEvent {
   readonly currentTarget: { readonly value: string };
 }
 
-export type UiInputType = "text" | "search" | "email" | "password" | "number" | "url" | "tel" | "time" | "checkbox";
+export type UiInputType =
+  | "text"
+  | "search"
+  | "email"
+  | "password"
+  | "number"
+  | "url"
+  | "tel"
+  | "datetime-local"
+  | "time"
+  | "checkbox";
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;

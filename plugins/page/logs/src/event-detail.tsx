@@ -1,109 +1,190 @@
 import { localization } from "@madarch/contract-i18n";
-import { useRef, useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
+  hashHref,
+  objectHrefForOperation,
   record,
-  type UiBadgeProps,
+  type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
-  type UiSheetProps,
+  type UiDisclosureProps,
+  type UiPageHeaderProps,
+  type UiSkeletonProps,
 } from "@madarch/contract-ui";
-import type { FeedItem } from "./event-row.tsx";
+import { toFeedItem, type EventItem, type FeedItem } from "./event-row.tsx";
+import { asRows } from "./feed-data.ts";
 import { t } from "./messages.ts";
+import { edgeOf, useEntityNames } from "./names.ts";
 
-const fmtDate = (iso: string, opts: Intl.DateTimeFormatOptions): string => {
-  const ms = Date.parse(iso);
-  const lang = localization()?.language() || undefined;
-  return Number.isFinite(ms) ? new Intl.DateTimeFormat(lang, opts).format(new Date(ms)) : iso;
-};
-
-function hasPayload(value: unknown): boolean {
-  const rec = record(value);
-  return value !== undefined && (!rec || Object.keys(rec).length > 0);
+function useEvent(context: UiComponentContext, operation: string, id: string) {
+  const [items, setItems] = useState<readonly EventItem[]>();
+  useEffect(() => {
+    const abort = new AbortController();
+    const signal = AbortSignal.any([context.signal, abort.signal]);
+    void context.invoke(operation, { id, limit: 1, technical: true }, signal).then(
+      (raw) => {
+        if (!signal.aborted) setItems(asRows(raw));
+      },
+      () => {
+        if (!signal.aborted) setItems([]);
+      },
+    );
+    return () => {
+      abort.abort();
+    };
+  }, [context, id, operation]);
+  return items;
 }
 
-function PayloadBlock({ value }: { readonly value: unknown }): ReactElement {
-  if (!hasPayload(value)) return <p className="m-0 text-small text-muted">{t("no-payload")}</p>;
-  return (
-    <pre className="m-0 max-w-full overflow-x-auto rounded-[var(--radius-code)] border border-line bg-[var(--surface-code)] p-3 font-mono text-code text-ink">
-      {JSON.stringify(value, null, 2)}
-    </pre>
+function RelatedRecord({ context, id, label }: { context: UiComponentContext; id: string; label: string }) {
+  const [href, setHref] = useState<string>();
+  const Button = context.component<UiButtonProps>("ui.button");
+  useEffect(() => {
+    if (!context.objectRouteAvailable || !context.operations.some((op) => op.name === "graph.show")) return;
+    const abort = new AbortController();
+    const signal = AbortSignal.any([context.signal, abort.signal]);
+    void context.invoke("graph.show", { id, include: [] }, signal).then(
+      (raw) => {
+        const type = record(raw)?.type;
+        if (!signal.aborted && typeof type === "string") {
+          setHref(objectHrefForOperation(context.operations, `${type}.list`, id));
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      abort.abort();
+    };
+  }, [context, id]);
+  return href ? (
+    <Button variant="outline" href={href}>
+      {label}
+    </Button>
+  ) : (
+    <span>{label}</span>
   );
 }
 
-function FeedMeta({ context, item }: { readonly context: UiComponentContext; readonly item: FeedItem }): ReactElement {
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const timeText = fmtDate(item.occurredAt, { dateStyle: "medium", timeStyle: "short" });
+const EMPTY: readonly EventItem[] = [];
+function EventSummary({ item }: { item: FeedItem }) {
+  const when = new Date(item.occurredAt);
+  const fields = [
+    [t("column-result"), item.result],
+    [t("column-author"), item.author],
+    [t("column-via"), item.via],
+    [
+      t("column-time"),
+      Number.isFinite(when.getTime())
+        ? new Intl.DateTimeFormat(localization()?.language(), { dateStyle: "medium", timeStyle: "short" }).format(when)
+        : item.occurredAt,
+    ],
+  ];
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 break-words [overflow-wrap:anywhere] text-meta text-secondary">
-      <Badge variant={item.badge.variant} status>
-        {item.badge.label}
-      </Badge>
-      {item.tag ? <Badge variant="outline">{item.tag}</Badge> : null}
-      {item.actor ? <span className="min-w-0 [overflow-wrap:anywhere]">{item.actor}</span> : null}
-      <time dateTime={item.occurredAt} className="tabular-nums text-muted">
-        {timeText}
-      </time>
-      {item.raw ? <span className="min-w-0 font-mono text-muted [overflow-wrap:anywhere]">{item.raw}</span> : null}
+    <dl className="grid gap-3 sm:grid-cols-2">
+      {fields
+        .filter(([, value]) => value)
+        .map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-muted">{label}</dt>
+            <dd className="m-0 break-words">{value}</dd>
+          </div>
+        ))}
+    </dl>
+  );
+}
+
+function EventLinks({
+  context,
+  event,
+  item,
+  names,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+  item: FeedItem;
+  names: ReadonlyMap<string, string>;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const edge = edgeOf(event);
+  const endpoints = edge ? [edge.fromId, edge.toId] : [];
+  return (
+    <div className="flex flex-wrap gap-2">
+      {item.href ? (
+        <Button variant="outline" href={item.href}>
+          {t("open-record")}
+        </Button>
+      ) : null}
+      {endpoints.map((endpoint) => (
+        <RelatedRecord key={endpoint} context={context} id={endpoint} label={names.get(endpoint) ?? endpoint} />
+      ))}
+      {item.causeId ? (
+        <Button variant="outline" href={hashHref("events", item.causeId)}>
+          {t("cause-event")}
+        </Button>
+      ) : null}
+      {item.runId ? (
+        <Button variant="outline" href={hashHref("events", "run", item.runId)}>
+          {t("run-events")}
+        </Button>
+      ) : null}
     </div>
   );
 }
 
-export function useFeedInspect() {
-  const [selected, setSelected] = useState<FeedItem>();
-  const triggerRef = useRef<HTMLElement | null>(null);
-  const inspect = (item: FeedItem, target: HTMLElement | null) => {
-    triggerRef.current = target;
-    setSelected(item);
-  };
-  const close = () => {
-    setSelected(undefined);
-  };
-  const restore = (event: Event) => {
-    const target = triggerRef.current;
-    triggerRef.current = null;
-    if (!target?.isConnected) return;
-    event.preventDefault();
-    target.focus({ preventScroll: true });
-  };
-  return { selected, inspect, close, restore };
+function EventCard({
+  context,
+  event,
+  names,
+  back,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+  names: ReadonlyMap<string, string>;
+  back: ReactElement;
+}) {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
+  const item = toFeedItem(context, event, names);
+  return (
+    <section className="flex min-w-0 flex-col gap-4">
+      <PageHeader title={item.title} description={item.progress ?? item.badge.label} actions={back} />
+      <EventSummary item={item} />
+      <EventLinks context={context} event={event} item={item} names={names} />
+      <Disclosure label={t("technical-json")}>
+        <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{JSON.stringify(event, null, 2)}</pre>
+      </Disclosure>
+    </section>
+  );
 }
 
-type FeedDetailProps = {
-  readonly context: UiComponentContext;
-  readonly item: FeedItem | undefined;
-  readonly onClose: () => void;
-  readonly onCloseAutoFocus: (event: Event) => void;
-};
-
-export function FeedDetailSheet({ context, item, onClose, onCloseAutoFocus }: FeedDetailProps): ReactElement {
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
+export function EventDetail({
+  context,
+  id,
+  operation,
+}: {
+  context: UiComponentContext;
+  id: string;
+  operation: string;
+}) {
+  const items = useEvent(context, operation, id);
+  const names = useEntityNames(context, items ?? EMPTY, 0);
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Alert = context.component<UiAlertProps>("ui.alert");
   const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Sheet
-      open={Boolean(item)}
-      side="right"
-      variant="detail"
-      title={item?.title ?? t("details")}
-      closeLabel={t("close")}
-      showCloseLabel
-      className="sheet-overlay-subtle sm:!w-[min(420px,_92vw)]"
-      onCloseAutoFocus={onCloseAutoFocus}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      {item ? (
-        <div className="flex min-w-0 flex-col gap-3">
-          <FeedMeta context={context} item={item} />
-          {item.meta ? <p className="m-0 break-all font-mono text-meta text-muted tabular-nums">{item.meta}</p> : null}
-          {item.href ? (
-            <Button variant="outline" size="sm" className="w-fit" href={item.href} onClick={onClose}>
-              {t("open-record")}
-            </Button>
-          ) : null}
-          <PayloadBlock value={item.payload} />
-        </div>
-      ) : null}
-    </Sheet>
+  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
+  const back = (
+    <Button href={hashHref("events")} variant="outline">
+      {t("all-events")}
+    </Button>
   );
+  if (!items) return <Skeleton label={t("loading")} />;
+  const event = items[0];
+  if (!event)
+    return (
+      <>
+        <PageHeader title={t("details")} actions={back} />
+        <Alert>{t("event-unavailable")}</Alert>
+      </>
+    );
+  return <EventCard context={context} event={event} names={names} back={back} />;
 }

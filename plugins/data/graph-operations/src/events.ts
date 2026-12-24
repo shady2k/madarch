@@ -6,24 +6,21 @@ import { eventsCatalogSchema, eventsListSchema } from "./graph-operations.operat
 const isoOffset = z.iso.datetime({ offset: true });
 const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
 const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
-type EventsListInput = {
-  id?: string;
-  technical?: boolean;
-  topic?: string;
-  entityType?: string;
-  entityId?: string;
-  search?: string;
-  since?: string;
-  cursor?: string;
-  limit?: number;
-};
-function validateEventsList(raw: unknown): boolean {
-  const input = raw as EventsListInput;
-  if (input.since !== undefined && !okSince(input.since)) return false;
-  if (input.cursor !== undefined && !okCur(input.cursor)) return false;
-  return true;
-}
 type Load = NonNullable<Graph["listEvents"]>;
+type EventsListInput = Parameters<Load>[1] & { technical?: boolean };
+function validPeriod(since?: string, until?: string): boolean {
+  if (since !== undefined && !okSince(since)) return false;
+  if (until !== undefined && !okSince(until)) return false;
+  return !since || !until || Date.parse(since) <= Date.parse(until);
+}
+function validateEventsList(raw: unknown): boolean {
+  const { since, until, cursor } = raw as EventsListInput;
+  return validPeriod(since, until) && (cursor === undefined || okCur(cursor));
+}
+function inWorkspace(scope: Scope) {
+  if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
+  return scope;
+}
 type EventPage = Awaited<ReturnType<Load>>;
 function causeLookup(page: EventPage, load: (id: string) => Promise<EventPage>) {
   const causes = new Map(page.items.map((event) => [event.id, Promise.resolve(true)]));
@@ -57,12 +54,11 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
   return async (raw: unknown, context: OperationContext) => {
     const sig = AbortSignal.any([life, context.signal]);
     sig.throwIfAborted();
-    const sc = resolve(context);
-    if (!sc.graphId || !sc.subject || !sc.revision) throw new Error("Forbidden");
+    const sc = inWorkspace(resolve(context));
     const { technical, ...query } = raw as EventsListInput;
     const load = backend.listEvents?.bind(backend);
     if (!load) return { items: [] };
-    const page = await load(sc, query, sig);
+    const page = await load(sc, { category: query.id ? "all" : "changes", ...query }, sig);
     const visible = causeLookup(page, (id) => load(sc, { id, limit: 1 }, sig));
     const detail = technical === true && context.can?.("events.audit.read") === true;
     return { ...page, items: await Promise.all(page.items.map((event) => projectEvent(event, visible, detail))) };

@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import {
   type QuerySort,
   type UiButtonProps,
@@ -239,6 +239,7 @@ export default function CollectionViewComponent({
         </>
       ) : null}
       {raw.listPage && s.panel === "view" ? <ListSettingsSheet context={context} raw={raw} state={s} /> : null}
+      {raw.filterPanel as ReactNode}
       <CollectionBody
         context={context}
         raw={raw}

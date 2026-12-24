@@ -11,7 +11,7 @@ import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,7 +25,7 @@ const lookup = createComponentLookup(
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.skeleton", { render: Skeleton, framework: "react" }],
     ["ui.page-header", { render: PageHeader, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
   ]),
 );
 
@@ -72,48 +72,17 @@ function mountFeed(items: readonly unknown[]): HTMLElement {
   return el;
 }
 
-async function waitForFocus(expected: Element, label: string): Promise<void> {
-  for (let i = 0; i < 20 && document.activeElement !== expected; i += 1) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-  assert.equal(document.activeElement, expected, label);
-}
-
-async function openMiddleSheet(button: HTMLButtonElement): Promise<Element> {
-  button.focus();
-  await SharedReact.act(() => {
-    button.click();
-  });
-  const dialog = document.querySelector("[role=\x27dialog\x27]");
-  assert.ok(dialog && dialog.textContent.includes("Middle event"));
-  return dialog;
-}
-
-void test("Events restores focus to the middle row button on Escape and Close", async () => {
+void test("Embedded events expose direct focusable event links", async () => {
   let el: HTMLElement | undefined;
   try {
     await SharedReact.act(() => {
       el = mountFeed(FEED);
     });
-    assert.ok(el);
-    const middle = [...el.querySelectorAll<HTMLButtonElement>('[data-testid="event-row"] button')][1];
-    assert.ok(middle);
-    const dialog = await openMiddleSheet(middle);
-    await SharedReact.act(() => {
-      const target = dialog.querySelector("button") ?? dialog;
-      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
-    assert.equal(document.querySelector("[role=\x27dialog\x27]"), null);
-    await waitForFocus(middle, "Escape must restore focus to middle row Details button");
-
-    const reopened = await openMiddleSheet(middle);
-    const close = [...reopened.querySelectorAll("button")].find((b) => /Close|Закрыть/.test(b.textContent));
-    assert.ok(close);
-    await SharedReact.act(() => {
-      close.click();
-    });
-    assert.equal(document.querySelector("[role=\x27dialog\x27]"), null);
-    await waitForFocus(middle, "Close button must restore focus to middle row Details button");
+    const link = el?.querySelector<HTMLAnchorElement>('[data-testid="event-row"] a[href="#events/e2"]');
+    assert.ok(link);
+    link.focus();
+    assert.equal(document.activeElement, link);
+    assert.match(link.textContent, /Middle event/);
   } finally {
     el?.remove();
   }

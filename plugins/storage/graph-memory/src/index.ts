@@ -1,7 +1,8 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
 type EventEntry = NonNullable<Parameters<GraphTransaction["record"]>[2]>[number];
-type EventRecord = EventEntry & { readonly seq: number };
+type Progress = { runId: string; processed: number; total: number };
+type EventRecord = EventEntry & { readonly seq: number; readonly progress?: Progress };
 type EventQuery = Parameters<NonNullable<GraphStorage["listEvents"]>>[1];
 const MAX_BIGINT = 9223372036854775807n;
 function findStart(all: readonly EventRecord[], before: bigint | undefined): number {
@@ -15,14 +16,116 @@ function findStart(all: readonly EventRecord[], before: bigint | undefined): num
   }
   return lo - 1;
 }
-const okMeta = (e: EventRecord, q: EventQuery) =>
-  (!q.topic || e.topic === q.topic) &&
-  (!q.entityType || e.entityType === q.entityType) &&
-  (!q.entityId || e.entityId === q.entityId);
+const CHUNK = "fill.chunk.completed";
+type Payload = Partial<Progress> & {
+  mode?: string;
+  outcome?: string;
+  operation?: string;
+  producerId?: string;
+};
+const eventPayload = (e: EventRecord) => e.payload as Payload | undefined;
+const isReceipt = (e: EventRecord) => e.topic === "operation.receipt";
+const receiptOutcome = (e: EventRecord) =>
+  isReceipt(e) ? e.summary?.toLowerCase().match(/\(([a-z_]+)\)$/)?.[1] : undefined;
+function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
+  const result = eventPayload(e)?.outcome || receiptOutcome(e);
+  if (!result) return e.topic === CHUNK || /\.(queued|started)$/.test(e.topic) ? "in-progress" : "success";
+  if (["failed", "denied", "rolled_back", "error"].includes(result)) return "error";
+  return ["committed", "success", "succeeded", "completed"].includes(result) ? "success" : "in-progress";
+}
+const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
+function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
+  const reading = isRead(e);
+  const chunk = e.topic === CHUNK;
+  if (category === "errors") return outcome(e) === "error";
+  if (category === "technical") return reading || chunk;
+  if (category !== "changes") return true;
+  return (!reading || outcome(e) === "error") && latestOrRegular(e, latest);
+}
+const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
+  e.topic !== CHUNK || !e.entityId || latest.has(e.seq);
+const exactKeys = ["id", "topic", "entityType", "entityId"] as const;
+function okMeta(e: EventRecord, q: EventQuery) {
+  return (
+    exactKeys.every((key) => !q[key] || e[key] === q[key]) &&
+    (!q.actor || [e.actor, e.audit?.actor.id, e.audit?.actor.name].includes(q.actor)) &&
+    (!q.via || e.audit?.via === q.via)
+  );
+}
+const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
+  (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId, e.progress?.runId].includes(q.runId)) &&
+  (!q.outcome || outcome(e) === q.outcome);
 const okText = (e: EventRecord, needle?: string) =>
-  !needle || [e.topic, e.summary, e.entityType, e.entityId].some((v) => v?.toLowerCase().includes(needle));
-const matchRow = (e: EventRecord | undefined, q: EventQuery, sinceMs?: number, needle?: string): e is EventRecord =>
-  Boolean(e && (sinceMs === undefined || Date.parse(e.occurredAt) >= sinceMs) && okMeta(e, q) && okText(e, needle));
+  !needle ||
+  [e.topic, e.summary, e.entityType, e.entityId, e.id, e.actor, e.audit?.actor.id, e.audit?.actor.name, e.audit?.via]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .includes(needle);
+function indexChunks(all: readonly EventRecord[], until: number) {
+  const byRun = new Map<string, EventRecord[]>();
+  const byCause = new Map<string, EventRecord[]>();
+  const receipts = new Set<string>();
+  for (const e of all) {
+    if (Date.parse(e.occurredAt) > until) continue;
+    if (isFillReceipt(e)) receipts.add(e.id);
+    if (e.topic !== CHUNK) continue;
+    appendChunk(byRun, e.entityId, e);
+    appendChunk(byCause, e.audit?.causedBy?.eventId, e);
+  }
+  return { byRun, byCause, receipts };
+}
+const isFillReceipt = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.operation === "fill.run";
+function appendChunk(index: Map<string, EventRecord[]>, key: string | undefined, event: EventRecord) {
+  if (key === undefined) return;
+  const chunks = index.get(key);
+  if (chunks) chunks.push(event);
+  else index.set(key, [event]);
+}
+function visibleChunks(index: ReturnType<typeof indexChunks>) {
+  const result = new Set<number>();
+  for (const chunks of index.byRun.values()) {
+    const latest = chunks.at(-1);
+    const cause = latest?.audit?.causedBy?.eventId;
+    if (latest && (!cause || !index.receipts.has(cause))) result.add(latest.seq);
+  }
+  return result;
+}
+function progressSample(chunk: EventRecord) {
+  const payload = eventPayload(chunk);
+  if (typeof payload?.processed !== "number" || typeof payload.total !== "number") return undefined;
+  const runId = chunk.entityId ?? "";
+  return {
+    key: JSON.stringify([payload.producerId || "", runId]),
+    runId,
+    processed: payload.processed,
+    total: payload.total,
+  };
+}
+function progressOf(chunks: readonly EventRecord[]) {
+  const latest = new Map<string, Progress>();
+  for (const chunk of chunks) {
+    const sample = progressSample(chunk);
+    if (sample) latest.set(sample.key, sample);
+  }
+  if (!latest.size) return undefined;
+  const result = { runId: "", processed: 0, total: 0 };
+  for (const item of latest.values()) {
+    if (item.runId > result.runId) result.runId = item.runId;
+    result.processed += item.processed;
+    result.total += item.total;
+  }
+  return result;
+}
+function projectProgress(e: EventRecord, q: EventQuery, index: ReturnType<typeof indexChunks>) {
+  const chunks = isFillReceipt(e) ? index.byCause.get(e.id) : chunksForRun(e, q, index);
+  const progress = chunks && progressOf(chunks);
+  return progress ? { ...e, progress } : e;
+}
+function chunksForRun(e: EventRecord, q: EventQuery, index: ReturnType<typeof indexChunks>) {
+  if (q.category !== "changes" || e.topic !== CHUNK || e.entityId === undefined) return undefined;
+  return index.byRun.get(e.entityId)?.filter((chunk) => chunk.seq <= e.seq);
+}
 function parseCursor(raw?: string): bigint | undefined {
   if (raw === undefined) return undefined;
   if (!/^\d{1,19}$/.test(raw) || BigInt(raw) > MAX_BIGINT) throw new Error("Invalid cursor");
@@ -35,16 +138,33 @@ function parseSince(raw?: string): number | undefined {
   return ms;
 }
 const normLimit = (raw?: number) => Math.min(Math.max(Math.trunc(raw ?? 50), 1), 200);
-function queryEvents(all: readonly EventRecord[] | undefined, q: EventQuery) {
-  if (!all?.length) return { items: [] };
-  const [lim, before, sinceMs] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.since)];
+function matcher(q: EventQuery, until: number, latest: ReadonlySet<number>) {
+  const since = parseSince(q.since) ?? -Infinity;
   const needle = q.search?.trim().toLowerCase();
+  return (e: EventRecord) => {
+    const at = Date.parse(e.occurredAt);
+    return (
+      at >= since &&
+      at <= until &&
+      okMeta(e, q) &&
+      okRunAndOutcome(e, q) &&
+      okText(e, needle) &&
+      matchesCategory(e, q.category, latest)
+    );
+  };
+}
+function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
+  const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
+  const index = indexChunks(all, until);
+  const matches = matcher(q, until, visibleChunks(index));
   const items: EventRecord[] = [];
   for (let i = findStart(all, before); i >= 0; i--) {
     const e = all[i];
-    if (!matchRow(e, q, sinceMs, needle)) continue;
+    if (!e) continue;
+    const item = projectProgress(e, q, index);
+    if (!matches(item)) continue;
     if (items.length === lim) return { items, cursor: String(items[lim - 1]?.seq) };
-    items.push(e);
+    items.push(item);
   }
   return { items };
 }
