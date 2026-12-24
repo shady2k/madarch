@@ -22,7 +22,9 @@ import {
   moduleFolderRelation,
   moduleKind,
 } from "../plugins/entity/module/src/index.ts";
-import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
+import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
 import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
@@ -42,7 +44,8 @@ const RK = {
   file: fileKind,
   module: moduleKind,
   symbol: symbolKind,
-  person: personKind,
+  account: accountKind,
+  commit: commitKind,
 };
 const MK = {
   document: documentKind,
@@ -57,6 +60,8 @@ const ENT = [
   ["file", entityFile, createEntityFile],
   ["module", entityModule, createEntityModule],
   ["symbol", entitySymbol, createEntitySymbol],
+  ["account", entityAccount, createEntityAccount],
+  ["commit", entityCommit, createEntityCommit],
   ["person", entityPerson, createEntityPerson],
   ["document", entityDocument, createEntityDocument],
   ["adr", entityAdr, createEntityAdr],
@@ -193,7 +198,18 @@ void test("markdown fill without document or file attaches direct source evidenc
   assert.deepEqual([termEv?.path, termEv?.commitSha, termEv?.lineStart], ["docs/glossary.md", sha, 3]);
 });
 void test("markdown fill without document links ADR and terms directly to file when enabled", async () => {
-  const only = ["repository", "directory", "file", "module", "symbol", "person", "adr", "glossary-term"];
+  const only = [
+    "repository",
+    "directory",
+    "file",
+    "module",
+    "symbol",
+    "account",
+    "commit",
+    "person",
+    "adr",
+    "glossary-term",
+  ];
   const { res, items } = await runCase(only, ["repo", "markdown"], "file-link");
   assert.deepEqual(
     [res.outcome, res.value.status, res.value.skippedKinds, res.value.problems],

@@ -28,6 +28,8 @@ import {
   moduleFolderRelation,
   moduleKind,
 } from "../plugins/entity/module/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
@@ -49,7 +51,8 @@ const RK = {
   file: fileKind,
   module: moduleKind,
   symbol: symbolKind,
-  person: personKind,
+  account: accountKind,
+  commit: commitKind,
 };
 const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
@@ -59,6 +62,8 @@ const ENT = [
   ["file", fileKind, entityFile, createEntityFile],
   ["module", moduleKind, entityModule, createEntityModule],
   ["symbol", symbolKind, entitySymbol, createEntitySymbol],
+  ["account", accountKind, entityAccount, createEntityAccount],
+  ["commit", commitKind, entityCommit, createEntityCommit],
   ["person", personKind, entityPerson, createEntityPerson],
   ["document", documentKind, entityDocument, createEntityDocument],
   ["adr", adrKind, entityAdr, createEntityAdr],
@@ -230,7 +235,7 @@ void test("fill.run writes via entity ops and rerun has zero fact writes and ver
       [r1.outcome, r1.value.status, r1.value.commitSha, stats.reads],
       ["committed", "completed", fx.sha, 0],
     );
-    assert.ok(stats.tx < 20, `expected owner chunks, got ${String(stats.tx)} transactions`);
+    assert.ok(stats.tx < 25, `expected owner chunks, got ${String(stats.tx)} transactions`);
     const items1 = await readAll(k);
     const [txBefore, readsBefore] = [stats.tx, stats.reads];
     const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
@@ -238,7 +243,7 @@ void test("fill.run writes via entity ops and rerun has zero fact writes and ver
       [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.reads],
       ["committed", 0, 0, readsBefore],
     );
-    assert.ok(stats.tx - txBefore < 20);
+    assert.ok(stats.tx - txBefore < 25);
     const r3 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
     assert.deepEqual([r3.outcome, r3.value.nodesWritten, r3.value.edgesWritten], ["committed", 0, 0]);
     assert.deepEqual(vers(await readAll(k)), vers(items1));

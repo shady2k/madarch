@@ -14,14 +14,24 @@ import { gitConnection, type GitConnectionOptions } from "./connection.ts";
 
 async function readCommits(root: string, revision: string, signal: AbortSignal): Promise<readonly SourceCommit[]> {
   const output = (
-    await git(root, ["log", "-n", "200", "--format=%x00%H%x09%aN%x09%aE", "--name-only", revision], signal)
+    await git(root, ["log", "-n", "200", "--format=%x00%H%x09%aN%x09%aE%x09%aI%x09%s", "--name-only", revision], signal)
   ).toString("utf8");
   return Object.freeze(
     output.split("\0").flatMap((block) => {
       const [header, ...paths] = block.split("\n");
-      const [sha, name, email] = (header ?? "").split("\t");
+      const [sha, name, email, authorDate, ...subjectParts] = (header ?? "").split("\t");
       if (!sha || name === undefined || email === undefined) return [];
-      return [Object.freeze({ sha, name: name || email, email, files: Object.freeze(paths.filter(Boolean)) })];
+      const subject = subjectParts.join("\t");
+      return [
+        Object.freeze({
+          sha,
+          name: name || email,
+          email,
+          files: Object.freeze(paths.filter(Boolean)),
+          ...(authorDate ? { authorDate } : {}),
+          ...(subject ? { subject } : {}),
+        }),
+      ];
     }),
   );
 }

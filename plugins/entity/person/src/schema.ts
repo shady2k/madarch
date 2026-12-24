@@ -55,6 +55,8 @@ export const schema = {
       "authored",
       "decides",
       "work-executor",
+      "belongsTo",
+      "maintainedBy",
     ],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

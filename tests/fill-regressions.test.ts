@@ -20,7 +20,9 @@ import {
   moduleFolderRelation,
   moduleKind,
 } from "../plugins/entity/module/src/index.ts";
-import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
+import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
 import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
@@ -35,7 +37,8 @@ const RK = {
   file: fileKind,
   module: moduleKind,
   symbol: symbolKind,
-  person: personKind,
+  account: accountKind,
+  commit: commitKind,
 };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
@@ -44,6 +47,8 @@ const ENT = [
   ["file", entityFile, createEntityFile],
   ["module", entityModule, createEntityModule],
   ["symbol", entitySymbol, createEntitySymbol],
+  ["account", entityAccount, createEntityAccount],
+  ["commit", entityCommit, createEntityCommit],
   ["person", entityPerson, createEntityPerson],
   ["database", entityDatabase, createEntityDatabase],
   ["table", entityTable, createEntityTable],
@@ -141,7 +146,7 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
     createGraph(),
     ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
     createOperations({
-        validator: createContractValidator(),
+      validator: createContractValidator(),
       host,
       providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,

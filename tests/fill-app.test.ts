@@ -13,6 +13,8 @@ const FILL_ENTITIES = [
   "file",
   "module",
   "symbol",
+  "account",
+  "commit",
   "person",
   "database",
   "table",

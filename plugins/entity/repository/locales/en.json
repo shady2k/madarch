@@ -6,6 +6,8 @@
   "field-tree_snapshot": "Tree snapshot",
   "field-url": "URL",
   "menu": "Repositories",
+  "rel-commit:forward": "Touches",
+  "rel-commit:inverse": "Commit",
   "rel-product.uses-repository:forward": "Outgoing: Uses repository",
   "rel-product.uses-repository:inverse": "Uses repository",
   "space": "Entities",
