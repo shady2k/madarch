@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
@@ -99,6 +100,15 @@ void test("domain SSE subscribes before ready, rechecks access and detaches on w
   assert.ok(detached());
 });
 
+function collectionDescriptors() {
+  return Array.from({ length: 257 }, (_, i) => ({
+    name: `item-${String(i)}.list`,
+    owner: "test",
+    description: "Collection",
+    collection: {} as NonNullable<ReturnType<Operations["describe"]>>["collection"] & {},
+  }));
+}
+
 void test("managed count projection sends zero and the updated revision", async () => {
   const topic = "graph.committed";
   const version = "1.0.0";
@@ -110,11 +120,17 @@ void test("managed count projection sends zero and the updated revision", async 
   const frames: unknown[] = [];
   let count = 0;
   const domain = subscribeDomain(
-    { ...base, eventSubscriptions: [{ owner: "page", extension }], eventSource: () => bus },
+    {
+      ...base,
+      eventSubscriptions: [{ owner: "page", extension }],
+      eventSource: () => bus,
+      compileEventPayload: createContractValidator().compile,
+    },
     {
       list: () => [],
       describe: (name) => ({ name, owner: "test", description: "Count records" }),
-      invoke: () => Promise.resolve({ revision: String(count), counts: { "item.list": count } }),
+      describeAll: collectionDescriptors,
+      invoke: (_, input) => Promise.resolve(batchResult(input, count)),
     },
   );
   assert.ok(domain);
@@ -124,18 +140,24 @@ void test("managed count projection sends zero and the updated revision", async 
     },
     () => assert.fail("stream closed"),
   );
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
   count = 1;
   await send("commit");
   stop();
-  assert.deepEqual(
-    frames,
-    [0, 1].map((n) => ({
-      topic: "graph.counts.live",
-      version,
-      snapshot: true,
-      payload: { revision: String(n), counts: { "item.list": n } },
-    })),
-  );
+  assert.deepEqual(frames, [countFrame(0), countFrame(1)]);
 });
+
+function countFrame(n: number) {
+  return {
+    topic: "graph.counts.live",
+    version: "1.0.0",
+    snapshot: true,
+    payload: { revision: String(n), counts: { "item.list": n } },
+  };
+}
+
+function batchResult(input: unknown, count: number) {
+  const { collections } = input as { collections: string[] };
+  assert.ok(collections.length <= 256);
+  return { revision: String(count), counts: collections.includes("item-256.list") ? { "item.list": count } : {} };
+}

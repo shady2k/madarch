@@ -1,3 +1,4 @@
+import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import { mcp } from "@madarch/contract-mcp";
@@ -54,6 +55,7 @@ function workspaceWeb(
       ...COMPILED_BUILD_SHA,
       ...host,
       eventSubscriptions: browserSubscriptions(plugins),
+      compileEventPayload: createContractValidator().compile,
       ...(host.prebuilt ? {} : { uiInputStamp }),
       ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
