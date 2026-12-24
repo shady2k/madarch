@@ -4,7 +4,7 @@ import { noteProblem as note, recordWriteOutcome, type WriteTracker } from "@mad
 import type { KindCatalog } from "./plan.ts";
 export { makeTracker, noteProblem as note, type WriteTracker } from "@madarch/fill-plan";
 type Meta = {
-  keyEdge?: { relationType: string; target?: string; optional?: boolean };
+  keyEdge?: { relationType: string; target?: string; optional?: boolean; requiredForFill?: boolean };
   relations?: { out?: readonly string[]; in?: readonly string[] };
 };
 type Row = Readonly<Record<string, unknown>>;
@@ -20,15 +20,11 @@ export type RunState = {
 };
 const isRec = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
 const idOf = (r: unknown) => (isRec(r) && isRec(r.entity) && typeof r.entity.id === "string" ? r.entity.id : undefined);
-const needsOwner = (sc: Meta, oid?: string) => Boolean(sc.keyEdge && !sc.keyEdge.optional && !oid);
+const needsOwner = (sc: Meta, oid?: string) =>
+  Boolean(sc.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
   Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
-const metaOf = (
-  t: WriteTracker,
-  tag: "e" | "r",
-  { evidence, validFrom }: F.FillEntityIntent | F.FillRelationIntent,
-) => ({
-  requestId: `${t.reqPrefix}:${tag}:${String(t.seq++)}`,
+const metaOf = (t: WriteTracker, { evidence, validFrom }: F.FillEntityIntent | F.FillRelationIntent) => ({
   evidence,
   validFrom,
   verifiedAt: evidence.verifiedAt,
@@ -80,7 +76,7 @@ async function entityTarget(s: RunState, t: WriteTracker, kind: string, ev: F.Fi
   note(t, `Entity plugin ${pfx ? "unreadable" : "unavailable"} for kind: ${kind}`, `kind:${kind}`, locOf(ev));
   return;
 }
-export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent): Promise<void> {
+async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent) {
   const tgt = await entityTarget(s, t, item.entityKind, item.evidence);
   if (!tgt) return;
   const oid = item.ownerRef ? await resolveRef(s, item.ownerRef, item.ownerKind, item.ownerWhere) : undefined;
@@ -89,11 +85,9 @@ export async function applyEntity(s: RunState, t: WriteTracker, item: F.FillEnti
     return;
   }
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
-  const payload = { ...item.fields, ...own, ...metaOf(t, "e", item) };
-  const res = parseRes(await s.ops.invoke(`${tgt.pfx}.upsert`, payload, s.signal));
-  if (res.writtenId) s.refToId.set(item.ref, res.writtenId);
-  if (recordWriteOutcome(t, res.outcome, res.changed)) t.nodesWritten += 1;
+  return { op: `${tgt.pfx}.upsert`, ref: item.ref, body: { ...item.fields, ...own, ...metaOf(t, item) } };
 }
+
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
   for (const [k, side] of [
     [i.fromKind, "out"],
@@ -111,7 +105,7 @@ const noteMissing = (s: RunState, t: WriteTracker, i: F.FillRelationIntent, from
   const msg = `Skipped relation ${i.relationType} (${i.fromKind} -> ${i.toKind}): unresolved ${miss}`;
   note(t, msg, `rel-missing:${i.relationType}:${i.fromKind}:${i.toKind}:${miss}`, locOf(i.evidence));
 };
-export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRelationIntent): Promise<void> {
+async function prepareRelation(s: RunState, t: WriteTracker, item: F.FillRelationIntent) {
   const fromId = await resolveRef(s, item.fromRef, item.fromKind, item.fromWhere, item.fromOwner);
   const toId = await resolveRef(s, item.toRef, item.toKind, item.toWhere, item.toOwner);
   if (!fromId || !toId) {
@@ -124,7 +118,117 @@ export async function applyRelation(s: RunState, t: WriteTracker, item: F.FillRe
     return;
   }
   const noteObj = item.note === undefined ? {} : { note: item.note };
-  const body = { relationType: item.relationType, fromId, toId, ...noteObj, ...metaOf(t, "r", item) };
-  const res = parseRes(await s.ops.invoke(`${pfx}.relation.link`, body, s.signal));
-  if (recordWriteOutcome(t, res.outcome, res.changed)) t.edgesWritten += 1;
+  const body = { relationType: item.relationType, fromId, toId, ...noteObj, ...metaOf(t, item) };
+  return { op: `${pfx}.relation.link`, body };
+}
+
+type Pending = { op: string; body: Row; ref?: string };
+type Progress = { runId: string; producerId: string; processed: number; total: number };
+const CHUNK = 200;
+function count(s: RunState, t: WriteTracker, row: Pending, raw: unknown) {
+  const { writtenId, outcome, changed } = parseRes(raw);
+  if (outcome === "committed" && writtenId && row.ref) s.refToId.set(row.ref, writtenId);
+  if (recordWriteOutcome(t, outcome, changed)) {
+    if (row.ref !== undefined) t.nodesWritten++;
+    else t.edgesWritten++;
+  }
+}
+async function write(s: RunState, t: WriteTracker, op: string, rows: Pending[], progress: Progress) {
+  const requestId = `${t.reqPrefix}:chunk:${String(t.seq++)}:${op}`;
+  if (!s.catalog.names.has(`${op}-batch`)) {
+    const row = rows[0];
+    if (row) count(s, t, row, await s.ops.invoke(op, { ...row.body, requestId }, s.signal));
+    return;
+  }
+  const raw = await s.ops.invoke(`${op}-batch`, { requestId, items: rows.map((r) => r.body), progress }, s.signal);
+  const value = isRec(raw) && isRec(raw.value) ? raw.value["entity"] : undefined;
+  acceptChunk(s, t, rows, raw, value);
+}
+const isResult = (v: unknown): v is { id: string; changed: boolean } =>
+  isRec(v) && typeof v["id"] === "string" && typeof v["changed"] === "boolean";
+const isResults = (v: unknown, size: number): v is { id: string; changed: boolean }[] =>
+  Array.isArray(v) && v.length === size && v.every(isResult);
+function abortedCount(signal: AbortSignal, outcome: string, raw: unknown, size: number) {
+  const n = isRec(raw) ? raw["changedCount"] : undefined;
+  return outcome === "committed" &&
+    signal.aborted &&
+    typeof n === "number" &&
+    Number.isSafeInteger(n) &&
+    n >= 0 &&
+    n <= size
+    ? n
+    : undefined;
+}
+function acceptChunk(s: RunState, t: WriteTracker, rows: Pending[], raw: unknown, value: unknown) {
+  const { outcome } = parseRes(raw);
+  if (outcome === "committed" && isResults(value, rows.length)) {
+    value.forEach(({ id, changed }, idx) => {
+      const row = rows[idx];
+      if (row) count(s, t, row, { outcome, value: { entity: { id }, unchanged: !changed } });
+    });
+    return;
+  }
+  const n = abortedCount(s.signal, outcome, raw, rows.length);
+  if (n !== undefined) {
+    if (rows[0]?.ref !== undefined) t.nodesWritten += n;
+    else t.edgesWritten += n;
+    return;
+  }
+  if (!s.signal.aborted && outcome === "rolled_back") throw new Error("Fill chunk rolled back");
+  recordWriteOutcome(t, outcome, undefined);
+}
+
+async function flush(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
+  const groups = new Map<string, Pending[]>();
+  for (const row of rows) {
+    const g = groups.get(row.op);
+    if (g) g.push(row);
+    else groups.set(row.op, [row]);
+  }
+  for (const [op, group] of groups) {
+    const size = s.catalog.names.has(`${op}-batch`) ? CHUNK : 1;
+    for (let start = 0; start < group.length; start += size) {
+      if (s.signal.aborted || t.stopped) return;
+      const items = group.slice(start, start + size);
+      progress.processed += items.length;
+      await write(s, t, op, items, { ...progress });
+    }
+  }
+}
+
+async function wave<T>(
+  s: RunState,
+  t: WriteTracker,
+  items: readonly T[],
+  progress: Progress,
+  prepare: (s: RunState, t: WriteTracker, i: T) => Promise<Pending | undefined>,
+) {
+  const rows: Pending[] = [];
+  for (const item of items) {
+    if (s.signal.aborted || t.stopped) return;
+    const row = await prepare(s, t, item);
+    if (row) rows.push(row);
+    else progress.processed++;
+  }
+  await flush(s, t, rows, progress);
+}
+export async function executeIntents(
+  s: RunState,
+  t: WriteTracker,
+  runId: string,
+  entities: F.FillEntityIntent[],
+  relations: F.FillRelationIntent[],
+) {
+  const progress = { runId, total: entities.length + relations.length, processed: 0, producerId: t.producer.id };
+  let pending = entities;
+  while (pending.length && !t.stopped && !s.signal.aborted) {
+    const refs = new Set(pending.map((e) => e.ref));
+    const ready = pending.filter((e) => !e.ownerRef || !refs.has(e.ownerRef));
+    if (!ready.length) throw new Error("Cyclic fill entity ownership");
+    await wave(s, t, ready, progress, prepareEntity);
+    const done = new Set(ready.map((e) => e.ref));
+    pending = pending.filter((e) => !done.has(e.ref));
+  }
+  await wave(s, t, relations, progress, prepareRelation);
+  if (s.signal.aborted) [t.cancelled, t.stopped] = [true, true];
 }

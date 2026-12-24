@@ -3,7 +3,7 @@
   "field-default_branch": "Default branch",
   "field-history_shallow": "Shallow history",
   "field-name": "Name",
-  "field-tree_snapshot": "Snapshot commit",
+  "field-tree_snapshot": "Tree snapshot",
   "field-url": "URL",
   "menu": "Repositories",
   "rel-product.uses-repository:forward": "Outgoing: Uses repository",

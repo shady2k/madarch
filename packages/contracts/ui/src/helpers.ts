@@ -97,17 +97,36 @@ export async function invokeFormWrite(
 const PROVENANCE_FIELDS = {
   source: "source",
   commit: "commit",
+  commitSha: "commitSha",
   verifiedAt: "verifiedAt",
   legacyVerifiedAt: "verified_at",
 } as const;
 
+function expandProvenanceSources(
+  sources: readonly (Record<string, unknown> | undefined)[],
+): (Record<string, unknown> | undefined)[] {
+  const expanded: (Record<string, unknown> | undefined)[] = [];
+  for (const src of sources) {
+    if (!src) continue;
+    const ev = record(src.evidence);
+    if (ev) expanded.push(ev);
+    expanded.push(src);
+    const prov = record(src.provenance);
+    if (prov) expanded.push(prov);
+  }
+  return expanded;
+}
+
 export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
-  const nested = record(entity.provenance);
-  const fields = Object.values(PROVENANCE_FIELDS);
-  if (![...fields, "origin"].some((key) => typeof entity[key] === "string" || typeof nested?.[key] === "string"))
-    return undefined;
-  const merged = { ...nested, ...entity };
-  return Object.fromEntries(fields.map((key) => [key, merged[key]]));
+  const info = readProvenance([entity]);
+  const merged: Record<string, unknown> = {};
+  if (info.source) merged.source = info.source;
+  if (info.commit) merged.commit = info.commit;
+  if (info.verifiedAt) merged.verifiedAt = info.verifiedAt;
+  if (Object.keys(merged).length > 0) return merged;
+  const origin = entity.origin;
+  if (typeof origin === "string" && origin.trim().length > 0) return {};
+  return undefined;
 }
 
 function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys: readonly string[]): string {
@@ -122,14 +141,15 @@ function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys
 }
 
 export function readProvenance(sources: readonly (Record<string, unknown> | undefined)[]) {
-  const { source, commit, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
+  const { source, commit, commitSha, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
+  const expanded = expandProvenanceSources(sources);
   return {
-    source: readStr(sources, [source]),
-    commit: readStr(sources, [commit]),
-    verifiedAt: readStr(sources, [verifiedAt, legacyVerifiedAt]),
-    freshness: readStr(sources, ["freshness"]),
-    term: readStr(sources, ["term"]),
-    definition: readStr(sources, ["definition"]),
+    source: readStr(expanded, [source]),
+    commit: readStr(expanded, [commit, commitSha]),
+    verifiedAt: readStr(expanded, [verifiedAt, legacyVerifiedAt]),
+    freshness: readStr(expanded, ["freshness"]),
+    term: readStr(expanded, ["term"]),
+    definition: readStr(expanded, ["definition"]),
   };
 }
 

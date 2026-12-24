@@ -8,7 +8,7 @@ import { get, page, dependents } from "./queries.ts";
 import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
 import { publicNode, record, type Access, type Data } from "./sources.ts";
-const base = defineEntity(schema);
+const base = defineEntity({ ...schema, batching: false });
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
 type Handler = (a: Access, i: Data) => Promise<unknown>;
