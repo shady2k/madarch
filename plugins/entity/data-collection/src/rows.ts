@@ -2,13 +2,14 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import {
   parseQueryFilter,
   parseQuerySort,
+  type RelationScope,
   type RowFieldMeta,
   type RowsResult,
   type ViewSpec,
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readListRows, readSnapshot, type Node } from "@madarch/entity-runtime";
+import { readListRows, readRelatedIds, readSnapshot, type Node } from "@madarch/entity-runtime";
 import { compareRows, matchFilter, matchSearch, toJsonRows, type Row } from "./filter.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
 import { schema } from "./schema.ts";
@@ -20,12 +21,19 @@ const parseIntBound = (raw: unknown, fb: number, min: number, max: number): numb
   typeof raw === "number" && Number.isInteger(raw) && raw >= min ? Math.min(raw, max) : fb;
 
 function normalizeRowsInput(raw: unknown) {
-  const input = raw as { id: string; search?: string; offset?: number; limit?: number; settings?: ViewSpec };
+  const input = raw as {
+    id: string;
+    search?: string;
+    offset?: number;
+    limit?: number;
+    settings?: ViewSpec;
+    relationScope?: RelationScope;
+  };
   return {
     ...input,
     id: input.id.trim(),
     search: input.search?.trim() ?? "",
-    offset: parseIntBound(input.offset, 0, 0, 10000),
+    offset: parseIntBound(input.offset, 0, 0, Number.MAX_SAFE_INTEGER),
     limit: parseIntBound(input.limit, 50, 1, 200),
   };
 }
@@ -76,10 +84,15 @@ function buildRowsResult(
   desc: OperationDescriptor,
   rawRows: unknown,
   input: ReturnType<typeof normalizeRowsInput>,
+  related?: ReadonlySet<string>,
 ): RowsResult {
   const allRows = toJsonRows(rawRows);
-  const { ordered, sort } = filterAndOrder(allRows, node, input);
   const col = desc.collection;
+  const idField = col?.detail?.idField ?? "id";
+  const rows = related
+    ? allRows.filter((row) => typeof row[idField] === "string" && related.has(row[idField]))
+    : allRows;
+  const { ordered, sort } = filterAndOrder(rows, node, input);
   return {
     format: "row-set",
     version: "1.0.0",
@@ -89,7 +102,7 @@ function buildRowsResult(
     limit: input.limit,
     source: { entityKind: schema.kind, id: input.id },
     ...(desc.entityKind ? { entityKind: desc.entityKind } : {}),
-    idField: col?.detail?.idField ?? "id",
+    idField,
     titleField: col?.titleField ?? "title",
     fields: buildFields(desc, allRows),
     view: buildView(node, sort, input.settings),
@@ -98,10 +111,11 @@ function buildRowsResult(
 
 function resolveSourceDesc(node: Node, context: OperationContext) {
   const sourceOp = nonEmpty(node["sourceOperation"]);
-  const desc = (context.describeWorkspaceReads?.() ?? []).find((d) => d.name === sourceOp);
+  const reads = context.describeWorkspaceReads?.() ?? [];
+  const desc = reads.find((d) => d.name === sourceOp);
   const invoke = context.scopedInvoke ?? context.invoke;
   if (!desc || !invoke) throw new Error("Source read forbidden");
-  return { desc, invoke };
+  return { desc, invoke, reads };
 }
 
 async function runCollectionRows(
@@ -115,12 +129,14 @@ async function runCollectionRows(
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
   const input = normalizeRowsInput(raw);
-  const node = (
-    await readSnapshot(backend, resolveScope(context), signal, 50, { ids: [`node:${input.id}`] })
-  ).nodes.get(input.id);
+  const scope = resolveScope(context);
+  const node = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${input.id}`] })).nodes.get(input.id);
   if (!node || node.entityType !== "data-collection") throw new Error("Collection not found");
-  const { desc, invoke } = resolveSourceDesc(node, context);
-  return buildRowsResult(node, desc, await readListRows(invoke, desc.name, signal), input);
+  const { desc, invoke, reads } = resolveSourceDesc(node, context);
+  const related = input.relationScope
+    ? await readRelatedIds(backend, scope, input.relationScope, reads, invoke, signal)
+    : undefined;
+  return buildRowsResult(node, desc, await readListRows(invoke, desc.name, signal), input, related);
 }
 
 export function createCollectionRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

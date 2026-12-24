@@ -79,3 +79,5 @@ export {
   withPage,
 } from "./input-schema.ts";
 export { relationInputs } from "./relation-inputs.ts";
+
+export { readRelatedIds, relationScopeInput } from "./relation-scope.ts";

@@ -12,6 +12,7 @@ export const schema = {
   fields: {
     uid: {
       type: "text",
+      technical: true,
     },
     name: {
       type: "text",
