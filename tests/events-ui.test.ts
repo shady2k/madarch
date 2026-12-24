@@ -100,8 +100,21 @@ const lookup = createComponentLookup(
 );
 const UI_OPS = [
   { name: "events.list", owner: "events-operations", description: "List events" },
-  { name: "task.list", owner: "entity.task", entityKind: "task", description: "List tasks" },
-  { name: "adr.list", owner: "entity.adr", entityKind: "adr", description: "List ADRs" },
+  { name: "events.catalog", owner: "events-operations", description: "Event catalog" },
+  {
+    name: "task.list",
+    owner: "entity.task",
+    entityKind: "task",
+    description: "List tasks",
+    collection: { space: "Entities", label: "Tasks", columns: ["title"] },
+  },
+  {
+    name: "adr.list",
+    owner: "entity.adr",
+    entityKind: "adr",
+    description: "List ADRs",
+    collection: { space: "Entities", label: "ADRs", columns: ["title"] },
+  },
 ];
 type InvokeFn = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 async function mountView(
@@ -219,7 +232,13 @@ const actResolve = (fn: ((v: unknown) => void) | undefined, val: unknown) =>
   });
 void test("EventsView guards double-click Load more and stale filter races", async () => {
   const pending: Array<(v: unknown) => void> = [];
-  const el = await mountView(EventsView, "events", () => new Promise((r) => void pending.push(r)));
+  const catalog = [
+    { topic: "entity.created", owner: "system.graph", triggerable: true, locales: { en: { title: "Created" } } },
+    { topic: "entity.updated", owner: "system.graph", triggerable: true, locales: { en: { title: "Updated" } } },
+  ];
+  const el = await mountView(EventsView, "events", (name) =>
+    name === "events.catalog" ? Promise.resolve({ items: catalog }) : new Promise((r) => void pending.push(r)),
+  );
   await actResolve(pending.shift(), { items: [] });
   assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
   await actClick(el, "Refresh");

@@ -43,6 +43,7 @@ const lookup = createComponentLookup(
 
 const OPS = [
   { name: "events.list", owner: "events-operations", description: "List events" },
+  { name: "events.catalog", owner: "events-operations", description: "List registered events" },
   { name: "graph.show", owner: "graph-operations", description: "Show node" },
   {
     name: "component.list",
@@ -116,11 +117,56 @@ const filterEvents = (search: string) => {
   const all = [REL_EVENT, COLON_EVENT];
   return q ? all.filter((e) => [e.topic, e.summary, e.entityId].some((v) => v.toLowerCase().includes(q))) : all;
 };
+const CATALOG = [
+  {
+    topic: "entity.created",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Created" }, ru: { title: "Создано" } },
+  },
+  {
+    topic: "entity.updated",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Updated" }, ru: { title: "Изменено" } },
+  },
+  {
+    topic: "entity.deleted",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Deleted" }, ru: { title: "Удалено" } },
+  },
+  {
+    topic: "relation.created",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Relation added" }, ru: { title: "Связь добавлена" } },
+  },
+  {
+    topic: "relation.updated",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Relation order updated" }, ru: { title: "Порядок связей изменён" } },
+  },
+  {
+    topic: "relation.deleted",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Relation removed" }, ru: { title: "Связь удалена" } },
+  },
+  {
+    topic: "operation.receipt",
+    owner: "operation-receipts",
+    triggerable: false,
+    locales: { en: { title: "Operation" }, ru: { title: "Операция" } },
+  },
+];
 const makeInvoke =
   (calls: Array<[string, unknown]>, failRef: { fail: boolean }): UiComponentContext["invoke"] =>
   (name, input) => {
     calls.push([name, input]);
     if (name === "events.list") return Promise.resolve({ items: filterEvents(field(input, "search")) });
+    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
     if (name === "graph.show") {
       const id = field(input, "id");
       if (failRef.fail && id === "cmp-entity-task") return Promise.reject(new Error("transient"));
