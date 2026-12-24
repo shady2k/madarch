@@ -27,6 +27,7 @@ export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
   readonly statusIcons: boolean;
+  readonly showStatusLabels: boolean;
   readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
   readonly titleField?: string;
 }
@@ -101,6 +102,7 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
     badgeColumns: parseStringSet(props.badgeColumns),
     mobileColumns: parseStringSet(props.mobileColumns),
     statusIcons: props.statusIcons === true,
+    showStatusLabels: props.showStatusLabels === true,
     statusVariants: parseVariants(props.statusVariants),
     ...(titleField ? { titleField } : {}),
   };

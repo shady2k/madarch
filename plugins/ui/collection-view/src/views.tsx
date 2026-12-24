@@ -145,6 +145,7 @@ function rowControlProps(raw: ContentProps["raw"]) {
     ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
     ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
     ...(raw.statusIcons ? { statusIcons: true } : {}),
+    ...(raw.showStatusLabels ? { showStatusLabels: true } : {}),
     ...(raw.statusVariants ? { statusVariants: raw.statusVariants } : {}),
     ...(raw.compact ? { compact: true } : {}),
   };

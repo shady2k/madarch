@@ -165,13 +165,13 @@ export function renderBadgeOrText(
     const Badge = context.component<UiBadgeProps>("ui.badge");
     const variant = badgeVariant(label, presentation.statusVariants);
     const value = displayValue(context, operation, column, label);
-    const glyph = variant === "attention" ? "!" : variant === "code" ? "✓" : "?";
+    const glyph = variant === "attention" ? "!" : variant === "code" ? "✓" : variant === "key" ? "◐" : "?";
     return (
       <Badge variant={variant} status>
         {presentation.statusIcons ? (
           <>
             <span aria-hidden="true">{glyph}</span>
-            <span className="sr-only">{value}</span>
+            <span className={presentation.showStatusLabels ? "ml-1" : "sr-only"}>{value}</span>
           </>
         ) : (
           value

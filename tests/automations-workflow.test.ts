@@ -19,6 +19,9 @@ const wait = async (ms: number) => {
   });
 };
 
+const buttonsMatching = (host: HTMLElement, pattern: RegExp) =>
+  [...host.querySelectorAll<HTMLButtonElement>("button")].filter((button) => pattern.test(button.textContent.trim()));
+
 void test("list rows localize operations, show manual state, and filter rules by operation", async () => {
   const manual = makeRule({ manual: true }, "Manual workflow", "manual");
   const invoke = repliesInvoke({
@@ -28,8 +31,10 @@ void test("list rows localize operations, show manual state, and filter rules by
   const host = await mountAutomations(makeContext(["automations"], invoke));
   try {
     assert.doesNotMatch(host.textContent, /fill\.run/);
-    assert.match(host.textContent, /Manual → Run fill/);
-    assert.match(host.textContent, /source\.changed/);
+    assert.match(host.textContent, /Manual/);
+    assert.match(host.textContent, /When the source changes/);
+    assert.match(host.textContent, /Never run/);
+    assert.doesNotMatch(host.textContent, /Manual →/);
     assert.match(host.textContent, /Run fill|Запуск заполнения/);
     assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
@@ -233,6 +238,8 @@ void test("workflow history shows the localized rule title for runs", async () =
   } finally {
     host.remove();
     installLocalization(previous);
+  }
+});
 async function flushAsync(attempts = 8) {
   for (let index = 0; index < attempts; index += 1) await flush();
 }
@@ -308,6 +315,7 @@ void test("run rows and workflow history link to the run details screen", async 
     status: "completed",
     startedAt: "2026-12-21T11:18:00Z",
     finishedAt: "2026-12-21T11:19:00Z",
+    summary: { records: 5, errors: 2 },
   };
   const invoke = repliesInvoke({
     "automation.rule.list": { items: [ruleWithInput({})] },
@@ -322,6 +330,10 @@ void test("run rows and workflow history link to the run details screen", async 
     });
     await flushAsync();
     assert.ok(runs.querySelector('a[href="#automations/fill-from-sources/runs/run-1"]'));
+    assert.match(runs.textContent, /00:01:00/);
+    assert.match(runs.textContent, /\+5 records/);
+    assert.match(runs.textContent, /Errors: 2/);
+    assert.match(runs.querySelector('[data-variant="code"]')?.textContent ?? "", /✓/);
   } finally {
     runs.remove();
   }
@@ -393,7 +405,12 @@ void test("run details renders status, source, progress and fill report", async 
     assert.ok(
       calls.some((call) => call.op === "automation.run.cancel" && (call.input as { id?: string }).id === "run-1"),
     );
-    currentRun = { ...currentRun, status: "partial", finishedAt: "2026-12-24T12:12:00Z" };
+    currentRun = {
+      ...currentRun,
+      status: "failed",
+      error: "Automation progress was not persisted",
+      finishedAt: "2026-12-24T12:12:00Z",
+    };
     const refresh = buttonsMatching(host, /Refresh|Обновить/)[0];
     assert.ok(refresh);
     await SharedReact.act(() => {
@@ -401,6 +418,8 @@ void test("run details renders status, source, progress and fill report", async 
     });
     await flushAsync();
     assert.match(host.textContent, /Partially completed|Частично выполнено/);
+    assert.match(host.textContent, /Automation progress was not persisted/);
+    assert.match(host.textContent, /00:01:09/);
     assert.match(host.textContent, /24\.12\.2026|12\/24\/2026/);
     assert.equal(buttonsMatching(host, /Cancel run|Отменить запуск/).length, 0);
   } finally {

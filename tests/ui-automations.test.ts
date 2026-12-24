@@ -81,7 +81,7 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
     assert.ok(!root.innerHTML.includes("opacity-75"));
     assert.ok(root.innerHTML.includes("text-secondary") && root.innerHTML.includes("tabular-nums"));
     assert.match(root.textContent, /Repository fill/);
-    assert.match(root.textContent, /source.changed/);
+    assert.match(root.textContent, /When the source changes/);
     assert.match(root.textContent, /1 (of|из) 1/);
     assert.doesNotMatch(root.textContent, /Create|Создать/);
     const runs = root.querySelectorAll<HTMLElement>('[role="tab"]')[1];
@@ -91,7 +91,7 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
       await Promise.resolve();
     });
     assert.match(root.textContent, /Completed|Выполнено/);
-    assert.doesNotMatch(root.textContent, /source.changed/);
+    assert.doesNotMatch(root.textContent, /When the source changes/);
   } finally {
     root.remove();
   }

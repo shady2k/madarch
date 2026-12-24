@@ -22,14 +22,16 @@ import {
   EmptyState,
   fText,
   isRuleEnabled,
-  ruleDescription,
+  ruleTrigger,
+  ruleAction,
   runStatusOf,
   statusText,
+  statusVariant,
   workflowTitle,
   type Bindings,
   type Row,
 } from "./rows.tsx";
-import { automationTableProps, buildRunsView, formatDate } from "./table-view.ts";
+import { automationTableProps, useRunsView, formatDate } from "./table-view.ts";
 
 type ViewProps = { readonly ctx: UiComponentContext; readonly b: Bindings; readonly page: Page };
 function startedRunId(b: Bindings, response: unknown): string {
@@ -121,12 +123,15 @@ function ruleRowControls(
     const on = isRuleEnabled(b, source);
     return {
       ...ruleToggleProps(canUpdate, source, b, page, on, toggle),
-      subtitle: ruleDescription(source, b, ctx),
       ...ruleStartActions(canStart, on, page.pending, () => {
         start(source);
       }),
     };
   };
+}
+function lastRunLabel(b: Bindings, run: Row | undefined, status: string) {
+  if (!run) return t("never-run");
+  return [statusText(b, status), formatDate(fText(run, b.runFields?.startedAt))].filter(Boolean).join(" · ");
 }
 function buildRulesView(
   ctx: UiComponentContext,
@@ -139,18 +144,26 @@ function buildRulesView(
   const rows = shown.map((row) => {
     const id = fText(row, b.ruleFields?.id);
     const run = latest.get(id);
-    const status = run ? statusText(b, runStatusOf(b, run)) : "";
-    const lastRun = run ? formatDate(fText(run, b.runFields?.startedAt)) : "";
-    return { id, name: workflowTitle(row, b), status, lastRun };
+    const status = run ? runStatusOf(b, run) : "";
+    return {
+      id,
+      name: workflowTitle(row, b),
+      trigger: ruleTrigger(row, b),
+      action: ruleAction(row, b, ctx) ?? "—",
+      variant: statusVariant(b, status),
+      lastRun: lastRunLabel(b, run, status),
+      nextRun: formatDate(fText(row, b.ruleFields?.nextRunAt)) || "—",
+    };
   });
   return automationTableProps(
     b,
     page,
     "automation-rules",
     "automation-rule",
-    ["name", "status", "lastRun"],
+    ["name", "trigger", "action", "lastRun", "nextRun"],
     rows,
     ruleRowControls(ctx, b, page, byId),
+    "lastRun",
   );
 }
 function Items({
@@ -161,10 +174,8 @@ function Items({
   runs,
 }: ViewProps & { readonly shown: readonly Row[]; readonly runs: readonly Row[] }) {
   const CollectionView = ctx.component<UiCollectionViewProps>("ui.collection-view");
-  const viewProps =
-    page.tab === "rules"
-      ? buildRulesView(ctx, b, page, shown, latestRuns(runs, b))
-      : buildRunsView(ctx, b, page, shown, cancelRun(b, page));
+  const runProps = useRunsView(ctx, b, page, page.tab === "runs" ? shown : [], cancelRun(b, page));
+  const viewProps = page.tab === "rules" ? buildRulesView(ctx, b, page, shown, latestRuns(runs, b)) : runProps;
   return <CollectionView {...viewProps} />;
 }
 function ListBody({

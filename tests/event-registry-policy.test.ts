@@ -212,7 +212,11 @@ void test("stageAutomationEvents fails closed when registry is missing or topic 
   assert.equal(staged.length, 2);
 });
 
-function makeMockStore(rule: AutomationRule, queuedRun: AutomationRun, onFinish: (status: string) => void) {
+function makeMockStore(
+  rule: AutomationRule,
+  queuedRun: AutomationRun,
+  onFinish: (status: string, run: AutomationRun) => void,
+) {
   const savedAt = "2026-12-24T12:00:00.000Z";
   const store: AutomationStore = {
     saveRule: () => Promise.resolve(true),
@@ -230,7 +234,7 @@ function makeMockStore(rule: AutomationRule, queuedRun: AutomationRun, onFinish:
     cancelQueuedRun: () => Promise.resolve(false),
     cancelRunningRun: () => Promise.resolve(false),
     finishRun: (run) => {
-      onFinish(run.status);
+      onFinish(run.status, run);
       return Promise.resolve(true);
     },
   };
@@ -323,6 +327,45 @@ void test("automation delivery and execution re-check event availability per wor
   ac.abort();
   assert.equal(executed, false);
   assert.equal(finishedStatus, "skipped");
+});
+
+void test("automation worker persists failure when progress cannot be written", async () => {
+  const { rule, queuedRun, broker, getConsumer } = makeWorkerFixtures();
+  let finished: AutomationRun | undefined;
+  const store = {
+    ...makeMockStore(rule, queuedRun, (_status, run) => {
+      finished = run;
+    }),
+    appendProgress: () => Promise.resolve(false),
+  };
+  const ac = new AbortController();
+  startWorker(
+    makeWorkerCtx(ac.signal),
+    { store, queue: broker },
+    async (_rule, _run, _signal, report) => {
+      await report({ at: queuedRun.startedAt, kind: "progress", value: null });
+      return "completed";
+    },
+    {} as never,
+  );
+  const consumer = getConsumer();
+  assert.ok(consumer);
+  try {
+    await consumer(
+      {
+        channel: "automation",
+        subscriptionId: "automation.run",
+        event: { id: queuedRun.runId, workspaceId: queuedRun.workspaceId, topic: "automation.run", payload: null },
+      },
+      ac.signal,
+      0,
+    );
+    assert.equal(finished?.status, "failed");
+    assert.equal(finished.error, "Automation progress was not persisted");
+    assert.ok(finished.finishedAt);
+  } finally {
+    ac.abort();
+  }
 });
 
 void test("deferred translation.run preserves sourceTopic and skips when revoked before execution", async () => {

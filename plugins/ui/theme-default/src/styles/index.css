@@ -1550,7 +1550,7 @@ main .footnotes {
   }
 }
 
-:focus-visible:not(button):not(input) {
+:focus-visible:not(button):not(input):not(.ui-tabs-trigger) {
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
   border-radius: var(--radius-row);

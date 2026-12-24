@@ -10,7 +10,7 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { available, EmptyState, fText, isRuleEnabled, labelOf, workflowTitle, type Row } from "./rows.tsx";
-import { buildRunsView } from "./table-view.ts";
+import { useRunsView } from "./table-view.ts";
 import { RunDetails } from "./run-details.tsx";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
@@ -29,6 +29,7 @@ function History({ ctx, b, page, id }: ViewProps) {
   const cancel = (row: Row) => {
     void page.invoke(b.operations?.run?.cancel, { id: fText(row, b.runFields?.id) });
   };
+  const view = useRunsView(ctx, b, page, runs, cancel);
   return (
     <Card
       title={t("history")}
@@ -37,7 +38,7 @@ function History({ ctx, b, page, id }: ViewProps) {
         !runs.length ? (
           <EmptyState context={ctx} tab="runs" filtered={false} reset={() => undefined} />
         ) : (
-          <CollectionView {...buildRunsView(ctx, b, page, runs, cancel)} />
+          <CollectionView {...view} />
         )
       }
     />

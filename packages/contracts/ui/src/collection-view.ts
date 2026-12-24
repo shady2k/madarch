@@ -80,6 +80,8 @@ export interface UiCollectionViewProps {
   readonly mobileColumns?: readonly string[];
   readonly filterPanel?: unknown;
   readonly statusIcons?: boolean;
+  readonly showStatusLabels?: boolean;
+  readonly columnsOnly?: boolean;
   readonly badgeColumns?: readonly string[];
   readonly statusVariants?: Readonly<Record<string, string>>;
   /** Table mode: insert a localized separator when the local calendar day changes. */

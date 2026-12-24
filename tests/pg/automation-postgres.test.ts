@@ -17,7 +17,10 @@ async function withAutomation(fn: (store: AutomationStore) => Promise<void>) {
     plugins: [createPostgres({ connectionString: PG_URL }), createPostgresAutomationStorage()],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "automation-storage-postgres": {
+        read: [storage],
+        provide: [{ ...automationStore, extensions: [{ slot: "event", id: "automation.queued" }] }],
+      },
     },
   });
   try {
@@ -78,9 +81,15 @@ void test("run history survives restart and terminal state rejects further write
     assert.deepEqual(await store.getRun(workspaceId, runId, signal), run);
     assert.deepEqual(await store.listProgress(workspaceId, runId, signal), [event]);
     assert.equal(await store.getRun("other", runId, signal), undefined);
-    const finished = { ...run, status: "completed", finishedAt: new Date().toISOString() } as const;
+    const finished = {
+      ...run,
+      status: "failed",
+      error: "Automation progress was not persisted",
+      summary: { records: 3, errors: 1 },
+      finishedAt: new Date().toISOString(),
+    } as const;
     assert.equal(await store.finishRun(finished, signal), true);
-    assert.equal(await store.finishRun({ ...finished, status: "failed" }, signal), false);
+    assert.equal(await store.finishRun({ ...finished, status: "completed" }, signal), false);
     assert.equal(await store.appendProgress(workspaceId, runId, { ...event, sequence: 2 }, signal), false);
     assert.deepEqual(await store.listRuns(workspaceId, signal), [finished]);
   });

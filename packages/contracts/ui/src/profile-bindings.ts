@@ -1,3 +1,4 @@
+import type { UiBadgeVariant } from "./components.ts";
 /** Optional operation names are resolved against the current workspace's visible descriptors. */
 type UiGlossaryBindings = Readonly<{
   pageId?: string;
@@ -12,14 +13,22 @@ type UiAutomationBindings = Readonly<{
     run?: Readonly<Partial<Record<"list" | "get" | "start" | "cancel", string>>>;
     schedule?: Readonly<{ preview?: string }>;
   }>;
-  ruleFields?: Readonly<Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string>>;
+  ruleFields?: Readonly<
+    Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string> & { nextRunAt?: string }
+  >;
   triggerFields?: Readonly<Record<"topic" | "cron" | "timeZone", string>>;
-  runFields?: Readonly<Record<"id" | "ruleId" | "name" | "startedAt" | "finishedAt" | "status", string>>;
+  runFields?: Readonly<
+    Record<"id" | "ruleId" | "name" | "startedAt" | "finishedAt" | "status", string> & {
+      error?: string;
+      summary?: string;
+    }
+  >;
   labels?: Readonly<Record<string, string>>;
   runStatus?: Readonly<{
     labelKeys: Readonly<Record<string, string>>;
     cancellable: readonly string[];
     attention: readonly string[];
+    variants?: Readonly<Record<string, UiBadgeVariant>>;
   }>;
 }>;
 

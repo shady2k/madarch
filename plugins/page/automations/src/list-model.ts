@@ -4,7 +4,7 @@ import {
   isCancellable,
   isRuleEnabled,
   labelOf,
-  ruleDescription,
+  ruleSearch,
   runStatusOf,
   runTitle,
   statusText,
@@ -29,7 +29,7 @@ export function visible(row: Row, page: Page, b: Bindings, ctx: UiComponentConte
   const hay = [
     rowTitle(row, page, b, isRule),
     fText(row, isRule ? b.ruleFields?.name : b.runFields?.name),
-    isRule ? ruleDescription(row, b, ctx) : "",
+    isRule ? ruleSearch(row, b, ctx) : "",
   ]
     .join(" ")
     .toLowerCase();

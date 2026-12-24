@@ -214,6 +214,30 @@ function ListSettingsSheet({
   );
 }
 
+function ColumnsButton({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: ReturnType<typeof useCollectionUiState>;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="self-end"
+      aria-expanded={state.panel === "columns"}
+      onClick={() => {
+        state.togglePanel("columns");
+      }}
+    >
+      {t("view-settings")}
+    </Button>
+  );
+}
+
 export default function CollectionViewComponent({
   context,
   props,
@@ -223,6 +247,7 @@ export default function CollectionViewComponent({
   const showInspector = !raw.listPage && (s.panel === "columns" || s.panel === "view");
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
+      {raw.columnsOnly ? <ColumnsButton context={context} state={s} /> : null}
       {!raw.hideChrome ? (
         <>
           <CollectionHeader

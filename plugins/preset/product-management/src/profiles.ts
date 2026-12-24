@@ -27,9 +27,12 @@ export const automations = {
     run: operations("automation.run", "list", "get", "start", "cancel"),
     schedule: { preview: "automation.schedule.preview" },
   },
-  ruleFields: { id: "ruleId", ...identity("revision", "name", "enabled", "trigger", "operation", "input") },
+  ruleFields: {
+    id: "ruleId",
+    ...identity("revision", "name", "enabled", "trigger", "operation", "input", "nextRunAt"),
+  },
   triggerFields: identity("topic", "cron", "timeZone"),
-  runFields: { id: "runId", ...identity("ruleId", "name", "startedAt", "finishedAt", "status") },
+  runFields: { id: "runId", ...identity("ruleId", "name", "startedAt", "finishedAt", "status", "summary", "error") },
   labels: { timeZone: "time-zone", ...identity("name", "topic", "cron", "operation", "input", "enabled", "paused") },
   runStatus: {
     labelKeys: {
@@ -37,6 +40,7 @@ export const automations = {
       ...identity("cancelled", "skipped", "denied", "revoked", "unknown"),
     },
     cancellable: ["queued", "running"],
+    variants: { completed: "code", partial: "key", failed: "attention", denied: "attention", revoked: "attention" },
     attention: ["partial", "failed", "denied", "revoked"],
   },
 } as const;

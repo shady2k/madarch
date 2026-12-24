@@ -80,6 +80,15 @@ async function recordUsage(result: unknown, report: (event: Omit<AutomationProgr
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
 }
 
+function summarizeFill(status: ReturnType<typeof statusOf>, result: unknown) {
+  const fill = (
+    result as { value?: { nodesWritten?: number; edgesWritten?: number; problems?: readonly unknown[] } } | null
+  )?.value;
+  return typeof fill?.nodesWritten === "number" && typeof fill.edgesWritten === "number"
+    ? { status, summary: { records: fill.nodesWritten + fill.edgesWritten, errors: fill.problems?.length ?? 0 } }
+    : status;
+}
+
 async function invokeRule(
   scoped: ScopedOperations,
   authority: RuleAuthority,
@@ -93,9 +102,12 @@ async function invokeRule(
       revoked.abort();
     });
     if (rule.operation === "fill.run") await recordUsage(result, report);
-    return statusOf(result, revoked.signal.aborted, signal.aborted);
+    const status = statusOf(result, revoked.signal.aborted, signal.aborted);
+    return rule.operation === "fill.run" ? summarizeFill(status, result) : status;
   } catch (error) {
-    return failureStatus(error, revoked.signal.aborted, signal.aborted);
+    const status = failureStatus(error, revoked.signal.aborted, signal.aborted);
+    if (status !== "unknown") return status;
+    throw error;
   }
 }
 function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {
