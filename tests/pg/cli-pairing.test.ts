@@ -1,3 +1,4 @@
+import { withMcpProcess } from "../mcp.test.ts";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +46,7 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code }, { origin, authorization: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
-async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string) {
+async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
   const descriptions = await call(["list"]);
   assert.ok(
     Array.isArray(descriptions) &&
@@ -58,10 +59,17 @@ async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: s
   const { id, version } = made.value.entity;
   assert.ok(await call(["ls", "--json"]));
   assert.ok(await call(["show", id, "--json"]));
-  assert.deepEqual(
-    await call(["invoke", "use-case.delete", JSON.stringify({ id, expectedVersion: version, requestId: "remove" })]),
-    { outcome: "committed" },
-  );
+  await withMcpProcess([binary], env, async (request) => {
+    const result = await request("tools/call", {
+      name: "operations.invoke",
+      arguments: { name: "use-case.delete", input: { id, expectedVersion: version, requestId: "remove" } },
+    });
+    assert.deepEqual(
+      (result as { structuredContent?: unknown }).structuredContent,
+      { outcome: "committed" },
+      JSON.stringify(result),
+    );
+  });
   assert.equal(await call(["invoke", "use-case.get", JSON.stringify({ id })]), null);
 }
 async function rePair(
@@ -107,6 +115,14 @@ async function createSystem(post: Post, authorization: string) {
   assert.equal(response.status, 200);
   return ((await response.json()) as { value: { value: { entity: { id: string } } } }).value.value.entity.id;
 }
+async function pairMcp(env: NodeJS.ProcessEnv, auth: string, post: Post) {
+  const pairing = pairCommand(env, ["connect-mcp"]);
+  try {
+    await pair(post, auth, pairing);
+  } finally {
+    pairing.kill();
+  }
+}
 async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
@@ -130,7 +146,8 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const second = await rePair(env, auth, post, command);
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
-  await verifyCrud(call, await createSystem(post, auth));
+  await pairMcp(env, auth, post);
+  await verifyCrud(call, await createSystem(post, auth), env);
   assert.equal(
     (
       await post(
@@ -143,7 +160,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   );
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
 }
-void test("compiled CLI pairs through one PostgreSQL server", { skip: !db, timeout: 60_000 }, async () => {
+void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db, timeout: 60_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
   const approval = crypto.randomUUID();
   const env = {

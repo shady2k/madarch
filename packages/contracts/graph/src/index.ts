@@ -104,6 +104,7 @@ export type OrderedEdge = {
 export interface GraphTransaction {
   /** Check live incident edges under the same graph lock as upsert. */
   liveEdges?(id: string, at: string): Promise<readonly Justification[]>;
+  /** Compatibility check for stores that cannot enumerate edges; insufficient for revoking a key edge. */
   hasLiveEdges?(id: string, at: string): Promise<boolean>;
   orderedEdges?(id: string, relationType: string, incoming: boolean): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
