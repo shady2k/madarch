@@ -63,7 +63,7 @@ export function WeekdayPicker({
                 update(target.checked ? [...days, day] : days.filter((item) => item !== day));
               }}
             />
-            {t(DAY_KEYS[day] ?? "weekdays")}
+            {t(DAY_KEYS[day])}
           </Label>
         ))}
       </div>

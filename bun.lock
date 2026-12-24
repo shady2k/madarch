@@ -1229,6 +1229,7 @@
       "name": "@madarch/plugin-automation-storage",
       "dependencies": {
         "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

@@ -10,6 +10,7 @@ import {
   type UiChoiceMenuProps,
   type UiComponentContext,
   type UiFieldLabelProps,
+  type UiFormActionsProps,
   type UiFormProps,
   type UiInputProps,
   type UiRowAction,
@@ -227,6 +228,7 @@ function ConnectForm({ context, state, cancel, connect }: FormProps) {
   const { types, busy, fieldError, setFieldError } = state;
   const { type, id, value, changeLocation, changeType } = useConnectInput(state);
   const Form = context.component<UiFormProps>("ui.form");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form
@@ -248,12 +250,14 @@ function ConnectForm({ context, state, cancel, connect }: FormProps) {
           change={changeLocation}
         />
       )}
-      <Button type="submit" disabled={busy || !id}>
-        {t("connect")}
-      </Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
-        {t("cancel")}
-      </Button>
+      <Actions>
+        <Button type="submit" disabled={busy || !id}>
+          {t("connect")}
+        </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
+          {t("cancel")}
+        </Button>
+      </Actions>
     </Form>
   );
 }

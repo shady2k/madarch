@@ -78,5 +78,7 @@
   "preview-error": "Не удалось проверить расписание",
   "types-group": "Типы",
   "required-added": "Также выбраны обязательные типы: {{names}}",
-  "dependents-removed": "Также сняты зависимые типы: {{names}}"
+  "dependents-removed": "Также сняты зависимые типы: {{names}}",
+  "event-unavailable": "Событие недоступно",
+  "event-trigger": "По событию"
 }

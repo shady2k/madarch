@@ -17,7 +17,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/evidence-panel": ["ui.evidence-panel"],
   "plugins/ui/file-card": ["ui.file-card"],
   "plugins/ui/filter-bar": ["ui.filter-bar"],
-  "plugins/ui/form": ["ui.form", "ui.field-label"],
+  "plugins/ui/form": ["ui.form", "ui.field-label", "ui.form-actions"],
   "plugins/ui/icon": ["ui.icon"],
   "plugins/ui/input": ["ui.input"],
   "plugins/ui/language-switcher": ["ui.language-switcher"],

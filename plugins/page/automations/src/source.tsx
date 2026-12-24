@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   hashHref,
   record,
@@ -21,26 +21,31 @@ type ControlProps = {
   disabled: boolean;
 };
 function useSourceOptions(ctx: UiComponentContext, operation?: string) {
-  const [result, set] = useState<Row[] | null>();
+  const { invoke, signal } = ctx;
+  const scope = useMemo(() => ({ invoke, signal, operation }), [invoke, signal, operation]);
+  const [result, set] = useState<{ scope: typeof scope; rows: Row[] | null }>();
   useEffect(() => {
-    if (!operation) return;
+    if (!scope.operation) return;
     const ac = new AbortController();
-    const signal = AbortSignal.any([ac.signal, ctx.signal]);
-    void ctx.invoke(operation, {}, signal).then(
+    const signal = AbortSignal.any([ac.signal, scope.signal]);
+    void scope.invoke(scope.operation, {}, signal).then(
       (reply) => {
         const items = record(reply)?.items;
         if (!signal.aborted)
-          set(Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null);
+          set({
+            scope,
+            rows: Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null,
+          });
       },
       () => {
-        if (!signal.aborted) set(null);
+        if (!signal.aborted) set({ scope, rows: null });
       },
     );
     return () => {
       ac.abort();
     };
-  }, [ctx, operation]);
-  return result;
+  }, [scope]);
+  return result?.scope === scope ? result.rows : undefined;
 }
 export function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
   const Button = ctx.component<UiButtonProps>("ui.button");
