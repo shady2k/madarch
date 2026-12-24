@@ -1,3 +1,4 @@
+import { visibleEvents, type ManifestEvent } from "@madarch/contract-queue";
 import type { Migration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
@@ -77,15 +78,20 @@ export class Lifecycle {
   fork(ids: ReadonlySet<string>): Lifecycle {
     return new Lifecycle(this.composition.tracer, undefined, this.composition.fork(ids), ids);
   }
-  publish(previous?: Lifecycle): void {
+  publish(events: () => readonly ManifestEvent[], previous?: Lifecycle): void {
     if (previous) previous.stoppingIds = this.stoppingIds;
-    this.composition.publish(this.stoppingIds, previous?.composition);
+    this.composition.publish(events, this.stoppingIds, previous?.composition);
     this.stoppingIds = undefined;
   }
-  start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
-    return (this.starting ??= this.load(plugins, applied));
+  start(
+    plugins: readonly AdmittedPlugin[],
+    applied: AppliedStore = new Map(),
+    events: readonly ManifestEvent[] = [],
+  ): Promise<void> {
+    return (this.starting ??= this.load(plugins, applied, events));
   }
-  private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
+  private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore, events: readonly ManifestEvent[]) {
+    this.composition.stagedEvents = events;
     try {
       if (!this.stoppingIds) validateGraph(plugins);
       for (const { plugin, manifest, caps } of plugins) {
@@ -99,21 +105,16 @@ export class Lifecycle {
       throw error;
     }
   }
-  has(name: Capability): boolean {
-    return this.composition.has(name);
-  }
+  visibleEvents = (events: readonly ManifestEvent[]) => visibleEvents(events, this.composition.active);
+  has = (name: Capability) => this.composition.has(name);
   get<T>(token: ServiceToken<T>): T {
     return this.composition.get(token);
   }
-  ready(): boolean {
-    return this.composition.ready();
-  }
-  plugins() {
-    return this.composition.plugins();
-  }
-  halt(): void {
+  ready = () => this.composition.ready();
+  plugins = () => this.composition.plugins();
+  halt = () => {
     this.composition.halt(this.stoppingIds);
-  }
+  };
   stop(): Promise<void> {
     this.halt();
     return (this.stopping ??= Promise.allSettled([this.starting]).then(() => this.composition.stop(this.stoppingIds)));

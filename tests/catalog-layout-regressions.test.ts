@@ -1,3 +1,5 @@
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -65,6 +67,8 @@ const catalogProps = { catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog };
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
+  "ui.collection-view": CollectionView,
+  "ui.table": TableView,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,

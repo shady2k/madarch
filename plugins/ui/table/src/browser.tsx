@@ -2,7 +2,7 @@ import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
 import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
 import { MobileRecordList, RecordOpenButton, renderBadgeOrText, RowActions, RowSwitch } from "./table-views.tsx";
-import { useMemo, useSyncExternalStore, type ReactElement } from "react";
+import { Fragment, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
   objectHrefForOperation,
@@ -146,7 +146,7 @@ function ControlTitle(p: {
   const { context, label, controls } = p;
   return (
     <div className="flex min-w-0 items-center gap-3">
-      {controls.toggle ? <RowSwitch toggle={controls.toggle} /> : null}
+      {controls.toggle ? <RowSwitch context={context} toggle={controls.toggle} /> : null}
       <div className="min-w-0 flex-1">
         {renderControlTitleEl(context, label, controls)}
         {controls.subtitle ? <div className="break-words text-meta text-secondary">{controls.subtitle}</div> : null}
@@ -242,7 +242,9 @@ function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: T
           key={column}
           className={cn(
             pad,
-            colIdx === 0 ? "min-w-0 break-words" : "whitespace-normal md:whitespace-nowrap",
+            column === primary || colIdx === 0
+              ? "min-w-0 break-words [overflow-wrap:anywhere]"
+              : "whitespace-normal md:whitespace-nowrap",
             cellVisibility(column, colIdx, opt.presentation.mobileColumns),
           )}
         >
@@ -277,12 +279,64 @@ function headerPropsOf(cfg: ReturnType<typeof readConfig>, hasActions: boolean) 
   };
 }
 
+function TableSeparator({ label, span }: { label: string; span: number }) {
+  return (
+    <tr>
+      <td colSpan={span}>
+        <h2 className="m-0 px-2 py-2 text-small font-semibold text-secondary" data-testid="collection-day">
+          {label}
+        </h2>
+      </td>
+    </tr>
+  );
+}
+
+function DesktopRows({
+  context,
+  cfg,
+  opt,
+  hasActions,
+  controls,
+}: {
+  context: UiComponentContext;
+  cfg: ReturnType<typeof readConfig>;
+  opt: RowOpts;
+  hasActions: boolean;
+  controls: readonly (UiCollectionRowControls | undefined)[];
+}) {
+  return (
+    <tbody className="divide-y divide-line">
+      {cfg.rows.map((row, rowIdx) => {
+        const separator = cfg.separators[rowIdx];
+        return (
+          <Fragment key={cfg.separators.length ? (recordId(row, cfg.idField) ?? String(rowIdx)) : String(rowIdx)}>
+            {typeof separator === "string" ? (
+              <TableSeparator label={separator} span={cfg.columns.length + Number(hasActions)} />
+            ) : null}
+            <TableDataRow
+              context={context}
+              row={row}
+              columns={cfg.columns}
+              hasActions={hasActions}
+              controls={controls[rowIdx]}
+              {...opt}
+            />
+          </Fragment>
+        );
+      })}
+    </tbody>
+  );
+}
+
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
   const cfg = useMemo(() => readConfig(context), [context]);
   const isDesktop = useIsDesktop();
   if (!cfg.rows.length) return <p className="m-0 text-small text-muted">{cfg.emptyMessage}</p>;
   const opt = tableOpt(cfg);
-  if (!isDesktop) return <MobileRecordList context={context} columns={cfg.columns} rows={cfg.rows} {...opt} />;
+  if (!isDesktop)
+    return (
+      <MobileRecordList context={context} columns={cfg.columns} rows={cfg.rows} separators={cfg.separators} {...opt} />
+    );
   const rowControlsList = cfg.rows.map((row) => cfg.rowControls?.(row as Readonly<Record<string, JsonValue>>));
   const hasActions = rowControlsList.some((c) => Boolean(c?.actions?.length));
   return (
@@ -292,19 +346,7 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
       <div className={cn(TABLE_SCROLL, cfg.stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small" data-density={cfg.density}>
           <TableHeaderRow context={context} {...headerPropsOf(cfg, hasActions)} />
-          <tbody className="divide-y divide-line">
-            {cfg.rows.map((row, rowIdx) => (
-              <TableDataRow
-                key={String(rowIdx)}
-                context={context}
-                row={row}
-                columns={cfg.columns}
-                hasActions={hasActions}
-                controls={rowControlsList[rowIdx]}
-                {...opt}
-              />
-            ))}
-          </tbody>
+          <DesktopRows context={context} cfg={cfg} opt={opt} hasActions={hasActions} controls={rowControlsList} />
         </table>
       </div>
       <span className="text-meta text-muted">{t("records", { count: cfg.rows.length })}</span>

@@ -32,6 +32,7 @@ interface Kernel {
   health(): ReturnType<typeof health>;
   plugins: Activation["plugins"];
   manifests: Activation["manifests"];
+  events: Activation["events"];
   replace(plugin: PluginSource): Promise<void>;
   recover(plugin: PluginSource, wait: (delay: number) => Promise<void>, limit: number): Promise<void>;
   recovery(): { recovering: boolean; failures: number; error?: unknown };
@@ -60,6 +61,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
     observability: telemetry,
     plugins: (view) => activation.plugins(view),
     manifests: activation.manifests,
+    events: activation.events,
     replace: async (plugin) => activation.replace(trusted(plugin)),
     recover: async (plugin, wait, limit) => supervisor.recover(trusted(plugin), wait, limit),
     recovery: () => supervisor.state(),

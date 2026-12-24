@@ -27,6 +27,10 @@ export interface AutomationRule {
   readonly permissions: readonly string[];
   readonly input?: unknown;
   readonly retryLimit?: number;
+  /** Computed when reading rules: true if the trigger's event topic is currently unregistered or non-triggerable. */
+  readonly autostartBlocked?: boolean;
+  /** Computed human-readable reason when autostartBlocked is true. */
+  readonly autostartBlockedReason?: string;
 }
 
 export type AutomationOutcome =

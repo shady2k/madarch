@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { fill, type FillProducer } from "../packages/contracts/fill/src/index.ts";
-import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -70,7 +70,7 @@ function spyStore(onTx?: (n: number) => void): Plugin {
 }
 const grants = {
   "graph-storage-memory": { read: [], provide: [graphStorage] },
-  "system.graph": { read: [graphStorage], provide: [graph] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
   "system.entity.repository": {
     read: [graph],
     provide: [{ ...entityRepository, extensions: [{ slot: "entity", id: repositoryKind }] }],

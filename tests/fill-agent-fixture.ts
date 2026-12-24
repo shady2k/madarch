@@ -11,7 +11,7 @@ import {
 import { makeMdFixture } from "./fill-md-fixture.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 export { makeMdFixture };
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations, scopedOperations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -126,7 +126,7 @@ const grantsOf = (hasWs: boolean) => ({
   "ai.mock": { read: [], provide: [MOCK_DRIVER] },
   "platform.ai": { read: [aiStore, MOCK_DRIVER], provide: [AGENT_AI] },
   "graph-storage-memory": { read: [], provide: [graphStorage] },
-  "system.graph": { read: [graphStorage], provide: [graph] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
   ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },

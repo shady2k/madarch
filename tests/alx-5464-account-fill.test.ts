@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { FillEntityIntent, FillRelationIntent } from "../packages/contracts/fill/src/index.ts";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -286,7 +286,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
     };
     const grants = {
       "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       ...Object.fromEntries(
         ent.map(([p, kind, t]) => [
           `system.entity.${p}`,

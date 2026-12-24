@@ -78,7 +78,7 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
   ];
 }
 
-export function startPluginSpecs(api: string, ui: string) {
+export function startPluginSpecs(api: string, ui: string, co: string) {
   return [
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
     [
@@ -98,7 +98,7 @@ export function startPluginSpecs(api: string, ui: string) {
       "plugins/page/onboarding",
       "@madarch/plugin-page-onboarding",
       "createOnboarding,onboardingUi",
-      ui,
+      `${ui},${co}`,
       { react: "19.3.0" },
     ],
   ] as const;
@@ -112,12 +112,12 @@ const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 const COMPOSITE_UI_PLUGINS = COMPOSITE_UI_NAMES.map((dir) => [dir, pascal(dir), `${camel(dir)}Ui`] as const);
 
-const PAGE_SPECS = (ui: string, cob: string, react: { react: string }) =>
+const PAGE_SPECS = (ui: string, cob: string, co: string, react: { react: string }) =>
   [
     ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
     ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
     ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", `${ui},packages/contracts/audit`, react],
-    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
+    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", `${ui},${co}`, react],
     ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
   ] as const;
 
@@ -148,7 +148,7 @@ const PLUGIN_MANAGEMENT_SPECS = (ui: string, react: { react: string }) => {
   ] as const;
 };
 
-export function uiKitPluginSpecs(ui: string, cob: string) {
+export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
   const react = { react: "19.3.0" };
   const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
   const menu = { "@radix-ui/react-dropdown-menu": "2.1.25", ...react };
@@ -169,8 +169,9 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
     ["plugins/ui/choice-menu", "@madarch/plugin-ui-choice-menu", "createChoiceMenu,choiceMenuUi", ui, menu],
     ["plugins/ui/dialog", "@madarch/plugin-ui-dialog", "createDialog,dialogUi", ui, dlg],
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
-    ...PAGE_SPECS(ui, cob, react),
+    ...PAGE_SPECS(ui, cob, co, react),
     ...PLUGIN_MANAGEMENT_SPECS(ui, react),
+    ["plugins/ui/toast", "@madarch/plugin-ui-toast", "createToast,toastUi", `${ui},packages/contracts/i18n`, react],
     ...COMPOSITE_UI_PLUGINS.map(
       ([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const,
     ),
@@ -178,7 +179,7 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/relations,plugins/ui/workspace-navigation";
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/relations,plugins/ui/workspace-navigation";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",

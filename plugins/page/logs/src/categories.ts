@@ -137,6 +137,7 @@ export function categoryFacet() {
     id: "category",
     label: t("filter-category"),
     multi: true,
+    allSelectedLabel: t("all-categories"),
     options: ALL_CATEGORIES.map((value) => ({ value, label: CATEGORY_LABELS[value]() })),
   };
 }

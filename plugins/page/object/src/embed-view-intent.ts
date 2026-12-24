@@ -22,9 +22,17 @@ function handleViewIntent(event: UiIntent, p: IntentCtx): void {
   }
 }
 
-export function dispatchIntent(event: UiIntent, p: IntentCtx): void {
-  if (event.kind === "open" && typeof window !== "undefined") {
-    window.location.hash = targetHref({ kind: "object", ref: event.ref });
+function openRow(ref: ObjectRef): void {
+  if (typeof window === "undefined") return;
+  const href = targetHref({ kind: "object", ref });
+  const previous = window.location.hash;
+  window.location.hash = previous ? `${href}?${new URLSearchParams({ return: previous })}` : href;
+}
+
+export function dispatchIntent(p: IntentCtx, event: UiIntent): void {
+  if (event.kind === "open") {
+    p.embed.rememberPosition();
+    openRow(event.ref);
     return;
   }
   if (event.kind === "search") {

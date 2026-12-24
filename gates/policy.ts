@@ -21,9 +21,9 @@ const [OP, OS, OSCOPE] = ["plugins/platform/operations", "packages/operation-spe
 const [APP, CLI, WEB] = ["apps/madarch", "plugins/interface/cli", "plugins/interface/web"];
 const [UI, COB] = ["packages/contracts/ui", "packages/contracts/object"];
 const COB_S =
-  "BlockRef,FieldRule,JsonValue,LayoutNode,ObjectBodyField,ObjectLayout,ObjectRef,RelationScope,Region,QueryFilter,QueryFilterLeaf,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,extractBodyFields,extractFieldRules,extractRelationMeta,extractSchemaIdentity,isJsonValue,parseRawBodyItems,parseQueryFilter,parseQuerySort,parseViewSpec";
+  "BlockRef,FieldRule,JsonValue,LayoutNode,ObjectBodyField,ObjectLayout,ObjectRef,RelationScope,Region,QueryFilter,QueryFilterLeaf,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,extractBodyFields,extractFieldRules,extractRelationMeta,extractSchemaIdentity,isJsonValue,parseRawBodyItems,parseQueryFilter,parseQuerySort,parseViewSpec,viewSpecDefinitions,viewSpecSchema";
 const UI_S =
-  "cn,ColorTheme,installColorTheme,readProvenance,provenanceProps,colorTheme,UiColorTheme,createRequestId,fillTarget,DispatchField,OperationDispatch,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiPluginDependency,UiPluginDirectoryItem,UiPluginDirectoryProps,UiPluginSwitchProps,UiPluginSwitchState,UiNavigationPinScope,UiNavigationStorage,UiSkeletonProps,UiEventsProps,UiDiagramFrameProps,UiDisclosureProps,UiReadingContentProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiActiveTab,UiTabState,UiTarget,loadQueryHrefs,objectHrefForOperation,parseTarget,targetHref,targetKey,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,UiNavigationView,UiNavigationSnapshot,WorkspaceNavigation,WorkspaceNavigationView,DEFAULT_COLLECTION_VIEW,navigationViewHref,navigationViewLabel,readNavigationViews,NAVIGATION_PINS_EVENT,defaultWorkspaceNavigation,navigationPinsStorageKey,navigationViewKey,parseNavigationPins,readNavigationPins,resolveNavigationPages,resolveNavigationViews,toggledNavigationPins,writeNavigationPins,ownerPresentation,readPresentation,relationSources,resolveRelationLabel,schemaPresentation,UiPresentation,UiRelationDirection,UiRelationSourceMap,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiRenderOptions,UiModule,UiToken,UiContribution,uiExtensions,uiPlugin,resolveObjectBinding,UiBodyItem,UiLayout,UiObjectBinding,UiObjectModel,UiObjectSchema,UiRelation,selectLayout,validateLayout,LayoutAvailable,JsonValue,LayoutNode,ObjectRef,RelationScope,QueryFilter,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,UiCollectionViewProps,UiIntent,UiIntentKind,UiViewInspectorProps,UiViewOptionsProps,UiViewSelectorProps,UiViewToolsProps";
+  "cn,ColorTheme,installColorTheme,readProvenance,provenanceProps,colorTheme,UiColorTheme,createRequestId,fillTarget,DispatchField,OperationDispatch,invokeFormWrite,FACET_CLASSES,facetForGroup,UiFacet,hashHref,record,route,text,UiAlertProps,UiAlertVariant,UiAriaBool,UiBadgeProps,UiBadgeVariant,UiButtonProps,UiPluginDependency,UiPluginDirectoryItem,UiPluginDirectoryProps,UiPluginSwitchProps,UiPluginSwitchState,UiNavigationPinScope,UiNavigationStorage,UiSkeletonProps,UiEventsProps,UiDiagramFrameProps,UiDisclosureProps,UiReadingContentProps,UiButtonSize,UiButtonVariant,UiChoiceMenuOption,UiChoiceMenuProps,UiFieldLabelProps,UiFormProps,UiHtmlProps,UiIconProps,UiInputChangeEvent,UiInputProps,UiInputType,UiPageHeaderProps,UiRef,UiSearchProps,UiSheetProps,UiSheetSide,UiShellLabels,UiShellProps,UiActiveTab,UiTabState,UiTarget,loadQueryHrefs,objectHrefForOperation,parseTarget,targetHref,targetKey,UiSidebarProps,UiSpaceSwitcherProps,UiTabItem,UiTabsProps,UiTextareaProps,Renderer,RelationReference,UiCollectionBinding,UiNavigationView,UiNavigationSnapshot,WorkspaceNavigation,WorkspaceNavigationView,DEFAULT_COLLECTION_VIEW,navigationViewHref,navigationViewLabel,readNavigationViews,NAVIGATION_PINS_EVENT,defaultWorkspaceNavigation,navigationPinsStorageKey,navigationViewKey,parseNavigationPins,readNavigationPins,resolveNavigationPages,resolveNavigationViews,toggledNavigationPins,writeNavigationPins,ownerPresentation,readPresentation,relationSources,resolveRelationLabel,schemaPresentation,UiPresentation,UiRelationDirection,UiRelationSourceMap,UiDataBinding,UiComponentNode,UiPageRoute,UiPageDefaultRule,UiPageNavigation,UiPageDefinition,UiObjectExtension,UiObjectCardContext,UiComponentRegion,UiComponentType,UiComponentContext,UiFramework,UiReactComponentProps,UiReactComponent,UiReactPageProps,UiReactPageComponent,UiComponentRender,UiSlots,UiRenderOptions,UiModule,UiToken,UiContribution,uiExtensions,uiPlugin,resolveObjectBinding,UiBodyItem,UiLayout,UiObjectBinding,UiObjectModel,UiObjectSchema,UiRelation,selectLayout,validateLayout,LayoutAvailable,JsonValue,LayoutNode,ObjectRef,RelationScope,QueryFilter,QuerySort,RowFieldMeta,RowsResult,ViewDensity,ViewDisplayMode,ViewSpec,staticCollection,UiCollectionViewProps,UiIntent,UiIntentKind,UiViewInspectorProps,UiViewOptionsProps,UiViewSelectorProps,UiViewToolsProps,showToast,subscribeToToasts,UiToast,UiCollectionRowControls,UiRowAction,UiRowToggle,UiWorkspaceNavigationPageOption,UiWorkspaceNavigationProps,UiWorkspaceNavigationStatus,UiWorkspaceNavigationViewOption";
 const [MARKDOWN, RM, RR] = ["plugins/renderer/markdown", "plugins/renderer/mermaid", "plugins/renderer/registry"];
 const GP_S = "graphOperations,createGraphOperations,progressiveReadToolSchemas";
 const K_EX = {
@@ -47,18 +47,18 @@ const ER_S =
   "defineEntity,entityExtensions,loadEntitySchemas,entityId,keyRelation,readSnapshot,readListRows,readRelatedIds,relationScopeInput,safeApply,countActiveRelations,createRelationOps,filterRelations,Edge,Node,Snapshot," +
   "choices,closed,createInput,emptyInput,entityIdInput,entityProperties,evidenceInput,expectedVersion,idInput,nonBlank,pageInput,provenanceInput,searchInput,text,unpackCreate,updateInput,withPage,relationInputs";
 const API_S =
-  "Plugin,PluginContext,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,ExtensionDeclaration,ExtensionInspector,ExtensionMap,ExtensionResolver,checkExtensionGrant,extensionKey,extensionMap,extensionsChecksum,normalizeExtensions,parseCapabilityVersions,verifyProvidedExtensions,Disposable,ServiceCall,isReleaseVersion,contractReference,snapshotManifest,requireMethods,JSON_DICTIONARY_PATTERN,MAX_JSON_DEPTH,jsonDictionary,jsonValueDefinitions,jsonValueRef";
+  "Plugin,PluginContext,ServiceConsumer,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,ExtensionDeclaration,ExtensionInspector,ExtensionMap,ExtensionResolver,checkExtensionGrant,extensionKey,extensionMap,extensionsChecksum,normalizeExtensions,verifyProvidedExtensions,Disposable,ServiceCall,isReleaseVersion,contractReference,snapshotManifest,requireMethods,JSON_DICTIONARY_PATTERN,MAX_JSON_DEPTH,jsonDictionary,jsonValueDefinitions,jsonValueRef";
 const OP_S =
-  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry";
+  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry,OperationErrorCode,isOperationErrorCode,readOperationErrorCode,PublicOperationError";
 const OSCOPE_S =
   "bindAuthority,isLive,canOp,scopedHost,buildReceipt,safeArgsFrom,clientOperation,clientHost,awaitWithSignal";
 const CG_S =
-  "graph,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
+  "graph,GRAPH_EVENTS,Graph,Scope,Justification,SupportChange,Change,Query,Page,ApplyOutcome,GraphTransaction,GraphStorage,graphStorage,OrderedEdge";
 const WEB_CONTRACTS = `${API},${CO},${UI},${LOCALIZATION},packages/contracts/auth,packages/contracts/mcp,packages/contracts/workspace-state`;
 const SPECS: readonly Spec[] = [
   ...i18nPluginSpecs(UI, API),
   [API, "@madarch/plugin-api", API_S, ""],
-  [K, "@madarch/kernel", K_S, API, K_NPM, K_EX],
+  [K, "@madarch/kernel", K_S, `${API},packages/contracts/queue`, K_NPM, K_EX],
   ...queuePluginSpecs(API, CS, CO, TO),
   [CA, "@madarch/contract-audit", "Actor,Via,GrantedScope,Audit,SafeJson", "", {}, TO],
   [CG, "@madarch/contract-graph", CG_S, `${API},${CA}`, {}, TO],
@@ -92,7 +92,7 @@ const SPECS: readonly Spec[] = [
   [WEB, "@madarch/plugin-web", "createWeb,PLATFORM_MODULES", WEB_CONTRACTS, E.WEB_NPM],
   [ER, "@madarch/entity-runtime", ER_S, EI],
   ...E.entityPluginSpecs(EI, ER),
-  ...E.startPluginSpecs(API, UI),
+  ...E.startPluginSpecs(API, UI, CO),
   ...fileStoragePluginSpecs(API, CO),
   [
     MCP,
@@ -103,7 +103,7 @@ const SPECS: readonly Spec[] = [
   ],
   [DW, "@madarch/plugin-dev-workspace", E.DW_S, EI],
   [PM, "@madarch/plugin-product-management", E.PM_S, EI],
-  ...E.uiKitPluginSpecs(UI, COB),
+  ...E.uiKitPluginSpecs(UI, COB, CO),
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
   ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, { likec4: "1.59.4" }],

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
 import { countsSchema, makeApplySchema, readSchema } from "./graph-operations.operation-schemas.ts";
-import { createEventsOperationsPlugin, type TranslationHost } from "./events.ts";
+import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 type ReadInput = { cursor?: string; limit?: number; asOf?: string };
 const validateRead = (raw: unknown): boolean => {
@@ -21,6 +21,7 @@ interface GraphOperationsOptions {
   readonly mode?: "graph" | "events";
   readonly translation?: ServiceToken<TranslationHost>;
   readonly ownerPrefixes?: readonly string[];
+  readonly eventCatalog?: () => readonly EventCatalogItem[];
 }
 interface OpRuntime {
   readonly backend: Graph;
@@ -143,7 +144,12 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
 }
 export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   if (options.mode === "events")
-    return createEventsOperationsPlugin(options.resolveScope, options.translation, options.ownerPrefixes);
+    return createEventsOperationsPlugin(
+      options.resolveScope,
+      options.translation,
+      options.ownerPrefixes,
+      options.eventCatalog,
+    );
   if (typeof options.onAccessChange !== "function") throw new Error("Missing onAccessChange subscription");
   const applySchema = makeApplySchema(options.allowedKinds);
   const maxCursors = options.maxCursors ?? 1024;

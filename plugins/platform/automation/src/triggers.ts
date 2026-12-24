@@ -9,6 +9,7 @@ export type Broker = {
   translations?: boolean;
   safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
   workspaceEnabled?: ((id: string) => boolean) | undefined;
+  eventAvailable?: ((topic: string, workspaceId?: string) => boolean) | undefined;
 };
 export const RUN = "automation.run";
 export const DISPATCH = "automation.dispatch";
@@ -123,6 +124,7 @@ async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonl
 }
 async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   if (!b.translations) return;
+  if (b.eventAvailable && !b.eventAvailable(d.event.topic, d.event.workspaceId)) return;
   const job: Delivery = {
     channel: "automation",
     subscriptionId: TRANSLATION_RUN,
@@ -131,6 +133,7 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
       id: JSON.stringify(["translation", d.event.id]),
       workspaceId: d.event.workspaceId,
       topic: TRANSLATION_RUN,
+      sourceTopic: d.event.topic,
       payload: d.event.payload,
       ...(d.event.cause && { cause: d.event.cause }),
     },
@@ -144,6 +147,7 @@ async function dispatchIfCron(b: Broker, d: Delivery, signal: AbortSignal): Prom
 }
 async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   const { workspaceId, topic } = d.event;
+  if (b.eventAvailable && !b.eventAvailable(topic, workspaceId)) return;
   for (const rule of await b.store.schedules(workspaceId, signal)) {
     if ("topic" in rule.trigger && rule.trigger.topic === topic) await enqueueRun(b, rule, signal, d);
   }
