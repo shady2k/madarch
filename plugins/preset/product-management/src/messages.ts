@@ -8,7 +8,7 @@ function withInverse(dictionary: Record<string, string> & { "relation-inverse": 
       .filter(([key]) => key.startsWith("rel-") && key.endsWith(":forward"))
       .map(([key, value]) => [`${key.slice(0, -7)}inverse`, `${dictionary["relation-inverse"]}${value}`]),
   );
-  return { ...dictionary, ...inverses };
+  return { ...inverses, ...dictionary };
 }
 export const presentation = {
   namespace: "preset.product-management",

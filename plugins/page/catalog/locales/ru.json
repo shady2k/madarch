@@ -34,5 +34,6 @@
   "type-count_many": "{{count}} типов",
   "type-count_one": "{{count}} тип",
   "type-count_other": "{{count}} типа",
-  "update-failed": "Не удалось изменить тип. Обновите каталог и попробуйте снова."
+  "update-failed": "Не удалось изменить тип. Обновите каталог и попробуйте снова.",
+  "schema-diagram": "Схема типа"
 }

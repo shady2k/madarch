@@ -12,7 +12,7 @@ import {
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
-import { EmbeddedRelationsEditor, ObjectEditPanel, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { fieldLabel, t } from "./messages.ts";
@@ -116,14 +116,13 @@ function propertyItems(p: PropertiesProps) {
 }
 
 export function PropertiesRegion(p: PropertiesProps): ReactElement {
-  const { context, actions } = p;
+  const { context } = p;
   const { primary, technical } = propertyItems(p);
   const DefinitionList = context.component("ui.definition-list");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
     <section data-region="properties" className="flex flex-col gap-2">
-      <ObjectEditPanel context={context} {...(actions ? { actions } : {})} />
       {primary.length ? (
         <>
           <PageHeader variant="section" title={t("properties")} />

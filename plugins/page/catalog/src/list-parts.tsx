@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import {
+  catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
   type UiChoiceMenuProps,
@@ -18,7 +19,7 @@ interface DirectoryProps {
   readonly entries: readonly CatalogEntry[];
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
   readonly admin: boolean;
-  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement) => void;
+  readonly onInspect: (entry: CatalogEntry) => void;
   readonly update: ReturnType<typeof usePluginUpdate>;
 }
 
@@ -57,6 +58,7 @@ function directoryItem(
 ): UiPluginDirectoryItem {
   const plugin = p.plugins.get(entry.pluginId);
   const href = entryHref(entry);
+  const aboutHref = catalogTypeLocation(p.context.pages, entry.listOp)?.typeHref;
   return {
     id: entry.listOp,
     label: entry.label,
@@ -65,9 +67,13 @@ function directoryItem(
     ...(href ? { href } : {}),
     ...(entry.enabled
       ? {
-          onAbout: (trigger: HTMLButtonElement) => {
-            p.onInspect(entry, trigger);
-          },
+          ...(aboutHref
+            ? { aboutHref }
+            : {
+                onAbout: () => {
+                  p.onInspect(entry);
+                },
+              }),
           meta: entryCount(p.context, entry),
         }
       : {}),

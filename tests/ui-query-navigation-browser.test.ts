@@ -87,14 +87,10 @@ async function openRepositoryList(page: CdpPage, url: string) {
 }
 
 async function checkListPanels(page: CdpPage) {
-  const dialogTitle = `document.querySelector('[role="dialog"]')?.textContent`;
   const closeDialog = async () => {
     await page.evalJs(`document.querySelector('[role="dialog"] button[aria-label="Close"]').click()`);
     await page.waitFor(`!document.querySelector('[role="dialog"]')`);
   };
-  await page.evalJs(`document.querySelector('[data-testid="view-about"]').click()`);
-  await page.waitFor(`${dialogTitle}?.includes('About view')`);
-  await closeDialog();
   await page.evalJs(
     `[...document.querySelectorAll('main button')].find(b => b.textContent === 'View settings').click()`,
   );
@@ -102,6 +98,18 @@ async function checkListPanels(page: CdpPage) {
   await closeDialog();
   const aboutType = `document.querySelector('main a[href*="type=repository.list"]')`;
   assert.ok(await page.evalJs(`${aboutType}.textContent.includes('About type')`));
+  await page.evalJs(`document.querySelector('[data-testid="view-about"]').click()`);
+  await page.waitFor(`!!document.querySelector('[data-testid="catalog-type-page"]')`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector('[role="dialog"]'))`), false);
+  assert.equal(await page.evalJs(`location.hash.includes("type=repository.list")`), true);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
+  assert.equal(
+    await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`),
+    true,
+    "type page must offer open records",
+  );
+  await page.evalJs(`history.back()`);
+  await page.waitFor(`!!document.querySelector('[data-layout-mode="list"] .ui-collection-view')`);
 }
 
 async function checkScrollReturn(page: CdpPage) {

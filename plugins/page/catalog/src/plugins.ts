@@ -117,6 +117,7 @@ export function availableEntries(
         enabled: false,
         fields: [],
         relations: [],
+        schemaDiagram: "",
       },
     ];
   });

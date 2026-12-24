@@ -9,7 +9,7 @@ const labels = {
 
 for (const language of ["en", "ru"] as const) {
   void test(
-    `catalog finds directional relation labels and shows them in the type sheet (${language})`,
+    `catalog finds directional relation labels and shows them on the full type page (${language})`,
     {
       timeout: 45_000,
     },
@@ -17,17 +17,29 @@ for (const language of ["en", "ru"] as const) {
       const server = await startMemoryWebServer();
       const page = await launchCdpPage();
       try {
-        await server.invoke("workspace.create", { name: "Relation labels", template: "product-management", language });
+        await server.invoke("workspace.create", { name: "Relation labels", template: "product-management", contentLanguage: language });
         await page.navigate(server.url);
         await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
         await page.evalJs(`localStorage.setItem("madarch.language", ${JSON.stringify(language)})`);
         const search = encodeURIComponent(labels[language][1]);
         await page.navigate(`${server.url}/?testLanguage=${language}#catalog?q=${search}`);
-        const row = 'document.querySelector("[data-testid=catalog-row-requirement] button")';
-        await page.waitFor(`Boolean(${row})`);
-        await page.evalJs(`${row}.click()`);
-        await page.waitFor(`Boolean(document.querySelector("[role=dialog] .cat-preview"))`);
-        const text = await page.evalJs<string>('document.querySelector("[role=dialog] .cat-preview").textContent');
+        const inspect = 'document.querySelector("[data-testid=catalog-row-requirement] a[href*=\\"type=requirement.list\\"]")';
+        await page.waitFor(`Boolean(${inspect})`);
+        await page.evalJs(`${inspect}.click()`);
+        await page.waitFor(`Boolean(document.querySelector('[data-testid=catalog-type-page]'))`);
+        assert.equal(await page.evalJs(`Boolean(document.querySelector('[role=dialog]'))`), false);
+        assert.equal(
+          await page.evalJs(`location.hash.includes("type=requirement.list")`),
+          true,
+          "type page must be addressable by hash",
+        );
+        await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
+        assert.equal(
+          await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`),
+          true,
+          "type page must expose open records",
+        );
+        const text = await page.evalJs<string>('document.querySelector("[data-testid=catalog-type-page]").textContent');
         for (const label of labels[language]) assert.ok(text.includes(label), label);
       } finally {
         await page.close();

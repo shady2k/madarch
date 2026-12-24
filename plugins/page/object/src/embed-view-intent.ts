@@ -6,7 +6,7 @@ interface IntentCtx {
   readonly source: ObjectRef;
   readonly saveOpName?: string;
   readonly embed: ReturnType<typeof useEmbedData>;
-  readonly toggleAbout: () => void;
+  readonly aboutHref?: string | undefined;
 }
 
 function handleViewIntent(event: UiIntent, p: IntentCtx): void {
@@ -17,8 +17,8 @@ function handleViewIntent(event: UiIntent, p: IntentCtx): void {
     void p.context
       .invoke(p.saveOpName, { source: p.source, title: event.title, settings: event.settings }, p.context.signal)
       .then(p.embed.reload);
-  } else if (event.kind === "about") {
-    p.toggleAbout();
+  } else if (event.kind === "about" && p.aboutHref && typeof window !== "undefined") {
+    window.location.hash = p.aboutHref;
   }
 }
 
