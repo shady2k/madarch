@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -128,7 +128,7 @@ function makeFixture() {
 }
 const grants = {
   "graph-storage-memory": { read: [], provide: [graphStorage] },
-  "system.graph": { read: [graphStorage], provide: [graph] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
   ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },

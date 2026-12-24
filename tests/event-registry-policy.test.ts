@@ -19,6 +19,12 @@ const EXPECTED_GRAPH_TOPICS = [
   "graph.revoked",
 ];
 
+function assertLocalizedEvent(event: (typeof GRAPH_EVENTS)[number]) {
+  assert.equal(event.slot, "event");
+  assert.ok(event.locales?.en.title, `missing en title for ${event.id ?? "?"}`);
+  assert.ok(event.locales?.ru?.title, `missing ru title for ${event.id ?? "?"}`);
+}
+
 void test("system.graph declares all 8 graph events with en/ru locales including relation.updated", () => {
   const plugin = createGraph();
   const declared = plugin.manifest.provides.flatMap((cap) => cap.extensions ?? []);
@@ -27,11 +33,7 @@ void test("system.graph declares all 8 graph events with en/ru locales including
     [...EXPECTED_GRAPH_TOPICS].sort(),
   );
   assert.equal(declared.length, GRAPH_EVENTS.length);
-  for (const event of declared) {
-    assert.equal(event.slot, "event");
-    assert.ok(event.locales?.en?.title, `missing en title for ${event.id}`);
-    assert.ok(event.locales?.ru?.title, `missing ru title for ${event.id}`);
-  }
+  for (const event of declared) assertLocalizedEvent(event);
   const relationUpdated = declared.find((e) => e.id === "relation.updated");
   assert.equal(relationUpdated?.locales?.ru?.title, "Порядок связей изменён");
 });

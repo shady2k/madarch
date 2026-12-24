@@ -8,8 +8,7 @@ import {
   type GraphStorage,
   type GraphTransaction,
   type Justification,
-  type Scope,
-} from "../packages/contracts/graph/src/index.ts";
+  type Scope,, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -135,7 +134,7 @@ async function setup(storage: GraphStorage): Promise<Graph> {
     plugins: [storagePlugin, createGraph()],
     grants: {
       "test-graph-storage": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
     },
   });
   await kernel.start();

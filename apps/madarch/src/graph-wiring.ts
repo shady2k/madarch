@@ -88,6 +88,24 @@ function manifestEventCatalog(plugins: readonly Plugin[]) {
     ),
   );
 }
+function buildGraphOps(
+  host: Host,
+  start: ReturnType<typeof buildStartWiring>,
+  owners: readonly string[],
+  eventCatalog?: () => ReturnType<typeof manifestEventCatalog>,
+) {
+  const baseOps = { resolveScope, onAccessChange: (listener: () => void) => host.subscribe(listener) };
+  return [
+    createGraphOperations(baseOps),
+    createGraphOperations({
+      ...baseOps,
+      mode: "events",
+      translation,
+      ownerPrefixes: owners,
+      ...(eventCatalog ? { eventCatalog } : {}),
+    }),
+  ] as const;
+}
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -109,16 +127,7 @@ function buildGraphWiring(
     enabled,
   );
   const sw = storageWiring(mode === "postgres");
-  const baseOps = { resolveScope, onAccessChange: (listener: () => void) => host.subscribe(listener) };
-  const owners = fillPrefixes(entities.providers);
-  const gOps = createGraphOperations(baseOps);
-  const evOps = createGraphOperations({
-    ...baseOps,
-    mode: "events",
-    translation,
-    ownerPrefixes: owners,
-    ...(eventCatalog ? { eventCatalog } : {}),
-  });
+  const [gOps, evOps] = buildGraphOps(host, start, fillPrefixes(entities.providers), eventCatalog);
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
@@ -223,6 +232,16 @@ function operationVisibility(
   };
 }
 const EMPTY_OWNERS: ReadonlySet<string> = new Set();
+function enabledEventCatalog(
+  host: Host,
+  catalogRef: { plugins: readonly Plugin[] },
+  pluginEnabled: (ws: string, id: string) => boolean,
+) {
+  const ws = host.current().workspaceId;
+  return manifestEventCatalog(
+    catalogRef.plugins.filter((p) => !ws || pluginEnabled(ws, p.manifest.id === "system.graph" ? "graph" : p.manifest.id)),
+  );
+}
 export function buildRuntimeWiring(
   host: Host,
   graphMode: "none" | "memory" | "postgres",
@@ -233,25 +252,11 @@ export function buildRuntimeWiring(
   const catalogRef: { plugins: readonly Plugin[] } = { plugins: [] };
   const policy = runtimePluginPolicy(graphMode, serve);
   const { start, graph, pluginEnabled } = composeWorkspace(host, graphMode, policy, options, () => eventCatalog());
+  const eventCatalog = () => enabledEventCatalog(host, catalogRef, pluginEnabled);
   const isPg = graphMode === "postgres";
   const workflows = (id: string) =>
     start.workspace.template(id) === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.workflows : [];
-  const eventCatalog = () =>
-    manifestEventCatalog(
-      catalogRef.plugins.filter((p) => {
-        const ws = host.current().workspaceId;
-        return !ws || pluginEnabled(ws, p.manifest.id === "system.graph" ? "graph" : p.manifest.id);
-      }),
-    );
-  const auto = automationWiring(
-    host,
-    isPg,
-    worker,
-    fillPrefixes(graph.providers),
-    workflows,
-    pluginEnabled,
-    eventCatalog,
-  );
+  const auto = automationWiring(host, isPg, worker, fillPrefixes(graph.providers), workflows, pluginEnabled, eventCatalog);
   const ruleHost = resolveRuleHost(host, isPg, override);
   const g = mergeAutomation(graph, auto);
   catalogRef.plugins = g.plugins;

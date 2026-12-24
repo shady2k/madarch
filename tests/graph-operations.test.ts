@@ -10,8 +10,7 @@ import {
   type GraphStorage,
   type GraphTransaction,
   type Justification,
-  type Scope,
-} from "../packages/contracts/graph/src/index.ts";
+  type Scope,, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -150,7 +149,7 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
     ],
     grants: {
       "graph-storage-test": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       "graph-operations": { read: [graph], provide: [graphOperations] },
       operations: { read: [graphOperations], provide: [operations] },
       mcp: { read: [], provide: [mcp] },

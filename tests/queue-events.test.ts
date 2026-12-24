@@ -44,7 +44,15 @@ void test("fail-closed: unregistered topics are rejected on emit, stage, and sub
 
 void test("fail-closed: unloading a plugin unregisters its event and blocks queued delivery", async () => {
   const { queue, drain } = createMemoryQueue();
-  const service = createEventService(queue);
+  let consumer: Parameters<typeof queue.consume>[1] | undefined;
+  const capturingQueue = {
+    ...queue,
+    consume: (channel: Parameters<typeof queue.consume>[0], handler: Parameters<typeof queue.consume>[1]) => {
+      consumer = handler;
+      return queue.consume(channel, handler);
+    },
+  };
+  const service = createEventService(capturingQueue);
   const unregister = service.registerEvent(updatedDef);
   assert.equal(service.listEvents().length, 1);
 
@@ -54,13 +62,24 @@ void test("fail-closed: unloading a plugin unregisters its event and blocks queu
     return Promise.resolve();
   });
 
-  await service.emit({ workspaceId: "alpha", topic: "updated", id: "ev-queued", payload: null });
+  const queuedEvent = { workspaceId: "alpha", topic: "updated", id: "ev-queued", payload: null };
+  await service.emit(queuedEvent);
   // Simulate plugin unload before queue delivery drains.
   unregister();
   assert.deepEqual(service.listEvents(), []);
 
-  await assert.rejects(() => drain(), /Unregistered event topic: updated/);
+  await drain();
   assert.deepEqual(delivered, []);
+  assert.ok(consumer);
+  await assert.rejects(
+    () =>
+      consumer(
+        { channel: "events", subscriptionId: "sub-1", event: queuedEvent },
+        new AbortController().signal,
+        0,
+      ),
+    /Unregistered event topic: updated/,
+  );
   assert.throws(
     () => service.emit({ workspaceId: "alpha", topic: "updated", id: "ev-after", payload: null }),
     /Unregistered event topic: updated/,
@@ -94,9 +113,11 @@ void test("duplicate event registration throws and eventsFromManifest extracts d
       },
     ],
   });
+  const [first] = extracted;
+  assert.ok(first);
   assert.equal(extracted.length, 1);
-  assert.equal(extracted[0]?.topic, "sample.created");
-  assert.equal(extracted[0]?.owner, "sample");
-  assert.equal(extracted[0]?.triggerable, true);
-  assert.equal(extracted[0]?.locales.ru?.title, "Пример создан");
+  assert.equal(first.topic, "sample.created");
+  assert.equal(first.owner, "sample");
+  assert.equal(first.triggerable, true);
+  assert.equal(first.locales.ru?.title, "Пример создан");
 });

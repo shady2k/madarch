@@ -145,7 +145,7 @@ async function checkSheetAndFilters(el: HTMLElement) {
   const groups = el.querySelectorAll('[role="group"]');
   assert.equal(groups.length, 2);
   assert.equal(groups[0]?.querySelectorAll("button").length, 8);
-  assert.equal(groups[1]?.querySelectorAll("button").length, 6);
+  assert.equal(groups[1]?.querySelectorAll("button").length, 7);
   const details = [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Детали");
   assert.ok(details);
   details.focus();
