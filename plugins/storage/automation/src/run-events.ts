@@ -9,6 +9,11 @@ const topics = {
   finished: "automation.run.finished",
   cancelled: "automation.run.cancelled",
 } as const;
+const titles = {
+  started: "Запуск автоматизации запущен",
+  finished: "Запуск автоматизации завершён",
+  cancelled: "Запуск автоматизации отменён",
+} as const;
 
 export const runEvents = Object.entries(topics).map(([key, id]) => ({
   slot: "event",
@@ -16,7 +21,10 @@ export const runEvents = Object.entries(topics).map(([key, id]) => ({
   eventVersion: version,
   payloadSchema: runEventPayload,
   triggerable: false,
-  locales: { en: { title: `Automation run ${key}` } },
+  locales: {
+    en: { title: `Automation run ${key}` },
+    ru: { title: titles[key as keyof typeof titles] },
+  },
 }));
 
 export function persistedTransition(storage: Storage, events?: PlatformEvents) {

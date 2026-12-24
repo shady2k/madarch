@@ -6,7 +6,7 @@ export const graphCommitted = {
   id: "graph.committed",
   eventVersion: "1.0.0",
   payloadSchema: graphCommitPayload,
-  locales: { en: { title: "Graph transaction committed" } },
+  locales: { en: { title: "Graph transaction committed" }, ru: { title: "Транзакция графа подтверждена" } },
 } as const;
 
 export function stageGraphCommit(events: PlatformEvents, handle: symbol, workspaceId: string, requestId: string) {
