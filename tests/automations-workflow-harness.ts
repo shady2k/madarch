@@ -80,6 +80,22 @@ const fillOp: OperationDescriptor = {
     locales: { en: { source: "Git revision", mode: "Mode", kinds: "Entity types" }, ru: {} },
   },
 };
+const kindOp: OperationDescriptor = {
+  name: "task.list",
+  owner: "task",
+  description: "List tasks",
+  entityKind: "task",
+  locales: { en: { title: "List tasks" }, ru: { title: "Список задач" } },
+  collection: {
+    space: "RAW_SPACE",
+    label: "Tasks",
+    columns: [],
+    locales: {
+      en: { label: "Tasks", description: "Task records", space: "Entities" },
+      ru: { label: "Задачи", description: "Записи задач", space: "Сущности" },
+    },
+  },
+};
 const ops: OperationDescriptor[] = [
   { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
   { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
@@ -89,6 +105,7 @@ const ops: OperationDescriptor[] = [
   { name: "connections.list", owner: "fill", description: "Connections" },
   { name: "workspace.current", owner: "workspace", description: "Workspace" },
   fillOp,
+  kindOp,
 ];
 export function makeRule(trigger: unknown, name = "Fill from sources", ruleId = "fill-from-sources") {
   return { ruleId, revision: "r1", name, enabled: true, trigger, operation: "fill.run" };
@@ -136,6 +153,13 @@ export async function setSelectValue(select: HTMLSelectElement, value: string) {
   await SharedReact.act(() => {
     select.value = value;
     select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+export async function setInputValue(input: HTMLInputElement, value: string) {
+  await SharedReact.act(async () => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
   });
 }
 export async function clickButton(host: HTMLElement, pattern: RegExp) {

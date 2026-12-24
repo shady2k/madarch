@@ -90,6 +90,7 @@ export function createGitSource(directory?: string, options: GitConnectionOption
           title: { en: "Git repository", ru: "Git-репозиторий" },
           field: { en: "Repository path or HTTPS/SSH URL", ru: "Путь к репозиторию или HTTPS/SSH URL" },
         },
+        supportsRevision: true,
         snapshot(selection, signal) {
           if (!directory) throw new Error("No configured Git source");
           return snapshot(resolve(directory), selection, signal);

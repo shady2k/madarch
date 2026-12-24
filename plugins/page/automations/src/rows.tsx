@@ -21,8 +21,7 @@ export function ruleDescription(r: Row, b: Bindings, ctx?: UiComponentContext): 
   const [rf, tf] = [b.ruleFields, b.triggerFields];
   const trig = rf ? record(r[rf.trigger]) : undefined;
   const sched = [fText(trig, tf?.cron), fText(trig, tf?.timeZone)].filter(Boolean).join(" · ");
-  const triggerText = fText(trig, tf?.topic) || sched;
-  if (!triggerText) return t("row-manual");
+  const triggerText = fText(trig, tf?.topic) || sched || t("row-manual");
   return [triggerText, operationTitle(ctx, fText(r, rf?.operation))].filter(Boolean).join(" → ");
 }
 type EmptyProps = {

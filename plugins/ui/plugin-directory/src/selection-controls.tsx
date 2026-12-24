@@ -14,8 +14,14 @@ type Props = {
   readonly totalCount: number;
   readonly onSelectAll: () => void;
   readonly onClear: () => void;
+  readonly disabled: boolean;
 };
-function SelectionSearch({ context, query, onQuery }: Pick<Props, "context" | "query" | "onQuery">): ReactElement {
+function SelectionSearch({
+  context,
+  query,
+  onQuery,
+  disabled,
+}: Pick<Props, "context" | "query" | "onQuery" | "disabled">): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
   return (
     <Input
@@ -23,6 +29,7 @@ function SelectionSearch({ context, query, onQuery }: Pick<Props, "context" | "q
       aria-label={t("search")}
       placeholder={t("search")}
       value={query}
+      disabled={disabled}
       onChange={(event) => {
         onQuery(event.target.value);
       }}
@@ -33,10 +40,15 @@ function SelectionActions(props: Props): ReactElement {
   const Button = props.context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button size="sm" variant="outline" onClick={props.onSelectAll} disabled={props.totalCount === 0}>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={props.onSelectAll}
+        disabled={props.disabled || props.totalCount === 0}
+      >
         {t("select-all")}
       </Button>
-      <Button size="sm" variant="ghost" onClick={props.onClear} disabled={props.selectedCount === 0}>
+      <Button size="sm" variant="ghost" onClick={props.onClear} disabled={props.disabled || props.selectedCount === 0}>
         {t("clear-selection")}
       </Button>
       <p role="status" className="m-0 ml-auto text-small text-secondary">
@@ -48,7 +60,7 @@ function SelectionActions(props: Props): ReactElement {
 export function SelectionControls(props: Props): ReactElement {
   return (
     <div className="grid gap-2">
-      <SelectionSearch context={props.context} query={props.query} onQuery={props.onQuery} />
+      <SelectionSearch context={props.context} query={props.query} onQuery={props.onQuery} disabled={props.disabled} />
       <SelectionActions {...props} />
     </div>
   );
@@ -58,6 +70,7 @@ type ResultProps = {
   readonly groups: UiPluginDirectoryProps["groups"];
   readonly selectedSet: ReadonlySet<string>;
   readonly onToggle?: ((id: string) => void) | undefined;
+  readonly disabled: boolean;
   readonly emptyMessage: string;
 };
 function SelectionGroup({
@@ -65,6 +78,7 @@ function SelectionGroup({
   group,
   selectedSet,
   onToggle,
+  disabled,
 }: Omit<ResultProps, "groups" | "emptyMessage"> & {
   readonly group: UiPluginDirectoryProps["groups"][number];
 }): ReactElement {
@@ -81,6 +95,7 @@ function SelectionGroup({
               item={item}
               checked={selectedSet.has(item.id)}
               onToggle={onToggle}
+              disabled={disabled}
             />
           ))}
         </ul>
@@ -105,6 +120,7 @@ export function SelectionResults(props: ResultProps): ReactElement {
           group={group}
           selectedSet={props.selectedSet}
           onToggle={props.onToggle}
+          disabled={props.disabled}
         />
       ))}
     </>

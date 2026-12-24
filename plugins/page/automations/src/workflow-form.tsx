@@ -142,6 +142,11 @@ export function WorkflowForm(props: FormProps) {
   const disabled = formDisabled(page, settings, b, rule);
   const ready = canSubmit(disabled, formInvalid(state, source));
   const [label, formLabel] = formLabels(settings);
+  const action = (
+    <Button type="submit" disabled={!ready}>
+      {label}
+    </Button>
+  );
   if (!available(ctx, state.op)) return null;
   return (
     <Form
@@ -159,10 +164,9 @@ export function WorkflowForm(props: FormProps) {
         disabled={disabled}
       />
       <SourceSection ctx={ctx} control={source.control} disabled={disabled} />
+      {!settings && action}
       <DispatchFields ctx={ctx} schema={source.schema} input={state.input} change={state.change} disabled={disabled} />
-      <Button type="submit" disabled={!ready}>
-        {label}
-      </Button>
+      {settings && action}
     </Form>
   );
 }

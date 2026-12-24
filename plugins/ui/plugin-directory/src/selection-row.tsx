@@ -63,11 +63,13 @@ export function SelectionRow({
   item,
   checked,
   onToggle,
+  disabled,
 }: {
   readonly context: Ctx;
   readonly item: UiPluginDirectoryItem;
   readonly checked: boolean;
   readonly onToggle?: ((id: string) => void) | undefined;
+  readonly disabled?: boolean;
 }): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
   return (
@@ -77,6 +79,7 @@ export function SelectionRow({
           type="checkbox"
           className="mt-0.5 shrink-0"
           checked={checked}
+          disabled={disabled === true}
           aria-label={item.label}
           onChange={() => {
             onToggle?.(item.id);

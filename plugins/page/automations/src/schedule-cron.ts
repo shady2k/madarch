@@ -55,9 +55,10 @@ export function parseSimple(cron: string): SimpleCron | undefined {
   if (!days || !validClock(hour, minute, days)) return undefined;
   return { hour, minute, days };
 }
-function daysCron(days: readonly number[]): string {
+function daysCron(days: readonly number[]): string | undefined {
   const sorted = [...new Set(days)].sort((a, b) => a - b);
-  if (!sorted.length || sorted.length === 7) return "*";
+  if (!sorted.length) return undefined;
+  if (sorted.length === 7) return "*";
   const ranges: string[] = [];
   let start = sorted[0] ?? 1;
   let prev = start;
@@ -76,5 +77,7 @@ function daysCron(days: readonly number[]): string {
 export function buildCron(time: string, days: readonly number[]): string | undefined {
   const [hour, minute] = time.split(":").map(Number);
   if (!Number.isInteger(hour) || !Number.isInteger(minute)) return undefined;
-  return `${String(minute)} ${String(hour)} * * ${daysCron(days)}`;
+  const dow = daysCron(days);
+  if (!dow) return undefined;
+  return `${String(minute)} ${String(hour)} * * ${dow}`;
 }

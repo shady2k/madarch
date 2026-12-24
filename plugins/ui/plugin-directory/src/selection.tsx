@@ -44,6 +44,7 @@ export function SelectionDirectory({
   const all = allIds(groups);
   const shown = visibleGroups(groups, query.trim().toLowerCase());
   const handlers = selectionHandlers(input, allIds(shown), selected, selectedSet);
+  const disabled = input.disabled === true;
   return (
     <div className="grid min-w-0 gap-3">
       {input.controls as ReactNode}
@@ -55,12 +56,14 @@ export function SelectionDirectory({
         totalCount={all.length}
         onSelectAll={handlers.selectVisible}
         onClear={handlers.clear}
+        disabled={disabled}
       />
       <SelectionResults
         context={context}
         groups={shown}
         selectedSet={selectedSet}
         onToggle={input.onToggle}
+        disabled={disabled}
         emptyMessage={input.emptyMessage ?? t("no-match")}
       />
     </div>

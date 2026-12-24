@@ -72,5 +72,6 @@
   "cron-example": "Example: 0 9 * * 1-5 — weekdays at 09:00",
   "next-runs": "Next runs",
   "next-runs-empty": "No upcoming runs",
-  "preview-error": "Could not preview the schedule"
+  "preview-error": "Could not preview the schedule",
+  "types-group": "Types"
 }

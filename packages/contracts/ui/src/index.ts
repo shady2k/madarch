@@ -2,7 +2,6 @@ export type { DispatchField, OperationDispatch } from "@madarch/contract-operati
 export type {
   UiPluginDependency,
   UiPluginDirectoryItem,
-  UiPluginDirectoryMode,
   UiPluginDirectoryProps,
   UiPluginSwitchProps,
   UiPluginSwitchState,

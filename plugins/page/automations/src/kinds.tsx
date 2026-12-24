@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { localization, messages } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
 import {
   ownerPresentation,
   type UiAlertProps,
@@ -26,7 +27,7 @@ function kindEntry(op: Op): KindEntry | undefined {
     kind: entityKind,
     label: localized(op, "label") ?? localized(op, "menu") ?? collection.label,
     description,
-    space: collection.space || "types",
+    space: localized(op, "space") ?? t("types-group"),
   };
 }
 function kindEntries(operations: readonly Op[], selected: readonly string[]): KindEntry[] {
@@ -36,7 +37,7 @@ function kindEntries(operations: readonly Op[], selected: readonly string[]): Ki
     if (entry && !found.has(entry.kind)) found.set(entry.kind, entry);
   }
   for (const kind of selected) {
-    if (!found.has(kind)) found.set(kind, { kind, label: kind, description: "", space: "types" });
+    if (!found.has(kind)) found.set(kind, { kind, label: kind, description: "", space: t("types-group") });
   }
   return [...found.values()];
 }
@@ -121,6 +122,7 @@ export function KindsField({ ctx, label, value, change, disabled }: Props) {
       {about ? <Alert>{about}</Alert> : null}
       <Directory
         mode="selection"
+        disabled={disabled}
         groups={groups}
         selected={state.selected}
         onToggle={actions.toggle}

@@ -36,15 +36,14 @@ export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label"
   readonly testId?: string;
 }
 
-export type UiPluginDirectoryMode = "plugins" | "selection";
-
 export interface UiPluginDirectoryProps {
   readonly groups: readonly {
     readonly id: string;
     readonly title?: string;
     readonly items: readonly UiPluginDirectoryItem[];
   }[];
-  readonly mode?: UiPluginDirectoryMode;
+  readonly mode?: "plugins" | "selection";
+  readonly disabled?: boolean;
   readonly selected?: readonly string[];
   readonly onToggle?: (id: string) => void;
   readonly onSelectAll?: (ids: readonly string[]) => void;

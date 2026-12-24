@@ -68,7 +68,7 @@ function Rows({ ctx, b, page }: ViewProps) {
     page.setFilter(false);
   };
   if (!all.length) return <EmptyState context={ctx} tab={page.tab} filtered={false} reset={reset} />;
-  const shown = all.filter((row) => visible(row, page, b));
+  const shown = all.filter((row) => visible(row, page, b, ctx));
   const FilterBar = ctx.component("ui.filter-bar");
   const count = t("count", { shown: String(shown.length), total: String(all.length) });
   return (

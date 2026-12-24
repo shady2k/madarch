@@ -10,7 +10,7 @@ import {
 } from "./automations-workflow-harness.ts";
 
 const sources = [
-  { id: "git", displayName: "Git repo", connectorId: "source.git", branch: "main", commit: "abc" },
+  { id: "git", displayName: "Git repo", connectorId: "source.git", supportsRevision: true },
   { id: "tree", displayName: "Worktree", connectorId: "source.worktree" },
 ];
 const invoke = repliesInvoke({

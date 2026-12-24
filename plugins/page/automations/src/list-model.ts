@@ -1,3 +1,4 @@
+import type { UiComponentContext } from "@madarch/contract-ui";
 import {
   fText,
   isCancellable,
@@ -11,10 +12,10 @@ import {
 } from "./rows.tsx";
 import type { Page } from "./model.ts";
 
-export function visible(row: Row, page: Page, b: Bindings): boolean {
+export function visible(row: Row, page: Page, b: Bindings, ctx: UiComponentContext): boolean {
   const isRule = page.tab === "rules";
   const active = isRule ? isRuleEnabled(b, row) : isCancellable(b, runStatusOf(b, row));
-  const hay = [fText(row, isRule ? b.ruleFields?.name : b.runFields?.name), isRule ? ruleDescription(row, b) : ""]
+  const hay = [fText(row, isRule ? b.ruleFields?.name : b.runFields?.name), isRule ? ruleDescription(row, b, ctx) : ""]
     .join(" ")
     .toLowerCase();
   return (!page.filter || active) && hay.includes(page.query.trim().toLowerCase());

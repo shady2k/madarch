@@ -54,13 +54,14 @@ const groups: UiPluginDirectoryProps["groups"] = [
   { id: "extra", title: "Extra types", items: [{ id: "gamma", label: "Gamma type" }] },
 ];
 
-function SelectionFixture() {
-  const [selected, setSelected] = useState<string[]>([]);
+function SelectionFixture({ disabled = false, initial = [] }: { disabled?: boolean; initial?: string[] }) {
+  const [selected, setSelected] = useState<string[]>(initial);
   return (
     <PluginDirectory
       context={context}
       props={{
         mode: "selection",
+        disabled,
         groups,
         selected,
         onToggle: (id) => {
@@ -88,14 +89,14 @@ function findButton(host: HTMLElement, label: string) {
   expect(button).toBeDefined();
   return button;
 }
-function renderSelection() {
+function renderSelection(props: { disabled?: boolean; initial?: string[] } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   act(() => {
     root.render(
       <UiRuntimeContext.Provider value={context}>
-        <SelectionFixture />
+        <SelectionFixture {...props} />
       </UiRuntimeContext.Provider>,
     );
   });
@@ -151,6 +152,28 @@ test("selection mode searches, counts, selects all, clears, and toggles without 
     checkSearchAndSelectAll(host);
     checkToggles(host);
     checkAbout(host);
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  }
+});
+test("selection mode passes disabled to search, actions, and type toggles", () => {
+  const { host, root } = renderSelection({ disabled: true, initial: ["alpha"] });
+  try {
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]');
+    const alpha = host.querySelector<HTMLInputElement>('input[aria-label="Alpha type"]');
+    const selectAll = findButton(host, "Select all");
+    const clear = findButton(host, "Clear selection");
+    expect(search?.disabled).toBe(true);
+    expect(alpha?.disabled).toBe(true);
+    expect(selectAll?.disabled).toBe(true);
+    expect(clear?.disabled).toBe(true);
+    act(() => {
+      alpha?.click();
+    });
+    expect(host.textContent).toContain("1 of 3 selected");
   } finally {
     act(() => {
       root.unmount();

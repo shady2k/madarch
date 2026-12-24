@@ -24,13 +24,11 @@ function useScheduleState(cron: string, change: (cron: string) => void) {
   }, [cron]);
   const updateDays = (next: number[]) => {
     setDays(next);
-    const nextCron = buildCron(time, next);
-    if (nextCron) change(nextCron);
+    change(buildCron(time, next) ?? "");
   };
   const updateTime = (next: string) => {
     setTime(next);
-    const nextCron = buildCron(next, days);
-    if (nextCron) change(nextCron);
+    change(buildCron(next, days) ?? "");
   };
   return { time, days, updateDays, updateTime };
 }

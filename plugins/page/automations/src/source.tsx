@@ -70,8 +70,7 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
     disabled,
   );
 }
-const hasText = (value: unknown) => typeof value === "string" && value.trim() !== "";
-const hasRevision = (row: Row | undefined) => Boolean(row) && (hasText(row?.branch) || hasText(row?.commit));
+const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;
 type Selection = NonNullable<OperationDispatch["sourceSelection"]>;
 function pickSelected(sources: readonly Row[] | null | undefined, selection: Selection, input: Row): Row | undefined {
   const id = fieldValue(input, selection.path);
