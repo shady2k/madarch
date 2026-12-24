@@ -7,7 +7,16 @@ const isNodeEvent = (event: Events[number]): boolean => {
   const payload = event.payload as { kind?: unknown } | undefined;
   return payload?.kind === "node";
 };
-export const stageAutomationEvents = (broker: Queue, handle: symbol, events: Events) => {
+export const stageAutomationEvents = (
+  broker: Queue,
+  handle: symbol,
+  events: Events,
+  isRegistered?: (topic: string) => boolean,
+) => {
+  if (!isRegistered) throw new Error("Event registry unavailable for automation staging");
+  for (const entry of events) {
+    if (!isRegistered(entry.topic)) throw new Error(`Unregistered event topic: ${entry.topic}`);
+  }
   const toQueue = ({ id, workspaceId, topic, payload, audit }: Events[number]) => ({
     id,
     workspaceId,

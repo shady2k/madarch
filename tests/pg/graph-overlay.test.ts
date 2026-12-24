@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, type Graph, type Scope } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type Graph, type Scope, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -11,7 +11,7 @@ import { NO_ABORT, PG_URL } from "./pg-helpers.ts";
 const GRANTS = {
   postgres: { read: [], provide: [storage] },
   "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
-  "system.graph": { read: [graphStorage], provide: [graph] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
 } as const;
 const DIGEST = "b".repeat(64);
 const field = (value: string, origin: "ai" | "manual") => ({

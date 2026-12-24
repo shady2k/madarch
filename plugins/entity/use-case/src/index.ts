@@ -3,7 +3,7 @@ import { validateDiagramFields } from "./diagram-fields.ts";
 import { schema } from "./schema.ts";
 import { createInput, updateSchema } from "./update.operation-schemas.ts";
 
-const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true });
+const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true, batching: false });
 export { entityUseCase };
 
 type Provider = NonNullable<typeof entityUseCase.type>;

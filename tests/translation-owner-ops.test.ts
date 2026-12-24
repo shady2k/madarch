@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import {
   operations,
   type OperationContext,
@@ -58,7 +58,7 @@ const grants = {
   "graph-storage-memory": { read: [], provide: [graphStorage] },
   "system.graph": {
     read: [graphStorage],
-    provide: [graph],
+    provide: [{ ...graph, extensions: GRAPH_EVENTS }],
   },
   "graph-operations": { read: [graph], provide: [graphOperations] },
   "events-operations": {

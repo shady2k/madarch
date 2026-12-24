@@ -89,9 +89,27 @@ function createStore(svc: Storage): AutomationStore {
   };
 }
 
+const AUTOMATION_EVENTS = [
+  {
+    slot: "event",
+    id: "automation.queued",
+    description: "An automation run was queued for execution",
+    triggerable: false,
+    locales: {
+      en: { title: "Run queued", description: "An automation run was queued for execution" },
+      ru: { title: "Запуск поставлен в очередь" },
+    },
+  },
+] as const;
+
 export function createPostgresAutomationStorage(): Plugin {
   return {
-    manifest: { version: "0.1.0", id: "automation-storage-postgres", requires: [storage], provides: [automationStore] },
+    manifest: {
+      version: "0.1.0",
+      id: "automation-storage-postgres",
+      requires: [storage],
+      provides: [{ ...automationStore, extensions: AUTOMATION_EVENTS }],
+    },
     async setup(ctx) {
       const svc = ctx.get(storage);
       if (!svc) throw new Error("Storage service unavailable");

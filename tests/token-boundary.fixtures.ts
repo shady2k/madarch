@@ -128,7 +128,8 @@ function writeValid(write: (file: string, content: string) => void): void {
   write(
     sdk,
     `export type ServiceToken<T> = { readonly name: string; readonly version: string; readonly type?: T };
-    export interface PluginManifest { id: string; version: string; requires: readonly ServiceToken<unknown>[]; provides: readonly ServiceToken<unknown>[]; }`,
+    type Capability = Pick<ServiceToken<unknown>, "name" | "version"> & { extensions?: readonly string[] };
+    export interface PluginManifest { id: string; version: string; requires: readonly Capability[]; provides: readonly Capability[]; optional?: readonly Capability[]; }`,
   );
   write(
     graph,
@@ -151,6 +152,47 @@ function writeValid(write: (file: string, content: string) => void): void {
      export const manifest = { provides: ["slot"], requires: [graph], optional: ["operations"] };
      export const module = { slot: "page", version: "1.0.0" };
      export const metadata = { name: "foo" };`,
+  );
+}
+
+function checkManifestReferences(root: string, write: (file: string, content: string) => void): void {
+  const file = "plugins/data/example/src/manifest.ts";
+  write(
+    file,
+    `import { graph } from "../../../../${graph}";
+    import type { PluginManifest, ServiceToken } from "../../../../${sdk}";
+    export const manifest: PluginManifest = {
+      id: "fixture", version: "1.0.0",
+      provides: [{ ...graph, extensions: ["event"] }],
+      requires: [{ ...graph }], optional: [{ name: graph.name, version: graph.version }],
+    };
+    export const fake = { provides: [{ ...graph }] };
+    export const duplicate: ServiceToken<unknown> = { ...graph };
+    export const nested = { ...manifest, provides: [{ ...graph } satisfies ServiceToken<unknown>] } satisfies PluginManifest;`,
+  );
+  const app = "apps/example/src/grants.ts";
+  write(
+    app,
+    `import { graph } from "../../../${graph}";
+    export const wiring = { grants: { plugin: { provide: [{ ...graph, extensions: [] }] } } };
+    export const fake = { grants: { plugin: { provide: [{ ...graph, name: graph.name }] } } };`,
+  );
+  assert.deepEqual(
+    checkTokenBoundary(root)
+      .filter((v) => v.file === app)
+      .map(({ rule, line }) => [rule, line]),
+    [["G2/no-token-copy", 3]],
+  );
+  write(app, "");
+  assert.deepEqual(
+    checkTokenBoundary(root)
+      .filter((v) => v.file === file)
+      .map(({ rule, line }) => [rule, line]),
+    [
+      ["G2/no-token-copy", 8],
+      ["G2/no-token-copy", 9],
+      ["G2/no-token-copy", 10],
+    ],
   );
 }
 
@@ -183,6 +225,8 @@ export function runTokenBoundaryFixtures(): void {
   try {
     writeValid(write);
     assert.deepEqual(checkTokenBoundary(root), []);
+    checkManifestReferences(root, write);
+    write("plugins/data/example/src/manifest.ts", "");
     checkVersionForms(root, write);
     checkWrappedVersions(root, write);
     checkViolations(root, write);

@@ -1,4 +1,4 @@
-import { useId, type ReactElement } from "react";
+import { Fragment, useId, type MouseEvent, type ReactElement } from "react";
 import {
   cn,
   objectHrefForOperation,
@@ -44,20 +44,29 @@ export function RecordOpenButton(p: {
   );
 }
 
-export function RowSwitch({ toggle }: { readonly toggle: UiRowToggle }): ReactElement {
+export function RowSwitch({
+  context,
+  toggle,
+}: {
+  readonly context: UiComponentContext;
+  readonly toggle: UiRowToggle;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <button
+    <Button
+      variant="ghost"
+      size="content"
       type="button"
       role="switch"
       aria-checked={toggle.checked}
       aria-label={toggle.label}
-      disabled={toggle.disabled}
+      disabled={toggle.disabled ?? false}
       onClick={(e) => {
-        e.stopPropagation();
+        (e as MouseEvent<HTMLButtonElement>).stopPropagation();
         toggle.onChange(!toggle.checked);
       }}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors",
+        "relative inline-flex h-5! w-9 shrink-0 cursor-pointer items-center rounded-full! border transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-50",
         toggle.checked ? "border-action-bg bg-action-bg" : "border-[var(--border-strong)] bg-[var(--surface-subtle)]",
       )}
@@ -68,7 +77,7 @@ export function RowSwitch({ toggle }: { readonly toggle: UiRowToggle }): ReactEl
           toggle.checked ? "translate-x-4 bg-action-ink" : "translate-x-0.5 bg-[var(--text-secondary)]",
         )}
       />
-    </button>
+    </Button>
   );
 }
 
@@ -78,6 +87,19 @@ function actionA11yProps(action: UiRowAction, reasonId: string, hasReason: boole
     ...(action.ariaLabel ? { "aria-label": action.ariaLabel } : {}),
     ...(hasReason ? { "aria-describedby": reasonId } : action.title ? { title: action.title } : {}),
   };
+}
+
+function rowActionTarget(action: UiRowAction) {
+  const handler = action.onClick;
+  return handler
+    ? {
+        type: "button" as const,
+        onClick: (e: unknown) => {
+          const target = (e as { currentTarget?: HTMLElement | null } | null | undefined)?.currentTarget ?? null;
+          handler(target);
+        },
+      }
+    : { href: action.href };
 }
 
 function RowActionItem({
@@ -90,18 +112,15 @@ function RowActionItem({
   const Button = context.component<UiButtonProps>("ui.button");
   const reasonId = useId();
   const reason = action.disabled && action.title ? action.title : undefined;
+  const targetProps = rowActionTarget(action);
   return (
     <div className="inline-flex flex-col items-start gap-0.5">
       <Button
-        type="button"
+        {...targetProps}
         variant={action.variant ?? "outline"}
         size="sm"
         {...actionA11yProps(action, reasonId, Boolean(reason))}
         className="shrink-0 whitespace-nowrap"
-        onClick={(e: unknown) => {
-          const target = (e as { currentTarget?: HTMLElement | null } | null | undefined)?.currentTarget ?? null;
-          action.onClick(target);
-        }}
       >
         {action.label}
       </Button>
@@ -293,7 +312,7 @@ function MobileRowTop(
   return (
     <div className="flex min-w-0 items-center justify-between gap-3">
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        {p.controls?.toggle ? <RowSwitch toggle={p.controls.toggle} /> : null}
+        {p.controls?.toggle ? <RowSwitch context={p.context} toggle={p.controls.toggle} /> : null}
         <MobileTitle {...p} primary={p.primary} controls={p.controls} />
       </div>
       {p.showInspect ? <MobileInspectBtn {...p} column={p.primary} /> : null}
@@ -320,7 +339,10 @@ const mobilePrimary = (p: MobileRowProps): string => p.presentation.titleField ?
 
 function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRowControls | undefined }): ReactElement {
   const primary = mobilePrimary(p);
-  const secondary = p.columns.filter((column) => column !== primary).slice(0, 3);
+  const remaining = p.columns.filter((column) => column !== primary);
+  const secondary = p.presentation.mobileColumns.size
+    ? remaining.filter((column) => p.presentation.mobileColumns.has(column.toLowerCase()))
+    : remaining.slice(0, 3);
   const actions = p.controls?.actions ?? [];
   const subtitle = p.controls?.subtitle;
   return (
@@ -344,15 +366,29 @@ function MobileRecordRow(p: MobileRowProps): ReactElement {
     </div>
   );
 }
-export function MobileRecordList({ rows, ...rest }: MobileListProps): ReactElement {
+export function MobileRecordList({
+  rows,
+  separators,
+  ...rest
+}: MobileListProps & { readonly separators: readonly unknown[] }): ReactElement {
   return (
     <div
       className="flex min-w-0 w-full flex-col divide-y divide-line border-y border-line"
       data-testid="mobile-record-list"
     >
-      {rows.map((row, idx) => (
-        <MobileRecordRow key={rowKey(row, rest.idField, idx)} {...rest} row={row} />
-      ))}
+      {rows.map((row, idx) => {
+        const separator = separators[idx];
+        return (
+          <Fragment key={rowKey(row, rest.idField, idx)}>
+            {typeof separator === "string" ? (
+              <h2 className="m-0 px-1 py-2 text-small font-semibold text-secondary" data-testid="collection-day">
+                {separator}
+              </h2>
+            ) : null}
+            <MobileRecordRow {...rest} row={row} />
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

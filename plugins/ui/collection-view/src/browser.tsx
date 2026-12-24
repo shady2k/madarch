@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from "react";
 import {
   type QuerySort,
+  type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiReactComponentProps,
@@ -10,6 +11,7 @@ import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
 import { FilterPanel, SortPanel } from "./panels.tsx";
 import { PaginationBar } from "./save-bar.tsx";
 import { ContentView } from "./views.tsx";
+import { t } from "./messages.ts";
 
 function resolveColumns(raw: UiCollectionViewProps, settings: ViewSpec): readonly string[] {
   if (settings.columns?.length) return settings.columns;
@@ -79,6 +81,46 @@ interface BodyProps {
   readonly onClose: () => void;
 }
 
+function CollectionEmpty({
+  context,
+  empty,
+}: {
+  context: UiComponentContext;
+  empty: NonNullable<UiCollectionViewProps["empty"]>;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div role="status" className="flex flex-col items-start gap-1.5 py-8">
+      <p className="m-0 text-body font-medium text-ink">{empty.title}</p>
+      {empty.description ? <p className="m-0 text-small text-secondary">{empty.description}</p> : null}
+      {empty.reset ? (
+        <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
+          {t("reset-filters")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function CursorMore({ context, raw }: Pick<BodyProps, "context" | "raw">) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const cursor = raw.pagination?.nextCursor;
+  if (!cursor || !raw.allowed.includes("load-more")) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="mt-3 self-start"
+      disabled={raw.state.busy}
+      onClick={() => {
+        raw.onIntent({ kind: "load-more", cursor });
+      }}
+    >
+      {t("load-more")}
+    </Button>
+  );
+}
+
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
   const onSort = (f: string) => {
@@ -99,8 +141,12 @@ function CollectionBody(p: BodyProps): ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
       <div className="min-w-0 flex-1">
-        <ContentView context={p.context} raw={raw} settings={settings} columns={p.columns} onSort={onSort} />
-        <PaginationBar {...pageProps} />
+        {raw.empty && !raw.data.rows.length ? (
+          <CollectionEmpty context={p.context} empty={raw.empty} />
+        ) : (
+          <ContentView context={p.context} raw={raw} settings={settings} columns={p.columns} onSort={onSort} />
+        )}
+        {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
       </div>
       {p.showInspector ? <InspectorSlot {...inspProps} /> : null}
     </div>

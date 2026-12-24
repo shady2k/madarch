@@ -58,8 +58,12 @@ export const readOutcome = (r: unknown) => {
   const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;
   return o === "committed" || o === "rolled_back" || o === "unknown" ? o : undefined;
 };
+const committedCount = (out: string, n: unknown) =>
+  out === "committed" && typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 const abortReceipt = (out: "committed" | "rolled_back", res: unknown) => {
   const v = (res as { value?: unknown }).value as Record<string, unknown> | undefined;
+  const n = committedCount(out, v?.["changedCount"]);
+  if (n !== undefined) return Object.freeze({ outcome: out, changedCount: n });
   const has = out === "committed" && Boolean(v && Object.hasOwn(v, "unchanged") && typeof v.unchanged === "boolean");
   return Object.freeze(has ? { outcome: out, unchanged: v?.unchanged } : { outcome: out });
 };
