@@ -104,6 +104,22 @@ async function checkListPanels(page: CdpPage) {
   assert.ok(await page.evalJs(`${aboutType}.textContent.includes('About type')`));
 }
 
+async function checkScrollReturn(page: CdpPage) {
+  const scroll = `document.querySelector('.shell-scroll')`;
+  const row = `document.querySelector('main tbody tr:last-child button')`;
+  const back = `document.querySelector('main a[href*="view.query"]')`;
+  const before = await page.evalJs<number>(`(() => {
+    ${scroll}.scrollTop = ${scroll}.scrollHeight;
+    const top = ${scroll}.scrollTop;
+    ${row}.click();
+    return top;
+  })()`);
+  assert.ok(before > 0);
+  await page.waitFor(`!!${back}`);
+  await page.evalJs(`${back}.click()`);
+  await page.waitFor(`!!${row} && ${scroll}.scrollTop === ${String(before)}`);
+}
+
 async function exerciseRepositoryList(page: CdpPage) {
   const count = `document.querySelector('[data-testid="view-count"]')?.textContent`;
   await page.waitFor(`${count}?.includes('205')`);
@@ -141,6 +157,7 @@ void test("repository query stays a list on empty, single and large results", { 
     }
     await openRepositoryList(page, server.url);
     await checkListPanels(page);
+    await checkScrollReturn(page);
     await exerciseRepositoryList(page);
   } finally {
     await page.close();

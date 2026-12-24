@@ -24,6 +24,7 @@ export interface UiTabState {
   readonly search?: string;
   readonly scrollTop?: number;
   readonly collection?: {
+    readonly scrollTop?: number;
     readonly search: string;
     readonly offset: number;
     readonly viewKey?: string;

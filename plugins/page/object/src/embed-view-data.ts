@@ -130,19 +130,24 @@ function initialEmbedQuery(p: EmbedDataArgs, viewKey: string | undefined): Embed
 function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string | undefined, data: RowsResult | null) {
   const initialQuery = useRef(query);
   const { setTabState, scroll } = p.context;
-  const restoreTop = useRef(p.list ? p.context.tabState?.scrollTop : undefined);
-  const persist = useEffectEvent(() => {
+  const saved = p.context.tabState?.collection;
+  const restoreTop = useRef(p.list && saved?.viewKey === viewKey ? saved?.scrollTop : undefined);
+  const remember = (scrollTop?: number) => {
     if (!p.list) return;
     const { search, offset, settings, active } = query;
     setTabState?.({
       collection: {
         search,
         offset,
+        ...(scrollTop !== undefined ? { scrollTop } : {}),
         ...(viewKey ? { viewKey } : {}),
         ...(settings ? { settings } : {}),
         ...(active ? { active } : {}),
       },
     });
+  };
+  const persist = useEffectEvent(() => {
+    remember();
   });
   useEffect(() => {
     if (query !== initialQuery.current) persist();
@@ -152,6 +157,9 @@ function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string 
     scroll.to(restoreTop.current);
     restoreTop.current = undefined;
   }, [data, scroll]);
+  return () => {
+    remember(scroll?.top());
+  };
 }
 
 function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
@@ -182,12 +190,12 @@ export function useEmbedData(p: EmbedDataArgs) {
   const viewKey = target?.kind === "object" ? target.view : undefined;
   const [query, setQuery] = useState(() => initialEmbedQuery(p, viewKey));
   const rows = useEmbedRows(p, query);
-  useListState(p, query, viewKey, rows.data);
+  const rememberPosition = useListState(p, query, viewKey, rows.data);
   const patch = useCallback((next: Partial<EmbedQueryState>) => {
     setQuery((prev) => ({ ...prev, ...next }));
   }, []);
   const reload = useCallback(() => {
     setQuery((prev) => ({ ...prev, tick: prev.tick + 1 }));
   }, []);
-  return { query, patch, reload, ...rows };
+  return { query, patch, reload, rememberPosition, ...rows };
 }

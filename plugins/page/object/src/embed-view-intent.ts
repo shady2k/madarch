@@ -22,9 +22,8 @@ function handleViewIntent(event: UiIntent, p: IntentCtx): void {
   }
 }
 
-function openRow(ref: ObjectRef, context: UiComponentContext): void {
+function openRow(ref: ObjectRef): void {
   if (typeof window === "undefined") return;
-  if (context.scroll) context.setTabState?.({ scrollTop: context.scroll.top() });
   const href = targetHref({ kind: "object", ref });
   const previous = window.location.hash;
   window.location.hash = previous ? `${href}?${new URLSearchParams({ return: previous })}` : href;
@@ -32,7 +31,8 @@ function openRow(ref: ObjectRef, context: UiComponentContext): void {
 
 export function dispatchIntent(p: IntentCtx, event: UiIntent): void {
   if (event.kind === "open") {
-    openRow(event.ref, p.context);
+    p.embed.rememberPosition();
+    openRow(event.ref);
     return;
   }
   if (event.kind === "search") {
