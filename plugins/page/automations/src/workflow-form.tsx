@@ -82,7 +82,7 @@ type TriggerProps = {
 function topicOptions(eventOptions: readonly EventOption[], current: string): readonly EventOption[] {
   const value = current.trim();
   if (!value || eventOptions.some((option) => option.value === value)) return eventOptions;
-  return [{ value, label: value }, ...eventOptions];
+  return [{ value, label: t("event-unavailable") }, ...eventOptions];
 }
 function Trigger({ ctx, state, timeZone, eventOptions, preview, disabled }: TriggerProps) {
   const changeTopic = (value: unknown) => {

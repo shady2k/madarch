@@ -1,3 +1,6 @@
+import { localizedEvent } from "@madarch/contract-event-log";
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
 import {
   automationStore,
   type AutomationProgress,
@@ -82,25 +85,15 @@ function createStore(svc: Storage): AutomationStore {
     queueRun: queueRun(svc),
     claimRun: async (ws, id, signal) => (await records<AutomationRun>(signal, SQL.claimRun, ws, id))[0],
     cancelQueuedRun: (ws, id, at, signal) => changed(signal, SQL.cancelQueuedRun, ws, id, at),
-    finishRun: (run, signal) => changed(signal, SQL.finishRun, run.workspaceId, run.runId, run.finishedAt, run.status),
+    finishRun: (run, signal) =>
+      changed(signal, SQL.finishRun, run.workspaceId, run.runId, run.finishedAt, run.status, run.error ?? null),
     appendProgress: (ws, id, event, signal) =>
       changed(signal, SQL.appendProgress, ws, id, event.sequence, JSON.stringify(event)),
     listProgress: (ws, id, signal) => records<AutomationProgress>(signal, SQL.listProgress, ws, id),
   };
 }
 
-const AUTOMATION_EVENTS = [
-  {
-    slot: "event",
-    id: "automation.queued",
-    description: "An automation run was queued for execution",
-    triggerable: false,
-    locales: {
-      en: { title: "Run queued", description: "An automation run was queued for execution" },
-      ru: { title: "Запуск поставлен в очередь" },
-    },
-  },
-] as const;
+const AUTOMATION_EVENTS = [localizedEvent("automation.queued", { en, ru }, false)] as const;
 
 export function createPostgresAutomationStorage(): Plugin {
   return {

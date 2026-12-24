@@ -8,7 +8,17 @@ import {
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { available, EmptyState, fText, isRuleEnabled, labelOf, RunRow, workflowTitle, type Row } from "./rows.tsx";
+import {
+  available,
+  cancelRunError,
+  EmptyState,
+  fText,
+  isRuleEnabled,
+  labelOf,
+  RunRow,
+  workflowTitle,
+  type Row,
+} from "./rows.tsx";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
 type Mode = "overview" | "run" | "settings";
@@ -31,7 +41,8 @@ function History({ ctx, b, page, id, rule }: ViewProps & { readonly rule: Row })
         b={b}
         pending={page.pending}
         cancel={() => {
-          void page.invoke(b.operations?.run?.cancel, { id: fText(row, b.runFields?.id) });
+          const runId = fText(row, b.runFields?.id);
+          void page.invoke(b.operations?.run?.cancel, { id: runId }, true, cancelRunError(b, runId));
         }}
       />
     ),
@@ -91,9 +102,17 @@ const doneFor = (props: ViewProps, mode: Mode) => {
     location.hash = fromOnboarding() ? hashHref() : hashHref(prefix, props.id);
   };
 };
-function FailureAlert({ ctx, failed }: { readonly ctx: ViewProps["ctx"]; readonly failed: boolean }) {
+function FailureAlert({
+  ctx,
+  failed,
+  reason,
+}: {
+  readonly ctx: ViewProps["ctx"];
+  readonly failed: boolean;
+  readonly reason?: string | undefined;
+}) {
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  return failed ? <Alert variant="problem">{t("write-error")}</Alert> : null;
+  return failed ? <Alert variant="problem">{reason ?? t("write-error")}</Alert> : null;
 }
 type LoadedProps = {
   readonly props: ViewProps;
@@ -107,14 +126,14 @@ function LoadedWorkflow({ props, rule, schema, operation, mode }: LoadedProps) {
   if (mode === "overview") {
     return (
       <>
-        <FailureAlert ctx={ctx} failed={page.failed} />
+        <FailureAlert ctx={ctx} failed={page.failed} reason={page.errorReason} />
         <Overview {...props} rule={rule} />
       </>
     );
   }
   return (
     <>
-      <FailureAlert ctx={ctx} failed={page.failed} />
+      <FailureAlert ctx={ctx} failed={page.failed} reason={page.errorReason} />
       <WorkflowForm
         key={`${id}:${fText(rule, props.b.ruleFields?.revision)}:${mode}`}
         {...props}
@@ -162,10 +181,10 @@ export function WorkflowPage(props: ViewProps) {
   const title = rule ? workflowTitle(rule, b) : t("title");
   const heading = headerTitle(title, mode);
   const tabKey = ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
+  const hasRule = Boolean(rule);
   useEffect(() => {
-    if (!ctx.setPageTitle) return;
-    ctx.setPageTitle(tabKey, heading);
-  }, [ctx.setPageTitle, tabKey, heading]);
+    if (hasRule) ctx.setPageTitle?.(tabKey, heading);
+  }, [ctx.setPageTitle, tabKey, heading, hasRule]);
   return (
     <>
       <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />

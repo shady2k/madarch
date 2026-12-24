@@ -4,9 +4,9 @@ import {
   type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiDialogProps,
   type UiReactComponentProps,
   type UiPageHeaderProps,
-  type UiSheetProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
@@ -178,20 +178,18 @@ function useCollectionUiState(raw: UiCollectionViewProps) {
   return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
 }
 
-function ListSettingsSheet({
+function ListSettingsDialog({
   context,
   raw,
   state: s,
 }: Pick<BodyProps, "context" | "raw"> & {
   readonly state: ReturnType<typeof useCollectionUiState>;
 }) {
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <Sheet
+    <Dialog
       open
-      side="right"
-      variant="detail"
       title={t("view-settings")}
       closeLabel={t("close")}
       onOpenChange={(open) => {
@@ -210,7 +208,7 @@ function ListSettingsSheet({
         onPreview={s.emit}
         onClose={s.closePanel}
       />
-    </Sheet>
+    </Dialog>
   );
 }
 
@@ -238,7 +236,7 @@ export default function CollectionViewComponent({
           <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
         </>
       ) : null}
-      {raw.listPage && s.panel === "view" ? <ListSettingsSheet context={context} raw={raw} state={s} /> : null}
+      {raw.listPage && s.panel === "view" ? <ListSettingsDialog context={context} raw={raw} state={s} /> : null}
       {raw.filterPanel as ReactNode}
       <CollectionBody
         context={context}

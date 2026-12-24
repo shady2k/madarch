@@ -5,11 +5,11 @@ import {
   resolveObjectBinding,
   type UiButtonProps,
   type UiComponentContext,
+  type UiDialogProps,
   type UiIconProps,
   type UiObjectBinding,
   type UiObjectModel,
   type UiPageHeaderProps,
-  type UiSheetProps,
 } from "@madarch/contract-ui";
 import { ObjectEditPanel, type ObjectEditActions } from "./edit-actions.tsx";
 import { CreateRecordForm } from "./list-create.tsx";
@@ -87,14 +87,12 @@ function ListActions({
   );
 }
 
-function ListSettingsSheet({ context, actions }: Pick<ListTitleProps, "context" | "actions">) {
+function ListSettingsDialog({ context, actions }: Pick<ListTitleProps, "context" | "actions">) {
   if (!actions?.editing) return null;
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
   return (
-    <Sheet
+    <Dialog
       open
-      side="right"
-      variant="detail"
       title={t("query-settings")}
       closeLabel={t("close")}
       onOpenChange={(open) => {
@@ -102,11 +100,11 @@ function ListSettingsSheet({ context, actions }: Pick<ListTitleProps, "context" 
       }}
     >
       <ObjectEditPanel context={context} actions={actions} />
-    </Sheet>
+    </Dialog>
   );
 }
 
-function CreateSheet({
+function CreateDialog({
   context,
   create,
   close,
@@ -117,12 +115,10 @@ function CreateSheet({
   readonly close: () => void;
   readonly onChanged: (() => void) | undefined;
 }) {
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
   return (
-    <Sheet
+    <Dialog
       open
-      side="right"
-      variant="detail"
       title={t("create")}
       closeLabel={t("close")}
       onOpenChange={(open) => {
@@ -138,7 +134,7 @@ function CreateSheet({
           onChanged?.();
         }}
       />
-    </Sheet>
+    </Dialog>
   );
 }
 
@@ -168,9 +164,9 @@ export function ListTitleRegion(p: ListTitleProps): ReactElement {
           <ListActions context={context} catalog={catalog} actions={actions} onCreate={create ? open : undefined} />
         }
       />
-      <ListSettingsSheet context={context} {...(actions ? { actions } : {})} />
+      <ListSettingsDialog context={context} {...(actions ? { actions } : {})} />
       {creating && create ? (
-        <CreateSheet context={context} create={create} close={close} onChanged={actions?.onChanged} />
+        <CreateDialog context={context} create={create} close={close} onChanged={actions?.onChanged} />
       ) : null}
     </>
   );

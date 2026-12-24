@@ -12,16 +12,31 @@ export const available = (ctx: UiComponentContext, op?: string): op is string =>
 export const labelOf = (b: Bindings, key: string) => tKey(b.labels?.[key], key);
 export const statusText = (b: Bindings, raw: string) => {
   const keys = b.runStatus?.labelKeys;
-  return tKey(keys && Object.hasOwn(keys, raw) ? keys[raw] : keys?.unknown, raw);
+  const key = keys && Object.hasOwn(keys, raw) ? keys[raw] : keys?.unknown;
+  return tKey(key, raw);
 };
 export const isCancellable = (b: Bindings, st: string) => Boolean(b.runStatus?.cancellable.includes(st));
+const isCancelRejected = (err: unknown): boolean => {
+  const status = typeof err === "object" && err !== null && "status" in err ? err.status : undefined;
+  const message = err instanceof Error ? err.message : "";
+  return status === 422 || message === "Automation run cannot be cancelled";
+};
+export const cancelRunError =
+  (b: Bindings, runId: string) =>
+  (err: unknown, refreshed?: { readonly runs: readonly Row[] } | null): string | undefined => {
+    if (!isCancelRejected(err)) return undefined;
+    const run = refreshed?.runs.find((r) => fText(r, b.runFields?.id) === runId);
+    if (!run) return t("cancel-failed");
+    return isCancellable(b, runStatusOf(b, run)) ? t("cancel-still-active") : t("cancel-already-finished");
+  };
 export const isRuleEnabled = (b: Bindings, r: Row) => Boolean(b.ruleFields && r[b.ruleFields.enabled] === true);
 export const runStatusOf = (b: Bindings, r: Row) => fText(r, b.runFields?.status);
 export function ruleDescription(r: Row, b: Bindings, ctx?: UiComponentContext): string {
   const [rf, tf] = [b.ruleFields, b.triggerFields];
   const trig = rf ? record(r[rf.trigger]) : undefined;
   const sched = [fText(trig, tf?.cron), fText(trig, tf?.timeZone)].filter(Boolean).join(" · ");
-  const triggerText = fText(trig, tf?.topic) || sched || t("row-manual");
+  const topic = fText(trig, tf?.topic);
+  const triggerText = topic ? t("event-trigger") : sched || t("row-manual");
   return [triggerText, operationTitle(ctx, fText(r, rf?.operation))].filter(Boolean).join(" → ");
 }
 type EmptyProps = {

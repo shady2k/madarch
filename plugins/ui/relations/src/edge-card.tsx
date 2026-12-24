@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
 import type { UiBadgeProps, UiChoiceMenuProps, UiComponentContext } from "@madarch/contract-ui";
 import { edgeLabel, t, type RelationDirection, type RelationPresentation, type RelationSourceMap } from "./messages.ts";
@@ -34,7 +35,11 @@ interface CardProps {
 
 function edgeLink(edge: EdgeRecord, links: RelatedLinkMap): ResolvedLink | undefined {
   return edge.targetHref
-    ? { href: edge.targetHref, title: edge.targetTitle ?? edge.targetId, owner: edge.targetOwner ?? "" }
+    ? {
+        href: edge.targetHref,
+        title: recordTitle(edge.targetOwner ?? "ui.relations", edge.targetTitle, edge.targetId),
+        owner: edge.targetOwner ?? "",
+      }
     : links.get(edge.targetId);
 }
 
@@ -52,7 +57,7 @@ function TargetDisplay(p: {
   }
   if (p.loading) return <span className="text-muted">{t("related-loading")}</span>;
   return (
-    <span className="text-muted" title={p.targetId} data-target-id={p.targetId}>
+    <span className="text-muted" data-target-id={p.targetId}>
       {t("related-unavailable")}
     </span>
   );

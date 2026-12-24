@@ -13,6 +13,12 @@ import { git } from "./git-io.ts";
 import { readFiles } from "./blobs.ts";
 import { gitConnection, type GitConnectionOptions } from "./connection.ts";
 
+function splitCommitLine(line: string): { readonly status: string; readonly filePath: string } {
+  const tab = line.indexOf("\t");
+  if (tab < 0) return { status: "", filePath: line };
+  return { status: line.slice(0, tab), filePath: line.slice(tab + 1) };
+}
+
 function parseCommitPaths(
   paths: readonly string[],
   selection: SourceSelection,
@@ -21,15 +27,51 @@ function parseCommitPaths(
   const deletedFiles: string[] = [];
   for (const line of paths) {
     if (!line) continue;
-    const tab = line.indexOf("\t");
-    const status = tab >= 0 ? line.slice(0, tab) : "";
-    const filePath = tab >= 0 ? line.slice(tab + 1) : line;
+    const { status, filePath } = splitCommitLine(line);
     if (!filePath || !includesSourcePath(filePath, selection)) continue;
     if (selection.exactPath !== undefined && filePath !== selection.exactPath) continue;
     files.push(filePath);
     if (status.startsWith("D")) deletedFiles.push(filePath);
   }
   return { files: Object.freeze(files), deletedFiles: Object.freeze(deletedFiles) };
+}
+
+function commitHeader(block: string) {
+  const [header, ...paths] = block.split("\n");
+  const [sha, name, email, authorDate, ...subjectParts] = (header ?? "").split("\t");
+  return { sha, name, email, authorDate, subject: subjectParts.join("\t"), paths };
+}
+
+function commitRecord(data: {
+  sha: string;
+  name: string;
+  email: string;
+  files: readonly string[];
+  deletedFiles: readonly string[];
+  authorDate: string | undefined;
+  subject: string;
+}): SourceCommit {
+  const commit: {
+    sha: string;
+    name: string;
+    email: string;
+    files: readonly string[];
+    deletedFiles?: readonly string[];
+    authorDate?: string;
+    subject?: string;
+  } = { sha: data.sha, name: data.name || data.email, email: data.email, files: data.files };
+  if (data.deletedFiles.length > 0) commit.deletedFiles = data.deletedFiles;
+  if (data.authorDate) commit.authorDate = data.authorDate;
+  if (data.subject) commit.subject = data.subject;
+  return Object.freeze(commit);
+}
+
+function parseCommitBlock(block: string, selection: SourceSelection, filtered: boolean): readonly SourceCommit[] {
+  const { sha, name, email, authorDate, subject, paths } = commitHeader(block);
+  if (!sha || name === undefined || email === undefined) return [];
+  const { files, deletedFiles } = parseCommitPaths(paths, selection);
+  if (filtered && files.length === 0) return [];
+  return [commitRecord({ sha, name, email, files, deletedFiles, authorDate, subject })];
 }
 
 async function readCommits(
@@ -46,27 +88,7 @@ async function readCommits(
     )
   ).toString("utf8");
   const filtered = Boolean(selection.include?.length || selection.exclude?.length || selection.exactPath !== undefined);
-  return Object.freeze(
-    output.split("\0").flatMap((block) => {
-      const [header, ...paths] = block.split("\n");
-      const [sha, name, email, authorDate, ...subjectParts] = (header ?? "").split("\t");
-      if (!sha || name === undefined || email === undefined) return [];
-      const { files, deletedFiles } = parseCommitPaths(paths, selection);
-      if (filtered && files.length === 0) return [];
-      const subject = subjectParts.join("\t");
-      return [
-        Object.freeze({
-          sha,
-          name: name || email,
-          email,
-          files,
-          ...(deletedFiles.length > 0 ? { deletedFiles } : {}),
-          ...(authorDate ? { authorDate } : {}),
-          ...(subject ? { subject } : {}),
-        }),
-      ];
-    }),
-  );
+  return Object.freeze(output.split("\0").flatMap((block) => parseCommitBlock(block, selection, filtered)));
 }
 
 async function optionalGit(root: string, args: readonly string[], signal: AbortSignal): Promise<string | null> {
@@ -155,4 +177,4 @@ export function createGitSource(directory?: string, options: GitConnectionOption
   };
 }
 
-export { localSourcePolicy } from "./connection.ts";
+export { localSourceFolders, localSourcePolicy } from "./connection.ts";

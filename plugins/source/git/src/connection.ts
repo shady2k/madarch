@@ -1,6 +1,6 @@
 import { PublicOperationError } from "@madarch/contract-operations";
-import { mkdir, realpath, rm, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, relative } from "node:path";
+import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { git } from "./git-io.ts";
 
 export interface GitConnectionOptions {
@@ -119,6 +119,18 @@ function unrestrictedLocation(path: string): Promise<string> {
   });
 }
 
+export interface SourceFolderEntry {
+  readonly name: string;
+  readonly path: string;
+}
+
+export interface SourceFolderListing {
+  readonly path: string | null;
+  readonly parent: string | null;
+  readonly roots: readonly string[];
+  readonly items: readonly SourceFolderEntry[];
+}
+
 export function localSourcePolicy(allowed: readonly string[]) {
   return async (path: string) => {
     assertAbsoluteSourcePath(path);
@@ -133,5 +145,86 @@ export function localSourcePolicy(allowed: readonly string[]) {
       }
     }
     throw new PublicOperationError("source_root_not_allowed");
+  };
+}
+
+async function allowedSourceRoots(allowed: readonly string[]): Promise<string[]> {
+  const roots: string[] = [];
+  for (const folder of allowed) {
+    const root = await realpath(folder).catch(() => undefined);
+    if (!root || roots.includes(root)) continue;
+    const info = await stat(root).catch(() => undefined);
+    if (info?.isDirectory()) roots.push(root);
+  }
+  return roots;
+}
+
+async function folderEntry(
+  parent: string,
+  root: string,
+  entry: { readonly name: string },
+): Promise<SourceFolderEntry | undefined> {
+  const path = join(parent, entry.name);
+  const resolved = await realpath(path).catch(() => undefined);
+  if (!resolved || !within(root, resolved)) return undefined;
+  const info = await stat(resolved).catch(() => undefined);
+  return info?.isDirectory() ? { name: entry.name, path } : undefined;
+}
+
+async function directoryEntries(
+  canonical: string,
+  root: string,
+  signal?: AbortSignal,
+): Promise<readonly SourceFolderEntry[]> {
+  const entries = await readdir(canonical, { withFileTypes: true }).catch(() => {
+    throw new PublicOperationError("source_location_unavailable");
+  });
+  const items: SourceFolderEntry[] = [];
+  for (const entry of entries) {
+    signal?.throwIfAborted();
+    const item = await folderEntry(canonical, root, entry);
+    if (item) items.push(item);
+  }
+  items.sort((a, b) => a.name.localeCompare(b.name));
+  return Object.freeze(items);
+}
+
+async function requestedFolder(requested: string, roots: readonly string[]) {
+  assertAbsoluteSourcePath(requested);
+  const canonical = await realpath(requested).catch(() => {
+    throw new PublicOperationError("source_location_unavailable");
+  });
+  const root = roots.find((candidate) => within(candidate, canonical));
+  if (!root) throw new PublicOperationError("source_root_not_allowed");
+  const info = await stat(canonical).catch(() => undefined);
+  if (!info?.isDirectory()) throw new PublicOperationError("source_location_unavailable");
+  return { canonical, root };
+}
+
+async function folderListing(
+  requested: string,
+  roots: readonly string[],
+  signal?: AbortSignal,
+): Promise<SourceFolderListing> {
+  const { canonical, root } = await requestedFolder(requested, roots);
+  const items = await directoryEntries(canonical, root, signal);
+  const parent = canonical === root ? null : dirname(canonical);
+  return Object.freeze({
+    path: canonical,
+    parent: parent !== null && within(root, parent) ? parent : null,
+    roots,
+    items,
+  });
+}
+
+export function localSourceFolders(allowed: readonly string[]) {
+  return async (requested?: string, signal?: AbortSignal): Promise<SourceFolderListing> => {
+    signal?.throwIfAborted();
+    if (!allowed.length) throw new PublicOperationError("access_denied");
+    const roots = await allowedSourceRoots(allowed);
+    if (!roots.length) throw new PublicOperationError("source_location_unavailable");
+    if (requested !== undefined) return folderListing(requested, roots, signal);
+    const items = roots.map((path) => ({ name: path, path }));
+    return Object.freeze({ path: null, parent: null, roots, items: Object.freeze(items) });
   };
 }

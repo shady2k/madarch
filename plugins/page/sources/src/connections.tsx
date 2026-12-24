@@ -10,6 +10,7 @@ import {
   type UiChoiceMenuProps,
   type UiComponentContext,
   type UiFieldLabelProps,
+  type UiFormActionsProps,
   type UiFormProps,
   type UiInputProps,
   type UiRowAction,
@@ -17,12 +18,14 @@ import {
 import { readOperationErrorCode } from "@madarch/contract-operations";
 import { localization } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
+import { ServerFolderPicker } from "./folder-picker.tsx";
 
 const actions = {
   list: "connections.list",
   types: "connections.types",
   connect: "connections.connect",
   remove: "connections.remove",
+  folders: "connections.folders",
 };
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const translated = (v: unknown) => {
@@ -225,6 +228,7 @@ function ConnectForm({ context, state, cancel, connect }: FormProps) {
   const { types, busy, fieldError, setFieldError } = state;
   const { type, id, value, changeLocation, changeType } = useConnectInput(state);
   const Form = context.component<UiFormProps>("ui.form");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form
@@ -246,12 +250,14 @@ function ConnectForm({ context, state, cancel, connect }: FormProps) {
           change={changeLocation}
         />
       )}
-      <Button type="submit" disabled={busy || !id}>
-        {t("connect")}
-      </Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
-        {t("cancel")}
-      </Button>
+      <Actions>
+        <Button type="submit" disabled={busy || !id}>
+          {t("connect")}
+        </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
+          {t("cancel")}
+        </Button>
+      </Actions>
     </Form>
   );
 }
@@ -281,6 +287,48 @@ function SourceTypeField({
   );
 }
 
+type LocationControlProps = {
+  readonly context: UiComponentContext;
+  readonly value: string;
+  readonly busy: boolean;
+  readonly error: boolean;
+  readonly describedBy: string;
+  readonly change: (v: string) => void;
+};
+
+function LocationControl({ context, value, busy, error, describedBy, change }: LocationControlProps) {
+  const Input = context.component<UiInputProps>("ui.input");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  return (
+    <div className="flex flex-wrap items-stretch gap-2">
+      <Input
+        className="min-w-0 flex-1"
+        data-testid="source-location"
+        placeholder={t("location-placeholder")}
+        value={value}
+        disabled={busy}
+        aria-describedby={describedBy}
+        {...(error ? { "aria-invalid": true } : {})}
+        onChange={(e) => {
+          change(e.target.value);
+        }}
+      />
+      {has(context, actions.folders) ? (
+        <ServerFolderPicker
+          context={context}
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+          onSelect={(next) => {
+            change(next);
+            setPickerOpen(false);
+          }}
+          disabled={busy}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function Location({
   context,
   field,
@@ -297,19 +345,16 @@ function Location({
   change: (v: string) => void;
 }) {
   const errorId = useId();
+  const hintId = useId();
   const Label = context.component<UiFieldLabelProps>("ui.field-label");
-  const Input = context.component<UiInputProps>("ui.input");
+  const describedBy = [error ? errorId : "", hintId].filter(Boolean).join(" ");
   return (
     <Label stacked {...(error ? { error: { id: errorId, message: error } } : {})}>
       {field}
-      <Input
-        value={value}
-        disabled={busy}
-        {...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
-        onChange={(e) => {
-          change(e.target.value);
-        }}
-      />
+      <LocationControl {...{ context, value, busy, describedBy, change }} error={Boolean(error)} />
+      <span id={hintId} className="text-small text-muted">
+        {t("location-hint")}
+      </span>
     </Label>
   );
 }

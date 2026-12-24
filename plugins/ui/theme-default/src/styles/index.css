@@ -4661,13 +4661,13 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   margin-inline-start: 0.5em;
 }
 
-.sheet-drawer.evidence-panel {
+.ui-dialog.evidence-panel {
   width: min(36rem, 100vw);
   overflow-wrap: anywhere;
 }
 
 @media (max-width: 40rem) {
-  .sheet-drawer.evidence-panel {
+  .ui-dialog.evidence-panel {
     width: 100vw;
     border: 0;
     border-radius: 0;
@@ -4713,5 +4713,72 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     inset-block-start: auto;
     inset-block-end: max(1rem, env(safe-area-inset-bottom));
     inset-inline-start: 1rem;
+  }
+}
+
+/* Adjacent UI Kit buttons keep a hard gap in normal flow and forms. Explicit
+   segmented/toggle groups own their spacing so their layout stays compact. */
+.ui-button + .ui-button {
+  margin-inline-start: max(8px, calc(2 * var(--spacing, 4px)));
+}
+
+:where(
+    .ui-form-actions,
+    .ui-form.flex.flex-col,
+    .dg-seg,
+    .dg-seg-options,
+    [role="group"],
+    [role="radiogroup"],
+    [role="toolbar"],
+    [class*="gap-"]
+  )
+  > .ui-button
+  + .ui-button,
+.ui-button[aria-pressed] + .ui-button,
+.ui-button + .ui-button[aria-pressed] {
+  margin-inline-start: 0;
+}
+
+.ui-form {
+  container-type: inline-size;
+}
+
+.ui-form.space-y-4 > .ui-button + .ui-button {
+  margin-block-start: 0;
+}
+
+.ui-form-actions {
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: max(8px, calc(2 * var(--spacing, 4px)));
+  min-width: 0;
+}
+
+.ui-form-actions > * {
+  min-width: 0;
+}
+
+@media (max-width: 440px) {
+  .ui-form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ui-form-actions > * {
+    width: 100%;
+  }
+}
+
+@container (max-width: 440px) {
+  .ui-form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ui-form-actions > * {
+    width: 100%;
   }
 }

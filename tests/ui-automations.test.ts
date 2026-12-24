@@ -1,16 +1,23 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import type { UiComponentContext, UiShellProps } from "../packages/contracts/ui/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { WorkspaceApp } from "../plugins/interface/web/src/workspace-app.tsx";
+import Form from "../plugins/ui/form/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
@@ -28,6 +35,7 @@ const COMPONENTS = {
   "ui.button": Button,
   "ui.card": Card,
   "ui.collection-view": CollectionView,
+  "ui.dialog": Dialog,
   "ui.filter-bar": FilterBar,
   "ui.input": Input,
   "ui.page-header": Header,
@@ -77,7 +85,7 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
     assert.ok(!root.innerHTML.includes("opacity-75"));
     assert.ok(root.innerHTML.includes("text-secondary") && root.innerHTML.includes("tabular-nums"));
     assert.match(root.textContent, /Repository fill/);
-    assert.match(root.textContent, /source.changed/);
+    assert.match(root.textContent, /On event|По событию/);
     assert.match(root.textContent, /1 (of|из) 1/);
     assert.doesNotMatch(root.textContent, /Create|Создать/);
     const runs = root.querySelectorAll<HTMLElement>('[role="tab"]')[1];
@@ -87,7 +95,7 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
       await Promise.resolve();
     });
     assert.match(root.textContent, /Completed|Выполнено/);
-    assert.doesNotMatch(root.textContent, /source.changed/);
+    assert.doesNotMatch(root.textContent, /On event|По событию/);
   } finally {
     root.remove();
   }
@@ -357,5 +365,110 @@ void test("rule toggle conflict shows error reason in toast and refreshes actual
     assert.equal(toggle.getAttribute("aria-checked"), "true");
   } finally {
     root.remove();
+  }
+});
+
+const WORKFLOW_READS = [
+  "automation.rule.list",
+  "automation.run.list",
+  "events.catalog",
+  "workspace.current",
+  "connections.list",
+];
+
+function workflowSlots() {
+  const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
+  return loadSlots([
+    {
+      slot: "page",
+      version: "1.0.0",
+      pageId: "automations",
+      url: "/ui/automations-page.js",
+      page: {
+        id: "automations",
+        title: "Automations",
+        route: { prefix: "automations" },
+        nodes: [
+          {
+            componentId: "page.automations",
+            instanceId: "workflow",
+            props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
+          },
+        ],
+      },
+    },
+    ...Object.entries({ ...COMPONENTS, "page.automations": Automations, "ui.form": Form }).map(
+      ([componentId, render]) => ({ ...react, componentId, render, url: `/ui/${componentId}.js` }),
+    ),
+    {
+      ...react,
+      componentId: "test.shell",
+      url: "/ui/shell.js",
+      render: ({ props }: { props?: UiShellProps }) =>
+        SharedReact.createElement(
+          "main",
+          { "data-tab-title": props?.pageTitles?.["#automations/r-off/run"] },
+          props?.children as ReactNode,
+        ),
+    },
+  ]);
+}
+
+function workflowOperations(): OperationDescriptor[] {
+  const names = [...WORKFLOW_READS, "automation.run.start", "fill.run"];
+  return names.map((name) => ({
+    name,
+    owner: "test",
+    description: name,
+    ...(name === "fill.run"
+      ? {
+          dispatch: {
+            fields: [],
+            locales: {},
+            sourceSelection: { operation: "connections.list", page: "sources", path: ["source", "id"] },
+          },
+        }
+      : {}),
+  }));
+}
+
+void test("WorkspaceApp keeps run parameters and all five workflow reads when the tab title changes", async () => {
+  const oldFetch = globalThis.fetch;
+  const oldHash = location.hash;
+  const requests: { name: string; signal: AbortSignal | null | undefined }[] = [];
+  globalThis.fetch = ((input, init) => {
+    const href = input instanceof Request ? input.url : input;
+    const url = new URL(href, "http://localhost");
+    if (url.pathname === "/api/operations") return Promise.resolve(Response.json(workflowOperations()));
+    const name = url.searchParams.get("name") ?? "";
+    requests.push({ name, signal: init?.signal });
+    // Hold duplicate list requests so the original feedback loop cannot hang the test.
+    if (name === "automation.rule.list" && requests.filter((request) => request.name === name).length > 2)
+      return new Promise(() => undefined);
+    return Promise.resolve(Response.json({ value: { items: name === "automation.rule.list" ? [INITIAL_RULE] : [] } }));
+  }) as typeof fetch;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    history.replaceState(null, "", "#automations/r-off/run");
+    await SharedReact.act(() => {
+      root.render(SharedReact.createElement(WorkspaceApp, { slots: workflowSlots(), rootComponentId: "test.shell" }));
+    });
+    await SharedReact.act(async () => {
+      await Promise.resolve();
+    });
+    const counts = WORKFLOW_READS.map((op) => requests.filter(({ name }) => name === op).length);
+    assert.deepEqual(counts, [1, 1, 1, 1, 1], host.textContent);
+    assert.ok(requests.every(({ signal }) => signal?.aborted === false));
+    assert.match(host.querySelector("main")?.dataset.tabTitle ?? "", /^Sources sync · /);
+    assert.ok(host.querySelector("form"));
+  } finally {
+    await SharedReact.act(() => {
+      root.unmount();
+    });
+    globalThis.fetch = oldFetch;
+    history.replaceState(null, "", oldHash || location.pathname);
+    host.remove();
   }
 });
