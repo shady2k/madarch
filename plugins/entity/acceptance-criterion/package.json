@@ -12,7 +12,10 @@
   "madarch": {
     "id": "acceptance-criterion",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ]
   }
 }

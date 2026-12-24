@@ -1,4 +1,18 @@
+import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+
+type AutomationTrigger =
+  | { readonly manual: true }
+  | { readonly topic: string }
+  | { readonly cron: string; readonly timeZone: string };
+
+export interface AutomationWorkflow {
+  readonly id: string;
+  readonly name: string;
+  readonly titles?: Readonly<Record<string, string>>;
+  readonly operation: string;
+  readonly input?: unknown;
+}
 
 export interface AutomationRule {
   readonly workspaceId: string;
@@ -7,11 +21,16 @@ export interface AutomationRule {
   readonly principalId: string;
   readonly name: string;
   readonly enabled: boolean;
-  readonly trigger: { readonly topic: string } | { readonly cron: string; readonly timeZone: string };
+  readonly trigger: AutomationTrigger;
+  readonly titles?: Readonly<Record<string, string>>;
   readonly operation: string;
   readonly permissions: readonly string[];
   readonly input?: unknown;
   readonly retryLimit?: number;
+  /** Computed when reading rules: true if the trigger's event topic is currently unregistered or non-triggerable. */
+  readonly autostartBlocked?: boolean;
+  /** Computed human-readable reason when autostartBlocked is true. */
+  readonly autostartBlockedReason?: string;
 }
 
 export type AutomationOutcome =
@@ -31,7 +50,16 @@ export interface AutomationProgress {
   readonly value: unknown;
 }
 
+type RunTrigger =
+  | { readonly kind: "manual" }
+  | { readonly kind: "event"; readonly topic: string; readonly eventId: string }
+  | { readonly kind: "schedule"; readonly cron: string; readonly timeZone: string; readonly scheduledAt: string };
+
 export interface AutomationRun {
+  readonly audit?: Audit;
+  readonly trigger?: RunTrigger;
+  readonly safeParams?: SafeJson;
+  readonly queuedAt?: string;
   readonly workspaceId: string;
   readonly runId: string;
   readonly ruleId: string;
@@ -74,7 +102,13 @@ export interface AutomationStore {
 }
 
 export interface AutomationRuntime {
-  start(rule: AutomationRule, signal: AbortSignal): Promise<AutomationRun>;
+  start(
+    rule: AutomationRule,
+    signal: AbortSignal,
+    dispatch?: { readonly input: unknown },
+    initiator?: NonNullable<Audit["causedBy"]>,
+    safeParams?: SafeJson,
+  ): Promise<AutomationRun>;
   cancel(workspaceId: string, runId: string, principalId: string, signal: AbortSignal): Promise<boolean>;
 }
 

@@ -1,4 +1,3 @@
-import { t } from "./messages.ts";
 import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { localizationAssets, localizationAssetPath } from "@madarch/contract-localization";
@@ -9,7 +8,7 @@ import { mcp as mcpToken } from "@madarch/contract-mcp";
 import type { McpRoute } from "./mcp-route.ts";
 import type { OAuthRoute } from "./oauth-route.ts";
 import { handler, type Assets, type WebHost } from "./http.ts";
-import { FACET_CLASSES } from "@madarch/contract-ui";
+import { FACET_CLASSES, SIDEBAR_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { jsBlob } from "./prebuilt-assets.ts";
@@ -72,8 +71,8 @@ async function collectInto(
 }
 
 function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boolean) {
-  const localized = localization ? [localizationAssets.name] : [];
-  const mcpTokens = mcp ? [auth.name, mcpToken.name] : [];
+  const localized = localization ? [localizationAssets] : [];
+  const mcpTokens = mcp ? [auth, mcpToken] : [];
   return [...tokens, ...localized, ...mcpTokens];
 }
 
@@ -81,9 +80,9 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
   const tokens = [...slots];
   return {
     manifest: {
+      version: "0.1.0",
       id: "web",
-      description: t("operations-browser-and-http-gateway"),
-      requires: [operations.name],
+      requires: [operations],
       optional: webOptional(tokens, localization, mcp),
       provides: [],
     },
@@ -141,7 +140,7 @@ function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: 
   return {
     ops,
     services: { auth: () => ctx.get(auth), mcp: () => ctx.get(mcpToken) },
-    ...(host.mcpScope ? { scope: host.mcpScope } : {}),
+    ...(host.mcpScope ? { scope: () => (host.isMcpEnabled?.() === false ? undefined : host.mcpScope?.()) } : {}),
     resource: `https://${new URL(origin).host}/mcp`,
     metadataUrl: `https://${new URL(origin).host}/.well-known/oauth-protected-resource`,
   };
@@ -151,7 +150,7 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
   const available = () => slotValues().filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true);
   return uiAssets(
     available,
-    Object.values(FACET_CLASSES),
+    [...Object.values(FACET_CLASSES), ...Object.values(SIDEBAR_CLASSES)],
     host.prebuilt,
     host.uiWatchIntervalMs,
     host.uiInputStamp,

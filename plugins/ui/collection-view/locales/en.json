@@ -18,5 +18,11 @@
   "save": "Save",
   "save-title-placeholder": "View name…",
   "ungrouped": "Other",
-  "value": "Value"
+  "value": "Value",
+  "load-more": "Load more",
+  "reset-filters": "Reset filters",
+  "view-settings": "View settings",
+  "close": "Close",
+  "filters": "Filters",
+  "sort": "Sort"
 }

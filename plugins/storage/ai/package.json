@@ -4,7 +4,19 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "storage.ai"
+    "id": "storage.ai",
+    "provides": [
+      {
+        "name": "ai.store",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "storage",
+        "version": "1.0.0"
+      }
+    ]
   },
   "exports": {
     ".": "./src/index.ts"
