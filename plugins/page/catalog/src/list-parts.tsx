@@ -1,117 +1,146 @@
 import type { ReactElement } from "react";
-import type {
-  JsonValue,
-  UiCollectionRowControls,
-  UiCollectionViewProps,
-  UiComponentContext,
-  UiInputProps,
+import {
+  DEFAULT_COLLECTION_VIEW,
+  type UiButtonProps,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiInputProps,
+  type UiPluginDirectoryItem,
+  type UiPluginDirectoryProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, formatAreaCounts, type CatalogEntry } from "./model.ts";
-import type { CatalogState } from "./state.ts";
+import { switchProps, type loadPlugins } from "./plugins.ts";
+import type { CatalogState, usePluginUpdate } from "./state.ts";
 
-function catalogRowControls(
-  byId: Map<string, CatalogEntry>,
-  onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void,
-): (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined {
-  return (row) => {
-    const entry = byId.get(typeof row.id === "string" ? row.id : "");
-    if (!entry) return undefined;
-    return {
-      testId: `catalog-row-${entry.prefix}`,
-      href: entryHref(entry),
-      subtitle: entry.about,
-      ...(entry.count === undefined ? {} : { cellLinks: { count: entryHref(entry) } }),
-      actions: [
-        {
-          id: "about",
-          label: t("about-type"),
-          ariaLabel: t("about-type-label", { name: entry.label }),
-          variant: "ghost",
-          onClick: (trigger) => {
-            onInspect(entry, trigger);
-          },
-        },
-      ],
-    };
-  };
+interface DirectoryProps {
+  readonly context: UiComponentContext;
+  readonly entries: readonly CatalogEntry[];
+  readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
+  readonly admin: boolean;
+  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement) => void;
+  readonly update: ReturnType<typeof usePluginUpdate>;
 }
 
-function catalogRowsData(items: readonly CatalogEntry[]) {
-  const rows = items.map((entry) => ({
+function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElement | null {
+  if (entry.count === undefined) return null;
+  const count = String(entry.count);
+  const href = entryHref(entry);
+  const Button = context.component<UiButtonProps>("ui.button");
+  return href ? (
+    <Button
+      href={href}
+      variant="link"
+      size="content"
+      aria-label={t("open-count-records", { count: entry.count })}
+      title={t("open-count-records", { count: entry.count })}
+      className="tabular-nums"
+    >
+      {count}
+    </Button>
+  ) : (
+    <span className="tabular-nums text-secondary">{count}</span>
+  );
+}
+
+function entryPin(context: UiComponentContext, entry: CatalogEntry): ReactElement | null {
+  const Pin = context.hasReactComponent?.("nav.sidebar.pin") ? context.component("nav.sidebar.pin") : undefined;
+  return entry.queryHref && !entry.pageId && Pin ? (
+    <Pin operation={entry.listOp} view={DEFAULT_COLLECTION_VIEW} label={entry.label} />
+  ) : null;
+}
+
+function directoryItem(
+  p: DirectoryProps,
+  entry: CatalogEntry,
+  labels: ReadonlyMap<string, string>,
+): UiPluginDirectoryItem {
+  const plugin = p.plugins.get(entry.pluginId);
+  const href = entryHref(entry);
+  return {
     id: entry.listOp,
     label: entry.label,
-    count: entry.count === undefined ? "" : t("record-count", { count: entry.count }),
-  }));
-  return {
-    format: "row-set" as const,
-    version: "1.0.0" as const,
-    source: { entityKind: "catalog", id: "entries" },
-    entityKind: "catalog-entry",
-    idField: "id",
-    titleField: "label",
-    total: rows.length,
-    offset: 0,
-    limit: rows.length || 1,
-    rows,
-    view: { display: "table" as const, density: "normal" as const, columns: ["label", "count"] },
+    description: entry.about,
+    testId: `catalog-row-${entry.prefix}`,
+    ...(href ? { href } : {}),
+    ...(entry.enabled
+      ? {
+          onAbout: (trigger: HTMLButtonElement) => {
+            p.onInspect(entry, trigger);
+          },
+          meta: entryCount(p.context, entry),
+        }
+      : {}),
+    ...(entry.enabled ? { pin: entryPin(p.context, entry) } : {}),
+    ...(p.admin && plugin?.entity ? switchProps(plugin, entry.enabled, p.update.pending !== "", labels) : {}),
   };
 }
 
-export function SectionEntries({
-  context,
-  items,
-  onInspect,
-}: {
-  readonly context: UiComponentContext;
-  readonly items: readonly CatalogEntry[];
-  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement | null) => void;
-}): ReactElement {
-  const CollectionView = context.component<UiCollectionViewProps>("ui.collection-view");
-  const byId = new Map(items.map((entry) => [entry.listOp, entry]));
+export function CatalogDirectory(p: DirectoryProps): ReactElement {
+  const Directory = p.context.component<UiPluginDirectoryProps>("ui.plugin-directory");
+  const labels = new Map([...p.plugins.values()].map((plugin) => [plugin.id, plugin.title]));
+  for (const entry of p.entries) labels.set(entry.pluginId, entry.label);
   return (
-    <CollectionView
-      data={catalogRowsData(items)}
-      views={[]}
-      fields={[
-        { key: "label", label: t("title"), format: "text", sortable: false },
-        { key: "count", label: "", format: "text", sortable: false },
-      ]}
-      state={{ search: "", offset: 0, limit: items.length || 1, busy: false }}
-      allowed={[]}
-      onIntent={() => {}}
-      rowControls={catalogRowControls(byId, onInspect)}
-      compact
-      hideChrome
+    <Directory
+      groups={[{ id: "catalog", items: p.entries.map((entry) => directoryItem(p, entry, labels)) }]}
+      metaLabel={t("records")}
+      onChange={(op, enabled) => {
+        const entry = p.entries.find((item) => item.listOp === op);
+        if (entry) p.update.change(entry.pluginId, enabled);
+      }}
+      emptyMessage={t("empty")}
     />
+  );
+}
+
+function ServiceFilter({ context, state }: { readonly context: UiComponentContext; readonly state: CatalogState }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={state.showingService}
+      data-testid="catalog-service"
+      onClick={state.toggleService}
+    >
+      {t("service-types")}
+    </Button>
   );
 }
 
 export function CatalogToolbar({
   context,
   state,
+  showServiceFilter,
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
+  readonly showServiceFilter: boolean;
 }): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
-  const searchChange = (event: { target: { value: string } }) => {
-    state.setQuery(event.target.value);
-  };
+  const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
       <Input
         type="search"
         aria-label={t("search-placeholder")}
         placeholder={t("search-placeholder")}
         value={state.query}
         className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
-        onChange={searchChange}
+        onChange={(event) => {
+          state.setQuery(event.target.value);
+        }}
       />
-      <span
-        className="justify-self-end whitespace-nowrap tabular-nums text-small text-secondary"
-        data-testid="catalog-summary"
-      >
+      <Choice
+        label={t("status-label")}
+        labelled
+        testId="catalog-status"
+        value={state.selected}
+        options={state.statuses.map((value) => ({ value, label: t(`status-${value}`) }))}
+        onChange={state.pickStatus}
+      />
+      {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
+      <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
         {formatAreaCounts(state.visible)}
       </span>
     </div>

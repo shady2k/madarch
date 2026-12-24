@@ -1,7 +1,7 @@
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
-import { cellVisibility, readConfig, type TableInspectEvent, type TablePresentation } from "./table-config.ts";
-import { MobileRecordList, renderBadgeOrText, RowActions, RowSwitch } from "./table-views.tsx";
+import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
+import { MobileRecordList, RecordOpenButton, renderBadgeOrText, RowActions, RowSwitch } from "./table-views.tsx";
 import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
@@ -27,13 +27,12 @@ function subscribeDesktop(onChange: () => void): () => void {
 }
 const useIsDesktop = () => useSyncExternalStore(subscribeDesktop, getIsDesktop, () => true);
 
-interface RowOpts {
+interface RowOpts extends TableRowActions {
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
   readonly density?: "normal" | "compact";
   readonly presentation: TablePresentation;
-  readonly onInspect?: (selection: TableInspectEvent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
 }
 const tableOpt = (c: RowOpts): RowOpts => ({
@@ -43,6 +42,7 @@ const tableOpt = (c: RowOpts): RowOpts => ({
   ...(c.keyColumn ? { keyColumn: c.keyColumn } : {}),
   ...(c.density ? { density: c.density } : {}),
   ...(c.onInspect ? { onInspect: c.onInspect } : {}),
+  ...(c.onOpen ? { onOpen: c.onOpen } : {}),
   ...(c.rowControls ? { rowControls: c.rowControls } : {}),
 });
 const TABLE_SCROLL =
@@ -87,11 +87,21 @@ function PrimaryCell(
     </div>
   );
 }
-const primaryId = (p: CellProps): string | undefined => {
-  if (!p.isPrimary || !p.operation || !p.idField) return undefined;
-  const raw = p.row[p.idField];
-  return typeof raw === "string" ? raw : undefined;
-};
+function renderPrimary(p: CellProps, label: string): ReactElement | undefined {
+  const id = p.isPrimary ? recordId(p.row, p.idField) : undefined;
+  if (!id) return undefined;
+  if (p.onOpen)
+    return (
+      <RecordOpenButton
+        context={p.context}
+        id={id}
+        label={label}
+        className="max-w-full whitespace-normal break-words text-left text-ink"
+        onOpen={p.onOpen}
+      />
+    );
+  return p.operation ? <PrimaryCell {...p} id={id} op={p.operation} label={label} /> : undefined;
+}
 
 function renderControlTitleEl(
   context: UiComponentContext,
@@ -168,27 +178,6 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
   );
 }
 
-function renderCellLink(p: CellProps & { readonly controls?: UiCollectionRowControls | undefined }, label: string) {
-  const href = !p.isPrimary && label ? p.controls?.cellLinks?.[p.column] : undefined;
-  if (!href) return null;
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  return (
-    <Button href={href} variant="link" size="content" className="whitespace-nowrap tabular-nums">
-      {label}
-    </Button>
-  );
-}
-
-function renderSpecialCell(
-  p: CellProps & { readonly controls?: UiCollectionRowControls | undefined },
-  label: string,
-): ReactElement | null {
-  const link = renderCellLink(p, label);
-  if (link) return link;
-  if (p.keyColumn && p.column === p.keyColumn && label) return <CopyableKeyCell context={p.context} value={label} />;
-  return null;
-}
-
 function TableCellValue(
   p: CellProps & { readonly controls?: UiCollectionRowControls | undefined },
 ): ReactElement | string {
@@ -196,10 +185,15 @@ function TableCellValue(
   if (p.isPrimary && hasTitleControls(p.controls)) {
     return <ControlTitle context={p.context} label={label} controls={p.controls} />;
   }
-  const special = renderSpecialCell(p, label);
-  if (special) return special;
-  const id = primaryId(p);
-  if (id && p.operation) return <PrimaryCell {...p} id={id} op={p.operation} label={label} />;
+  if (p.keyColumn && p.column === p.keyColumn && label) {
+    return (
+      <CopyableKeyCell context={p.context} value={label}>
+        {p.onOpen ? renderPrimary(p, label) : undefined}
+      </CopyableKeyCell>
+    );
+  }
+  const primary = renderPrimary(p, label);
+  if (primary) return primary;
   return <InspectCellValue {...p} label={label} />;
 }
 interface TableRowProps extends RowOpts {
@@ -210,6 +204,8 @@ interface TableRowProps extends RowOpts {
   readonly controls?: UiCollectionRowControls | undefined;
 }
 function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
+  const title = opt.presentation.titleField;
+  const primary = (opt.onOpen || controls) && title && columns.includes(title) ? title : columns[0];
   const pad =
     opt.density === "compact" ? "px-2 py-1 align-middle text-ink md:px-3" : "px-2 py-2 align-middle text-ink md:px-3";
   return (
@@ -230,7 +226,7 @@ function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: T
             context={context}
             column={column}
             value={row[column]}
-            isPrimary={colIdx === 0}
+            isPrimary={column === primary}
             singleColumn={columns.length === 1}
             row={row}
             controls={controls}

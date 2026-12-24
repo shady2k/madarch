@@ -12,7 +12,37 @@ import {
   type UiRowToggle,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { badgeVariant, displayValue, type TableInspectEvent, type TablePresentation } from "./table-config.ts";
+import {
+  badgeVariant,
+  displayValue,
+  recordId,
+  type TableInspectEvent,
+  type TablePresentation,
+  type TableRowActions,
+} from "./table-config.ts";
+
+export function RecordOpenButton(p: {
+  readonly context: UiComponentContext;
+  readonly id: string;
+  readonly label: string;
+  readonly className: string;
+  readonly onOpen: NonNullable<TableRowActions["onOpen"]>;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      type="button"
+      variant="link"
+      size="content"
+      className={p.className}
+      onClick={() => {
+        p.onOpen(p.id);
+      }}
+    >
+      {p.label || p.id}
+    </Button>
+  );
+}
 
 export function RowSwitch({ toggle }: { readonly toggle: UiRowToggle }): ReactElement {
   return (
@@ -123,14 +153,13 @@ export function renderBadgeOrText(
   return label;
 }
 
-interface MobileListProps {
+interface MobileListProps extends TableRowActions {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
   readonly rows: readonly Record<string, unknown>[];
   readonly operation?: string;
   readonly idField?: string;
   readonly presentation: TablePresentation;
-  readonly onInspect?: (selection: TableInspectEvent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
 }
 type MobileRowProps = Omit<MobileListProps, "rows"> & { readonly row: Record<string, unknown> };
@@ -139,29 +168,35 @@ const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: 
   return typeof id === "string" && id ? id : String(idx);
 };
 const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) => text(row[primary] ?? id);
-const linkId = (row: Record<string, unknown>, op?: string, idField?: string): string | undefined => {
-  const id = op && idField ? row[idField] : undefined;
-  return typeof id === "string" && id ? id : undefined;
-};
 function MobileTitle(
   p: MobileRowProps & { readonly primary: string; readonly controls?: UiCollectionRowControls | undefined },
 ): ReactElement {
-  const id = linkId(p.row, p.operation, p.idField);
+  const id = p.onOpen || p.operation ? recordId(p.row, p.idField) : undefined;
   const title = rowLabel(p.row, p.primary, id);
   const cls = "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
   if (p.controls?.onOpen) {
     const Button = p.context.component<UiButtonProps>("ui.button");
-    const onOpen = p.controls.onOpen;
     return (
       <Button
         type="button"
         variant="ghost"
         size="content"
         className={`${cls} justify-start text-left`}
-        onClick={onOpen}
+        onClick={p.controls.onOpen}
       >
         {title}
       </Button>
+    );
+  }
+  if (id && p.onOpen) {
+    return (
+      <RecordOpenButton
+        context={p.context}
+        id={id}
+        label={title}
+        className={`${cls} whitespace-normal text-left`}
+        onOpen={p.onOpen}
+      />
     );
   }
   const href =
@@ -176,20 +211,9 @@ function MobileTitle(
   }
   return <span className={cls}>{title}</span>;
 }
-function MobileMetaCell(
-  p: MobileRowProps & { readonly column: string; readonly controls?: UiCollectionRowControls | undefined },
-): ReactElement | null {
+function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
   const raw = text(p.row[p.column]);
   if (!raw || raw === "—") return null;
-  const cellHref = p.controls?.cellLinks?.[p.column];
-  if (cellHref) {
-    const Button = p.context.component<UiButtonProps>("ui.button");
-    return (
-      <Button href={cellHref} variant="link" size="content" className="whitespace-nowrap tabular-nums">
-        {raw}
-      </Button>
-    );
-  }
   const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
   const content =
     typeof badgeOrText === "string" ? (
@@ -257,17 +281,12 @@ function MobileRowTop(
   );
 }
 
-function MobileRowMeta(
-  p: MobileRowProps & {
-    readonly secondary: readonly string[];
-    readonly controls?: UiCollectionRowControls | undefined;
-  },
-): ReactElement | null {
+function MobileRowMeta(p: MobileRowProps & { readonly secondary: readonly string[] }): ReactElement | null {
   if (!p.secondary.length) return null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {p.secondary.map((col) => (
-        <MobileMetaCell key={col} {...p} column={col} controls={p.controls} />
+        <MobileMetaCell key={col} {...p} column={col} />
       ))}
     </div>
   );
@@ -280,19 +299,15 @@ function MobileSubtitle({ text }: { readonly text?: string }): ReactElement | nu
 const mobilePrimary = (p: MobileRowProps): string => p.presentation.titleField ?? p.columns[0] ?? p.idField ?? "id";
 
 function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRowControls | undefined }): ReactElement {
-  const secondary = p.columns.slice(1, 4);
+  const primary = mobilePrimary(p);
+  const secondary = p.columns.filter((column) => column !== primary).slice(0, 3);
   const actions = p.controls?.actions ?? [];
   const subtitle = p.controls?.subtitle;
   return (
     <>
-      <MobileRowTop
-        {...p}
-        primary={mobilePrimary(p)}
-        showInspect={!secondary.length && !actions.length}
-        controls={p.controls}
-      />
+      <MobileRowTop {...p} primary={primary} showInspect={!secondary.length && !actions.length} controls={p.controls} />
       <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-      <MobileRowMeta {...p} secondary={secondary} controls={p.controls} />
+      <MobileRowMeta {...p} secondary={secondary} />
       <RowActions context={p.context} actions={actions} />
     </>
   );

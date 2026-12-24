@@ -126,7 +126,7 @@ function createStorage() {
 
 async function setup(storage: GraphStorage): Promise<Graph> {
   const storagePlugin: Plugin = {
-    manifest: { id: "test-graph-storage", requires: [], provides: [graphStorage.name] },
+    manifest: { version: "0.1.0", id: "test-graph-storage", requires: [], provides: [graphStorage] },
     setup(ctx) {
       ctx.provide(graphStorage, storage);
     },
@@ -134,8 +134,8 @@ async function setup(storage: GraphStorage): Promise<Graph> {
   const kernel = createKernel({
     plugins: [storagePlugin, createGraph()],
     grants: {
-      "test-graph-storage": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      "test-graph-storage": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
     },
   });
   await kernel.start();

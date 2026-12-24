@@ -1,3 +1,4 @@
+import type { Actor, Via } from "@madarch/contract-audit";
 import { awaitWithSignal } from "@madarch/operation-scope";
 import type { OperationScope, Operations, Principal } from "@madarch/contract-operations";
 import type { OperationTable } from "./registry.ts";
@@ -7,6 +8,8 @@ export interface HostAccess {
   readonly revision: string;
   readonly permissions: readonly string[];
   readonly clientRights?: Readonly<{ actions: readonly string[]; types: readonly string[] }> | undefined;
+  readonly actor?: Actor | undefined;
+  readonly via?: Via | undefined;
   readonly opaque: unknown;
   readonly signal: AbortSignal;
 }
@@ -66,8 +69,15 @@ export const watchScope = (watcher: { signal: AbortSignal }, scope?: { onRevoked
   if (watcher.signal.aborted) scope.onRevoked();
   else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
 };
-export async function parseInput(parse: (i: unknown) => unknown, input: unknown, sig: AbortSignal, check: () => void) {
+export async function parseInput(
+  parse: (i: unknown) => unknown,
+  input: unknown,
+  sig: AbortSignal,
+  check: () => void,
+  assertInput?: (input: unknown) => void,
+) {
   try {
+    assertInput?.(input);
     return await awaitWithSignal(parse(input), sig);
   } catch {
     check();

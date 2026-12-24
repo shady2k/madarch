@@ -42,7 +42,6 @@ export interface UiCollectionRowControls {
   readonly onOpen?: () => void;
   readonly subtitle?: string;
   readonly testId?: string;
-  readonly cellLinks?: Readonly<Record<string, string>>;
 }
 
 export interface UiCollectionViewProps {

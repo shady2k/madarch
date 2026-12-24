@@ -60,6 +60,11 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
   };
 }
 
+function checkWrite(value: unknown) {
+  const outcome = record(value)?.outcome;
+  if (outcome !== undefined && outcome !== "committed") throw new Error("Automation write failed");
+}
+
 function committedRule(response: unknown): Row | undefined {
   const res = record(response);
   return res?.outcome === "committed" ? record(res.value) : undefined;
@@ -81,20 +86,45 @@ type InvokeParams = {
 };
 
 function applyCommittedUpdate(p: InvokeParams, response: unknown) {
+  checkWrite(response);
   const updated = p.action === p.bindings?.operations?.rule?.update ? committedRule(response) : undefined;
   if (updated) p.lists.patchRule(updated);
   p.lists.refresh();
 }
 
-async function runInvoke(p: InvokeParams) {
+async function runInvoke(p: InvokeParams): Promise<boolean> {
   try {
     const response = await p.context.invoke(p.action, p.input, p.context.signal);
     if (!p.context.signal.aborted) applyCommittedUpdate(p, response);
+    return true;
   } catch (err) {
-    if (p.context.signal.aborted) return;
+    if (p.context.signal.aborted) return false;
     p.onError(readErrorReason(err));
     if (p.refreshOnError) p.lists.refresh();
+    return false;
   }
+}
+
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export function useWorkspaceTimeZone(context: UiComponentContext) {
+  const [zone, setZone] = useState<string>();
+  useEffect(() => {
+    if (!available(context, "workspace.current")) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([context.signal, controller.signal]);
+    void context.invoke("workspace.current", {}, signal).then(
+      (reply) => {
+        const workspace = record(record(reply)?.workspace ?? reply);
+        const value = workspace?.timeZone;
+        if (!signal.aborted && typeof value === "string" && value.trim()) setZone(value);
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [context]);
+  return zone ?? browserTimeZone();
 }
 
 function usePageFilters() {
@@ -120,7 +150,7 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
     setError({ failed: false });
   };
   async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) {
-    if (writing.current || !available(context, action)) return;
+    if (writing.current || !available(context, action)) return false;
     writing.current = true;
     setPending(true);
     dismissError();
@@ -128,7 +158,7 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
       setError({ failed: true, ...(reason ? { reason } : {}) });
     };
     try {
-      await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError });
+      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError });
     } finally {
       writing.current = false;
       setPending(false);

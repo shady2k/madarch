@@ -1,12 +1,12 @@
-import { entityId, keyRelation } from "@madarch/entity-runtime";
+import { entityId, keyRelation, unpackCreate } from "@madarch/entity-runtime";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { pickProv } from "./meta.ts";
-import { createSchema } from "./schemas.ts";
+import { createSchema } from "./input.operation-schemas.ts";
 import { COMPONENT_SERVICE_KEY, createComponent, type ComponentEntity } from "./spec.ts";
 import { checkedScope, loadByIds, safeApply, settle, type EntityRuntime, type EntitySnapshot } from "./store.ts";
 export const componentId = (name: unknown, ownerId: unknown) => entityId("component", [name, ownerId]);
 
-type CreateInput = { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+type CreateInput = ReturnType<typeof unpackCreate>;
 function componentOwner(snapshot: EntitySnapshot<ComponentEntity>, id: unknown): string {
   if (typeof id !== "string" || snapshot.nodes.get(id)?.entityType !== "service")
     throw new Error("Expected a service owner for c4.component");
@@ -33,11 +33,14 @@ export function createOp(rt: EntityRuntime, upsert = false): OperationSpec {
   return {
     name: upsert ? "component.upsert" : "component.create",
     description: upsert ? "Fill a missing component" : "Create a new component entity in the current graph",
+    locales: upsert
+      ? { en: { title: "Save component" }, ru: { title: "Сохранение компонента" } }
+      : { en: { title: "Create component" }, ru: { title: "Создание компонента" } },
     permission: "component.write",
     inputSchema: createSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const input = raw as CreateInput;
+      const input = unpackCreate(raw);
       checkedScope(rt, ctx);
       const rawOwner = input.data["ownerId"];
       if (typeof rawOwner !== "string") throw new Error("Expected a service owner for c4.component");

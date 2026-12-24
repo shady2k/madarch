@@ -7,14 +7,13 @@ import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
-import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
@@ -47,21 +46,19 @@ const DATA: Readonly<Record<string, unknown>> = {
   },
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": {
-    plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }],
     sources: [{ id: "team", label: "Team", url: "https://catalog.example/team" }],
   },
 };
 const WIDGETS = Object.entries({
+  "ui.alert": AlertPlugin,
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
-  "ui.collection-view": CollectionViewPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
   "ui.form": FormPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
-  "ui.table": TablePlugin,
   "ui.tabs": TabsPlugin,
   "ui.textarea": TextareaPlugin,
   "page.settings": SettingsView,
@@ -135,7 +132,7 @@ void test("admin settings render in one ordered column", async () => {
       "Пространство",
       "Языки",
       "Подключение CLI / MCP",
-      "Плагины сущностей",
+      "Плагины пространства",
       "Каталоги плагинов",
     ]);
   } finally {
@@ -166,7 +163,7 @@ void test("language hints are plain text and save/cancel appear only for a dirty
   try {
     const lang = sectionByTitle(view.host, "Языки");
     const forms = [...lang.querySelectorAll("form")];
-    assert.equal(forms.length, 2);
+    assert.equal(forms.length, 3);
     for (const form of forms) {
       assert.equal(form.querySelector(".ui-badge"), null);
       assert.equal(form.querySelector("p[id]")?.tagName, "P");
@@ -188,6 +185,7 @@ void test("language hints are plain text and save/cancel appear only for a dirty
     );
     assert.equal(buttons[0]?.parentElement, buttons[1]?.parentElement);
     assert.equal(forms[1]?.querySelectorAll("button").length, 0);
+    assert.equal(forms[2]?.querySelectorAll("button").length, 0);
   } finally {
     location.hash = "";
     await view.stop();

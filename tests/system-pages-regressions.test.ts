@@ -30,8 +30,6 @@ import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
-import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
-import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -71,7 +69,6 @@ const WIDGETS = Object.entries({
   "ui.shell": ShellPlugin,
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
-  "ui.collection-view": CollectionViewPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
@@ -82,7 +79,6 @@ const WIDGETS = Object.entries({
   "ui.tabs": TabsPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
-  "ui.table": TablePlugin,
   "ui.form": FormPlugin,
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,

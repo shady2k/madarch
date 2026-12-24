@@ -141,9 +141,18 @@ interface ContentProps {
 function TableSlot(p: ContentProps): ReactElement {
   const Table = p.context.component("ui.table");
   const { raw, settings } = p;
+  const { entityKind, titleField } = raw.data;
+  const onOpen =
+    entityKind && raw.allowed.includes("open")
+      ? (id: string) => {
+          raw.onIntent({ kind: "open", ref: { entityKind, id } });
+        }
+      : undefined;
   return (
     <Table
       rows={raw.data.rows}
+      titleField={titleField && p.columns.includes(titleField) ? titleField : undefined}
+      onOpen={onOpen}
       columns={p.columns}
       columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
       idField={raw.data.idField ?? "id"}

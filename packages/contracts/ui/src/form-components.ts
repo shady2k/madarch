@@ -15,6 +15,7 @@ export interface UiTextareaProps extends UiHtmlProps {
 export interface UiChoiceMenuOption {
   readonly value: string;
   readonly label: string;
+  readonly description?: string;
   readonly separatorBefore?: boolean;
 }
 
@@ -35,6 +36,7 @@ export interface UiChoiceMenuProps {
 
 export interface UiFormProps extends UiHtmlProps {
   readonly dialog?: boolean;
+  readonly stacked?: boolean;
   readonly onSubmit?: (event: { preventDefault: () => void }) => void;
   readonly children?: unknown;
 }
