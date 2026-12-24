@@ -72,8 +72,16 @@ interface EmbedDataArgs {
   readonly source: ObjectRef;
   readonly contextRef?: ObjectRef;
   readonly initialView?: ObjectRef;
+  readonly initialSearch?: string;
   readonly rowsOpName: string;
   readonly viewsOpName?: string;
+}
+
+export function initialSearchFromHash(rawHash?: string): string {
+  const hash = rawHash ?? (typeof location === "undefined" ? "" : location.hash);
+  const qIdx = hash.indexOf("?");
+  if (qIdx === -1) return "";
+  return new URLSearchParams(hash.slice(qIdx + 1)).get("q") ?? "";
 }
 
 interface LoadResult {
@@ -111,7 +119,7 @@ function fetchEmbedCycle(
 
 export function useEmbedData(p: EmbedDataArgs) {
   const [query, setQuery] = useState<EmbedQueryState>(() => ({
-    search: "",
+    search: p.initialSearch ?? "",
     offset: 0,
     ...(p.initialView ? { active: p.initialView } : {}),
     tick: 0,

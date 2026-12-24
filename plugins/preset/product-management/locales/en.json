@@ -30,6 +30,7 @@
   "rel-affects:forward": "Affects",
   "rel-appliesTo:forward": "Applies to",
   "rel-authoredBy:forward": "Authored by",
+  "rel-authoredBy:inverse": "Authored",
   "rel-blocks:forward": "Blocks",
   "rel-code.ci-job-workflow:forward": "Job in workflow",
   "rel-code.contains:forward": "Contains",

@@ -1,6 +1,7 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import {
   provenanceProps,
+  type UiButtonProps,
   type UiComponentContext,
   type UiObjectBinding,
   type UiBadgeProps,
@@ -96,31 +97,13 @@ export function PropertiesRegion({
     return <section data-region="properties">{editPanel}</section>;
   }
   const DefinitionList = context.component("ui.definition-list");
+  const Disclosure = context.component<{ readonly label: string; readonly children?: ReactElement }>("ui.disclosure");
   const technicalSection = technicalItems.length ? (
-    context.hasReactComponent?.("ui.disclosure") !== false ? (
-      (() => {
-        const Disclosure = context.component<{ readonly label: string; readonly children?: ReactElement }>(
-          "ui.disclosure",
-        );
-        return (
-          <div data-region="technical-properties">
-            <Disclosure label={t("technical-properties")}>
-              <DefinitionList items={technicalItems} />
-            </Disclosure>
-          </div>
-        );
-      })()
-    ) : (
-      <details
-        data-region="technical-properties"
-        className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink"
-      >
-        <summary className="cursor-pointer text-small font-medium text-ink">{t("technical-properties")}</summary>
-        <div className="mt-2 min-w-0">
-          <DefinitionList items={technicalItems} />
-        </div>
-      </details>
-    )
+    <div data-region="technical-properties">
+      <Disclosure label={t("technical-properties")}>
+        <DefinitionList items={technicalItems} />
+      </Disclosure>
+    </div>
   ) : null;
   return (
     <section data-region="properties" className="flex flex-col gap-2">
@@ -166,13 +149,32 @@ export function RelationsRegion({
   readonly model: UiObjectModel;
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
+  const [editorOpen, setEditorOpen] = useState(false);
   const hasAround = model.relations.length > 0;
   const hasEditor = Boolean(actions && context.hasReactComponent?.("ui.relations"));
   if (!hasAround && !hasEditor) return null;
+  const Button = hasEditor ? context.component<UiButtonProps>("ui.button") : undefined;
   return (
     <section data-region="relations" className="flex flex-col gap-3">
       {hasAround ? <AroundRelations context={context} model={model} headingClass={HEADING_CLS} /> : null}
-      {hasEditor && actions ? <EmbeddedRelationsEditor context={context} actions={actions} /> : null}
+      {hasEditor && actions && Button ? (
+        <div className="flex flex-col gap-2" data-region="relations-editor-toggle">
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-expanded={editorOpen}
+              onClick={() => {
+                setEditorOpen((open) => !open);
+              }}
+            >
+              {editorOpen ? t("hide-relations-editor") : t("manage-relations")}
+            </Button>
+          </div>
+          {editorOpen ? <EmbeddedRelationsEditor context={context} actions={actions} /> : null}
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -1,5 +1,6 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
+  loadQueryHrefs,
   readPresentation,
   relationSources,
   targetHref,
@@ -91,16 +92,35 @@ function buildAroundMermaid(title: string, groups: readonly RelationGroup[]): st
   return lines.join("\n");
 }
 
+export function groupListHref(
+  context: UiComponentContext,
+  queryHrefs: ReadonlyMap<string, string>,
+  entityKind: string,
+  filterTerm: string,
+): string | undefined {
+  const listOp = context.operations.find(
+    (op) => op.entityKind === entityKind && op.collection && op.name.endsWith(".list"),
+  );
+  const baseHref = listOp ? queryHrefs.get(listOp.name) : undefined;
+  if (!baseHref) return undefined;
+  const trimmed = filterTerm.trim();
+  if (!trimmed) return baseHref;
+  const sep = baseHref.includes("?") ? "&" : "?";
+  return `${baseHref}${sep}q=${encodeURIComponent(trimmed)}`;
+}
+
 function AroundGroupRow({
   context,
   group,
   sources,
   preset,
+  listHref,
 }: {
   readonly context: UiComponentContext;
   readonly group: RelationGroup;
   readonly sources: UiRelationSourceMap;
   readonly preset: UiPresentation | undefined;
+  readonly listHref?: string;
 }): ReactElement {
   const [visibleCount, setVisibleCount] = useState(GROUP_PAGE_SIZE);
   const countText = useMemo(() => new Intl.NumberFormat().format(group.items.length), [group.items.length]);
@@ -109,18 +129,19 @@ function AroundGroupRow({
   const visible = group.items.slice(0, visibleCount);
   const remaining = group.items.length - visible.length;
   const heading = `${group.label} · ${countText}`;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Disclosure = context.component<{ readonly label: string; readonly children?: ReactElement }>("ui.disclosure");
 
   const content = (
     <div className="flex flex-col gap-2" data-around-group={group.id} data-around-count={String(group.items.length)}>
-      <div className="flex flex-wrap items-center gap-2 text-meta text-muted">
-        {context.hasReactComponent?.("ui.badge") !== false ? (
-          (() => {
-            const Badge = context.component<UiBadgeProps>("ui.badge");
-            return <Badge variant="outline">{relTitle}</Badge>;
-          })()
-        ) : (
-          <span>{relTitle}</span>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted">
+        <Badge variant="outline">{relTitle}</Badge>
+        {listHref ? (
+          <Button href={listHref} variant="link" size="sm" data-around-list-link={group.entityKind}>
+            {t("open-list")}
+          </Button>
+        ) : null}
       </div>
       <ul className="m-0 list-none space-y-1 p-0">
         {visible.map((rel, idx) => (
@@ -133,58 +154,34 @@ function AroundGroupRow({
       </ul>
       {remaining > 0 ? (
         <div>
-          {context.hasReactComponent?.("ui.button") !== false ? (
-            (() => {
-              const Button = context.component<UiButtonProps>("ui.button");
-              return (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setVisibleCount((prev) => prev + GROUP_PAGE_SIZE);
-                  }}
-                >
-                  {t("show-more", { count: new Intl.NumberFormat().format(remaining) })}
-                </Button>
-              );
-            })()
-          ) : (
-            <button
-              type="button"
-              className="text-small text-ink underline"
-              onClick={() => {
-                setVisibleCount((prev) => prev + GROUP_PAGE_SIZE);
-              }}
-            >
-              {t("show-more", { count: new Intl.NumberFormat().format(remaining) })}
-            </button>
-          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setVisibleCount((prev) => prev + GROUP_PAGE_SIZE);
+            }}
+          >
+            {t("show-more", { count: new Intl.NumberFormat().format(remaining) })}
+          </Button>
         </div>
       ) : null}
     </div>
   );
 
-  if (context.hasReactComponent?.("ui.disclosure") !== false) {
-    const Disclosure = context.component<{ readonly label: string; readonly children?: ReactElement }>("ui.disclosure");
-    return <Disclosure label={heading}>{content}</Disclosure>;
-  }
-  return (
-    <details className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink">
-      <summary className="cursor-pointer text-small font-medium text-ink">{heading}</summary>
-      <div className="mt-2 min-w-0 text-small text-secondary">{content}</div>
-    </details>
-  );
+  return <Disclosure label={heading}>{content}</Disclosure>;
 }
 
 export function AroundRelations({
   context,
   model,
   headingClass,
+  queryHrefs: initialQueryHrefs,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly headingClass: string;
+  readonly queryHrefs?: ReadonlyMap<string, string>;
 }): ReactElement | null {
   const sources = useMemo(() => relationSources(context.operations), [context.operations]);
   const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
@@ -193,6 +190,23 @@ export function AroundRelations({
     [context, model.relations, sources, preset],
   );
   const mermaid = useMemo(() => buildAroundMermaid(model.title, groups), [model.title, groups]);
+  const [loadedQueryHrefs, setLoadedQueryHrefs] = useState<ReadonlyMap<string, string>>(() => new Map());
+
+  useEffect(() => {
+    if (initialQueryHrefs || groups.length === 0) return;
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([context.signal, ctrl.signal]);
+    void loadQueryHrefs(context.operations, context.invoke, signal)
+      .then((hrefs) => {
+        if (!signal.aborted) setLoadedQueryHrefs(hrefs);
+      })
+      .catch(() => undefined);
+    return () => {
+      ctrl.abort();
+    };
+  }, [context, initialQueryHrefs, groups.length]);
+
+  const queryHrefs = initialQueryHrefs ?? loadedQueryHrefs;
 
   if (groups.length === 0) return null;
 
@@ -202,9 +216,19 @@ export function AroundRelations({
       <h2 className={headingClass}>{t("around")}</h2>
       <div className={canDiagram ? "grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2" : "flex flex-col gap-2"}>
         <div className="flex min-w-0 flex-col gap-2">
-          {groups.map((group) => (
-            <AroundGroupRow key={group.id} context={context} group={group} sources={sources} preset={preset} />
-          ))}
+          {groups.map((group) => {
+            const listHref = groupListHref(context, queryHrefs, group.entityKind, model.title);
+            return (
+              <AroundGroupRow
+                key={group.id}
+                context={context}
+                group={group}
+                sources={sources}
+                preset={preset}
+                {...(listHref ? { listHref } : {})}
+              />
+            );
+          })}
         </div>
         {canDiagram ? (
           <div className="min-w-0" data-around-diagram="1">
