@@ -63,7 +63,7 @@ function groupRelations(
     let group = map.get(id);
     if (!group) {
       const direction = rel.direction === "out" ? "forward" : "inverse";
-      const relationTitle = relationLabel(rel.key, direction, sources, model.owner, preset);
+      const relationTitle = relationLabel(rel.key, direction, sources, preset, model.owner);
       group = {
         direction: rel.direction,
         relationKey: rel.key,

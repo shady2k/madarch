@@ -25,8 +25,8 @@ export function relationLabel(
   type: string,
   direction: UiRelationDirection,
   sources: UiRelationSourceMap,
-  owner?: string,
   preset?: UiPresentation,
+  owner?: string,
 ): string {
   return resolveRelationLabel(type, lookup, {
     direction,
