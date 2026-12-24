@@ -1,6 +1,6 @@
 import { storageGrant } from "@madarch/plugin-postgres";
 import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
-import { queue, type ManifestEvent } from "@madarch/contract-queue";
+import { platformEvents, queue, type ManifestEvent } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
@@ -43,7 +43,7 @@ const resolveScope = (
   revision: ctx.revision,
 });
 
-function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boolean) {
+function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boolean, live = false) {
   if (!isPg) {
     return {
       plugins: [createMemoryGraphStorage()],
@@ -52,10 +52,14 @@ function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boo
     };
   }
   const receipts = createPostgresOperationReceipts();
+  const graphPlugin = createPostgresGraphStorage(true, isEventRegistered, live);
   return {
-    plugins: [createPostgresGraphStorage(true, isEventRegistered), receipts],
+    plugins: [graphPlugin, receipts],
     grants: {
-      "graph-storage-postgres": { read: [storageGrant, queue], provide: [graphStorage] },
+      "graph-storage-postgres": {
+        read: [storageGrant, queue, ...(live ? [platformEvents] : [])],
+        provide: graphPlugin.manifest.provides,
+      },
       "operation-receipts-postgres": { read: [eventLog], provide: receipts.manifest.provides },
     },
     opReads: [operationReceipts],
@@ -85,6 +89,7 @@ function buildGraphWiring(
   enabled: (ws: string, id: string) => boolean,
   eventCatalog?: (workspaceId?: string) => readonly ManifestEvent[],
   isEventRegistered?: (topic: string) => boolean,
+  live = false,
 ) {
   const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const entities = mergeEntityWiring(
@@ -99,7 +104,7 @@ function buildGraphWiring(
     start.workspace.contentLanguage,
     enabled,
   );
-  const sw = storageWiring(mode === "postgres", isEventRegistered);
+  const sw = storageWiring(mode === "postgres", isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
@@ -187,7 +192,15 @@ function composeWorkspace(
   const graph =
     mode === "none"
       ? EMPTY_WIRING
-      : buildGraphWiring(host, mode, start, pluginEnabled, eventCatalog, isEventRegistered);
+      : buildGraphWiring(
+          host,
+          mode,
+          start,
+          pluginEnabled,
+          eventCatalog,
+          isEventRegistered,
+          Boolean(options.eventRegistry),
+        );
   for (const id of graph.producerIds) {
     available.add(id);
     defaults.add(id);
