@@ -131,13 +131,26 @@ function inboundOptions(options: WebhooksPluginOptions, ctx: Parameters<Plugin["
     ctx.log,
   );
 }
+const WEBHOOK_EVENTS = [
+  {
+    slot: "event",
+    id: "webhook.received",
+    description: "An inbound webhook delivery was received",
+    triggerable: false,
+    locales: {
+      en: { title: "Webhook received", description: "An inbound webhook delivery was received" },
+      ru: { title: "Получен вебхук" },
+    },
+  },
+] as const;
+
 export function createWebhooks(options: WebhooksPluginOptions): Plugin {
   return {
     manifest: {
       version: "0.1.0",
       id: "webhooks",
       requires: [network, ...(options.journal ? [eventLog] : [])],
-      provides: [webhooks],
+      provides: [{ ...webhooks, extensions: options.journal ? WEBHOOK_EVENTS : [] }],
     },
     setup(ctx) {
       const gateway = ctx.get(network);
