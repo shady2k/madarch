@@ -1,5 +1,4 @@
-import { canonicalLocale, isInt, isObj, isStr } from "./owner-codec.ts";
-const DIGEST = /^[a-f0-9]{64}$/;
+import { canonicalLocale, isObj, isStr } from "./owner-codec.ts";
 export type FieldInput = {
   readonly value: string;
   readonly sourceVersion: number;
@@ -35,51 +34,40 @@ export function parseRead(raw: unknown): { id: string; locale?: string } {
   const locale = localeOf(value);
   return locale ? { id: value["id"], locale } : { id: value["id"] };
 }
-function req<T>(value: unknown, ok: (v: unknown) => v is T, msg: string): T {
-  if (!ok(value)) throw new Error(msg);
-  return value;
-}
-const isStatus = (v: unknown): v is "fresh" | "stale" => v === "fresh" || v === "stale";
-function fieldSourceLang(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (!isStr(value) || canonicalLocale(value) !== value) throw new Error("Invalid sourceLang");
-  return value;
-}
-function fieldOf(field: string, raw: unknown, locale: string): FieldInput {
-  const value = onlyKeys(raw, "value sourceVersion sourceDigest status sourceLang lang", "field");
-  if (typeof value["value"] !== "string" || !field.trim()) throw new Error(`Invalid translation field: ${field}`);
-  const lang = value["lang"];
-  if (lang !== undefined && (!isStr(lang) || canonicalLocale(lang) !== locale))
-    throw new Error("Invalid translation field lang");
-  const sourceLang = fieldSourceLang(value["sourceLang"]);
-  return {
-    value: value["value"],
-    sourceVersion: req(value["sourceVersion"], (v): v is number => isInt(v) && v >= 1, "Invalid sourceVersion"),
-    sourceDigest: req(value["sourceDigest"], (v): v is string => isStr(v) && DIGEST.test(v), "Invalid sourceDigest"),
-    status: req(value["status"], isStatus, "Invalid status"),
-    ...(sourceLang ? { sourceLang } : {}),
-  };
-}
-function numberField(value: Record<string, unknown>, key: string, min: number, label: string): number {
-  const picked = value[key];
-  if (!isInt(picked) || picked < min) throw new Error(`Invalid ${label}`);
-  return picked;
-}
-export function parseWrite(raw: unknown): WriteInput {
-  const value = onlyKeys(raw, "id locale lang requestId expectedSourceVersion expectedOverlayRevision fields", "write");
-  if (!isStr(value["id"]) || value["id"].startsWith("overlay:")) throw new Error("Invalid id");
+type WriteRaw = Omit<WriteInput, "locale" | "fields"> & {
+  locale?: string;
+  lang?: string;
+  fields: Readonly<Record<string, FieldInput & { lang?: string }>>;
+};
+
+export function validateWrite(raw: unknown): boolean {
+  const value = raw as WriteRaw;
   const locale = localeOf(value);
-  if (!locale) throw new Error("Invalid locale");
-  if (!isStr(value["requestId"]) || !isObj(value["fields"])) throw new Error("Invalid request");
-  const fields = Object.fromEntries(
-    Object.entries(value["fields"]).map(([key, entry]) => [key, fieldOf(key, entry, locale)]),
+  return (
+    Boolean(locale) &&
+    !value.id.startsWith("overlay:") &&
+    Object.entries(value.fields).every(
+      ([key, entry]) =>
+        key.trim() &&
+        (entry.lang === undefined || canonicalLocale(entry.lang) === locale) &&
+        (entry.sourceLang === undefined || canonicalLocale(entry.sourceLang) === entry.sourceLang),
+    )
   );
+}
+
+export function parseWrite(raw: unknown): WriteInput {
+  const { id, requestId, expectedSourceVersion, expectedOverlayRevision, fields, locale, lang } = raw as WriteRaw;
   return {
-    id: value["id"],
-    locale,
-    requestId: value["requestId"],
-    expectedSourceVersion: numberField(value, "expectedSourceVersion", 1, "sourceVersion"),
-    expectedOverlayRevision: numberField(value, "expectedOverlayRevision", 0, "expectedOverlayRevision"),
-    fields,
+    id,
+    requestId,
+    expectedSourceVersion,
+    expectedOverlayRevision,
+    locale: canonicalLocale(locale ?? lang ?? ""),
+    fields: Object.fromEntries(
+      Object.entries(fields).map(([key, { lang: entryLocale, ...field }]) => {
+        void entryLocale;
+        return [key, field];
+      }),
+    ),
   };
 }

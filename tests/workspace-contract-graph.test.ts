@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { CatalogItem, CatalogSnapshot, ContractRef } from "../packages/contracts/marketplace/src/index.ts";
+import { resolveComposition } from "../plugins/platform/workspace/src/composition.ts";
+import {
+  compatibleContract,
+  contractGraph,
+  effectivePlugins,
+  listPlugins,
+  type PluginPolicy,
+} from "../plugins/platform/workspace/src/plugin-policy.ts";
+
+const ref = (name: string, version: string): ContractRef => ({ name, version });
+
+function plugin(
+  id: string,
+  contracts: { readonly provides?: readonly ContractRef[]; readonly requires?: readonly ContractRef[] } = {},
+): CatalogItem {
+  return {
+    id,
+    packageName: `@madarch/plugin-${id}`,
+    title: id,
+    description: "",
+    kind: "plugin",
+    category: "platform",
+    source: "builtin",
+    builtin: true,
+    ...(contracts.provides ? { provides: contracts.provides } : {}),
+    ...(contracts.requires ? { requires: contracts.requires } : {}),
+  };
+}
+
+const catalog = (...plugins: readonly CatalogItem[]): CatalogSnapshot => ({ templates: [], plugins });
+
+void test("a compatible provider with another ID can replace a disabled provider", () => {
+  const store = catalog(
+    plugin("primary-store", { provides: [ref("store", "1.2.0")] }),
+    plugin("alt-store", { provides: [ref("store", "1.5.0")] }),
+    plugin("app", { requires: [ref("store", "1.0.0")] }),
+  );
+  const selection = {
+    catalog: store,
+    available: new Set(["primary-store", "alt-store", "app"]),
+    policy: {},
+  };
+  const graph = contractGraph(store);
+  const active = effectivePlugins(["primary-store", "app"], new Set(), graph, {});
+  const listed = listPlugins(store, active, selection.available, {});
+  assert.deepEqual(listed.find(({ id }) => id === "primary-store")?.dependentContracts, [
+    { id: "app", contracts: [ref("store", "1.0.0")] },
+  ]);
+  assert.throws(
+    () => resolveComposition(selection, { plugins: ["primary-store", "app"] }, { disable: ["primary-store"] }),
+    /Cannot disable primary-store: app requires contract store@1\.0\.0/,
+  );
+  const replaced = resolveComposition(
+    selection,
+    { plugins: ["primary-store", "app"] },
+    { enable: ["alt-store"], disable: ["primary-store"] },
+  );
+  assert.deepEqual([...(replaced.enable ?? [])].sort(), ["alt-store", "app"]);
+  assert.deepEqual(replaced.disable, ["primary-store"]);
+});
+
+void test("an incompatible contract version is rejected", () => {
+  assert.equal(compatibleContract(ref("store", "1.5.0"), ref("store", "1.0.0")), true);
+  assert.equal(compatibleContract(ref("store", "1.9.0"), ref("store", "1.10.0")), false);
+  assert.equal(compatibleContract(ref("store", "2.0.0"), ref("store", "1.0.0")), false);
+  const store = catalog(
+    plugin("old-store", { provides: [ref("store", "1.9.0")] }),
+    plugin("app", { requires: [ref("store", "2.0.0")] }),
+  );
+  const available = new Set(["old-store", "app"]);
+  const listed = listPlugins(store, new Set(), available, {});
+  assert.equal(listed.find(({ id }) => id === "app")?.available, false);
+  assert.throws(
+    () => resolveComposition({ catalog: store, available, policy: {} }, { plugins: [] }, { enable: ["app"] }),
+    /Missing compatible contract store@2\.0\.0 required by app \(incompatible providers: 1\.9\.0\)/,
+  );
+});
+
+void test("the last storage provider cannot be disabled", () => {
+  const pg = plugin("postgres", { provides: [ref("storage", "1.0.0")] });
+  const data = plugin("auth-storage", {
+    provides: [ref("auth.store", "1.0.0")],
+    requires: [ref("storage", "1.0.0")],
+  });
+  const store = catalog(pg, data);
+  assert.throws(
+    () =>
+      resolveComposition(
+        { catalog: catalog(pg), available: new Set(["postgres"]), policy: {} },
+        { plugins: ["postgres"] },
+        { disable: ["postgres"] },
+      ),
+    /Cannot disable last storage provider postgres/,
+  );
+  assert.throws(
+    () =>
+      resolveComposition(
+        { catalog: store, available: new Set(["postgres", "auth-storage"]), policy: {} },
+        { plugins: ["postgres", "auth-storage"] },
+        { disable: ["postgres"] },
+      ),
+    /Cannot disable last storage provider postgres: auth-storage requires contract storage@1\.0\.0/,
+  );
+});
+
+void test("installing a second storage package is not enough to replace the active provider", () => {
+  const pg = plugin("postgres", { provides: [ref("storage", "1.0.0")] });
+  const alt = plugin("sqlite-alt", { provides: [ref("storage", "1.0.0")] });
+  const data = plugin("auth-storage", {
+    provides: [ref("auth.store", "1.0.0")],
+    requires: [ref("storage", "1.0.0")],
+  });
+  const store = catalog(pg, alt, data);
+  const available = new Set(["postgres", "sqlite-alt", "auth-storage"]);
+  const policy: PluginPolicy = { storageReady: (id) => id === "postgres" };
+  assert.throws(
+    () =>
+      resolveComposition(
+        { catalog: store, available, policy },
+        { plugins: ["postgres", "auth-storage"] },
+        { enable: ["sqlite-alt"], disable: ["postgres"] },
+      ),
+    /Cannot disable last storage provider postgres: auth-storage requires contract storage@1\.0\.0/,
+  );
+  const installed = resolveComposition(
+    { catalog: store, available, policy },
+    { plugins: ["postgres", "auth-storage"] },
+    { enable: ["sqlite-alt"] },
+  );
+  assert.deepEqual([...(installed.enable ?? [])].sort(), ["auth-storage", "postgres", "sqlite-alt"]);
+  assert.throws(
+    () =>
+      resolveComposition(
+        { catalog: store, available, policy },
+        { plugins: ["postgres", "auth-storage", "sqlite-alt"] },
+        { disable: ["postgres"] },
+      ),
+    /Cannot disable last storage provider postgres/,
+  );
+});
+
+void test("a ready storage provider with another ID can replace the active provider", () => {
+  const pg = plugin("postgres", { provides: [ref("storage", "1.0.0")] });
+  const alt = plugin("sqlite-alt", { provides: [ref("storage", "1.0.0")] });
+  const data = plugin("auth-storage", {
+    provides: [ref("auth.store", "1.0.0")],
+    requires: [ref("storage", "1.0.0")],
+  });
+  const store = catalog(pg, alt, data);
+  const available = new Set(["postgres", "sqlite-alt", "auth-storage"]);
+  const policy: PluginPolicy = { storageReady: (id) => id === "postgres" || id === "sqlite-alt" };
+  const replaced = resolveComposition(
+    { catalog: store, available, policy },
+    { plugins: ["postgres", "auth-storage"] },
+    { enable: ["sqlite-alt"], disable: ["postgres"] },
+  );
+  assert.deepEqual([...(replaced.enable ?? [])].sort(), ["auth-storage", "sqlite-alt"]);
+  assert.deepEqual(replaced.disable, ["postgres"]);
+});

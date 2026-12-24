@@ -78,7 +78,11 @@ function topic(k: unknown, r: boolean, e: boolean) {
 }
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
   const live = new Set(prior.filter((r) => !r.revokedAt).map((r) => r.id));
-  const base = { workspaceId: sc.graphId, actor: sc.subject, occurredAt: new Date().toISOString() };
+  const base = {
+    workspaceId: sc.graphId,
+    ...(sc.audit ? { audit: sc.audit } : { actor: sc.subject }),
+    occurredAt: new Date().toISOString(),
+  };
   return rows.map((row, i) => {
     const { id, revokedAt } = row;
     const { kind, value } = obj(row.fact);

@@ -1,0 +1,23 @@
+{
+  "editor-pages-title": "Pages",
+  "editor-pages-description": "Shared sections of the workspace menu. Their order applies to every participant.",
+  "editor-views-title": "Collection views",
+  "editor-views-description": "Lists and other views of one collection. For example, tasks can open as a list or a board.",
+  "editor-empty": "Nothing can be selected here yet.",
+  "selected-count": "Selected {{selected}} of {{total}}",
+  "move-up": "Move {{name}} up",
+  "move-down": "Move {{name}} down",
+  "save": "Save",
+  "saving": "Saving…",
+  "reset": "Discard changes",
+  "readonly": "Navigation changes are unavailable in this session.",
+  "saved": "Navigation settings saved.",
+  "save-failed": "Could not save navigation settings.",
+  "preview-title": "Menu preview",
+  "preview-description": "This is how participants see the shared menu. Personal pins are shown separately and stay private.",
+  "preview-desktop": "1440 px — desktop",
+  "preview-phone": "390 px — phone",
+  "preview-menu": "Workspace menu",
+  "preview-empty": "No menu items are selected.",
+  "preview-pinned": "Pinned personally"
+}
