@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import type { Disposable, Plugin, PluginContext, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import type { Disposable, Plugin, PluginContext } from "../packages/plugin-api/src/index.ts";
 
 type Kernel = ReturnType<typeof createKernel>;
 type Grants = NonNullable<NonNullable<Parameters<typeof createKernel>[0]>["grants"]>;
@@ -13,11 +13,7 @@ const ACTIVE_DISPOSED = ["loading", "active", "unloading", "disposed"] as const;
 const CYCLED = ["loading", "active", "unloading", "pending", "loading", "active", "unloading", "disposed"] as const;
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const tokenName = (ref: CapabilityRef): string => (typeof ref === "string" ? ref : ref.name);
-const toToken = (ref: CapabilityRef): ServiceToken<unknown> =>
-  typeof ref === "string" ? { name: ref, version: "1.0.0" } : ref;
-const formatMissing = (refs: readonly CapabilityRef[]): string[] =>
-  refs.map((ref) => (typeof ref === "string" ? `${ref}@1.0.0` : `${ref.name}@${ref.version}`));
+const formatMissing = (refs: readonly CapabilityRef[]): string[] => refs.map((ref) => `${ref.name}@${ref.version}`);
 export const snapOf = (kernel: Kernel, id: string) => kernel.plugins().find((item) => item.id === id);
 export const statesOf = (kernel: Kernel, id: string): unknown[] =>
   kernel.observability
@@ -150,11 +146,11 @@ async function assertStubCycle(rel: string, plugin: Plugin, grant: Grants[string
   let providerCtx: PluginContext | undefined;
   let firstDrop: Disposable | undefined;
   const stubPlugin: Plugin = {
-    manifest: { id: "iso-stub", requires: [], provides: requires },
+    manifest: { version: "0.1.0", id: "iso-stub", requires: [], provides: requires },
     setup(ctx) {
       providerCtx = ctx;
       requires.forEach((req, idx) => {
-        const drop = ctx.provide(toToken(req), reqStub(tokenName(req)));
+        const drop = ctx.provide({ name: req.name, version: req.version }, reqStub(req.name));
         if (idx === 0) firstDrop = drop;
       });
     },
@@ -169,7 +165,7 @@ async function assertStubCycle(rel: string, plugin: Plugin, grant: Grants[string
     firstReq,
     () => firstDrop?.(),
     () => {
-      firstDrop = providerCtx?.provide(toToken(firstReq), reqStub(tokenName(firstReq)));
+      firstDrop = providerCtx?.provide({ name: firstReq.name, version: firstReq.version }, reqStub(firstReq.name));
       return firstDrop;
     },
     rel,

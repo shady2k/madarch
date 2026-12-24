@@ -30,6 +30,7 @@ void test("use-case writes accept legacy records and preserve validated diagram 
       participants: JSON.stringify(participants),
       steps: JSON.stringify(steps),
     };
+    await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
     const fresh = await invoke<Write>("use-case.create", data);
     assert.equal(fresh.value.entity.steps, data.steps);
     const id = fresh.value.entity.id;
@@ -66,7 +67,7 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
   const plugin = createMermaid();
   const kernel = createKernel({
     plugins: [plugin],
-    grants: { mermaid: { read: [], provide: [mermaidRenderer.name] } },
+    grants: { mermaid: { read: [], provide: [mermaidRenderer] } },
   });
   await kernel.start();
   try {

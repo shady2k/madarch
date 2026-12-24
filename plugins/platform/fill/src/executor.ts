@@ -4,7 +4,7 @@ import { noteProblem as note, recordWriteOutcome, type WriteTracker } from "@mad
 import type { KindCatalog } from "./plan.ts";
 export { makeTracker, noteProblem as note, type WriteTracker } from "@madarch/fill-plan";
 type Meta = {
-  keyEdge?: { relationType: string; optional?: boolean };
+  keyEdge?: { relationType: string; target?: string; optional?: boolean };
   relations?: { out?: readonly string[]; in?: readonly string[] };
 };
 type Row = Readonly<Record<string, unknown>>;
@@ -41,7 +41,7 @@ const invOpt = (s: RunState, op: string, i: Row) =>
     if (e instanceof Error && e.message === "Operation not found") return;
     throw e;
   });
-async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
+export async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (s.schemas.has(pfx)) return s.schemas.get(pfx);
   const raw = await invOpt(s, `${pfx}.schema`, {});
   return raw === undefined ? undefined : (s.schemas.set(pfx, isRec(raw) ? (raw as Meta) : {}), s.schemas.get(pfx));

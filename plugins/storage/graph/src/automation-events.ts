@@ -8,17 +8,24 @@ const isNodeEvent = (event: Events[number]): boolean => {
   return payload?.kind === "node";
 };
 export const stageAutomationEvents = (broker: Queue, handle: symbol, events: Events) => {
-  const automation = events.map(({ id, workspaceId, topic, payload, occurredAt }) => ({
+  const toQueue = ({ id, workspaceId, topic, payload, audit }: Events[number]) => ({
+    id,
+    workspaceId,
+    topic,
+    payload: payload as JsonValue,
+    ...(audit && { cause: { eventId: id, actor: audit.actor, via: audit.via } }),
+  });
+  const automation = events.map((entry) => ({
     channel: "automation" as const,
     subscriptionId: "automation.event",
-    notBefore: occurredAt,
-    event: { id, workspaceId, topic, payload: payload as JsonValue },
+    notBefore: entry.occurredAt,
+    event: toQueue(entry),
   }));
-  const translation = events.filter(isNodeEvent).map(({ id, workspaceId, topic, payload, occurredAt }) => ({
+  const translation = events.filter(isNodeEvent).map((entry) => ({
     channel: "automation" as const,
     subscriptionId: "translation.event",
-    notBefore: occurredAt,
-    event: { id, workspaceId, topic, payload: payload as JsonValue },
+    notBefore: entry.occurredAt,
+    event: toQueue(entry),
   }));
   return broker.stage(handle, [...automation, ...translation]);
 };
