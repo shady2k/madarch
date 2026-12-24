@@ -1,4 +1,6 @@
 {
+  "navigation-task-list": "Задачи",
+  "navigation-task-board": "Доска задач",
   "catalog-area-architecture": "Архитектура",
   "catalog-area-code": "Код",
   "catalog-area-data": "Данные",
@@ -30,6 +32,7 @@
   "rel-affects:forward": "Затрагивает",
   "rel-appliesTo:forward": "Применяется к",
   "rel-authoredBy:forward": "Автор",
+  "rel-authoredBy:inverse": "Является автором",
   "rel-blocks:forward": "Блокирует",
   "rel-code.ci-job-workflow:forward": "Задача в процессе CI",
   "rel-code.contains:forward": "Содержит",

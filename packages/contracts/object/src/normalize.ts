@@ -5,10 +5,13 @@ type BodyItem =
   | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef };
 
+const technicalRule = (value: unknown) => (typeof value === "boolean" ? { technical: value } : {});
+
 function parseFieldRule(raw: unknown): FieldRule | undefined {
   if (!isPlainRecord(raw) || typeof raw.type !== "string") return undefined;
   const values = Array.isArray(raw.values) && raw.values.every((v) => typeof v === "string") ? raw.values : undefined;
   return {
+    ...technicalRule(raw.technical),
     type: raw.type,
     ...(typeof raw.nullable === "boolean" ? { nullable: raw.nullable } : {}),
     ...(values ? { values } : {}),
@@ -101,11 +104,20 @@ function relationEntityKind(
   return rawType ? kindByType.get(rawType) : undefined;
 }
 
-export function extractRelationMeta(raw: unknown, direction: "in" | "out", kindByType: ReadonlyMap<string, string>) {
+const relationKey = (raw: Readonly<Record<string, unknown>>) =>
+  nonEmptyString(raw.relationType) ?? nonEmptyString(raw.type);
+
+export function extractRelationMeta(
+  raw: unknown,
+  direction: "in" | "out",
+  kindByType: ReadonlyMap<string, string>,
+  kindById?: (id: string) => string | undefined,
+) {
   if (!isPlainRecord(raw)) return undefined;
   const id = relationTargetId(raw, direction);
-  const key = nonEmptyString(raw.relationType) ?? nonEmptyString(raw.type);
-  const entityKind = relationEntityKind(raw, kindByType);
-  if (!id || !key || !entityKind) return undefined;
+  const key = relationKey(raw);
+  if (!id || !key) return undefined;
+  const entityKind = relationEntityKind(raw, kindByType) ?? kindById?.(id);
+  if (!entityKind) return undefined;
   return { id, key, entityKind, label: nonEmptyString(raw.label) ?? id };
 }

@@ -19,9 +19,7 @@ function headingText(card: CardProps) {
 
 function cardTitleClass(variant: CardProps["variant"]): string {
   const size =
-    variant === "reading" || variant === "map"
-      ? "text-[16px] leading-[1.35]"
-      : "text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
+    variant === "reading" || variant === "map" ? "text-[16px] leading-[1.35]" : "text-h3 leading-[var(--fs-h3-line)]";
   return cn(
     "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-sans)]",
     size,

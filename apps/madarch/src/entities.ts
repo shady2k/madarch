@@ -1,3 +1,4 @@
+import { graph } from "@madarch/contract-graph";
 import { ADR_TYPE_RULE, createEntityAdr, entityAdr } from "@madarch/plugin-adr";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
@@ -127,11 +128,14 @@ export function buildEntityWiring(
       : { token: productManagement, owner: "product-management", prefix: "template" };
   const code = buildCodeWiring(opts);
   const providers = [...entityProviders, ...code.providers, presetProvider];
+  const entityGrants = Object.fromEntries(
+    entityPlugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+  );
   return {
     plugins: [...entityPlugins, ...code.plugins, presetPlugin],
     providers,
-    grants: { ...preset.grants, ...code.grants },
-    opReads: providers.map(({ token }) => token.name),
+    grants: { ...preset.grants, ...entityGrants, ...code.grants },
+    opReads: providers.map(({ token }) => token),
   };
 }
 

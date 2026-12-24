@@ -29,6 +29,7 @@ export interface FieldRule {
   readonly nullable?: boolean;
   readonly values?: readonly string[];
   readonly format?: string;
+  readonly technical?: boolean;
 }
 
 export interface BlockRef {
@@ -46,5 +47,12 @@ export interface ObjectPresentation {
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
   readonly selfEmbed?: true;
+  readonly navigationSourceField?: string;
   readonly layout?: ObjectLayout;
+}
+
+export interface RelationScope {
+  readonly origin: ObjectRef;
+  readonly key: string;
+  readonly direction: "in" | "out";
 }

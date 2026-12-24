@@ -12,8 +12,18 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 const grants = {
-  provider: { provide: ["store", "service"] },
-  consumer: { read: ["store", "service"] },
+  provider: {
+    provide: [
+      { name: "store", version: "1.0.0" },
+      { name: "service", version: "1.0.0" },
+    ],
+  },
+  consumer: {
+    read: [
+      { name: "store", version: "1.0.0" },
+      { name: "service", version: "1.0.0" },
+    ],
+  },
   fail: {},
   p: {},
 };
@@ -21,7 +31,7 @@ void test("migration waits for dependency, preserves order and shares start", as
   const state: string[] = [];
   const token = { name: "store", version: "1.0.0" };
   const consumer: Plugin = {
-    manifest: { id: "consumer", requires: ["store"], provides: [] },
+    manifest: { version: "0.1.0", id: "consumer", requires: [{ name: "store", version: "1.0.0" }], provides: [] },
     migrations: [
       { id: "a", checksum: "sha-a", apply: (ctx) => void ctx.get<string[]>(token)?.push("a") },
       { id: "b", checksum: "sha-b", apply: (ctx) => void ctx.get<string[]>(token)?.push("b") },
@@ -36,7 +46,7 @@ void test("migration waits for dependency, preserves order and shares start", as
   assert.equal(missing.health().ready, false);
   await missing.stop();
   const provider: Plugin = {
-    manifest: { id: "provider", requires: [], provides: ["store"] },
+    manifest: { version: "0.1.0", id: "provider", requires: [], provides: [{ name: "store", version: "1.0.0" }] },
     setup(ctx) {
       ctx.provide(token, state);
     },
@@ -55,14 +65,14 @@ void test("restoring a dependency reactivates without rerunning migrations", asy
   const counts = { migrations: 0, setups: 0 };
   const reactivated = deferred();
   const provider: Plugin = {
-    manifest: { id: "provider", requires: [], provides: ["service"] },
+    manifest: { version: "0.1.0", id: "provider", requires: [], provides: [{ name: "service", version: "1.0.0" }] },
     setup(ctx) {
       providerContext = ctx;
       remove = ctx.provide(token, true);
     },
   };
   const consumer: Plugin = {
-    manifest: { id: "consumer", requires: ["service"], provides: [] },
+    manifest: { version: "0.1.0", id: "consumer", requires: [{ name: "service", version: "1.0.0" }], provides: [] },
     migrations: [
       {
         id: "a",
@@ -92,7 +102,7 @@ void test("migration failure rolls back prior effects and does not activate", as
   let released = 0;
   let later = 0;
   const provider: Plugin = {
-    manifest: { id: "provider", requires: [], provides: [] },
+    manifest: { version: "0.1.0", id: "provider", requires: [], provides: [] },
     setup(ctx) {
       ctx.effect(() => () => {
         released++;
@@ -100,7 +110,7 @@ void test("migration failure rolls back prior effects and does not activate", as
     },
   };
   const failing: Plugin = {
-    manifest: { id: "fail", requires: [], provides: [] },
+    manifest: { version: "0.1.0", id: "fail", requires: [], provides: [] },
     migrations: [
       {
         id: "a",
@@ -132,7 +142,7 @@ void test("migration failure rolls back prior effects and does not activate", as
 void test("invalid IDs reject before any migration", async () => {
   let count = 0;
   const plugin: Plugin = {
-    manifest: { id: "p", requires: [], provides: [] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [] },
     migrations: [
       {
         id: "x",
