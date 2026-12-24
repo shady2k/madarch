@@ -132,7 +132,7 @@ function buildProductPluginIndex(): Map<string, Plugin> {
   ];
   const byProvide = new Map<string, Plugin>();
   for (const plugin of plugins) {
-    for (const token of plugin.manifest.provides) byProvide.set(typeof token === "string" ? token : token.name, plugin);
+    for (const token of plugin.manifest.provides) byProvide.set(token.name, plugin);
   }
   return byProvide;
 }
@@ -161,7 +161,7 @@ async function checkPostgres(mod: Mod, pgUrl: string | undefined): Promise<"pg-l
     assert.ok(fs.existsSync(path.join(ROOT, "tests/pg/plugin-isolated-boot-pg.test.ts")));
     return "pg-deferred";
   }
-  const kernel = createKernel({ plugins: [probe], grants: { postgres: { read: [], provide: [storage.name] } } });
+  const kernel = createKernel({ plugins: [probe], grants: { postgres: { read: [], provide: [storage] } } });
   await assertActiveDisposed(kernel, "postgres", "plugins/storage/postgres");
   return "pg-live";
 }

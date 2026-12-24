@@ -1,6 +1,6 @@
 import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export { entityId, keyRelation } from "./identity.ts";
@@ -10,15 +10,36 @@ interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;
 }
+const readProp = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+export function entityExtensions(value: unknown): readonly ExtensionDeclaration[] {
+  const raw = readProp(value, "operations");
+  if (!Array.isArray(raw)) throw new Error("Invalid entity provider: missing operations");
+  const kinds = new Set<string>();
+  for (const op of raw as readonly unknown[]) {
+    const kind = readProp(op, "entityKind");
+    if (typeof kind === "string" && kind.trim()) kinds.add(kind.trim());
+  }
+  return Object.freeze([...kinds].sort().map((id) => Object.freeze({ slot: "entity", id })));
+}
 export function defineEntity(
   schema: EntitySchema & { readonly deletable?: true },
   queries: Readonly<Record<string, EntityQuery>> = {},
 ) {
   const { deletable, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
-  const token: ServiceToken<OperationProvider> = { name: `entity.${prefix}`, version: "1.0.0" };
+  const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
+  const token: ServiceToken<OperationProvider> = {
+    name: `entity.${prefix}`,
+    version: "1.0.0",
+  };
   const create = (o: Options): Plugin => ({
-    manifest: { id: `system.entity.${prefix}`, requires: [graph.name], provides: [token.name] },
+    manifest: {
+      version: "0.1.0",
+      id: `system.entity.${prefix}`,
+      requires: [graph],
+      provides: [{ name: token.name, version: token.version, extensions }],
+    },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
@@ -36,3 +57,24 @@ export function defineEntity(
   });
   return { token, kind: def.kind, create };
 }
+
+export {
+  choices,
+  closed,
+  createInput,
+  emptyInput,
+  entityIdInput,
+  entityProperties,
+  evidenceInput,
+  expectedVersion,
+  idInput,
+  nonBlank,
+  pageInput,
+  provenanceInput,
+  searchInput,
+  text,
+  unpackCreate,
+  updateInput,
+  withPage,
+} from "./input-schema.ts";
+export { relationInputs } from "./relation-inputs.ts";

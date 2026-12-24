@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Logger } from "@madarch/plugin-api";
+import type { Logger, ServiceCall, ServiceToken } from "@madarch/plugin-api";
 import type { Observability } from "./observability.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -24,26 +24,54 @@ function freezeHost<T extends object>(target: T, descOf: (prop: PropertyKey) => 
   }
   return Object.freeze(host);
 }
-function wrapObject<T extends object>(target: T, plugin: string, service: string, run: RunSpan): T {
+type Boundary = {
+  token: ServiceToken<unknown>;
+  run: RunSpan;
+  plugin: string;
+  intercept?: ((call: ServiceCall) => void) | undefined;
+};
+function invoke(boundary: Boundary, method: string, args: unknown[], fn: () => unknown): unknown {
+  const { token, run, plugin, intercept } = boundary;
+  const service = token.name;
+  return run(
+    method ? `${service}.${method}` : service,
+    () => {
+      intercept?.({ service, method, args, controls: token.contract?.controls?.[method] });
+      const result = fn();
+      if (!token.contract?.facades?.includes(method)) return result;
+      const wrap = (value: unknown) => wrapValue(boundary, value, `${method}()`);
+      return isPromiseLike(result) ? result.then(wrap) : wrap(result);
+    },
+    { plugin, service, method },
+  );
+}
+function wrapObject<T extends object>(target: T, boundary: Boundary, path: string): T {
   const cache = new Map<PropertyKey, { raw: unknown; wrapped: unknown }>();
-  const wrapMethod = (prop: PropertyKey, raw: unknown): unknown => {
-    if (typeof raw !== "function" || prop === "then") return raw;
+  const bind = (prop: PropertyKey, raw: unknown): unknown => {
+    const method = path ? `${path}.${String(prop)}` : String(prop);
+    if (typeof raw === "function" && prop !== "then") {
+      const fn = raw as (...args: unknown[]) => unknown;
+      return (...args: unknown[]) => invoke(boundary, method, args, () => fn.apply(target, args));
+    }
+    if (boundary.token.contract?.nested?.includes(method) && isWrappableObject(raw)) {
+      return wrapObject(raw, boundary, method);
+    }
+    return raw;
+  };
+  const member = (prop: PropertyKey, raw: unknown): unknown => {
     const cached = cache.get(prop);
-    if (cached?.raw === raw) return cached.wrapped;
-    const method = String(prop);
-    const fn = raw as (...args: unknown[]) => unknown;
-    const wrapped = (...args: unknown[]) =>
-      run(`${service}.${method}`, () => fn.apply(target, args), { plugin, service, method });
-    cache.set(prop, { raw, wrapped });
+    if (cached && cached.raw === raw) return cached.wrapped;
+    const wrapped = bind(prop, raw);
+    if (wrapped !== raw) cache.set(prop, { raw, wrapped });
     return wrapped;
   };
   const descOf = (prop: PropertyKey): PropertyDescriptor | undefined => {
     const desc = Reflect.getOwnPropertyDescriptor(target, prop);
-    return desc && "value" in desc ? { ...desc, value: wrapMethod(prop, desc.value) } : desc;
+    return desc && "value" in desc ? { ...desc, value: member(prop, desc.value) } : desc;
   };
   const host = Object.isFrozen(target) ? freezeHost(target, descOf) : ({} as T);
   return new Proxy(host, {
-    get: (_h, prop) => wrapMethod(prop, Reflect.get(target, prop, target)),
+    get: (_h, prop) => member(prop, Reflect.get(target, prop, target)),
     set: (_h, prop, value) => Reflect.set(target, prop, value, target),
     has: (_h, prop) => Reflect.has(target, prop),
     ownKeys: () => Reflect.ownKeys(target),
@@ -55,14 +83,14 @@ function wrapObject<T extends object>(target: T, plugin: string, service: string
     },
   });
 }
-function wrapValue<T>(plugin: string, service: string, value: T, run: RunSpan): T {
+function wrapValue<T>(boundary: Boundary, value: T, path = ""): T {
   if (typeof value === "function") {
     const fn = value as (...args: unknown[]) => unknown;
     return new Proxy(fn, {
-      apply: (t, thisArg: unknown, args: unknown[]) => run(service, () => t.apply(thisArg, args), { plugin, service }),
+      apply: (t, thisArg: unknown, args: unknown[]) => invoke(boundary, path, args, () => t.apply(thisArg, args)),
     }) as unknown as T;
   }
-  return isWrappableObject(value) ? wrapObject(value, plugin, service, run) : value;
+  return isWrappableObject(value) ? wrapObject(value, boundary, path) : value;
 }
 function makeSpan(parent: SpanContext | undefined, name: string, meta: Fields): { span: SpanContext; base: Fields } {
   const span: SpanContext = {
@@ -112,14 +140,15 @@ function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): 
     throw error;
   }
 }
-export function createTracing(telemetry: SpanEnv["telemetry"]) {
+export function createTracing(telemetry: SpanEnv["telemetry"], intercept?: Boundary["intercept"]) {
   const env: SpanEnv = { storage: new AsyncLocalStorage<SpanContext>(), telemetry };
   const runSpan: RunSpan = <T>(name: string, fn: () => T, meta: Fields = {}): T => executeSpan(env, name, fn, meta);
   return {
     async withSpan<T>(name: string, fn: () => T | Promise<T>, meta?: Fields): Promise<T> {
       return await runSpan(name, fn, meta);
     },
-    wrapService: <T>(plugin: string, service: string, value: T): T => wrapValue(plugin, service, value, runSpan),
+    wrapService: <T>(plugin: string, token: ServiceToken<T>, value: T): T =>
+      wrapValue({ plugin, token, run: runSpan, intercept }, value),
     loggerFor: (plugin: string): Logger => ({
       log(message, fields = {}) {
         const ctx = env.storage.getStore() ?? { traceId: "none", spanId: "none" };

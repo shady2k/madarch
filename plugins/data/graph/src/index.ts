@@ -76,7 +76,7 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
   };
 }
 export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({
-  manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
+  manifest: { version: "0.1.0", id: "system.graph", requires: [graphStorage], provides: [graph] },
   setup(ctx) {
     const store = ctx.get(graphStorage);
     if (store) ctx.provide(graph, createBackend(store, allows));
