@@ -10,29 +10,34 @@ import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const COMPONENTS = {
+  "ui.alert": Alert,
+  "ui.skeleton": Skeleton,
+  "ui.badge": Badge,
+  "ui.button": Button,
+  "ui.card": Card,
+  "ui.collection-view": CollectionView,
+  "ui.filter-bar": FilterBar,
+  "ui.input": Input,
+  "ui.page-header": Header,
+  "ui.table": Table,
+  "ui.tabs": Tabs,
+};
+
 function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
-  const components = {
-    "ui.alert": Alert,
-    "ui.skeleton": Skeleton,
-    "ui.badge": Badge,
-    "ui.button": Button,
-    "ui.card": Card,
-    "ui.filter-bar": FilterBar,
-    "ui.input": Input,
-    "ui.page-header": Header,
-    "ui.tabs": Tabs,
-  };
   const component = createComponentLookup(
-    new Map(Object.entries(components).map(([id, render]) => [id, { render, framework: "react" as const }])),
+    new Map(Object.entries(COMPONENTS).map(([id, render]) => [id, { render, framework: "react" as const }])),
   );
   const rule = {
     ruleId: "rule",
@@ -193,5 +198,58 @@ void test("automations skip requests when bindings or list operations are missin
     });
     assert.deepEqual(seen, []);
     assert.match(root.textContent, /Could not load automations|Не удалось загрузить автоматизации/);
+  }
+});
+
+function toggleContext(calls: { op: string; input: unknown }[]) {
+  const disabledRule = {
+    ruleId: "r-off",
+    revision: "rev-1",
+    name: "Sources sync",
+    enabled: false,
+    trigger: { topic: "source.changed" },
+    operation: "fill.run",
+    input: { sourceId: "s-1" },
+  };
+  return context({
+    operations: [
+      { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
+      { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+      { name: "automation.rule.update", owner: "automation-operations", description: "Update rule" },
+      { name: "automation.run.start", owner: "automation-operations", description: "Start run" },
+    ],
+    invoke: (name, input) => {
+      calls.push({ op: name, input });
+      return Promise.resolve({ items: name === "automation.rule.list" ? [disabledRule] : [] });
+    },
+  });
+}
+
+void test("rule row renders switch toggle next to title, sends partial update, and disables Run when off", async () => {
+  const calls: { op: string; input: unknown }[] = [];
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, toggleContext(calls)));
+      await Promise.resolve();
+    });
+    assert.ok(root.querySelector('[data-testid="collection-view"]'));
+    const toggle = root.querySelector<HTMLButtonElement>('button[role="switch"]');
+    assert.ok(toggle);
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+    const runBtn = [...root.querySelectorAll("button")].find((b) => /Run|Запустить/.test(b.textContent));
+    assert.ok(runBtn);
+    assert.equal(runBtn.disabled, true);
+    assert.match(runBtn.title, /Enable the rule first|Сначала включите правило/);
+    await SharedReact.act(async () => {
+      toggle.click();
+      await Promise.resolve();
+    });
+    const updateCalls = calls.filter((c) => c.op === "automation.rule.update");
+    assert.equal(updateCalls.length, 1);
+    assert.deepEqual(updateCalls[0]?.input, { id: "r-off", revision: "rev-1", enabled: true });
+  } finally {
+    root.remove();
   }
 });

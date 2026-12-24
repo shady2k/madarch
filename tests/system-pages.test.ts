@@ -26,6 +26,8 @@ import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
 import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
+import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
+import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import { createCatalog } from "../plugins/page/catalog/src/index.ts";
 import { createSettings } from "../plugins/page/settings/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -61,6 +63,7 @@ const OPS: readonly OperationDescriptor[] = [
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
+  "ui.collection-view": CollectionViewPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
@@ -68,6 +71,7 @@ const WIDGETS = Object.entries({
   "ui.sheet": SheetPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.table": TablePlugin,
   "ui.form": FormPlugin,
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,

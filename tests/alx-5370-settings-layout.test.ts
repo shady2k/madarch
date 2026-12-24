@@ -13,6 +13,8 @@ import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
+import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
@@ -52,12 +54,14 @@ const DATA: Readonly<Record<string, unknown>> = {
 const WIDGETS = Object.entries({
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
+  "ui.collection-view": CollectionViewPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
   "ui.form": FormPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.table": TablePlugin,
   "ui.tabs": TabsPlugin,
   "ui.textarea": TextareaPlugin,
   "page.settings": SettingsView,

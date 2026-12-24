@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type ReactElement } from "react";
 import type {
-  UiBadgeProps,
   UiButtonProps,
+  UiCollectionViewProps,
   UiComponentContext,
   UiInputProps,
   UiPageHeaderProps,
@@ -15,17 +15,6 @@ const nextPluginFilter = (filter: PluginFilter): PluginFilter =>
 function filterLabel(filter: PluginFilter): string {
   if (filter === "enabled") return t("filter-enabled");
   return filter === "disabled" ? t("filter-disabled") : t("filter-all");
-}
-function PluginRow({ context, plugin }: { readonly context: UiComponentContext; readonly plugin: PluginEntry }) {
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  return (
-    <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-2.5 py-3">
-      <span className="min-w-0 truncate text-body font-medium text-ink">{plugin.label}</span>
-      <Badge variant={plugin.enabled ? "code" : "outline"}>
-        {plugin.enabled ? t("plugin-enabled") : t("plugin-disabled")}
-      </Badge>
-    </div>
-  );
 }
 function PluginToolbar({
   context,
@@ -102,14 +91,65 @@ export function EntityPluginsSection(p: {
           setFilter(nextPluginFilter(filter));
         }}
       />
-      {!visible.length ? <p className="m-0 py-3 text-small text-muted">{t("no-plugins")}</p> : null}
-      <div className="flex flex-col">
-        {visible.map((plugin) => (
-          <PluginRow key={plugin.id} context={p.context} plugin={plugin} />
-        ))}
-      </div>
+      {!visible.length ? (
+        <p className="m-0 py-3 text-small text-muted">{t("no-plugins")}</p>
+      ) : (
+        <PluginsTable context={p.context} items={visible} query={query} />
+      )}
       <p className="mb-0 mt-3 text-small text-secondary">{t("plugins-readonly-note")}</p>
     </section>
+  );
+}
+function pluginsRowsData(items: readonly PluginEntry[]) {
+  const rows = items.map((plugin) => ({
+    id: plugin.id,
+    label: plugin.label,
+    status: plugin.enabled ? t("plugin-enabled") : t("plugin-disabled"),
+  }));
+  return {
+    format: "row-set" as const,
+    version: "1.0.0" as const,
+    source: { entityKind: "plugins", id: "plugins" },
+    entityKind: "plugin",
+    idField: "id",
+    titleField: "label",
+    total: rows.length,
+    offset: 0,
+    limit: rows.length || 1,
+    rows,
+    view: { display: "table" as const, density: "normal" as const, columns: ["label", "status"] },
+  };
+}
+function PluginsTable({
+  context,
+  items,
+  query,
+}: {
+  readonly context: UiComponentContext;
+  readonly items: readonly PluginEntry[];
+  readonly query: string;
+}): ReactElement {
+  const CollectionView = context.component<UiCollectionViewProps>("ui.collection-view");
+  const statusVariants = {
+    [t("plugin-enabled").toLowerCase()]: "code",
+    [t("plugin-disabled").toLowerCase()]: "outline",
+  };
+  return (
+    <CollectionView
+      data={pluginsRowsData(items)}
+      views={[]}
+      fields={[
+        { key: "label", label: t("entity-plugins"), format: "text", sortable: false },
+        { key: "status", label: "", format: "text", sortable: false },
+      ]}
+      state={{ search: query, offset: 0, limit: items.length || 1, busy: false }}
+      allowed={[]}
+      onIntent={() => {}}
+      badgeColumns={["status"]}
+      statusVariants={statusVariants}
+      compact
+      hideChrome
+    />
   );
 }
 export function CatalogsAside({

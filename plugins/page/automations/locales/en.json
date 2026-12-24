@@ -38,6 +38,9 @@
   "input": "Input (JSON)",
   "write-error": "Could not save the change",
   "start": "Run",
+  "enable-first": "Enable the rule first",
+  "result": "Result",
+  "started": "Started",
   "cancel": "Cancel run",
   "queued": "Queued"
 }

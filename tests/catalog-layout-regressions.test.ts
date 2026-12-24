@@ -18,6 +18,8 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
+import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
@@ -54,12 +56,14 @@ const catalogProps = { catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog };
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
+  "ui.collection-view": CollectionViewPlugin,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.sheet": SheetPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.table": TablePlugin,
   "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
@@ -171,7 +175,7 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row);
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
-    assert.ok(row.querySelector('h2 a.ui-button[href="#glossary"]'));
+    assert.ok(row.querySelector('a.ui-button[href="#glossary"]'));
     const links = row.querySelectorAll('a.ui-button[href="#glossary"]');
     assert.equal(links.length, 2);
     assert.equal(links[1]?.textContent, texts[0]);

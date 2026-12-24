@@ -60,11 +60,16 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
 function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions): O.OperationSpec {
   return operation("automation.rule.update", "Update an automation rule", "write", parseUpdate, async (input, ctx) => {
     const { id, revision, ...patch } = input;
-    const { input: previousInput, ...current } = await ownedRule(store, id, ctx);
-    void previousInput;
+    const current = await ownedRule(store, id, ctx);
     const live = new Set(resolvePermissions(ctx));
     const permissions = current.permissions.filter((permission) => live.has(permission));
-    return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
+    if (!("name" in patch)) {
+      const next: A.AutomationRule = { ...current, enabled: patch.enabled, permissions, revision: crypto.randomUUID() };
+      return save(store, next, revision, ctx.signal);
+    }
+    const { input: previousInput, ...rest } = current;
+    void previousInput;
+    return save(store, { ...rest, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
   });
 }
 function writes(store: A.AutomationStore, resolvePermissions: ResolvePermissions): readonly O.OperationSpec[] {

@@ -55,7 +55,7 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
     setQuery("");
     setFilter(false);
   };
-  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>) {
+  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) {
     if (writing.current || !available(context, action)) return;
     [writing.current] = [true];
     setPending(true);
@@ -64,7 +64,10 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
       await context.invoke(action, input, context.signal);
       if (!context.signal.aborted) lists.refresh();
     } catch {
-      if (!context.signal.aborted) setFailed(true);
+      if (!context.signal.aborted) {
+        setFailed(true);
+        if (refreshOnError) lists.refresh();
+      }
     } finally {
       writing.current = false;
       setPending(false);

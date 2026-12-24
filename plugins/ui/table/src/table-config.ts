@@ -1,5 +1,12 @@
 import { enumLabel, messages } from "@madarch/contract-i18n";
-import { record, type UiBadgeVariant, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  record,
+  type JsonValue,
+  type UiBadgeVariant,
+  type UiCollectionRowControls,
+  type UiComponentContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
@@ -57,6 +64,9 @@ interface TableConfig {
   readonly stickyHeader: boolean;
   readonly presentation: TablePresentation;
   readonly onInspect?: (selection: TableInspectEvent) => void;
+  readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
+  readonly compact: boolean;
+  readonly actionsLabel?: string;
 }
 
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -148,6 +158,17 @@ function parseSortProps(props: Readonly<Record<string, unknown>>) {
   };
 }
 
+function parseControlProps(props: Readonly<Record<string, unknown>>) {
+  const rowControls =
+    typeof props.rowControls === "function" ? (props.rowControls as TableConfig["rowControls"]) : undefined;
+  const actionsLabel = optStr(props.actionsLabel);
+  return {
+    ...(rowControls ? { rowControls } : {}),
+    ...(actionsLabel ? { actionsLabel } : {}),
+    compact: props.compact === true,
+  };
+}
+
 function parseExtraProps(props: Readonly<Record<string, unknown>>) {
   const columnLabels = parseLabels(props.columnLabels);
   const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
@@ -156,6 +177,7 @@ function parseExtraProps(props: Readonly<Record<string, unknown>>) {
     ...(columnLabels ? { columnLabels } : {}),
     ...(keyColumn ? { keyColumn } : {}),
     ...(onInspect ? { onInspect } : {}),
+    ...parseControlProps(props),
     density: props.density === "compact" ? ("compact" as const) : ("normal" as const),
   };
 }
