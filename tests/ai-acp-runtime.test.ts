@@ -106,6 +106,46 @@ void test("ACP multi-step run executes scoped MCP read/write, emits ordered even
     (ai, mock) => runMultiStep(ai, mock.seenPrompts, envs, secret),
   );
 });
+const fallbackArgs = { "custom:key": [null, false, { count: 0 }] };
+const fallbackBehavior: MockAgentBehavior = async ({ client, mcpServerId, sessionId }) => {
+  const caller = new McpOverAcpCaller({ clientInfo: { name: "mock-agent", version: "1" } });
+  const list = await caller.request(client, mcpServerId, "tools/list", {}, { sessionId });
+  assert.match(JSON.stringify(list), /"additionalProperties":false/);
+  const result = await caller.request(
+    client,
+    mcpServerId,
+    "tools/call",
+    { name: "graph.read", arguments: fallbackArgs },
+    { sessionId },
+  );
+  assert.match(JSON.stringify(result), /ok/);
+  return { stopReason: "end_turn" };
+};
+void test("ACP fallback carries JSON arguments for a tool without parameters", async () => {
+  const runId = "acp-fallback";
+  await withAcp(fallbackBehavior, {}, async (ai) => {
+    const seen: unknown[] = [];
+    const session = await ai.open(
+      {
+        runId,
+        goal: "read",
+        tools: [{ name: "graph.read", description: "read", mode: "read" }],
+        principal: mkPrincipal(runId),
+        executeTool: (call) => {
+          seen.push(call.args);
+          return Promise.resolve({ ok: true });
+        },
+      },
+      sig(),
+    );
+    try {
+      await session.run({ onEvent: () => {} }, sig());
+      assert.deepEqual(seen, [fallbackArgs]);
+    } finally {
+      await session.close();
+    }
+  });
+});
 void test("open rejects missing RunPrincipal fail-closed", async () => {
   await withAcp(
     () => Promise.resolve({ stopReason: "end_turn" }),

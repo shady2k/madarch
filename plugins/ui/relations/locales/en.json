@@ -2,6 +2,8 @@
   "backlinks": "Backlinks",
   "delete": "Delete",
   "incoming-links": "Incoming relations",
+  "previous-page": "Previous page",
+  "next-page": "Next page",
   "no-links": "No links.",
   "outgoing-links": "Outgoing relations",
   "related-loading": "Loading linked record…",

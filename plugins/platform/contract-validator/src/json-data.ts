@@ -1,6 +1,7 @@
-const MAX_JSON_DEPTH = 64;
+import { MAX_JSON_DEPTH } from "@madarch/plugin-api";
 
-function isPlainObject(value: object): boolean {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object") return false;
   const proto = Reflect.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
@@ -39,10 +40,9 @@ function walkArray(value: readonly unknown[], path: string, depth: number, seen:
 
 function walkRecord(value: object, path: string, depth: number, seen: Set<object>): void {
   if (!isPlainObject(value)) throw new Error(`${path} must be a plain object`);
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record);
+  const keys = Object.keys(value);
   assertDataDescriptors(value, path, keys, keys.length);
-  for (const key of keys) walkJson(record[key], `${path}.${key}`, depth + 1, seen);
+  for (const key of keys) walkJson(value[key], `${path}.${key}`, depth + 1, seen);
 }
 
 function walkJson(value: unknown, path: string, depth: number, seen: Set<object>): void {
@@ -65,4 +65,20 @@ function walkJson(value: unknown, path: string, depth: number, seen: Set<object>
 
 export function assertJsonData(value: unknown, path = "$"): void {
   walkJson(value, path, 0, new Set<object>());
+}
+
+// Only the named own, enumerable data property may carry a callback; do not invoke it here.
+export function assertCallbackRecord(value: unknown, field: string, path: string): void {
+  if (!isPlainObject(value)) {
+    throw new Error(`${path} must be a plain object`);
+  }
+  const keys = Object.keys(value);
+  assertDataDescriptors(value, path, keys, keys.length);
+  const descriptor = Object.getOwnPropertyDescriptor(value, field);
+  if (!descriptor?.enumerable || typeof descriptor.value !== "function") {
+    throw new Error(`${path}.${field} must be a callback`);
+  }
+  for (const key of keys) {
+    if (key !== field) assertJsonData(value[key], `${path}.${key}`);
+  }
 }

@@ -1,7 +1,7 @@
 import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
-import { extractProvenance, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
+import { extractProvenance, formatVerifiedAt, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
 
 function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: string) {
   const [open, setOpen] = useState(false);
@@ -108,7 +108,7 @@ export default function ProvenanceBadgeComponent({ context }: UiReactComponentPr
         </Badge>
         <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.verifiedAt)}>
           <span>
-            {t("verified")} {provenanceLabel(info.verifiedAt)}
+            {t("verified")} {provenanceLabel(formatVerifiedAt(info.verifiedAt))}
           </span>
         </Badge>
       </span>

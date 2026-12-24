@@ -10,11 +10,13 @@ import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
-import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
+import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -32,17 +34,20 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
-    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: TableView, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputRow, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
+    ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
   ]),
 );
 
 const OPS = [
   { name: "events.list", owner: "events-operations", description: "List events" },
+  { name: "events.catalog", owner: "events-operations", description: "List registered events" },
   { name: "graph.show", owner: "graph-operations", description: "Show node" },
   {
     name: "component.list",
@@ -116,11 +121,56 @@ const filterEvents = (search: string) => {
   const all = [REL_EVENT, COLON_EVENT];
   return q ? all.filter((e) => [e.topic, e.summary, e.entityId].some((v) => v.toLowerCase().includes(q))) : all;
 };
+const CATALOG = [
+  {
+    topic: "entity.created",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Created" }, ru: { title: "Создано" } },
+  },
+  {
+    topic: "entity.updated",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Updated" }, ru: { title: "Изменено" } },
+  },
+  {
+    topic: "entity.deleted",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Deleted" }, ru: { title: "Удалено" } },
+  },
+  {
+    topic: "relation.created",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Relation added" }, ru: { title: "Связь добавлена" } },
+  },
+  {
+    topic: "relation.updated",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Relation order updated" }, ru: { title: "Порядок связей изменён" } },
+  },
+  {
+    topic: "relation.deleted",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Relation removed" }, ru: { title: "Связь удалена" } },
+  },
+  {
+    topic: "operation.receipt",
+    owner: "operation-receipts",
+    triggerable: false,
+    locales: { en: { title: "Operation" }, ru: { title: "Операция" } },
+  },
+];
 const makeInvoke =
   (calls: Array<[string, unknown]>, failRef: { fail: boolean }): UiComponentContext["invoke"] =>
   (name, input) => {
     calls.push([name, input]);
     if (name === "events.list") return Promise.resolve({ items: filterEvents(field(input, "search")) });
+    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
     if (name === "graph.show") {
       const id = field(input, "id");
       if (failRef.fail && id === "cmp-entity-task") return Promise.reject(new Error("transient"));
@@ -135,31 +185,10 @@ const fmtTime = (lang: string) =>
 const fmtDay = (lang: string) =>
   new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(REL_EVENT.occurredAt));
 
-async function checkSheetAndFilters(el: HTMLElement) {
-  assert.equal(el.querySelectorAll('[role="group"]').length, 0);
-  const filters = [...el.querySelectorAll("button")].find((b) => /Фильтры/.test(b.textContent));
-  assert.ok(filters);
-  await SharedReact.act(() => {
-    filters.click();
-  });
-  assert.equal(el.querySelectorAll('[role="group"] button').length, 5);
-  const details = [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Детали");
-  assert.ok(details);
-  details.focus();
-  await SharedReact.act(() => {
-    details.click();
-  });
-  const dialog = document.querySelector('[role="dialog"]');
-  assert.ok(dialog && dialog.textContent.includes("req-1:0") && dialog.textContent.includes("depends_on"));
-  const close = [...dialog.querySelectorAll("button")].find((b) => /Закрыть/.test(b.textContent));
-  assert.ok(close);
-  await SharedReact.act(() => {
-    close.click();
-  });
-  assert.equal(document.querySelector('[role="dialog"]'), null);
-  assert.notEqual(document.body.style.pointerEvents, "none");
-  for (let i = 0; i < 20 && document.activeElement !== details; i += 1) await new Promise((r) => setTimeout(r, 0));
-  assert.equal(document.activeElement, details);
+function checkLinksAndFilters(el: HTMLElement) {
+  assert.ok(el.querySelector("details:not([open])"));
+  assert.ok(el.querySelector('[data-testid="event-row"] a[href="#events/req-1%3A0"]'));
+  assert.ok(!el.querySelector('[role="dialog"]'));
 }
 
 async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
@@ -171,12 +200,12 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     await flush();
   });
-  assert.equal(el.querySelectorAll("li").length, 1);
-  assert.ok(el.textContent.includes("depends on: Task Entity → Graph Core"));
+  assert.equal(el.querySelectorAll('[data-testid="event-row"]').length, 1);
+  assert.ok(el.textContent.includes("Task Entity → Graph Core"));
   assert.ok(calls.some(([n, i]) => n === "events.list" && field(i, "search") === "cmp-entity-task"));
 }
 
-void test("EventsView renders flat day-grouped rows, localizes entity type, opens sheet, and resolves names", async () => {
+void test("EventsView renders flat day-grouped rows, localizes entity type, links to details and resolves names", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const [calls, priorPointer] = [[] as Array<[string, unknown]>, document.body.style.pointerEvents];
   try {
@@ -184,24 +213,22 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     const ruEl = await mountEvents(makeInvoke(calls, { fail: false }));
-    assert.equal(ruEl.querySelectorAll("section.ui-card, details").length, 0);
-    assert.equal(ruEl.querySelector("h2")?.textContent, fmtDay("ru"));
-    const [r0, r1] = ruEl.querySelectorAll("li > div > :first-child");
+    assert.equal(ruEl.querySelectorAll("section.ui-card").length, 0);
+    assert.equal(ruEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("ru"));
+    const [r0, r1] = ruEl.querySelectorAll('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child');
     assert.ok(r0 && r1);
-    assert.equal(r0.textContent, "depends on: Task Entity → Graph Core");
+    assert.equal(r0.textContent, "Task Entity → Graph Core");
     assert.equal(r1.textContent, "api:v1:beta");
-    assert.match(r0.className, /\[overflow-wrap:anywhere\]/);
-    assert.match(r0.className, /\bmin-w-0\b/);
     assert.ok(ruEl.textContent.includes("Компонент") && !ruEl.textContent.includes("[component]"));
-    assert.ok(ruEl.textContent.includes(RAW_REL));
-    assert.equal(ruEl.querySelector("time")?.textContent, fmtTime("ru"));
-    await checkSheetAndFilters(ruEl);
+    assert.ok(!ruEl.textContent.includes(RAW_REL));
+    assert.equal(ruEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("ru"));
+    checkLinksAndFilters(ruEl);
     await checkSearch(ruEl, calls);
     localStorage.setItem("madarch.language", "en");
     await bootLocalization({});
     const enEl = await mountEvents(makeInvoke([], { fail: false }));
-    assert.equal(enEl.querySelector("h2")?.textContent, fmtDay("en"));
-    assert.equal(enEl.querySelector("time")?.textContent, fmtTime("en"));
+    assert.equal(enEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("en"));
+    assert.equal(enEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("en"));
     assert.ok(enEl.textContent.includes("Component"));
   } finally {
     document.body.style.pointerEvents = priorPointer;
@@ -213,18 +240,14 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
   }
 });
 
-void test("EventsView does not cache lookup failure and retries on Refresh", async () => {
+void test("EventsView retries name lookup after the page is reloaded", async () => {
   const [failRef, calls] = [{ fail: true }, [] as Array<[string, unknown]>];
   const el = await mountEvents(makeInvoke(calls, failRef));
-  assert.equal(el.querySelector("li > div > :first-child")?.textContent, "depends on: cmp-entity-task → Graph Core");
-  failRef.fail = false;
-  const refresh = [...el.querySelectorAll("button")].find((b) => /Refresh|Обновить/.test(b.textContent));
-  assert.ok(refresh);
-  await SharedReact.act(async () => {
-    refresh.click();
-    await flush();
-  });
-  assert.equal(el.querySelector("li > div > :first-child")?.textContent, "depends on: Task Entity → Graph Core");
-  assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
+  assert.match(el.textContent, /Label unavailable → Graph Core/);
   el.remove();
+  failRef.fail = false;
+  const reloaded = await mountEvents(makeInvoke(calls, failRef));
+  assert.match(reloaded.textContent, /Task Entity → Graph Core/);
+  assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
+  reloaded.remove();
 });
