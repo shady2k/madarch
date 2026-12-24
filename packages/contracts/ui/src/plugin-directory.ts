@@ -33,6 +33,8 @@ export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label"
   readonly onAbout?: (trigger: HTMLButtonElement) => void;
   readonly state?: UiPluginSwitchState;
   readonly meta?: unknown;
+  /** Trailing fixed-axis control such as pinning, shown before the switch. */
+  readonly pin?: unknown;
   readonly testId?: string;
 }
 
@@ -50,5 +52,7 @@ export interface UiPluginDirectoryProps {
   readonly onClearSelection?: () => void;
   readonly onChange?: (id: string, enabled: boolean) => void;
   readonly controls?: unknown;
+  /** Column heading for item.meta on wide rows. */
+  readonly metaLabel?: string;
   readonly emptyMessage?: string;
 }

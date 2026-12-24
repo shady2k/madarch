@@ -18,6 +18,7 @@
   "record-count_many": "{{count}} записей",
   "record-count_one": "{{count}} запись",
   "record-count_other": "{{count}} записи",
+  "records": "Записей",
   "relations": "Связи",
   "required-plugin": "Необходим для работы пространства.",
   "search-placeholder": "Найти тип, поле или связь",

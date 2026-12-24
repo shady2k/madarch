@@ -177,7 +177,10 @@ void test("theme compiler emits the responsive area column and no permanent deta
   assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1\.55fr\)\s+minmax\(340px,\s*1fr\)/);
   assert.doesNotMatch(css, /grid-template-columns:\s*175px\s+minmax\(0,\s*1fr\)/);
   assert.match(css, /grid-template-columns:\s*168px\s+minmax\(0,\s*1fr\)/);
-  assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(10rem,\s*18rem\)/);
+  assert.match(
+    css,
+    /grid-template-columns:\s*minmax\(7rem,\s*11rem\)\s+minmax\(0,\s*1fr\)\s+4\.5rem\s+2rem\s+2\.75rem/,
+  );
   assert.match(css, /\.text-action-ink\s*\{\s*color:\s*var\(--action-ink\)/);
   assert.match(css, /\.bg-action-bg\s*\{\s*background-color:\s*var\(--action-bg\)/);
   assert.match(css, /padding-inline:\s*7px/);
@@ -231,8 +234,8 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
   }
 }
 void test("catalog shows separate counts, direct link, About type sheet, and localized labels", async () => {
-  await verifyLocale("en", ["5 records", "About "], ["Key", "Do not confuse with", "Defines"]);
-  await verifyLocale("ru", ["5 записей", "О типе:"], ["Ключ", "Не путать с", "Определяет"]);
+  await verifyLocale("en", ["5", "About "], ["Key", "Do not confuse with", "Defines"]);
+  await verifyLocale("ru", ["5", "О типе:"], ["Ключ", "Не путать с", "Определяет"]);
 });
 function clickCatalogControl(host: Element, id: string, suffix = "") {
   const control = host.querySelector<HTMLButtonElement>(`[data-testid="${id}"]${suffix}`);
