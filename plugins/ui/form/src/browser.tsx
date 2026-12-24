@@ -58,26 +58,19 @@ export default function FormPlugin({
   return <Form {...((props ?? context.props ?? {}) as UiFormProps)} />;
 }
 
-function focusFirstInvalid(form: HTMLFormElement | null): void {
-  form?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus();
-}
-
 function Form({ focusInvalid, dialog, stacked, className, children, ...rest }: UiFormProps): ReactElement {
   const form = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = (): void => {
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus();
+  };
   useEffect(() => {
-    if (focusInvalid) focusFirstInvalid(form.current);
+    if (focusInvalid) focusFirstInvalid();
   }, [focusInvalid]);
   const layout = stacked ? "flex flex-col gap-4" : "space-y-4";
   return (
     <form
       ref={form}
-      onSubmitCapture={
-        focusInvalid
-          ? (event) => {
-              focusFirstInvalid(event.currentTarget);
-            }
-          : undefined
-      }
+      onSubmitCapture={focusInvalid ? focusFirstInvalid : undefined}
       className={cn(dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
       {...(rest as FormHTMLAttributes<HTMLFormElement>)}
     >
