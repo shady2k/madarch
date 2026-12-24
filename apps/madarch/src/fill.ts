@@ -16,6 +16,7 @@ import {
   ADR_MATCH_RULES,
   DB_SCHEMA_KINDS,
   DB_SCHEMA_RELATIONS,
+  DB_SCHEMA_TABLE_FIELDS,
   MARKDOWN_KINDS,
   MARKDOWN_RELATIONS,
   REPO_KINDS,
@@ -44,7 +45,12 @@ const FILL_EXTRACTORS = [
   {
     id: "db-schema",
     token: fillDbSchema,
-    create: () => createFillDbSchema({ kinds: DB_SCHEMA_KINDS, relations: DB_SCHEMA_RELATIONS }),
+    create: () =>
+      createFillDbSchema({
+        kinds: DB_SCHEMA_KINDS,
+        relations: DB_SCHEMA_RELATIONS,
+        tableFields: DB_SCHEMA_TABLE_FIELDS,
+      }),
   },
 ];
 

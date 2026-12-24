@@ -12,10 +12,16 @@ export interface DbSchemaRelations {
   readonly writesTable: string;
   readonly contains: string;
 }
+export interface DbSchemaTableFields {
+  readonly name: string;
+  readonly schema: string;
+  readonly constraint: string;
+}
 const MIGRATION_PATH_RE = /(migration|schema|statements)/i;
 interface BuildCtx {
   readonly kinds: DbSchemaKinds;
   readonly relations: DbSchemaRelations;
+  readonly tableFields: DbSchemaTableFields;
   readonly repo: SchemaRepo;
   readonly repoRef: string;
   readonly dbRef: string;
@@ -80,7 +86,11 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string): void {
     intent: "entity",
     ref: tableRef,
     entityKind: ctx.kinds.table,
-    fields: { name: table.name, schema: table.schema, constraint: table.constraints },
+    fields: {
+      [ctx.tableFields.name]: table.name,
+      [ctx.tableFields.schema]: table.schema,
+      [ctx.tableFields.constraint]: table.constraints,
+    },
     ownerRef: ctx.dbRef,
     ownerKind: ctx.kinds.database,
     evidence: ev,
@@ -133,39 +143,58 @@ function addTables(
   }
 }
 
+function addDatabase(
+  ctx: BuildCtx,
+  tables: readonly ParsedTable[],
+  migrationPaths: readonly string[],
+  firstPath: string,
+): string {
+  const dbDigest = sha256Hex(`${ctx.repo.sourceName}:${ctx.repo.commitSha}:${tables.map((t) => t.name).join(",")}`);
+  const dbEv = makeEvidence(ctx.repo.sourceName, firstPath, 1, 1, ctx.repo.commitSha, dbDigest, ctx.verifiedAt);
+  addEntity(ctx, {
+    intent: "entity",
+    ref: ctx.dbRef,
+    entityKind: ctx.kinds.database,
+    fields: {
+      name: ctx.repo.sourceName,
+      migrations: migrationPaths.join(", ") || "not-described",
+      dbms: chooseDbms(tables),
+      path: firstPath,
+    },
+    ownerRef: ctx.repoRef,
+    ownerKind: ctx.kinds.repository,
+    ownerWhere: { name: ctx.repo.sourceName },
+    evidence: dbEv,
+    validFrom: ctx.validFrom,
+  });
+  return dbDigest;
+}
+
 export function buildSchemaBatch(
   repo: SchemaRepo,
   kinds: DbSchemaKinds,
   relations: DbSchemaRelations,
+  tableFields: DbSchemaTableFields,
   validFrom: string,
   verifiedAt: string,
 ): FillBatch {
   const { tables, digests, migrationPaths } = collectFindings(repo);
   const firstTable = tables[0];
   if (!firstTable) return { producerId: PRODUCER_ID, commitSha: repo.commitSha, intents: [] };
-  const repoRef = refFor(kinds.repository, repo.sourceName);
-  const dbRef = refFor(kinds.database, repo.sourceName);
-  const seenRelations = new Set<string>();
-  const ctx: BuildCtx = { kinds, relations, repo, repoRef, dbRef, validFrom, verifiedAt, intents: [], seenRelations };
-  const firstPath = migrationPaths[0] ?? firstTable.path;
-  const dbDigest = sha256Hex(`${repo.sourceName}:${repo.commitSha}:${tables.map((t) => t.name).join(",")}`);
-  const dbEv = makeEvidence(repo.sourceName, firstPath, 1, 1, repo.commitSha, dbDigest, verifiedAt);
-  addEntity(ctx, {
-    intent: "entity",
-    ref: dbRef,
-    entityKind: ctx.kinds.database,
-    fields: {
-      name: repo.sourceName,
-      migrations: migrationPaths.join(", ") || "not-described",
-      dbms: chooseDbms(tables),
-      path: firstPath,
-    },
-    ownerRef: repoRef,
-    ownerKind: ctx.kinds.repository,
-    ownerWhere: { name: repo.sourceName },
-    evidence: dbEv,
+  const [repoRef, dbRef] = [refFor(kinds.repository, repo.sourceName), refFor(kinds.database, repo.sourceName)];
+  const ctx: BuildCtx = {
+    kinds,
+    relations,
+    tableFields,
+    repo,
+    repoRef,
+    dbRef,
     validFrom,
-  });
+    verifiedAt,
+    intents: [],
+    seenRelations: new Set(),
+  };
+  const dbDigest = addDatabase(ctx, tables, migrationPaths, migrationPaths[0] ?? firstTable.path);
   addTables(ctx, tables, digests, dbDigest);
   return { producerId: PRODUCER_ID, commitSha: repo.commitSha, intents: ctx.intents };
 }

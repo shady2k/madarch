@@ -12,7 +12,7 @@ import { operationRegistry, operations } from "../packages/contracts/operations/
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
-import { DB_SCHEMA_RELATIONS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
+import { DB_SCHEMA_RELATIONS, DB_SCHEMA_TABLE_FIELDS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
 import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
@@ -151,7 +151,7 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
       allowRegistration: true,
     }),
     createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
-    createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS }),
+    createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillDbSchema], now }),
   ];
   const kernel = createFixtureKernel(plugins, entityPlugins);

@@ -162,15 +162,16 @@ function addAdr(
   const identifier = adrIdentifierOf(parsed, file);
   const [adrRef, ev] = [refFor(ctx.kinds.adr, identifier), evFor(ctx, file)];
   const fallback = parsed.body.split(/\n\s*\n/)[0]?.trim() || parsed.title;
+  const f = rules.fields;
   const vals = {
-    identifier,
-    title: parsed.title,
-    status: adrStatusOfParsed(parsed, rules),
-    context: sectionBody(parsed.sections, rules.sectionPatterns.context) ?? fallback,
-    decision: sectionBody(parsed.sections, rules.sectionPatterns.decision) ?? fallback,
-    consequences: sectionBody(parsed.sections, rules.sectionPatterns.consequences) ?? "",
-    date: parsed.frontmatter.date ?? ctx.verifiedAt.slice(0, 10),
-    tags: [...rules.defaultTags],
+    [f.identifier]: identifier,
+    [f.title]: parsed.title,
+    [f.status]: adrStatusOfParsed(parsed, rules),
+    [f.context]: sectionBody(parsed.sections, rules.sectionPatterns.context) ?? fallback,
+    [f.decision]: sectionBody(parsed.sections, rules.sectionPatterns.decision) ?? fallback,
+    [f.consequences]: sectionBody(parsed.sections, rules.sectionPatterns.consequences) ?? "",
+    [f.date]: parsed.frontmatter.date ?? ctx.verifiedAt.slice(0, 10),
+    [f.tags]: [...rules.defaultTags],
   };
   addEntity(ctx, ctx.kinds.adr, adrRef, vals, ev);
   linkAdr(ctx, anchor, adrRef, ev);

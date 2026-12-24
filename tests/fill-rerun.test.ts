@@ -52,6 +52,7 @@ const RK = {
 };
 import {
   ADR_MATCH_RULES,
+  DB_SCHEMA_TABLE_FIELDS,
   DB_SCHEMA_RELATIONS,
   MARKDOWN_RELATIONS,
   REPO_RELATIONS,
@@ -214,7 +215,7 @@ function makeK(now: () => string) {
       adrRules: ADR_MATCH_RULES,
       docKindRules: documentKindRules,
     }),
-    createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS }),
+    createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
   ];
   return {

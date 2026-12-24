@@ -5,10 +5,36 @@ import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type Entit
 import { assertAllowedKeys, checkEntityId, optEnum, optString, reqString, type JsonRecord } from "./validators.ts";
 export const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
 export type AdrStatus = (typeof ADR_STATUSES)[number];
+const FIELDS = [
+  "title",
+  "summary",
+  "body",
+  "tags",
+  "status",
+  "context",
+  "decision",
+  "consequences",
+  "date",
+  "identifier",
+  "outcome",
+  "decision_reason",
+  "decided_at",
+] as const;
+export const ADR_FIELD_KEYS = Object.freeze({
+  identifier: "identifier",
+  title: FIELDS[0],
+  status: "status",
+  context: "context",
+  decision: "decision",
+  consequences: "consequences",
+  date: "date",
+  tags: "tags",
+} as const);
 export const ADR_MATCH_RULES = Object.freeze({
   statuses: ADR_STATUSES,
   defaultStatus: "proposed" as AdrStatus,
   defaultTags: Object.freeze(["adr"] as const),
+  fields: ADR_FIELD_KEYS,
   frontmatterKinds: Object.freeze(["adr"] as const),
   pathPattern: /(^|\/)(adrs?|decisions)\/|\badr-\d+/i,
   idPattern: /(?:^|\/)adr[-_ ]?(\d+)\.(?:md|mdx)$/i,
@@ -51,21 +77,6 @@ export interface AdrListInput {
   limit: number;
   offset: number;
 }
-const FIELDS = [
-  "title",
-  "summary",
-  "body",
-  "tags",
-  "status",
-  "context",
-  "decision",
-  "consequences",
-  "date",
-  "identifier",
-  "outcome",
-  "decision_reason",
-  "decided_at",
-] as const;
 const COMPAT_FIELDS = [
   ["identifier", false],
   ["outcome", true],

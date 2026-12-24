@@ -1,6 +1,6 @@
 import type { FillProducer } from "@madarch/contract-fill";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { buildSchemaBatch, type DbSchemaKinds, type DbSchemaRelations } from "./builder.ts";
+import { buildSchemaBatch, type DbSchemaKinds, type DbSchemaRelations, type DbSchemaTableFields } from "./builder.ts";
 import { readSchemaRepo } from "./files.ts";
 
 export const fillDbSchema: ServiceToken<FillProducer> = { name: "fill.producer.db-schema", version: "1.0.0" };
@@ -8,11 +8,13 @@ export const fillDbSchema: ServiceToken<FillProducer> = { name: "fill.producer.d
 interface FillDbSchemaOptions {
   readonly kinds: DbSchemaKinds;
   readonly relations: DbSchemaRelations;
+  readonly tableFields: DbSchemaTableFields;
 }
 
 export function createFillDbSchema(options: FillDbSchemaOptions): Plugin {
   const kinds = Object.freeze({ ...options.kinds });
   const relations = Object.freeze({ ...options.relations });
+  const tableFields = Object.freeze({ ...options.tableFields });
   const producer: FillProducer = {
     id: "db-schema",
     name: "SQL & Drizzle Schema Extractor",
@@ -24,7 +26,7 @@ export function createFillDbSchema(options: FillDbSchemaOptions): Plugin {
       ctx.signal.throwIfAborted();
       const repo = readSchemaRepo(ctx.snapshot, ctx.signal);
       const now = input.verifiedAt ?? ctx.now();
-      return Promise.resolve(buildSchemaBatch(repo, kinds, relations, input.validFrom ?? now, now));
+      return Promise.resolve(buildSchemaBatch(repo, kinds, relations, tableFields, input.validFrom ?? now, now));
     },
   };
   Object.freeze(producer);

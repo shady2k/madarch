@@ -1,6 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { entityLabelKeys, missingEntityLabels } from "../packages/contracts/i18n/src/entity.ts";
+import { RELATION_LABEL_KEY_RE } from "../packages/contracts/ui/src/type-presentation.ts";
 import { add, loadTsOptions, type Violation } from "./scan.ts";
 
 function strings(type: ts.Type, checker: ts.TypeChecker): string[] {
@@ -95,8 +96,6 @@ function declarations(source: ts.SourceFile | undefined): ts.VariableDeclaration
   );
 }
 
-const REL_LABEL_KEY = /^rel-(.+):(forward|inverse)$/;
-
 function checkOwnedRelationKeys(
   allowed: ReadonlySet<string>,
   dictionaries: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
@@ -105,7 +104,7 @@ function checkOwnedRelationKeys(
 ): void {
   for (const [language, dict] of Object.entries(dictionaries)) {
     for (const key of Object.keys(dict)) {
-      const match = REL_LABEL_KEY.exec(key);
+      const match = RELATION_LABEL_KEY_RE.exec(key);
       if (!match?.[1]) continue;
       const decoded = safeDecode(match[1]);
       if (!allowed.has(match[1]) && !allowed.has(decoded)) {
@@ -145,7 +144,7 @@ function checkNonEntityDictionary(
   out: Violation[],
 ): void {
   for (const key of Object.keys(dict)) {
-    if (!REL_LABEL_KEY.test(key)) continue;
+    if (!RELATION_LABEL_KEY_RE.test(key)) continue;
     add(
       out,
       "i18n/foreign-relation-label",

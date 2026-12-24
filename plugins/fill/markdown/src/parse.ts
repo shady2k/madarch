@@ -10,6 +10,16 @@ export interface MarkdownAdrRules {
   readonly statuses: readonly string[];
   readonly defaultStatus: string;
   readonly defaultTags: readonly string[];
+  readonly fields: {
+    readonly identifier: string;
+    readonly title: string;
+    readonly status: string;
+    readonly context: string;
+    readonly decision: string;
+    readonly consequences: string;
+    readonly date: string;
+    readonly tags: string;
+  };
   readonly frontmatterKinds: readonly string[];
   readonly pathPattern: RegExp;
   readonly idPattern: RegExp;

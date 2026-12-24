@@ -10,7 +10,7 @@ import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/s
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
-import { DB_SCHEMA_RELATIONS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
+import { DB_SCHEMA_RELATIONS, DB_SCHEMA_TABLE_FIELDS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
 import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
@@ -115,7 +115,7 @@ function makeKernel() {
       ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       fillOperations(host),
       createFillRepo({ kinds: rk, relations: REPO_RELATIONS }),
-      createFillDbSchema({ kinds: dk, relations: DB_SCHEMA_RELATIONS }),
+      createFillDbSchema({ kinds: dk, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
       createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),
     ],
     grants: fillGrants(tokens),

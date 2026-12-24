@@ -67,6 +67,7 @@ const RK = {
 };
 import {
   ADR_MATCH_RULES,
+  DB_SCHEMA_TABLE_FIELDS,
   DB_SCHEMA_RELATIONS,
   MARKDOWN_RELATIONS,
   REPO_RELATIONS,
@@ -192,7 +193,7 @@ const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plu
     adrRules: ADR_MATCH_RULES,
     docKindRules: documentKindRules,
   }),
-  createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS }),
+  createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
   wrapAgent ? wrapAgent(createFillAgent()) : createFillAgent(),
   createFill({
     resolveSource: resolveFixtureSource,

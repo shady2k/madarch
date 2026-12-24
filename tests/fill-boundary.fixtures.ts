@@ -108,6 +108,39 @@ const negative = {
       [1, "entity fields.status must not hardcode values: proposed"],
     ],
   ],
+  [`${repo}/entity-fields-alias-spread.ts`]: [
+    `const extra = { status: "proposed", context: "ctx" };
+const fields = { ...extra, schema: "public", constraint: ["pk"] };
+export const item = { intent: "entity", fields };`,
+    [
+      [1, "entity fields.status must not hardcode values: proposed"],
+      [1, "entity fields.context must use public entity field metadata"],
+      [2, "entity fields.schema must use public entity field metadata"],
+      [2, "entity fields.constraint must use public entity field metadata"],
+    ],
+  ],
+  "plugins/fill/markdown/src/local-adr-rules.ts": [
+    `export function localRules() {
+  return {
+    pathPattern: /adrs?\\//i,
+    statusAliases: { accepted: "accepted" },
+    sectionPatterns: { context: /^context/i },
+  };
+}`,
+    [
+      [3, "domain rule pathPattern must use public entity metadata"],
+      [4, "domain rule statusAliases must use public entity metadata"],
+      [5, "domain rule sectionPatterns must use public entity metadata"],
+    ],
+  ],
+  "plugins/platform/operations/src/rel-hardcode.ts": [
+    'export const record = { relationType: "contains" };',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  "plugins/preset/demo/src/rel-hardcode.ts": [
+    'export const record = { relationType: "contains" };',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
   "plugins/preset/demo/src/index.ts": ["function entityId(key: string) { return key; }", [[1, "owning entity plugin"]]],
   [`${repo}/computed.ts`]: [
     `let text = "graph" + "";
@@ -171,6 +204,10 @@ const positive = {
   [`${platform}/positive.ts`]: `const operations = { name: "operations" };
     declare const ctx: { get(token: typeof operations): { invoke(): void } };
     export const plugin = { manifest: { requires: [operations.name] }, setup: () => ctx.get(operations).invoke() };`,
+  [`${repo}/positive-fields.ts`]: `export const plain = { name: "ordinary", context: "ok", status: "ready" };
+    export function build(fields: { readonly context: string; readonly schema: string }) {
+      return { intent: "entity", fields: { [fields.context]: "x", [fields.schema]: "y" } };
+    }`,
 };
 
 function writeFixture(root: string, file: string, source: string): void {
