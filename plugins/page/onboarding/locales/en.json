@@ -33,5 +33,9 @@
   "connected-question": "Start a fill now or return to the workspace later?",
   "fill-now": "Fill now",
   "fill-later": "Do it later",
-  "fill-unavailable": "The fill form is unavailable."
+  "fill-unavailable": "The fill form is unavailable.",
+  "workspace-name-hint": "Shown in the workspace switcher.",
+  "source-location-placeholder": "/path/to/folder or https://…",
+  "source-location-hint": "A folder path on the server or a Git repository address.",
+  "source-location-required": "Enter the path or address."
 }

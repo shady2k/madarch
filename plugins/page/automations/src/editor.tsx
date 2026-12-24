@@ -2,7 +2,9 @@ import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
-  UiFieldLabelProps,
+  UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiInputProps,
   UiSheetProps,
@@ -35,11 +37,18 @@ const btn = (B: React.ComponentType<UiButtonProps>, label: string, disabled: boo
   </B>
 );
 function Actions({ context, bindings, state }: Sub) {
-  const B = context.component<UiButtonProps>("ui.button");
+  const [B, ActionsGroup] = [
+    context.component<UiButtonProps>("ui.button"),
+    context.component<UiFormActionsProps>("ui.form-actions"),
+  ];
   const canDel = Boolean(state.id && available(context, bindings.operations?.rule?.delete));
+  const toggle = () => {
+    state.set((p) => ({ ...p, enabled: !p.enabled }));
+  };
   return (
-    <div className="flex flex-wrap gap-2">
+    <ActionsGroup>
       {btn(B, t("save"), state.pending)}
+      {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, toggle)}
       {canDel &&
         btn(B, t("delete"), state.pending, () => {
           state.setConfirm(true);
@@ -48,43 +57,65 @@ function Actions({ context, bindings, state }: Sub) {
         btn(B, t("confirm-delete"), state.pending, () => {
           void state.write(true);
         })}
-    </div>
+    </ActionsGroup>
   );
 }
+const fieldMeta = (key: string): { readonly placeholder: string; readonly hint: string } => {
+  if (key === "name") return { placeholder: t("name-placeholder"), hint: t("name-hint") };
+  if (key === "topic") return { placeholder: t("topic-placeholder"), hint: t("topic-hint") };
+  if (key === "cron") return { placeholder: t("cron-example-value"), hint: t("cron-example") };
+  if (key === "zone") return { placeholder: t("zone-placeholder"), hint: t("zone-hint") };
+  if (key === "operation") return { placeholder: t("operation-placeholder"), hint: t("operation-hint") };
+  return { placeholder: t("input-placeholder"), hint: t("input-hint") };
+};
+function inputError(value: string): string | undefined {
+  if (!value.trim()) return undefined;
+  try {
+    JSON.parse(value);
+    return undefined;
+  } catch {
+    return t("invalid-json");
+  }
+}
 function Fields({ context, bindings, state }: Sub) {
-  const [Input, Label, B] = [
+  const [Input, Field] = [
     context.component<UiInputProps>("ui.input"),
-    context.component<UiFieldLabelProps>("ui.field-label"),
-    context.component<UiButtonProps>("ui.button"),
+    context.component<UiFormFieldProps>("ui.form-field"),
   ];
-  const toggle = () => {
-    state.set((p) => ({ ...p, enabled: !p.enabled }));
-  };
   return (
-    <div className="grid gap-3 pb-4">
-      {FIELDS.map(([k, lk]) => (
-        <Label key={k} stacked className="grid gap-1">
-          {labelOf(bindings, lk)}
-          <Input
-            disabled={state.pending}
-            value={state.fields[k]}
-            onChange={({ target }) => {
-              state.change(k, target.value);
-            }}
-          />
-        </Label>
-      ))}
-      {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, toggle)}
-    </div>
+    <>
+      {FIELDS.map(([k, lk]) => {
+        const meta = fieldMeta(k);
+        const error = k === "input" ? inputError(state.fields.input) : undefined;
+        return (
+          <Field
+            key={k}
+            label={labelOf(bindings, lk)}
+            placeholder={meta.placeholder}
+            hint={meta.hint}
+            {...(error !== undefined ? { error } : {})}
+          >
+            <Input
+              disabled={state.pending}
+              value={state.fields[k]}
+              onChange={({ target }) => {
+                state.change(k, target.value);
+              }}
+            />
+          </Field>
+        );
+      })}
+    </>
   );
 }
 export function RuleEditor(props: Props) {
   const { context, bindings, close } = props;
   const state = useEditor(props);
-  const [Sheet, Alert, Form] = [
+  const [Sheet, Alert, Form, Layout] = [
     context.component<UiSheetProps>("ui.sheet"),
     context.component<UiAlertProps>("ui.alert"),
     context.component<UiFormProps>("ui.form"),
+    context.component<UiFormLayoutProps>("ui.form-layout"),
   ];
   return (
     <Sheet
@@ -103,9 +134,11 @@ export function RuleEditor(props: Props) {
           void state.write(false);
         }}
       >
-        <Fields context={context} bindings={bindings} state={state} />
-        {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
-        <Actions context={context} bindings={bindings} state={state} />
+        <Layout>
+          <Fields context={context} bindings={bindings} state={state} />
+          {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
+          <Actions context={context} bindings={bindings} state={state} />
+        </Layout>
       </Form>
     </Sheet>
   );

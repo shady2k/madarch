@@ -4685,3 +4685,53 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+.ui-choice-menu-trigger {
+  height: var(--control-page);
+  min-height: var(--control-page);
+  white-space: nowrap;
+}
+
+.ui-form {
+  container-type: inline-size;
+}
+
+.ui-form-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.ui-form-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+.ui-form-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ui-form-actions > * {
+  min-width: 0;
+  width: 100%;
+}
+
+@container (min-width: 441px) {
+  .ui-form-actions {
+    flex-direction: row-reverse;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .ui-form-actions > * {
+    width: auto;
+  }
+}

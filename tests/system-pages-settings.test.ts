@@ -47,6 +47,9 @@ const WIDGETS = Object.entries({
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
   "ui.form": FormPlugin,
+  "ui.form-layout": FormPlugin,
+  "ui.form-field": FormPlugin,
+  "ui.form-actions": FormPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
@@ -77,7 +80,6 @@ function makeI18n(lang: "ru" | "en"): Localization {
       ),
   };
 }
-
 async function mountSettings(invoke: (name: string, input: unknown) => Promise<unknown>) {
   installLocalization(makeI18n("ru"));
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
@@ -114,7 +116,6 @@ async function mountSettings(invoke: (name: string, input: unknown) => Promise<u
   };
   return { host, text: () => host.textContent, stop };
 }
-
 function makeHost(workspaceId = "") {
   const signal = new AbortController().signal;
   let active = workspaceId;

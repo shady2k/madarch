@@ -5,7 +5,7 @@ import {
   type OperationDispatch,
   type UiChoiceMenuProps,
   type UiComponentContext,
-  type UiFieldLabelProps,
+  type UiFormFieldProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
 import { KindsField } from "./kinds.tsx";
@@ -52,13 +52,20 @@ type FieldControl = {
   value: unknown;
   change: (value: unknown) => void;
   disabled: boolean;
+  placeholder?: string | undefined;
+  hint?: string | undefined;
+  error?: string | undefined;
 };
-export function textField({ ctx, label, value, change, disabled }: FieldControl) {
+export function textField({ ctx, label, value, change, disabled, placeholder, hint, error }: FieldControl) {
   const Input = ctx.component<UiInputProps>("ui.input");
-  const Label = ctx.component<UiFieldLabelProps>("ui.field-label");
+  const Field = ctx.component<UiFormFieldProps>("ui.form-field");
   return (
-    <Label stacked>
-      {label}
+    <Field
+      label={label}
+      {...(placeholder !== undefined ? { placeholder } : {})}
+      {...(hint !== undefined ? { hint } : {})}
+      {...(error !== undefined ? { error } : {})}
+    >
       <Input
         disabled={disabled}
         value={typeof value === "string" ? value : ""}
@@ -66,7 +73,7 @@ export function textField({ ctx, label, value, change, disabled }: FieldControl)
           change(target.value);
         }}
       />
-    </Label>
+    </Field>
   );
 }
 
@@ -84,6 +91,35 @@ function control(field: DispatchField, props: FieldControl, title: (key: string)
   return textField(props);
 }
 
+function changeFor(field: DispatchField, input: Row, change: (input: Row) => void) {
+  return (value: unknown) => {
+    const next = field.type === "string" && !field.required && value === "" ? undefined : value;
+    change(setField(input, field.path, next));
+  };
+}
+
+function fieldProps(
+  field: DispatchField,
+  ctx: UiComponentContext,
+  input: Row,
+  change: (input: Row) => void,
+  disabled: boolean,
+  title: (key: string) => string,
+  optional: (key: string) => string | undefined,
+): FieldControl {
+  const placeholder = optional(`${field.label}-placeholder`);
+  const hint = optional(`${field.label}-hint`);
+  return {
+    ctx,
+    label: title(field.label),
+    value: fieldValue(input, field.path),
+    change: changeFor(field, input, change),
+    disabled,
+    ...(placeholder !== undefined ? { placeholder } : {}),
+    ...(hint !== undefined ? { hint } : {}),
+  };
+}
+
 export function DispatchFields({
   ctx,
   schema,
@@ -98,28 +134,11 @@ export function DispatchFields({
   disabled: boolean;
 }) {
   const lang = localization()?.language().split("-")[0] ?? "en";
-  const title = (key: string) => schema.locales[lang]?.[key] ?? schema.locales.en?.[key] ?? key;
+  const optional = (key: string): string | undefined => schema.locales[lang]?.[key] ?? schema.locales.en?.[key];
+  const title = (key: string) => optional(key) ?? key;
   return schema.fields.map((field) => (
     <div key={JSON.stringify(field.path)}>
-      {control(
-        field,
-        {
-          ctx,
-          label: title(field.label),
-          value: fieldValue(input, field.path),
-          change: (value) => {
-            change(
-              setField(
-                input,
-                field.path,
-                field.type === "string" && !field.required && value === "" ? undefined : value,
-              ),
-            );
-          },
-          disabled,
-        },
-        title,
-      )}
+      {control(field, fieldProps(field, ctx, input, change, disabled, title, optional), title)}
     </div>
   ));
 }

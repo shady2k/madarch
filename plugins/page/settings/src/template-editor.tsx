@@ -4,52 +4,93 @@ import {
   invokeFormWrite,
   type UiButtonProps,
   type UiComponentContext,
-  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
   type UiFormProps,
   type UiInputProps,
   type UiTextareaProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { TemplateInfo } from "./model.ts";
-function EditorFields({
+function TitleField({
   context,
   title,
-  description,
+  titleError,
   onTitle,
-  onDescription,
 }: {
   readonly context: UiComponentContext;
   readonly title: string;
-  readonly description: string;
-  readonly onTitle: (v: string) => void;
-  readonly onDescription: (v: string) => void;
+  readonly titleError: string | undefined;
+  readonly onTitle: (value: string) => void;
 }): ReactElement {
-  const FieldLabel = context.component<UiFieldLabelProps>("ui.field-label");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
-  const Textarea = context.component<UiTextareaProps>("ui.textarea");
   return (
-    <>
-      <FieldLabel stacked small>
-        <span>{t("template-title")}</span>
-        <Input
-          value={title}
-          onChange={(e) => {
-            onTitle(e.target.value);
-          }}
-        />
-      </FieldLabel>
-      <FieldLabel stacked small>
-        <span>{t("template-description")}</span>
-        <Textarea
-          value={description}
-          onChange={(e) => {
-            onDescription(e.target.value);
-          }}
-        />
-      </FieldLabel>
-    </>
+    <Field
+      label={t("template-title")}
+      placeholder={t("template-title-placeholder")}
+      hint={t("template-title-hint")}
+      {...(titleError !== undefined ? { error: titleError } : {})}
+    >
+      <Input
+        value={title}
+        onChange={(e) => {
+          onTitle(e.target.value);
+        }}
+      />
+    </Field>
   );
 }
+
+function DescriptionField({
+  context,
+  description,
+  onDescription,
+}: {
+  readonly context: UiComponentContext;
+  readonly description: string;
+  readonly onDescription: (value: string) => void;
+}): ReactElement {
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
+  const Textarea = context.component<UiTextareaProps>("ui.textarea");
+  return (
+    <Field
+      label={t("template-description")}
+      placeholder={t("template-description-placeholder")}
+      hint={t("template-description-hint")}
+    >
+      <Textarea
+        value={description}
+        onChange={(e) => {
+          onDescription(e.target.value);
+        }}
+      />
+    </Field>
+  );
+}
+
+function EditorActions({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" size="sm">
+        {t("save")}
+      </Button>
+    </Actions>
+  );
+}
+
+function EditorStatus({ status }: { readonly status: string }): ReactElement | null {
+  if (!status) return null;
+  return (
+    <p role="status" className="m-0 text-small text-secondary">
+      {status}
+    </p>
+  );
+}
+
 function EditorForm(p: {
   readonly context: UiComponentContext;
   readonly title: string;
@@ -59,30 +100,29 @@ function EditorForm(p: {
   readonly onDescription: (v: string) => void;
   readonly onSubmit: () => Promise<void>;
 }): ReactElement {
+  const [submitted, setSubmitted] = useState(false);
   const Form = p.context.component<UiFormProps>("ui.form");
-  const Button = p.context.component<UiButtonProps>("ui.button");
+  const Layout = p.context.component<UiFormLayoutProps>("ui.form-layout");
+  const titleError = submitted && p.title.trim() === "" ? t("template-title-required") : undefined;
   return (
     <Form
       onSubmit={(e) => {
         e.preventDefault();
-        void p.onSubmit();
+        setSubmitted(true);
+        if (p.title.trim()) void p.onSubmit();
       }}
     >
-      <EditorFields
-        context={p.context}
-        title={p.title}
-        description={p.description}
-        onTitle={p.onTitle}
-        onDescription={p.onDescription}
-      />
-      <Button type="submit" size="sm">
-        {t("save")}
-      </Button>
-      {p.status ? (
-        <p role="status" className="m-0 text-small text-secondary">
-          {p.status}
-        </p>
-      ) : null}
+      <Layout>
+        <TitleField
+          context={p.context}
+          title={p.title}
+          titleError={titleError}
+          onTitle={p.onTitle}
+        />
+        <DescriptionField context={p.context} description={p.description} onDescription={p.onDescription} />
+        <EditorActions context={p.context} />
+        <EditorStatus status={p.status} />
+      </Layout>
     </Form>
   );
 }

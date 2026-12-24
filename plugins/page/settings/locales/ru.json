@@ -76,5 +76,10 @@
   "time-zone-help": "Часовой пояс IANA для всех расписаний пространства, например Europe/Moscow.",
   "time-zone-example": "Europe/Moscow",
   "time-zone-saved": "Часовой пояс пространства обновлён.",
-  "time-zone-save-failed": "Не удалось обновить часовой пояс пространства."
+  "time-zone-save-failed": "Не удалось обновить часовой пояс пространства.",
+  "template-title-placeholder": "Система управления продуктом",
+  "template-title-hint": "Отображается в списке шаблонов при создании пространства.",
+  "template-title-required": "Укажите название шаблона.",
+  "template-description-placeholder": "С чего начинается шаблон",
+  "template-description-hint": "Описание шаблона для выбора начальной точки."
 }

@@ -25,6 +25,7 @@
   "oauth-error-title": "Ошибка авторизации",
   "oauth-graph": "Ресурс графа",
   "oauth-login-code": "Код входа",
+  "oauth-login-hint": "Показывается в CLI при входе.",
   "oauth-login-lead": "Введите одноразовый код входа для этого экземпляра.",
   "oauth-login-submit": "Войти",
   "oauth-login-title": "Вход",

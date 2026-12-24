@@ -35,6 +35,7 @@
   "translation-missing": "No translation — original ({{lang}})",
   "translation-no-changes": "No translation changes to save.",
   "translation-original": "Original ({{lang}})",
+  "translation-placeholder": "Translation",
   "translation-source-hint": "Original: {{text}}",
   "translation-stale": "Outdated translation — original ({{lang}})",
   "unavailable": "Unavailable",

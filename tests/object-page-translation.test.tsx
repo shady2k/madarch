@@ -39,6 +39,17 @@ function makeStubs(): Record<string, (p: Record<string, unknown>) => unknown> {
     "ui.button": (p) => createElement("button", { type: str(p.type) || "button" }, str(p.children)),
     "ui.card": (p) => createElement("div", { "data-card": str(p.title) }, p.content as never),
     "ui.form": (p) => createElement("form", null, p.children as never),
+    "ui.form-layout": (p) => createElement("div", null, p.children as never),
+    "ui.form-actions": (p) => createElement("div", null, p.children as never),
+    "ui.form-field": (p) =>
+      createElement(
+        "div",
+        null,
+        createElement("label", null, str(p.label)),
+        p.children as never,
+        p.hint === undefined ? null : createElement("p", null, str(p.hint)),
+        p.error === undefined ? null : createElement("p", { role: "alert" }, str(p.error)),
+      ),
     "ui.alert": (p) => createElement("div", { role: "alert" }, str(p.children)),
     "ui.field-label": (p) => createElement("label", null, p.children as never),
     "ui.input": (p) => createElement("input", { value: str(p.value), readOnly: true }),

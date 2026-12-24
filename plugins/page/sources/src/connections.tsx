@@ -5,7 +5,9 @@ import {
   type UiButtonProps,
   type UiChoiceMenuProps,
   type UiComponentContext,
-  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
   type UiFormProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
@@ -142,43 +144,129 @@ type FormProps = {
   cancel: () => void;
   connect: (type: string, location: string) => void;
 };
-function ConnectForm({ context, types, busy, cancel, connect }: FormProps) {
-  const [selected, choose] = useState("");
-  const [value, change] = useState("");
-  const type = types.find(({ id }) => id === selected) ?? types[0];
-  const id = text(type?.id);
+
+function TypeField({
+  context,
+  types,
+  id,
+  busy,
+  choose,
+  reset,
+}: {
+  context: UiComponentContext;
+  types: ReturnType<typeof items>;
+  id: string;
+  busy: boolean;
+  choose: (value: string) => void;
+  reset: () => void;
+}) {
   const { component: ui } = context;
-  const Form = ui<UiFormProps>("ui.form");
+  const Field = ui<UiFormFieldProps>("ui.form-field");
   const Choice = ui<UiChoiceMenuProps>("ui.choice-menu");
-  const Button = ui<UiButtonProps>("ui.button");
   return (
-    <Form
-      aria-label={t("connect")}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (id && value.trim() && !busy) connect(id, value.trim());
-      }}
-    >
+    <Field label={t("type")}>
       <Choice
         label={t("type")}
-        labelled
         value={id}
         options={types.map((item) => ({ value: text(item.id), label: translated(item.displayNames) }))}
         onChange={(next) => {
           choose(next);
-          change("");
+          reset();
         }}
         {...(busy ? { disabledReason: t("loading") } : {})}
       />
-      {type && (
-        <Location context={context} field={translated(type.locationLabels)} value={value} busy={busy} change={change} />
-      )}
-      <Button type="submit" disabled={busy || !id || !value.trim()}>
+    </Field>
+  );
+}
+
+function ConnectActions({
+  context,
+  disabled,
+  busy,
+  cancel,
+}: {
+  context: UiComponentContext;
+  disabled: boolean;
+  busy: boolean;
+  cancel: () => void;
+}) {
+  const { component: ui } = context;
+  const Actions = ui<UiFormActionsProps>("ui.form-actions");
+  const Button = ui<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" disabled={disabled}>
         {t("connect")}
       </Button>
       <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
         {t("cancel")}
       </Button>
+    </Actions>
+  );
+}
+
+function connectSubmit(
+  e: { preventDefault: () => void },
+  id: string,
+  value: string,
+  busy: boolean,
+  connect: FormProps["connect"],
+  setSubmitted: (value: boolean) => void,
+): void {
+  e.preventDefault();
+  setSubmitted(true);
+  if (id && value.trim() && !busy) connect(id, value.trim());
+}
+
+function connectHandler(
+  id: string,
+  value: string,
+  busy: boolean,
+  connect: FormProps["connect"],
+  setSubmitted: (value: boolean) => void,
+) {
+  return (e: { preventDefault: () => void }) => {
+    connectSubmit(e, id, value, busy, connect, setSubmitted);
+  };
+}
+
+function ConnectForm({ context, types, busy, cancel, connect }: FormProps) {
+  const [selected, choose] = useState("");
+  const [value, change] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const type = types.find(({ id }) => id === selected) ?? types[0];
+  const id = text(type?.id);
+  const locationError = submitted && value.trim() === "" ? t("location-required") : undefined;
+  const { component: ui } = context;
+  const Form = ui<UiFormProps>("ui.form");
+  const Layout = ui<UiFormLayoutProps>("ui.form-layout");
+  const submit = connectHandler(id, value, busy, connect, setSubmitted);
+  return (
+    <Form aria-label={t("connect")} onSubmit={submit}>
+      <Layout>
+        <TypeField
+          context={context}
+          types={types}
+          id={id}
+          busy={busy}
+          choose={choose}
+          reset={() => {
+            change("");
+            setSubmitted(false);
+          }}
+        />
+        {type && (
+          <Location
+            context={context}
+            field={translated(type.locationLabels)}
+            value={value}
+            busy={busy}
+            error={locationError}
+            change={change}
+          />
+        )}
+        <ConnectActions context={context} disabled={busy || !id} busy={busy} cancel={cancel} />
+      </Layout>
     </Form>
   );
 }
@@ -188,19 +276,25 @@ function Location({
   field,
   value,
   busy,
+  error,
   change,
 }: {
   context: UiComponentContext;
   field: string;
   value: string;
   busy: boolean;
+  error?: string | undefined;
   change: (v: string) => void;
 }) {
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Label stacked>
-      {field}
+    <Field
+      label={field}
+      placeholder={t("location-placeholder")}
+      hint={t("location-hint")}
+      {...(error !== undefined ? { error } : {})}
+    >
       <Input
         value={value}
         disabled={busy}
@@ -208,7 +302,7 @@ function Location({
           change(e.target.value);
         }}
       />
-    </Label>
+    </Field>
   );
 }
 

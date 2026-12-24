@@ -3,6 +3,8 @@ import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
+  UiFormActionsProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiPageHeaderProps,
 } from "@madarch/contract-ui";
@@ -27,6 +29,17 @@ function consentContext(slots: Slots): UiComponentContext {
   };
 }
 
+function consentSubmit(event: { preventDefault: () => void }, busy: boolean, onApprove?: () => void): void {
+  event.preventDefault();
+  if (!busy) onApprove?.();
+}
+
+function consentHandler(busy: boolean, onApprove?: () => void): (event: { preventDefault: () => void }) => void {
+  return (event) => {
+    consentSubmit(event, busy, onApprove);
+  };
+}
+
 function ConsentActions({
   context,
   busy,
@@ -39,29 +52,28 @@ function ConsentActions({
   readonly onDeny?: (() => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
+  const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!busy) onApprove?.();
-      }}
-    >
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy}>
-          {busy ? t("loading") : t("oauth-approve")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => {
-            onDeny?.();
-          }}
-        >
-          {t("oauth-deny")}
-        </Button>
-      </div>
+    <Form onSubmit={consentHandler(busy, onApprove)}>
+      <Layout>
+        <Actions>
+          <Button type="submit" disabled={busy}>
+            {busy ? t("loading") : t("oauth-approve")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              onDeny?.();
+            }}
+          >
+            {t("oauth-deny")}
+          </Button>
+        </Actions>
+      </Layout>
     </Form>
   );
 }

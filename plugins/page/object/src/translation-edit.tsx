@@ -3,7 +3,9 @@ import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
-  UiFieldLabelProps,
+  UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiInputProps,
   UiTextareaProps,
@@ -79,14 +81,34 @@ function TranslationFieldRow(p: {
   readonly value: string;
   readonly onChange: (next: string) => void;
 }): ReactElement {
-  const FieldLabel = p.context.component<UiFieldLabelProps>("ui.field-label");
+  const Field = p.context.component<UiFormFieldProps>("ui.form-field");
   const source = sourceString(p.loaded, p.name);
   return (
-    <FieldLabel stacked small emphasis>
-      {fieldLabel(p.name, p.loaded.binding.owner, p.loaded.binding.collection.locales)}
+    <Field
+      label={fieldLabel(p.name, p.loaded.binding.owner, p.loaded.binding.collection.locales)}
+      placeholder={t("translation-placeholder")}
+      hint={t("translation-source-hint", { text: source })}
+    >
       <TranslationFieldControl context={p.context} value={p.value} source={source} onChange={p.onChange} />
-      <span className="text-micro text-muted">{t("translation-source-hint", { text: source })}</span>
-    </FieldLabel>
+    </Field>
+  );
+}
+
+function TranslationSave({
+  context,
+  busy,
+}: {
+  readonly context: UiComponentContext;
+  readonly busy: boolean;
+}): ReactElement {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" variant="outline" size="default" fit disabled={busy}>
+        {busy ? t("saving") : t("save-translation")}
+      </Button>
+    </Actions>
   );
 }
 
@@ -98,8 +120,8 @@ function TranslationFormBody(p: {
 }): ReactElement {
   const s = useTranslationDraft(p.context, p.loaded, p.fields, p.onSaved);
   const Form = p.context.component<UiFormProps>("ui.form");
+  const Layout = p.context.component<UiFormLayoutProps>("ui.form-layout");
   const Alert = p.context.component<UiAlertProps>("ui.alert");
-  const Button = p.context.component<UiButtonProps>("ui.button");
   const onSubmit = (e: { readonly preventDefault: () => void }) => {
     e.preventDefault();
     if (!s.busy) void s.submit();
@@ -108,7 +130,7 @@ function TranslationFormBody(p: {
     <div className="flex flex-col gap-3">
       {s.error ? <Alert variant="problem">{s.error}</Alert> : null}
       <Form onSubmit={onSubmit}>
-        <div className="flex flex-col gap-3">
+        <Layout>
           {p.fields.map((name) => (
             <TranslationFieldRow
               key={name}
@@ -121,10 +143,8 @@ function TranslationFormBody(p: {
               }}
             />
           ))}
-          <Button type="submit" variant="outline" size="default" fit disabled={s.busy}>
-            {s.busy ? t("saving") : t("save-translation")}
-          </Button>
-        </div>
+          <TranslationSave context={p.context} busy={s.busy} />
+        </Layout>
       </Form>
     </div>
   );

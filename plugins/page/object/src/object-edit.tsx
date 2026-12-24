@@ -5,7 +5,9 @@ import {
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
-  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
   type UiFormProps,
 } from "@madarch/contract-ui";
 import { FieldInput } from "./edit-field.tsx";
@@ -51,6 +53,29 @@ function useEditState(
   return { draft, setDraft, busy, error, submit };
 }
 
+function EditActions({
+  context,
+  busy,
+  onCancel,
+}: {
+  readonly context: UiComponentContext;
+  readonly busy: boolean;
+  readonly onCancel: () => void;
+}): ReactElement {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" variant="default" size="default" disabled={busy}>
+        {busy ? t("saving") : t("save-changes")}
+      </Button>
+      <Button type="button" variant="outline" size="default" onClick={onCancel}>
+        {t("cancel")}
+      </Button>
+    </Actions>
+  );
+}
+
 function EditFields(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
@@ -60,34 +85,27 @@ function EditFields(p: {
   readonly onField: (name: string, next: string) => void;
   readonly onCancel: () => void;
 }): ReactElement {
-  const [FieldLabel, Button] = [
-    p.context.component<UiFieldLabelProps>("ui.field-label"),
-    p.context.component<UiButtonProps>("ui.button"),
-  ];
+  const Layout = p.context.component<UiFormLayoutProps>("ui.form-layout");
+  const Field = p.context.component<UiFormFieldProps>("ui.form-field");
   return (
-    <div className="flex flex-col gap-3">
-      {p.fields.map((field) => (
-        <FieldLabel key={field.name} stacked small emphasis>
-          {fieldLabel(field.name, p.loaded.binding.owner, p.loaded.binding.collection.locales)}
-          <FieldInput
-            context={p.context}
-            field={field}
-            value={p.draft[field.name] ?? ""}
-            onChange={(next) => {
-              p.onField(field.name, next);
-            }}
-          />
-        </FieldLabel>
-      ))}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="default" size="default" disabled={p.busy}>
-          {p.busy ? t("saving") : t("save-changes")}
-        </Button>
-        <Button type="button" variant="outline" size="default" onClick={p.onCancel}>
-          {t("cancel")}
-        </Button>
-      </div>
-    </div>
+    <Layout>
+      {p.fields.map((field) => {
+        const label = fieldLabel(field.name, p.loaded.binding.owner, p.loaded.binding.collection.locales);
+        return (
+          <Field key={field.name} label={label} placeholder={label}>
+            <FieldInput
+              context={p.context}
+              field={field}
+              value={p.draft[field.name] ?? ""}
+              onChange={(next) => {
+                p.onField(field.name, next);
+              }}
+            />
+          </Field>
+        );
+      })}
+      <EditActions context={p.context} busy={p.busy} onCancel={p.onCancel} />
+    </Layout>
   );
 }
 

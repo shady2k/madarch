@@ -4,6 +4,8 @@ import {
   type OperationDispatch,
   type UiButtonProps,
   type UiComponentContext,
+  type UiFormActionsProps,
+  type UiFormLayoutProps,
   type UiFormProps,
 } from "@madarch/contract-ui";
 import { DispatchFields, fieldValue, menu, setField, textField } from "./dispatch.tsx";
@@ -148,41 +150,85 @@ function submitForm(
     if (ok && !settings) onDone?.();
   });
 }
-export function WorkflowForm(props: FormProps) {
+function WorkflowActions({ ctx, label, ready }: { ctx: UiComponentContext; label: string; ready: boolean }) {
+  const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" disabled={!ready}>
+        {label}
+      </Button>
+    </Actions>
+  );
+}
+
+function WorkflowSource({
+  ctx,
+  control,
+  disabled,
+}: {
+  ctx: UiComponentContext;
+  control: ReturnType<typeof useSourceField>["control"];
+  disabled: boolean;
+}) {
+  if (!control) return null;
+  return (
+    <div className="min-w-0" data-testid="workflow-source-block">
+      <SourceSection ctx={ctx} control={control} disabled={disabled} />
+    </div>
+  );
+}
+
+function useWorkflowView(props: FormProps) {
   const { ctx, schema, page, settings, b, rule } = props;
   const timeZone = useWorkspaceTimeZone(ctx);
   const state = useWorkflowForm({ ...props, timeZone });
-  const Form = ctx.component<UiFormProps>("ui.form");
-  const Button = ctx.component<UiButtonProps>("ui.button");
   const source = useSourceField(ctx, schema, state, !settings);
   const disabled = formDisabled(page, settings, b, rule);
   const ready = canSubmit(disabled, formInvalid(state, source));
   const [label, formLabel] = formLabels(settings);
-  const action = (
-    <Button type="submit" disabled={!ready}>
-      {label}
-    </Button>
-  );
-  if (!available(ctx, state.op)) return null;
+  return { ctx, settings, b, timeZone, state, source, disabled, ready, label, formLabel };
+}
+
+type WorkflowView = ReturnType<typeof useWorkflowView>;
+
+function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefined }) {
+  const { ctx, settings, b, timeZone, state, source, disabled, ready, label, formLabel } = view;
+  const Form = ctx.component<UiFormProps>("ui.form");
+  const Layout = ctx.component<UiFormLayoutProps>("ui.form-layout");
   return (
     <Form
       aria-label={formLabel}
       onSubmit={(event) => {
-        submitForm(event, ready, state, settings, props.onDone);
+        submitForm(event, ready, state, settings, view.onDone);
       }}
     >
-      <TriggerSection
-        settings={settings}
-        ctx={ctx}
-        state={state}
-        timeZone={timeZone}
-        preview={b.operations?.schedule?.preview}
-        disabled={disabled}
-      />
-      <SourceSection ctx={ctx} control={source.control} disabled={disabled} />
-      {!settings && action}
-      <DispatchFields ctx={ctx} schema={source.schema} input={state.input} change={state.change} disabled={disabled} />
-      {settings && action}
+      <Layout>
+        <TriggerSection
+          settings={settings}
+          ctx={ctx}
+          state={state}
+          timeZone={timeZone}
+          preview={b.operations?.schedule?.preview}
+          disabled={disabled}
+        />
+        <WorkflowSource ctx={ctx} control={source.control} disabled={disabled} />
+        {!settings && <WorkflowActions ctx={ctx} label={label} ready={ready} />}
+        <DispatchFields
+          ctx={ctx}
+          schema={source.schema}
+          input={state.input}
+          change={state.change}
+          disabled={disabled}
+        />
+        {settings && <WorkflowActions ctx={ctx} label={label} ready={ready} />}
+      </Layout>
     </Form>
   );
+}
+
+export function WorkflowForm(props: FormProps) {
+  const view = useWorkflowView(props);
+  if (!available(view.ctx, view.state.op)) return null;
+  return <WorkflowFormBody {...view} onDone={props.onDone} />;
 }

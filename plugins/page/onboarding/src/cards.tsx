@@ -7,7 +7,8 @@ import {
   type UiChoiceMenuOption,
   type UiChoiceMenuProps,
   type UiComponentContext,
-  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
   type UiFormProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
@@ -65,11 +66,10 @@ function useLanguages() {
 
 function LanguageFields({ context, languages, busy }: LanguageFieldsProps): ReactElement {
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   return (
     <>
-      <Label stacked>
-        {t("content-language")}
+      <Field label={t("content-language")}>
         <ChoiceMenu
           label={t("content-language")}
           value={languages.contentLanguage}
@@ -78,7 +78,7 @@ function LanguageFields({ context, languages, busy }: LanguageFieldsProps): Reac
           testId="onboarding-content-language"
           disabledReason={busy ? t("working") : null}
         />
-      </Label>
+      </Field>
       {languages.options
         .filter(({ value }) => value !== languages.contentLanguage)
         .map((option) => (
@@ -140,14 +140,17 @@ function TemplateField({
   readonly context: UiComponentContext;
 }): ReactElement {
   const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   return (
-    <ChoiceMenu
-      label={t("template")}
-      value={templateId}
-      options={toOpts(templates)}
-      onChange={onChange}
-      testId="onboarding-template"
-    />
+    <Field label={t("template")}>
+      <ChoiceMenu
+        label={t("template")}
+        value={templateId}
+        options={toOpts(templates)}
+        onChange={onChange}
+        testId="onboarding-template"
+      />
+    </Field>
   );
 }
 
@@ -157,6 +160,8 @@ function CreateWorkspaceForm({ templates, busy, onRun, onCreated, context }: Cre
   const [name, setName] = useState(() => templates?.[0]?.title ?? defaultName);
   const languages = useLanguages();
   const Form = context.component<UiFormProps>("ui.form");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Input = context.component<UiInputProps>("ui.input");
   const Button = context.component<UiButtonProps>("ui.button");
   const submit = useCreateSubmit(context, { onRun, ...(onCreated ? { onCreated } : {}) }, () => ({
@@ -170,18 +175,22 @@ function CreateWorkspaceForm({ templates, busy, onRun, onCreated, context }: Cre
       {templates && templateId ? (
         <TemplateField templates={templates} templateId={templateId} onChange={setTemplateId} context={context} />
       ) : null}
-      <Input
-        aria-label={t("workspace-name")}
-        placeholder={t("workspace-name")}
-        value={name}
-        onChange={(e) => {
-          setName(e.target.value);
-        }}
-      />
+      <Field label={t("workspace-name")} hint={t("workspace-name-hint")}>
+        <Input
+          aria-label={t("workspace-name")}
+          placeholder={t("workspace-name")}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+          }}
+        />
+      </Field>
       <LanguageFields context={context} languages={languages} busy={busy} />
-      <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
-        {t(templates === undefined ? "from-scratch" : "create-from-template")}
-      </Button>
+      <Actions>
+        <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
+          {t(templates === undefined ? "from-scratch" : "create-from-template")}
+        </Button>
+      </Actions>
     </Form>
   );
 }

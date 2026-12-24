@@ -144,7 +144,7 @@ export interface CdpPage {
   navigate(url: string): Promise<void>;
   evalJs<T>(expression: string): Promise<T>;
   waitFor(predicateJs: string, timeoutMs?: number): Promise<void>;
-  pressKey(key: "Enter" | " "): Promise<void>;
+  pressKey(key: "Enter" | " " | "Tab"): Promise<void>;
   clickPoint(x: number, y: number): Promise<void>;
   close(): Promise<void>;
 }
@@ -222,7 +222,8 @@ function buildCdpPage(
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     },
     pressKey: async (key) => {
-      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key });
+      const extra = key === "Tab" ? { code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 } : {};
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, ...extra });
     },
     close,
   };

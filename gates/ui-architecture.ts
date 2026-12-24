@@ -3,6 +3,7 @@ import path from "node:path";
 import ts from "typescript";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
+import { checkFormActionsTree, scanFormActionsFile } from "./ui-form-actions.ts";
 import { isWebOrContractFile, scanWebOrContractFile } from "./ui-web-coupling.ts";
 
 const RAW_CONTROL_TAGS = new Set(
@@ -10,7 +11,6 @@ const RAW_CONTROL_TAGS = new Set(
 );
 
 const TABLE_TAGS = new Set(["table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col"]);
-
 const DRAWING_TAGS = new Set(
   "svg canvas g defs marker mask clipPath pattern linearGradient radialGradient stop path rect circle ellipse line polyline polygon use symbol".split(
     " ",
@@ -161,6 +161,7 @@ function scanUiFile(root: string, file: string, out: Violation[]): void {
     ts.forEachChild(node, visit);
   };
   visit(sf);
+  checkFormActionsTree(sf, file, out);
 }
 
 export function runUiArchitecture(root: string): Violation[] {
@@ -171,6 +172,7 @@ export function runUiArchitecture(root: string): Violation[] {
   }
   for (const file of S.walkFiles(root)) {
     if (isUiPluginFile(file)) scanUiFile(root, file, out);
+    else if (/^plugins\/.+\.tsx$/.test(file)) scanFormActionsFile(root, file, out);
     if (isWebOrContractFile(file)) scanWebOrContractFile(root, file, out);
     if (file.startsWith("packages/contracts/") && S.CODE_EXTS.has(path.extname(file))) scanContractIo(root, file, out);
   }

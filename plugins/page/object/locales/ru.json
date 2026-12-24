@@ -35,6 +35,7 @@
   "translation-missing": "Нет перевода — оригинал ({{lang}})",
   "translation-no-changes": "Нет изменений в переводе.",
   "translation-original": "Оригинал ({{lang}})",
+  "translation-placeholder": "Перевод",
   "translation-source-hint": "Оригинал: {{text}}",
   "translation-stale": "Устаревший перевод — оригинал ({{lang}})",
   "unavailable": "Недоступно",

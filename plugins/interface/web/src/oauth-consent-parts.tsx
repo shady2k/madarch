@@ -1,5 +1,13 @@
 import { useState, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiFormProps, UiInputProps } from "@madarch/contract-ui";
+import type {
+  UiButtonProps,
+  UiComponentContext,
+  UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
+  UiFormProps,
+  UiInputProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export interface OAuthConsentData {
@@ -45,6 +53,18 @@ export function errorText(code: string | undefined): string {
   }
 }
 
+type SubmitLike = { readonly preventDefault: () => void };
+type ValueEvent = { readonly target: { readonly value: string } };
+function codeHandler(setCode: (value: string) => void): (event: ValueEvent) => void {
+  return (event) => {
+    setCode(event.target.value);
+  };
+}
+function submitLogin(event: SubmitLike, busy: boolean, code: string, onLogin?: (code: string) => void): void {
+  event.preventDefault();
+  if (!busy && code.trim()) onLogin?.(code.trim());
+}
+
 function RightsList({ label, values }: { readonly label: string; readonly values: readonly string[] }): ReactElement {
   return (
     <div className="flex flex-col gap-1">
@@ -74,28 +94,28 @@ export function LoginForm({
   readonly onLogin?: ((code: string) => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
+  const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Input = context.component<UiInputProps>("ui.input");
   const Button = context.component<UiButtonProps>("ui.button");
   const [code, setCode] = useState("");
-  const submit = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    if (!busy && code.trim()) onLogin?.(code.trim());
-  };
   return (
-    <Form onSubmit={submit}>
-      <p className="m-0 text-small text-secondary">{t("oauth-login-lead")}</p>
-      <Input
-        value={code}
-        onChange={(event) => {
-          setCode(event.target.value);
-        }}
-        aria-label={t("oauth-login-code")}
-        placeholder={t("oauth-login-code")}
-        autoComplete="off"
-      />
-      <Button type="submit" disabled={busy || !code.trim()}>
-        {busy ? t("loading") : t("oauth-login-submit")}
-      </Button>
+    <Form
+      onSubmit={(event) => {
+        submitLogin(event, busy, code, onLogin);
+      }}
+    >
+      <Layout>
+        <Field label={t("oauth-login-code")} placeholder={t("oauth-login-code")} hint={t("oauth-login-hint")}>
+          <Input value={code} onChange={codeHandler(setCode)} autoComplete="off" />
+        </Field>
+        <Actions>
+          <Button type="submit" disabled={busy || !code.trim()}>
+            {busy ? t("loading") : t("oauth-login-submit")}
+          </Button>
+        </Actions>
+      </Layout>
     </Form>
   );
 }

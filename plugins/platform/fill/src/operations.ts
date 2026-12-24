@@ -1,6 +1,7 @@
 import { sourceInput } from "@madarch/contract-source";
 import type * as F from "@madarch/contract-fill";
 import type * as O from "@madarch/contract-operations";
+import { fillDispatch } from "./fill-dispatch.ts";
 import {
   emptySchema,
   planSchema,
@@ -51,38 +52,6 @@ const parseRun = (i: unknown, sourceRoot?: string) => {
     ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
   };
 };
-const dispatch: O.OperationDispatch = {
-  sourceSelection: { operation: "connections.list", page: "sources", path: ["source", "id"] },
-  fields: [
-    { path: ["source", "revision"], label: "source", type: "string" },
-    {
-      path: ["mode"],
-      label: "mode",
-      type: "choice",
-      options: [
-        { value: "deterministic", label: "deterministic" },
-        { value: "agent", label: "agent" },
-      ],
-    },
-    { path: ["kinds"], label: "kinds", type: "entity-kinds" },
-  ],
-  locales: {
-    en: {
-      source: "Git revision (optional)",
-      mode: "Mode",
-      deterministic: "Without AI (0 tokens)",
-      agent: "With AI",
-      kinds: "Entity types",
-    },
-    ru: {
-      source: "Ревизия Git (необязательно)",
-      mode: "Режим",
-      deterministic: "Без ИИ (0 токенов)",
-      agent: "С ИИ",
-      kinds: "Типы сущностей",
-    },
-  },
-};
 const scopeOf = (c: O.OperationContext) =>
   !c.workspaceId || !c.principal.id || !c.revision
     ? bad("Forbidden")
@@ -129,7 +98,7 @@ function buildRunOp(
       : sourceRoot
         ? runRootSchema
         : runSchema,
-    ...(connected ? { dispatch } : {}),
+    ...(connected ? { dispatch: fillDispatch } : {}),
     validate: (input) => {
       parseRun(input, sourceRoot);
       return true;

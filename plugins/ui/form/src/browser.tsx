@@ -1,55 +1,90 @@
-import { Fragment, type FormHTMLAttributes, type LabelHTMLAttributes, type ReactElement, type ReactNode } from "react";
-import { cn, type UiFieldLabelProps, type UiFormProps, type UiReactComponentProps } from "@madarch/contract-ui";
+import { type FormHTMLAttributes, type ReactNode } from "react";
+import {
+  cn,
+  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
+  type UiFormProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
+import {
+  renderFieldLabel,
+  renderFormActions,
+  renderFormField,
+  renderFormLayout,
+} from "./form-parts.tsx";
 
-const LABEL_FLAGS: ReadonlyArray<readonly [keyof UiFieldLabelProps, string]> = [
-  ["stacked", "grid gap-1"],
-  ["inline", "flex items-center gap-2"],
-  ["block", "block"],
-  ["small", "text-small"],
-  ["muted", "text-muted"],
-  ["emphasis", "font-medium"],
-  ["pushed", "ml-auto"],
-];
+function firstInvalid(form: HTMLFormElement): HTMLElement | undefined {
+  for (const element of Array.from(form.elements)) {
+    if (element instanceof HTMLElement && element.getAttribute("aria-invalid") === "true") return element;
+  }
+  return undefined;
+}
 
-function renderFieldLabel(raw: UiFieldLabelProps): ReactElement {
-  const {
-    stacked: _1,
-    inline: _2,
-    block: _3,
-    small: _4,
-    muted: _5,
-    emphasis: _6,
-    pushed: _7,
-    className,
-    children,
-    ...rest
-  } = raw;
-  void [_1, _2, _3, _4, _5, _6, _7];
-  const flagClasses = LABEL_FLAGS.map(([key, cls]) => (raw[key] ? cls : undefined));
-  const classes = cn(...flagClasses, className);
+function refocusInvalid(form: HTMLFormElement): void {
+  setTimeout(() => {
+    if (!form.isConnected) return;
+    const next = firstInvalid(form);
+    if (next) next.focus();
+  }, 0);
+}
+
+type SubmitHandler = NonNullable<FormHTMLAttributes<HTMLFormElement>["onSubmit"]>;
+
+function formLayoutClass(raw: UiFormProps): string {
+  if (raw.dialog) return "flex min-h-0 flex-1 flex-col gap-0";
+  if (raw.stacked) return "flex flex-col gap-4";
+  return "grid grid-cols-1 gap-4";
+}
+
+function renderForm(raw: UiFormProps): ReactNode {
+  const { dialog: _dialog, stacked: _stacked, className, children, onSubmit, ...rest } = raw;
+  void [_dialog, _stacked];
+  const handleSubmit: SubmitHandler = (event) => {
+    const form = event.currentTarget;
+    const invalid = firstInvalid(form);
+    if (invalid) {
+      event.preventDefault();
+      invalid.focus();
+      return;
+    }
+    onSubmit?.(event);
+    if (event.defaultPrevented) refocusInvalid(form);
+  };
   return (
-    <label {...(classes !== "" ? { className: classes } : {})} {...(rest as LabelHTMLAttributes<HTMLLabelElement>)}>
+    <form
+      className={cn("ui-form my-4 max-w-2xl", formLayoutClass(raw), className)}
+      {...(rest as FormHTMLAttributes<HTMLFormElement>)}
+      onSubmit={handleSubmit}
+    >
       {children as ReactNode}
-    </label>
+    </form>
   );
 }
 
 export default function FormPlugin({
   context,
   props,
-}: UiReactComponentProps<UiFormProps | UiFieldLabelProps>): ReactElement {
-  if (context.componentId === "ui.field-label") {
-    return renderFieldLabel((props ?? context.props ?? {}) as UiFieldLabelProps);
+}: UiReactComponentProps<
+  UiFormProps | UiFieldLabelProps | UiFormLayoutProps | UiFormActionsProps | UiFormFieldProps
+>): ReactNode {
+  const raw = (props ?? context.props ?? {}) as
+    | UiFormProps
+    | UiFieldLabelProps
+    | UiFormLayoutProps
+    | UiFormActionsProps
+    | UiFormFieldProps;
+  switch (context.componentId) {
+    case "ui.field-label":
+      return renderFieldLabel(raw as UiFieldLabelProps);
+    case "ui.form-layout":
+      return renderFormLayout(raw as UiFormLayoutProps);
+    case "ui.form-actions":
+      return renderFormActions(raw as UiFormActionsProps);
+    case "ui.form-field":
+      return renderFormField(raw as UiFormFieldProps);
+    default:
+      return renderForm(raw as UiFormProps);
   }
-  const raw = (props ?? context.props ?? {}) as UiFormProps;
-  const { dialog, stacked, className, children, ...rest } = raw;
-  const layout = stacked ? "flex flex-col gap-4" : "space-y-4";
-  return (
-    <form
-      className={cn(dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
-      {...(rest as FormHTMLAttributes<HTMLFormElement>)}
-    >
-      <Fragment>{children as ReactNode}</Fragment>
-    </form>
-  );
 }

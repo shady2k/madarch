@@ -73,5 +73,16 @@
   "next-runs": "Next runs",
   "next-runs-empty": "No upcoming runs",
   "preview-error": "Could not preview the schedule",
-  "types-group": "Types"
+  "types-group": "Types",
+  "name-placeholder": "Fill from sources",
+  "name-hint": "Shown in the rule list and run history.",
+  "topic-placeholder": "source.changed",
+  "topic-hint": "Event topic that starts the rule.",
+  "zone-placeholder": "Europe/Moscow",
+  "zone-hint": "IANA time zone for the schedule.",
+  "operation-placeholder": "fill.run",
+  "operation-hint": "Operation run when the rule triggers.",
+  "input-placeholder": "{\"source\":{\"id\":\"...\"}}",
+  "input-hint": "Optional operation parameters as JSON.",
+  "invalid-json": "Could not save the change: input must be valid JSON"
 }

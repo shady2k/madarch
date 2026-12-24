@@ -77,17 +77,35 @@ function ChoiceMenuList({
   );
 }
 
+function rootPropsFor(raw: UiChoiceMenuProps) {
+  return {
+    ...(raw.open === undefined ? {} : { open: raw.open }),
+    ...(raw.onOpenChange === undefined ? {} : { onOpenChange: raw.onOpenChange }),
+  };
+}
+
+type TestAttr = { readonly "data-testid"?: string };
+
+function testAttrFor(raw: UiChoiceMenuProps): TestAttr {
+  if (raw.testId !== undefined) return { "data-testid": raw.testId };
+  const legacy = raw["data-testid"];
+  return legacy === undefined ? {} : { "data-testid": legacy };
+}
+
 function resolveChoiceMeta(raw: UiChoiceMenuProps) {
   const current = raw.options.find((option) => option.value === raw.value) ?? raw.options[0];
   const currentLabel = current?.label ?? "";
   const disabled = raw.disabledReason != null;
   const triggerText = `${raw.labelled ? `${raw.label}: ` : ""}${currentLabel}`;
-  const rootProps = {
-    ...(raw.open === undefined ? {} : { open: raw.open }),
-    ...(raw.onOpenChange === undefined ? {} : { onOpenChange: raw.onOpenChange }),
+  return { currentLabel, disabled, triggerText, rootProps: rootPropsFor(raw), testAttr: testAttrFor(raw) };
+}
+
+function triggerAttrs(raw: UiChoiceMenuProps) {
+  return {
+    ...(raw.id !== undefined ? { id: raw.id } : {}),
+    ...(raw["aria-describedby"] !== undefined ? { "aria-describedby": raw["aria-describedby"] } : {}),
+    ...(raw["aria-invalid"] !== undefined ? { "aria-invalid": raw["aria-invalid"] } : {}),
   };
-  const testAttr = raw.testId !== undefined ? { "data-testid": raw.testId } : {};
-  return { currentLabel, disabled, triggerText, rootProps, testAttr };
 }
 
 function compactTrigger(
@@ -106,7 +124,8 @@ function compactTrigger(
       disabledReason={raw.disabledReason ?? ""}
       className={cn("shrink-0", raw.className)}
       aria-label={triggerLabel}
-      title={triggerLabel}
+      title={raw.title ?? triggerLabel}
+      {...triggerAttrs(raw)}
       {...meta.testAttr}
     >
       <Icon name={raw.compactIcon ?? "chevron-down"} size={16} className="shrink-0" />
@@ -129,15 +148,15 @@ function renderTrigger(
       disabled={meta.disabled}
       disabledReason={raw.disabledReason ?? ""}
       className={cn(
-        "h-auto min-h-9 w-full max-w-full min-w-0 justify-between gap-2 whitespace-normal text-left",
+        "ui-choice-menu-trigger h-[var(--control-page)] min-h-[var(--control-page)] w-full max-w-full min-w-0 justify-between gap-2 whitespace-nowrap text-left",
         raw.className ?? "sm:w-48",
       )}
       aria-label={triggerLabel}
+      title={raw.title ?? triggerLabel}
+      {...triggerAttrs(raw)}
       {...meta.testAttr}
     >
-      <span className="min-w-0 flex-1 whitespace-normal break-words text-left [overflow-wrap:anywhere]">
-        {meta.triggerText}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
       <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
     </Button>
   );

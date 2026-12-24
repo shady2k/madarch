@@ -76,5 +76,10 @@
   "time-zone-help": "IANA time zone used for all schedules in this workspace, for example Europe/Moscow.",
   "time-zone-example": "Europe/Moscow",
   "time-zone-saved": "Workspace time zone updated.",
-  "time-zone-save-failed": "Could not update the workspace time zone."
+  "time-zone-save-failed": "Could not update the workspace time zone.",
+  "template-title-placeholder": "Product management",
+  "template-title-hint": "Shown in the template picker when creating a workspace.",
+  "template-title-required": "Enter a template title.",
+  "template-description-placeholder": "What this template starts with",
+  "template-description-hint": "Explains the template to people choosing a starting point."
 }

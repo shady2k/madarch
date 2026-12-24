@@ -13,5 +13,8 @@
   "type": "Source type",
   "cancel": "Cancel",
   "access-error": "Could not access the source or save the change.",
-  "nested": "Nested repositories found. This source is connected as a folder:"
+  "nested": "Nested repositories found. This source is connected as a folder:",
+  "location-placeholder": "Folder path or repository address",
+  "location-hint": "Local folder path or Git repository URL",
+  "location-required": "Enter the source location"
 }

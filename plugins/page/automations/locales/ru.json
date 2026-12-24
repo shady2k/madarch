@@ -73,5 +73,16 @@
   "next-runs": "Ближайшие запуски",
   "next-runs-empty": "Ближайших запусков нет",
   "preview-error": "Не удалось проверить расписание",
-  "types-group": "Типы"
+  "types-group": "Типы",
+  "name-placeholder": "Заполнение из источников",
+  "name-hint": "Отображается в списке правил и истории запусков.",
+  "topic-placeholder": "source.changed",
+  "topic-hint": "Тема события, запускающая правило.",
+  "zone-placeholder": "Europe/Moscow",
+  "zone-hint": "Часовой пояс IANA для расписания.",
+  "operation-placeholder": "fill.run",
+  "operation-hint": "Операция, которая запускается при срабатывании правила.",
+  "input-placeholder": "{\"source\":{\"id\":\"...\"}}",
+  "input-hint": "Необязательные параметры операции в формате JSON.",
+  "invalid-json": "Не удалось сохранить изменение: параметры должны быть корректным JSON"
 }

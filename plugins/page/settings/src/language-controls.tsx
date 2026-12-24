@@ -1,9 +1,11 @@
-import { useId, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import {
   invokeFormWrite,
   type UiButtonProps,
   type UiComponentContext,
-  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
   type UiFormProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
@@ -64,50 +66,44 @@ function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   return { input, draft, status, saving, dirty: draft !== saved, cancel, setDraft, save };
 }
 
-type FieldProps = { readonly p: Props; readonly helpId: string; readonly state: Editor };
+type FieldProps = { readonly p: Props; readonly state: Editor };
 
-function LanguageField({ p, helpId, state: s }: FieldProps): ReactElement {
-  const Label = p.context.component<UiFieldLabelProps>("ui.field-label");
+function LanguageField({ p, state: s }: FieldProps): ReactElement {
+  const Field = p.context.component<UiFormFieldProps>("ui.form-field");
   const Input = p.context.component<UiInputProps>("ui.input");
   return (
-    <div className="min-w-0">
-      <Label stacked small>
-        {t(labelKey(p.mode))}
-        <Input
-          ref={s.input}
-          value={s.draft}
-          disabled={!p.canEdit || s.saving}
-          aria-describedby={helpId}
-          placeholder={t(placeholderKey(p.mode))}
-          onChange={(e) => {
-            s.setDraft(e.target.value);
-          }}
-        />
-      </Label>
-      <p id={helpId} className="m-0 mt-1.5 text-small text-secondary [overflow-wrap:anywhere]">
-        {t(helpKey(p.mode))}
-      </p>
-    </div>
+    <Field label={t(labelKey(p.mode))} hint={t(helpKey(p.mode))} placeholder={t(placeholderKey(p.mode))}>
+      <Input
+        ref={s.input}
+        value={s.draft}
+        disabled={!p.canEdit || s.saving}
+        onChange={(e) => {
+          s.setDraft(e.target.value);
+        }}
+      />
+    </Field>
   );
 }
 
 function EditorActions({ context, state: s }: { context: UiComponentContext; state: Editor }) {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <Actions>
       <Button type="submit" size="sm" disabled={s.saving}>
         {t("save")}
       </Button>
       <Button type="button" variant="ghost" size="sm" disabled={s.saving} onClick={s.cancel}>
         {t("cancel")}
       </Button>
-    </div>
+    </Actions>
   );
 }
 
 export function LanguageControls(p: Props): ReactElement {
   const s = useEditor(p);
   const Form = p.context.component<UiFormProps>("ui.form");
+  const Layout = p.context.component<UiFormLayoutProps>("ui.form-layout");
   return (
     <Form
       onSubmit={(e) => {
@@ -115,13 +111,15 @@ export function LanguageControls(p: Props): ReactElement {
         void s.save();
       }}
     >
-      <LanguageField p={p} helpId={useId()} state={s} />
-      {p.canEdit && s.dirty ? <EditorActions context={p.context} state={s} /> : null}
-      {s.status ? (
-        <p role="status" className="m-0 text-small text-secondary">
-          {s.status}
-        </p>
-      ) : null}
+      <Layout>
+        <LanguageField p={p} state={s} />
+        {p.canEdit && s.dirty ? <EditorActions context={p.context} state={s} /> : null}
+        {s.status ? (
+          <p role="status" className="m-0 text-small text-secondary">
+            {s.status}
+          </p>
+        ) : null}
+      </Layout>
     </Form>
   );
 }

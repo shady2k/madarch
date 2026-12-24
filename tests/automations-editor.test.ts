@@ -20,26 +20,30 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const components = {
+  "ui.alert": Alert,
+  "ui.badge": Badge,
+  "ui.button": Button,
+  "ui.field-label": Form,
+  "ui.filter-bar": FilterBar,
+  "ui.form": Form,
+  "ui.form-layout": Form,
+  "ui.form-field": Form,
+  "ui.form-actions": Form,
+  "ui.input": (wp: Parameters<typeof Input>[0]) => {
+    const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
+    return Input({
+      ...wp,
+      props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]>,
+    });
+  },
+  "ui.page-header": Header,
+  "ui.sheet": Sheet,
+  "ui.skeleton": Skeleton,
+  "ui.tabs": Tabs,
+};
+
 function context(invoke: UiComponentContext["invoke"]): UiComponentContext {
-  const components = {
-    "ui.alert": Alert,
-    "ui.badge": Badge,
-    "ui.button": Button,
-    "ui.field-label": Form,
-    "ui.filter-bar": FilterBar,
-    "ui.form": Form,
-    "ui.input": (wp: Parameters<typeof Input>[0]) => {
-      const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
-      return Input({
-        ...wp,
-        props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]>,
-      });
-    },
-    "ui.page-header": Header,
-    "ui.sheet": Sheet,
-    "ui.skeleton": Skeleton,
-    "ui.tabs": Tabs,
-  };
   const component = createComponentLookup(
     new Map(Object.entries(components).map(([id, render]) => [id, { render, framework: "react" as const }])),
   );
