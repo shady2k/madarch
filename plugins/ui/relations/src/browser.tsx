@@ -39,7 +39,7 @@ function reference(value: unknown): RelationReference | undefined {
 
 function toCardItem(entry: unknown, operations: UiComponentContext["operations"]) {
   const target = reference(entry);
-  if (!target) return { label: text(entry) };
+  if (!target) return { label: recordTitle("ui.relations", text(entry)) };
   const label = recordTitle("ui.relations", target.label, target.id);
   const href = target.collection ? objectHrefForOperation(operations, target.collection, target.id) : undefined;
   const meta = target.relation ? `(${target.relation})` : undefined;

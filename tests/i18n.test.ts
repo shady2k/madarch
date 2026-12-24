@@ -104,6 +104,7 @@ test("requires en/ru title locales in operation metadata (negative fixture)", ()
   expect(scan(valid)).toEqual([]);
   expect(scan(missing)).toEqual(["i18n/missing-operation-locales"]);
   expect(scan(partial)).toEqual(["i18n/missing-operation-locales"]);
+  expect(scan(valid.replace("Запуск примера", "sample.run"))).toEqual(["i18n/missing-operation-locales"]);
 });
 
 test("requires every entity label in both owner dictionaries, including keys missing from both", () => {

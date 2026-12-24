@@ -1,4 +1,4 @@
-import { localization, missingLabel } from "@madarch/contract-i18n";
+import { localization } from "@madarch/contract-i18n";
 import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { operationTitle } from "./description.ts";
 import { t, tKey } from "./messages.ts";
@@ -13,7 +13,7 @@ export const labelOf = (b: Bindings, key: string) => tKey(b.labels?.[key], key);
 export const statusText = (b: Bindings, raw: string) => {
   const keys = b.runStatus?.labelKeys;
   const key = keys && Object.hasOwn(keys, raw) ? keys[raw] : keys?.unknown;
-  return tKey(key, "") || missingLabel("page.automations", key ?? raw);
+  return tKey(key, raw);
 };
 export const isCancellable = (b: Bindings, st: string) => Boolean(b.runStatus?.cancellable.includes(st));
 export const isRuleEnabled = (b: Bindings, r: Row) => Boolean(b.ruleFields && r[b.ruleFields.enabled] === true);

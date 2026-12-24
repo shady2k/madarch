@@ -139,7 +139,7 @@ function EventCard({
   event: EventItem;
   names: ReadonlyMap<string, string>;
   back: ReactElement;
-  catalog: EventCatalog;
+  catalog: EventCatalog | undefined;
 }) {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
@@ -165,7 +165,7 @@ export function EventDetail({
   context: UiComponentContext;
   id: string;
   operation: string;
-  catalog: EventCatalog;
+  catalog: EventCatalog | undefined;
 }) {
   const items = useEvent(context, operation, id);
   const names = useEntityNames(context, items ?? EMPTY, 0);

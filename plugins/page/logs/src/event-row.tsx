@@ -65,8 +65,10 @@ function actorLabel(actor?: string): string | undefined {
       : recordTitle("page.logs", actor)
     : undefined;
 }
-const topicTitle = (topic: string, catalog?: EventCatalog) =>
-  (catalog && Object.hasOwn(catalog, topic) ? catalog[topic] : undefined) ?? missingLabel("page.logs", topic, "title");
+function topicTitle(topic: string, catalog?: EventCatalog): string {
+  if (!catalog) return t("loading");
+  return (Object.hasOwn(catalog, topic) ? catalog[topic] : undefined) ?? missingLabel("page.logs", topic, "title");
+}
 
 function edgeTitle(i: EventItem, names?: Names) {
   const edge = edgeOf(i);

@@ -19,30 +19,33 @@ function EventHeader({ ctx, embedded }: { ctx: UiComponentContext; embedded: boo
     </a>
   );
 }
-function useEventCatalog(ctx: UiComponentContext): EventCatalog {
-  const [catalog, setCatalog] = useState<EventCatalog>({});
+function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
+  const [catalog, setCatalog] = useState<{ context: UiComponentContext; catalog: EventCatalog }>();
   useEffect(() => {
     if (!ctx.operations.some(({ name }) => name === "events.catalog")) return;
     const ctrl = new AbortController();
     const signal = AbortSignal.any([ctx.signal, ctrl.signal]);
     void ctx.invoke("events.catalog", {}, signal).then(
       (raw) => {
-        if (!signal.aborted) setCatalog(parseEventCatalog(raw));
+        if (!signal.aborted) setCatalog({ context: ctx, catalog: parseEventCatalog(raw) });
       },
-      () => undefined,
+      () => {
+        if (!signal.aborted) setCatalog({ context: ctx, catalog: {} });
+      },
     );
     return () => {
       ctrl.abort();
     };
   }, [ctx]);
-  return catalog;
+  if (!ctx.operations.some(({ name }) => name === "events.catalog")) return {};
+  return catalog?.context === ctx ? catalog.catalog : undefined;
 }
 type BodyProps = {
   ctx: UiComponentContext;
   enabled: boolean;
   feed: ReturnType<typeof useEventFeed>;
   names: Names;
-  catalog: EventCatalog;
+  catalog: EventCatalog | undefined;
 };
 const fields = () =>
   (
@@ -111,7 +114,7 @@ function EventFeedBody(p: BodyProps & { embedded: boolean }) {
     <>
       <Collection
         {...collection}
-        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog} feed={feed} /> })}
+        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} /> })}
         {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
         {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
       />
@@ -129,7 +132,7 @@ function EventFeed({
   context: UiComponentContext;
   opts: UiEventsProps;
   runId: string | undefined;
-  catalog: EventCatalog;
+  catalog: EventCatalog | undefined;
 }): ReactElement {
   const op = eventOperation(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
