@@ -18,5 +18,7 @@
   "save": "Сохранить",
   "save-title-placeholder": "Название вида…",
   "ungrouped": "Без группы",
-  "value": "Значение"
+  "value": "Значение",
+  "load-more": "Показать ещё",
+  "reset-filters": "Сбросить фильтры"
 }

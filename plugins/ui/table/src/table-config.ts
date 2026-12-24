@@ -63,6 +63,7 @@ interface TableConfig extends TableRowActions {
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
   readonly rows: readonly Record<string, unknown>[];
+  readonly separators: readonly unknown[];
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
@@ -199,6 +200,7 @@ export function readConfig(context: UiReactComponentProps["context"]): TableConf
   return {
     columns: parseColumns(props.columns, rows),
     rows,
+    separators: Array.isArray(props.separators) ? props.separators : [],
     ...optField("operation", props.operation),
     ...optField("idField", props.idField),
     ...parseExtraProps(props),

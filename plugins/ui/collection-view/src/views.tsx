@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { localization } from "@madarch/contract-i18n";
 import {
   text,
   type JsonValue,
@@ -141,6 +142,7 @@ interface ContentProps {
 function rowControlProps(raw: ContentProps["raw"]) {
   return {
     ...(raw.rowControls ? { rowControls: raw.rowControls } : {}),
+    ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
     ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
     ...(raw.statusVariants ? { statusVariants: raw.statusVariants } : {}),
     ...(raw.compact ? { compact: true } : {}),
@@ -149,6 +151,19 @@ function rowControlProps(raw: ContentProps["raw"]) {
 
 function tableTitleField(titleField: string | undefined, columns: readonly string[]): string | undefined {
   return titleField && columns.includes(titleField) ? titleField : undefined;
+}
+
+function daySeparators(rows: readonly Row[], field: string): readonly (string | null)[] {
+  const format = new Intl.DateTimeFormat(localization()?.language() || undefined, { dateStyle: "long" });
+  let last: string | undefined;
+  return rows.map((row) => {
+    const raw = text(row[field]);
+    const ms = Date.parse(raw);
+    const label = Number.isFinite(ms) ? format.format(ms) : raw || t("ungrouped");
+    if (label === last) return null;
+    last = label;
+    return label;
+  });
 }
 
 function TableSlot(p: ContentProps): ReactElement {
@@ -164,6 +179,7 @@ function TableSlot(p: ContentProps): ReactElement {
   return (
     <Table
       rows={raw.data.rows}
+      separators={raw.groupByDay ? daySeparators(raw.data.rows, raw.groupByDay) : undefined}
       titleField={tableTitleField(titleField, p.columns)}
       onOpen={onOpen}
       columns={p.columns}

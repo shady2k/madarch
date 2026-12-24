@@ -8,7 +8,8 @@ import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
-import LogViewer from "../plugins/ui/log-viewer/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
@@ -28,7 +29,8 @@ const lookup = createComponentLookup(
     ["ui.button", { render: Button as typeof Home, framework: "react" }],
     ["ui.card", { render: Card as typeof Home, framework: "react" }],
     ["ui.icon", { render: Icon as typeof Home, framework: "react" }],
-    ["ui.log-viewer", { render: LogViewer as typeof Home, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView as typeof Home, framework: "react" }],
+    ["ui.table", { render: TableView as typeof Home, framework: "react" }],
     ["ui.page-header", { render: PageHeader as typeof Home, framework: "react" }],
     ["ui.sheet", { render: Sheet as typeof Home, framework: "react" }],
     ["ui.skeleton", { render: Skeleton as typeof Home, framework: "react" }],
@@ -191,7 +193,7 @@ void test("What changed includes fresh ADR past card limit of 5 when event log i
       await Promise.resolve();
     });
     const panel = el.querySelector('[role="tabpanel"]');
-    const first = panel?.querySelector("li")?.textContent;
+    const first = panel?.querySelector("tbody tr")?.textContent;
     assert.ok(first?.includes("Decision 6"));
     assert.ok(calls.some(([n, i]) => n === "adr.list" && !(i as { limit?: number } | undefined)?.limit));
   } finally {

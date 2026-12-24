@@ -1,4 +1,5 @@
 {
+  "schema-column-format": "Тип поля",
   "all-areas": "Все области",
   "area-other": "Прочее",
   "area-summary": "{{types}} · {{records}}",

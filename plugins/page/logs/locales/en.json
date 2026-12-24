@@ -37,8 +37,18 @@
   "cause-event": "Cause",
   "entity-automation-run": "Automation run",
   "refresh": "Refresh",
-  "load-more": "Load more",
   "loading": "Loading events…",
   "event-id": "Event ID",
-  "all-events": "Open full event feed"
+  "all-events": "Open full event feed",
+  "details": "Details",
+  "close": "Close",
+  "open-record": "Open record",
+  "no-payload": "No additional payload",
+  "column-time": "Time",
+  "column-event": "Event",
+  "column-result": "Result",
+  "column-author": "Author",
+  "column-via": "Run via",
+  "all-categories": "All categories",
+  "events-more-error": "Could not load more events. Try again."
 }

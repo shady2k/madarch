@@ -199,6 +199,7 @@ export type {
   ViewDisplayMode,
   ViewSpec,
 } from "@madarch/contract-object";
+export { staticCollection } from "./collection-view.ts";
 export type {
   UiCollectionRowControls,
   UiCollectionViewProps,
