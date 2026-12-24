@@ -68,13 +68,10 @@ export default function FormPlugin({
   context,
   props,
 }: UiReactComponentProps<UiFormProps | UiFieldLabelProps | UiFormActionsProps>): ReactElement {
-  if (context.componentId === "ui.field-label") {
-    return renderFieldLabel((props ?? context.props ?? {}) as UiFieldLabelProps);
-  }
-  if (context.componentId === "ui.form-actions") {
-    return renderFormActions((props ?? context.props ?? {}) as UiFormActionsProps);
-  }
-  return <Form {...((props ?? context.props ?? {}) as UiFormProps)} />;
+  const raw = props ?? context.props ?? {};
+  if (context.componentId === "ui.field-label") return renderFieldLabel(raw as UiFieldLabelProps);
+  if (context.componentId === "ui.form-actions") return renderFormActions(raw as UiFormActionsProps);
+  return <Form {...(raw as UiFormProps)} />;
 }
 
 function Form({ focusInvalid, dialog, stacked, className, children, ...rest }: UiFormProps): ReactElement {
@@ -90,11 +87,7 @@ function Form({ focusInvalid, dialog, stacked, className, children, ...rest }: U
     <form
       ref={form}
       onSubmitCapture={focusInvalid ? focusFirstInvalid : undefined}
-      className={cn(
-        "ui-form",
-        dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout),
-        className,
-      )}
+      className={cn("ui-form", dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
       {...(rest as FormHTMLAttributes<HTMLFormElement>)}
     >
       <Fragment>{children as ReactNode}</Fragment>

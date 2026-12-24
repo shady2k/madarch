@@ -20,7 +20,11 @@ const lookup = createComponentLookup(
   ]),
 );
 
-function mount(componentId: string, props: Record<string, unknown>): HTMLElement {
+function mount(
+  componentId: string,
+  props: Record<string, unknown>,
+  plugin: UiReactComponent = FormPlugin as UiReactComponent,
+): HTMLElement {
   const context: UiComponentContext = {
     instanceId: `${componentId}-test`,
     componentId,
@@ -34,7 +38,7 @@ function mount(componentId: string, props: Record<string, unknown>): HTMLElement
   };
   let host: HTMLElement | undefined;
   void SharedReact.act(() => {
-    host = mountReactComponent(FormPlugin as UiReactComponent, context);
+    host = mountReactComponent(plugin, context);
   });
   assert.ok(host);
   return host;
@@ -61,7 +65,7 @@ void test("ui.form keeps its UI Kit hook and ui.button carries the button class"
   assert.ok(form.classList.contains("ui-form"));
   assert.ok(form.classList.contains("gap-4"));
 
-  const button = mount("ui.button", { children: "Connect" }).querySelector("button");
+  const button = mount("ui.button", { children: "Connect" }, ButtonPlugin as UiReactComponent).querySelector("button");
   assert.ok(button);
   assert.ok(button.classList.contains("ui-button"));
 });
@@ -73,10 +77,7 @@ void test("theme CSS guarantees button spacing and responsive form actions", () 
     /\.ui-button \+ \.ui-button\s*\{[^}]*margin-inline-start:\s*max\(8px,\s*calc\(2 \* var\(--spacing,\s*4px\)\)\)/s,
   );
   assert.match(css, /\.ui-form-actions\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/s);
-  assert.match(
-    css,
-    /\.ui-form-actions\s*\{[^}]*gap:\s*max\(8px,\s*calc\(2 \* var\(--spacing,\s*4px\)\)\)/s,
-  );
+  assert.match(css, /\.ui-form-actions\s*\{[^}]*gap:\s*max\(8px,\s*calc\(2 \* var\(--spacing,\s*4px\)\)\)/s);
   assert.match(css, /:where\([\s\S]*\[role="group"\][\s\S]*\.ui-button \+ \.ui-button[\s\S]*margin-inline-start:\s*0/);
   assert.match(css, /@media \(max-width: 440px\)\s*\{[\s\S]*?\.ui-form-actions\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(css, /@container \(max-width: 440px\)\s*\{[\s\S]*?\.ui-form-actions\s*\{[^}]*flex-direction:\s*column/s);

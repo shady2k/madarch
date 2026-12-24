@@ -4716,7 +4716,6 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   }
 }
 
-
 /* Adjacent UI Kit buttons keep a hard gap in normal flow and forms. Explicit
    segmented/toggle groups own their spacing so their layout stays compact. */
 .ui-button + .ui-button {
@@ -4724,14 +4723,17 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 }
 
 :where(
-  .ui-form-actions,
-  .dg-seg,
-  .dg-seg-options,
-  [role="group"],
-  [role="radiogroup"],
-  [role="toolbar"],
-  [class*="gap-"]
-) > .ui-button + .ui-button,
+    .ui-form-actions,
+    .ui-form.flex.flex-col,
+    .dg-seg,
+    .dg-seg-options,
+    [role="group"],
+    [role="radiogroup"],
+    [role="toolbar"],
+    [class*="gap-"]
+  )
+  > .ui-button
+  + .ui-button,
 .ui-button[aria-pressed] + .ui-button,
 .ui-button + .ui-button[aria-pressed] {
   margin-inline-start: 0;
