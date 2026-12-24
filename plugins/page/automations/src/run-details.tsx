@@ -342,9 +342,8 @@ async function fetchFillReport(
   signal: AbortSignal,
 ): Promise<Row | undefined> {
   try {
-    const status = await invoke("fill.status", {}, signal);
-    const reports = record(record(status)?.reports);
-    return reports ? record(reports[runId]) : undefined;
+    const status = await invoke("fill.status", { runId }, signal);
+    return record(record(status)?.report);
   } catch {
     return undefined;
   }

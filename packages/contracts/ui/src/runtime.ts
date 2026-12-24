@@ -39,7 +39,7 @@ export interface UiComponentContext {
     topic: string,
     version: string,
     listener: (payload: unknown) => void,
-    onReady?: () => void,
+    onReady?: (source: "snapshot" | "stream") => void,
   ) => () => void;
   readonly renderBlock: Renderer;
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;

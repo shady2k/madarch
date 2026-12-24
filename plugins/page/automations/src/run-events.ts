@@ -17,7 +17,10 @@ export function useRunEvents(
     const listener = (payload: unknown) => {
       if (!runId || record(payload)?.runId === runId) invalidate();
     };
-    const dispose = topics.map((topic, i) => subscribe(topic, "1.0.0", listener, i === 0 ? invalidate : undefined));
+    const onReady = (source: "snapshot" | "stream") => {
+      if (source === "stream") invalidate();
+    };
+    const dispose = topics.map((topic, i) => subscribe(topic, "1.0.0", listener, i === 0 ? onReady : undefined));
     return () => {
       dispose.forEach((unsubscribe) => {
         unsubscribe();

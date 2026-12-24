@@ -243,6 +243,11 @@ async function openRunsTab(host: HTMLElement) {
   });
 }
 
+function assertRunDetailsHeader(host: HTMLElement) {
+  assert.match(host.querySelector("h1")?.textContent ?? "", /run details/i);
+  assert.ok(host.querySelector('a[href="#automations/fill-from-sources"]'));
+}
+
 for (const route of [
   ["automations"],
   ["automations", "fill-from-sources"],
@@ -271,6 +276,7 @@ for (const route of [
     try {
       if (route.length === 1) await openRunsTab(host);
       await flush();
+      if (route.length === 4) assertRunDetailsHeader(host);
       assert.match(host.textContent, /running/i);
       if (route.length !== 4) assert.ok(host.querySelector('a[href="#automations/fill-from-sources/runs/run-7"]'));
       await SharedReact.act(() => {

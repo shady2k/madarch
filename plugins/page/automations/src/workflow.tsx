@@ -188,13 +188,14 @@ export function WorkflowPage(props: ViewProps) {
     if (hasRule) ctx.setPageTitle?.(tabKey, heading);
   }, [ctx.setPageTitle, tabKey, heading, hasRule]);
   const runId = ctx.route?.[3];
-  if (mode === "details" && runId) {
-    return <RunDetails key={runId} ctx={ctx} b={b} page={page} id={id} rule={rule} runId={runId} />;
-  }
   return (
     <>
       <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
-      <WorkflowContent props={props} rule={rule} mode={mode} />
+      {mode === "details" && runId ? (
+        <RunDetails key={runId} ctx={ctx} b={b} page={page} id={id} rule={rule} runId={runId} />
+      ) : (
+        <WorkflowContent props={props} rule={rule} mode={mode} />
+      )}
     </>
   );
 }
