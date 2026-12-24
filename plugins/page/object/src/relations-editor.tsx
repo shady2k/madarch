@@ -49,9 +49,9 @@ function parseEdges(raw: unknown, targetKey: "fromId" | "toId", relations: reado
     const edge = parseEdge(item, targetKey);
     if (!edge) return [];
     const rel = targets.get(edge.targetId);
-    return [
-      rel ? { ...edge, targetHref: targetHref({ kind: "object", ref: rel.target }), targetTitle: rel.label } : edge,
-    ];
+    if (!rel) return [edge];
+    const title = rel.label === edge.targetId ? {} : { targetTitle: rel.label };
+    return [{ ...edge, targetHref: targetHref({ kind: "object", ref: rel.target }), ...title }];
   });
 }
 
@@ -74,12 +74,7 @@ function useUnlinkAction(context: UiComponentContext, prefix: string, onChanged:
   return { error, unlink };
 }
 
-export function RelationsEditor(p: {
-  readonly context: UiComponentContext;
-  readonly loaded: LoadedObjectModel;
-  readonly onChanged: () => void;
-}): ReactElement | null {
-  const { context, loaded, onChanged } = p;
+function useEditorRelations(loaded: LoadedObjectModel) {
   const outEdges = useMemo(
     () => parseEdges(loaded.outgoing, "toId", loaded.model.relations),
     [loaded.outgoing, loaded.model.relations],
@@ -93,6 +88,16 @@ export function RelationsEditor(p: {
     () => allowedRelationsFor(schema.relationsOut, schema.relationsEndpointValues, loaded.rawEntity),
     [schema.relationsOut, schema.relationsEndpointValues, loaded.rawEntity],
   );
+  return { outEdges, inEdges, schema, allowedOutTypes };
+}
+
+export function RelationsEditor(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly onChanged: () => void;
+}): ReactElement | null {
+  const { context, loaded, onChanged } = p;
+  const { outEdges, inEdges, schema, allowedOutTypes } = useEditorRelations(loaded);
   const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && allowedOutTypes.length > 0;
   const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
   const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
@@ -102,6 +107,7 @@ export function RelationsEditor(p: {
     <div className="flex flex-col gap-3">
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <Relations
+        bindings={context.props?.relations}
         owner={loaded.binding.owner}
         outgoingEdges={outEdges}
         incomingEdges={inEdges}

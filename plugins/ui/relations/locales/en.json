@@ -8,5 +8,7 @@
   "outgoing-links": "Outgoing relations",
   "related-loading": "Loading linked record…",
   "related-unavailable": "Linked record unavailable",
-  "relations": "Relations"
+  "relations": "Relations",
+  "retry-links": "Retry loading related records",
+  "show-more": "Show more"
 }
