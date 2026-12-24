@@ -1,3 +1,4 @@
+import { subscribeEvent } from "./event-client.ts";
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type {
@@ -38,6 +39,8 @@ export interface ComposeEnv {
   readonly activeTab?: UiComponentContext["activeTab"];
   readonly tabState?: UiComponentContext["tabState"];
   readonly setTabState?: UiComponentContext["setTabState"];
+  readonly navigation?: UiComponentContext["navigation"];
+  readonly objectRouteAvailable?: boolean | undefined;
   readonly pages?: UiComponentContext["pages"];
   readonly reload?: () => void;
   readonly setPageTitle?: UiComponentContext["setPageTitle"];
@@ -80,6 +83,8 @@ const EXTRA_KEYS = [
   "tabState",
   "setTabState",
   "pages",
+  "navigation",
+  "objectRouteAvailable",
   "reload",
   "setPageTitle",
   "clearPageTitle",
@@ -107,6 +112,7 @@ function buildContext(
     operations: env.operations,
     invoke: env.invoke,
     signal,
+    subscribeEvent,
     renderBlock: env.renderBlock,
     renderComponent: (child, sig) => renderNode(child, env, sig ?? signal, depth + 1, next),
     component: env.component,

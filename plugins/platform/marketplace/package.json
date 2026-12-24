@@ -13,6 +13,16 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "marketplace"
+    "id": "marketplace",
+    "provides": [
+      {
+        "name": "marketplace.catalog",
+        "version": "1.0.0"
+      },
+      {
+        "name": "operations.provider.marketplace",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

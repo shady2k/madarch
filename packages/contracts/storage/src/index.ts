@@ -11,11 +11,18 @@ export interface OutboxEntry {
   readonly payload: string;
 }
 interface EventLogQuery {
+  readonly id?: string | undefined;
   readonly workspaceId: string;
   readonly topic?: string | undefined;
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
+  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly outcome?: "success" | "error" | "in-progress" | undefined;
+  readonly runId?: string | undefined;
+  readonly actor?: string | undefined;
+  readonly via?: string | undefined;
+  readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
@@ -53,4 +60,19 @@ export class MigrationChecksumMismatchError extends Error {
     super(`Migration checksum mismatch: ${migrationId}`);
   }
 }
-export const storage: ServiceToken<Storage> = { name: "storage", version: "1.0.0" };
+export const storage: ServiceToken<Storage> = {
+  name: "storage",
+  version: "1.0.0",
+  contract: {
+    requiredMethods: ["transaction", "migrate", "outbox.initialize", "outbox.stage", "outbox.relay", "outbox.execute"],
+    nested: ["outbox", "eventLog"],
+    controls: {
+      transaction: { 0: "signal", 1: "callback" },
+      migrate: { 2: "callback" },
+      "outbox.stage": { 0: "handle" },
+      "outbox.relay": { 0: "handle", 1: "callback" },
+      "eventLog.append": { 0: "handle", 2: "signal" },
+      "eventLog.list": { 1: "signal" },
+    },
+  },
+};

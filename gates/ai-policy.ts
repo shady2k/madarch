@@ -20,7 +20,7 @@ export const isAppBuiltinOk = (dir: string, file: string, spec: string): boolean
 export const isAcpBuiltinAllowed = (file: string, spec: string): boolean =>
   file === `${ACP}/src/process.ts` && (spec === "node:child_process" || spec === "node:stream");
 export function aiPluginSpecs(api: string, cs: string, typeOnly: Readonly<{ typeOnlyInternal: boolean }>) {
-  const acpDeps = { "@agentclientprotocol/sdk": "2.15.0", "@modelcontextprotocol/server": "2.6.0", zod: "4.6.7" };
+  const acpDeps = { "@agentclientprotocol/sdk": "2.15.0", "@modelcontextprotocol/server": "2.6.0" };
   return [
     [CA, "@madarch/contract-ai", CA_S, api, {}, typeOnly],
     [SA, "@madarch/plugin-ai-storage", "createPostgresAiStorage,createMemoryAiStorage", `${api},${cs},${CA}`, {}],

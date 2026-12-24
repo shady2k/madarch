@@ -3,6 +3,7 @@ type FieldType = keyof typeof types;
 interface Field {
   readonly type: FieldType;
   readonly translatable?: true;
+  readonly technical?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
 }
@@ -12,13 +13,28 @@ export interface KeyEdge {
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;
+  readonly requiredForFill?: true;
+}
+export interface RelationEndpointValueRule {
+  readonly from?: Readonly<Record<string, readonly string[]>>;
+  readonly to?: Readonly<Record<string, readonly string[]>>;
+}
+interface RequiredRelation {
+  readonly target: string;
+  readonly count: number;
+  readonly targetOwnerRelation?: string;
 }
 export interface RelationRules {
   readonly out: readonly string[];
   readonly in: readonly string[];
+  /** Outgoing relations written as a complete set by create/upsert. */
+  readonly required?: Readonly<Record<string, RequiredRelation>>;
+  /** Readable from the inverse endpoint, managed by the owning entity. */
+  readonly managed?: readonly string[];
   readonly keyOnly?: readonly string[];
   readonly legacyIds?: readonly string[];
   readonly endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
+  readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
 export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {
@@ -28,12 +44,14 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly title: string;
   readonly menu: string;
   readonly titleField: string;
+  readonly listColumns?: Collection["columns"];
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyKey?: readonly string[];
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
+  readonly stampsRelationEvidence?: true;
   readonly presentation?: Readonly<Record<string, unknown>>;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
@@ -114,7 +132,9 @@ export function validateFields(s: EntitySchema, fields: RecordData, patch: boole
   return patch ? fields : requireFields(s, fields);
 }
 const SYSTEM = "id entityType version createdAt updatedAt updatedBy";
-const RESERVED = new Set(`${SYSTEM} requestId ownerId ownerEvidence evidence validFrom producerId fillMode`.split(" "));
+const RESERVED = new Set(
+  `${SYSTEM} requestId ownerId ownerEvidence requiredRelations evidence validFrom producerId fillMode`.split(" "),
+);
 const okStrs = (v: unknown, one = false): v is readonly string[] =>
   Array.isArray(v) && (!one || v.length > 0) && v.every((x: unknown) => typeof x === "string" && x.trim());
 const validEndpoint = (p: unknown) => Array.isArray(p) && p.length === 2 && okStrs(p[0], true) && okStrs(p[1], true);
@@ -124,27 +144,60 @@ function checkField(n: string, f: Field, keys: readonly string[]): void {
   if (RESERVED.has(n) || !Object.hasOwn(types, f.type) || !allowedEnum(f) || !allowedTranslation)
     throw new Error(`Invalid field: ${n}`);
 }
+function checkValueRule(raw: unknown, label: string): void {
+  if (raw === undefined) return;
+  for (const [field, vals] of Object.entries(record(raw)))
+    if (!field.trim() || !okStrs(vals, true)) throw new Error(`Invalid endpointValues: ${label}.${field}`);
+}
+function checkEndpointValues(ev: RelationRules["endpointValues"]): void {
+  if (ev === undefined) return;
+  for (const [k, rule] of Object.entries(record(ev))) {
+    const obj = record(rule);
+    if (!k.trim()) throw new Error(`Invalid endpointValues: ${k}`);
+    checkValueRule(obj["from"], `${k}.from`);
+    checkValueRule(obj["to"], `${k}.to`);
+  }
+}
 function checkRelations(r: RelationRules): void {
-  if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? []].every((list) => okStrs(list)))
+  if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? [], r.managed ?? []].every((list) => okStrs(list)))
     throw new Error("Invalid relations");
-  if (r.endpoints === undefined) return;
-  for (const [k, p] of Object.entries(record(r.endpoints)))
-    if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);
+  if (r.endpoints !== undefined) {
+    for (const [k, p] of Object.entries(record(r.endpoints)))
+      if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);
+  }
+  checkEndpointValues(r.endpointValues);
 }
 function checkKeyFields({ legacyKey: lk, keyEdge, pathProjection, fields }: EntitySchema): void {
   if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
     throw new Error("Invalid legacyKey");
   if (pathProjection && fields[string(pathProjection.path)]?.type !== "path") throw new Error("Invalid path field");
 }
+const validOwnerRule = (key: KeyEdge | undefined, relation: string | undefined) =>
+  relation === undefined || Boolean(key && !key.optional && relation.trim());
+const validRequiredType = (s: EntitySchema, type: string) =>
+  s.relations.out.includes(type) && s.keyEdge?.relationType !== type && !s.relations.keyOnly?.includes(type);
+function checkRequired(s: EntitySchema) {
+  for (const [type, rule] of Object.entries(s.relations.required ?? {})) {
+    if (
+      !validRequiredType(s, type) ||
+      !rule.target.trim() ||
+      !Number.isSafeInteger(rule.count) ||
+      rule.count < 1 ||
+      !validOwnerRule(s.keyEdge, rule.targetOwnerRelation)
+    )
+      throw new Error(`Invalid required relation: ${type}`);
+  }
+}
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
   checkKeyFields(s);
   const keys = [...s.key, ...(s.legacyKey ?? [])];
-  for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField])
+  for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
   checkRelations(s.relations);
+  checkRequired(s);
   return s;
 }
 export const schemaView = (s: EntitySchema) =>

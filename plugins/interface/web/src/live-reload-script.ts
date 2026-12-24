@@ -64,5 +64,6 @@ export const HOT_RELOAD_LINES = [
     const es = new EventSource("/api/ui/events?host=${UI_HOST_PROTOCOL}");
     es.addEventListener("ready", onEvent);
     es.addEventListener("ui-update", onEvent);
+    handle.bindEvents?.(es);
   };`,
 ];

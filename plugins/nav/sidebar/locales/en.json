@@ -1,4 +1,6 @@
 {
   "area-other": "Other",
-  "home": "Home"
+  "home": "Home",
+  "pin": "Pin {{name}} to sidebar",
+  "unpin": "Unpin {{name}} from sidebar"
 }

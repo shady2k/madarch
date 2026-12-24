@@ -215,7 +215,7 @@ function adrRunner(): MockRunFn {
       intent: "entity" as const,
       entityKind: adr?.kind ?? "",
       ref: "adr",
-      fields: { identifier: "docs/adr/adr-0001", title: "ADR", status: "rejected", context: "N", decision: "N" },
+      fields: { identifier: "ADR-0001", title: "ADR", status: "rejected", context: "N", decision: "N" },
     };
     const text = JSON.stringify({
       status: "complete",

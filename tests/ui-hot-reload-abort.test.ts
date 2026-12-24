@@ -46,6 +46,31 @@ void test("SSE closes pre-aborted stream without preparing or subscribing", asyn
   assert.equal(touched, false);
 });
 
+void test("SSE installs its subscription before taking the ready snapshot", async () => {
+  let subscribed = false;
+  const res = createUiEventsResponse(
+    req(),
+    {
+      readyEvent: () => {
+        assert.equal(subscribed, true);
+        return emptyEv;
+      },
+      subscribe: () => {
+        subscribed = true;
+        return () => {
+          subscribed = false;
+        };
+      },
+    },
+    {},
+  );
+  const reader = res.body?.getReader();
+  assert.ok(reader);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /event: ready/);
+  await reader.cancel();
+  assert.equal(subscribed, false);
+});
+
 void test("SSE cancel after subscribe unsubscribes and removes abort listener", async () => {
   const ac = new AbortController();
   const rem = spyRemove(ac);
