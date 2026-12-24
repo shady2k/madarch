@@ -11,6 +11,8 @@ export const keyId = (
   owner?: string,
 ) => entityId(s.prefix, s.legacyKey ? [{ key: s.key, values: vals, owner: owner ?? null }] : [...vals, owner ?? null]);
 export const edgeId = async (rel: string, fromId: string, toId: string) => `rel-${await digest([rel, fromId, toId])}`;
+export const requiredEdgeId = async (rel: string, fromId: string, slot: number) =>
+  `rel-${await digest([rel, fromId, slot])}`;
 export function keyOwner(snapshot: Snapshot, rule: KeyEdge, input: string | undefined): string | undefined {
   if (input === undefined && rule.optional) return undefined;
   if (input === undefined || snapshot.nodes.get(input)?.entityType !== rule.target)

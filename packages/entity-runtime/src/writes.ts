@@ -2,6 +2,7 @@ import type { OperationContext } from "@madarch/contract-operations";
 import { apply, readByIds, type Access, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { edgeId, keyId, keyOwner, keyRelation } from "./identity.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
+import { requiredChanges } from "./required-relations.ts";
 import * as S from "./schema.ts";
 type Meta = { updatedAt: string; updatedBy: string };
 const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
@@ -10,6 +11,8 @@ const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
     : edgeId(s.keyEdge.relationType, ...(s.keyEdge.side === "from" ? ([id, o] as const) : ([o, id] as const)));
 async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const { requestId, ownerId, ownerEvidence, ...rest } = input;
+  const required = s.relations.required ? S.record(rest["requiredRelations"] ?? {}) : undefined;
+  if (required) delete rest["requiredRelations"];
   const { fields: raw, prov } = S.splitProvenance(rest, s);
   const fields = S.validateFields(s, raw, false);
   const ro = S.parseOwner(s, ownerId);
@@ -18,7 +21,7 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
     s.key.map((k) => fields[k]),
     ro,
   );
-  return { requestId: S.string(requestId), ro, ownerEvidence, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
+  return { requestId: S.string(requestId), ro, ownerEvidence, required, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
 }
 type PW = Awaited<ReturnType<typeof parseWrite>>;
 async function ownerLink(s: S.EntitySchema, p: PW, owner: string | undefined, meta: Meta) {
@@ -64,14 +67,15 @@ export const writeHandler =
       ? await resolveWriteTarget(rt, a, s, p.fields, p.id)
       : { id: p.id, cur: snap.nodes.get(p.id) };
     checkCur(s, hit.cur, hit.id, upsert);
+    const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
+    const required = p.required && (await requiredChanges(rt, a, s, p.required, hit.id, owner, meta, p.prov));
     const kept = det(hit.cur, p.prov["fillMode"]);
     if (kept) return unchanged(kept);
-    const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
     const [links, cand] = [await ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
     const ok = sameEdge(upsert, snap, links[0], p.prov);
     const fields = [...Object.keys(s.fields), ...Object.keys(p.prov)];
-    if (ok && hit.cur && S.sameProps(hit.cur, cand, fields)) return unchanged(hit.cur);
+    if (ok && !required?.length && hit.cur && S.sameProps(hit.cur, cand, fields)) return unchanged(hit.cur);
     const entity = mkNode(s, p, hit.id, cand, meta, hit.cur);
-    const changes = [{ kind: "node" as const, value: entity }, ...(ok ? [] : links)];
+    const changes = [{ kind: "node" as const, value: entity }, ...(ok ? [] : links), ...(required ?? [])];
     return apply(rt.graph, a, p.requestId, changes, { entity, unchanged: false });
   };

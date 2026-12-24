@@ -39,6 +39,8 @@ async function relTarget(r: RelationRule, input: RecordData, makeId?: EdgeIdFn) 
   const relationType = string(fields["relationType"]);
   if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
     throw new Error("Key relations are set at creation");
+  if (Object.hasOwn(r.relations.required ?? {}, relationType) || r.relations.managed?.includes(relationType))
+    throw new Error(`Required relation ${relationType} must be set through create/upsert`);
   const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
   const id = await idFor(r.relations, relationType, fromId, toId, makeId);
   return { link: { relationType, fromId, toId }, prov, note, id };

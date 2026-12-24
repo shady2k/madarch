@@ -13,9 +13,18 @@ export interface KeyEdge {
   readonly target: string;
   readonly optional?: boolean;
 }
+interface RequiredRelation {
+  readonly target: string;
+  readonly count: number;
+  readonly targetOwnerRelation?: string;
+}
 export interface RelationRules {
   readonly out: readonly string[];
   readonly in: readonly string[];
+  /** Outgoing relations written as a complete set by create/upsert. */
+  readonly required?: Readonly<Record<string, RequiredRelation>>;
+  /** Readable from the inverse endpoint, managed by the owning entity. */
+  readonly managed?: readonly string[];
   readonly keyOnly?: readonly string[];
   readonly legacyIds?: readonly string[];
   readonly endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
@@ -125,7 +134,7 @@ function checkField(n: string, f: Field, keys: readonly string[]): void {
     throw new Error(`Invalid field: ${n}`);
 }
 function checkRelations(r: RelationRules): void {
-  if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? []].every((list) => okStrs(list)))
+  if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? [], r.managed ?? []].every((list) => okStrs(list)))
     throw new Error("Invalid relations");
   if (r.endpoints === undefined) return;
   for (const [k, p] of Object.entries(record(r.endpoints)))
@@ -145,6 +154,12 @@ export function validateSchema(s: EntitySchema): EntitySchema {
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
   checkRelations(s.relations);
+  for (const [type, rule] of Object.entries(s.relations.required ?? {})) {
+    if (!s.relations.out.includes(type) || s.keyEdge?.relationType === type || !rule.target.trim() ||
+        !Number.isSafeInteger(rule.count) || rule.count < 1 ||
+        (rule.targetOwnerRelation !== undefined && (!s.keyEdge || !rule.targetOwnerRelation.trim())))
+      throw new Error(`Invalid required relation: ${type}`);
+  }
   return s;
 }
 export const schemaView = (s: EntitySchema) =>
