@@ -26,6 +26,14 @@
   "rel-code.references:inverse": "References",
   "rel-code.symbol-file:forward": "Symbol in file",
   "rel-code.symbol-file:inverse": "Incoming: Symbol in file",
+  "rel-code.writes-table:forward": "Writes table",
+  "rel-code.writes-table:inverse": "Written by",
+  "rel-contains:forward": "Contains",
+  "rel-contains:inverse": "Contained in",
+  "rel-defines:forward": "Defines",
+  "rel-defines:inverse": "Defined by",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
   "space": "Entities",
   "title": "Symbol"
 }

@@ -4,7 +4,7 @@ import { mcp } from "../packages/contracts/mcp/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 
-const kernel = createKernel({ plugins: [createMcp()], grants: { mcp: { read: [], provide: [mcp.name] } } });
+const kernel = createKernel({ plugins: [createMcp()], grants: { mcp: { read: [], provide: [mcp] } } });
 beforeAll(() => kernel.start());
 afterAll(() => kernel.stop());
 const handle = (request: Request, ops: Operations) => kernel.use(mcp, ({ http }) => http.handle(request, ops));
@@ -52,8 +52,46 @@ test("list and call use the operations supplied for each request", async () => {
   expect(await (await call(operations([]))).json()).toMatchObject({ result: { isError: true } });
 });
 
+test("operations.describe rejects extra properties on tools/call", async () => {
+  const ops: Operations = {
+    list: () => ["graph.schema"],
+    describe: (name) => (name === "graph.schema" ? { name, owner: "graph", description: "Graph schema" } : undefined),
+    invoke: () => Promise.resolve({}),
+  };
+  const ok = await handle(
+    request("tools/call", { name: "operations.describe", arguments: { name: "graph.schema" } }),
+    ops,
+  );
+  expect(await ok.json()).toMatchObject({ result: { structuredContent: { name: "graph.schema" } } });
+  const extra = await handle(
+    request("tools/call", { name: "operations.describe", arguments: { name: "graph.schema", extra: 1 } }),
+    ops,
+  );
+  expect(await extra.json()).toMatchObject({ result: { isError: true } });
+});
+
 test("rejects non-POST requests with 405", async () => {
   const reply = await handle(new Request("https://example.test/mcp"), operations([]));
   expect(reply.status).toBe(405);
   expect(reply.headers.get("allow")).toBe("POST");
+});
+
+test("operations.invoke advertises a closed envelope and delivers arbitrary JSON input unchanged", async () => {
+  const names = ["example.read"];
+  const ops = { ...operations(names), invoke: (_name: string, input: unknown) => Promise.resolve({ input }) };
+  const list = await handle(request("tools/list"), ops);
+  const { result } = (await list.json()) as { result: { tools: { name: string; inputSchema: unknown }[] } };
+  expect(result.tools.find(({ name }) => name === "operations.invoke")?.inputSchema).toMatchObject({
+    additionalProperties: false,
+  });
+  const call = async (args: object): Promise<unknown> =>
+    (
+      await handle(request("tools/call", { name: "operations.invoke", arguments: args }), ops)
+    ).json() as Promise<unknown>;
+  const input = [null, false, { "custom:key": [0, "x"] }];
+  expect(await call({ name: "example.read", input })).toMatchObject({ result: { structuredContent: { input } } });
+  expect(await call({ name: "example.read", input: null })).toMatchObject({
+    result: { structuredContent: { input: {} } },
+  });
+  expect(await call({ name: "example.read", extra: 1 })).toMatchObject({ result: { isError: true } });
 });

@@ -129,14 +129,21 @@ function addDocument(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, 
 const linkAdr = (ctx: BuildCtx, a: SourceAnchor | undefined, adrRef: string, ev: F.FillEvidence): void => {
   if (a) addRelation(ctx, a.adrRelation, a, adrRef, ctx.kinds.adr, ev);
 };
+function adrIdentifierOf(parsed: ParsedMarkdown, file: MarkdownFile): string {
+  const fallback = file.path.replace(/\.(md|mdx)$/i, "");
+  return parsed.identifier ?? parsed.frontmatter.identifier ?? fallback;
+}
+function adrStatusOfParsed(parsed: ParsedMarkdown): string {
+  return adrStatusOf(parsed.status ?? parsed.frontmatter.status);
+}
 function addAdr(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, anchor?: SourceAnchor): void {
-  const identifier = parsed.frontmatter.identifier ?? file.path.replace(/\.(md|mdx)$/i, "");
+  const identifier = adrIdentifierOf(parsed, file);
   const [adrRef, ev] = [refFor(ctx.kinds.adr, identifier), evFor(ctx, file)];
   const fallback = parsed.body.split(/\n\s*\n/)[0]?.trim() || parsed.title;
   const vals = {
     identifier,
     title: parsed.title,
-    status: adrStatusOf(parsed.frontmatter.status),
+    status: adrStatusOfParsed(parsed),
     context: sectionBody(parsed.sections, /^(context|контекст|problem|проблема)/i) ?? fallback,
     decision: sectionBody(parsed.sections, /^(decision|решение)/i) ?? fallback,
     consequences: sectionBody(parsed.sections, /^(consequences|последствия|trade-?offs)/i) ?? "",

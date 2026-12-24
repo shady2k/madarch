@@ -4,7 +4,7 @@ import Evidence from "../plugins/ui/evidence-panel/src/browser.tsx";
 import StatementLink from "../plugins/ui/statement-link/src/browser.tsx";
 import DefinitionList from "../plugins/ui/definition-list/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
-import Sheet from "../plugins/ui/sheet/src/browser.tsx";
+import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
 import FileCard from "../plugins/ui/file-card/src/browser.tsx";
@@ -15,7 +15,7 @@ const registry: Record<string, UiReactComponent> = {
   "ui.statement-link": StatementLink,
   "ui.definition-list": DefinitionList,
   "ui.page-header": PageHeader,
-  "ui.sheet": Sheet,
+  "ui.dialog": Dialog,
   "ui.button": Button,
   "ui.icon": Icon,
   "ui.card": Card,

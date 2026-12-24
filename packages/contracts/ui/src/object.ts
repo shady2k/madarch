@@ -14,10 +14,12 @@ export interface UiObjectSchema {
   readonly entityType: string;
   readonly kind: string;
   readonly titleField: string;
+  readonly keyFields?: readonly string[];
   readonly fieldRules: Readonly<Record<string, FieldRule>>;
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
   readonly selfEmbed?: true;
+  readonly navigationSourceField?: string;
   readonly layout?: UiLayout;
 }
 
@@ -30,7 +32,7 @@ export interface UiRelation {
 
 export type UiBodyItem =
   | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
-  | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef };
+  | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef; readonly navigationOperation?: string };
 
 export interface UiObjectModel {
   readonly ref: ObjectRef;
