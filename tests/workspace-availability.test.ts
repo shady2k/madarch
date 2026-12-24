@@ -3,12 +3,14 @@ import { test } from "node:test";
 import { operations, type OperationProvider, type OperationSpec } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 
 const token: ServiceToken<OperationProvider> = { name: "test.workspace-availability", version: "1.0.0" };
 const names = ["demo.alpha", "demo.beta"];
 const provider: Plugin = {
-  manifest: { id: "demo", requires: [], provides: [token.name] },
+  manifest: { version: "0.1.0", id: "demo", requires: [], provides: [token] },
   setup(ctx) {
     ctx.provide(token, {
       owner: "demo",
@@ -19,7 +21,8 @@ const provider: Plugin = {
         scope: "workspace",
         permission: "demo.read",
         mode: "read",
-        inputSchema: { parse: (input) => input },
+        inputSchema: emptySchema,
+        optionalInput: true,
         handler: async () => Promise.resolve("ok"),
       })),
     });
@@ -40,6 +43,7 @@ void test("operation listing takes one fresh availability snapshot per workspace
   let enabled = true;
   const registry = createOperations({
     host: { current: () => access, subscribe: () => () => {} },
+    validator: createContractValidator(),
     providers: [{ token, owner: "demo", prefix: "demo" }],
     providerAvailability(id) {
       assert.equal(id, "workspace");
@@ -51,8 +55,8 @@ void test("operation listing takes one fresh availability snapshot per workspace
   const kernel = createKernel({
     plugins: [provider, registry],
     grants: {
-      demo: { read: [], provide: [token.name] },
-      operations: { read: [token.name], provide: [operations.name] },
+      demo: { read: [], provide: [token] },
+      operations: { read: [token], provide: [operations] },
     },
   });
   await kernel.start();

@@ -6,14 +6,12 @@ const toEvent = (r: OperationReceipt) => ({
   id: r.id,
   workspaceId: r.workspaceId,
   topic: "operation.receipt",
-  entityType: "automation.run",
-  entityId: r.runId,
-  actor: r.actorId,
+  ...(r.runId && { entityType: "automation.run", entityId: r.runId }),
+  ...(r.audit && { audit: r.audit }),
   summary: `${r.operation} (${r.outcome})`,
   payload: {
-    runId: r.runId,
-    automationId: r.automationId,
-    actorId: r.actorId,
+    ...(r.runId && { runId: r.runId }),
+    ...(r.automationId && { automationId: r.automationId }),
     operation: r.operation,
     mode: r.mode,
     args: r.safeArgs,
@@ -24,12 +22,26 @@ const toEvent = (r: OperationReceipt) => ({
   occurredAt: r.occurredAt,
 });
 
+const RECEIPT_EVENTS = [
+  {
+    slot: "event",
+    id: "operation.receipt",
+    description: "An operation execution receipt was recorded",
+    triggerable: false,
+    locales: {
+      en: { title: "Operation", description: "An operation execution receipt was recorded" },
+      ru: { title: "Операция" },
+    },
+  },
+] as const;
+
 export function createPostgresOperationReceipts(): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "operation-receipts-postgres",
-      requires: [eventLog.name],
-      provides: [operationReceipts.name],
+      requires: [eventLog],
+      provides: [{ ...operationReceipts, extensions: RECEIPT_EVENTS }],
     },
     setup(ctx): void {
       const log = ctx.get(eventLog);

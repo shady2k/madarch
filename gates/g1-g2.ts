@@ -118,6 +118,22 @@ function checkSurface(
     if (!allowed.has(n) || /__forTest|ForTest|TestOnly|__test/i.test(n)) S.add(out, "G2/public-surface", file, ln, n);
   }
 }
+const SCHEMA_VALUE_IMPORTS: Readonly<Partial<Record<string, readonly string[]>>> = {
+  "packages/contracts/object/src/view.ts": ["jsonValueDefinitions", "jsonValueRef"],
+  "plugins/platform/contract-validator/src/json-data.ts": ["MAX_JSON_DEPTH"],
+  "plugins/platform/contract-validator/tools/schema-profile.ts": ["JSON_DICTIONARY_PATTERN"],
+};
+function namedRuntimeImports(st: ts.ImportDeclaration): readonly ts.ImportSpecifier[] {
+  const clause = st.importClause;
+  const names = clause?.namedBindings;
+  return !clause?.name && names && ts.isNamedImports(names) ? names.elements : [];
+}
+function isSchemaValueImport(file: string, st: ts.Statement, spec: string): boolean {
+  const allow = SCHEMA_VALUE_IMPORTS[file];
+  if (!allow || spec !== "@madarch/plugin-api" || !ts.isImportDeclaration(st)) return false;
+  const names = namedRuntimeImports(st);
+  return names.length > 0 && names.every((el) => el.isTypeOnly || allow.includes((el.propertyName ?? el.name).text));
+}
 function specOf(st: ts.Statement): { spec: string; typeOnly: boolean } | null {
   if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier)) {
     return { spec: st.moduleSpecifier.text, typeOnly: st.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword };
@@ -132,7 +148,7 @@ function checkStatements(ctx: Ctx, f: string, sf: ts.SourceFile, pol: P.PackageP
   for (const st of sf.statements) {
     const ln = S.lineOf(sf, st.getStart(sf));
     const sp = specOf(st);
-    if (sp) checkSpec(ctx, f, pol, sp.spec, ln, sp.typeOnly);
+    if (sp) checkSpec(ctx, f, pol, sp.spec, ln, sp.typeOnly || isSchemaValueImport(f, st, sp.spec));
     if (allowed) checkSurface(f, st, allowed, ln, ctx.out);
   }
 }

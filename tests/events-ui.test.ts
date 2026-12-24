@@ -1,10 +1,11 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { operations, operationRegistry } from "../packages/contracts/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -56,17 +57,27 @@ function makeKernel(host: ReturnType<typeof makeHost>) {
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,
       }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: ["graph.storage"] },
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
-      operations: { read: [graphOperations.name], provide: ["operations", "operations.registry"] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": {
+        read: [graphStorage],
+        provide: [{ ...graph, extensions: GRAPH_EVENTS }],
+      },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
+      "events-operations": {
+        read: [graph, operationRegistry],
+        provide: [],
+      },
+      operations: {
+        read: [graphOperations],
+        provide: [operations, operationRegistry],
+      },
     },
   });
 }
@@ -89,8 +100,21 @@ const lookup = createComponentLookup(
 );
 const UI_OPS = [
   { name: "events.list", owner: "events-operations", description: "List events" },
-  { name: "task.list", owner: "entity.task", description: "List tasks" },
-  { name: "adr.list", owner: "entity.adr", description: "List ADRs" },
+  { name: "events.catalog", owner: "events-operations", description: "Event catalog" },
+  {
+    name: "task.list",
+    owner: "entity.task",
+    entityKind: "task",
+    description: "List tasks",
+    collection: { space: "Entities", label: "Tasks", columns: ["title"] },
+  },
+  {
+    name: "adr.list",
+    owner: "entity.adr",
+    entityKind: "adr",
+    description: "List ADRs",
+    collection: { space: "Entities", label: "ADRs", columns: ["title"] },
+  },
 ];
 type InvokeFn = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 async function mountView(
@@ -208,7 +232,13 @@ const actResolve = (fn: ((v: unknown) => void) | undefined, val: unknown) =>
   });
 void test("EventsView guards double-click Load more and stale filter races", async () => {
   const pending: Array<(v: unknown) => void> = [];
-  const el = await mountView(EventsView, "events", () => new Promise((r) => void pending.push(r)));
+  const catalog = [
+    { topic: "entity.created", owner: "system.graph", triggerable: true, locales: { en: { title: "Created" } } },
+    { topic: "entity.updated", owner: "system.graph", triggerable: true, locales: { en: { title: "Updated" } } },
+  ];
+  const el = await mountView(EventsView, "events", (name) =>
+    name === "events.catalog" ? Promise.resolve({ items: catalog }) : new Promise((r) => void pending.push(r)),
+  );
   await actResolve(pending.shift(), { items: [] });
   assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
   await actClick(el, "Refresh");

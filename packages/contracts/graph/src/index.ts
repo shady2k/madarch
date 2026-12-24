@@ -1,8 +1,11 @@
+import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+export { GRAPH_EVENTS } from "./events.ts";
 
 /** graphId is the isolation boundary. */
 export interface Scope {
   readonly graphId: string;
+  readonly audit?: Audit;
   readonly subject: string;
   readonly revision: string;
 }
@@ -41,6 +44,7 @@ export interface Page {
   readonly cursor?: string;
 }
 interface GraphEventQuery {
+  readonly id?: string | undefined;
   readonly topic?: string | undefined;
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
@@ -56,6 +60,7 @@ interface GraphEventEntry {
   readonly entityType?: string;
   readonly entityId?: string;
   readonly actor?: string;
+  readonly audit?: Audit;
   readonly summary?: string;
   readonly payload: unknown;
   readonly occurredAt: string;
@@ -154,5 +159,32 @@ export interface Graph {
   ): Promise<ReadonlyMap<string, number> | undefined>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
-export const graphStorage: ServiceToken<GraphStorage> = { name: "graph.storage", version: "1.0.0" };
-export const graph: ServiceToken<Graph> = { name: "graph", version: "1.0.0" };
+export const graphStorage: ServiceToken<GraphStorage> = {
+  name: "graph.storage",
+  version: "1.0.0",
+  contract: {
+    requiredMethods: ["transaction", "read"],
+    controls: {
+      transaction: { 1: "signal", 2: "callback" },
+      read: { 1: "signal" },
+      countNodes: { 3: "signal" },
+      readNodes: { 2: "signal" },
+      readEdges: { 2: "signal" },
+      getByIds: { 2: "signal" },
+      listEvents: { 2: "signal" },
+    },
+  },
+};
+export const graph: ServiceToken<Graph> = {
+  name: "graph",
+  version: "1.0.0",
+  contract: {
+    requiredMethods: ["apply", "read"],
+    controls: {
+      apply: { 3: "signal" },
+      read: { 2: "signal" },
+      countNodes: { 3: "signal" },
+      listEvents: { 2: "signal" },
+    },
+  },
+};

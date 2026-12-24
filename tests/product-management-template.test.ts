@@ -1,8 +1,9 @@
 import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -78,13 +79,13 @@ export function createProductManagementRuntime(
       storage,
       createGraph(),
       ...wiring.plugins,
-      createOperations({ host: hostOf(permissions), providers: wiring.providers }),
+      createOperations({ host: hostOf(permissions), providers: wiring.providers, validator: createContractValidator() }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       ...wiring.grants,
-      operations: { read: wiring.opReads, provide: [operations.name] },
+      operations: { read: wiring.opReads, provide: [operations] },
     },
   });
   const call = <T>(name: string, input: unknown = {}) =>

@@ -1,3 +1,4 @@
+import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
@@ -6,7 +7,9 @@ export interface PlatformEvent {
   readonly id: string;
   readonly workspaceId: string;
   readonly topic: string;
+  readonly sourceTopic?: string;
   readonly payload: JsonValue;
+  readonly cause?: NonNullable<Audit["causedBy"]>;
 }
 
 export interface Subscription {
@@ -35,6 +38,27 @@ export interface Queue {
   consume(channel: DeliveryChannel, handler: DeliveryHandler): () => void;
 }
 
+export interface EventLocale {
+  readonly title: string;
+  readonly description?: string;
+}
+
+export interface EventDefinition {
+  readonly topic: string;
+  readonly owner: string;
+  readonly locales: Readonly<{ en: EventLocale; ru?: EventLocale } & Readonly<Record<string, EventLocale>>>;
+  readonly description?: string;
+  readonly triggerable?: boolean;
+}
+
+export interface EventRegistration {
+  readonly topic: string;
+  readonly owner: string;
+  readonly locales: Readonly<{ en: EventLocale; ru?: EventLocale } & Readonly<Record<string, EventLocale>>>;
+  readonly description?: string;
+  readonly triggerable: boolean;
+}
+
 export interface PlatformEvents {
   emit(event: PlatformEvent, signal?: AbortSignal): Promise<void>;
   /** Use inside the storage transaction that changes domain state. */
@@ -44,6 +68,10 @@ export interface PlatformEvents {
     subscription: Subscription,
     handler: (event: PlatformEvent, signal: AbortSignal) => Promise<void>,
   ): () => void;
+  /** Register an event topic owned by a plugin; returned disposer unregisters it. */
+  registerEvent(definition: EventDefinition): () => void;
+  /** Read the catalog of currently registered events. */
+  listEvents(): readonly EventRegistration[];
 }
 
 export const queue: ServiceToken<Queue> = { name: "queue", version: "1.0.0" };

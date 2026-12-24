@@ -132,3 +132,33 @@ export function normalizeTranslationLanguagesLenient(value: readonly string[], s
   }
   return Object.freeze([...targets]);
 }
+
+const DEFAULT_TIME_ZONE = "UTC";
+
+function normalizeTimeZoneValue(value: unknown): string {
+  if (typeof value !== "string") throw new Error("Invalid timeZone");
+  const trimmed = value.trim();
+  if (!trimmed || /\s/.test(trimmed)) throw new Error("Invalid timeZone");
+  try {
+    return Intl.DateTimeFormat(undefined, { timeZone: trimmed }).resolvedOptions().timeZone || trimmed;
+  } catch {
+    throw new Error("Invalid timeZone");
+  }
+}
+
+export function parseOptionalTimeZone(value: unknown): string | undefined {
+  return value === undefined ? undefined : normalizeTimeZoneValue(value);
+}
+
+export function readStrictTimeZone(value: unknown): string {
+  return value === undefined ? DEFAULT_TIME_ZONE : normalizeTimeZoneValue(value);
+}
+
+export function readTimeZone(value: unknown): string {
+  if (value === undefined) return DEFAULT_TIME_ZONE;
+  try {
+    return normalizeTimeZoneValue(value);
+  } catch {
+    return DEFAULT_TIME_ZONE;
+  }
+}

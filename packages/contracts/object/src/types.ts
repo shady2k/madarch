@@ -46,5 +46,6 @@ export interface ObjectPresentation {
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
   readonly selfEmbed?: true;
+  readonly navigationSourceField?: string;
   readonly layout?: ObjectLayout;
 }

@@ -38,6 +38,8 @@ export interface ComposeEnv {
   readonly activeTab?: UiComponentContext["activeTab"];
   readonly tabState?: UiComponentContext["tabState"];
   readonly setTabState?: UiComponentContext["setTabState"];
+  readonly navigation?: UiComponentContext["navigation"];
+  readonly objectRouteAvailable?: boolean | undefined;
   readonly pages?: UiComponentContext["pages"];
   readonly reload?: () => void;
   readonly setPageTitle?: UiComponentContext["setPageTitle"];
@@ -80,6 +82,8 @@ const EXTRA_KEYS = [
   "tabState",
   "setTabState",
   "pages",
+  "navigation",
+  "objectRouteAvailable",
   "reload",
   "setPageTitle",
   "clearPageTitle",

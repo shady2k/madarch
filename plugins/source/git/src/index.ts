@@ -2,7 +2,7 @@ import { basename, resolve } from "node:path";
 import {
   gitSource,
   type SourceCommit,
-  type SourceProvider,
+  type SourceConnector,
   type SourceSelection,
   type SourceSnapshot,
 } from "@madarch/contract-source";
@@ -10,6 +10,7 @@ import type { Plugin } from "@madarch/plugin-api";
 
 import { git } from "./git-io.ts";
 import { readFiles } from "./blobs.ts";
+import { gitConnection, type GitConnectionOptions } from "./connection.ts";
 
 async function readCommits(root: string, revision: string, signal: AbortSignal): Promise<readonly SourceCommit[]> {
   const output = (
@@ -50,34 +51,65 @@ function repositoryUrl(raw: string | null): string | null {
   }
 }
 
-export function createGitSource(directory: string): Plugin {
-  const root = resolve(directory);
+async function snapshot(root: string, selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot> {
+  const commitSha = await commit(root, selection.revision ?? "HEAD", signal);
+  const [files, commits, info] = await Promise.all([
+    readFiles(root, commitSha, selection, signal),
+    selection.consumers && !selection.consumers.includes("repo") ? [] : readCommits(root, commitSha, signal),
+    metadata(root, commitSha, signal),
+  ]);
+  return Object.freeze({
+    kind: "git",
+    repository: basename(root),
+    commitSha,
+    files,
+    commits,
+    defaultBranch: info.branch,
+    url: info.url,
+  });
+}
+async function commit(root: string, revision: string, signal: AbortSignal) {
+  return (await git(root, ["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], signal))
+    .toString("ascii")
+    .trim();
+}
+async function metadata(root: string, sha: string, signal: AbortSignal) {
+  const [branch, url] = await Promise.all([
+    optionalGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], signal),
+    optionalGit(root, ["config", "--get", "remote.origin.url"], signal),
+  ]);
+  return { title: basename(root), commit: sha, branch, url: repositoryUrl(url) };
+}
+export function createGitSource(directory?: string, options: GitConnectionOptions = {}): Plugin {
+  const connection = gitConnection(options);
   return {
-    manifest: { id: gitSource.name, requires: [], provides: [gitSource.name] },
+    manifest: { version: "0.1.0", id: gitSource.name, requires: [], provides: [gitSource] },
     setup(ctx) {
-      const provider: SourceProvider = {
-        async snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot> {
-          const revision = selection.revision ?? "HEAD";
-          const sha = await git(root, ["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], signal);
-          const commitSha = sha.toString("ascii").trim();
-          const [files, commits, defaultBranch, rawUrl] = await Promise.all([
-            readFiles(root, commitSha, selection, signal),
-            selection.consumers && !selection.consumers.includes("repo") ? [] : readCommits(root, commitSha, signal),
-            optionalGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], signal),
-            optionalGit(root, ["config", "--get", "remote.origin.url"], signal),
-          ]);
-          return Object.freeze({
-            kind: "git",
-            repository: basename(root),
-            commitSha,
-            files,
-            commits,
-            defaultBranch,
-            url: repositoryUrl(rawUrl),
-          });
+      const provider: SourceConnector = {
+        type: {
+          title: { en: "Git repository", ru: "Git-репозиторий" },
+          field: { en: "Repository path or HTTPS/SSH URL", ru: "Путь к репозиторию или HTTPS/SSH URL" },
         },
+        supportsRevision: true,
+        snapshot(selection, signal) {
+          if (!directory) throw new Error("No configured Git source");
+          return snapshot(resolve(directory), selection, signal);
+        },
+        async inspect(location, cache, signal) {
+          const root = await connection.prepare(location, cache, signal, true);
+          const info = await metadata(root, await commit(root, "HEAD", signal), signal);
+          return { ...info, title: connection.title(location, root) };
+        },
+        async snapshotAt(location, cache, selection, signal) {
+          const root = await connection.prepare(location, cache, signal, false);
+          const result = await snapshot(root, selection, signal);
+          return { ...result, repository: connection.title(location, root) };
+        },
+        remove: connection.remove,
       };
       ctx.provide(gitSource, provider);
     },
   };
 }
+
+export { localSourcePolicy } from "./connection.ts";

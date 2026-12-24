@@ -29,7 +29,7 @@
     "test": "bun test tests/*.test.ts",
     "check": "bun run build && bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures && bun run test",
     "test:pg": "bun test tests/pg",
-    "build": "bun build --compile apps/madarch/src/main.ts plugins/renderer/mermaid/src/engine.ts --outfile .tmp/madarch",
+    "build": "bun run types && bun gates/token-boundary.ts && bun build --compile apps/madarch/src/main.ts plugins/renderer/mermaid/src/engine.ts --outfile .tmp/madarch",
     "postinstall": "bun run build"
   },
   "devDependencies": {

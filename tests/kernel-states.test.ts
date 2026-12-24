@@ -18,14 +18,14 @@ function dependencyFixture() {
     grants: { provider: { provide: [source] }, consumer: { read: [source] } },
     plugins: [
       {
-        manifest: { id: "provider", requires: [], provides: [source] },
+        manifest: { version: "0.1.0", id: "provider", requires: [], provides: [source] },
         setup(ctx) {
           provider = ctx;
           remove = ctx.provide(source, true);
         },
       },
       {
-        manifest: { id: "consumer", requires: [source], provides: [] },
+        manifest: { version: "0.1.0", id: "consumer", requires: [source], provides: [] },
         setup() {
           runs++;
         },
@@ -89,7 +89,7 @@ void test("startup failure remains visible after rollback, including cleanup err
     grants: { broken: {} },
     plugins: [
       {
-        manifest: { id: "broken", requires: [], provides: [] },
+        manifest: { version: "0.1.0", id: "broken", requires: [], provides: [] },
         setup(ctx) {
           ctx.effect(() => () => {
             throw cleanupError;
@@ -117,11 +117,14 @@ void test("startup failure remains visible after rollback, including cleanup err
 
 void test("pending dependency does not report ready or start setup", async () => {
   let runs = 0;
-  const requires = ["missing", { name: "versioned", version: "2.3.4" }];
+  const requires = [
+    { name: "missing", version: "1.0.0" },
+    { name: "versioned", version: "2.3.4" },
+  ];
   const kernel = createKernel({
     plugins: [
       {
-        manifest: { id: "waiting", requires, provides: [] },
+        manifest: { version: "0.1.0", id: "waiting", requires, provides: [] },
         setup() {
           runs++;
         },
@@ -142,7 +145,7 @@ void test("pending dependency does not report ready or start setup", async () =>
 });
 
 void test("host diagnostics expose a failed candidate without exporting the errors", async () => {
-  const manifest = { id: "sample", requires: [], provides: [source] };
+  const manifest = { version: "0.1.0", id: "sample", requires: [], provides: [source] };
   const kernel = createKernel({
     grants: { sample: { provide: [source] } },
     plugins: [

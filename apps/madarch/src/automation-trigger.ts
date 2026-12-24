@@ -48,7 +48,14 @@ export function createTranslationTrigger(host: Host, entityPrefixes: readonly st
     const access = triggerAccess(host, event);
     if (!access) return "skipped";
     const revoked = new AbortController();
-    const authority = translationAuthority(access.workspaceId, access.principalId, event.id, allowed, writes);
+    const authority = {
+      ...translationAuthority(access.workspaceId, access.principalId, event.id, allowed, writes),
+      audit: {
+        actor: { kind: "automation" as const, id: "translation", name: "Translation" },
+        via: "automation:event" as const,
+        ...(event.cause && { causedBy: event.cause }),
+      },
+    };
     const combined = AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]);
     try {
       const result = await scoped.invoke(

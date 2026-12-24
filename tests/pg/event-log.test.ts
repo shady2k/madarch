@@ -1,8 +1,9 @@
+import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph } from "../../packages/contracts/graph/src/index.ts";
-import { operations } from "../../packages/contracts/operations/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
+import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
@@ -17,6 +18,26 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   revision: ctx.revision,
 });
 
+const grants = {
+  postgres: { read: [], provide: [storage] },
+  "graph-storage-postgres": {
+    read: [storage],
+    provide: [graphStorage],
+  },
+  "system.graph": {
+    read: [graphStorage],
+    provide: [{ ...graph, extensions: GRAPH_EVENTS }],
+  },
+  "graph-operations": { read: [graph], provide: [graphOperations] },
+  "events-operations": {
+    read: [graph, operationRegistry],
+    provide: [],
+  },
+  operations: {
+    read: [graphOperations],
+    provide: [operations, operationRegistry],
+  },
+};
 function createPgEventsKernel(workspaceId: string) {
   let ws = workspaceId;
   const signal = new AbortController().signal;
@@ -40,19 +61,13 @@ function createPgEventsKernel(workspaceId: string) {
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,
       }),
     ],
-    grants: {
-      postgres: { read: [], provide: ["storage"] },
-      "graph-storage-postgres": { read: ["storage"], provide: ["graph.storage"] },
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
-      operations: { read: [graphOperations.name], provide: ["operations", "operations.registry"] },
-    },
+    grants,
   });
   return { kernel, host };
 }

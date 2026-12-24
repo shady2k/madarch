@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-choice-menu"
+    "id": "ui-choice-menu",
+    "provides": [
+      {
+        "name": "ui.choice-menu",
+        "version": "1.0.0"
+      }
+    ]
   }
 }
