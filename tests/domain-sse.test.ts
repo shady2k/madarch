@@ -98,3 +98,44 @@ void test("domain SSE subscribes before ready, rechecks access and detaches on w
   assert.equal((await reader.read()).done, true);
   assert.ok(detached());
 });
+
+void test("managed count projection sends zero and the updated revision", async () => {
+  const topic = "graph.committed";
+  const version = "1.0.0";
+  const { bus, send } = eventBus(topic, version);
+  const base = domainHost(topic, version);
+  const declared = base.eventSubscriptions[0];
+  assert.ok(declared);
+  const extension = { ...declared.extension, countProjection: "graph.counts.live" };
+  const frames: unknown[] = [];
+  let count = 0;
+  const domain = subscribeDomain(
+    { ...base, eventSubscriptions: [{ owner: "page", extension }], eventSource: () => bus },
+    {
+      list: () => [],
+      describe: (name) => ({ name, owner: "test", description: "Count records" }),
+      invoke: () => Promise.resolve({ revision: String(count), counts: { "item.list": count } }),
+    },
+  );
+  assert.ok(domain);
+  const stop = domain(
+    (frame) => {
+      frames.push(frame);
+    },
+    () => assert.fail("stream closed"),
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  count = 1;
+  await send("commit");
+  stop();
+  assert.deepEqual(
+    frames,
+    [0, 1].map((n) => ({
+      topic: "graph.counts.live",
+      version,
+      snapshot: true,
+      payload: { revision: String(n), counts: { "item.list": n } },
+    })),
+  );
+});

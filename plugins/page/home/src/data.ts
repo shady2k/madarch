@@ -110,17 +110,25 @@ function projectMeta(ws: Row | undefined, src: Row | undefined, cfg: HomeConfig)
     project: wsName ?? (cfg.rev ? firstStr(r0, [strOf(cfg.rev, "titleField")]) : undefined),
   };
 }
-async function readCounts(ctx: UiComponentContext) {
+function readCountBatches(ctx: UiComponentContext, names: readonly string[]) {
+  const batches = [];
+  for (let i = 0; i < Math.max(1, names.length); i += 256) {
+    batches.push(read(ctx, "graph.counts", { collections: names.slice(i, i + 256) }));
+  }
+  return Promise.all(batches);
+}
+
+async function readCounts(ctx: UiComponentContext, live?: Row) {
   // View metadata is provisioned automatically and is not a workspace record.
   const viewKinds = new Set(ctx.operations.filter((op) => op.objectRole && op.entityKind).map((op) => op.entityKind));
   const collections = ctx.operations.filter((op) => op.collection && op.name.endsWith(".list"));
-  const batches = [];
-  for (let i = 0; i < collections.length; i += 256) {
-    batches.push(read(ctx, "graph.counts", { collections: collections.slice(i, i + 256).map((op) => op.name) }));
-  }
-  if (!batches.length) batches.push(read(ctx, "graph.counts", { collections: [] }));
-  const results = await Promise.all(batches);
-  const counts: Row = Object.fromEntries(results.flatMap((result) => Object.entries(result ?? {})));
+  const results = live
+    ? []
+    : await readCountBatches(
+        ctx,
+        collections.map((op) => op.name),
+      );
+  const counts: Row = live ?? Object.fromEntries(results.flatMap((result) => Object.entries(result ?? {})));
   const absentGraph = !has(ctx, "graph.counts") && collections.length === 0;
   const countedEmpty =
     results.every((result) => result !== undefined) &&
@@ -128,10 +136,10 @@ async function readCounts(ctx: UiComponentContext) {
   return { counts, empty: absentGraph || countedEmpty };
 }
 
-export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {
+export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig, live?: Row) {
   const metadata = Promise.all([cfg.template, cfg.ws, cfg.evn].map((r) => optRead(ctx, r)));
   const statements = readStmts(ctx, cfg);
-  const { counts, empty } = await readCounts(ctx);
+  const { counts, empty } = await readCounts(ctx, live);
   const hrefs = empty
     ? new Map<string, string>()
     : await loadQueryHrefs(

@@ -7,6 +7,7 @@ export interface ExtensionDeclaration {
   readonly triggerable?: boolean;
   readonly eventVersion?: string;
   readonly accessOperation?: string;
+  readonly countProjection?: string;
   readonly payloadSchema?: Readonly<Record<string, unknown>>;
 }
 export type ExtensionInspector = (value: unknown) => readonly ExtensionDeclaration[];

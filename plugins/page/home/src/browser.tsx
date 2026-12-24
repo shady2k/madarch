@@ -176,31 +176,47 @@ export default function HomeView({
 }) {
   const raw = props ?? context.props;
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
+  const state = useHomeData(context, config);
+  return state ? <HomePage context={context} config={config} {...state} /> : <p role="status">{t("loading")}</p>;
+}
+
+function useHomeData(context: UiComponentContext, config: ReturnType<typeof parseHomeConfig>) {
   const [state, save] = useState<{ data: HomeData; running: boolean }>();
   const { invoke, signal } = context;
   useEffect(() => {
     const controller = new AbortController();
     const scoped = { ...context, signal: AbortSignal.any([signal, controller.signal]) };
+    let live: ReturnType<typeof record>;
+    let generation = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     async function update() {
+      const current = ++generation;
+      clearTimeout(timer);
       const [next, fill] = await Promise.all([
-        loadHome(scoped, config),
+        loadHome(scoped, config, live),
         has(scoped, "fill.status") ? invoke("fill.status", {}, scoped.signal).catch(() => null) : null,
       ]);
-      if (scoped.signal.aborted) return;
+      if (scoped.signal.aborted || current !== generation) return;
       save({ data: next, running: record(fill)?.running === true });
-      if (next.empty) {
+      if (next.empty && !live) {
         timer = setTimeout(() => {
           void update();
         }, 2_000);
         if (typeof timer === "object") timer.unref();
       }
     }
+    const off = context.subscribeEvent?.("graph.counts.live", "1.0.0", (payload) => {
+      const event = record(payload);
+      if (typeof event?.revision !== "string") return;
+      live = record(event.counts);
+      if (live) void update();
+    });
     void update();
     return () => {
+      off?.();
       controller.abort();
       clearTimeout(timer);
     };
   }, [context, config, invoke, signal]);
-  return state ? <HomePage context={context} config={config} {...state} /> : <p role="status">{t("loading")}</p>;
+  return state;
 }
