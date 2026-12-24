@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { localization } from "@madarch/contract-i18n";
+import { localization, recordTitle } from "@madarch/contract-i18n";
 import {
   text,
   type JsonValue,
@@ -20,7 +20,7 @@ const rowRef = (row: Row, data: RowsResult): ObjectRef | undefined => {
   return typeof idVal === "string" && idVal && data.entityKind ? { entityKind: data.entityKind, id: idVal } : undefined;
 };
 const rowLabel = (row: Row, data: RowsResult, cols: readonly string[]): string =>
-  text(row[data.titleField ?? cols[0] ?? data.idField ?? "id"]) || text(row[data.idField ?? "id"]);
+  recordTitle("ui.collection-view", text(row[data.titleField ?? cols[0] ?? ""]), row[data.idField ?? "id"]);
 
 function groupRows(rows: readonly Row[], groupField: string): readonly (readonly [string, readonly Row[]])[] {
   const map = new Map<string, Row[]>();

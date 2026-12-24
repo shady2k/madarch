@@ -37,6 +37,9 @@
   "operation": "Операция",
   "input": "Параметры (JSON)",
   "write-error": "Не удалось сохранить изменение",
+  "cancel-already-finished": "Запуск уже завершился",
+  "cancel-still-active": "Нельзя отменить этот запуск — он всё ещё выполняется",
+  "cancel-failed": "Не удалось отменить запуск",
   "start": "Запустить",
   "enable-first": "Сначала включите правило",
   "result": "Результат",
@@ -78,5 +81,7 @@
   "preview-error": "Не удалось проверить расписание",
   "types-group": "Типы",
   "required-added": "Также выбраны обязательные типы: {{names}}",
-  "dependents-removed": "Также сняты зависимые типы: {{names}}"
+  "dependents-removed": "Также сняты зависимые типы: {{names}}",
+  "event-unavailable": "Событие недоступно",
+  "event-trigger": "По событию"
 }

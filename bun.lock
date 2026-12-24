@@ -1233,6 +1233,7 @@
       "dependencies": {
         "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-queue": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

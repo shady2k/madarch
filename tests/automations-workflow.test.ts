@@ -18,7 +18,7 @@ const wait = async (ms: number) => {
   });
 };
 
-void test("list rows localize operations, show manual state, and filter rules by operation", async () => {
+void test("list rows localize operations, show manual state, and filter rules by trigger label", async () => {
   const manual = makeRule({ manual: true }, "Manual workflow", "manual");
   const invoke = repliesInvoke({
     "automation.rule.list": { items: [manual, makeRule({ topic: "source.changed" })] },
@@ -28,12 +28,12 @@ void test("list rows localize operations, show manual state, and filter rules by
   try {
     assert.doesNotMatch(host.textContent, /fill\.run/);
     assert.match(host.textContent, /Manual → Run fill/);
-    assert.match(host.textContent, /source\.changed/);
+    assert.match(host.textContent, /On event → Run fill/);
     assert.match(host.textContent, /Run fill|Запуск заполнения/);
     assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     assert.ok(search);
-    await setInputValue(search, "source.changed");
+    await setInputValue(search, "On event");
     await flush();
     assert.equal(host.querySelectorAll('[role="switch"]').length, 1);
   } finally {

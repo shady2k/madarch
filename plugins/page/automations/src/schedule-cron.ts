@@ -1,5 +1,5 @@
 export const DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
-export const DAY_KEYS: Readonly<Record<number, string>> = {
+export const DAY_KEYS = {
   1: "weekday-mon",
   2: "weekday-tue",
   3: "weekday-wed",
@@ -7,7 +7,7 @@ export const DAY_KEYS: Readonly<Record<number, string>> = {
   5: "weekday-fri",
   6: "weekday-sat",
   7: "weekday-sun",
-};
+} as const;
 export const PRESETS = [
   { id: "daily", cron: "0 9 * * *", key: "preset-daily" },
   { id: "weekdays", cron: "0 9 * * 1-5", key: "preset-weekdays" },

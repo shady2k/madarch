@@ -82,6 +82,11 @@ function buildGraphOps(
     }),
   ] as const;
 }
+const fillMetadata = ({ producerIds, fillSource }: ReturnType<typeof buildFillWiring>) => ({
+  producerIds,
+  fillSource,
+});
+
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -118,7 +123,7 @@ function buildGraphWiring(
       ...fill.grants,
     },
     opReads: [...sw.opReads, graphOperations, ...entities.opReads],
-    producerIds: fill.producerIds,
+    ...fillMetadata(fill),
     legacyOwners: new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]),
   };
 }
@@ -130,6 +135,7 @@ const EMPTY_WIRING = {
   opReads: [] as ServiceToken<unknown>[],
   legacyOwners: new Set<string>(),
   producerIds: [] as string[],
+  fillSource: { connected: true, sourceRootConfigured: false },
 };
 export function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWiring>["workspace"]): void {
   if (!host.current().workspaceId && !process.env.MADARCH_HOST_ACCESS?.trim())
@@ -304,6 +310,7 @@ function finalizeWiring(
     wf,
     pluginEnabled,
     eventCatalog,
+    graph.fillSource,
     options.eventRegistry
       ? { eventRegistry: options.eventRegistry, compile: createContractValidator().compile }
       : undefined,

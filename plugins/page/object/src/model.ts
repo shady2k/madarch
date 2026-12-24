@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import {
   extractBodyFields,
   extractFieldRules,
@@ -54,7 +55,7 @@ function buildSchema(
 
 function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
   const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
-  return typeof hit === "string" ? hit.trim() : fallback;
+  return recordTitle("page.object", hit, fallback);
 }
 
 function extractProperties(

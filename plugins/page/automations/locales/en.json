@@ -37,6 +37,9 @@
   "operation": "Operation",
   "input": "Input (JSON)",
   "write-error": "Could not save the change",
+  "cancel-already-finished": "Run has already finished",
+  "cancel-still-active": "Cannot cancel this run — it is still active",
+  "cancel-failed": "Could not cancel the run",
   "start": "Run",
   "enable-first": "Enable the rule first",
   "result": "Result",
@@ -78,5 +81,7 @@
   "preview-error": "Could not preview the schedule",
   "types-group": "Types",
   "required-added": "Also selected required types: {{names}}",
-  "dependents-removed": "Also cleared dependent types: {{names}}"
+  "dependents-removed": "Also cleared dependent types: {{names}}",
+  "event-unavailable": "Event unavailable",
+  "event-trigger": "On event"
 }

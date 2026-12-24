@@ -42,6 +42,10 @@ export interface UiFormProps extends UiHtmlProps {
   readonly children?: unknown;
 }
 
+export interface UiFormActionsProps extends UiHtmlProps {
+  readonly children?: unknown;
+}
+
 export interface UiFieldLabelProps extends UiHtmlProps {
   readonly htmlFor?: string;
   readonly error?: { readonly id: string; readonly message: string };

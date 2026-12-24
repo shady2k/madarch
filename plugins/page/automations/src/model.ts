@@ -1,43 +1,48 @@
-import { useEffect, useRef, useState } from "react";
-import { localization } from "@madarch/contract-i18n";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { catalogTitle } from "@madarch/contract-i18n";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { available, type Bindings, type Row } from "./rows.tsx";
 
 export type EventOption = { readonly value: string; readonly label: string };
-const nonEmpty = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
-const localeTitleOf = (locales: Row | undefined, lang: string) => nonEmpty(record(locales?.[lang])?.title);
-const localizedEventTitle = (topic: string, rawLocales: unknown): string => {
-  const locales = record(rawLocales);
-  const lang = localization()?.language().split("-")[0] ?? "en";
-  return localeTitleOf(locales, lang) ?? localeTitleOf(locales, "en") ?? topic;
-};
 const parseCatalog = (raw: unknown): EventOption[] => {
   const items = record(raw)?.items;
   if (!Array.isArray(items)) return [];
   return (items as unknown[]).flatMap((entry) => {
     const row = record(entry);
-    const topic = typeof row?.topic === "string" ? row.topic.trim() : "";
-    if (!topic || row?.triggerable === false) return [];
-    return [{ value: topic, label: localizedEventTitle(topic, row?.locales) }];
+    if (!row || typeof row.topic !== "string" || row.triggerable === false) return [];
+    const topic = row.topic.trim();
+    if (!topic) return [];
+    return [
+      {
+        value: topic,
+        label: catalogTitle(topic, row, "page.automations"),
+      },
+    ];
   });
 };
+function useReadScope(context: UiComponentContext, operation: string) {
+  const { invoke, signal } = context;
+  const enabled = available(context, operation);
+  return useMemo(() => ({ invoke, signal, enabled }), [invoke, signal, enabled]);
+}
 export function useEventCatalog(context: UiComponentContext): readonly EventOption[] {
-  const [result, set] = useState<{ context: UiComponentContext; options: readonly EventOption[] }>();
+  const scope = useReadScope(context, "events.catalog");
+  const [result, set] = useState<{ scope: typeof scope; options: readonly EventOption[] }>();
   useEffect(() => {
-    if (!available(context, "events.catalog")) return;
+    if (!scope.enabled) return;
     const controller = new AbortController();
-    const signal = AbortSignal.any([context.signal, controller.signal]);
-    void context.invoke("events.catalog", {}, signal).then(
+    const signal = AbortSignal.any([scope.signal, controller.signal]);
+    void scope.invoke("events.catalog", {}, signal).then(
       (reply) => {
-        if (!signal.aborted) set({ context, options: parseCatalog(reply) });
+        if (!signal.aborted) set({ scope, options: parseCatalog(reply) });
       },
       () => undefined,
     );
     return () => {
       controller.abort();
     };
-  }, [context]);
-  return result?.context === context ? result.options : [];
+  }, [scope]);
+  return result?.scope === scope ? result.options : [];
 }
 
 type Tab = "rules" | "runs";
@@ -46,52 +51,84 @@ const parseRows = (result: unknown): Row[] => {
   if (!Array.isArray(items)) throw new Error("Invalid automation list");
   return (items as unknown[]).map(record).filter((item): item is Row => item !== undefined);
 };
-const loadList = (ctx: UiComponentContext, op: string | undefined, signal: AbortSignal) =>
-  available(ctx, op) ? ctx.invoke(op, {}, signal).then(parseRows) : Promise.resolve([]);
+const loadList = (invoke: UiComponentContext["invoke"], op: string | undefined, signal: AbortSignal) =>
+  op ? invoke(op, {}, signal).then(parseRows) : Promise.resolve([]);
 
-const listOps = (b?: Bindings) => [b?.operations?.rule?.list, b?.operations?.run?.list] as const;
-async function fetchLists(ctx: UiComponentContext, b: Bindings | undefined, signal: AbortSignal) {
-  const [ruleOp, runOp] = listOps(b);
-  if (!available(ctx, ruleOp) && !available(ctx, runOp)) return null;
-  return Promise.all([loadList(ctx, ruleOp, signal), loadList(ctx, runOp, signal)]).then(
+function fetchLists(
+  invoke: UiComponentContext["invoke"],
+  ruleOp: string | undefined,
+  runOp: string | undefined,
+  signal: AbortSignal,
+) {
+  if (!ruleOp && !runOp) return Promise.resolve(null);
+  return Promise.all([loadList(invoke, ruleOp, signal), loadList(invoke, runOp, signal)]).then(
     ([rules, runs]) => ({ rules, runs }),
     () => null,
   );
 }
+function useListScope(context: UiComponentContext, bindings?: Bindings) {
+  const { invoke, signal } = context;
+  const operations = bindings?.operations;
+  const ruleList = operations?.rule?.list;
+  const runList = operations?.run?.list;
+  const ruleOp = available(context, ruleList) ? ruleList : undefined;
+  const runOp = available(context, runList) ? runList : undefined;
+  return useMemo(() => ({ invoke, signal, ruleOp, runOp }), [invoke, signal, ruleOp, runOp]);
+}
+
+type ListScope = ReturnType<typeof useListScope>;
+
+function applyUpdatedRule(
+  prev: { scope: ListScope; data: { rules: Row[]; runs: Row[] } | null } | undefined,
+  scope: ListScope,
+  idKey: string,
+  nextId: string,
+  updated: Row,
+) {
+  if (!prev || prev.scope !== scope || !prev.data) return prev;
+  return {
+    scope,
+    data: {
+      ...prev.data,
+      rules: prev.data.rules.map((row) => (row[idKey] === nextId ? updated : row)),
+    },
+  };
+}
 function useLists(context: UiComponentContext, bindings?: Bindings) {
-  const [result, set] = useState<{ context: UiComponentContext; data: { rules: Row[]; runs: Row[] } | null }>();
+  const scope = useListScope(context, bindings);
+  const [result, set] = useState<{ scope: typeof scope; data: { rules: Row[]; runs: Row[] } | null }>();
   const [version, refresh] = useState(0);
   const seqRef = useRef(0);
   useEffect(() => {
     const seq = ++seqRef.current;
     const controller = new AbortController();
-    const signal = AbortSignal.any([context.signal, controller.signal]);
-    void fetchLists(context, bindings, signal).then((data) => {
-      if (!signal.aborted && seq === seqRef.current) set({ context, data });
+    const signal = AbortSignal.any([scope.signal, controller.signal]);
+    void fetchLists(scope.invoke, scope.ruleOp, scope.runOp, signal).then((data) => {
+      if (!signal.aborted && seq === seqRef.current) set({ scope, data });
     });
     return () => {
       controller.abort();
     };
-  }, [context, bindings, version]);
+  }, [scope, version]);
   const patchRule = (updated: Row) => {
     const idKey = bindings?.ruleFields?.id;
     const nextId = idKey ? updated[idKey] : undefined;
     if (!idKey || typeof nextId !== "string" || !nextId) return;
     seqRef.current += 1;
-    set((prev) => {
-      if (!prev || prev.context !== context || !prev.data) return prev;
-      return {
-        context,
-        data: {
-          ...prev.data,
-          rules: prev.data.rules.map((row) => (row[idKey] === nextId ? updated : row)),
-        },
-      };
-    });
+    set((prev) => applyUpdatedRule(prev, scope, idKey, nextId, updated));
+  };
+  const refreshNow = async () => {
+    const seq = ++seqRef.current;
+    const data = await fetchLists(scope.invoke, scope.ruleOp, scope.runOp, scope.signal);
+    if (!scope.signal.aborted && seq === seqRef.current) {
+      set((prev) => (data === null && prev?.scope === scope && prev.data ? prev : { scope, data }));
+    }
+    return data;
   };
   return {
-    data: result?.context === context ? result.data : undefined,
+    data: result?.scope === scope ? result.data : undefined,
     patchRule,
+    refreshNow,
     refresh: () => {
       refresh((v) => v + 1);
     },
@@ -113,6 +150,9 @@ function readErrorReason(err: unknown): string | undefined {
   return message || undefined;
 }
 
+type ListsData = { readonly rules: readonly Row[]; readonly runs: readonly Row[] } | null;
+type FormatError = (err: unknown, refreshed?: ListsData) => string | undefined;
+
 type InvokeParams = {
   readonly context: UiComponentContext;
   readonly bindings: Bindings | undefined;
@@ -121,6 +161,7 @@ type InvokeParams = {
   readonly input: Readonly<Record<string, unknown>>;
   readonly refreshOnError: boolean;
   readonly onError: (reason: string | undefined) => void;
+  readonly formatError?: FormatError | undefined;
 };
 
 function applyCommittedUpdate(p: InvokeParams, response: unknown) {
@@ -131,38 +172,40 @@ function applyCommittedUpdate(p: InvokeParams, response: unknown) {
 }
 
 async function runInvoke(p: InvokeParams): Promise<boolean> {
+  const { signal } = p.context;
   try {
-    const response = await p.context.invoke(p.action, p.input, p.context.signal);
-    if (!p.context.signal.aborted) applyCommittedUpdate(p, response);
+    const response = await p.context.invoke(p.action, p.input, signal);
+    if (!signal.aborted) applyCommittedUpdate(p, response);
     return true;
   } catch (err) {
-    if (p.context.signal.aborted) return false;
-    p.onError(readErrorReason(err));
-    if (p.refreshOnError) p.lists.refresh();
+    if (signal.aborted) return false;
+    const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
+    p.onError(p.formatError?.(err, refreshed) ?? readErrorReason(err));
     return false;
   }
 }
 
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function useWorkspaceTimeZone(context: UiComponentContext) {
-  const [zone, setZone] = useState<string>();
+  const scope = useReadScope(context, "workspace.current");
+  const [result, set] = useState<{ scope: typeof scope; zone: string }>();
   useEffect(() => {
-    if (!available(context, "workspace.current")) return;
+    if (!scope.enabled) return;
     const controller = new AbortController();
-    const signal = AbortSignal.any([context.signal, controller.signal]);
-    void context.invoke("workspace.current", {}, signal).then(
+    const signal = AbortSignal.any([scope.signal, controller.signal]);
+    void scope.invoke("workspace.current", {}, signal).then(
       (reply) => {
         const workspace = record(record(reply)?.workspace ?? reply);
         const value = workspace?.timeZone;
-        if (!signal.aborted && typeof value === "string" && value.trim()) setZone(value);
+        if (!signal.aborted && typeof value === "string" && value.trim()) set({ scope, zone: value });
       },
       () => undefined,
     );
     return () => {
       controller.abort();
     };
-  }, [context]);
-  return zone ?? browserTimeZone();
+  }, [scope]);
+  return result?.scope === scope ? result.zone : browserTimeZone();
 }
 
 function usePageFilters() {
@@ -177,6 +220,13 @@ function usePageFilters() {
   return { tab, select, query, setQuery, filter, setFilter };
 }
 
+type InvokeFn = (
+  action: string | undefined,
+  input: Readonly<Record<string, unknown>>,
+  refreshOnError?: boolean,
+  formatError?: FormatError,
+) => Promise<boolean>;
+
 export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const lists = useLists(context, bindings);
   const filters = usePageFilters();
@@ -187,7 +237,7 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const dismissError = () => {
     setError({ failed: false });
   };
-  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) {
+  const invoke: InvokeFn = async (action, input, refreshOnError = false, formatError) => {
     if (writing.current || !available(context, action)) return false;
     writing.current = true;
     setPending(true);
@@ -196,12 +246,12 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
       setError({ failed: true, ...(reason ? { reason } : {}) });
     };
     try {
-      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError });
+      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError, formatError });
     } finally {
       writing.current = false;
       setPending(false);
     }
-  }
+  };
   return {
     ...lists,
     ...filters,

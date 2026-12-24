@@ -69,6 +69,7 @@ export interface AutomationRun {
   readonly startedAt: string;
   readonly status: "queued" | "running" | AutomationOutcome;
   readonly finishedAt?: string;
+  readonly error?: string;
   readonly cancelRequested?: boolean;
 }
 

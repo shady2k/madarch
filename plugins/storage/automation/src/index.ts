@@ -1,3 +1,6 @@
+import { localizedEvent } from "@madarch/contract-event-log";
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
 import {
   automationStore,
   type AutomationProgress,
@@ -52,8 +55,7 @@ function queueRun(svc: Storage): AutomationStore["queueRun"] {
   };
 }
 
-function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
-  const transition = persistedTransition(svc, events);
+function storeQueries(svc: Storage) {
   const query = async (signal: AbortSignal, statement: string, params: readonly unknown[]) => {
     const result = await svc.transaction(signal, (tx) => tx.query(statement, params));
     if (result.outcome !== "committed")
@@ -64,6 +66,12 @@ function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
     (await query(signal, statement, params)).map((row) => row.record as T);
   const changed = async (signal: AbortSignal, statement: string, ...params: readonly unknown[]) =>
     (await query(signal, statement, params)).length > 0;
+  return { records, changed };
+}
+
+function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
+  const transition = persistedTransition(svc, events);
+  const { records, changed } = storeQueries(svc);
   return {
     schedules: (ws, signal) =>
       records<Awaited<ReturnType<AutomationStore["schedules"]>>[number]>(signal, SQL.schedules, ws),
@@ -79,32 +87,30 @@ function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
     deleteRule: (ws, id, revision, signal) => changed(signal, SQL.deleteRule, ws, id, revision),
     listRuns: (ws, signal) => records<AutomationRun>(signal, SQL.listRuns, ws),
     getRun: async (ws, id, signal) => (await records<AutomationRun>(signal, SQL.getRun, ws, id))[0],
-    async createRun(run, signal) {
-      await transition(signal, SQL.createRun, run.workspaceId, run.runId, run.startedAt, JSON.stringify(run));
-    },
+    createRun: (run, signal) =>
+      transition(signal, SQL.createRun, run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)).then(() => {}),
     queueRun: queueRun(svc),
     claimRun: (ws, id, signal) => transition(signal, SQL.claimRun, ws, id),
     cancelQueuedRun: async (ws, id, at, signal) => Boolean(await transition(signal, SQL.cancelQueuedRun, ws, id, at)),
     finishRun: async (run, signal) =>
-      Boolean(await transition(signal, SQL.finishRun, run.workspaceId, run.runId, run.finishedAt, run.status)),
+      Boolean(
+        await transition(
+          signal,
+          SQL.finishRun,
+          run.workspaceId,
+          run.runId,
+          run.finishedAt,
+          run.status,
+          run.error ?? null,
+        ),
+      ),
     appendProgress: (ws, id, event, signal) =>
       changed(signal, SQL.appendProgress, ws, id, event.sequence, JSON.stringify(event)),
     listProgress: (ws, id, signal) => records<AutomationProgress>(signal, SQL.listProgress, ws, id),
   };
 }
 
-const AUTOMATION_EVENTS = [
-  {
-    slot: "event",
-    id: "automation.queued",
-    description: "An automation run was queued for execution",
-    triggerable: false,
-    locales: {
-      en: { title: "Run queued", description: "An automation run was queued for execution" },
-      ru: { title: "Запуск поставлен в очередь" },
-    },
-  },
-] as const;
+const AUTOMATION_EVENTS = [localizedEvent("automation.queued", { en, ru }, false)] as const;
 
 export function createPostgresAutomationStorage(live = false): Plugin {
   return {
