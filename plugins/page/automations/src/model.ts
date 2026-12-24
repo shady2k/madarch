@@ -92,21 +92,26 @@ function applyCommittedUpdate(p: InvokeParams, response: unknown) {
   p.lists.refresh();
 }
 
-async function runInvoke(p: InvokeParams): Promise<boolean> {
+type InvokeResult = { readonly ok: boolean; readonly response?: unknown };
+async function runInvoke(p: InvokeParams): Promise<InvokeResult> {
   try {
     const response = await p.context.invoke(p.action, p.input, p.context.signal);
     if (!p.context.signal.aborted) applyCommittedUpdate(p, response);
-    return true;
+    return { ok: true, response };
   } catch (err) {
-    if (p.context.signal.aborted) return false;
+    if (p.context.signal.aborted) return { ok: false };
     p.onError(readErrorReason(err));
     if (p.refreshOnError) p.lists.refresh();
-    return false;
+    return { ok: false };
   }
 }
 
-const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-export function useWorkspaceTimeZone(context: UiComponentContext) {
+const workspaceZone = (reply: unknown) => {
+  const workspace = record(record(reply)?.workspace ?? reply);
+  const value = workspace?.timeZone;
+  return typeof value === "string" && value.trim() ? value : undefined;
+};
+function useWorkspaceZone(context: UiComponentContext) {
   const [zone, setZone] = useState<string>();
   useEffect(() => {
     if (!available(context, "workspace.current")) return;
@@ -114,9 +119,8 @@ export function useWorkspaceTimeZone(context: UiComponentContext) {
     const signal = AbortSignal.any([context.signal, controller.signal]);
     void context.invoke("workspace.current", {}, signal).then(
       (reply) => {
-        const workspace = record(record(reply)?.workspace ?? reply);
-        const value = workspace?.timeZone;
-        if (!signal.aborted && typeof value === "string" && value.trim()) setZone(value);
+        const value = workspaceZone(reply);
+        if (!signal.aborted && value) setZone(value);
       },
       () => undefined,
     );
@@ -124,7 +128,11 @@ export function useWorkspaceTimeZone(context: UiComponentContext) {
       controller.abort();
     };
   }, [context]);
-  return zone ?? browserTimeZone();
+  return zone;
+}
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export function useWorkspaceTimeZone(context: UiComponentContext) {
+  return useWorkspaceZone(context) ?? browserTimeZone();
 }
 
 function usePageFilters() {
@@ -139,18 +147,19 @@ function usePageFilters() {
   return { tab, select, query, setQuery, filter, setFilter };
 }
 
-export function usePage(context: UiComponentContext, bindings?: Bindings) {
-  const lists = useLists(context, bindings);
-  const filters = usePageFilters();
-  const [editor, edit] = useState<Row>();
+function useWriter(context: UiComponentContext, bindings: Bindings | undefined, lists: ReturnType<typeof useLists>) {
   const writing = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ failed: boolean; reason?: string }>({ failed: false });
   const dismissError = () => {
     setError({ failed: false });
   };
-  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) {
-    if (writing.current || !available(context, action)) return false;
+  async function invokeResult(
+    action: string | undefined,
+    input: Readonly<Record<string, unknown>>,
+    refreshOnError = false,
+  ): Promise<InvokeResult> {
+    if (writing.current || !available(context, action)) return { ok: false };
     writing.current = true;
     setPending(true);
     dismissError();
@@ -164,16 +173,23 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
       setPending(false);
     }
   }
+  const invoke = async (action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) =>
+    (await invokeResult(action, input, refreshOnError)).ok;
   return {
-    ...lists,
-    ...filters,
-    editor,
-    edit,
     pending,
     failed: error.failed,
     errorReason: error.reason,
     dismissError,
     invoke,
+    invokeResult,
   };
+}
+
+export function usePage(context: UiComponentContext, bindings?: Bindings) {
+  const lists = useLists(context, bindings);
+  const filters = usePageFilters();
+  const [editor, edit] = useState<Row>();
+  const writer = useWriter(context, bindings, lists);
+  return { ...lists, ...filters, editor, edit, ...writer };
 }
 export type Page = ReturnType<typeof usePage>;

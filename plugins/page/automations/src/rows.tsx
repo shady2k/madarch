@@ -1,5 +1,5 @@
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { record, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { operationTitle } from "./description.ts";
 import { t, tKey } from "./messages.ts";
 
@@ -46,44 +46,7 @@ export function EmptyState(p: EmptyProps) {
     </div>
   );
 }
-type Base = { readonly row: Row; readonly b: Bindings; readonly ctx: UiComponentContext; readonly pending: boolean };
-function RunTime({ b, run }: { readonly b: Bindings; readonly run: Row }) {
-  const date = fText(run, b.runFields?.startedAt);
-  return Number.isFinite(Date.parse(date)) ? <time dateTime={date}>{new Date(date).toLocaleString()}</time> : null;
-}
-function RunBadge({ ctx, b, run }: { readonly ctx: UiComponentContext; readonly b: Bindings; readonly run: Row }) {
-  const Badge = ctx.component<UiBadgeProps>("ui.badge");
-  const raw = runStatusOf(b, run);
-  return <Badge variant={b.runStatus?.attention.includes(raw) ? "attention" : "neutral"}>{statusText(b, raw)}</Badge>;
-}
 export function workflowTitle(row: Row, b: Bindings) {
   const locales = record(row.titles);
   return fText(locales, localization()?.language().split("-")[0]) || fText(row, b.ruleFields?.name);
-}
-export function RunRow({ row, b, ctx, cancel, pending }: Base & { readonly cancel: (r: Row) => void }) {
-  const Button = ctx.component<UiButtonProps>("ui.button");
-  const raw = runStatusOf(b, row);
-  return (
-    <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
-      <strong className="flex-1 break-words">{fText(row, b.runFields?.name)}</strong>
-      <div className="text-small text-secondary tabular-nums">
-        <RunTime b={b} run={row} />
-      </div>
-      <div>
-        <RunBadge ctx={ctx} b={b} run={row} />
-      </div>
-      {isCancellable(b, raw) && available(ctx, b.operations?.run?.cancel) && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={() => {
-            cancel(row);
-          }}
-        >
-          {t("cancel")}
-        </Button>
-      )}
-    </div>
-  );
 }

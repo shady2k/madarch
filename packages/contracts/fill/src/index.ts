@@ -153,7 +153,12 @@ export interface FillRunReport {
   readonly producers: readonly FillProducerReport[];
   readonly problems: readonly FillProblem[];
 }
-export type FillStatus = { readonly running: boolean; readonly runs: number; readonly lastRun?: FillRunReport };
+export type FillStatus = {
+  readonly running: boolean;
+  readonly runs: number;
+  readonly lastRun?: FillRunReport;
+  readonly reports: Readonly<Record<string, FillRunReport>>;
+};
 export interface FillService {
   producers(): readonly FillProducerDescriptor[];
   plan(producerIds?: Ss): FillPlan;

@@ -3,44 +3,41 @@ import {
   type OperationDispatch,
   type UiAlertProps,
   type UiButtonProps,
+  type UiCollectionViewProps,
   type UiPageHeaderProps,
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { available, EmptyState, fText, isRuleEnabled, labelOf, RunRow, workflowTitle, type Row } from "./rows.tsx";
+import { available, EmptyState, fText, isRuleEnabled, labelOf, workflowTitle, type Row } from "./rows.tsx";
+import { buildRunsView } from "./table-view.ts";
+import { RunDetails } from "./run-details.tsx";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
-type Mode = "overview" | "run" | "settings";
+type Mode = "overview" | "run" | "settings" | "details";
 const modeOf = (route?: readonly string[]): Mode => {
-  const part = route?.[2];
+  const [part, runId] = [route?.[2], route?.[3]];
+  if (part === "runs" && runId) return "details";
   return part === "run" || part === "settings" ? part : "overview";
 };
 const fromOnboarding = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("onboarding") === "1";
 
 function History({ ctx, b, page, id }: ViewProps) {
   const Card = ctx.component("ui.card");
+  const CollectionView = ctx.component<UiCollectionViewProps>("ui.collection-view");
   const runs = page.data?.runs.filter((run) => fText(run, b.runFields?.ruleId) === id) ?? [];
-  const rows = runs.map((row) => ({
-    key: fText(row, b.runFields?.id),
-    content: (
-      <RunRow
-        row={row}
-        ctx={ctx}
-        b={b}
-        pending={page.pending}
-        cancel={() => {
-          void page.invoke(b.operations?.run?.cancel, { id: fText(row, b.runFields?.id) });
-        }}
-      />
-    ),
-  }));
+  const cancel = (row: Row) => {
+    void page.invoke(b.operations?.run?.cancel, { id: fText(row, b.runFields?.id) });
+  };
   return (
     <Card
       title={t("history")}
       variant="reading"
-      rows={rows}
       content={
-        !rows.length ? <EmptyState context={ctx} tab="runs" filtered={false} reset={() => undefined} /> : undefined
+        !runs.length ? (
+          <EmptyState context={ctx} tab="runs" filtered={false} reset={() => undefined} />
+        ) : (
+          <CollectionView {...buildRunsView(ctx, b, page, runs, cancel)} />
+        )
       }
     />
   );
@@ -85,7 +82,12 @@ const doneFor = (props: ViewProps, mode: Mode) => {
   if (mode !== "run") return undefined;
   const prefix = props.ctx.route?.[0];
   if (!prefix) return undefined;
-  return () => {
+  return (run?: Row) => {
+    const runId = fText(run, props.b.runFields?.id ?? "runId");
+    if (runId) {
+      location.hash = hashHref(prefix, props.id, "runs", runId);
+      return;
+    }
     location.hash = fromOnboarding() ? hashHref() : hashHref(prefix, props.id);
   };
 };
@@ -125,20 +127,28 @@ function LoadedWorkflow({ props, rule, schema, operation, mode }: LoadedProps) {
     </>
   );
 }
-function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
-  const { ctx, b, page } = props;
+function WorkflowReady({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
+  const { ctx, b } = props;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
-  if (page.data === undefined) return <Skeleton label={t("loading")} />;
-  if (page.data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   const operation = fText(rule, b.ruleFields?.operation);
   const schema: OperationDispatch | undefined = ctx.operations.find((op) => op.name === operation)?.dispatch;
   if (!rule || !schema) return <Alert variant="problem">{t("workflow-missing")}</Alert>;
   return <LoadedWorkflow props={props} rule={rule} schema={schema} operation={operation} mode={mode} />;
 }
+function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
+  const { ctx, b, page, id } = props;
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
+  if (page.data === undefined) return <Skeleton label={t("loading")} />;
+  if (mode === "details")
+    return <RunDetails ctx={ctx} b={b} page={page} id={id} rule={rule} runId={ctx.route?.[3] ?? ""} />;
+  if (page.data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
+  return <WorkflowReady props={props} rule={rule} mode={mode} />;
+}
 const headerTitle = (title: string, mode: Mode) => {
   if (mode === "settings") return `${title} · ${t("settings")}`;
   if (mode === "run") return `${title} · ${t("parameters")}`;
+  if (mode === "details") return `${title} · ${t("run-details")}`;
   return title;
 };
 function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined; id: string; mode: Mode }) {

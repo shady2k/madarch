@@ -231,3 +231,27 @@ void test("EventsView does not cache lookup failure and retries on Refresh", asy
   assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
   el.remove();
 });
+
+void test("EventsView links automation run events to the run details screen", async () => {
+  const item = {
+    seq: 3,
+    id: "automation-queued:run-7",
+    topic: "automation.queued",
+    entityType: "automation.run",
+    entityId: "run-7",
+    summary: "Fill from sources",
+    actor: "alice",
+    occurredAt: "2026-12-24T12:00:00Z",
+    payload: { ruleId: "fill-from-sources" },
+  };
+  const el = await mountEvents(() => Promise.resolve({ items: [item] }));
+  try {
+    await flush();
+    await flush();
+    const link = el.querySelector<HTMLAnchorElement>('a[href="#automations/fill-from-sources/runs/run-7"]');
+    assert.ok(link);
+    assert.match(link.textContent, /Fill from sources/);
+  } finally {
+    el.remove();
+  }
+});

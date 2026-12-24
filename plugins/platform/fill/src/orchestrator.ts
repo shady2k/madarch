@@ -198,17 +198,21 @@ async function executeRun(
   return FP.buildRunReport(runId, acc, status, startedAt, rt.now(), reports, problems, usage);
 }
 export function createFillService(rt: FillRt) {
-  const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
+  const states = new Map<
+    string,
+    { running: number; runs: number; lastRun?: F.FillRunReport; reports: Map<string, F.FillRunReport> }
+  >();
   const ordered = (workspaceId?: string) => FP.sortProducers(workspaceProducers(rt, workspaceId));
   const active = () => new Set(discoverKinds(rt.ops).writable.keys());
   async function runP(input: F.FillRunInput, signal: AbortSignal, rp?: RunPrincipal, inv?: Operations["invoke"]) {
-    const st = states.get(input.scope.graphId) ?? { running: 0, runs: 0 };
+    const st = states.get(input.scope.graphId) ?? { running: 0, runs: 0, reports: new Map<string, F.FillRunReport>() };
     states.set(input.scope.graphId, st);
     st.running += 1;
     try {
       const id = rp?.runId ?? input.requestId ?? `fill-${crypto.randomUUID()}`;
       const rep = await executeRun(rt, input, id, AbortSignal.any([rt.lifecycle, signal]), rp, inv);
       [st.runs, st.lastRun] = [st.runs + 1, rep];
+      st.reports.set(id, rep);
       return rep;
     } finally {
       st.running -= 1;
@@ -225,6 +229,7 @@ export function createFillService(rt: FillRt) {
         ...states.get(gid),
         running: Boolean(states.get(gid)?.running),
         runs: states.get(gid)?.runs ?? 0,
+        reports: Object.freeze(Object.fromEntries(states.get(gid)?.reports ?? [])),
       }),
   };
 }

@@ -13,6 +13,10 @@ import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import DefinitionList from "../plugins/ui/definition-list/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
@@ -52,6 +56,9 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: Badge, framework: "react" as const }],
     ["ui.button", { render: Button, framework: "react" as const }],
     ["ui.card", { render: Card, framework: "react" as const }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" as const }],
+    ["ui.definition-list", { render: DefinitionList, framework: "react" as const }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" as const }],
     ["ui.choice-menu", { render: ChoiceStub, framework: "react" as const }],
     ["ui.field-label", { render: Form, framework: "react" as const }],
     ["ui.filter-bar", { render: FilterBar, framework: "react" as const }],
@@ -61,6 +68,7 @@ const lookup = createComponentLookup(
     ["ui.page-header", { render: Header, framework: "react" as const }],
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
     ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
+    ["ui.table", { render: Table, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
   ]),
 );
@@ -100,9 +108,12 @@ const ops: OperationDescriptor[] = [
   { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
   { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
   { name: "automation.run.start", owner: "automation-operations", description: "Start" },
+  { name: "automation.run.get", owner: "automation-operations", description: "Get run" },
+  { name: "automation.run.cancel", owner: "automation-operations", description: "Cancel run" },
   { name: "automation.rule.update", owner: "automation-operations", description: "Update" },
   { name: "automation.schedule.preview", owner: "automation-operations", description: "Preview" },
   { name: "connections.list", owner: "fill", description: "Connections" },
+  { name: "fill.status", owner: "fill", description: "Fill status" },
   { name: "workspace.current", owner: "workspace", description: "Workspace" },
   fillOp,
   kindOp,
@@ -110,10 +121,14 @@ const ops: OperationDescriptor[] = [
 export function makeRule(trigger: unknown, name = "Fill from sources", ruleId = "fill-from-sources") {
   return { ruleId, revision: "r1", name, enabled: true, trigger, operation: "fill.run" };
 }
-export function makeContext(route: string[], invoke: UiComponentContext["invoke"]): UiComponentContext {
+export function makeContext(
+  route: string[],
+  invoke: UiComponentContext["invoke"],
+  operationNames?: readonly string[],
+): UiComponentContext {
   return {
     component: lookup,
-    operations: ops,
+    operations: operationNames ? ops.filter((op) => operationNames.includes(op.name)) : ops,
     props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
     componentId: "page.automations",
     instanceId: "automations-test",
