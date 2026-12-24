@@ -142,9 +142,10 @@ function createPgGraphStorage(svc: Storage, broker?: Queue): GraphStorage {
 export function createPostgresGraphStorage(automationEvents = false): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "graph-storage-postgres",
-      requires: [storage.name, ...(automationEvents ? [queue.name] : [])],
-      provides: [graphStorage.name],
+      requires: [storage, ...(automationEvents ? [queue] : [])],
+      provides: [graphStorage],
     },
     async setup(ctx) {
       const svc = ctx.get(storage);

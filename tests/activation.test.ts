@@ -15,7 +15,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 function provider(version: number, setup?: Plugin["setup"]): Plugin {
   return {
-    manifest: { id: "provider", requires: [], provides: ["source"] },
+    manifest: { version: "0.1.0", id: "provider", requires: [], provides: [{ name: "source", version: "1.0.0" }] },
     setup: (ctx) => {
       ctx.provide(source, version);
       return setup?.(ctx);
@@ -25,10 +25,11 @@ function provider(version: number, setup?: Plugin["setup"]): Plugin {
 function consumer(required = false): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "consumer",
-      requires: required ? ["source"] : [],
-      optional: required ? [] : ["source"],
-      provides: ["output"],
+      requires: required ? [source] : [],
+      optional: required ? [] : [source],
+      provides: [{ name: "output", version: "1.0.0" }],
     },
     setup(ctx) {
       ctx.provide(token, ctx.get<number>(source));
@@ -36,8 +37,14 @@ function consumer(required = false): Plugin {
   };
 }
 const grants = {
-  provider: { read: ["output", "missing"], provide: ["source"] },
-  consumer: { read: ["source"], provide: ["output"] },
+  provider: {
+    read: [
+      { name: "output", version: "1.0.0" },
+      { name: "missing", version: "1.0.0" },
+    ],
+    provide: [{ name: "source", version: "1.0.0" }],
+  },
+  consumer: { read: [{ name: "source", version: "1.0.0" }], provide: [{ name: "output", version: "1.0.0" }] },
 };
 void test("concurrent replacements are serialized", async () => {
   const kernel = createKernel({ plugins: [provider(1), consumer()], grants });
@@ -88,10 +95,10 @@ void test("cycles and unavailable dependencies cannot publish candidates", async
   const kernel = createKernel({ plugins: [provider(1), consumer()], grants });
   await kernel.start();
   const cycle = provider(2);
-  cycle.manifest.requires = ["output"];
+  cycle.manifest.requires = [{ name: "output", version: "1.0.0" }];
   await assert.rejects(kernel.replace(cycle), /cycle/);
   const missing = provider(2);
-  missing.manifest.requires = ["missing"];
+  missing.manifest.requires = [{ name: "missing", version: "1.0.0" }];
   await assert.rejects(kernel.replace(missing), /Candidate is not ready/);
   assert.equal(await kernel.use<number, number>(source, (value) => value), 1);
   await kernel.stop();

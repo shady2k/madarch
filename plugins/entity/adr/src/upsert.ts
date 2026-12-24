@@ -1,10 +1,11 @@
+import { unpackCreate } from "@madarch/entity-runtime";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { derivedId, pickProv, preservesDet, sameProps } from "./meta.ts";
-import { createSchema } from "./schemas.ts";
+import { upsertSchema } from "./input.operation-schemas.ts";
 import { ADR_TYPE_RULE, createAdr, patchAdr, type AdrEntity } from "./spec.ts";
 import { loadByIds, safeApply, settle, type EntityRuntime } from "./store.ts";
 type Rec = Record<string, unknown>;
-type Raw = { requestId: string; id?: string; data: Readonly<Rec> };
+type Raw = ReturnType<typeof unpackCreate>;
 const body = (d: Readonly<Rec>) => Object.fromEntries(Object.entries(d).filter(([k]) => !/^(id|requestId)$/.test(k)));
 const tidOf = (i: Raw) =>
   i.id ?? (typeof i.data["identifier"] === "string" ? derivedId("adr", [i.data["identifier"]]) : undefined);
@@ -29,8 +30,9 @@ async function run(rt: EntityRuntime, i: Raw, ctx: Parameters<OperationSpec["han
 export const upsertOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.upsert",
   description: "Upsert adr",
+  locales: { en: { title: "Save ADR" }, ru: { title: "Сохранение ADR" } },
   permission: "adr.write",
-  inputSchema: createSchema,
+  inputSchema: upsertSchema,
   mode: "write",
-  handler: (r, c) => run(rt, r as Raw, c),
+  handler: (r, c) => run(rt, unpackCreate(r), c),
 });

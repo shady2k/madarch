@@ -13,7 +13,7 @@ export function withTranslation(wiring: {
     plugins: [...wiring.plugins, createTranslation({ aiConsumerId: "translation", operations: operationsToken })],
     grants: {
       ...wiring.grants,
-      translation: { read: [TRANSLATION_AI.name, operationsToken.name] as const, provide: [translation.name] },
+      translation: { read: [TRANSLATION_AI, operationsToken] as const, provide: [translation] },
     },
   };
 }

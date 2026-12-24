@@ -142,7 +142,10 @@ async function checkSheetAndFilters(el: HTMLElement) {
   await SharedReact.act(() => {
     filters.click();
   });
-  assert.equal(el.querySelectorAll('[role="group"] button').length, 5);
+  const groups = el.querySelectorAll('[role="group"]');
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0]?.querySelectorAll("button").length, 8);
+  assert.equal(groups[1]?.querySelectorAll("button").length, 6);
   const details = [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Детали");
   assert.ok(details);
   details.focus();

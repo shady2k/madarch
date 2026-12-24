@@ -1,4 +1,5 @@
 import type {
+  JsonValue,
   ObjectRef,
   RowFieldMeta,
   RowsResult,
@@ -17,6 +18,32 @@ export type UiIntent =
 
 export type UiIntentKind = UiIntent["kind"];
 
+export interface UiRowToggle {
+  readonly checked: boolean;
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly onChange: (next: boolean) => void;
+}
+
+export interface UiRowAction {
+  readonly id: string;
+  readonly label: string;
+  readonly ariaLabel?: string;
+  readonly disabled?: boolean;
+  readonly title?: string;
+  readonly variant?: "outline" | "ghost" | "default";
+  readonly onClick: (trigger: HTMLElement | null) => void;
+}
+
+export interface UiCollectionRowControls {
+  readonly toggle?: UiRowToggle;
+  readonly actions?: readonly UiRowAction[];
+  readonly href?: string;
+  readonly onOpen?: () => void;
+  readonly subtitle?: string;
+  readonly testId?: string;
+}
+
 export interface UiCollectionViewProps {
   readonly data: RowsResult;
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];
@@ -25,6 +52,11 @@ export interface UiCollectionViewProps {
   readonly state: { readonly search: string; readonly offset: number; readonly limit: number; readonly busy: boolean };
   readonly allowed: readonly UiIntent["kind"][];
   readonly onIntent: (event: UiIntent) => void;
+  readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
+  readonly badgeColumns?: readonly string[];
+  readonly statusVariants?: Readonly<Record<string, string>>;
+  readonly compact?: boolean;
+  readonly hideChrome?: boolean;
 }
 
 export interface UiViewSelectorProps {
