@@ -11,6 +11,7 @@ import {
   type RowFieldMeta,
   type RowsResult,
   type UiAlertProps,
+  type UiSheetProps,
   type UiBodyItem,
   type UiCollectionViewProps,
   type UiComponentContext,
@@ -54,29 +55,29 @@ function resolveRowSetView(context: UiComponentContext) {
   );
 }
 
-function AboutBanner(p: {
+function AboutSheet(p: {
   readonly context: UiComponentContext;
-  readonly source: ObjectRef;
+  readonly onClose: () => void;
   readonly fields: readonly RowFieldMeta[];
   readonly show: boolean;
 }): ReactElement | null {
   if (!p.show) return null;
-  const Card = p.context.component("ui.card");
+  const Sheet = p.context.component<UiSheetProps>("ui.sheet");
   const DefinitionList = p.context.component("ui.definition-list");
   const items = p.fields.map((f) => ({ id: f.key, label: f.label, value: f.format }));
   return (
-    <div data-testid="embed-about">
-      <Card
-        title={`${t("about-type")} · ${p.source.entityKind}/${p.source.id}`}
-        content={
-          items.length ? (
-            <DefinitionList items={items} />
-          ) : (
-            <p className="m-0 text-meta text-muted">{p.source.entityKind}</p>
-          )
-        }
-      />
-    </div>
+    <Sheet
+      open
+      side="right"
+      variant="detail"
+      title={t("about-view")}
+      closeLabel={t("close")}
+      onOpenChange={(open) => {
+        if (!open) p.onClose();
+      }}
+    >
+      <DefinitionList items={items} />
+    </Sheet>
   );
 }
 
@@ -85,8 +86,9 @@ function LoadedRowsBody(p: {
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly data: RowsResult;
   readonly state: ReturnType<typeof useEmbedData>;
-  readonly viewsOpName?: string;
-  readonly saveOpName?: string;
+  readonly list?: boolean | undefined;
+  readonly viewsOpName?: string | undefined;
+  readonly saveOpName?: string | undefined;
 }): ReactElement {
   const [showAbout, setShowAbout] = useState(false);
   const View = resolveRowSetView(p.context);
@@ -106,6 +108,7 @@ function LoadedRowsBody(p: {
     views: views.map((v) => ({ ref: v.ref, title: v.title })),
     ...(query.active ? { active: query.active } : {}),
     fields: p.data.fields ?? [],
+    listPage: p.list === true,
     state: { search: query.search, offset: query.offset, limit, busy },
     allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName)),
     onIntent: (event) => {
@@ -115,7 +118,7 @@ function LoadedRowsBody(p: {
   return (
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
       <View {...viewProps} />
-      <AboutBanner context={p.context} source={p.item.ref.source} fields={p.data.fields ?? []} show={showAbout} />
+      <AboutSheet context={p.context} fields={p.data.fields ?? []} show={showAbout} onClose={toggleAbout} />
     </div>
   );
 }
@@ -126,14 +129,16 @@ function EmbedRowsView(p: {
   readonly parentRef?: ObjectRef;
   readonly rowsOpName: string;
   readonly initialSettings?: ViewSpec | undefined;
-  readonly viewsOpName?: string;
-  readonly saveOpName?: string;
+  readonly list?: boolean | undefined;
+  readonly viewsOpName?: string | undefined;
+  readonly saveOpName?: string | undefined;
 }): ReactElement {
   const target = p.context.activeTarget;
   const scope = target?.kind === "object" ? target.relationScope : undefined;
   const state = useEmbedData({
     context: p.context,
     source: p.item.ref.source,
+    list: p.list,
     relationScope: p.item.id === "self-embed" ? scope : undefined,
     contextRef: p.parentRef,
     initialView: p.item.ref.view,
@@ -152,13 +157,15 @@ function EmbedRowsView(p: {
       item={p.item}
       data={state.data}
       state={state}
-      {...(p.viewsOpName ? { viewsOpName: p.viewsOpName } : {})}
-      {...(p.saveOpName ? { saveOpName: p.saveOpName } : {})}
+      list={p.list}
+      viewsOpName={p.viewsOpName}
+      saveOpName={p.saveOpName}
     />
   );
 }
 
 type EmbedItemProps = {
+  readonly list?: boolean | undefined;
   readonly context: UiComponentContext;
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly parentRef?: ObjectRef;
@@ -189,7 +196,7 @@ function NamedViewPin({
   return <Pin operation={operation} view={view.key} label={label} />;
 }
 
-export function EmbedItemView({ context, item, parentRef }: EmbedItemProps): ReactElement {
+export function EmbedItemView({ context, item, parentRef, list }: EmbedItemProps): ReactElement {
   const { rowsOp, viewsOp, saveOp } = findRoleOps(context, item.ref.source.entityKind);
   if (!rowsOp) return <EmbedFallbackLink context={context} item={item} />;
   const view = namedView(context, item.navigationOperation);
@@ -200,6 +207,7 @@ export function EmbedItemView({ context, item, parentRef }: EmbedItemProps): Rea
         context={context}
         item={item}
         rowsOpName={rowsOp.name}
+        {...(list ? { list: true } : {})}
         initialSettings={view?.settings}
         {...(viewsOp ? { viewsOpName: viewsOp.name } : {})}
         {...(saveOp ? { saveOpName: saveOp.name } : {})}

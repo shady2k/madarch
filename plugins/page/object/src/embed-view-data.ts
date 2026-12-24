@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
   record,
   type ObjectRef,
@@ -70,6 +70,7 @@ export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIn
 
 interface EmbedDataArgs {
   readonly context: UiComponentContext;
+  readonly list?: boolean | undefined;
   readonly source: ObjectRef;
   readonly contextRef?: ObjectRef | undefined;
   readonly initialView?: ObjectRef | undefined;
@@ -113,21 +114,54 @@ function fetchEmbedCycle(
   );
 }
 
-export function useEmbedData(p: EmbedDataArgs) {
-  const [query, setQuery] = useState<EmbedQueryState>(() => ({
+function initialEmbedQuery(p: EmbedDataArgs, viewKey: string | undefined): EmbedQueryState {
+  const saved =
+    p.list && p.context.tabState?.collection?.viewKey === viewKey ? p.context.tabState?.collection : undefined;
+  return {
     search: "",
     offset: 0,
+    tick: 0,
     ...(p.initialView ? { active: p.initialView } : {}),
     ...(p.initialSettings ? { settings: p.initialSettings } : {}),
-    tick: 0,
-  }));
+    ...saved,
+  };
+}
+
+function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string | undefined, data: RowsResult | null) {
+  const initialQuery = useRef(query);
+  const { setTabState, scroll } = p.context;
+  const restoreTop = useRef(p.list ? p.context.tabState?.scrollTop : undefined);
+  const persist = useEffectEvent(() => {
+    if (!p.list) return;
+    const { search, offset, settings, active } = query;
+    setTabState?.({
+      collection: {
+        search,
+        offset,
+        ...(viewKey ? { viewKey } : {}),
+        ...(settings ? { settings } : {}),
+        ...(active ? { active } : {}),
+      },
+    });
+  });
+  useEffect(() => {
+    if (query !== initialQuery.current) persist();
+  }, [query]);
+  useLayoutEffect(() => {
+    if (!data || restoreTop.current === undefined || !scroll) return;
+    scroll.to(restoreTop.current);
+    restoreTop.current = undefined;
+  }, [data, scroll]);
+}
+
+function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
   const [res, setRes] = useState<LoadResult>({ views: [], data: null, error: null });
   const [busy, setBusy] = useState(true);
   const limit = 25;
-
+  const { invoke, signal: contextSignal } = p.context;
   useEffect(() => {
     const ctrl = new AbortController();
-    const signal = AbortSignal.any([p.context.signal, ctrl.signal]);
+    const signal = AbortSignal.any([contextSignal, ctrl.signal]);
     setBusy(true);
     void fetchEmbedCycle(p, query, limit, signal).then((next) => {
       if (!signal.aborted) {
@@ -138,13 +172,22 @@ export function useEmbedData(p: EmbedDataArgs) {
     return () => {
       ctrl.abort();
     };
-  }, [p.context, p.source.id, p.contextRef?.id, p.relationScope, p.rowsOpName, p.viewsOpName, query]);
+  }, [invoke, contextSignal, p.source.id, p.contextRef?.id, p.relationScope, p.rowsOpName, p.viewsOpName, query]);
 
+  return { ...res, busy, limit };
+}
+
+export function useEmbedData(p: EmbedDataArgs) {
+  const target = p.context.activeTarget;
+  const viewKey = target?.kind === "object" ? target.view : undefined;
+  const [query, setQuery] = useState(() => initialEmbedQuery(p, viewKey));
+  const rows = useEmbedRows(p, query);
+  useListState(p, query, viewKey, rows.data);
   const patch = useCallback((next: Partial<EmbedQueryState>) => {
     setQuery((prev) => ({ ...prev, ...next }));
   }, []);
   const reload = useCallback(() => {
     setQuery((prev) => ({ ...prev, tick: prev.tick + 1 }));
   }, []);
-  return { query, patch, reload, ...res, busy, limit };
+  return { query, patch, reload, ...rows };
 }

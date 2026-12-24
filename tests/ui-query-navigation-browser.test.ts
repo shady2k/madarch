@@ -73,6 +73,62 @@ void test(
   },
 );
 
+async function openRepositoryList(page: CdpPage, url: string) {
+  const groups = await openSidebar(page, url, 1200);
+  const link = `[...document.querySelectorAll('${groups} a')].find(a => a.querySelector('span')?.textContent === 'Repositories')`;
+  await page.waitFor(`Boolean(${link})`);
+  await page.evalJs(`(${link}).click()`);
+  await page.waitFor(`!!document.querySelector('[data-layout-mode="list"] .ui-collection-view')`);
+  assert.equal(await page.evalJs(`document.querySelector('main h1').textContent`), "Repositories");
+  assert.equal(
+    await page.evalJs(`!!document.querySelector('main [data-region="relations"], main [data-region="properties"]')`),
+    false,
+  );
+}
+
+async function exerciseRepositoryList(page: CdpPage) {
+  const count = `document.querySelector('[data-testid="view-count"]')?.textContent`;
+  await page.waitFor(`${count}?.includes('205')`);
+  const search = `document.querySelector('[data-testid="view-search-input"]')`;
+  const setSearch = (value: string) =>
+    page.evalJs(`(() => {
+    const input = ${search};
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await setSearch("no-matching-repository");
+  await page.waitFor(`document.querySelector('.ui-collection-view')?.textContent.includes('No matching items')`);
+  await setSearch("madarch");
+  const row = `[...document.querySelectorAll('main tbody button')].find(b => b.textContent === 'madarch')`;
+  await page.waitFor(`Boolean(${row})`);
+  await page.evalJs(`(${row}).click()`);
+  await page.waitFor(`location.hash.startsWith('#object/code.repository/')`);
+  await page.waitFor(`Boolean(document.querySelector('main a[href*="view.query"]'))`);
+  await page.evalJs(`document.querySelector('main a[href*="view.query"]').click()`);
+  await page.waitFor(`Boolean(${row}) && ${search}?.value === 'madarch'`);
+}
+
+void test("repository query stays a list on empty, single and large results", { timeout: 90_000 }, async () => {
+  const server = await startMemoryWebServer();
+  const page = await launchCdpPage();
+  try {
+    await server.invoke("workspace.create", {
+      name: "List workspace",
+      template: "product-management",
+      plugins: ["repository"],
+    });
+    await server.invoke("repository.create", { name: "madarch", requestId: "repo-madarch" });
+    for (let i = 1; i < 205; i++) {
+      await server.invoke("repository.create", { name: `repo-${String(i)}`, requestId: `repo-${String(i)}` });
+    }
+    await openRepositoryList(page, server.url);
+    await exerciseRepositoryList(page);
+  } finally {
+    await page.close();
+    await server.stop();
+  }
+});
+
 void test("template task list and board are separate links and separately pinned", { timeout: 60_000 }, async () => {
   const server = await startMemoryWebServer();
   try {
