@@ -30,6 +30,7 @@ const TOPICS: Readonly<Record<string, readonly [() => string, UiBadgeVariant]>> 
   "entity.updated": [() => t("topic-updated"), "arch"],
   "entity.deleted": [() => t("topic-deleted"), "attention"],
   "relation.created": [() => t("topic-relation-created"), "code"],
+  "relation.updated": [() => t("topic-relation-updated"), "arch"],
   "relation.deleted": [() => t("topic-relation-deleted"), "attention"],
   "graph.supported": [() => t("topic-supported"), "proc"],
   "graph.revoked": [() => t("topic-revoked"), "attention"],
@@ -143,17 +144,24 @@ export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Nam
   };
 }
 const opt = (value: string, label: string) => ({ value, label });
-export const topicFacets = () => [
-  {
-    id: "topic",
-    label: t("filter-topic"),
-    options: [
-      opt("entity.created", t("topic-created")),
-      opt("entity.updated", t("topic-updated")),
-      opt("entity.deleted", t("topic-deleted")),
-      opt("relation.created", t("topic-relation-created")),
-      opt("relation.deleted", t("topic-relation-deleted")),
-      opt("operation.receipt", t("topic-operation-receipt")),
-    ],
-  },
-];
+export const topicFacets = (catalog?: Readonly<Record<string, string>>) => {
+  const known = catalog ? Object.entries(catalog) : [];
+  const options = known.length
+    ? known.map(([value, label]) => opt(value, label))
+    : [
+        opt("entity.created", t("topic-created")),
+        opt("entity.updated", t("topic-updated")),
+        opt("entity.deleted", t("topic-deleted")),
+        opt("relation.created", t("topic-relation-created")),
+        opt("relation.updated", t("topic-relation-updated")),
+        opt("relation.deleted", t("topic-relation-deleted")),
+        opt("operation.receipt", t("topic-operation-receipt")),
+      ];
+  return [
+    {
+      id: "topic",
+      label: t("filter-topic"),
+      options,
+    },
+  ];
+};

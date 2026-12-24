@@ -9,6 +9,7 @@ export type Broker = {
   translations?: boolean;
   safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
   workspaceEnabled?: ((id: string) => boolean) | undefined;
+  eventAvailable?: ((topic: string) => boolean) | undefined;
 };
 export const RUN = "automation.run";
 export const DISPATCH = "automation.dispatch";
@@ -144,6 +145,7 @@ async function dispatchIfCron(b: Broker, d: Delivery, signal: AbortSignal): Prom
 }
 async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   const { workspaceId, topic } = d.event;
+  if (b.eventAvailable && !b.eventAvailable(topic)) return;
   for (const rule of await b.store.schedules(workspaceId, signal)) {
     if ("topic" in rule.trigger && rule.trigger.topic === topic) await enqueueRun(b, rule, signal, d);
   }

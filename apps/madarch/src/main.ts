@@ -46,10 +46,11 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
 }
 function webhooksWiring(raw: string | undefined, journal: boolean, enabled: (workspaceId: string) => boolean) {
   if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
+  const plugin = createWebhooks({ routes: {}, subscriptions: [], journal, workspaceEnabled: enabled });
   return {
     enabled: true,
-    plugins: [createWebhooks({ routes: {}, subscriptions: [], journal, workspaceEnabled: enabled })],
-    grants: { webhooks: { read: [network, ...(journal ? [eventLog] : [])], provide: [webhooks] } },
+    plugins: [plugin],
+    grants: { webhooks: { read: [network, ...(journal ? [eventLog] : [])], provide: plugin.manifest.provides } },
   };
 }
 function optionalWiring(

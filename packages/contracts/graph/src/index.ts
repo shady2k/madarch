@@ -1,5 +1,6 @@
 import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+export { GRAPH_EVENTS } from "./events.ts";
 
 /** graphId is the isolation boundary. */
 export interface Scope {

@@ -22,6 +22,7 @@
   "topic-updated": "Updated",
   "topic-deleted": "Deleted",
   "topic-relation-created": "Relation added",
+  "topic-relation-updated": "Relation order updated",
   "topic-relation-deleted": "Relation removed",
   "topic-supported": "Fact recorded",
   "topic-revoked": "Fact retracted",

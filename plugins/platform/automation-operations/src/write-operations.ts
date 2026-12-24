@@ -3,9 +3,16 @@ import * as O from "@madarch/contract-operations";
 import { emptySchema, revisionSchema, ruleSchema, updateSchema } from "./automation.operation-schemas.ts";
 import { operation } from "./operations-factory.ts";
 import { parseEmpty, parseRevision, parseRule, parseUpdate, validateRule } from "./rule-input.ts";
+import type { ResolveEventCatalog } from "./rule-operations.ts";
 
 export type ResolveWorkflows = (workspaceId: string) => readonly A.AutomationWorkflow[];
 export type ResolvePermissions = (context: O.OperationContext) => readonly string[];
+function assertTriggerRegistered(trigger: A.AutomationRule["trigger"], eventCatalog?: ResolveEventCatalog): void {
+  if (!eventCatalog || !("topic" in trigger)) return;
+  const entry = eventCatalog().find((item) => item.topic === trigger.topic);
+  if (!entry) throw new Error(`Unregistered event topic: ${trigger.topic}`);
+  if (!entry.triggerable) throw new Error(`Event topic is not triggerable: ${trigger.topic}`);
+}
 export async function ownedRule(
   store: A.AutomationStore,
   id: string,
@@ -20,7 +27,11 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
   if (!(await store.saveRule(rule, expected, signal))) throw new Error("Automation rule changed");
   return { outcome: "committed" as const, value: rule };
 }
-function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions): O.OperationSpec {
+function updateRule(
+  store: A.AutomationStore,
+  resolvePermissions: ResolvePermissions,
+  eventCatalog?: ResolveEventCatalog,
+): O.OperationSpec {
   return operation(
     "automation.rule.update",
     "Update an automation rule",
@@ -30,6 +41,7 @@ function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermiss
     parseUpdate,
     async (input, ctx) => {
       const { id, revision, ...patch } = input;
+      assertTriggerRegistered(patch.trigger, eventCatalog);
       const { input: previousInput, ...current } = await ownedRule(store, id, ctx);
       void previousInput;
       const live = new Set(resolvePermissions(ctx));
@@ -86,6 +98,7 @@ export function writes(
   store: A.AutomationStore,
   resolvePermissions: ResolvePermissions,
   workflows: ResolveWorkflows,
+  eventCatalog?: ResolveEventCatalog,
 ): readonly O.OperationSpec[] {
   return [
     operation(
@@ -95,8 +108,9 @@ export function writes(
       "write",
       ruleSchema,
       parseRule,
-      (input, ctx) =>
-        save(
+      (input, ctx) => {
+        assertTriggerRegistered(input.trigger, eventCatalog);
+        return save(
           store,
           {
             ...input,
@@ -108,10 +122,11 @@ export function writes(
           },
           null,
           ctx.signal,
-        ),
+        );
+      },
       { validate: validateRule },
     ),
-    updateRule(store, resolvePermissions),
+    updateRule(store, resolvePermissions, eventCatalog),
     ensureDefaults(store, resolvePermissions, workflows),
     deleteRule(store),
   ];

@@ -8,6 +8,7 @@ export {
   verifyProvidedExtensions,
   type ExtensionDeclaration,
   type ExtensionInspector,
+  type ExtensionLocale,
   type ExtensionMap,
   type ExtensionResolver,
 } from "./extensions.ts";

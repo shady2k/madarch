@@ -9,6 +9,7 @@ export function createQueuedAutomation(
   execute?: Execute,
   translate?: TranslateEvent,
   workspaceEnabled?: (id: string) => boolean,
+  eventAvailable?: (topic: string) => boolean,
 ): Plugin {
   const needsWorker = Boolean(execute || translate);
   return {
@@ -27,6 +28,7 @@ export function createQueuedAutomation(
         queue: queueService,
         translations: Boolean(translate),
         workspaceEnabled,
+        eventAvailable,
         safeFor: scoped?.safeArgsFor?.bind(scoped),
       };
 

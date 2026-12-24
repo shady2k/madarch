@@ -22,6 +22,7 @@
   "topic-updated": "Изменено",
   "topic-deleted": "Удалено",
   "topic-relation-created": "Связь добавлена",
+  "topic-relation-updated": "Порядок связей изменён",
   "topic-relation-deleted": "Связь удалена",
   "topic-supported": "Факт записан",
   "topic-revoked": "Факт отозван",

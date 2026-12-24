@@ -1,5 +1,5 @@
 import { storageGrant } from "@madarch/plugin-postgres";
-import { graph, graphStorage } from "@madarch/contract-graph";
+import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
 import { queue } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
@@ -9,6 +9,7 @@ import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
 import { automationWiring, resolveAutomationHost } from "./automation.ts";
+import type { Plugin } from "@madarch/plugin-api";
 import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { createOperations } from "@madarch/plugin-operations";
 import { buildStartWiring } from "./start-flow.ts";
@@ -51,11 +52,12 @@ function storageWiring(isPg: boolean) {
       opReads: [] as ServiceToken<unknown>[],
     };
   }
+  const receipts = createPostgresOperationReceipts();
   return {
-    plugins: [createPostgresGraphStorage(true), createPostgresOperationReceipts()],
+    plugins: [createPostgresGraphStorage(true), receipts],
     grants: {
       "graph-storage-postgres": { read: [storageGrant, queue], provide: [graphStorage] },
-      "operation-receipts-postgres": { read: [eventLog], provide: [operationReceipts] },
+      "operation-receipts-postgres": { read: [eventLog], provide: receipts.manifest.provides },
     },
     opReads: [operationReceipts],
   };
@@ -67,11 +69,31 @@ const receiptOpt = (
   ...(mode === "postgres" ? { receiptSinkToken: operationReceipts } : {}),
   ...(onReceipt ? { onReceipt } : {}),
 });
+function manifestEventCatalog(plugins: readonly Plugin[]) {
+  return plugins.flatMap((plugin) =>
+    plugin.manifest.provides.flatMap((cap) =>
+      (cap.extensions ?? []).flatMap((ext) =>
+        ext.slot === "event" && ext.id && ext.locales?.en
+          ? [
+              {
+                topic: ext.id,
+                owner: plugin.manifest.id,
+                locales: ext.locales,
+                ...(ext.description !== undefined ? { description: ext.description } : {}),
+                triggerable: ext.triggerable === true,
+              },
+            ]
+          : [],
+      ),
+    ),
+  );
+}
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
   start: ReturnType<typeof buildStartWiring>,
   enabled: (ws: string, id: string) => boolean,
+  eventCatalog?: () => ReturnType<typeof manifestEventCatalog>,
 ) {
   const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const entities = mergeEntityWiring(
@@ -90,13 +112,19 @@ function buildGraphWiring(
   const baseOps = { resolveScope, onAccessChange: (listener: () => void) => host.subscribe(listener) };
   const owners = fillPrefixes(entities.providers);
   const gOps = createGraphOperations(baseOps);
-  const evOps = createGraphOperations({ ...baseOps, mode: "events", translation, ownerPrefixes: owners });
+  const evOps = createGraphOperations({
+    ...baseOps,
+    mode: "events",
+    translation,
+    ownerPrefixes: owners,
+    ...(eventCatalog ? { eventCatalog } : {}),
+  });
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
     grants: {
       ...sw.grants,
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       "graph-operations": { read: [graph], provide: [graphOperations] },
       "events-operations": { read: [graph, operationRegistry, translation], provide: [] },
       ...entities.grants,
@@ -165,13 +193,14 @@ function composeWorkspace(
   mode: "none" | "memory" | "postgres",
   policy: RuntimePolicy,
   options: WiringOptions,
+  eventCatalog?: () => ReturnType<typeof manifestEventCatalog>,
 ) {
   const { available, defaults, required } = policy;
   const { builtinCatalog, initializeWorkspace } = options;
   const start = buildStartWiring(host, process.env, available, { builtinCatalog, initializeWorkspace, policy });
   const pluginEnabled = (ws: string, id: string) =>
     start.workspace.enabledPlugins(ws)?.has(id) ?? (required.has(id) || defaults.has(id));
-  const graph = mode === "none" ? EMPTY_WIRING : buildGraphWiring(host, mode, start, pluginEnabled);
+  const graph = mode === "none" ? EMPTY_WIRING : buildGraphWiring(host, mode, start, pluginEnabled, eventCatalog);
   for (const id of graph.producerIds) {
     available.add(id);
     defaults.add(id);
@@ -201,14 +230,31 @@ export function buildRuntimeWiring(
   options: WiringOptions = {},
 ) {
   const { worker = serve, ruleHost: override, onReceipt, startup } = options;
+  const catalogRef: { plugins: readonly Plugin[] } = { plugins: [] };
   const policy = runtimePluginPolicy(graphMode, serve);
-  const { start, graph, pluginEnabled } = composeWorkspace(host, graphMode, policy, options);
+  const { start, graph, pluginEnabled } = composeWorkspace(host, graphMode, policy, options, () => eventCatalog());
   const isPg = graphMode === "postgres";
   const workflows = (id: string) =>
     start.workspace.template(id) === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.workflows : [];
-  const auto = automationWiring(host, isPg, worker, fillPrefixes(graph.providers), workflows, pluginEnabled);
+  const eventCatalog = () =>
+    manifestEventCatalog(
+      catalogRef.plugins.filter((p) => {
+        const ws = host.current().workspaceId;
+        return !ws || pluginEnabled(ws, p.manifest.id === "system.graph" ? "graph" : p.manifest.id);
+      }),
+    );
+  const auto = automationWiring(
+    host,
+    isPg,
+    worker,
+    fillPrefixes(graph.providers),
+    workflows,
+    pluginEnabled,
+    eventCatalog,
+  );
   const ruleHost = resolveRuleHost(host, isPg, override);
   const g = mergeAutomation(graph, auto);
+  catalogRef.plugins = g.plugins;
   const allowRegistration = graphMode !== "none";
   const ids = operationPluginIds(g.providers, allowRegistration, isPg);
   const legacy = serve ? EMPTY_OWNERS : g.legacyOwners;

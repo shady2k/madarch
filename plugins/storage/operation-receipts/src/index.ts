@@ -22,13 +22,26 @@ const toEvent = (r: OperationReceipt) => ({
   occurredAt: r.occurredAt,
 });
 
+const RECEIPT_EVENTS = [
+  {
+    slot: "event",
+    id: "operation.receipt",
+    description: "An operation execution receipt was recorded",
+    triggerable: false,
+    locales: {
+      en: { title: "Operation", description: "An operation execution receipt was recorded" },
+      ru: { title: "Операция" },
+    },
+  },
+] as const;
+
 export function createPostgresOperationReceipts(): Plugin {
   return {
     manifest: {
       version: "0.1.0",
       id: "operation-receipts-postgres",
       requires: [eventLog],
-      provides: [operationReceipts],
+      provides: [{ ...operationReceipts, extensions: RECEIPT_EVENTS }],
     },
     setup(ctx): void {
       const log = ctx.get(eventLog);

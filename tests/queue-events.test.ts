@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createMemoryQueue } from "../plugins/queue/pg-boss/src/index.ts";
-import { createEventService } from "../plugins/platform/events/src/index.ts";
+import { createEventService, eventsFromManifest } from "../plugins/platform/events/src/index.ts";
+
+const updatedDef = {
+  topic: "updated",
+  owner: "test-plugin",
+  locales: { en: { title: "Updated" }, ru: { title: "Изменено" } },
+  triggerable: true,
+};
 
 void test("the same event is delivered once per subscription, only in its workspace", async () => {
   const { queue, drain } = createMemoryQueue();
   const service = createEventService(queue);
+  service.registerEvent(updatedDef);
   const seen: string[] = [];
   for (const workspaceId of ["alpha", "beta"]) {
     service.subscribe({ workspaceId, topic: "updated", id: "audit" }, (event) => {
@@ -18,4 +26,77 @@ void test("the same event is delivered once per subscription, only in its worksp
   await service.emit(event);
   await drain();
   assert.deepEqual(seen, ["alpha"]);
+});
+
+void test("fail-closed: unregistered topics are rejected on emit, stage, and subscribe", () => {
+  const { queue } = createMemoryQueue();
+  const service = createEventService(queue);
+  const event = { workspaceId: "alpha", topic: "unknown.topic", id: "ev-1", payload: null };
+
+  assert.throws(() => void service.emit(event), /Unregistered event topic: unknown\.topic/);
+  assert.throws(() => void service.stage(Symbol("tx"), event), /Unregistered event topic: unknown\.topic/);
+  assert.throws(
+    () => service.subscribe({ workspaceId: "alpha", topic: "unknown.topic", id: "sub-1" }, () => Promise.resolve()),
+    /Unregistered event topic: unknown\.topic/,
+  );
+  assert.deepEqual(service.listEvents(), []);
+});
+
+void test("fail-closed: unloading a plugin unregisters its event and blocks queued delivery", async () => {
+  const { queue, drain } = createMemoryQueue();
+  const service = createEventService(queue);
+  const unregister = service.registerEvent(updatedDef);
+  assert.equal(service.listEvents().length, 1);
+
+  const delivered: string[] = [];
+  service.subscribe({ workspaceId: "alpha", topic: "updated", id: "sub-1" }, (event) => {
+    delivered.push(event.id);
+    return Promise.resolve();
+  });
+
+  await service.emit({ workspaceId: "alpha", topic: "updated", id: "ev-queued", payload: null });
+  // Simulate plugin unload before queue delivery drains.
+  unregister();
+  assert.deepEqual(service.listEvents(), []);
+
+  await assert.rejects(() => drain(), /Unregistered event topic: updated/);
+  assert.deepEqual(delivered, []);
+  assert.throws(
+    () => service.emit({ workspaceId: "alpha", topic: "updated", id: "ev-after", payload: null }),
+    /Unregistered event topic: updated/,
+  );
+});
+
+void test("duplicate event registration throws and eventsFromManifest extracts declared events", () => {
+  const { queue } = createMemoryQueue();
+  const service = createEventService(queue);
+  service.registerEvent(updatedDef);
+  assert.throws(() => service.registerEvent(updatedDef), /Duplicate event topic: updated/);
+
+  const extracted = eventsFromManifest({
+    id: "sample",
+    version: "1.0.0",
+    requires: [],
+    provides: [
+      {
+        name: "sample.svc",
+        version: "1.0.0",
+        extensions: [
+          { slot: "entity", id: "Sample" },
+          {
+            slot: "event",
+            id: "sample.created",
+            description: "Sample created",
+            triggerable: true,
+            locales: { en: { title: "Sample created" }, ru: { title: "Пример создан" } },
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0]?.topic, "sample.created");
+  assert.equal(extracted[0]?.owner, "sample");
+  assert.equal(extracted[0]?.triggerable, true);
+  assert.equal(extracted[0]?.locales.ru?.title, "Пример создан");
 });

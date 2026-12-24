@@ -1,7 +1,14 @@
+export interface ExtensionLocale {
+  readonly title: string;
+  readonly description?: string;
+}
 export interface ExtensionDeclaration {
   readonly slot: string;
   readonly id?: string;
   readonly formats?: readonly string[];
+  readonly locales?: Readonly<Record<string, ExtensionLocale>>;
+  readonly description?: string;
+  readonly triggerable?: boolean;
 }
 export type ExtensionInspector = (value: unknown) => readonly ExtensionDeclaration[];
 type Svc = { readonly name: string; readonly version: string; readonly key: string };
@@ -9,15 +16,45 @@ export type ExtensionResolver = (service: Svc) => ExtensionInspector | undefined
 export type ExtensionMap = ReadonlyMap<string, readonly ExtensionDeclaration[]>;
 type Ref = { readonly name: string; readonly version: string; readonly extensions?: readonly ExtensionDeclaration[] };
 
+const isEventSlot = (slot: string) => slot === "event" || slot === "event.subscription";
 const checkFormats = (slot: string, f?: readonly string[]) => {
   if (f !== undefined && (!f.length || f.some((x) => !x.trim())))
     throw new Error(`Invalid extension formats for slot: ${slot}`);
   return f === undefined ? undefined : Object.freeze([...f]);
 };
-function normalizeOne({ slot, id, formats }: ExtensionDeclaration): ExtensionDeclaration {
+function normalizeLocales(slot: string, locales: ExtensionDeclaration["locales"]) {
+  if (locales === undefined) return undefined;
+  if (!locales || typeof locales !== "object" || Array.isArray(locales))
+    throw new Error(`Invalid extension locales for slot: ${slot}`);
+  const out: Record<string, ExtensionLocale> = {};
+  for (const [lang, entry] of Object.entries(locales)) {
+    if (!lang.trim() || !entry || typeof entry.title !== "string" || !entry.title.trim())
+      throw new Error(`Invalid extension locale ${lang} for slot: ${slot}`);
+    if (entry.description !== undefined && typeof entry.description !== "string")
+      throw new Error(`Invalid extension locale description ${lang} for slot: ${slot}`);
+    out[lang] = Object.freeze({
+      title: entry.title.trim(),
+      ...(entry.description !== undefined ? { description: entry.description } : {}),
+    });
+  }
+  return Object.freeze(out);
+}
+function normalizeOne({ slot, id, formats, locales, description, triggerable }: ExtensionDeclaration): ExtensionDeclaration {
   if (!slot.trim() || (id !== undefined && !id.trim())) throw new Error(`Invalid extension slot or id: ${slot}`);
+  if (description !== undefined && typeof description !== "string")
+    throw new Error(`Invalid extension description for slot: ${slot}`);
+  if (triggerable !== undefined && typeof triggerable !== "boolean")
+    throw new Error(`Invalid extension triggerable flag for slot: ${slot}`);
   const norm = checkFormats(slot, formats);
-  return Object.freeze({ slot, ...(id !== undefined ? { id } : {}), ...(norm ? { formats: norm } : {}) });
+  const normLocales = normalizeLocales(slot, locales);
+  return Object.freeze({
+    slot,
+    ...(id !== undefined ? { id } : {}),
+    ...(norm ? { formats: norm } : {}),
+    ...(normLocales ? { locales: normLocales } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(triggerable !== undefined ? { triggerable } : {}),
+  });
 }
 export const normalizeExtensions = (exts: readonly ExtensionDeclaration[]) => Object.freeze(exts.map(normalizeOne));
 export const parseRefExtensions = (name: string, version: string, ext: unknown): Ref => {
@@ -61,12 +98,14 @@ export function verifyProvidedExtensions(
   inspector: ExtensionInspector | undefined,
   value: unknown,
 ): void {
+  const runtimeDeclared = declared?.filter((ext) => !isEventSlot(ext.slot));
   if (!inspector) {
-    if (declared !== undefined) throw new Error(`Missing extension descriptor for service: ${serviceKey}`);
+    if (runtimeDeclared !== undefined && runtimeDeclared.length > 0)
+      throw new Error(`Missing extension descriptor for service: ${serviceKey}`);
     return;
   }
   const [declaredKeys, actualKeys] = [
-    new Set((declared ?? []).map(extensionKey)),
+    new Set((runtimeDeclared ?? []).map(extensionKey)),
     new Set(normalizeExtensions(inspector(value)).map(extensionKey)),
   ];
   for (const k of actualKeys) if (!declaredKeys.has(k)) throw new Error(`Undeclared extension: ${k} for ${serviceKey}`);
