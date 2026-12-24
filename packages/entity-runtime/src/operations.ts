@@ -116,6 +116,7 @@ const collection = (s: S.EntitySchema) => ({
   label: s.menu,
   idPrefix: s.idPrefix,
   columns: s.listColumns ?? defaultListColumns(s),
+  enumFields: Object.keys(s.fields).filter((name) => s.fields[name]?.values !== undefined),
   ...keyFieldOf(s),
   schemaOperation: `${s.prefix}.schema`,
   ...(s.keyEdge && !s.keyEdge.optional ? { requiredOwner: s.keyEdge.target } : {}),

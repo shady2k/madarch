@@ -59,3 +59,40 @@ export const isLocaleOverlay = (value: unknown): value is Readonly<Record<string
           localeTag(code) && object(entries) && Object.values(entries).every((text) => typeof text === "string"),
       ),
   );
+
+export { entityLabelKeys, missingEntityLabels } from "./entity.ts";
+
+function hasLabel(dictionary: Dictionary | undefined, key: string): boolean {
+  return Boolean(dictionary && Object.hasOwn(dictionary, key) && dictionary[key]?.trim());
+}
+
+const requiredLabelLanguages = new Set(["en", "ru"]);
+
+export function lookupLabel(
+  namespace: string,
+  dictionaries: Dictionaries | undefined,
+  key: string,
+): string | undefined {
+  if (!dictionaries) return undefined;
+  const language = localization()?.language() ?? "en";
+  if (requiredLabelLanguages.has(language) && !hasLabel(dictionaries[language], key)) return undefined;
+  const label = messages(namespace, dictionaries)(key);
+  return label.trim() && label !== key ? label : undefined;
+}
+
+export function missingLabel(
+  plugin: string,
+  key: string,
+  direction: "forward" | "inverse" | "field" | "value",
+): string {
+  const language = localization()?.language() ?? "en";
+  const diagnostic = { plugin, key, direction, language };
+  console.error("Missing presentation translation", diagnostic);
+  return language === "ru" ? "Название недоступно" : "Label unavailable";
+}
+
+export function declaredValueLabel(owner: string, locales: Dictionaries | undefined, value: string): string {
+  const plugin = `entity.${owner}`;
+  const key = `value-${value}`;
+  return lookupLabel(plugin, locales, key) ?? missingLabel(plugin, key, "value");
+}

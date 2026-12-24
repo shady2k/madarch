@@ -45,7 +45,7 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   title: t("title"),
   owner: "component",
   prefix: "component",
-  fields: [...FIELDS, "name"],
+  fields: [...FIELDS, "name"] as const,
   catalogId: "c4.component",
   key: ["name"],
   keyEdge: COMPONENT_SERVICE_KEY,

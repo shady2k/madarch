@@ -60,6 +60,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
   inputSchema: listAdrsSchema,
   mode: "read",
   collection: {
+    enumFields: ["status"],
     schemaOperation: "adr.schema",
     titleField: "title",
     idPrefix: ADR_TYPE_RULE.createIdPrefix,

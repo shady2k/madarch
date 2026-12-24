@@ -52,7 +52,7 @@ function useEditState(
   return { draft, setDraft, busy, error, submit };
 }
 
-export function EditFields(p: {
+interface EditFieldsProps {
   readonly context: UiComponentContext;
   readonly binding: UiObjectBinding;
   readonly submitLabel?: string;
@@ -61,7 +61,9 @@ export function EditFields(p: {
   readonly busy: boolean;
   readonly onField: (name: string, next: string) => void;
   readonly onCancel: () => void;
-}): ReactElement {
+}
+
+export function EditFields(p: EditFieldsProps): ReactElement {
   const [FieldLabel, Button] = [
     p.context.component<UiFieldLabelProps>("ui.field-label"),
     p.context.component<UiButtonProps>("ui.button"),
@@ -74,6 +76,7 @@ export function EditFields(p: {
           <FieldInput
             context={p.context}
             field={field}
+            binding={p.binding}
             value={p.draft[field.name] ?? ""}
             onChange={(next) => {
               p.onField(field.name, next);

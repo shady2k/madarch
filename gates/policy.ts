@@ -33,7 +33,7 @@ const K_EX = {
 };
 const GR_NPM = { "fractional-indexing": "4.0.0" };
 const GR_EX = { externalFileOnly: { "fractional-indexing": `${GR}/src/placement.ts` } };
-const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO}`];
+const [TO, ER, EI] = [{ typeOnlyInternal: true }, "packages/entity-runtime", `${API},${CG},${CO},${I18N}`];
 const UI_EX = { ...TO, externalTypeOnly: { react: `${UI}/src/runtime.ts` } };
 const [K_S, K_NPM] = ["createKernel,Kernel,KernelOptions,KernelHealth", { "@deepseek-ai/cordis": "4.2.1" }];
 const CR_S =
