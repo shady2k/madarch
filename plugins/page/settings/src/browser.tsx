@@ -180,6 +180,10 @@ interface PluginsInFlight {
   promise: Promise<readonly PluginEntry[] | null>;
 }
 
+function sameWorkspace(a: string | undefined, b: string | undefined): boolean {
+  return a === b || a === undefined || b === undefined;
+}
+
 function resolvePluginsPromise(
   ref: { current: PluginsInFlight | undefined },
   context: UiComponentContext,
@@ -189,7 +193,7 @@ function resolvePluginsPromise(
   if (
     current &&
     current.context === context &&
-    current.workspaceId === workspaceId &&
+    sameWorkspace(current.workspaceId, workspaceId) &&
     !current.context.signal.aborted
   ) {
     return current.promise;
@@ -199,17 +203,31 @@ function resolvePluginsPromise(
   return next;
 }
 
+interface PluginsSliceState {
+  readonly context: UiComponentContext;
+  readonly workspaceId: string | undefined;
+  readonly plugins: readonly PluginEntry[] | null;
+}
+
+function pinWorkspace(
+  state: PluginsSliceState | undefined,
+  context: UiComponentContext,
+  workspaceId: string | undefined,
+): boolean {
+  return state?.context === context && state.workspaceId === undefined && workspaceId !== undefined;
+}
+
 function usePluginsSlice(context: UiComponentContext, active: boolean) {
   const workspaceId = context.navigation?.workspaceId;
-  const [state, setState] = useState<{
-    readonly context: UiComponentContext;
-    readonly workspaceId: string | undefined;
-    readonly plugins: readonly PluginEntry[] | null;
-  }>();
+  const [state, setState] = useState<PluginsSliceState>();
   const inFlightRef = useRef<PluginsInFlight>(undefined);
   useEffect(() => {
     if (!active) return;
-    if (state?.context === context && state.workspaceId === workspaceId) return;
+    if (pinWorkspace(state, context, workspaceId)) {
+      setState((prev) => (pinWorkspace(prev, context, workspaceId) && prev ? { ...prev, workspaceId } : prev));
+      return;
+    }
+    if (state?.context === context && sameWorkspace(state.workspaceId, workspaceId)) return;
     let mounted = true;
     const promise = resolvePluginsPromise(inFlightRef, context, workspaceId);
     void promise.then((plugins) => {
@@ -228,7 +246,7 @@ function usePluginsSlice(context: UiComponentContext, active: boolean) {
     [context, workspaceId],
   );
   return {
-    plugins: state && state.workspaceId === workspaceId ? state.plugins : undefined,
+    plugins: state && sameWorkspace(state.workspaceId, workspaceId) ? state.plugins : undefined,
     setPlugins,
   };
 }
@@ -372,14 +390,7 @@ function PluginsOrCatalogsView({
   const Skeleton = context.component("ui.skeleton");
   if (section === "plugins") {
     if (slices.plugins === undefined) return <Skeleton label={t("loading")} />;
-    return (
-      <PluginsSection
-        key={context.navigation?.workspaceId}
-        context={context}
-        plugins={slices.plugins}
-        onSaved={onPluginsSaved}
-      />
-    );
+    return <PluginsSection context={context} plugins={slices.plugins} onSaved={onPluginsSaved} />;
   }
   if (!slices.catalogs) return <Skeleton label={t("loading")} />;
   return (

@@ -490,3 +490,39 @@ void test("plugin toggle failure preserves search filter, error alert, and avoid
     await view.dispose();
   }
 });
+
+void test("plugins slice keeps list when workspaceId resolves undefined to actual and reloads on switch", async () => {
+  let pluginReads = 0;
+  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace")];
+  const invoke = (name: string) => {
+    if (name === "workspace.plugins") pluginReads += 1;
+    return Promise.resolve(name === "workspace.plugins" ? PLUGIN_FIXTURE : (DATA[name] ?? {}));
+  };
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings", ops, invoke);
+  try {
+    const baseCtx = makeContext(view, ops, new AbortController().signal, invoke);
+    await view.renderWith(baseCtx);
+    await flush();
+    const input = view.host.querySelector("input");
+    assert.ok(input, "search input should exist");
+    await typeSearch(input, "Alpha");
+    const navWs1 = {
+      principalId: baseCtx.navigation?.principalId ?? "test-principal",
+      navigation: null,
+      ...baseCtx.navigation,
+      workspaceId: "ws-1",
+    };
+    Reflect.set(baseCtx, "navigation", navWs1);
+    await view.renderWith(baseCtx);
+    await flush();
+    const readsAtWs1 = pluginReads;
+    assert.equal(view.host.querySelector("input")?.value, "Alpha", "search input should stay mounted");
+    assert.ok(view.text().includes("Alpha Plugin"), "plugin list should stay visible without skeleton");
+    await view.renderWith({ ...baseCtx, navigation: { ...navWs1, workspaceId: "ws-2" } });
+    await flush();
+    assert.equal(pluginReads, readsAtWs1 + 1, "switching ws-1 -> ws-2 should trigger a fresh read");
+  } finally {
+    await view.dispose();
+  }
+});
