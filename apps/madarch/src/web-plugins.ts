@@ -63,10 +63,19 @@ import type { Plugin } from "@madarch/plugin-api";
 type Slot = (typeof UI_SLOTS)[number];
 
 function webGrants(plugins: readonly Plugin[], slots: readonly Slot[]) {
-  const providesById = new Map(plugins.map((plugin) => [plugin.manifest.id, plugin.manifest.provides]));
+  const manifests = new Map(plugins.map(({ manifest }) => [manifest.id, manifest]));
   return {
     ...Object.fromEntries(
-      slots.map((slot) => [slot.name, { read: [], provide: providesById.get(slot.name) ?? [slot] }]),
+      slots.map((slot) => {
+        const manifest = manifests.get(slot.name);
+        return [
+          slot.name,
+          {
+            read: [...(manifest?.requires ?? []), ...(manifest?.optional ?? [])],
+            provide: manifest?.provides ?? [slot],
+          },
+        ];
+      }),
     ),
     web: { read: [operations, ...slots], provide: [] },
   };

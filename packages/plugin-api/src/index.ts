@@ -20,7 +20,6 @@ export {
 import { parseRefExtensions, type ExtensionDeclaration } from "./extensions.ts";
 export type Disposable = () => void | Promise<void>;
 type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | "client-grant" | readonly string[];
-
 interface ServiceContract {
   readonly requiredMethods?: readonly string[];
   readonly nested?: readonly string[];
@@ -69,7 +68,9 @@ export interface ServiceConsumer {
   readonly extensions: readonly ExtensionDeclaration[];
   readonly signal: AbortSignal;
   state(): "staging" | "published" | "revoked";
-  event(topic: string): Readonly<{ owner: string }> | undefined;
+  event(
+    topic: string,
+  ): (Pick<ExtensionDeclaration, "eventVersion" | "payloadSchema"> & { readonly owner: string }) | undefined;
 }
 export interface PluginContext {
   get: <T>(token: ServiceToken<T>) => T | undefined;
@@ -87,7 +88,6 @@ export interface Plugin {
   migrations?: readonly Migration[];
   setup(context: PluginContext): void | Promise<void>;
 }
-
 const versionPattern = /^(0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?![\s\S])/;
 export function isReleaseVersion(version: unknown): version is string {
   return typeof version === "string" && versionPattern.test(version);
@@ -115,12 +115,10 @@ export function snapshotManifest({ id, version, requires, optional, provides }: 
     provides: contractRefs(provides, id, "provides"),
   });
 }
-
 function readMember(value: unknown, key: string): unknown {
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return undefined;
   return Reflect.get(value, key);
 }
-
 export function requireMethods<T>(token: ServiceToken<T>, value: T): void {
   for (const method of token.contract?.requiredMethods ?? []) {
     const member = method.split(".").reduce<unknown>(readMember, value);

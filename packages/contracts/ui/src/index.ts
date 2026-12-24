@@ -215,6 +215,7 @@ export type {
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,
+  UiViewToolPanel,
   UiViewToolsProps,
 } from "./collection-view.ts";
 export {

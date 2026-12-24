@@ -49,9 +49,9 @@ function parseEdges(raw: unknown, targetKey: "fromId" | "toId", relations: reado
     const edge = parseEdge(item, targetKey);
     if (!edge) return [];
     const rel = targets.get(edge.targetId);
-    return [
-      rel ? { ...edge, targetHref: targetHref({ kind: "object", ref: rel.target }), targetTitle: rel.label } : edge,
-    ];
+    if (!rel) return [edge];
+    const title = rel.label === edge.targetId ? {} : { targetTitle: rel.label };
+    return [{ ...edge, targetHref: targetHref({ kind: "object", ref: rel.target }), ...title }];
   });
 }
 

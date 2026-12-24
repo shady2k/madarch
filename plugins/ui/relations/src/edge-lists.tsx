@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
-import type { UiComponentContext } from "@madarch/contract-ui";
+import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import { EdgeListCard, GROUP_PAGE_SIZE, groupEdgesByType, type EdgeGroup, type EdgeRecord } from "./edge-card.tsx";
 import { readPresentation, relationSources, t, type RelationSourceMap, type RelationsBindings } from "./messages.ts";
 import { resolveRelatedLinksDetailed, type RelatedLinkMap, type ResolvedLink } from "./resolve-links.ts";
@@ -29,7 +29,7 @@ function visibleUnresolvedIds(
   for (const group of groups) {
     const limit = limits[group.relationType] ?? GROUP_PAGE_SIZE;
     for (const edge of group.edges.slice(0, limit)) {
-      if (!edge.targetHref && edge.targetId) ids.push(edge.targetId);
+      if ((!edge.targetHref || !edge.targetTitle) && edge.targetId) ids.push(edge.targetId);
     }
   }
   return ids;
@@ -39,6 +39,7 @@ interface ResolveStore {
   readonly context: UiComponentContext;
   readonly batchOperation: string | undefined;
   generation: number;
+  queue: Promise<void>;
   readonly settled: Set<string>;
   readonly links: Map<string, ResolvedLink>;
   readonly inFlight: Set<string>;
@@ -50,6 +51,7 @@ function createStore(context: UiComponentContext, batchOperation: string | undef
     context,
     batchOperation,
     generation: 0,
+    queue: Promise.resolve(),
     settled: new Set(),
     links: new Map(),
     inFlight: new Set(),
@@ -76,7 +78,14 @@ function startResolution(store: ResolveStore, ids: readonly string[], update: (s
     for (const id of missing) store.inFlight.delete(id);
     refresh();
   };
-  void resolveRelatedLinksDetailed(store.context, missing, signal, options).then((result) => {
+  const resolve = () => resolveRelatedLinksDetailed(store.context, missing, signal, options);
+  const hasBatch = store.context.operations.some((op) => op.name === store.batchOperation);
+  const work = hasBatch ? resolve() : store.queue.then(resolve);
+  store.queue = work.then(
+    () => {},
+    () => {},
+  );
+  void work.then((result) => {
     if (store.generation !== generation) return;
     for (const id of result.settled) store.settled.add(id);
     for (const [id, link] of result.links) store.links.set(id, link);
@@ -104,7 +113,13 @@ function useResolvedLinks(context: UiComponentContext, ids: readonly string[], b
       setState({ store, value });
     });
   }, [store, key]);
-  return state?.store === store ? state.value : { links: new Map(), loading: ids.length > 0 };
+  const value = state?.store === store ? state.value : { links: new Map(), loading: ids.length > 0 };
+  const retry = () => {
+    startResolution(store, ids, (next) => {
+      setState({ store, value: next });
+    });
+  };
+  return { ...value, retry, canRetry: !value.loading && ids.some((id) => !store.settled.has(id)) };
 }
 
 function sharedCardProps(p: EdgeListsProps, links: RelatedLinkMap, loading: boolean, sources: RelationSourceMap) {
@@ -133,18 +148,32 @@ function useEdgeGroups(edges: readonly EdgeRecord[] = EMPTY_EDGES) {
   return { groups, totalEdges: edges.length, visibleLimits, onShowMore, unresolved };
 }
 
+function RetryLinks({ context, enabled, retry }: { context: UiComponentContext; enabled: boolean; retry: () => void }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return enabled ? (
+    <Button variant="outline" size="sm" onClick={retry}>
+      {t("retry-links")}
+    </Button>
+  ) : null;
+}
+
 export function EdgeRelationLists(p: EdgeListsProps): ReactElement | null {
   const { unresolved: outIds, ...out } = useEdgeGroups(p.outgoingEdges);
   const { unresolved: inIds, ...incoming } = useEdgeGroups(p.incomingEdges);
   const unresolved = useMemo(() => [...outIds, ...inIds], [outIds, inIds]);
   const sources = useMemo(() => relationSources(p.context.operations), [p.context.operations]);
-  const { links, loading } = useResolvedLinks(p.context, unresolved, p.bindings ?? p.context.props?.relations);
+  const { links, loading, retry, canRetry } = useResolvedLinks(
+    p.context,
+    unresolved,
+    p.bindings ?? p.context.props?.relations,
+  );
   if (p.hideEmpty && !out.totalEdges && !incoming.totalEdges) return null;
   const shared = sharedCardProps(p, links, loading, sources);
   return (
     <div className="flex flex-col gap-3">
       <EdgeListCard {...shared} direction="forward" title={p.outgoingTitle ?? t("outgoing-links")} {...out} />
       <EdgeListCard {...shared} direction="inverse" title={p.incomingTitle ?? t("incoming-links")} {...incoming} />
+      <RetryLinks context={p.context} enabled={canRetry} retry={retry} />
     </div>
   );
 }

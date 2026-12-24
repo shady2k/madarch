@@ -57,13 +57,14 @@ interface CardProps {
 }
 
 function edgeLink(edge: EdgeRecord, links: RelatedLinkMap): ResolvedLink | undefined {
+  const resolved = links.get(edge.targetId);
   return edge.targetHref
     ? {
         href: edge.targetHref,
-        title: recordTitle(edge.targetOwner ?? "ui.relations", edge.targetTitle, edge.targetId),
-        owner: edge.targetOwner ?? "",
+        title: recordTitle(edge.targetOwner ?? "ui.relations", edge.targetTitle ?? resolved?.title, edge.targetId),
+        owner: edge.targetOwner ?? resolved?.owner ?? "",
       }
-    : links.get(edge.targetId);
+    : resolved;
 }
 
 function TargetDisplay(p: {

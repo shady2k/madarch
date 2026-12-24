@@ -36,6 +36,7 @@ export const countsSchema = {
   additionalProperties: false,
   required: ["collections"],
   properties: {
+    withRevision: { type: "boolean" },
     collections: {
       type: "array",
       items: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.list$" },

@@ -1,3 +1,4 @@
+import { subscribeEvent } from "./event-client.ts";
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type {
@@ -111,6 +112,7 @@ function buildContext(
     operations: env.operations,
     invoke: env.invoke,
     signal,
+    subscribeEvent,
     renderBlock: env.renderBlock,
     renderComponent: (child, sig) => renderNode(child, env, sig ?? signal, depth + 1, next),
     component: env.component,

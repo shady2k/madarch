@@ -18,6 +18,7 @@
     "@madarch/entity-runtime": "workspace:*",
     "@madarch/plugin-automation-storage": "workspace:*",
     "@madarch/plugin-automation-runtime": "workspace:*",
+    "@madarch/plugin-events": "workspace:*",
     "@madarch/plugin-pg-boss": "workspace:*",
     "@madarch/plugin-automation-operations": "workspace:*",
     "@madarch/contract-automation": "workspace:*",

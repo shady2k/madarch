@@ -54,6 +54,24 @@ function countVisible(page: Awaited<ReturnType<Graph["read"]>>, types: readonly 
   }
   return new Map([...ids].map(([t, m]) => [t, m.size]));
 }
+async function countSnapshot(
+  backend: Graph,
+  scope: Scope,
+  types: readonly string[],
+  at: number,
+  signal: AbortSignal,
+  withRevision?: boolean,
+) {
+  if (withRevision) {
+    const snapshot = await backend.countNodesWithRevision?.(scope, types, at, signal);
+    if (!snapshot) throw new Error("Versioned graph counts unavailable");
+    return { totals: snapshot.counts, revision: snapshot.revision };
+  }
+  const totals =
+    (await backend.countNodes?.(scope, types, at, signal)) ??
+    countVisible(await backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+  return { totals };
+}
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   name: "graph.counts",
   description: "Count visible graph nodes for readable collections",
@@ -68,14 +86,14 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const readable = (ns: readonly string[]) =>
       (context.describeWorkspaceReads?.(ns) ?? []).filter((op) => op.collection).map((op) => op.name);
-    const names = readable([...new Set((raw as { collections: string[] }).collections)]);
-    if (!names.length) return {};
+    const { collections, withRevision } = raw as { collections: string[]; withRevision?: boolean };
+    const names = readable([...new Set(collections)]);
+    if (!names.length && !withRevision) return {};
     const [types, at] = [names.map((n) => n.slice(0, -5)), Date.now()];
-    const totals =
-      (await rt.backend.countNodes?.(scope, types, at, signal)) ??
-      countVisible(await rt.backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+    const { totals, revision } = await countSnapshot(rt.backend, scope, types, at, signal, withRevision);
     signal.throwIfAborted();
-    return Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+    const counts = Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+    return revision === undefined ? counts : { revision, counts };
   },
 });
 const nodeTitle = (v: Record<string, unknown>, id: string): string => {

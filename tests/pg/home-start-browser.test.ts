@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { launchCdpPage, startMemoryWebServer } from "./ui-browser-cdp.test.ts";
+import { PG_URL } from "./pg-helpers.ts";
+import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
 
 async function verifyWidths(page: Awaited<ReturnType<typeof launchCdpPage>>, guide: string) {
   for (const width of [1284, 390]) {
@@ -25,7 +26,7 @@ async function verifySearch(page: Awaited<ReturnType<typeof launchCdpPage>>) {
 }
 
 void test("empty workspace guide and pinned empty type on desktop and mobile", { timeout: 60_000 }, async () => {
-  const server = await startMemoryWebServer();
+  const server = await startBrowserServer(PG_URL);
   try {
     await server.invoke("workspace.create", {
       name: "Empty workspace",
@@ -59,3 +60,45 @@ void test("empty workspace guide and pinned empty type on desktop and mobile", {
     await server.stop();
   }
 });
+
+void test("two PostgreSQL home tabs stay idle and receive the first record", { timeout: 120_000 }, async () => {
+  const server = await startBrowserServer(PG_URL);
+  try {
+    await server.invoke("workspace.create", {
+      name: "Live workspace",
+      template: "product-management",
+      plugins: ["person"],
+    });
+    const first = await launchCdpPage();
+    try {
+      const second = await launchCdpPage();
+      try {
+        await verifyLiveTabs([first, second], server);
+      } finally {
+        await second.close();
+      }
+    } finally {
+      await first.close();
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+async function verifyLiveTabs(
+  tabs: readonly Awaited<ReturnType<typeof launchCdpPage>>[],
+  server: Awaited<ReturnType<typeof startBrowserServer>>,
+) {
+  const guide = 'document.querySelector("main ol")';
+  for (const tab of tabs) {
+    await tab.navigate(server.url);
+    await tab.waitFor(`Boolean(${guide})`, 30_000);
+  }
+  const reads = `performance.getEntriesByType('resource').filter((e) => new URL(e.name).pathname === '/api/operations/invoke').length`;
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  const before = await Promise.all(tabs.map((tab) => tab.evalJs<number>(reads)));
+  await new Promise((resolve) => setTimeout(resolve, 60_000));
+  assert.deepEqual(await Promise.all(tabs.map((tab) => tab.evalJs<number>(reads))), before);
+  await server.invoke("person.create", { uid: "first", name: "First Person", requestId: "live-first" });
+  await Promise.all(tabs.map((tab) => tab.waitFor(`!(${guide})`)));
+}

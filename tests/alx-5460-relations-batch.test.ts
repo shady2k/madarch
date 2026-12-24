@@ -288,3 +288,28 @@ void test("ui.relations keeps the first batch when Show more is clicked before i
   assert.equal(host.querySelectorAll("li").length, 40);
   assert.equal(host.querySelectorAll("a").length, 40);
 });
+
+void test("a known href still gets its missing title and can retry on the last page", async () => {
+  let calls = 0;
+  const href = "/known/file-0";
+  const ctx = makeCtx(
+    [nodesOp, detailOp("file", "file-")],
+    () => {
+      if (++calls === 1) return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({ "file-0": { id: "file-0", entityType: "file", title: "src/index.ts" } });
+    },
+    {
+      outgoingEdges: [{ id: "e-0", relationType: "contains", targetId: "file-0", targetHref: href }],
+      bindings: { operations: { nodes: "graph.nodes" } },
+    },
+  );
+  const host = await mountRelations(ctx);
+  const retry = host.querySelector<HTMLButtonElement>("button");
+  assert.ok(retry);
+  await expand(retry);
+  const link = host.querySelector("a");
+  assert.ok(link);
+  assert.equal(link.getAttribute("href"), href);
+  assert.equal(link.textContent, "src/index.ts");
+  assert.equal(host.querySelector("button"), null);
+});

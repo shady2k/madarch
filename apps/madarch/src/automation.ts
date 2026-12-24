@@ -1,5 +1,6 @@
 import { storageGrant } from "@madarch/plugin-postgres";
-import { queue } from "@madarch/contract-queue";
+import { platformEvents, queue } from "@madarch/contract-queue";
+import { createEvents } from "@madarch/plugin-events";
 import type { ServiceToken } from "@madarch/plugin-api";
 import {
   automationRuntime,
@@ -146,9 +147,17 @@ function permissionsFor(host: Host): Parameters<typeof createAutomationOperation
     return access.permissions;
   };
 }
-function automationGrants(pgStorage: ReturnType<typeof createPostgresAutomationStorage>, worker: boolean) {
+function automationGrants(
+  pgStorage: ReturnType<typeof createPostgresAutomationStorage>,
+  worker: boolean,
+  live: boolean,
+) {
   return {
-    "automation-storage-postgres": { read: [storageGrant], provide: pgStorage.manifest.provides },
+    ...(live ? { events: { read: [queue], provide: [platformEvents] } } : {}),
+    "automation-storage-postgres": {
+      read: [storageGrant, ...(live ? [platformEvents] : [])],
+      provide: pgStorage.manifest.provides,
+    },
     "automation-operations": { read: [automationStore], provide: [automationOperations] },
     "pg-boss": { read: [storageGrant], provide: [queue] },
     "automation-runtime": {
@@ -167,9 +176,10 @@ export function automationWiring(
   pluginEnabled?: (workspace: string, id: string) => boolean,
   eventCatalog?: (workspaceId?: string) => readonly { readonly topic: string; readonly triggerable: boolean }[],
   fillSource?: FillSourceContract,
+  live?: Parameters<typeof createEvents>[0],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
-  const pgStorage = createPostgresAutomationStorage();
+  const pgStorage = createPostgresAutomationStorage(Boolean(live));
   const eventAvailable = eventCatalog
     ? (topic: string, workspaceId?: string) =>
         eventCatalog(workspaceId).some((item) => item.topic === topic && item.triggerable)
@@ -177,6 +187,7 @@ export function automationWiring(
   return {
     plugins: [
       pgStorage,
+      ...(live ? [createEvents(live)] : []),
       createPgBossQueue(worker),
       createAutomationOperations(permissionsFor(host), workflows, eventCatalog),
       createQueuedAutomation(
@@ -188,7 +199,7 @@ export function automationWiring(
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: automationGrants(pgStorage, worker),
+    grants: automationGrants(pgStorage, worker, Boolean(live)),
     opReads: [automationOperations],
   };
 }

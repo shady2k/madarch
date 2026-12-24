@@ -135,7 +135,7 @@ test("asset delivery preserves framework, filters invalid renders, and detects i
     { ...component, componentId: "malformed", framework: "react", renders: { format: "structured", version: 1 } },
     reusable,
   ] as unknown as UiModule[];
-  const assets = uiAssets(() => modules, [], undefined, 0);
+  const assets = uiAssets(() => modules);
   const initial = assets.list();
   expect(initial.find((item) => item.componentId === "dom")).toMatchObject({ framework: "dom" });
   expect(initial.find((item) => item.componentId === "dom")).not.toHaveProperty("renders");
@@ -171,7 +171,7 @@ async function buildPrebuiltRenderer(renders: { format: string; version: string 
     fs.writeFileSync(entry, 'export default () => "PREBUILT_RENDERER";\n');
     const prebuilt = await buildPrebuiltUiAssets([{ owner: id, value: { ...base, entry } }], { shellEntry: shell });
     const compiled = { owner: id, value: { ...base, entry: `/$bunfs/root/${path.basename(entry)}` } };
-    return uiAssets(() => [compiled], [], prebuilt, 0);
+    return uiAssets(() => [compiled], [], prebuilt);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
