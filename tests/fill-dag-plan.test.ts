@@ -1036,6 +1036,379 @@ void test("Cross-kind relation is written before dependent node C runs and reads
   assert.ok(events.indexOf("write:rel.ab") < events.indexOf("run:prod-c"));
 });
 
+void test("Cross-kind relation A->B becoming ready during X->Y flush still precedes dependent C", async () => {
+  const events: string[] = [];
+  let relAbWritten = false;
+  let relAbPresentWhenCRan = false;
+
+  let markRelXyEntered!: () => void;
+  const relXyEntered = new Promise<void>((r) => {
+    markRelXyEntered = r;
+  });
+  let releaseRelXy!: () => void;
+  const relXyGate = new Promise<void>((r) => {
+    releaseRelXy = r;
+  });
+  const base = mockOps({
+    "kind.a": { relations: { out: ["rel.ab"] } },
+    "kind.b": { relations: { in: ["rel.ab"] } },
+    "kind.c": {},
+    "kind.x": { relations: { out: ["rel.xy"] } },
+    "kind.y": { relations: { in: ["rel.xy"] } },
+  });
+  const ops: Operations = {
+    list: () => [...base.list(), "kind.a.relation.link", "kind.x.relation.link"],
+    describe: (name) =>
+      name === "kind.a.relation.link"
+        ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
+        : name === "kind.x.relation.link"
+          ? { name, owner: "kind.x", description: name, permission: "graph.write", entityKind: "kind.x" }
+          : base.describe(name),
+    invoke: async (name, input, signal) => {
+      if (name === "kind.a.upsert") {
+        events.push("write:kind.a");
+        return { outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } };
+      }
+      if (name === "kind.b.upsert") {
+        events.push("write:kind.b");
+        return { outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } };
+      }
+      if (name === "kind.x.upsert") {
+        events.push("write:kind.x");
+        return { outcome: "committed", value: { entity: { id: "id-x" }, unchanged: false } };
+      }
+      if (name === "kind.y.upsert") {
+        events.push("write:kind.y");
+        return { outcome: "committed", value: { entity: { id: "id-y" }, unchanged: false } };
+      }
+      if (name === "kind.x.relation.link") {
+        events.push("write:rel.xy:start");
+        markRelXyEntered();
+        await bNodeDone;
+        events.push("write:rel.xy:b-done-while-flushing");
+        await relXyGate;
+        events.push("write:rel.xy:end");
+        return { outcome: "committed", value: { entity: { id: "edge-xy" }, unchanged: false } };
+      }
+      if (name === "kind.a.relation.link") {
+        relAbWritten = true;
+        events.push("write:rel.ab");
+        return { outcome: "committed", value: { entity: { id: "edge-ab" }, unchanged: false } };
+      }
+      if (name === "kind.c.upsert") {
+        events.push("write:kind.c");
+        return { outcome: "committed", value: { entity: { id: "id-c" }, unchanged: false } };
+      }
+      return base.invoke(name, input, signal);
+    },
+  };
+  const ev = {
+    source: "repo",
+    path: "a.ts",
+    lineStart: 1,
+    lineEnd: 2,
+    commitSha: "sha1",
+    digest: "d1",
+    verifiedAt: "2026-12-25T00:00:00.000Z",
+  };
+  const prodAB: FillProducer = {
+    id: "combo-ab",
+    name: "Combo AB",
+    coverage: "full",
+    produces: ["kind.a", "kind.b"],
+    run: () =>
+      Promise.resolve({
+        producerId: "combo-ab",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-a",
+            entityKind: "kind.a",
+            fields: { name: "A" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "entity",
+            ref: "ref-b",
+            entityKind: "kind.b",
+            fields: { name: "B" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "relation",
+            relationType: "rel.ab",
+            fromRef: "ref-a",
+            fromKind: "kind.a",
+            toRef: "ref-b",
+            toKind: "kind.b",
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      }),
+  };
+  const prodXY: FillProducer = {
+    id: "combo-xy",
+    name: "Combo XY",
+    coverage: "full",
+    produces: ["kind.x", "kind.y"],
+    run: () =>
+      Promise.resolve({
+        producerId: "combo-xy",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-x",
+            entityKind: "kind.x",
+            fields: { name: "X" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "entity",
+            ref: "ref-y",
+            entityKind: "kind.y",
+            fields: { name: "Y" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "relation",
+            relationType: "rel.xy",
+            fromRef: "ref-x",
+            fromKind: "kind.x",
+            toRef: "ref-y",
+            toKind: "kind.y",
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      }),
+  };
+  const prodC: FillProducer = {
+    id: "prod-c",
+    name: "Producer C",
+    coverage: "full",
+    produces: ["kind.c"],
+    reads: ["kind.a", "kind.b"],
+    run: () => {
+      relAbPresentWhenCRan = relAbWritten;
+      events.push("run:prod-c");
+      return Promise.resolve({
+        producerId: "prod-c",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-c",
+            entityKind: "kind.c",
+            fields: { name: "C" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  let bDone!: () => void;
+  const bNodeDone = new Promise<void>((r) => {
+    bDone = r;
+  });
+  const svc = createFillService({
+    ops,
+    producers: [prodAB, prodXY, prodC],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+    onProgress: (_runId, event) => {
+      if (event.type === "node.updated" && event.node.kind === "kind.b" && event.node.status === "done") {
+        bDone();
+      }
+      return Promise.resolve();
+    },
+  });
+  const runPromise = svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+  );
+  // Wait until rel.xy is actively flushing AND B has transitioned to done during that flush.
+  await relXyEntered;
+  await bNodeDone;
+  releaseRelXy();
+  const rep = await runPromise;
+  assert.equal(
+    rep.status,
+    "completed",
+    JSON.stringify({ status: rep.status, problems: rep.problems, nodes: rep.nodes, events }),
+  );
+  assert.equal(relAbPresentWhenCRan, true, JSON.stringify({ events }));
+  assert.ok(events.indexOf("write:rel.ab") < events.indexOf("run:prod-c"), JSON.stringify({ events }));
+});
+
+void test("Failed required cross-relation A->B skips dependent C while independent D completes", async () => {
+  const events: string[] = [];
+  let cRan = false;
+  let dRan = false;
+  const base = mockOps({
+    "kind.a": { relations: { out: ["rel.ab"] } },
+    "kind.b": { relations: { in: ["rel.ab"] } },
+    "kind.c": {},
+    "kind.d": {},
+  });
+  const ops: Operations = {
+    list: () => [...base.list(), "kind.a.relation.link"],
+    describe: (name) =>
+      name === "kind.a.relation.link"
+        ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
+        : base.describe(name),
+    invoke: (name, input, signal) => {
+      if (name === "kind.a.upsert") {
+        events.push("write:kind.a");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
+      }
+      if (name === "kind.b.upsert") {
+        events.push("write:kind.b");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } });
+      }
+      if (name === "kind.a.relation.link") {
+        events.push("write:rel.ab:fail");
+        return Promise.reject(new Error("rel.ab write failed"));
+      }
+      if (name === "kind.d.upsert") {
+        events.push("write:kind.d");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-d" }, unchanged: false } });
+      }
+      return base.invoke(name, input, signal);
+    },
+  };
+  const ev = {
+    source: "repo",
+    path: "a.ts",
+    lineStart: 1,
+    lineEnd: 2,
+    commitSha: "sha1",
+    digest: "d1",
+    verifiedAt: "2026-12-25T00:00:00.000Z",
+  };
+  const prodAB: FillProducer = {
+    id: "combo-ab",
+    name: "Combo AB",
+    coverage: "full",
+    produces: ["kind.a", "kind.b"],
+    run: () =>
+      Promise.resolve({
+        producerId: "combo-ab",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-a",
+            entityKind: "kind.a",
+            fields: { name: "A" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "entity",
+            ref: "ref-b",
+            entityKind: "kind.b",
+            fields: { name: "B" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "relation",
+            relationType: "rel.ab",
+            fromRef: "ref-a",
+            fromKind: "kind.a",
+            toRef: "ref-b",
+            toKind: "kind.b",
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      }),
+  };
+  const prodC: FillProducer = {
+    id: "prod-c",
+    name: "Producer C",
+    coverage: "full",
+    produces: ["kind.c"],
+    reads: ["kind.a", "kind.b"],
+    run: () => {
+      cRan = true;
+      events.push("run:prod-c");
+      return Promise.resolve({
+        producerId: "prod-c",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-c",
+            entityKind: "kind.c",
+            fields: { name: "C" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const prodD: FillProducer = {
+    id: "prod-d",
+    name: "Producer D",
+    coverage: "full",
+    produces: ["kind.d"],
+    run: () => {
+      dRan = true;
+      events.push("run:prod-d");
+      return Promise.resolve({
+        producerId: "prod-d",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-d",
+            entityKind: "kind.d",
+            fields: { name: "D" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const svc = createFillService({
+    ops,
+    producers: [prodAB, prodC, prodD],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const rep = await svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+  );
+  assert.equal(cRan, false, JSON.stringify({ events, nodes: rep.nodes }));
+  assert.equal(dRan, true, JSON.stringify({ events, nodes: rep.nodes }));
+  assert.equal(rep.status, "partial", JSON.stringify({ status: rep.status, problems: rep.problems, nodes: rep.nodes }));
+  const nodeC = rep.nodes?.find((n) => n.kind === "kind.c");
+  const nodeD = rep.nodes?.find((n) => n.kind === "kind.d");
+  assert.equal(nodeC?.status, "skipped");
+  assert.equal(nodeC?.skipReason, "dependency_unavailable");
+  assert.equal(nodeD?.status, "done");
+});
+
 void test("Structural gate: single unified FillProducer contract without FillAgentProducer", () => {
   const contractSrc = fs.readFileSync(path.resolve("packages/contracts/fill/src/index.ts"), "utf8");
   const orchSrc = fs.readFileSync(path.resolve("plugins/platform/fill/src/orchestrator.ts"), "utf8");
