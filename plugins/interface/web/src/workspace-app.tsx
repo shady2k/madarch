@@ -1,3 +1,4 @@
+import { renderOutlines } from "./inspection-outlines.tsx";
 import { readComponents, watchInspection } from "./inspection-snapshot.ts";
 import type { UiInspectorProps } from "@madarch/contract-ui";
 import {
@@ -157,7 +158,14 @@ interface WorkspaceAppProps {
 function WorkspaceInspector({ slots, buildSha }: { readonly slots: Slots; readonly buildSha: string | undefined }) {
   if (slots.components.get("ui.component-inspector")?.framework !== "react") return null;
   const Inspector = slots.component<UiInspectorProps>("ui.component-inspector");
-  return <Inspector read={readComponents} watch={watchInspection} {...(buildSha ? { buildSha } : {})} />;
+  return (
+    <Inspector
+      renderOutlines={renderOutlines}
+      read={readComponents}
+      watch={watchInspection}
+      {...(buildSha ? { buildSha } : {})}
+    />
+  );
 }
 
 export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {

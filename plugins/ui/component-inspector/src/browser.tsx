@@ -210,22 +210,6 @@ function Columns({
   );
 }
 
-function Outline({ rect }: { rect: UiInspection["rect"] }) {
-  return (
-    <rect
-      aria-hidden="true"
-      data-testid="component-inspector-outline"
-      x={rect.left}
-      y={rect.top}
-      width={rect.width}
-      height={rect.height}
-      fill="none"
-      stroke="currentColor"
-      strokeDasharray="5 4"
-    />
-  );
-}
-
 function buildInfo(sha?: string) {
   const build = sha && /^[0-9a-f]{7,40}$/i.test(sha) ? sha.slice(0, 7) : t("unknown-build");
   return `madarch · ${build} · ${String(window.innerWidth)} × ${String(window.innerHeight)} · ${t(colorTheme.read())}`;
@@ -281,13 +265,7 @@ function Panel({ context, props, close }: { context: Kit; props: UiInspectorProp
   const active = items.find((item) => item.path === selected) ?? items[0];
   return (
     <div data-testid="component-inspector">
-      <svg aria-hidden="true" className="pointer-events-none fixed inset-0 z-[69] size-full text-ink">
-        {items
-          .filter((item) => outlines || item === active)
-          .map(({ path, rect }) => (
-            <Outline key={path} rect={rect} />
-          ))}
-      </svg>
+      {props.renderOutlines(items.filter((item) => outlines || item === active))}
       <section
         aria-label={t("title")}
         className="fixed inset-x-0 bottom-0 z-[70] flex max-h-[65dvh] flex-col border-t border-line bg-page text-ink shadow-[var(--shadow-high)]"

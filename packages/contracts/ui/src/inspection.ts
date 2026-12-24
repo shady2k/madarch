@@ -1,3 +1,5 @@
+import type { ReactElement } from "react";
+
 export interface UiInspection {
   readonly id: string;
   readonly path: string;
@@ -10,6 +12,7 @@ export interface UiInspection {
 
 export interface UiInspectorProps {
   readonly buildSha?: string;
+  readonly renderOutlines: (items: readonly UiInspection[]) => ReactElement;
   readonly read: () => UiInspection[];
   readonly watch: (refresh: () => void) => () => void;
 }
