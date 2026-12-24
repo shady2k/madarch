@@ -20,5 +20,9 @@
   "ungrouped": "Other",
   "value": "Value",
   "load-more": "Load more",
-  "reset-filters": "Reset filters"
+  "reset-filters": "Reset filters",
+  "view-settings": "View settings",
+  "close": "Close",
+  "filters": "Filters",
+  "sort": "Sort"
 }

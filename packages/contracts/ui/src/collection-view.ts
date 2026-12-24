@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type {
   JsonValue,
   ObjectRef,
@@ -79,7 +78,7 @@ export interface UiCollectionViewProps {
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly mobileColumns?: readonly string[];
-  readonly filterPanel?: ReactNode;
+  readonly filterPanel?: unknown;
   readonly statusIcons?: boolean;
   readonly badgeColumns?: readonly string[];
   readonly statusVariants?: Readonly<Record<string, string>>;
@@ -93,6 +92,7 @@ export interface UiCollectionViewProps {
     readonly reset?: () => void;
   };
   readonly compact?: boolean;
+  readonly listPage?: boolean;
   readonly hideChrome?: boolean;
 }
 
@@ -112,6 +112,7 @@ export interface UiViewToolsProps {
   readonly shownCount: number;
   readonly totalCount: number;
   readonly activePanel?: "filters" | "sort" | "columns" | "view" | null;
+  readonly hideCommands?: boolean;
   readonly hasFilters?: boolean;
   readonly hasSort?: boolean;
   readonly onSearch: (text: string) => void;

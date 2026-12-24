@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiDisclosureProps, UiInputProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiDisclosureProps, UiFieldLabelProps, UiInputProps } from "@madarch/contract-ui";
 import { topicFacets, type EventCatalog } from "./event-row.tsx";
 import type { EventFilters } from "./feed-data.ts";
 import { t } from "./messages.ts";
@@ -48,10 +48,11 @@ function MetadataInputs({
   onChange: (next: EventFilters) => void;
 }) {
   const Input = ctx.component<UiInputProps>("ui.input");
+  const FieldLabel = ctx.component<UiFieldLabelProps>("ui.field-label");
   return (
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {fields.map(([key, label]) => (
-        <label key={key} className="flex min-w-0 flex-col gap-1 text-small">
+        <FieldLabel key={key} className="flex min-w-0 flex-col gap-1 text-small">
           {t(label)}
           <Input
             type={key === "since" || key === "until" ? "datetime-local" : "text"}
@@ -60,7 +61,7 @@ function MetadataInputs({
               onChange({ ...filters, [key]: event.target.value });
             }}
           />
-        </label>
+        </FieldLabel>
       ))}
     </div>
   );

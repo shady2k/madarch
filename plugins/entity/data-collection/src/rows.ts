@@ -67,8 +67,8 @@ function parseJsonField<T>(raw: unknown, parse: (v: unknown) => T | undefined): 
   }
 }
 
-function buildView(node: Node, sort: ViewSpec["sort"], settings?: ViewSpec): ViewSpec {
-  const cols = Array.isArray(node["defaultColumns"]) ? (node["defaultColumns"] as string[]) : undefined;
+function buildView(node: Node, desc: OperationDescriptor, sort: ViewSpec["sort"], settings?: ViewSpec): ViewSpec {
+  const cols = Array.isArray(node["defaultColumns"]) ? (node["defaultColumns"] as string[]) : desc.collection?.columns;
   return { ...(cols ? { columns: cols } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
@@ -105,7 +105,7 @@ function buildRowsResult(
     idField,
     titleField: col?.titleField ?? "title",
     fields: buildFields(desc, allRows),
-    view: buildView(node, sort, input.settings),
+    view: buildView(node, desc, sort, input.settings),
   };
 }
 

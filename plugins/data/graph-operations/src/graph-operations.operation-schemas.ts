@@ -25,7 +25,11 @@ export const eventsListSchema = {
   },
 } as const;
 
-export const eventsCatalogSchema = { type: "object", properties: {}, additionalProperties: false } as const;
+export const eventsCatalogSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {},
+} as const;
 
 export const countsSchema = {
   type: "object",
