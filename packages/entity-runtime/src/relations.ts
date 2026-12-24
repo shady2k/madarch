@@ -1,5 +1,6 @@
 import type { OperationContext } from "@madarch/contract-operations";
 import { apply, checkAccess, readByIds, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
+import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId as hashId } from "./identity.ts";
 import { sameProps, splitProvenance, string, type EntitySchema, type RelationRules } from "./schema.ts";
 export interface RelationRule {
@@ -22,11 +23,37 @@ const checkEndpoints = (ep: RelationRules["endpoints"], type: string, fk: string
   const rule = ep && Object.hasOwn(ep, type) ? ep[type] : undefined;
   if (rule && (!rule[0].includes(fk) || !rule[1].includes(tk))) throw new Error("Invalid relation direction");
 };
+const checkFieldValues = (
+  node: RecordData | undefined,
+  rules: Readonly<Record<string, readonly string[]>> | undefined,
+  side: string,
+) => {
+  if (!rules) return;
+  for (const [field, allowed] of Object.entries(rules)) {
+    const val = typeof node?.[field] === "string" ? node[field] : "";
+    if (!allowed.includes(val)) throw new Error(`Invalid relation ${side} ${field}: ${val || "unknown"}`);
+  }
+};
+const checkEndpointValues = (
+  ev: RelationRules["endpointValues"],
+  type: string,
+  fromNode: RecordData | undefined,
+  toNode: RecordData | undefined,
+) => {
+  const rule = ev && Object.hasOwn(ev, type) ? ev[type] : undefined;
+  if (!rule) return;
+  checkFieldValues(fromNode, rule.from, "from");
+  checkFieldValues(toNode, rule.to, "to");
+};
 function validateLink(r: RelationRule, sn: Snapshot, { relationType, fromId, toId }: Target["link"], on: boolean) {
-  const [fk, tk] = [fromId, toId].map((id) => sn.nodes.get(id)?.entityType);
+  const [fromNode, toNode] = [sn.nodes.get(fromId), sn.nodes.get(toId)];
+  const [fk, tk] = [fromNode?.entityType, toNode?.entityType];
   if (!fk || !tk || fromId === toId) throw new Error("Invalid relation endpoints");
   if (!hasOwner(r, relationType, fk, tk)) throw new Error("Relation not permitted by entity schema");
-  if (on) checkEndpoints(r.relations.endpoints, relationType, fk, tk);
+  if (on) {
+    checkEndpoints(r.relations.endpoints, relationType, fk, tk);
+    checkEndpointValues(r.relations.endpointValues, relationType, fromNode, toNode);
+  }
 }
 const parseNote = (v: unknown): string | undefined => {
   if (v === undefined || typeof v === "string") return v;
@@ -64,18 +91,41 @@ const preservedPrev = (prev: Edge | undefined, t: Target): Edge | undefined =>
   prev !== undefined && t.prov["fillMode"] === "agent" && prev["fillMode"] === "deterministic" ? prev : undefined;
 const same = (prev: Edge | undefined, active: boolean, merged: RecordData): prev is Edge =>
   active && prev?.active === true && sameProps(prev, merged, Object.keys(merged));
+const targetIds = ({ id, link: { fromId, toId } }: Target) => [`node:${fromId}`, `node:${toId}`, `edge:${id}`];
+function prepare(
+  r: RelationRule,
+  sn: Snapshot,
+  t: Target,
+  ctx: { now: string; actor: string; active: boolean },
+): Prepared {
+  const { now, actor, active } = ctx;
+  validateLink(r, sn, t.link, active);
+  const prev = sn.edges.get(t.id);
+  const kept = preservedPrev(prev, t);
+  if (!kept && !active && !prev?.active) throw new Error("Active relation not found");
+  const data = mergeData(t, prev);
+  const sameEdge = kept ?? (same(prev, active, data) ? prev : undefined);
+  if (sameEdge)
+    return { changes: [], item: { id: t.id, changed: false }, value: { relation: sameEdge, unchanged: true } };
+  const edge: Edge = buildEdge(prev, t, data, now, actor, active);
+  return {
+    changes: [{ kind: "edge", value: edge }],
+    item: { id: edge.id, changed: true },
+    value: { relation: edge, unchanged: false },
+  };
+}
 export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
     const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
-    const { fromId, toId } = t.link;
-    const sn = await readByIds(rt.graph, a.scope, [`node:${fromId}`, `node:${toId}`, `edge:${t.id}`], a.signal);
-    validateLink(r, sn, t.link, active);
-    const prev = sn.edges.get(t.id);
-    const kept = preservedPrev(prev, t);
-    if (kept) return { outcome: "committed" as const, value: { relation: kept, unchanged: true } };
-    if (!active && !prev?.active) throw new Error("Active relation not found");
-    const data = mergeData(t, prev);
-    if (same(prev, active, data)) return { outcome: "committed" as const, value: { relation: prev, unchanged: true } };
-    const edge: Edge = buildEdge(prev, t, data, rt.now(), c.principal.id, active);
-    return apply(rt.graph, a, reqId, [{ kind: "edge", value: edge }], { relation: edge, unchanged: false });
+    const sn = await readByIds(rt.graph, a.scope, targetIds(t), a.signal);
+    const { changes, value } = prepare(r, sn, t, { now: rt.now(), actor: c.principal.id, active });
+    return changes.length ? apply(rt.graph, a, reqId, changes, value) : { outcome: "committed" as const, value };
   };
+export const relationBatch = (rt: Runtime, r: RelationRule) => async (i: RecordData, c: OperationContext) => {
+  const a = checkAccess(rt, c);
+  const targets = await Promise.all(batchEntries(i).map((row) => relTarget(r, row)));
+  const ctx = { now: rt.now(), actor: c.principal.id, active: true };
+  return commitBatch(rt.graph, a, i, targets.flatMap(targetIds), (sn) =>
+    targets.map((t) => remember(sn, prepare(r, sn, t, ctx))),
+  );
+};

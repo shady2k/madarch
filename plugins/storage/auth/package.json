@@ -3,7 +3,19 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "auth-storage-postgres"
+    "id": "auth-storage-postgres",
+    "provides": [
+      {
+        "name": "auth.store",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "storage",
+        "version": "1.0.0"
+      }
+    ]
   },
   "exports": {
     ".": "./src/index.ts"

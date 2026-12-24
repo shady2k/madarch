@@ -13,6 +13,8 @@ const FILL_ENTITIES = [
   "file",
   "module",
   "symbol",
+  "account",
+  "commit",
   "person",
   "database",
   "table",
@@ -35,7 +37,7 @@ function runApp(args: AppCommand, env: Record<string, string>, compiled = false)
 }
 async function assertFragmentRun(env: Record<string, string>): Promise<void> {
   const payload = JSON.stringify({
-    source: { kind: "git-repo", include: ["plugins/storage/graph"] },
+    source: { kind: "git-repo", revision: "HEAD", include: ["plugins/storage/graph"] },
     requestId: "madarch-fragment",
   });
   const ran = await runApp(["invoke", "fill.run", payload], env, true);
@@ -49,11 +51,94 @@ async function assertFragmentRun(env: Record<string, string>): Promise<void> {
   assert.ok(report.value.nodesWritten > 0 && report.value.edgesWritten > 0);
   assert.ok(report.value.producers.every((p) => p.producerId !== "agent"));
 }
+function runFillAndCount(env: Record<string, string>, payload: string) {
+  const { workspaceId } = JSON.parse(env.MADARCH_HOST_ACCESS ?? "{}") as { workspaceId: string };
+  const collections = ["repository.list", "directory.list", "file.list", "symbol.list"];
+  return withAppServer(
+    env,
+    async ({ origin }) => {
+      const ran = await callApp(origin, ["invoke", "fill.run", payload]);
+      const counted = await callApp(origin, ["invoke", "graph.counts", JSON.stringify({ collections })]);
+      return { ran, counts: counted.output as Record<string, number> };
+    },
+    { workspace: { id: workspaceId, plugins: ["graph", ...FILL_ENTITIES] } },
+  );
+}
+const SUBSET_CASES = [
+  {
+    tag: "file",
+    kinds: ["code.file"],
+    present: ["repository.list", "file.list"],
+    absent: ["directory.list", "symbol.list"],
+  },
+  {
+    tag: "symbol",
+    kinds: ["code.symbol"],
+    present: ["repository.list", "file.list", "symbol.list"],
+    absent: ["directory.list"],
+  },
+  {
+    tag: "directory",
+    kinds: ["code.directory"],
+    present: ["repository.list", "directory.list"],
+    absent: ["file.list", "symbol.list"],
+  },
+] as const;
+serveTest("ALX-5452: fill.run with kinds=[code.directory, code.file] retains owner repository", async () => {
+  const env = {
+    MADARCH_GRAPH: "memory",
+    MADARCH_HOST_ACCESS: FILL_ACCESS,
+    MADARCH_FILL_SOURCE_ROOT: process.cwd(),
+  };
+  const payload = JSON.stringify({
+    source: { kind: "git-repo", revision: "HEAD", include: ["plugins/storage/graph"] },
+    kinds: ["code.directory", "code.file"],
+    requestId: "alx-5452-kinds-df",
+  });
+  const { ran, counts } = await runFillAndCount(env, payload);
+  assert.equal(ran.status, 0);
+  const report = ran.output as {
+    outcome: string;
+    value: { status: string; nodesWritten: number; edgesWritten: number; problems: unknown[] };
+  };
+  assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
+  for (const key of ["repository.list", "directory.list", "file.list"])
+    assert.ok((counts[key] ?? 0) > 0, `${key}: ${JSON.stringify(counts)}`);
+  assert.equal(counts["symbol.list"] ?? 0, 0, JSON.stringify(counts));
+  assert.ok(report.value.edgesWritten > 0);
+});
+serveTest("ALX-5452: fill.run with subset kinds expands only required owners", async () => {
+  const env = {
+    MADARCH_GRAPH: "memory",
+    MADARCH_HOST_ACCESS: FILL_ACCESS,
+    MADARCH_FILL_SOURCE_ROOT: process.cwd(),
+  };
+  for (const item of SUBSET_CASES) {
+    const payload = JSON.stringify({
+      source: { kind: "git-repo", revision: "HEAD", include: ["plugins/storage/graph"] },
+      kinds: item.kinds,
+      requestId: `alx-5452-kinds-${item.tag}`,
+    });
+    const { ran, counts } = await runFillAndCount(env, payload);
+    assert.equal(ran.status, 0);
+    const report = ran.output as { outcome: string; value: { status: string; problems: unknown[] } };
+    assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
+    for (const key of item.present)
+      assert.ok((counts[key] ?? 0) > 0, `${item.tag}: expected ${key} > 0 (${JSON.stringify(counts)})`);
+    for (const key of item.absent)
+      assert.equal(counts[key] ?? 0, 0, `${item.tag}: expected ${key} === 0 (${JSON.stringify(counts)})`);
+  }
+});
 void test(
   "apps/madarch fills from a real madarch repository fragment and respects MADARCH_FILL_DISABLED",
   { skip: process.platform !== "linux", timeout: 60_000 },
   async () => {
-    const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_DISABLED: "markdown" };
+    const env = {
+      MADARCH_GRAPH: "memory",
+      MADARCH_HOST_ACCESS: FILL_ACCESS,
+      MADARCH_FILL_DISABLED: "markdown",
+      MADARCH_FILL_SOURCE_ROOT: process.cwd(),
+    };
     const listed = await runApp(["list"], env);
     assert.equal(listed.status, 0);
     for (const name of ["fill.producers", "fill.plan", "fill.run", "fill.status"])
@@ -83,7 +168,16 @@ serveTest("apps/madarch hides fill operations without fill.read permission", asy
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: noFill }), {
     status: 0,
-    output: ["graph.read", "graph.counts", "graph.schema", "graph.search", "graph.show", "graph.text", "events.list"],
+    output: [
+      "graph.read",
+      "graph.counts",
+      "graph.schema",
+      "graph.search",
+      "graph.show",
+      "graph.text",
+      "events.list",
+      "events.catalog",
+    ],
   });
 });
 
@@ -145,7 +239,7 @@ void test(
       commitFixture(dir, true);
       const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: FILL_ACCESS, MADARCH_FILL_SOURCE_ROOT: dir };
       const result = await runApp(
-        ["invoke", "fill.run", JSON.stringify({ source: {}, producers: ["repo", "markdown"] })],
+        ["invoke", "fill.run", JSON.stringify({ source: { revision: "HEAD" }, producers: ["repo", "markdown"] })],
         env,
         true,
       );

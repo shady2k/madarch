@@ -45,7 +45,7 @@ export const createRun = `INSERT INTO automation_runs (workspace_id, run_id, sta
   VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING run_id`;
 export const lockRuleRevision = `SELECT rule_id FROM automation_rules
   WHERE workspace_id = $1 AND rule_id = $2 AND revision = $3 AND record->>'enabled' = 'true' AND ($4::timestamptz IS NULL OR saved_at <= $4) FOR SHARE`;
-export const claimRun = `UPDATE automation_runs SET record = record || '{"status":"running"}'::jsonb
+export const claimRun = `UPDATE automation_runs SET record = record || jsonb_build_object('status', 'running', 'startedAt', clock_timestamp())
   WHERE workspace_id = $1 AND run_id = $2 AND record->>'status' = 'queued' RETURNING record`;
 export const cancelQueuedRun = `UPDATE automation_runs SET finished_at = $3::text::timestamptz,
   record = record || jsonb_build_object('finishedAt', $3::text, 'status', 'cancelled')

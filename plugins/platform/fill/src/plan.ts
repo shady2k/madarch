@@ -11,6 +11,6 @@ export function discoverKinds(ops: Operations) {
     if (names.has(`${prefix}.relation.link`)) linkable.set(kind, prefix);
     if (names.has(`${prefix}.resolve`)) readable.add(prefix);
   }
-  return { writable, linkable, readable };
+  return { writable, linkable, readable, names };
 }
 export type KindCatalog = ReturnType<typeof discoverKinds>;
