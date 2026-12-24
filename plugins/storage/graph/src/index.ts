@@ -59,7 +59,14 @@ function createSnapshotReader(svc: Storage): GraphStorage["read"] {
     }
   };
 }
-function makeGraphTx(tx: StorageTx, handle: symbol, graphId: string, svc: Storage, broker?: Queue): GraphTransaction {
+function makeGraphTx(
+  tx: StorageTx,
+  handle: symbol,
+  graphId: string,
+  svc: Storage,
+  broker?: Queue,
+  isEventRegistered?: (topic: string) => boolean,
+): GraphTransaction {
   return {
     async hasLiveEdges(id, at) {
       const time = Date.parse(at);
@@ -85,7 +92,7 @@ function makeGraphTx(tx: StorageTx, handle: symbol, graphId: string, svc: Storag
     async record(requestId, payload, events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
       if (events?.length) await svc.eventLog?.append(handle, events);
-      if (events?.length && broker) await stageAutomationEvents(broker, handle, events);
+      if (events?.length && broker) await stageAutomationEvents(broker, handle, events, isEventRegistered);
     },
   };
 }
@@ -105,14 +112,18 @@ const createCounter =
     if (rows.some((row) => row.fallback === true)) return undefined;
     return new Map(rows.map(({ type, count }) => [String(type), Number(count)]));
   };
-function createPgGraphStorage(svc: Storage, broker?: Queue): GraphStorage {
+function createPgGraphStorage(
+  svc: Storage,
+  broker?: Queue,
+  isEventRegistered?: (topic: string) => boolean,
+): GraphStorage {
   const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
   return {
     async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx, handle) => {
         await tx.query(SQL.LOCK_GRAPH, ["madarch_graph", scope.graphId]);
-        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker));
+        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker, isEventRegistered));
       });
       if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
       return { outcome: res.outcome };
@@ -139,12 +150,16 @@ function createPgGraphStorage(svc: Storage, broker?: Queue): GraphStorage {
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
 }
-export function createPostgresGraphStorage(automationEvents = false): Plugin {
+export function createPostgresGraphStorage(
+  automationEvents = false,
+  isEventRegistered?: (topic: string) => boolean,
+): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "graph-storage-postgres",
-      requires: [storage.name, ...(automationEvents ? [queue.name] : [])],
-      provides: [graphStorage.name],
+      requires: [storage, ...(automationEvents ? [queue] : [])],
+      provides: [graphStorage],
     },
     async setup(ctx) {
       const svc = ctx.get(storage);
@@ -161,7 +176,10 @@ export function createPostgresGraphStorage(automationEvents = false): Plugin {
         if (error instanceof MigrationChecksumMismatchError) throw error;
         throw new Error("Graph storage migration failed", { cause: error });
       }
-      ctx.provide(graphStorage, createPgGraphStorage(svc, automationEvents ? ctx.get(queue) : undefined));
+      ctx.provide(
+        graphStorage,
+        createPgGraphStorage(svc, automationEvents ? ctx.get(queue) : undefined, isEventRegistered),
+      );
     },
   };
 }

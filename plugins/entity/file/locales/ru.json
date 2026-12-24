@@ -16,6 +16,8 @@
   "menu": "Файлы",
   "rel-code.file-repository:forward": "Файл в репозитории",
   "rel-code.file-repository:inverse": "Входящая: Файл в репозитории",
+  "rel-commit:forward": "Затрагивает",
+  "rel-commit:inverse": "Коммит",
   "rel-imports:forward": "Импортирует",
   "rel-imports:inverse": "Входящая: Импортирует",
   "space": "Сущности",

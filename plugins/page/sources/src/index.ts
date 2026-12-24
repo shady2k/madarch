@@ -21,6 +21,7 @@ export function createSources() {
         title: t("title"),
         locales: pageLocales,
         route: { prefix: "sources" },
+        nav: { icon: "folder", section: "top", anyOperation: ["connections.list"] },
         nodes: [{ componentId: "page.sources", instanceId: "sources-main" }],
       },
     },

@@ -5,7 +5,7 @@ const MAX_LAYOUT_NODES = 128;
 const MAX_LAYOUT_DEPTH = 16;
 const REGIONS = new Set<Region>(["title", "properties", "body", "relations"]);
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const LAYOUT_KEYS = new Set(["version", "root"]);
+const LAYOUT_KEYS = new Set(["version", "mode", "root"]);
 const REGION_KEYS = new Set(["kind", "instanceId", "region"]);
 const GROUP_KEYS = new Set(["kind", "instanceId", "axis", "children"]);
 const FIELD_KEYS = new Set(["kind", "instanceId", "field", "format"]);
@@ -140,15 +140,32 @@ function dispatchNode(
   return { code: "invalid-node", detail: String(raw.kind) };
 }
 
+function layoutHeaderError(raw: Readonly<Record<string, unknown>>): LayoutError | undefined {
+  const keyError = checkKeys(raw, LAYOUT_KEYS);
+  if (keyError) return keyError;
+  if (raw.version !== "1.0.0") return { code: "invalid-version", detail: String(raw.version) };
+  const mode = raw.mode;
+  return mode === undefined || mode === "list" || mode === "card" ? undefined : { code: "invalid-mode" };
+}
+
+function validateRegions(regions: ReadonlySet<Region>, mode: UiLayout["mode"]): LayoutError | undefined {
+  for (const region of REGIONS) {
+    const required = mode !== "list" || region === "title" || region === "body";
+    if (required && !regions.has(region)) return { code: "missing-region", detail: region };
+    if (!required && regions.has(region)) return { code: "unexpected-region", detail: region };
+  }
+  return undefined;
+}
+
 export function validateLayout(
   raw: unknown,
   schema: UiObjectSchema,
   available: LayoutAvailable,
 ): LayoutValidationResult {
   if (!isPlain(raw)) return fail("invalid-layout");
-  const keyErr = checkKeys(raw, LAYOUT_KEYS);
-  if (keyErr) return { ok: false, reason: keyErr };
-  if (raw.version !== "1.0.0") return fail("invalid-version", String(raw.version));
+  const error = layoutHeaderError(raw);
+  if (error) return { ok: false, reason: error };
+  const mode = raw.mode as UiLayout["mode"];
   const st: WalkState = {
     schema,
     available,
@@ -161,10 +178,9 @@ export function validateLayout(
   };
   const err = walkNode(raw.root, 0, st);
   if (err) return { ok: false, reason: err };
-  for (const region of REGIONS) {
-    if (!st.regions.has(region)) return fail("missing-region", region);
-  }
-  return { ok: true, layout: { version: "1.0.0", root: raw.root as LayoutNode } };
+  const regionError = validateRegions(st.regions, mode);
+  if (regionError) return { ok: false, reason: regionError };
+  return { ok: true, layout: { version: "1.0.0", ...(mode ? { mode } : {}), root: raw.root as LayoutNode } };
 }
 
 export function selectLayout(schema: UiObjectSchema, available: LayoutAvailable): LayoutSelection {

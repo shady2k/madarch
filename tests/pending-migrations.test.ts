@@ -5,7 +5,7 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 function plugins(calls: string[]): Plugin[] {
   const provider: Plugin = {
-    manifest: { id: "p", requires: [], provides: ["source"] },
+    manifest: { version: "0.1.0", id: "p", requires: [], provides: [{ name: "source", version: "1.0.0" }] },
     migrations: [
       {
         id: "a",
@@ -18,7 +18,7 @@ function plugins(calls: string[]): Plugin[] {
     setup() {},
   };
   const consumer: Plugin = {
-    manifest: { id: "c", requires: ["source"], provides: [] },
+    manifest: { version: "0.1.0", id: "c", requires: [{ name: "source", version: "1.0.0" }], provides: [] },
     migrations: [
       {
         id: "b",
@@ -40,7 +40,10 @@ void test("recovery applies migrations that were blocked on an absent service", 
   assert.ok(consumer);
   const kernel = createKernel({
     plugins: [provider, consumer],
-    grants: { p: { provide: ["source"] }, c: { read: ["source"] } },
+    grants: {
+      p: { provide: [{ name: "source", version: "1.0.0" }] },
+      c: { read: [{ name: "source", version: "1.0.0" }] },
+    },
   });
   await kernel.start();
   assert.equal(kernel.health().ready, false);
