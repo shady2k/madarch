@@ -1,5 +1,6 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import type { UiBadgeProps, UiChoiceMenuProps, UiComponentContext } from "@madarch/contract-ui";
 import { edgeLabel, t, type RelationDirection, type RelationPresentation, type RelationSourceMap } from "./messages.ts";
 import type { RelatedLinkMap, ResolvedLink } from "./resolve-links.ts";
 
@@ -34,7 +35,11 @@ interface CardProps {
 
 function edgeLink(edge: EdgeRecord, links: RelatedLinkMap): ResolvedLink | undefined {
   return edge.targetHref
-    ? { href: edge.targetHref, title: edge.targetTitle ?? edge.targetId, owner: edge.targetOwner ?? "" }
+    ? {
+        href: edge.targetHref,
+        title: recordTitle(edge.targetOwner ?? "ui.relations", edge.targetTitle, edge.targetId),
+        owner: edge.targetOwner ?? "",
+      }
     : links.get(edge.targetId);
 }
 
@@ -52,37 +57,66 @@ function TargetDisplay(p: {
   }
   if (p.loading) return <span className="text-muted">{t("related-loading")}</span>;
   return (
-    <span className="text-muted" title={p.targetId} data-target-id={p.targetId}>
+    <span className="text-muted" data-target-id={p.targetId}>
       {t("related-unavailable")}
     </span>
   );
 }
 
+function UnlinkMenu({
+  context,
+  label,
+  onUnlink,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly onUnlink: () => void;
+}): ReactElement | null {
+  if (context.hasReactComponent?.("ui.choice-menu") === false) return null;
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  return (
+    <ChoiceMenu
+      label={label}
+      value=""
+      compactIcon="more-horizontal"
+      options={[{ value: "unlink", label }]}
+      onChange={(value) => {
+        if (value === "unlink") onUnlink();
+      }}
+    />
+  );
+}
+
+function EdgeListRow({ card, edge }: { readonly card: CardProps; readonly edge: EdgeRecord }): ReactElement {
+  const Badge = card.context.component<UiBadgeProps>("ui.badge");
+  const link = edgeLink(edge, card.links);
+  const detail = edge.note ?? edge.evidence;
+  return (
+    <li className="flex flex-wrap items-center gap-2">
+      <Badge>{edgeLabel(edge.relationType, card, link?.owner || undefined)}</Badge>
+      <TargetDisplay link={link} targetId={edge.targetId} loading={card.loading} />
+      {detail ? <span className="text-muted">{`— ${detail}`}</span> : null}
+      {card.canUnlink && card.onUnlink ? (
+        <UnlinkMenu
+          context={card.context}
+          label={card.unlinkLabel}
+          onUnlink={() => {
+            card.onUnlink?.(edge);
+          }}
+        />
+      ) : null}
+    </li>
+  );
+}
+
 export function EdgeListCard(p: CardProps): ReactElement | null {
   if (p.hideEmpty && !p.edges.length) return null;
-  const [Card, Badge, Button] = [
-    p.context.component("ui.card"),
-    p.context.component<UiBadgeProps>("ui.badge"),
-    p.context.component<UiButtonProps>("ui.button"),
-  ];
+  const Card = p.context.component("ui.card");
   const list = (
     <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
-      {p.edges.map((edge) => {
-        const link = edgeLink(edge, p.links);
-        const detail = edge.note ?? edge.evidence;
-        return (
-          <li key={edge.id} className="flex flex-wrap items-center gap-2">
-            <Badge>{edgeLabel(edge.relationType, p, link?.owner || undefined)}</Badge>
-            <TargetDisplay link={link} targetId={edge.targetId} loading={p.loading} />
-            {detail ? <span className="text-muted">{`— ${detail}`}</span> : null}
-            {p.canUnlink && p.onUnlink ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => p.onUnlink?.(edge)}>
-                {p.unlinkLabel}
-              </Button>
-            ) : null}
-          </li>
-        );
-      })}
+      {p.edges.map((edge) => (
+        <EdgeListRow key={edge.id} card={p} edge={edge} />
+      ))}
     </ul>
   );
   return (
