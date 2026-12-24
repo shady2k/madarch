@@ -15,6 +15,7 @@ const modeOf = (route?: readonly string[]): Mode => {
   const part = route?.[2];
   return part === "run" || part === "settings" ? part : "overview";
 };
+const fromOnboarding = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("onboarding") === "1";
 
 function History({ ctx, b, page, id }: ViewProps) {
   const Card = ctx.component("ui.card");
@@ -85,7 +86,7 @@ const doneFor = (props: ViewProps, mode: Mode) => {
   const prefix = props.ctx.route?.[0];
   if (!prefix) return undefined;
   return () => {
-    location.hash = hashHref(prefix, props.id);
+    location.hash = fromOnboarding() ? hashHref() : hashHref(prefix, props.id);
   };
 };
 function FailureAlert({ ctx, failed }: { readonly ctx: ViewProps["ctx"]; readonly failed: boolean }) {

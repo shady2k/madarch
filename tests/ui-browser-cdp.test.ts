@@ -82,14 +82,16 @@ interface MemoryWebServer {
   stop(): Promise<void>;
 }
 
-export function startMemoryWebServer(): Promise<MemoryWebServer> {
-  return startBrowserServer();
+export function startMemoryWebServer(extraEnv?: Readonly<Record<string, string>>): Promise<MemoryWebServer> {
+  return startBrowserServer(undefined, extraEnv);
 }
 
-export async function startBrowserServer(pgUrl?: string): Promise<MemoryWebServer> {
-  const port = await getFreePort();
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-browser-"));
-  const url = `http://127.0.0.1:${String(port)}`;
+function serverEnv(
+  port: number,
+  homeDir: string,
+  pgUrl: string | undefined,
+  extraEnv: Readonly<Record<string, string>> | undefined,
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MADARCH_GRAPH: "memory",
@@ -97,14 +99,25 @@ export async function startBrowserServer(pgUrl?: string): Promise<MemoryWebServe
     MADARCH_WEB_PORT: String(port),
     MADARCH_NO_OPEN: "1",
     MADARCH_HOME: homeDir,
+    ...extraEnv,
   };
   if (pgUrl) {
     env.MADARCH_PG_URL = pgUrl;
     delete env.MADARCH_GRAPH;
   } else delete env.MADARCH_PG_URL;
   delete env.MADARCH_HOST_ACCESS;
+  return env;
+}
+
+export async function startBrowserServer(
+  pgUrl?: string,
+  extraEnv?: Readonly<Record<string, string>>,
+): Promise<MemoryWebServer> {
+  const port = await getFreePort();
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-browser-"));
+  const url = `http://127.0.0.1:${String(port)}`;
   const proc = spawn(process.execPath, ["apps/madarch/src/main.ts", "serve", "--no-open"], {
-    env,
+    env: serverEnv(port, homeDir, pgUrl, extraEnv),
     stdio: ["ignore", "pipe", "pipe"],
   });
   await waitForHealth(url, Date.now() + 25_000);

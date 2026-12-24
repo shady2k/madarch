@@ -21,6 +21,8 @@
     ],
     "plugins": [
       "graph",
+      "source.git",
+      "source.worktree",
       "statement",
       "task",
       "requirement",

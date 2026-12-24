@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { record, type UiBadgeProps, type UiComponentContext, type UiEventsProps } from "@madarch/contract-ui";
+import {
+  record,
+  type UiAlertProps,
+  type UiBadgeProps,
+  type UiComponentContext,
+  type UiEventsProps,
+} from "@madarch/contract-ui";
 import { num, parseHomeConfig, smap, str, strOf, type HomeConfig } from "./config.ts";
 import { bodySections, combinedItems, has, loadHome, type HomeData, type SectionData } from "./data.ts";
 import { FirstRun } from "./first-run.tsx";
@@ -81,6 +87,18 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
   }
   return group(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
+function FillProgress({ context }: { readonly context: UiComponentContext }) {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return (
+    <Alert title={t("fill-progress-title")} data-testid="fill-progress">
+      {t("fill-progress-description")}
+    </Alert>
+  );
+}
+function MapPanel(props: Props & { readonly running: boolean }) {
+  if (!props.data.empty) return <ProjectMap {...props} />;
+  return props.running ? <FillProgress context={props.context} /> : <FirstRun context={props.context} />;
+}
 function HomePage(props: Props & { readonly running: boolean }) {
   const { context, data } = props;
   const [Header, Tabs, Badge] = [
@@ -106,15 +124,7 @@ function HomePage(props: Props & { readonly running: boolean }) {
       <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
       <Header titleScale="project" title={data.project ? t("project-map") : data.title} actions={actions} />
       <div role="tabpanel" aria-label={label}>
-        {tab === "map" ? (
-          data.empty && !props.running ? (
-            <FirstRun context={context} />
-          ) : (
-            <ProjectMap {...props} />
-          )
-        ) : (
-          <Activity {...props} changes={tab === "changes"} />
-        )}
+        {tab === "map" ? <MapPanel {...props} /> : <Activity {...props} changes={tab === "changes"} />}
       </div>
     </div>
   );
