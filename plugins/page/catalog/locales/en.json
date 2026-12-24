@@ -1,4 +1,5 @@
 {
+  "schema-column-format": "Field type",
   "all-areas": "All areas",
   "area-other": "Other",
   "area-summary": "{{types}} · {{records}}",

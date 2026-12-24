@@ -24,6 +24,7 @@ import {
   labelOf,
   ruleDescription,
   runStatusOf,
+  runTitle,
   statusText,
   workflowTitle,
   type Bindings,
@@ -209,9 +210,10 @@ function runRowControls(
 }
 function buildRunsView(ctx: UiComponentContext, b: Bindings, page: Page, shown: readonly Row[]): UiCollectionViewProps {
   const byId = new Map(shown.map((r) => [fText(r, b.runFields?.id), r]));
+  const rulesById = new Map((page.data?.rules ?? []).map((r) => [fText(r, b.ruleFields?.id), r]));
   const rows = shown.map((row) => ({
     id: fText(row, b.runFields?.id),
-    name: fText(row, b.runFields?.name),
+    name: runTitle(row, rulesById.get(fText(row, b.runFields?.ruleId)), b),
     status: statusText(b, runStatusOf(b, row)),
     startedAt: formatDate(fText(row, b.runFields?.startedAt)),
   }));
@@ -302,19 +304,19 @@ function ErrorToast({ ctx, page }: { readonly ctx: UiComponentContext; readonly 
   if (!page.failed) return null;
   const [Alert, Button] = [ctx.component<UiAlertProps>("ui.alert"), ctx.component<UiButtonProps>("ui.button")];
   return (
-    <div
+    <Alert
       data-testid="automation-toast"
       className="fixed bottom-4 right-4 z-[4000] max-w-md shadow-[var(--shadow-medium)]"
+      variant="problem"
+      title={t("write-error")}
     >
-      <Alert variant="problem" title={t("write-error")}>
-        <div className="flex items-start justify-between gap-3">
-          <span>{page.errorReason ?? t("write-error")}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={page.dismissError} aria-label={t("close")}>
-            ×
-          </Button>
-        </div>
-      </Alert>
-    </div>
+      <div className="flex items-start justify-between gap-3">
+        <span>{page.errorReason ?? t("write-error")}</span>
+        <Button type="button" variant="ghost" size="sm" onClick={page.dismissError} aria-label={t("close")}>
+          ×
+        </Button>
+      </div>
+    </Alert>
   );
 }
 function AutomationList({ ctx, b, page }: { ctx: UiComponentContext; b: Bindings | undefined; page: Page }) {

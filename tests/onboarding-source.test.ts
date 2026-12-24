@@ -2,6 +2,9 @@ import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { FirstRun } from "../plugins/page/home/src/first-run.tsx";
 import { Connections } from "../plugins/page/sources/src/connections.tsx";
@@ -205,10 +208,19 @@ async function mountView(render: () => HTMLElement): Promise<HTMLElement> {
   return host;
 }
 
+const collectionLookup = createComponentLookup(
+  new Map([
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: Table, framework: "react" }],
+  ]),
+);
+
 function connectedContext(invoke: UiComponentContext["invoke"]): UiComponentContext {
   const base = makeAutomationsContext([], invoke);
   return {
     ...base,
+    component: (id: string) =>
+      id === "ui.collection-view" || id === "ui.table" ? collectionLookup(id) : base.component(id),
     operations: [
       ...base.operations,
       { name: "connections.connect", owner: "connections", description: "Connect source" },
@@ -247,8 +259,8 @@ async function assertFillLaunch(invoke: UiComponentContext["invoke"]) {
   }
 }
 
-function assertSourceCardFill(sources: HTMLElement) {
-  const card = sources.querySelector<HTMLElement>("section.ui-card");
+function assertSourceCollectionFill(sources: HTMLElement) {
+  const card = sources.querySelector<HTMLElement>('[data-testid="collection-view"]');
   assert.ok(card);
   assert.match(card.textContent, /Demo source/);
   const fill = [...card.querySelectorAll<HTMLAnchorElement>("a")].find((link) => link.textContent.trim() === "Fill…");
@@ -261,7 +273,7 @@ function assertSourceCardFill(sources: HTMLElement) {
   assert.ok(disconnect);
 }
 
-void test("connected source offers fill on the home first-run card and on the source card", async () => {
+void test("connected source offers fill on the home first-run card and in the source collection", async () => {
   const calls: { op: string; input: unknown }[] = [];
   const invoke = repliesInvoke(
     {
@@ -286,7 +298,7 @@ void test("connected source offers fill on the home first-run card and on the so
   location.hash = "#sources";
   const sources = await mountView(() => mountReactComponent(Connections, { ...context, route: ["sources"] }));
   try {
-    assertSourceCardFill(sources);
+    assertSourceCollectionFill(sources);
   } finally {
     sources.remove();
     location.hash = "";

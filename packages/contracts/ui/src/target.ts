@@ -1,5 +1,6 @@
 import { resolveObjectBinding } from "./object.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
+import type { ViewSpec } from "@madarch/contract-object";
 import type { ObjectRef, RelationScope } from "@madarch/contract-object";
 
 export type UiTarget =
@@ -22,6 +23,14 @@ export interface UiTabState {
   readonly view?: string;
   readonly search?: string;
   readonly scrollTop?: number;
+  readonly collection?: {
+    readonly scrollTop?: number;
+    readonly search: string;
+    readonly offset: number;
+    readonly viewKey?: string;
+    readonly settings?: ViewSpec;
+    readonly active?: ObjectRef;
+  };
   readonly filters?: Readonly<Record<string, string>>;
 }
 

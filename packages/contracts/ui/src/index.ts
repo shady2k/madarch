@@ -201,6 +201,7 @@ export type {
   ViewDisplayMode,
   ViewSpec,
 } from "@madarch/contract-object";
+export { staticCollection } from "./collection-view.ts";
 export type {
   UiCollectionRowControls,
   UiCollectionViewProps,
@@ -213,7 +214,13 @@ export type {
   UiViewSelectorProps,
   UiViewToolsProps,
 } from "./collection-view.ts";
-export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export {
+  catalogTypeLocation,
+  DEFAULT_COLLECTION_VIEW,
+  navigationViewHref,
+  navigationViewLabel,
+  readNavigationViews,
+} from "./navigation.ts";
 export type {
   UiNavigationPinScope,
   UiNavigationStorage,

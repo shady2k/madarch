@@ -104,6 +104,7 @@ export interface LoadedObjectModel {
   readonly outgoing: unknown;
   readonly incoming: unknown;
   readonly translation: ObjectTranslationState;
+  readonly sourceOperation?: string;
 }
 
 function selfEmbed(
@@ -154,7 +155,9 @@ function assembleModel(
   const { schema, entity, rawSchema, dObj } = parsed;
   const rawRev = entity["version"];
   const revision = typeof rawRev === "number" && Number.isFinite(rawRev) ? rawRev : 0;
+  const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
   return {
+    ...(typeof source === "string" ? { sourceOperation: source } : {}),
     binding,
     prefix: binding.detail.operation.replace(/\.get$/, ""),
     rawEntity: entity,

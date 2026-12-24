@@ -47,5 +47,10 @@
   "translation-stale": "Outdated translation — original ({{lang}})",
   "unavailable": "Unavailable",
   "update-conflict": "Object was modified by another request. Reload and try again.",
-  "update-failed": "Failed to save changes."
+  "update-failed": "Failed to save changes.",
+  "create": "Create",
+  "query-settings": "Query settings",
+  "create-failed": "Could not create the record. Check the fields and try again.",
+  "about-view": "About view",
+  "close": "Close"
 }

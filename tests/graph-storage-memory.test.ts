@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
@@ -8,7 +8,7 @@ import { verifyGraphStorageContract } from "./graph-storage-suite.ts";
 
 const MEMORY_GRANTS = {
   "graph-storage-memory": { read: [], provide: [graphStorage] },
-  "system.graph": { read: [graphStorage], provide: [graph] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
 } as const;
 
 void test("graph-storage-memory satisfies the shared graphStorage contract", async () => {

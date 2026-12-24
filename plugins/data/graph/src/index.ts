@@ -1,5 +1,5 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graph, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
+import { graph, GRAPH_EVENTS, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
 import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
 import { isVisible } from "./placement.ts";
@@ -76,7 +76,12 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
   };
 }
 export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({
-  manifest: { version: "0.1.0", id: "system.graph", requires: [graphStorage], provides: [graph] },
+  manifest: {
+    version: "0.1.0",
+    id: "system.graph",
+    requires: [graphStorage],
+    provides: [{ ...graph, extensions: GRAPH_EVENTS }],
+  },
   setup(ctx) {
     const store = ctx.get(graphStorage);
     if (store) ctx.provide(graph, createBackend(store, allows));

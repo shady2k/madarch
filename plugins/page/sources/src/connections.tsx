@@ -3,6 +3,8 @@ import {
   fillTarget,
   record,
   showToast,
+  staticCollection,
+  type UiCollectionViewProps,
   type UiAlertProps,
   type UiButtonProps,
   type UiChoiceMenuProps,
@@ -10,6 +12,7 @@ import {
   type UiFieldLabelProps,
   type UiFormProps,
   type UiInputProps,
+  type UiRowAction,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
 import { localization } from "@madarch/contract-i18n";
@@ -132,48 +135,66 @@ export function Connections({ context }: { context: UiComponentContext }) {
           </Button>
         ))}
       {state.rows?.length === 0 && <Alert>{t("empty")}</Alert>}
-      {state.rows?.map((row) => (
-        <SourceCard key={text(row.id)} context={context} state={state} row={row} />
-      ))}
+      {state.rows?.length ? <SourceCollection context={context} state={state} rows={state.rows} /> : null}
     </>
   );
 }
-function SourceCard({
+
+function sourceRows(rows: NonNullable<State["rows"]>, { types }: State) {
+  return rows.map((row) => ({
+    id: text(row.id),
+    title: text(row.displayName),
+    meta: [
+      translated(types.find(({ id }) => id === row.connectorId)?.displayNames),
+      text(row.branch),
+      text(row.commit),
+      text(row.remoteAddress),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    alternatives: Array.isArray(row.alternatives)
+      ? row.alternatives.filter((value): value is string => typeof value === "string").join(", ")
+      : "",
+  }));
+}
+
+function sourceActions(context: UiComponentContext, state: State, id: unknown): readonly UiRowAction[] {
+  const fill = fillTarget(context);
+  const result: UiRowAction[] = [];
+  if (fill) result.push({ id: "fill", label: t("fill"), href: fill, variant: "default" });
+  if (has(context, actions.remove))
+    result.push({
+      id: "disconnect",
+      label: t("disconnect"),
+      disabled: state.busy,
+      onClick: () => {
+        void state.write(actions.remove, { id });
+      },
+    });
+  return result;
+}
+
+function SourceCollection({
   context,
   state,
-  row,
+  rows,
 }: {
   context: UiComponentContext;
   state: State;
-  row: Record<string, unknown>;
+  rows: NonNullable<State["rows"]>;
 }) {
-  const Card = context.component("ui.card");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const Alert = context.component<UiAlertProps>("ui.alert");
-  const title = translated(state.types.find(({ id }) => id === row.connectorId)?.displayNames);
-  const meta = [title, text(row.branch), text(row.commit), text(row.remoteAddress)].filter(Boolean).join(" · ");
-  const nested = Array.isArray(row.alternatives) && row.alternatives.length > 0;
-  const fill = fillTarget(context);
-  const remove = has(context, actions.remove);
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   return (
-    <Card
-      title={text(row.displayName)}
-      meta={meta}
-      content={
-        nested ? (
-          <Alert>
-            {t("nested")} {(row.alternatives as string[]).join(", ")}
-          </Alert>
-        ) : undefined
-      }
-      actions={
-        fill || remove ? (
-          <>
-            {fill ? <Button href={fill}>{t("fill")}</Button> : null}
-            {remove ? <RemoveButton context={context} state={state} id={row.id} /> : null}
-          </>
-        ) : undefined
-      }
+    <Collection
+      {...staticCollection({ entityKind: "page", id: "sources" }, sourceRows(rows, state), [
+        { key: "title", label: t("title") },
+      ])}
+      rowControls={(row) => ({
+        subtitle: [text(row.meta), row.alternatives ? `${t("nested")} ${text(row.alternatives)}` : ""]
+          .filter(Boolean)
+          .join(" · "),
+        actions: sourceActions(context, state, row.id),
+      })}
     />
   );
 }
@@ -279,32 +300,16 @@ function Location({
   const Label = context.component<UiFieldLabelProps>("ui.field-label");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Label stacked {...(error && { error: { id: errorId, message: error } })}>
+    <Label stacked {...(error ? { error: { id: errorId, message: error } } : {})}>
       {field}
       <Input
         value={value}
         disabled={busy}
-        {...(error && { "aria-invalid": true, "aria-describedby": errorId })}
+        {...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
         onChange={(e) => {
           change(e.target.value);
         }}
       />
     </Label>
-  );
-}
-
-function RemoveButton({ context, state, id }: { context: UiComponentContext; state: State; id: unknown }) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      disabled={state.busy}
-      onClick={() => {
-        void state.write(actions.remove, { id });
-      }}
-    >
-      {t("disconnect")}
-    </Button>
   );
 }

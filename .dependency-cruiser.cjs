@@ -107,9 +107,11 @@ module.exports = {
     ),
     pb("plugin-api-self-contained", "packages/plugin-api"),
     err(
-      "kernel-only-plugin-api",
+      "kernel-only-sdk-and-queue-contract",
       { path: K },
-      { pathNot: `^(${own("packages/kernel")}|${API}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$)` },
+      {
+        pathNot: `^(${own("packages/kernel")}|${API}|${C("queue")}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$)`,
+      },
     ),
     ...CONTRACTS.map(([n, x]) =>
       pb(

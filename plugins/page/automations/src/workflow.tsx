@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   hashHref,
   type OperationDispatch,
@@ -17,7 +18,7 @@ const modeOf = (route?: readonly string[]): Mode => {
 };
 const fromOnboarding = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("onboarding") === "1";
 
-function History({ ctx, b, page, id }: ViewProps) {
+function History({ ctx, b, page, id, rule }: ViewProps & { readonly rule: Row }) {
   const Card = ctx.component("ui.card");
   const runs = page.data?.runs.filter((run) => fText(run, b.runFields?.ruleId) === id) ?? [];
   const rows = runs.map((row) => ({
@@ -25,6 +26,7 @@ function History({ ctx, b, page, id }: ViewProps) {
     content: (
       <RunRow
         row={row}
+        rule={rule}
         ctx={ctx}
         b={b}
         pending={page.pending}
@@ -158,12 +160,15 @@ export function WorkflowPage(props: ViewProps) {
   const mode = modeOf(ctx.route);
   const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
   const title = rule ? workflowTitle(rule, b) : t("title");
+  const heading = headerTitle(title, mode);
+  const tabKey = ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
+  useEffect(() => {
+    if (!ctx.setPageTitle) return;
+    ctx.setPageTitle(tabKey, heading);
+  }, [ctx.setPageTitle, tabKey, heading]);
   return (
     <>
-      <Header
-        title={headerTitle(title, mode)}
-        actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />}
-      />
+      <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
       <WorkflowContent props={props} rule={rule} mode={mode} />
     </>
   );

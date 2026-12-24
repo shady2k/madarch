@@ -78,8 +78,8 @@ const SUBSET_CASES = [
   {
     tag: "directory",
     kinds: ["code.directory"],
-    present: ["directory.list"],
-    absent: ["repository.list", "file.list", "symbol.list"],
+    present: ["repository.list", "directory.list"],
+    absent: ["file.list", "symbol.list"],
   },
 ] as const;
 serveTest("ALX-5452: fill.run with kinds=[code.directory, code.file] retains owner repository", async () => {

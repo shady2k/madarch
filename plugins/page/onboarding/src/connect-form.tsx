@@ -68,13 +68,13 @@ function LocationField({
   const errorId = useId();
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Label stacked {...(error && { error: { id: errorId, message: error } })}>
+    <Label stacked {...(error ? { error: { id: errorId, message: error } } : {})}>
       {label}
       <Input
         data-testid="onboarding-source-location"
         value={value}
         disabled={busy}
-        {...(error && { "aria-invalid": true, "aria-describedby": errorId })}
+        {...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
         onChange={(event) => {
           change(event.target.value);
         }}
