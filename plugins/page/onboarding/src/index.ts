@@ -19,6 +19,7 @@ export function createOnboarding() {
         id: "onboarding",
         title: t("onboarding"),
         locales: pageLocales,
+        route: { prefix: "onboarding" },
         defaultRoute: {
           priority: 10,
           when: { operation: "workspace.current", select: "workspace", exists: false },

@@ -6,8 +6,10 @@ import { operations, type OperationProvider, type OperationSpec } from "../packa
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
+import { operationSchemas } from "../plugins/entity/use-case/src/update.operation-schemas.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
 const TOKEN = `client.${"a".repeat(43)}`;
@@ -47,28 +49,36 @@ const store: AuthStore = {
   revokeOAuthToken: fail,
 };
 const storePlugin: Plugin = {
-  manifest: { id: "test-auth-store", requires: [], provides: [authStore.name] },
+  manifest: { version: "0.1.0", id: "test-auth-store", requires: [], provides: [authStore] },
   setup: (ctx) => void ctx.provide(authStore, store),
 };
-const schema = { parse: (input: unknown) => input ?? {} };
+const schema = { type: "object", additionalProperties: false } as const;
 const spec = (name: string, mode: "read" | "write", permission: string, handler?: OperationSpec["handler"]) => ({
   name,
   description: name,
   mode,
   permission,
   inputSchema: schema,
+  optionalInput: true as const,
   handler: handler ?? (() => Promise.resolve("ok")),
 });
 const taskToken: ServiceToken<OperationProvider> = { name: "task.operations", version: "1.0.0" };
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.operations", version: "1.0.0" };
 const provider = (token: ServiceToken<OperationProvider>, owner: string, prefix: string, list: OperationSpec[]) =>
   ({
-    manifest: { id: owner, requires: [], provides: [token.name] },
+    manifest: { version: "0.1.0", id: owner, requires: [], provides: [token] },
     setup: (ctx) => void ctx.provide(token, { owner, prefix, operations: list }),
   }) satisfies Plugin;
 let writes = 0;
+let reads = 0;
 const task = [
-  spec("task.list", "read", "task.read", () => Promise.resolve({ items: ["task-1"] })),
+  {
+    ...spec("task.list", "read", "task.read", () => {
+      reads += 1;
+      return Promise.resolve({ items: ["task-1"] });
+    }),
+    inputSchema: operationSchemas[0],
+  } satisfies OperationSpec,
   spec("task.create", "write", "task.write", () => {
     writes += 1;
     return Promise.resolve({ id: "task-new" });
@@ -110,24 +120,26 @@ beforeAll(async () => {
     origin,
     mcpScope: () => ({ workspaceId: "ws-a", revision: "1" }),
   };
+  const validator = createContractValidator({ mode: "strict" });
   kernel = createKernel({
+    interceptServiceCall: validator.interceptServiceCall,
     plugins: [
       storePlugin,
       createLocalAuth(),
       createMcp(),
       provider(taskToken, "task-owner", "task", task),
       provider(adrToken, "adr-owner", "adr", adr),
-      createOperations({ host, providers: bindings }),
+      createOperations({ host, providers: bindings, validator }),
       createWeb(webHost, [], false, true),
     ],
     grants: {
-      "test-auth-store": { read: [], provide: [authStore.name] },
-      "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
-      mcp: { read: [], provide: [mcp.name] },
-      "task-owner": { read: [], provide: [taskToken.name] },
-      "adr-owner": { read: [], provide: [adrToken.name] },
-      operations: { read: [taskToken.name, adrToken.name], provide: [operations.name] },
-      web: { read: [operations.name, auth.name, mcp.name], provide: [] },
+      "test-auth-store": { read: [], provide: [authStore] },
+      "auth-local": { read: [authStore], provide: [auth, authOperations] },
+      mcp: { read: [], provide: [mcp] },
+      "task-owner": { read: [], provide: [taskToken] },
+      "adr-owner": { read: [], provide: [adrToken] },
+      operations: { read: [taskToken, adrToken], provide: [operations] },
+      web: { read: [operations, auth, mcp], provide: [] },
     },
   });
   await kernel.start();
@@ -150,8 +162,8 @@ const rpc = (method: string, params?: object, token: string | null = TOKEN, head
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
 type Result = { result?: { tools?: { name: string }[]; structuredContent?: unknown; isError?: boolean } };
-const invoke = async (name: string) => {
-  const res = await rpc("tools/call", { name: "operations.invoke", arguments: { name, input: {} } });
+const invoke = async (name: string, input: unknown = {}) => {
+  const res = await rpc("tools/call", { name: "operations.invoke", arguments: { name, input } });
   return { status: res.status, body: (await res.json()) as Result };
 };
 
@@ -194,13 +206,21 @@ test("lists tools and calls scoped operations through MCP", async () => {
 });
 
 test("restricts client operations by grant actions and types", async () => {
-  const allowed = await invoke("task.list");
+  const allowed = await invoke("task.list", { id: "one", requestId: "one", patch: {} });
   expect(allowed.status).toBe(200);
   expect(allowed.body.result?.isError).toBeUndefined();
   expect(allowed.body.result?.structuredContent).toEqual({ items: ["task-1"] });
   expect((await invoke("task.create")).body.result?.isError).toBe(true);
   expect((await invoke("adr.list")).body.result?.isError).toBe(true);
   expect(writes).toBe(0);
+});
+
+test("rejects extra input on an authorized strict MCP call before the handler", async () => {
+  const before = reads;
+  const rejected = await invoke("task.list", { id: "one", requestId: "one", patch: { unexpected: true } });
+  expect(rejected.status).toBe(200);
+  expect(rejected.body.result?.isError).toBe(true);
+  expect(reads).toBe(before);
 });
 
 test("grants writes only within allowed actions and types", async () => {

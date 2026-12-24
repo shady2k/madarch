@@ -23,6 +23,25 @@ function queueRun(svc: Storage): AutomationStore["queueRun"] {
         !(await tx.query(SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)])).rows.length
       )
         return true;
+      if (run.audit)
+        await svc.eventLog?.append(handle, [
+          {
+            id: `automation-queued:${run.runId}`,
+            workspaceId: run.workspaceId,
+            topic: "automation.queued",
+            entityType: "automation.run",
+            entityId: run.runId,
+            summary: run.name,
+            audit: run.audit,
+            payload: {
+              ruleId: run.ruleId,
+              ruleRevision: run.ruleRevision,
+              trigger: run.trigger,
+              safeParams: run.safeParams,
+            },
+            occurredAt: run.queuedAt ?? run.startedAt,
+          },
+        ]);
       await stage(handle);
       return true;
     });
@@ -72,7 +91,7 @@ function createStore(svc: Storage): AutomationStore {
 
 export function createPostgresAutomationStorage(): Plugin {
   return {
-    manifest: { id: "automation-storage-postgres", requires: [storage.name], provides: [automationStore.name] },
+    manifest: { version: "0.1.0", id: "automation-storage-postgres", requires: [storage], provides: [automationStore] },
     async setup(ctx) {
       const svc = ctx.get(storage);
       if (!svc) throw new Error("Storage service unavailable");

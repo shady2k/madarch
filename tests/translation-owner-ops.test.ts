@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import {
   operations,
   type OperationContext,
   type OperationProvider,
   type OperationSpec,
   type Operations,
+  operationRegistry,
 } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -16,19 +18,20 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTranslation, translation } from "../plugins/platform/translation/src/index.ts";
 import { createOwnerGraphPort } from "../plugins/platform/translation/src/owner-port.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 
 const taskOps: ServiceToken<OperationProvider> = { name: "task.fixture.ops", version: "1.0.0" };
-const parse = (raw: unknown) => raw ?? {};
 const schemaOp: OperationSpec = {
   name: "task.schema",
   description: "Task schema",
   permission: "task.read",
   mode: "read",
-  inputSchema: { parse },
+  inputSchema: emptySchema,
+  optionalInput: true,
   handler: () => Promise.resolve({ translatableFields: ["title", "description"] }),
 };
 const taskPlugin: Plugin = {
-  manifest: { id: "task-fixture", requires: [], provides: [taskOps.name] },
+  manifest: { version: "0.1.0", id: "task-fixture", requires: [], provides: [taskOps] },
   setup: (ctx) => {
     ctx.provide(taskOps, { owner: "task", prefix: "task", operations: [schemaOp] });
   },
@@ -51,6 +54,24 @@ function host(permissions: string[]) {
     subscribe: () => () => {},
   };
 }
+const grants = {
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": {
+    read: [graphStorage],
+    provide: [graph],
+  },
+  "graph-operations": { read: [graph], provide: [graphOperations] },
+  "events-operations": {
+    read: [graph, operationRegistry, translation],
+    provide: [],
+  },
+  "task-fixture": { read: [], provide: [taskOps] },
+  translation: { read: [], provide: [translation] },
+  operations: {
+    read: [graphOperations, taskOps],
+    provide: [operations, operationRegistry],
+  },
+};
 function testKernel(h: ReturnType<typeof host>) {
   return createKernel({
     plugins: [
@@ -67,6 +88,7 @@ function testKernel(h: ReturnType<typeof host>) {
         ownerPrefixes: ["task"],
       }),
       createOperations({
+        validator: createContractValidator(),
         host: h,
         providers: [
           { token: graphOperations, owner: "graph-operations", prefix: "graph" },
@@ -75,15 +97,7 @@ function testKernel(h: ReturnType<typeof host>) {
         allowRegistration: true,
       }),
     ],
-    grants: {
-      "graph-storage-memory": { read: [], provide: ["graph.storage"] },
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry", translation.name], provide: [] },
-      "task-fixture": { read: [], provide: [taskOps.name] },
-      translation: { read: [], provide: [translation.name] },
-      operations: { read: [graphOperations.name, taskOps.name], provide: ["operations", "operations.registry"] },
-    },
+    grants,
   });
 }
 async function withOps<T>(
@@ -121,11 +135,15 @@ const writeInput = (overrides: Record<string, unknown> = {}) => ({
   fields: { title: field },
   ...overrides,
 });
+function legacyWriteInput() {
+  const { locale, ...write } = writeInput();
+  return { ...write, lang: locale.toUpperCase(), fields: { title: { ...field, sourceLang: "en", lang: locale } } };
+}
 void test("owner translation ops register and write/read overlays through the graph owner", async () => {
   await withOps(["task.read", "task.write"], [TASK], async (ops) => {
     assert.ok(ops.list().includes("task.translation.read"));
     assert.ok(ops.list().includes("task.translation.write"));
-    const write1 = (await ops.invoke("task.translation.write", writeInput())) as { outcome: string };
+    const write1 = (await ops.invoke("task.translation.write", legacyWriteInput())) as { outcome: string };
     assert.equal(write1.outcome, "committed");
     const read = (await ops.invoke("task.translation.read", { id: "t1", locale: "ru" })) as {
       revision: number;

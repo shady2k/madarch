@@ -85,11 +85,16 @@ export async function resolveRelatedLinks(
   if (!unique.length || signal.aborted) return links;
   const ops = context.operations.filter(isDetailOp);
   if (!ops.length) return links;
-  const entries = await Promise.all(
-    unique.map(async (id) => [id, await resolveOne(context, ops, id, signal)] as const),
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, unique.length) }, async () => {
+      while (!signal.aborted) {
+        const id = unique[next++];
+        if (id === undefined) return;
+        const link = await resolveOne(context, ops, id, signal);
+        if (link) links.set(id, link);
+      }
+    }),
   );
-  for (const [id, link] of entries) {
-    if (link) links.set(id, link);
-  }
   return links;
 }

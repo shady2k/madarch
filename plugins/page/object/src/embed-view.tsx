@@ -1,6 +1,11 @@
+import { messages } from "@madarch/contract-i18n";
 import { useState, type ReactElement } from "react";
 import {
   resolveObjectBinding,
+  DEFAULT_COLLECTION_VIEW,
+  readNavigationViews,
+  navigationViewLabel,
+  type ViewSpec,
   targetHref,
   type ObjectRef,
   type RowFieldMeta,
@@ -120,16 +125,21 @@ function EmbedRowsView(p: {
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly parentRef?: ObjectRef;
   readonly rowsOpName: string;
+  readonly initialSettings?: ViewSpec | undefined;
   readonly viewsOpName?: string;
   readonly saveOpName?: string;
 }): ReactElement {
+  const target = p.context.activeTarget;
+  const scope = target?.kind === "object" ? target.relationScope : undefined;
   const state = useEmbedData({
     context: p.context,
     source: p.item.ref.source,
-    ...(p.parentRef ? { contextRef: p.parentRef } : {}),
-    ...(p.item.ref.view ? { initialView: p.item.ref.view } : {}),
+    relationScope: p.item.id === "self-embed" ? scope : undefined,
+    contextRef: p.parentRef,
+    initialView: p.item.ref.view,
     rowsOpName: p.rowsOpName,
-    ...(p.viewsOpName ? { viewsOpName: p.viewsOpName } : {}),
+    initialSettings: p.initialSettings,
+    viewsOpName: p.viewsOpName,
   });
   if (state.error) {
     const Alert = p.context.component<UiAlertProps>("ui.alert");
@@ -148,21 +158,53 @@ function EmbedRowsView(p: {
   );
 }
 
-export function EmbedItemView(p: {
+type EmbedItemProps = {
   readonly context: UiComponentContext;
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly parentRef?: ObjectRef;
-}): ReactElement {
-  const { rowsOp, viewsOp, saveOp } = findRoleOps(p.context, p.item.ref.source.entityKind);
-  if (!rowsOp) return <EmbedFallbackLink context={p.context} item={p.item} />;
+};
+
+function namedView(context: UiComponentContext, operation: string | undefined) {
+  if (!operation) return undefined;
+  const target = context.activeTarget;
+  const key = target?.kind === "object" ? (target.view ?? DEFAULT_COLLECTION_VIEW) : DEFAULT_COLLECTION_VIEW;
+  return readNavigationViews(context.pages)
+    .get(operation)
+    ?.find((candidate) => candidate.key === key);
+}
+
+function NamedViewPin({
+  context,
+  operation,
+  view,
+}: {
+  readonly context: UiComponentContext;
+  readonly operation: string | undefined;
+  readonly view: ReturnType<typeof namedView>;
+}): ReactElement | null {
+  if (!operation || !view || !context.hasReactComponent?.("nav.sidebar.pin")) return null;
+  const presentation = navigationViewLabel(context.pages, view.labelKey);
+  const label = presentation ? messages(presentation.namespace, presentation.locales)(view.labelKey) : view.labelKey;
+  const Pin = context.component("nav.sidebar.pin");
+  return <Pin operation={operation} view={view.key} label={label} />;
+}
+
+export function EmbedItemView({ context, item, parentRef }: EmbedItemProps): ReactElement {
+  const { rowsOp, viewsOp, saveOp } = findRoleOps(context, item.ref.source.entityKind);
+  if (!rowsOp) return <EmbedFallbackLink context={context} item={item} />;
+  const view = namedView(context, item.navigationOperation);
   return (
-    <EmbedRowsView
-      context={p.context}
-      item={p.item}
-      rowsOpName={rowsOp.name}
-      {...(viewsOp ? { viewsOpName: viewsOp.name } : {})}
-      {...(saveOp ? { saveOpName: saveOp.name } : {})}
-      {...(p.item.id !== "self-embed" && p.parentRef ? { parentRef: p.parentRef } : {})}
-    />
+    <>
+      <NamedViewPin context={context} operation={item.navigationOperation} view={view} />
+      <EmbedRowsView
+        context={context}
+        item={item}
+        rowsOpName={rowsOp.name}
+        initialSettings={view?.settings}
+        {...(viewsOp ? { viewsOpName: viewsOp.name } : {})}
+        {...(saveOp ? { saveOpName: saveOp.name } : {})}
+        {...(item.id !== "self-embed" && parentRef ? { parentRef } : {})}
+      />
+    </>
   );
 }
