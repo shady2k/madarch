@@ -1,7 +1,9 @@
 import type { ReactElement } from "react";
 import {
   hashHref,
+  navLinkProps,
   resolveNavigationPages,
+  SIDEBAR_CLASSES,
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -13,27 +15,7 @@ import { t } from "./messages.ts";
 
 type NavPage = NonNullable<UiComponentContext["pages"]>[number];
 
-const LINK_ACTIVE = "nav-link nav-current";
-const LINK_IDLE = "nav-link";
-const HOME_ACTIVE = "nav-link nav-current my-px";
-const HOME_IDLE = "nav-link my-px";
-
-export function navLinkProps(
-  href: string,
-  active: boolean,
-  size: UiButtonProps["size"],
-  className: string,
-  onNavigate?: () => void,
-): UiButtonProps {
-  return {
-    variant: "nav",
-    ...(size !== undefined ? { size } : {}),
-    href,
-    className,
-    ...(active ? { "aria-current": "page" as const } : {}),
-    ...(onNavigate ? { onClick: onNavigate } : {}),
-  };
-}
+const { linkActive: LINK_ACTIVE, linkIdle: LINK_IDLE, itemActive: HOME_ACTIVE, itemIdle: HOME_IDLE } = SIDEBAR_CLASSES;
 
 export function GroupToggle({
   context,
@@ -137,12 +119,14 @@ function PageLinkRow({
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <Button {...navLinkProps(item.href, active, "default", active ? LINK_ACTIVE : LINK_IDLE, onNavigate)}>
-      <Icon name={item.page.nav?.icon ?? "file-text"} size={16} className="shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{item.page.title ?? item.page.id}</span>
-      <PageCountBadge context={context} {...(total !== undefined ? { total } : {})} />
+    <Button
+      {...navLinkProps(item.href, active, "default", active ? LINK_ACTIVE : LINK_IDLE, onNavigate)}
+      icon={item.page.nav?.icon ?? "file-text"}
+      iconTone="default"
+      trailing={<PageCountBadge context={context} {...(total !== undefined ? { total } : {})} />}
+    >
+      {item.page.title ?? item.page.id}
     </Button>
   );
 }
@@ -157,21 +141,20 @@ function HomeLink({
   readonly onNavigate?: (() => void) | undefined;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <Button {...navLinkProps("#", isHome, "sm", isHome ? HOME_ACTIVE : HOME_IDLE, onNavigate)}>
-      <Icon name="home" size={16} className="shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate">{t("home")}</span>
+    <Button
+      {...navLinkProps("#", isHome, "sm", isHome ? HOME_ACTIVE : HOME_IDLE, onNavigate)}
+      icon="home"
+      iconTone="muted"
+    >
+      {t("home")}
     </Button>
   );
 }
 
 function BottomLinks({ links }: { readonly links: readonly ReactElement[] }): ReactElement {
   return (
-    <div
-      className="nav-bottom-group mt-auto flex shrink-0 flex-col gap-0.5 border-t border-line pt-2"
-      data-section="bottom"
-    >
+    <div className={SIDEBAR_CLASSES.bottom} data-section="bottom">
       {links}
     </div>
   );

@@ -23,6 +23,9 @@ function stripCustomProps(raw: UiButtonProps) {
     variant: _v,
     size: _s,
     fit: _f,
+    icon: _icon,
+    iconTone: _iconTone,
+    trailing: _trailing,
     disabled: _d,
     disabledReason: _dr,
     className: _c,
@@ -36,7 +39,7 @@ function stripCustomProps(raw: UiButtonProps) {
     ref: _ref,
     ...rest
   } = raw;
-  void [_copy, _v, _s, _f, _d, _dr, _c, _t, _ad, _href, _ref];
+  void [_copy, _v, _s, _f, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
   return { children, type, target, rel, rest };
 }
 
@@ -82,8 +85,14 @@ function sharedAttrs(state: ButtonState) {
   };
 }
 
-function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButtonProps): ReactElement {
+function renderControl(
+  context: UiReactComponentProps<UiButtonProps>["context"],
+  state: ButtonState,
+  stripped: StrippedProps,
+  raw: UiButtonProps,
+): ReactElement {
   const shared = sharedAttrs(state);
+  const content = renderButtonChildren(context, raw, stripped.children);
   if (raw.href !== undefined) {
     return (
       <a
@@ -96,7 +105,7 @@ function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButto
         {...(state.disabled ? { tabIndex: -1 } : {})}
         {...shared}
       >
-        {stripped.children as ReactNode}
+        {content}
       </a>
     );
   }
@@ -108,8 +117,25 @@ function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButto
       {...(stripped.rest as Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled">)}
       {...shared}
     >
-      {stripped.children as ReactNode}
+      {content}
     </button>
+  );
+}
+
+function renderButtonChildren(
+  context: UiReactComponentProps<UiButtonProps>["context"],
+  raw: UiButtonProps,
+  children: unknown,
+): ReactNode {
+  if (raw.icon === undefined) return children as ReactNode;
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const iconClass = raw.iconTone === "default" ? "shrink-0" : "shrink-0 text-muted";
+  return (
+    <>
+      <Icon name={raw.icon} size={16} className={iconClass} />
+      <span className="min-w-0 flex-1 truncate">{children as ReactNode}</span>
+      {raw.trailing as ReactNode}
+    </>
   );
 }
 
@@ -162,7 +188,7 @@ function CopyButton({
   const Input = context.component<UiInputProps>("ui.input");
   return (
     <>
-      {renderControl(resolveState(props, reasonId), stripCustomProps(props), props)}
+      {renderControl(context, resolveState(props, reasonId), stripCustomProps(props), props)}
       <Input ref={field} className="sr-only" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
     </>
   );
@@ -176,7 +202,7 @@ export default function ButtonPlugin({ context, props }: UiReactComponentProps<U
   const stripped = stripCustomProps(raw);
   return (
     <>
-      {renderControl(state, stripped, raw)}
+      {renderControl(context, state, stripped, raw)}
       {state.reason !== "" ? (
         <span id={reasonId} className={state.iconOnly ? "ui-visually-hidden" : "text-small text-muted"}>
           {state.reason}

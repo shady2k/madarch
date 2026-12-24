@@ -36,7 +36,7 @@ async function connect(explicit?: string, adapter: Adapter = "cli") {
   if (!started.ok)
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");
   const { code, claim } = (await started.json()) as { code: string; claim: string };
-  console.error(`Open ${origin}/#settings?tab=admin and approve this pairing code: ${code}`);
+  console.error(`Open ${origin}/#settings?section=pairing and approve this pairing code: ${code}`);
   const end = Date.now() + 5 * 60_000;
   while (Date.now() < end) {
     const response = await fetchApi(origin, "/api/pairing/claim", post({ claim }));

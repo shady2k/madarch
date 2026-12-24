@@ -41,6 +41,9 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly disabled?: boolean;
   readonly disabledReason?: string;
   readonly fit?: boolean;
+  readonly icon?: string;
+  readonly iconTone?: "default" | "muted";
+  readonly trailing?: unknown;
   readonly children?: unknown;
   readonly onClick?: (event: unknown) => void;
   readonly onAuxClick?: (event: unknown) => void;
