@@ -1,5 +1,6 @@
 import {
   useAllowedPages,
+  useWorkspaceNavigation,
   useHashState,
   useLegacyObjectNormalize,
   usePageTitles,
@@ -26,6 +27,7 @@ import { UiRuntimeContext, type createVersionBus } from "./react-registry.tsx";
 import type { loadSlots } from "./slots.ts";
 import { ActivePageView } from "./workspace-page.tsx";
 import { buildRootContext } from "./workspace-node-hooks.ts";
+import { pageAllowed } from "./slot-routes.ts";
 import { useActiveRoute, type RouteState } from "./workspace-route.ts";
 
 type Slots = ReturnType<typeof loadSlots>;
@@ -74,6 +76,10 @@ function useActivePage(pageState: RouteState, language: string) {
   }, [pageState.entry, pageState.loading, pageState.route, language]);
 }
 
+function objectRouteAllowed(page: ReturnType<Slots["pages"]["get"]>, ops: ReturnType<typeof useWorkspaceOperations>) {
+  return Boolean(page && !page.page.route && ops.current && pageAllowed(page, ops.operations));
+}
+
 function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionBus> | undefined) {
   const language = useWorkspaceLanguage();
   const { hashState, syncHash } = useHashState();
@@ -90,7 +96,9 @@ function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionB
   const legacyTarget = useLegacyObjectNormalize(hashState.route, opsState, syncHash, canNormalize);
   const activeTarget = hashState.target ?? legacyTarget;
   const pages = useAllowedPages(slots, opsState, pagesVersion, language);
-  return { language, hashState, reload, accessKey, opsState, activeTarget, pages };
+  const navigation = useWorkspaceNavigation(opsState);
+  const objectRouteAvailable = objectRouteAllowed(objectPage, opsState);
+  return { language, hashState, reload, accessKey, opsState, activeTarget, pages, navigation, objectRouteAvailable };
 }
 
 function useTabCallbacks(clearPageTitle: (k: string) => void, clearTabState: (k: string) => void) {
@@ -127,6 +135,8 @@ function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersio
     tabState,
     setTabState,
     pages: c.pages,
+    navigation: c.navigation,
+    objectRouteAvailable: c.objectRouteAvailable,
     reload: c.reload,
     setPageTitle,
     clearPageTitle,
@@ -162,7 +172,7 @@ export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: Works
   };
   return (
     <UiRuntimeContext.Provider value={rootCtx}>
-      <Root {...rootProps}>{renderPageContent(pageState, s.tabId)}</Root>
+      <Root {...rootProps}>{renderPageContent(pageState, JSON.stringify([s.tabId, s.activeTarget?.view]))}</Root>
     </UiRuntimeContext.Provider>
   );
 }
