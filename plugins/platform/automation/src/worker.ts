@@ -68,6 +68,8 @@ function ruleForRun(broker: Broker, run: AutomationRun, signal: AbortSignal) {
   if (broker.workspaceEnabled?.(run.workspaceId) === false) return undefined;
   return broker.store.getRule(run.workspaceId, run.ruleId, signal);
 }
+const eventAllowed = (broker: Broker, run: AutomationRun, workspaceId: string): boolean =>
+  run.trigger?.kind !== "event" || !broker.eventAvailable || broker.eventAvailable(run.trigger.topic, workspaceId);
 async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal: AbortSignal, stop: AbortController) {
   const execute = w.execute;
   if (!execute) return "skipped";
@@ -77,7 +79,7 @@ async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal
   let sequence = 0;
   try {
     const rule = await ruleForRun(w.broker, run, signal);
-    if (!validRule(rule, run)) return "skipped";
+    if (!validRule(rule, run) || !eventAllowed(w.broker, run, workspaceId)) return "skipped";
     if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return "cancelled";
     const input = inputFor(rule, job);
     return await execute(

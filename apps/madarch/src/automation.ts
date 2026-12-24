@@ -124,12 +124,13 @@ export function automationWiring(
   fillPrefixes: readonly string[],
   workflows: (workspace: string) => readonly AutomationWorkflow[] = () => [],
   pluginEnabled?: (workspace: string, id: string) => boolean,
-  eventCatalog?: () => readonly { readonly topic: string; readonly triggerable: boolean }[],
+  eventCatalog?: (workspaceId?: string) => readonly { readonly topic: string; readonly triggerable: boolean }[],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
   const pgStorage = createPostgresAutomationStorage();
   const eventAvailable = eventCatalog
-    ? (topic: string) => eventCatalog().some((item) => item.topic === topic && item.triggerable)
+    ? (topic: string, workspaceId?: string) =>
+        eventCatalog(workspaceId).some((item) => item.topic === topic && item.triggerable)
     : undefined;
   return {
     plugins: [

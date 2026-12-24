@@ -60,7 +60,14 @@ function buildDeclaration(
     ...(triggerable !== undefined ? { triggerable } : {}),
   });
 }
-function normalizeOne({ slot, id, formats, locales, description, triggerable }: ExtensionDeclaration): ExtensionDeclaration {
+function normalizeOne({
+  slot,
+  id,
+  formats,
+  locales,
+  description,
+  triggerable,
+}: ExtensionDeclaration): ExtensionDeclaration {
   if (!slot.trim() || (id !== undefined && !id.trim())) throw new Error(`Invalid extension slot or id: ${slot}`);
   checkMetadata(slot, description, triggerable);
   const norm = checkFormats(slot, formats);
@@ -126,6 +133,39 @@ export function verifyProvidedExtensions(
   const declaredKeys = new Set((runtimeDeclared ?? []).map(extensionKey));
   const actualKeys = new Set(normalizeExtensions(inspector(value)).map(extensionKey));
   checkExtensionSets(serviceKey, declaredKeys, actualKeys);
+}
+export interface ManifestEvent {
+  readonly topic: string;
+  readonly owner: string;
+  readonly locales: Readonly<Record<string, ExtensionLocale>>;
+  readonly description?: string;
+  readonly triggerable: boolean;
+}
+function toManifestEvent(owner: string, ext: ExtensionDeclaration): ManifestEvent | undefined {
+  if (ext.slot !== "event" || !ext.id || !ext.locales?.en) return undefined;
+  return Object.freeze({
+    topic: ext.id,
+    owner,
+    locales: ext.locales,
+    ...(ext.description !== undefined ? { description: ext.description } : {}),
+    triggerable: ext.triggerable === true,
+  });
+}
+export function manifestEvents(
+  manifests: readonly {
+    readonly id: string;
+    readonly provides: readonly { readonly extensions?: readonly ExtensionDeclaration[] }[];
+  }[],
+): readonly ManifestEvent[] {
+  const seen = new Map<string, ManifestEvent>();
+  for (const manifest of manifests) {
+    const exts = manifest.provides.flatMap((cap) => cap.extensions ?? []);
+    for (const ext of exts) {
+      const event = toManifestEvent(manifest.id, ext);
+      if (event && !seen.has(event.topic)) seen.set(event.topic, event);
+    }
+  }
+  return Object.freeze([...seen.values()].sort((a, b) => a.topic.localeCompare(b.topic)));
 }
 export function parseCapabilityVersions(
   refs: readonly Ref[] | undefined,

@@ -3,6 +3,7 @@ export {
   extensionKey,
   extensionMap,
   extensionsChecksum,
+  manifestEvents,
   normalizeExtensions,
   parseCapabilityVersions,
   verifyProvidedExtensions,
@@ -11,6 +12,7 @@ export {
   type ExtensionLocale,
   type ExtensionMap,
   type ExtensionResolver,
+  type ManifestEvent,
 } from "./extensions.ts";
 export {
   JSON_DICTIONARY_PATTERN,

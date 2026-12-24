@@ -7,7 +7,7 @@ import {
   type Queue,
   type Subscription,
 } from "@madarch/contract-queue";
-import type { Disposable, Plugin, PluginManifest } from "@madarch/plugin-api";
+import { manifestEvents, type Disposable, type Plugin, type PluginManifest } from "@madarch/plugin-api";
 
 const channel = "events" as const;
 const key = (workspaceId: string, id: string): string => JSON.stringify([workspaceId, id]);
@@ -38,25 +38,9 @@ function normalizeEventDefinition(def: EventDefinition): EventRegistration {
   });
 }
 
-function toEventDefinition(owner: string, ext: NonNullable<PluginManifest["provides"][number]["extensions"]>[number]) {
-  if (ext.slot !== "event" || !ext.id || !ext.locales?.en) return undefined;
-  return {
-    topic: ext.id,
-    owner,
-    locales: ext.locales as EventDefinition["locales"],
-    ...(ext.description !== undefined ? { description: ext.description } : {}),
-    triggerable: ext.triggerable === true,
-  };
-}
-
 /** @public */
 export function eventsFromManifest(manifest: PluginManifest): readonly EventDefinition[] {
-  return manifest.provides.flatMap((cap) =>
-    (cap.extensions ?? []).flatMap((ext) => {
-      const def = toEventDefinition(manifest.id, ext);
-      return def ? [def] : [];
-    }),
-  );
+  return manifestEvents([manifest]) as readonly EventDefinition[];
 }
 
 function eventRegistrar(registered: Map<string, EventRegistration>): PlatformEvents["registerEvent"] {
@@ -88,7 +72,9 @@ export function createEventService(broker: Queue, onStop?: (stop: Disposable) =>
     if (!event.id || !event.workspaceId || !event.topic) throw new Error("Incomplete event identity");
     assertRegistered(event.topic);
     return [...listeners.values()]
-      .filter(({ subscription }) => subscription.workspaceId === event.workspaceId && subscription.topic === event.topic)
+      .filter(
+        ({ subscription }) => subscription.workspaceId === event.workspaceId && subscription.topic === event.topic,
+      )
       .map(({ subscription }) => ({ channel, event, subscriptionId: subscription.id }));
   };
   return {

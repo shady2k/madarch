@@ -153,6 +153,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...BUILTIN_CATALOG_OPT,
     ...seed.options,
     initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
+    eventRegistry: () => getKernel().events(),
   };
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;

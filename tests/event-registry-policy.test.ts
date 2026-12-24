@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import type { Delivery, Queue } from "../packages/contracts/queue/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createPostgresAutomationStorage } from "../plugins/storage/automation/src/index.ts";
 import { createPostgresOperationReceipts } from "../plugins/storage/operation-receipts/src/index.ts";
+import { stageAutomationEvents } from "../plugins/storage/graph/src/automation-events.ts";
 import { createWebhooks } from "../plugins/interface/webhooks/src/index.ts";
 import { withAutostartStatus } from "../plugins/platform/automation-operations/src/rule-operations.ts";
-import type { AutomationRule } from "../packages/contracts/automation/src/index.ts";
+import { dispatchTrigger } from "../plugins/platform/automation/src/triggers.ts";
+import { startWorker } from "../plugins/platform/automation/src/worker.ts";
+import type { AutomationRule, AutomationRun, AutomationStore } from "../packages/contracts/automation/src/index.ts";
 
 const EXPECTED_GRAPH_TOPICS = [
   "entity.created",
@@ -28,10 +34,7 @@ function assertLocalizedEvent(event: (typeof GRAPH_EVENTS)[number]) {
 void test("system.graph declares all 8 graph events with en/ru locales including relation.updated", () => {
   const plugin = createGraph();
   const declared = plugin.manifest.provides.flatMap((cap) => cap.extensions ?? []);
-  assert.deepEqual(
-    declared.map((e) => e.id).sort(),
-    [...EXPECTED_GRAPH_TOPICS].sort(),
-  );
+  assert.deepEqual(declared.map((e) => e.id).sort(), [...EXPECTED_GRAPH_TOPICS].sort());
   assert.equal(declared.length, GRAPH_EVENTS.length);
   for (const event of declared) assertLocalizedEvent(event);
   const relationUpdated = declared.find((e) => e.id === "relation.updated");
@@ -80,4 +83,202 @@ void test("withAutostartStatus preserves enabled=true and marks blocked when eve
   assert.equal(nonTriggerable.enabled, true);
   assert.equal(nonTriggerable.autostartBlocked, true);
   assert.match(nonTriggerable.autostartBlockedReason ?? "", /not triggerable/i);
+});
+
+const evExt = (topic: string, title: string) => ({
+  slot: "event",
+  id: topic,
+  triggerable: true,
+  locales: { en: { title }, ru: { title } },
+});
+
+function makeFixturePlugin(
+  svc: { name: string; version: string },
+  version: string,
+  topic: string,
+  shouldFail: boolean,
+  onSetup: () => void,
+): Plugin {
+  return {
+    manifest: { id: "ev-fixture", version, requires: [], provides: [{ ...svc, extensions: [evExt(topic, topic)] }] },
+    setup(ctx) {
+      onSetup();
+      if (shouldFail) throw new Error("setup failed");
+      ctx.provide(svc, version);
+    },
+  };
+}
+
+void test("kernel.events() and manifests() stay empty until activation completes and preserve previous list on failed replace", async () => {
+  const svc = { name: "ev-fixture", version: "1.0.0" };
+  const observed = { manifests: -1, events: -1 };
+  const holder: { kernel?: ReturnType<typeof createKernel> } = {};
+  const snap = () => {
+    observed.manifests = holder.kernel?.manifests().length ?? -1;
+    observed.events = holder.kernel?.events().length ?? -1;
+  };
+  const kernel = createKernel({
+    plugins: [makeFixturePlugin(svc, "0.1.0", "fixture.alpha", false, snap)],
+    grants: { "ev-fixture": { provide: [{ ...svc, extensions: [evExt("fixture.alpha", "fixture.alpha")] }] } },
+  });
+  holder.kernel = kernel;
+  assert.deepEqual(kernel.manifests(), []);
+  assert.deepEqual(kernel.events(), []);
+  await kernel.start();
+  try {
+    assert.deepEqual(observed, { manifests: 0, events: 0 });
+    assert.deepEqual(
+      kernel.events().map((e) => e.topic),
+      ["fixture.alpha"],
+    );
+    await assert.rejects(kernel.replace(makeFixturePlugin(svc, "0.2.0", "fixture.alpha", true, snap)), /setup failed/);
+    assert.equal(kernel.manifests()[0]?.version, "0.1.0");
+    assert.deepEqual(
+      kernel.events().map((e) => e.topic),
+      ["fixture.alpha"],
+    );
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("stageAutomationEvents fails closed when registry is missing or topic is unregistered", async () => {
+  const staged: Delivery[] = [];
+  const broker: Queue = {
+    enqueue: () => Promise.resolve(),
+    stage: (_tx, items) => {
+      staged.push(...items);
+      return Promise.resolve();
+    },
+    consume: () => () => undefined,
+  };
+  const event = {
+    id: "ev-1",
+    workspaceId: "ws-1",
+    topic: "entity.created",
+    entityType: "task",
+    occurredAt: "2026-12-24T12:00:00.000Z",
+    payload: { kind: "node" },
+  };
+  assert.throws(() => stageAutomationEvents(broker, Symbol("tx"), [event]), /Event registry unavailable/);
+  assert.throws(
+    () => stageAutomationEvents(broker, Symbol("tx"), [event], () => false),
+    /Unregistered event topic: entity\.created/,
+  );
+  assert.equal(staged.length, 0);
+  await stageAutomationEvents(broker, Symbol("tx"), [event], (topic) => topic === "entity.created");
+  assert.equal(staged.length, 2);
+});
+
+function makeMockStore(rule: AutomationRule, queuedRun: AutomationRun, onFinish: (status: string) => void) {
+  const savedAt = "2026-12-24T12:00:00.000Z";
+  const store: AutomationStore = {
+    saveRule: () => Promise.resolve(true),
+    getRule: () => Promise.resolve(rule),
+    listRules: () => Promise.resolve([rule]),
+    deleteRule: () => Promise.resolve(true),
+    schedules: () => Promise.resolve([{ ...rule, savedAt }]),
+    queueRun: () => Promise.resolve(true),
+    createRun: () => Promise.resolve(),
+    claimRun: () => Promise.resolve({ ...queuedRun, status: "running" }),
+    getRun: () => Promise.resolve(queuedRun),
+    listRuns: () => Promise.resolve([queuedRun]),
+    appendProgress: () => Promise.resolve(true),
+    listProgress: () => Promise.resolve([]),
+    cancelQueuedRun: () => Promise.resolve(false),
+    cancelRunningRun: () => Promise.resolve(false),
+    finishRun: (run) => {
+      onFinish(run.status);
+      return Promise.resolve(true);
+    },
+  };
+  return store;
+}
+
+function makeWorkerFixtures() {
+  const rule: AutomationRule = {
+    workspaceId: "ws-a",
+    ruleId: "rule-1",
+    revision: "rev-1",
+    principalId: "user-1",
+    name: "On created",
+    enabled: true,
+    trigger: { topic: "entity.created" },
+    operation: "task.list",
+    permissions: [],
+  };
+  const queuedRun: AutomationRun = {
+    runId: "run-1",
+    workspaceId: "ws-a",
+    ruleId: "rule-1",
+    ruleRevision: "rev-1",
+    principalId: "user-1",
+    name: "On created",
+    startedAt: "2026-12-24T12:00:00.000Z",
+    queuedAt: "2026-12-24T12:00:00.000Z",
+    trigger: { kind: "event", topic: "entity.created", eventId: "ev-1" },
+    status: "queued",
+  };
+  const enqueued: Delivery[] = [];
+  let consumer: Parameters<Queue["consume"]>[1] | undefined;
+  const broker: Queue = {
+    enqueue: (items) => {
+      enqueued.push(...items);
+      return Promise.resolve();
+    },
+    stage: () => Promise.resolve(),
+    consume: (_channel, handler) => {
+      consumer = handler;
+      return () => undefined;
+    },
+  };
+  return { rule, queuedRun, enqueued, broker, getConsumer: () => consumer };
+}
+
+const makeWorkerCtx = (signal: AbortSignal) => ({
+  get: () => undefined,
+  provide: () => () => undefined,
+  effect: (fn: () => unknown) => (void fn(), () => undefined),
+  log: { log: () => undefined },
+  withSpan: <T>(_n: string, fn: () => T | Promise<T>) => Promise.resolve(fn()),
+  signal,
+});
+
+void test("automation delivery and execution re-check event availability per workspace", async () => {
+  const { rule, queuedRun, enqueued, broker, getConsumer } = makeWorkerFixtures();
+  let finishedStatus: string | undefined;
+  const store = makeMockStore(rule, queuedRun, (status) => (finishedStatus = status));
+  const checkedWorkspaces: (string | undefined)[] = [];
+  const eventAvailable = (_topic: string, ws?: string) => (checkedWorkspaces.push(ws), ws === "ws-b");
+  const delivery: Delivery = {
+    channel: "automation",
+    subscriptionId: "automation.event",
+    event: { id: "ev-1", workspaceId: "ws-a", topic: "entity.created", payload: { kind: "node" } },
+  };
+  const ac = new AbortController();
+  const triggerBroker = { store, queue: broker, translations: true, eventAvailable };
+  await dispatchTrigger(triggerBroker, delivery, ac.signal);
+  await dispatchTrigger(triggerBroker, { ...delivery, subscriptionId: "translation.event" }, ac.signal);
+  assert.equal(enqueued.length, 0);
+  assert.deepEqual(checkedWorkspaces, ["ws-a", "ws-a"]);
+
+  let executed = false;
+  const scoped = { invoke: () => Promise.resolve({ outcome: "committed" }) } as never;
+  const runJob: Delivery = {
+    channel: "automation",
+    subscriptionId: "automation.run",
+    event: { id: "run-1", workspaceId: "ws-a", topic: "automation.run", payload: null },
+  };
+  startWorker(
+    makeWorkerCtx(ac.signal),
+    { store, queue: broker, eventAvailable },
+    () => ((executed = true), Promise.resolve("completed")),
+    scoped,
+  );
+  const consumer = getConsumer();
+  assert.ok(consumer);
+  await consumer(runJob, ac.signal, 0);
+  ac.abort();
+  assert.equal(executed, false);
+  assert.equal(finishedStatus, "skipped");
 });
