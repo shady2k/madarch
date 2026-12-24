@@ -1,3 +1,4 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
@@ -57,7 +58,6 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
 const grants = {
   "graph-storage-memory": { read: [], provide: [graphStorage] },
   "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.db-schema": { read: [], provide: [fillDbSchema] },
   "platform.fill": {
@@ -117,6 +117,8 @@ function makeRepo(name: string, files: Record<string, string>) {
     },
   };
 }
+const entityGrants = (plugins: readonly Plugin[]) =>
+  Object.fromEntries(plugins.map((p) => [p.manifest.id, { read: [graph], provide: p.manifest.provides }]));
 function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
   const perms = opts.perms ?? [
     "graph.read",
@@ -136,10 +138,11 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
     subscribe: () => () => {},
   };
   const [store, now] = [wrapStore(opts.seed ?? 0), () => "2026-12-20T00:00:00.000Z"];
+  const entityPlugins = ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   const plugins = [
     store.plugin,
     createGraph(),
-    ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+    ...entityPlugins,
     createOperations({
       validator: createContractValidator(),
       host,
@@ -150,7 +153,15 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
     createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillDbSchema], now }),
   ];
-  return { kernel: createKernel({ plugins, grants }), getReads: store.getReads };
+  const kernel = createFixtureKernel(plugins, entityPlugins);
+  return { kernel, getReads: store.getReads };
+}
+function createFixtureKernel(plugins: readonly Plugin[], entityPlugins: readonly Plugin[]) {
+  return createKernel({
+    plugins,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    grants: { ...grants, ...entityGrants(entityPlugins) },
+  });
 }
 void test("finding #1: fill.run succeeds on >40k rows with zero full-graph scans", async () => {
   const repo = makeRepo("big", { "src/a.ts": "export const x = 1;\n", "db/schema.sql": "CREATE TABLE t1 (id INT);\n" });

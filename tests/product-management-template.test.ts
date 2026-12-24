@@ -1,3 +1,4 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
@@ -75,6 +76,7 @@ export function createProductManagementRuntime(
 ) {
   const wiring = buildEntityWiring(scopeOf, "product-management", undefined, now);
   const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
       storage,
       createGraph(),
