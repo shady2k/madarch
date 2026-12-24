@@ -1,3 +1,4 @@
+import { browserGrant } from "./oauth-session.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { pairingStore } from "./pairing-store.ts";
 type Pairing = ReturnType<typeof pairingStore>;
@@ -21,8 +22,8 @@ async function pairRequest(request: Request, path: string, store: Pairing, appro
   return clientPairing(request, path, store);
 }
 async function clientPairing(request: Request, path: string, store: Pairing) {
-  if (path === "/api/pairing/requests") {
-    const started = store.start();
+  if (path === "/api/pairing/requests" || path === "/api/pairing/mcp/requests") {
+    const started = store.start(path === "/api/pairing/mcp/requests" ? "mcp" : "cli");
     return started ? json(started, 201) : json({ error: "Pairing unavailable" }, 503);
   }
   if (path !== "/api/pairing/claim") return json({ error: "Not found" }, 404);
@@ -34,15 +35,34 @@ function browserAuthorized(request: Request, approval: string): boolean {
   return auth === `Basic ${btoa(`operator:${approval}`)}`;
 }
 
+async function sessionOperations(ops: Operations, request: Request, session: RouteOptions["session"]) {
+  if (!session) return undefined;
+  const verified = await browserGrant(request, session.auth);
+  const scope = session.scope?.();
+  if (!verified || !scope || (verified.workspaceId && verified.workspaceId !== scope.workspaceId)) return undefined;
+  const { principalId, grantId, expiresAt } = verified;
+  return ops.forWeb?.({
+    ...scope,
+    principalId,
+    grantId,
+    actions: ["read"],
+    types: ["*"],
+    live: () => !request.signal.aborted && Date.parse(expiresAt) > Date.now(),
+  });
+}
+const asWeb = (ops: Operations) => ops.forWeb?.() ?? ops;
 async function clientOperations(
   request: Request,
   ops: Operations,
   pairing: Pairing | undefined,
   approval: string | undefined,
+  session: RouteOptions["session"],
 ) {
   const auth = request.headers.get("authorization");
-  if (!approval) return auth === null ? ops : undefined;
-  if (browserAuthorized(request, approval)) return ops;
+  const browser = await sessionOperations(ops, request, session);
+  if (browser) return browser;
+  if (!approval) return auth === null ? asWeb(ops) : undefined;
+  if (browserAuthorized(request, approval)) return asWeb(ops);
   if (!pairing || request.headers.has("origin")) return undefined;
   const token = bearer(auth);
   if (!token) return undefined;
@@ -53,13 +73,17 @@ type RouteOptions = {
   origin: string;
   pairing: Pairing | undefined;
   approval: string | undefined;
+  session?: {
+    auth: Parameters<typeof browserGrant>[1];
+    scope?: (() => { workspaceId: string; revision: string } | undefined) | undefined;
+  };
   ops: Operations;
   invoke: (request: Request, url: URL, ops: Operations) => Promise<Response>;
 };
 export async function clientRoute(
   request: Request,
   url: URL,
-  { origin, pairing, approval, ops, invoke }: RouteOptions,
+  { origin, pairing, approval, ops, invoke, session }: RouteOptions,
 ) {
   const path = url.pathname;
   if (path.startsWith("/api/pairing/")) {
@@ -68,7 +92,7 @@ export async function clientRoute(
     return pairRequest(request, path, pairing, operator);
   }
   if (!path.startsWith("/api/operations")) return undefined;
-  const selected = await clientOperations(request, ops, pairing, approval);
+  const selected = await clientOperations(request, ops, pairing, approval, session);
   if (!selected) return json({ error: "Authorization required" }, 401);
   return isInvocation(request, path) ? invoke(request, url, selected) : selected;
 }
@@ -94,6 +118,7 @@ const scopeOperations = (ops: Operations, grant: Awaited<ReturnType<Pairing["aut
   grant &&
   ops.forClient?.({
     principalId: grant.ownerId,
+    via: grant.adapter,
     grantId: grant.principalId,
     workspaceId: grant.workspaceId,
     revision: grant.revision,

@@ -8,6 +8,20 @@
   "field-tags": "Теги",
   "field-title": "Название",
   "label": "Диаграммы",
+  "rel-blocks:forward": "Блокирует",
+  "rel-blocks:inverse": "Заблокировано",
+  "rel-decides:forward": "Определяет решение",
+  "rel-decides:inverse": "Определено решением",
+  "rel-depends_on:forward": "Зависит от",
+  "rel-depends_on:inverse": "Требуется для",
+  "rel-describes:forward": "Описывает",
+  "rel-describes:inverse": "Описывается в",
+  "rel-implements:forward": "Реализует",
+  "rel-implements:inverse": "Реализуется",
   "space": "Сущности",
-  "title": "Диаграмма"
+  "title": "Диаграмма",
+  "value-archify": "Archify",
+  "value-likec4": "LikeC4",
+  "value-mermaid": "Mermaid",
+  "value-text": "Текст"
 }

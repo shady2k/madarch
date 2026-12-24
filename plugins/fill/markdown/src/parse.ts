@@ -15,6 +15,8 @@ export interface ParsedGlossaryTerm {
 
 export interface ParsedMarkdown {
   readonly frontmatter: Readonly<Record<string, string>>;
+  readonly identifier?: string;
+  readonly status?: string;
   readonly title: string;
   readonly sections: readonly ParsedSection[];
   readonly body: string;
@@ -24,6 +26,20 @@ export interface ParsedMarkdown {
 }
 
 const ADR_PATH_RE = /(^|\/)(adrs?|decisions)\/|\badr-\d+/i;
+const ADR_ID_RE = /(?:^|\/)adr[-_ ]?(\d+)\.(?:md|mdx)$/i;
+const STATUS_LINE_RE = /^\s*\*\*\s*(?:статус|status)\s*:?\s*(?:\*\*)?\s*:?\s*([\p{L}-]+)/iu;
+const STATUS_WORDS: Readonly<Record<string, string>> = {
+  accepted: "accepted",
+  принято: "accepted",
+  proposed: "proposed",
+  предложено: "proposed",
+  superseded: "superseded",
+  заменено: "superseded",
+  deprecated: "deprecated",
+  устарело: "deprecated",
+  rejected: "rejected",
+  отклонено: "rejected",
+};
 const GLOSSARY_PATH_RE = /(^|\/)glossary([./-]|$)/i;
 const GLOSSARY_HEAD_RE = /^(glossary|глоссарий|термины)\b/i;
 const BULLET_TERM_RE = /^[-*]\s+\*\*([^*]+)\*\*\s*(?:[:—–-]\s+)(.+)$/;
@@ -135,6 +151,47 @@ function baseTitle(relPath: string): string {
   return (relPath.split("/").pop() ?? relPath).replace(/\.(md|mdx)$/i, "");
 }
 
+function adrIdentifier(relPath: string): string | undefined {
+  const hit = ADR_ID_RE.exec(relPath);
+  return hit?.[1] ? `ADR-${hit[1].padStart(4, "0")}` : undefined;
+}
+
+function codeFenceMarker(line: string): string | undefined {
+  return /^\s*(```|~~~)/.exec(line)?.[1];
+}
+
+function statusWord(line: string): string | undefined {
+  const word = STATUS_LINE_RE.exec(line)?.[1]?.toLowerCase();
+  return word && Object.hasOwn(STATUS_WORDS, word) ? STATUS_WORDS[word] : undefined;
+}
+
+function parseStatusLine(lines: readonly string[]): string | undefined {
+  let fence: string | undefined;
+  for (const line of lines) {
+    const marker = codeFenceMarker(line);
+    if (marker) {
+      fence = fence === marker ? undefined : (fence ?? marker);
+      continue;
+    }
+    if (fence) continue;
+    const status = statusWord(line);
+    if (status) return status;
+  }
+  return undefined;
+}
+
+function adrIdentity(
+  frontmatter: Readonly<Record<string, string>>,
+  relPath: string,
+  isAdr: boolean,
+  lines: readonly string[],
+): Pick<ParsedMarkdown, "identifier" | "status"> {
+  if (!isAdr) return {};
+  const identifier = frontmatter.identifier ?? adrIdentifier(relPath);
+  const status = frontmatter.status ?? parseStatusLine(lines);
+  return { ...(identifier ? { identifier } : {}), ...(status ? { status } : {}) };
+}
+
 export function parseMarkdown(relPath: string, content: string): ParsedMarkdown {
   const lines = content.split("\n");
   const { data: frontmatter, bodyStart } = parseFrontmatter(lines);
@@ -144,5 +201,14 @@ export function parseMarkdown(relPath: string, content: string): ParsedMarkdown 
   const isAdr =
     frontmatter.kind === "adr" || frontmatter.type === "adr" || ADR_PATH_RE.test(relPath) || /^ADR[- ]\d+/i.test(title);
   const glossaryTerms = extractGlossaryTerms(relPath, frontmatter, lines, bodyStart, sections);
-  return { frontmatter, title, sections, body, bodyStartLine: bodyStart + 1, isAdr, glossaryTerms };
+  return {
+    frontmatter,
+    ...adrIdentity(frontmatter, relPath, isAdr, lines),
+    title,
+    sections,
+    body,
+    bodyStartLine: bodyStart + 1,
+    isAdr,
+    glossaryTerms,
+  };
 }

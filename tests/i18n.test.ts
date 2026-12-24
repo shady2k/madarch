@@ -7,10 +7,11 @@ import { runI18n } from "../gates/i18n.ts";
 function scan(
   source: string,
   dictionaries: Record<string, Record<string, string>> = { en: { title: "Title" }, ru: { title: "Заголовок" } },
+  category = "preset",
 ) {
   const root = mkdtempSync(join(tmpdir(), "madarch-i18n-"));
   try {
-    const dir = join(root, "plugins/preset/example");
+    const dir = join(root, "plugins", category, "example");
     mkdirSync(join(dir, "src"), { recursive: true });
     mkdirSync(join(dir, "locales"));
     writeFileSync(join(dir, "src/browser.tsx"), source);
@@ -74,4 +75,63 @@ test("checks fallback expressions, empty states and preset tuple labels", () => 
   const raw =
     'const ENTITY_SPECS = [["task", "Tasks"]]; <View emptyMessage={value || "Empty"} title={value ?? "Title"} />;';
   expect(scan(raw)).toEqual(Array<string>(3).fill("i18n/hardcoded"));
+});
+
+test("requires en/ru title locales in operation metadata (negative fixture)", () => {
+  const valid = `export const op = {
+    name: "sample.run",
+    description: desc,
+    locales: { en: { title: "Run sample" }, ru: { title: "Запуск примера" } },
+    permission: "sample.write",
+    inputSchema: schema,
+    handler: async () => ({}),
+  };`;
+  const missing = `export const op = {
+    name: "sample.run",
+    description: desc,
+    permission: "sample.write",
+    inputSchema: schema,
+    handler: async () => ({}),
+  };`;
+  const partial = `export const op = {
+    name: "sample.run",
+    description: desc,
+    locales: { en: { title: "Run sample" }, ru: { title: "   " } },
+    permission: "sample.write",
+    inputSchema: schema,
+    handler: async () => ({}),
+  };`;
+  expect(scan(valid)).toEqual([]);
+  expect(scan(missing)).toEqual(["i18n/missing-operation-locales"]);
+  expect(scan(partial)).toEqual(["i18n/missing-operation-locales"]);
+});
+
+test("requires every entity label in both owner dictionaries, including keys missing from both", () => {
+  const source = `export const schema = {
+    fields: { authoredBy: { type: "text" }, status: { enum: ["proposed"] } },
+    relations: { out: ["authoredBy"], in: [] },
+  } as const;`;
+  const en: Record<string, string> = {
+    "field-authoredBy": "Author",
+    "field-status": "Status",
+    "value-proposed": "Proposed",
+    "rel-authoredBy:forward": "Authored by",
+    "rel-authoredBy:inverse": "Author of",
+  };
+  const ru = {
+    "field-authoredBy": "Автор",
+    "field-status": "Состояние",
+    "value-proposed": "Предложено",
+    "rel-authoredBy:forward": "Автор",
+    "rel-authoredBy:inverse": "Автор работ",
+  };
+  expect(scan(source, { en, ru }, "entity")).toEqual([]);
+  for (const key of Object.keys(en)) {
+    const without = (dictionary: Record<string, string>) =>
+      Object.fromEntries(Object.entries(dictionary).filter(([name]) => name !== key));
+    expect(scan(source, { en: without(en), ru: without(ru) }, "entity")).toEqual([
+      "i18n/missing-entity-label",
+      "i18n/missing-entity-label",
+    ]);
+  }
 });

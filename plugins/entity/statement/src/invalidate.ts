@@ -6,7 +6,8 @@ import { edgesAt, object, string, type Access, type Data } from "./sources.ts";
 const optional = (v: unknown) => (v === undefined ? undefined : string(v));
 function input(i: Data) {
   const status = optional(i["availability"]);
-  if (status !== undefined && !availability.values.includes(status)) throw new Error("Invalid availability");
+  if (status !== undefined && !availability.values.some((option) => option === status))
+    throw new Error("Invalid availability");
   return {
     source: string(i["sourceId"]),
     requestId: string(i["requestId"]),

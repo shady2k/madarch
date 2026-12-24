@@ -9,7 +9,8 @@ const kinds = {
   file: "file",
   module: "module",
   symbol: "symbol",
-  person: "person",
+  account: "account",
+  commit: "commit",
 };
 const now = "2026-12-22T00:00:00.000Z";
 

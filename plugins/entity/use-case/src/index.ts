@@ -1,26 +1,27 @@
 import { defineEntity } from "@madarch/entity-runtime";
 import { validateDiagramFields } from "./diagram-fields.ts";
 import { schema } from "./schema.ts";
+import { createInput, updateSchema } from "./update.operation-schemas.ts";
 
-const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true });
+const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true, batching: false });
 export { entityUseCase };
 
 type Provider = NonNullable<typeof entityUseCase.type>;
 
+const DIAGRAM_INPUT =
+  "Optional participants and steps are JSON arrays encoded as text. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.";
+
 function withDiagramValidation(operation: Provider["operations"][number]): Provider["operations"][number] {
-  const { name, inputSchema } = operation;
-  const container = name === "use-case.update" ? "patch" : undefined;
-  if (!["use-case.create", "use-case.upsert", "use-case.update"].includes(name)) return operation;
+  const { name } = operation;
+  const update = name === "use-case.update";
+  if (!update && name !== "use-case.create" && name !== "use-case.upsert") return operation;
   return Object.freeze({
     ...operation,
-    inputDescription:
-      "Optional participants and steps are JSON arrays encoded as text. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.",
-    inputSchema: {
-      parse(raw: unknown) {
-        const input = inputSchema.parse(raw);
-        validateDiagramFields(input, container);
-        return input;
-      },
+    inputDescription: DIAGRAM_INPUT,
+    inputSchema: update ? updateSchema : createInput,
+    validate(input: unknown) {
+      validateDiagramFields(input, update ? "patch" : undefined);
+      return true;
     },
   });
 }

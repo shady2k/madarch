@@ -1,5 +1,13 @@
-import { enumLabel, messages } from "@madarch/contract-i18n";
-import { record, type UiBadgeVariant, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import { declaredValueLabel, lookupLabel, missingLabel } from "@madarch/contract-i18n";
+import {
+  record,
+  schemaPresentation,
+  type JsonValue,
+  type UiBadgeVariant,
+  type UiCollectionRowControls,
+  type UiComponentContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
@@ -18,6 +26,7 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
+  readonly statusIcons: boolean;
   readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
   readonly titleField?: string;
 }
@@ -42,10 +51,21 @@ export interface TableSort {
   readonly direction: "asc" | "desc";
 }
 
-interface TableConfig {
+export interface TableRowActions {
+  readonly onInspect?: (selection: TableInspectEvent) => void;
+  readonly onOpen?: (id: string) => void;
+}
+
+export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {
+  const id = idField ? row[idField] : undefined;
+  return typeof id === "string" && id ? id : undefined;
+}
+
+interface TableConfig extends TableRowActions {
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
   readonly rows: readonly Record<string, unknown>[];
+  readonly separators: readonly unknown[];
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
@@ -56,7 +76,9 @@ interface TableConfig {
   readonly emptyMessage: string;
   readonly stickyHeader: boolean;
   readonly presentation: TablePresentation;
-  readonly onInspect?: (selection: TableInspectEvent) => void;
+  readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
+  readonly compact: boolean;
+  readonly actionsLabel?: string;
 }
 
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -78,6 +100,7 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
     mobileColumns: parseStringSet(props.mobileColumns),
+    statusIcons: props.statusIcons === true,
     statusVariants: parseVariants(props.statusVariants),
     ...(titleField ? { titleField } : {}),
   };
@@ -105,29 +128,32 @@ const optField = (key: "operation" | "idField", val: unknown) => {
   return s ? { [key]: s } : {};
 };
 
-function entityFieldLabel(
-  context: UiComponentContext,
-  operation: string | undefined,
-  column: string,
-): string | undefined {
-  const descriptor = context.operations.find(({ name }) => name === operation);
-  const locales = descriptor?.collection?.locales;
-  const fieldKey = `field-${column}`;
-  return descriptor && locales?.en?.[fieldKey] ? messages(`entity.${descriptor.owner}`, locales)(fieldKey) : undefined;
-}
-
 export function headerLabel(
   context: UiComponentContext,
   operation: string | undefined,
   column: string,
   overrides?: Readonly<Record<string, string>>,
 ): string {
-  return overrides?.[column] ?? entityFieldLabel(context, operation, column) ?? column;
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  if (overrides?.[column]) return overrides[column];
+  const plugin = descriptor ? `entity.${descriptor.owner}` : "ui.table";
+  const key = `field-${encodeURIComponent(column)}`;
+  return (
+    lookupLabel(plugin, descriptor?.collection?.locales, key) ??
+    lookupLabel(schemaPresentation.namespace, schemaPresentation.locales, key) ??
+    missingLabel(plugin, key, "field")
+  );
 }
 
-export function displayValue(context: UiComponentContext, operation: string | undefined, label: string): string {
+export function displayValue(
+  context: Pick<UiComponentContext, "operations">,
+  operation: string | undefined,
+  column: string,
+  value: string,
+): string {
   const descriptor = context.operations.find(({ name }) => name === operation);
-  return descriptor ? enumLabel(descriptor.owner, descriptor.collection?.locales, label) : label;
+  if (!value || !descriptor?.collection?.enumFields?.includes(column)) return value;
+  return declaredValueLabel(descriptor.owner, descriptor.collection.locales, value);
 }
 
 function parseSort(raw: unknown): TableSort | undefined {
@@ -148,14 +174,28 @@ function parseSortProps(props: Readonly<Record<string, unknown>>) {
   };
 }
 
+function parseControlProps(props: Readonly<Record<string, unknown>>) {
+  const rowControls =
+    typeof props.rowControls === "function" ? (props.rowControls as TableConfig["rowControls"]) : undefined;
+  const actionsLabel = optStr(props.actionsLabel);
+  return {
+    ...(rowControls ? { rowControls } : {}),
+    ...(actionsLabel ? { actionsLabel } : {}),
+    compact: props.compact === true,
+  };
+}
+
 function parseExtraProps(props: Readonly<Record<string, unknown>>) {
   const columnLabels = parseLabels(props.columnLabels);
   const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
+  const onOpen = typeof props.onOpen === "function" ? (props.onOpen as TableConfig["onOpen"]) : undefined;
   const keyColumn = optStr(props.keyColumn);
   return {
+    ...(onOpen ? { onOpen } : {}),
     ...(columnLabels ? { columnLabels } : {}),
     ...(keyColumn ? { keyColumn } : {}),
     ...(onInspect ? { onInspect } : {}),
+    ...parseControlProps(props),
     density: props.density === "compact" ? ("compact" as const) : ("normal" as const),
   };
 }
@@ -166,6 +206,7 @@ export function readConfig(context: UiReactComponentProps["context"]): TableConf
   return {
     columns: parseColumns(props.columns, rows),
     rows,
+    separators: Array.isArray(props.separators) ? props.separators : [],
     ...optField("operation", props.operation),
     ...optField("idField", props.idField),
     ...parseExtraProps(props),

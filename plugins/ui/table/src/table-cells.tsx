@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { type ReactElement } from "react";
 import { cn, type UiButtonProps, type UiComponentContext, type UiIconProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { cellVisibility, headerLabel, type TableSort } from "./table-config.ts";
@@ -37,6 +37,38 @@ function SortableHeaderCell(p: {
   );
 }
 
+function HeaderCell(p: {
+  readonly context: UiComponentContext;
+  readonly column: string;
+  readonly colIdx: number;
+  readonly operation?: string;
+  readonly columnLabels?: Readonly<Record<string, string>>;
+  readonly mobileColumns: ReadonlySet<string>;
+  readonly sort?: TableSort;
+  readonly sortableColumns?: ReadonlySet<string>;
+  readonly onSort?: (field: string) => void;
+}): ReactElement {
+  const sortable = !p.sortableColumns || p.sortableColumns.has(p.column.toLowerCase());
+  const ariaSort = p.sort?.field === p.column ? (p.sort.direction === "desc" ? "descending" : "ascending") : undefined;
+  return (
+    <th
+      key={p.column}
+      scope="col"
+      aria-sort={ariaSort}
+      className={cn(HEAD_CELL, cellVisibility(p.column, p.colIdx, p.mobileColumns))}
+    >
+      <SortableHeaderCell
+        context={p.context}
+        column={p.column}
+        label={headerLabel(p.context, p.operation, p.column, p.columnLabels)}
+        sortable={sortable}
+        {...(p.sort ? { sort: p.sort } : {})}
+        {...(p.onSort ? { onSort: p.onSort } : {})}
+      />
+    </th>
+  );
+}
+
 export function TableHeaderRow(p: {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
@@ -47,56 +79,34 @@ export function TableHeaderRow(p: {
   readonly sort?: TableSort;
   readonly sortableColumns?: ReadonlySet<string>;
   readonly onSort?: (field: string) => void;
+  readonly hasActions?: boolean;
+  readonly actionsLabel?: string;
 }): ReactElement {
   return (
     <thead className={cn(TABLE_HEAD, p.stickyHeader && "sticky top-0 z-10")}>
       <tr>
-        {p.columns.map((column, colIdx) => {
-          const sortable = !p.sortableColumns || p.sortableColumns.has(column.toLowerCase());
-          const ariaSort =
-            p.sort?.field === column ? (p.sort.direction === "desc" ? "descending" : "ascending") : undefined;
-          return (
-            <th
-              key={column}
-              scope="col"
-              aria-sort={ariaSort}
-              className={cn(HEAD_CELL, cellVisibility(column, colIdx, p.mobileColumns))}
-            >
-              <SortableHeaderCell
-                context={p.context}
-                column={column}
-                label={headerLabel(p.context, p.operation, column, p.columnLabels)}
-                sortable={sortable}
-                {...(p.sort ? { sort: p.sort } : {})}
-                {...(p.onSort ? { onSort: p.onSort } : {})}
-              />
-            </th>
-          );
-        })}
+        {p.columns.map((column, colIdx) => (
+          <HeaderCell key={column} {...p} column={column} colIdx={colIdx} />
+        ))}
+        {p.hasActions ? (
+          <th scope="col" className={cn(HEAD_CELL, "w-px whitespace-nowrap")}>
+            {p.actionsLabel ?? ""}
+          </th>
+        ) : null}
       </tr>
     </thead>
   );
 }
 
-export function CopyableKeyCell(p: { readonly context: UiComponentContext; readonly value: string }): ReactElement {
-  const [copied, setCopied] = useState(false);
+export function CopyableKeyCell(p: {
+  readonly context: UiComponentContext;
+  readonly value: string;
+  readonly children?: ReactElement | undefined;
+}): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const Icon = p.context.component<UiIconProps>("ui.icon");
-  const handleCopy = () => {
-    const clip = (globalThis.navigator as { readonly clipboard?: { writeText(v: string): Promise<void> } } | undefined)
-      ?.clipboard;
-    if (clip) void clip.writeText(p.value);
-    setCopied(true);
-    setTimeout(() => {
-      setCopied(false);
-    }, 1200);
-  };
   return (
-    <span
-      className="inline-flex items-center gap-1 font-mono text-meta text-muted"
-      data-copied={copied ? "true" : undefined}
-    >
-      <span className="whitespace-nowrap">{p.value}</span>
+    <span className="inline-flex items-center gap-1 font-mono text-meta text-muted">
+      {p.children ?? <span className="whitespace-nowrap">{p.value}</span>}
       <Button
         type="button"
         variant="ghost"
@@ -104,10 +114,8 @@ export function CopyableKeyCell(p: { readonly context: UiComponentContext; reado
         aria-label={t("copy-key")}
         title={t("copy-key")}
         data-testid={`copy-key-${p.value}`}
-        onClick={handleCopy}
-      >
-        <Icon name={copied ? "check" : "copy"} size={12} />
-      </Button>
+        copyValue={p.value}
+      />
     </span>
   );
 }

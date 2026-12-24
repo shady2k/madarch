@@ -134,15 +134,13 @@ export function TranslationEditForm(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
   readonly onSaved: () => void;
+  readonly plain?: boolean;
 }): ReactElement | null {
   const targetLang = p.loaded.translation.targetLang;
   const fields = editableTranslationFields(p.loaded);
   if (!targetLang || !fields.length) return null;
+  const body = <TranslationFormBody context={p.context} loaded={p.loaded} fields={fields} onSaved={p.onSaved} />;
+  if (p.plain) return body;
   const Card = p.context.component("ui.card");
-  return (
-    <Card
-      title={t("edit-translation", { lang: targetLang })}
-      content={<TranslationFormBody context={p.context} loaded={p.loaded} fields={fields} onSaved={p.onSaved} />}
-    />
-  );
+  return <Card title={t("edit-translation", { lang: targetLang })} content={body} />;
 }
