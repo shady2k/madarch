@@ -10,6 +10,7 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { Connections } from "../plugins/page/sources/src/connections.tsx";
 import { localSourceFolders, localSourcePolicy } from "../plugins/source/git/src/index.ts";
 import Dialog from "../plugins/ui/dialog/src/browser.tsx";
+import Form from "../plugins/ui/form/src/browser.tsx";
 import {
   clickButton,
   flush,
@@ -77,7 +78,12 @@ void test("local source policy and folder listing stay inside allowed canonical 
   }
 });
 
-const dialogLookup = createComponentLookup(new Map([["ui.dialog", { render: Dialog, framework: "react" as const }]]));
+const pickerLookup = createComponentLookup(
+  new Map([
+    ["ui.dialog", { render: Dialog, framework: "react" as const }],
+    ["ui.form-actions", { render: Form, framework: "react" as const }],
+  ]),
+);
 
 function folderReply(input: unknown): unknown {
   const path = (input as { path?: string } | undefined)?.path;
@@ -125,7 +131,7 @@ function pickerContext(invoke: UiComponentContext["invoke"]): UiComponentContext
   const base = makeAutomationsContext(["sources"], invoke);
   return {
     ...base,
-    component: (id: string) => (id === "ui.dialog" ? dialogLookup(id) : base.component(id)),
+    component: (id: string) => (id === "ui.dialog" || id === "ui.form-actions" ? pickerLookup(id) : base.component(id)),
     operations: [
       ...base.operations,
       { name: "connections.connect", owner: "connections", description: "Connect source" },
