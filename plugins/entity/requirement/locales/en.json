@@ -6,6 +6,8 @@
   "field-status": "Status",
   "field-type": "Type",
   "menu": "Requirements",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
   "rel-implements:forward": "Implements",
   "rel-implements:inverse": "Implemented by",
   "rel-refines:forward": "Refines",

@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.home"
+    "id": "page.home",
+    "extensions": [
+      {
+        "slot": "component",
+        "id": "page.home"
+      },
+      {
+        "slot": "page",
+        "id": "home"
+      }
+    ]
   }
 }

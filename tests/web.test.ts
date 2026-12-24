@@ -25,7 +25,13 @@ const post = (name: string, headers = {}) =>
 void test("serves the browser and publishes kernel health and plugin contracts", async () => {
   assert.deepEqual(await (await request("/health")).json(), { live: true, ready: true });
   assert.deepEqual(await (await request("/api/plugins")).json(), [
-    { id: "sample", requires: [], provides: ["sample.provider"], status: "active" },
+    {
+      id: "sample",
+      version: "2.4.0",
+      requires: [],
+      provides: [{ name: "sample.provider", version: "1.0.0" }],
+      status: "active",
+    },
   ]);
   const html = await (await request("/")).text();
   assert.match(html, /src="\/workspace.js"/);

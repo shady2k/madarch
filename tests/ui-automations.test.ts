@@ -10,29 +10,34 @@ import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const COMPONENTS = {
+  "ui.alert": Alert,
+  "ui.skeleton": Skeleton,
+  "ui.badge": Badge,
+  "ui.button": Button,
+  "ui.card": Card,
+  "ui.collection-view": CollectionView,
+  "ui.filter-bar": FilterBar,
+  "ui.input": Input,
+  "ui.page-header": Header,
+  "ui.table": Table,
+  "ui.tabs": Tabs,
+};
+
 function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
-  const components = {
-    "ui.alert": Alert,
-    "ui.skeleton": Skeleton,
-    "ui.badge": Badge,
-    "ui.button": Button,
-    "ui.card": Card,
-    "ui.filter-bar": FilterBar,
-    "ui.input": Input,
-    "ui.page-header": Header,
-    "ui.tabs": Tabs,
-  };
   const component = createComponentLookup(
-    new Map(Object.entries(components).map(([id, render]) => [id, { render, framework: "react" as const }])),
+    new Map(Object.entries(COMPONENTS).map(([id, render]) => [id, { render, framework: "react" as const }])),
   );
   const rule = {
     ruleId: "rule",
@@ -193,5 +198,164 @@ void test("automations skip requests when bindings or list operations are missin
     });
     assert.deepEqual(seen, []);
     assert.match(root.textContent, /Could not load automations|Не удалось загрузить автоматизации/);
+  }
+});
+
+const INITIAL_RULE = {
+  ruleId: "r-off",
+  revision: "rev-1",
+  name: "Sources sync",
+  enabled: false,
+  trigger: { topic: "source.changed" },
+  operation: "fill.run",
+  input: { sourceId: "s-1" },
+};
+const TOGGLE_OPS = [
+  { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
+  { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+  { name: "automation.rule.update", owner: "automation-operations", description: "Update rule" },
+  { name: "automation.run.start", owner: "automation-operations", description: "Start run" },
+];
+function applyToggleUpdate(
+  current: typeof INITIAL_RULE,
+  input: unknown,
+  calls: { op: string; input: unknown }[],
+  failUpdate?: Error,
+): typeof INITIAL_RULE {
+  if (failUpdate) throw failUpdate;
+  const patch = input as { revision?: string; enabled?: boolean };
+  if (patch.revision !== current.revision) throw new Error("Automation rule changed");
+  const updates = calls.filter((c) => c.op === "automation.rule.update").length;
+  return { ...current, enabled: Boolean(patch.enabled), revision: `rev-${String(updates + 1)}` };
+}
+function toggleContext(
+  calls: { op: string; input: unknown }[],
+  opts?: { delayRefresh?: () => Promise<unknown>; failUpdate?: Error },
+) {
+  let currentRule = INITIAL_RULE;
+  let listCount = 0;
+  const invoke: UiComponentContext["invoke"] = async (name, input) => {
+    calls.push({ op: name, input });
+    if (name === "automation.rule.list") {
+      listCount += 1;
+      if (listCount > 1 && opts?.delayRefresh) await opts.delayRefresh();
+      return { items: [currentRule] };
+    }
+    if (name === "automation.rule.update") {
+      currentRule = applyToggleUpdate(currentRule, input, calls, opts?.failUpdate);
+      return { outcome: "committed", value: { ...currentRule } };
+    }
+    return { items: [] };
+  };
+  return {
+    get rule() {
+      return currentRule;
+    },
+    set rule(next: typeof INITIAL_RULE) {
+      currentRule = next;
+    },
+    ctx: context({ operations: TOGGLE_OPS, invoke }),
+  };
+}
+
+void test("rule row renders switch toggle next to title, sends partial update, persists state, and exposes accessible disabled reason", async () => {
+  const calls: { op: string; input: unknown }[] = [];
+  const state = toggleContext(calls);
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, state.ctx));
+      await Promise.resolve();
+    });
+    assert.ok(root.querySelector('[data-testid="collection-view"]'));
+    const toggle = root.querySelector<HTMLButtonElement>('button[role="switch"]');
+    assert.ok(toggle);
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+    const runBtn = [...root.querySelectorAll("button")].find((b) => /Run|Запустить/.test(b.textContent));
+    assert.ok(runBtn);
+    assert.equal(runBtn.disabled, true);
+    const describedBy = runBtn.getAttribute("aria-describedby");
+    assert.ok(describedBy, "disabled Run button must link its reason via aria-describedby");
+    const reasonEl = root.querySelector<HTMLElement>(`#${CSS.escape(describedBy)}`);
+    assert.ok(reasonEl);
+    assert.equal(reasonEl.tabIndex, 0, "disabled reason must be keyboard focusable");
+    assert.match(reasonEl.textContent, /Enable the rule first|Сначала включите правило/);
+
+    await SharedReact.act(async () => {
+      toggle.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const updateCalls = calls.filter((c) => c.op === "automation.rule.update");
+    assert.equal(updateCalls.length, 1);
+    assert.deepEqual(updateCalls[0]?.input, { id: "r-off", revision: "rev-1", enabled: true });
+    assert.equal(toggle.getAttribute("aria-checked"), "true");
+    assert.equal(runBtn.disabled, false);
+  } finally {
+    root.remove();
+  }
+});
+
+void test("rule toggle updates checked state and revision immediately even while list refresh is delayed", async () => {
+  const calls: { op: string; input: unknown }[] = [];
+  let releaseRefresh!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  const state = toggleContext(calls, { delayRefresh: () => delayed });
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, state.ctx));
+      await Promise.resolve();
+    });
+    const toggle = root.querySelector<HTMLButtonElement>('button[role="switch"]');
+    assert.ok(toggle);
+    await SharedReact.act(async () => {
+      toggle.click();
+      await Promise.resolve();
+    });
+    assert.equal(toggle.getAttribute("aria-checked"), "true");
+    await SharedReact.act(async () => {
+      toggle.click();
+      await Promise.resolve();
+    });
+    const updateCalls = calls.filter((c) => c.op === "automation.rule.update");
+    assert.equal(updateCalls.length, 2);
+    assert.deepEqual(updateCalls[1]?.input, { id: "r-off", revision: "rev-2", enabled: false });
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+    releaseRefresh();
+  } finally {
+    root.remove();
+  }
+});
+
+void test("rule toggle conflict shows error reason in toast and refreshes actual rule state", async () => {
+  const calls: { op: string; input: unknown }[] = [];
+  const state = toggleContext(calls, { failUpdate: new Error("Automation rule changed") });
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, state.ctx));
+      await Promise.resolve();
+    });
+    const toggle = root.querySelector<HTMLButtonElement>('button[role="switch"]');
+    assert.ok(toggle);
+    // Simulate another tab having enabled the rule before our click
+    state.rule = { ...state.rule, enabled: true, revision: "rev-other" };
+    await SharedReact.act(async () => {
+      toggle.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const toast = root.querySelector('[data-testid="automation-toast"]');
+    assert.ok(toast);
+    assert.match(toast.textContent, /Automation rule changed/);
+    assert.equal(toggle.getAttribute("aria-checked"), "true");
+  } finally {
+    root.remove();
   }
 });

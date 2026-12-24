@@ -1,6 +1,7 @@
 // Protected by G5/trust-contour. Any new plugins/ui/<id> package or slot: "component"
 // registration requires owner + Architect approval before updating this registry.
 export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = {
+  "plugins/ui/toast": ["ui.toast"],
   "plugins/ui/alert": ["ui.alert"],
   "plugins/ui/badge": ["ui.badge"],
   "plugins/ui/breadcrumb": ["ui.breadcrumb"],
@@ -23,6 +24,8 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/log-viewer": ["ui.log-viewer"],
   "plugins/ui/master-detail": ["ui.master-detail"],
   "plugins/ui/page-header": ["ui.page-header"],
+  "plugins/ui/plugin-directory": ["ui.plugin-directory"],
+  "plugins/ui/plugin-switch": ["ui.plugin-switch"],
   "plugins/ui/provenance-badge": ["ui.provenance-badge"],
   "plugins/ui/reading-content": ["ui.reading-content"],
   "plugins/ui/relations": ["ui.relations"],
@@ -41,13 +44,14 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/view-options": ["ui.view-options"],
   "plugins/ui/view-selector": ["ui.view-selector"],
   "plugins/ui/view-tools": ["ui.view-tools"],
+  "plugins/ui/workspace-navigation": ["ui.workspace-navigation"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
   "plugins/entity/milestone": ["entity.milestone.work"],
   "plugins/entity/person": ["entity.person.tasks"],
   "plugins/entity/task": ["entity.task.move-stage"],
-  "plugins/nav/sidebar": ["nav.sidebar"],
+  "plugins/nav/sidebar": ["nav.sidebar", "nav.sidebar.pin"],
   "plugins/page/automations": ["page.automations"],
   "plugins/page/catalog": ["page.catalog"],
   "plugins/page/home": ["page.home"],
