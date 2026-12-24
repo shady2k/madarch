@@ -22,7 +22,8 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
+import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
@@ -94,7 +95,8 @@ const lookup = createComponentLookup(
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
+    ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["page.events", { render: EventsView, framework: "react" }],
@@ -254,15 +256,14 @@ void test("EventsView guards double-click Load more and stale filter races", asy
     name === "events.catalog" ? Promise.resolve({ items: catalog }) : new Promise((r) => void pending.push(r)),
   );
   await actResolve(pending.shift(), { items: [] });
-  assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
-  await actClick(el, "Refresh");
+  assert.ok(el.textContent.includes("No events yet") && el.querySelector("input"));
+  await actClick(el, "All");
   await actResolve(pending.shift(), { items: [evItem("2", "First page")], cursor: "2" });
   await actClick(el, "Load more", "Load more");
   assert.equal(pending.length, 1);
   await actResolve(pending.shift(), { items: [evItem(2, "Repeated event"), evItem("1", "Second page")] });
   assert.match(el.textContent, /First page.*Second page/s);
   assert.doesNotMatch(el.textContent, /Repeated event/);
-  await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");
   const [staleReq, freshReq] = pending.splice(0, 2);
@@ -270,13 +271,13 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   await actResolve(staleReq, { items: [evItem(9, "Stale match")] });
   assert.ok(el.textContent.includes("Fresh match") && !el.textContent.includes("Stale match"));
 });
-void test("category filters allow loading past a hidden page and retrying the same cursor", async () => {
+void test("the collection honors the server cursor and retries failures", async () => {
   const cursors: unknown[] = [];
   const el = await mountView(EventsView, "events", (name, input) => {
     if (name === "events.catalog") return Promise.resolve({ items: [] });
     const cursor = (input as { cursor?: unknown }).cursor;
     cursors.push(cursor);
-    if (!cursor) return Promise.resolve({ items: [{ ...evItem(3, "Hidden"), topic: "graph.supported" }], cursor: "3" });
+    if (!cursor) return Promise.resolve({ items: [], cursor: "3" });
     if (cursors.length === 2) return Promise.reject(new Error("temporary failure"));
     return Promise.resolve({ items: [{ ...evItem(2, "Older visible"), occurredAt: "2026-12-19T10:00:00Z" }] });
   });
@@ -299,4 +300,65 @@ void test("HomeView falls back to legacy summary when event log is empty on upgr
   const homeEl = await mountView(HomeView, "home", emptyInvoke);
   assert.ok(homeEl.textContent.includes("Legacy ADR"));
   location.hash = "";
+});
+
+async function seedFillHistory(kernel: ReturnType<typeof makeKernel>, host: ReturnType<typeof makeHost>) {
+  const scope = { graphId: "fill-events", subject: "alice", revision: "1" };
+  const actor = { kind: "user" as const, id: "alice", name: "Alice" };
+  const audit = {
+    actor,
+    via: "web" as const,
+    effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } },
+  };
+  const base = { workspaceId: scope.graphId, occurredAt: "2026-12-23T10:00:00Z" };
+  await kernel.use(graphStorage, (store) =>
+    store.transaction(scope, host.current().signal, async (tx) => {
+      await tx.record("fill-history", "ok", [
+        {
+          ...base,
+          id: "chunk",
+          topic: "fill.chunk.completed",
+          entityId: "run",
+          payload: { runId: "run", processed: 3, total: 5 },
+          audit: { ...audit, causedBy: { eventId: "complete", actor, via: "web" } },
+        },
+        {
+          ...base,
+          id: "complete",
+          topic: "operation.receipt",
+          payload: { operation: "fill.run", outcome: "committed" },
+          audit,
+        },
+      ]);
+    }),
+  );
+}
+
+void test("memory events attach fill progress to the receipt before filtering", async () => {
+  const host = makeHost("fill-events");
+  const kernel = makeKernel(host);
+  await kernel.start();
+  try {
+    await seedFillHistory(kernel, host);
+    const list = (input: object) =>
+      kernel.use(
+        operations,
+        (ops) => ops.invoke("events.list", input) as Promise<{ items: Array<{ id: string; progress?: unknown }> }>,
+      );
+    assert.deepEqual(
+      (await list({})).items.map(({ id }) => id),
+      ["complete"],
+    );
+    assert.deepEqual((await list({ runId: "run", outcome: "success" })).items[0]?.progress, {
+      runId: "run",
+      processed: 3,
+      total: 5,
+    });
+    assert.deepEqual(
+      (await list({ category: "technical" })).items.map(({ id }) => id),
+      ["chunk"],
+    );
+  } finally {
+    await kernel.stop();
+  }
 });

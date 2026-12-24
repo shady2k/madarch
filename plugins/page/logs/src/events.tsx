@@ -1,63 +1,25 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import {
-  hashHref,
-  staticCollection,
-  text,
-  type UiAlertProps,
-  type UiButtonProps,
-  type UiCollectionViewProps,
-} from "@madarch/contract-ui";
-import type {
-  UiComponentContext,
-  UiEventsProps,
-  UiPageHeaderProps,
-  UiReactComponentProps,
-  UiSkeletonProps,
-} from "@madarch/contract-ui";
-import { categoryFacet, classifyEvent, DEFAULT_CATEGORY_VALUE, parseEnabledCategories } from "./categories.ts";
-import {
-  parseEventCatalog,
-  type EventCatalog,
-  resultTone,
-  toFeedItem,
-  topicFacets,
-  type FeedItem,
-} from "./event-row.tsx";
-import { FeedDetailSheet, useFeedInspect } from "./event-detail.tsx";
+import { hashHref, staticCollection, text, type UiAlertProps, type UiCollectionViewProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiEventsProps, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
+import { parseEventCatalog, resultTone, toFeedItem, type EventCatalog, type FeedItem } from "./event-row.tsx";
+import { EventDetail } from "./event-detail.tsx";
+import { EventFiltersPanel } from "./event-filters.tsx";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
 import { useEntityNames } from "./names.ts";
 
 const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
 
-function EventHeader({
-  ctx,
-  embedded,
-  onRefresh,
-}: {
-  ctx: UiComponentContext;
-  embedded: boolean;
-  onRefresh: () => void;
-}) {
+function EventHeader({ ctx, embedded }: { ctx: UiComponentContext; embedded: boolean }) {
   const PageHeader = ctx.component<UiPageHeaderProps>("ui.page-header");
-  const Button = ctx.component<UiButtonProps>("ui.button");
-  const refresh = (
-    <Button variant="outline" size="sm" onClick={onRefresh}>
-      {t("refresh")}
-    </Button>
-  );
-  if (!embedded)
-    return <PageHeader title={t("events-title")} description={t("events-description")} actions={refresh} />;
+  if (!embedded) return <PageHeader title={t("events-title")} description={t("events-description")} />;
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <a href={hashHref("events")} className="text-small text-ink underline-offset-2 hover:underline">
-        {t("all-events")}
-      </a>
-      {refresh}
-    </div>
+    <a href={hashHref("events")} className="text-small text-ink underline">
+      {t("all-events")}
+    </a>
   );
 }
-function useEventCatalog(ctx: UiComponentContext, tick: number): EventCatalog {
+function useEventCatalog(ctx: UiComponentContext): EventCatalog {
   const [catalog, setCatalog] = useState<EventCatalog>({});
   useEffect(() => {
     if (!ctx.operations.some(({ name }) => name === "events.catalog")) return;
@@ -72,7 +34,7 @@ function useEventCatalog(ctx: UiComponentContext, tick: number): EventCatalog {
     return () => {
       ctrl.abort();
     };
-  }, [ctx, tick]);
+  }, [ctx]);
   return catalog;
 }
 type BodyProps = {
@@ -93,32 +55,21 @@ const fields = () =>
     ] as const
   ).map(([key, label]) => ({ key, label }));
 
-function eventControls(item: FeedItem | undefined, inspect: ReturnType<typeof useFeedInspect>["inspect"]) {
+function eventControls(item?: FeedItem) {
   if (!item) return undefined;
   return {
     testId: "event-row",
-    ...(item.href ? { href: item.href } : {}),
-    subtitle: [item.badge.label, item.tag, item.raw].filter(Boolean).join(" · "),
-    actions: [
-      {
-        id: "details",
-        label: t("details"),
-        variant: "ghost" as const,
-        onClick: (trigger: HTMLElement | null) => {
-          inspect(item, trigger);
-        },
-      },
-    ],
+    href: hashHref("events", item.eventId),
+    subtitle: [item.progress ?? item.badge.label, item.tag, item.raw].filter(Boolean).join(" · "),
   };
 }
-function eventCollection(
-  { ctx, feed: { state, filtered, categories, load, reset }, names, catalog }: BodyProps,
-  inspect: ReturnType<typeof useFeedInspect>["inspect"],
-): UiCollectionViewProps {
-  const allowed = parseEnabledCategories(categories);
-  const entries = state.items
-    .filter((item) => allowed.has(classifyEvent(item)))
-    .map((item) => toFeedItem(ctx, item, names, catalog));
+function eventCollection({
+  ctx,
+  feed: { state, filtered, load, reset },
+  names,
+  catalog,
+}: BodyProps): UiCollectionViewProps {
+  const entries = state.items.map((item) => toFeedItem(ctx, item, names, catalog));
   const byId = new Map(entries.map((item) => [item.id, item]));
   const rows = entries.map((item) => ({
     id: item.id,
@@ -138,6 +89,7 @@ function eventCollection(
     pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
     mobileColumns: ["time", "result", "author", "via"],
     badgeColumns: ["result"],
+    statusIcons: true,
     statusVariants: resultTone(),
     empty: filtered
       ? { title: t("events-no-matches"), reset }
@@ -145,60 +97,63 @@ function eventCollection(
     onIntent: (intent) => {
       if (intent.kind === "load-more") void load(intent.cursor);
     },
-    rowControls: (row) => eventControls(byId.get(text(row.id)), inspect),
+    rowControls: (row) => eventControls(byId.get(text(row.id))),
   };
 }
 
-function EventFeedBody(p: BodyProps) {
-  const {
-    ctx,
-    enabled,
-    feed: { state },
-  } = p;
-  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
+function EventFeedBody(p: BodyProps & { embedded: boolean }) {
+  const { ctx, enabled, feed, embedded } = p;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
-  const sheet = useFeedInspect();
-  if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
-  if (state.status === "loading") return <Skeleton label={t("loading")} />;
+  if (!enabled) return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
+  const collection = eventCollection(p);
   return (
     <>
-      <Collection {...eventCollection(p, sheet.inspect)} />
-      {state.status === "moreError" ? <Alert>{t("events-more-error")}</Alert> : null}
-      <FeedDetailSheet context={ctx} item={sheet.selected} onClose={sheet.close} onCloseAutoFocus={sheet.restore} />
+      <Collection
+        {...collection}
+        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog} feed={feed} /> })}
+        {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
+        {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
+      />
+      {feed.state.status === "moreError" ? <Alert>{t("events-more-error")}</Alert> : null}
     </>
   );
 }
-export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
-  const opts = (props ?? context.props ?? {}) as UiEventsProps;
+
+function EventFeed({
+  context,
+  opts,
+  runId,
+}: {
+  context: UiComponentContext;
+  opts: UiEventsProps;
+  runId: string | undefined;
+}): ReactElement {
   const op = eventOperation(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
-  const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef);
-  const catalog = useEventCatalog(context, feed.tick);
-  const names = useEntityNames(context, feed.state.items, feed.tick);
+  const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef, runId);
+  const catalog = useEventCatalog(context);
+  const names = useEntityNames(context, feed.state.items, 0);
   useEffect(() => {
     namesRef.current = names;
   }, [names]);
-  const FilterBar = context.component("ui.filter-bar");
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <EventHeader ctx={context} embedded={embedded} onRefresh={feed.refresh} />
-      {!embedded && feed.state.hasEvents ? (
-        <FilterBar
-          collapsible
-          placeholder={t("search-placeholder")}
-          facets={[categoryFacet(), ...topicFacets(catalog)]}
-          query={feed.query}
-          selected={{ category: feed.categories, topic: feed.topic }}
-          onChange={({ query, facets }: { query: string; facets: Readonly<Record<string, string>> }) => {
-            feed.setQuery(query);
-            feed.setTopic(facets.topic ?? "");
-            feed.setCategories(facets.category ?? DEFAULT_CATEGORY_VALUE);
-          }}
-        />
-      ) : null}
-      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} catalog={catalog} />
+      <EventHeader ctx={context} embedded={embedded} />
+      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} catalog={catalog} embedded={embedded} />
     </section>
   );
+}
+
+function eventRoute(context: UiComponentContext, opts: UiEventsProps): readonly string[] {
+  return opts.embedded ? [] : (context.route ?? []);
+}
+export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
+  const opts = (props ?? context.props ?? {}) as UiEventsProps;
+  const [page, id, runId] = eventRoute(context, opts);
+  if (page === "events" && id && !runId) {
+    return <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} />;
+  }
+  return <EventFeed key={runId ?? ""} context={context} opts={opts} runId={runId} />;
 }

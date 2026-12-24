@@ -15,6 +15,7 @@ import { AroundRelations } from "./around.tsx";
 import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
+import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import { fieldLabel, t } from "./messages.ts";
 
 export { FormatValue };
@@ -60,6 +61,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const badge = renderHeaderBadge(context, actions);
+  const titleControl = HeaderKeyControl({ context, model, binding });
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
     <div data-region="title">
@@ -68,6 +70,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         title={model.title}
         breadcrumbs={<Breadcrumb items={crumbs} />}
         {...(badge ? { badge } : {})}
+        {...(titleControl ? { titleControl } : {})}
         actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
       />
     </div>
@@ -77,21 +80,41 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
 type PropertyItem = { id: string; label: string; value: ReactNode };
 type PropertiesProps = RegionBaseProps & { readonly excludedFields?: ReadonlySet<string> };
 
-function technicalValue(p: PropertiesProps, item: PropertyItem, value: JsonValue): ReactNode {
-  if (typeof value !== "string" || !value || !p.model.schema.keyFields?.includes(item.id)) return item.value;
-  const Button = p.context.component<UiButtonProps>("ui.button");
+function isTechnicalKeyField(p: PropertiesProps, field: string): boolean {
+  return Boolean(p.model.schema.keyFields?.includes(field) && p.model.schema.fieldRules[field]?.technical);
+}
+
+function valueWithKeyCopy(p: PropertiesProps, item: PropertyItem, value: JsonValue): ReactNode {
+  if (typeof value !== "string" || !value || !isTechnicalKeyField(p, item.id)) return item.value;
   return (
     <>
-      {item.value}{" "}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        copyValue={value}
-        aria-label={t("copy-key", { field: item.label })}
-      />
+      {item.value} <KeyCopyButton context={p.context} value={value} label={item.label} />
     </>
   );
+}
+
+function propertyDisplay(
+  binding: PropertiesProps["binding"],
+  value: JsonValue,
+  values: readonly string[] | undefined,
+): string {
+  if (typeof value === "string" && values?.includes(value)) {
+    return enumLabel(binding.owner, binding.collection.locales, value);
+  }
+  return safeText(value);
+}
+
+function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item: PropertyItem; technical: boolean } {
+  const rule = p.model.schema.fieldRules[key];
+  const base = {
+    id: key,
+    label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
+    value: propertyDisplay(p.binding, value, rule?.values),
+  };
+  return {
+    item: { ...base, value: valueWithKeyCopy(p, base, value) },
+    technical: Boolean(rule?.technical),
+  };
 }
 
 function propertyItems(p: PropertiesProps) {
@@ -99,17 +122,8 @@ function propertyItems(p: PropertiesProps) {
   const technical: PropertyItem[] = [];
   for (const [key, value] of Object.entries(p.model.properties)) {
     if (p.excludedFields?.has(key)) continue;
-    const rule = p.model.schema.fieldRules[key];
-    const displayValue =
-      typeof value === "string" && rule?.values?.includes(value)
-        ? enumLabel(p.binding.owner, p.binding.collection.locales, value)
-        : safeText(value);
-    const item = {
-      id: key,
-      label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
-      value: displayValue,
-    };
-    if (rule?.technical) technical.push({ ...item, value: technicalValue(p, item, value) });
+    const { item, technical: isTechnical } = propertyItem(p, key, value);
+    if (isTechnical) technical.push(item);
     else primary.push(item);
   }
   return { primary, technical };

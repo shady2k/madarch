@@ -163,9 +163,19 @@ export function renderBadgeOrText(
 ): ReactElement | string {
   if (label && presentation.badgeColumns.has(column.toLowerCase())) {
     const Badge = context.component<UiBadgeProps>("ui.badge");
+    const variant = badgeVariant(label, presentation.statusVariants);
+    const value = displayValue(context, operation, label);
+    const glyph = variant === "attention" ? "!" : variant === "code" ? "✓" : "?";
     return (
-      <Badge variant={badgeVariant(label, presentation.statusVariants)} status>
-        {displayValue(context, operation, label)}
+      <Badge variant={variant} status>
+        {presentation.statusIcons ? (
+          <>
+            <span aria-hidden="true">{glyph}</span>
+            <span className="sr-only">{value}</span>
+          </>
+        ) : (
+          value
+        )}
       </Badge>
     );
   }

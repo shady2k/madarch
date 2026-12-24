@@ -13,7 +13,7 @@
   "field-summary": "Сводка",
   "field-tags": "Теги",
   "field-title": "Название",
-  "label": "Решения",
+  "label": "Архитектурные решения",
   "rel-partOf:forward:adr:milestone": "Часть вехи",
   "rel-partOf:inverse:adr:milestone": "Включает решение",
   "rel-supersedes:forward": "Заменяет",

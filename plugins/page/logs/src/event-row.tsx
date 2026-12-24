@@ -1,7 +1,7 @@
 import type { Audit } from "@madarch/contract-audit";
 import { localization, messages } from "@madarch/contract-i18n";
 import { objectHrefForOperation, record, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
-import { parseReceipt } from "./categories.ts";
+import { parseReceipt } from "./receipt.ts";
 import { t } from "./messages.ts";
 import { edgeOf, isRelation } from "./names.ts";
 
@@ -12,7 +12,8 @@ export type EventItem = {
   topic: string;
   occurredAt: string;
   payload?: unknown;
-  audit?: Pick<Audit, "actor" | "via" | "causedBy">;
+  progress?: unknown;
+  audit?: Pick<Audit, "actor" | "via" | "causedBy" | "runId">;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
 export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
   return (
@@ -52,13 +53,15 @@ const badgeVariant = (topic: string): UiBadgeVariant => {
   return "neutral";
 };
 const OUTCOMES: Readonly<Record<string, () => string>> = {
-  committed: () => t("outcome-committed"),
   failed: () => t("outcome-failed"),
   denied: () => t("outcome-denied"),
   rolled_back: () => t("outcome-rolled_back"),
   unknown: () => t("outcome-unknown"),
+  success: () => t("result-success"),
+  error: () => t("result-error"),
+  running: () => t("result-pending"),
 };
-const ERROR_OUTCOMES = new Set(["failed", "denied", "rolled_back"]);
+const ERROR_OUTCOMES = new Set(["failed", "denied", "rolled_back", "error"]);
 const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   local: () => t("actor-local"),
 };
@@ -103,7 +106,7 @@ function edgeTitle(i: EventItem, names?: Names) {
     ? `${e.rel.replaceAll("_", " ")}: ${names?.get(e.fromId) ?? e.fromId} → ${names?.get(e.toId) ?? e.toId}`
     : "";
 }
-const outcomeLabel = (outcome?: string) => (outcome ? (OUTCOMES[outcome]?.() ?? outcome) : undefined);
+const outcomeLabel = (outcome: string) => OUTCOMES[outcome]?.();
 function receiptTitle(ctx: UiComponentContext, item: EventItem, catalog?: EventCatalog): string | undefined {
   const receipt = parseReceipt(item);
   if (!receipt) return undefined;
@@ -130,9 +133,13 @@ function badgeFor(
     receipt?.outcome && ERROR_OUTCOMES.has(receipt.outcome) ? "attention" : badgeVariant(item.topic);
   return { label: catalog?.[item.topic] ?? item.topic, variant, status: true };
 }
+const SUCCESS_OUTCOMES = new Set(["committed", "success", "succeeded", "completed"]);
 export function resultTone() {
   return Object.fromEntries(
-    Object.entries(OUTCOMES).map(([key, label]) => [label(), ERROR_OUTCOMES.has(key) ? "attention" : "neutral"]),
+    Object.entries(OUTCOMES).map(([key, label]) => [
+      label(),
+      ERROR_OUTCOMES.has(key) ? "attention" : SUCCESS_OUTCOMES.has(key) ? "code" : "neutral",
+    ]),
   );
 }
 function eventActor(item: EventItem) {
@@ -140,40 +147,62 @@ function eventActor(item: EventItem) {
   if (typeof audit?.actor.name !== "string") return actorLabel(item.actor);
   return audit.actor.id === "local" ? t("actor-local-owner") : audit.actor.name;
 }
-function eventMeta(item: EventItem) {
-  const cause = item.audit?.causedBy?.eventId;
-  const id = `${t("event-id")}: ${item.id} (#${String(item.seq)})`;
-  return typeof cause === "string" ? `${id} · ${t("cause-event")}: ${cause}` : id;
-}
 function formatTime(iso: string) {
   const ms = Date.parse(iso);
   return Number.isFinite(ms)
     ? new Intl.DateTimeFormat(localization()?.language() || undefined, { timeStyle: "short" }).format(ms)
     : iso;
 }
+function explicitOutcome(item: EventItem) {
+  return parseReceipt(item)?.outcome ?? nonEmpty(record(item.payload)?.outcome);
+}
 function eventResult(item: EventItem) {
-  return outcomeLabel(parseReceipt(item)?.outcome) ?? "";
+  const raw = explicitOutcome(item);
+  if (raw && SUCCESS_OUTCOMES.has(raw)) return t("result-success");
+  if (raw) return outcomeLabel(raw) ?? t("outcome-unknown");
+  if (item.topic === "fill.chunk.completed" || /\.(queued|started)$/.test(item.topic)) return t("result-pending");
+  return t("result-success");
+}
+function fillProgress(item: EventItem) {
+  const chunk = item.topic === "fill.chunk.completed";
+  const payload = record(item.payload);
+  const progress = record(item.progress) ?? (chunk ? payload : undefined);
+  return {
+    chunk,
+    runId: nonEmpty(progress?.runId) ?? item.audit?.runId ?? nonEmpty(payload?.runId),
+    counters: progressLabel(progress),
+  };
+}
+function progressLabel(progress?: Record<string, unknown>) {
+  const [processed, total] = [progress?.processed, progress?.total];
+  if (typeof processed !== "number" || typeof total !== "number") return undefined;
+  return t("fill-progress").replace("{processed}", String(processed)).replace("{total}", String(total));
+}
+function eventOrigin(item: EventItem) {
+  return {
+    causeId: item.audit?.causedBy?.eventId,
+    author: eventActor(item) ?? "",
+    via: item.audit?.via ?? "",
+  };
 }
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names, catalog?: EventCatalog) {
-  const title = entityTitle(ctx, item, names, catalog);
-  const author = eventActor(item) ?? "";
-  const via = item.audit?.via ?? "";
+  const { chunk, runId, counters } = fillProgress(item);
+  const title = chunk ? t("fill-progress-title") : entityTitle(ctx, item, names, catalog);
   const raw = item.topic === "operation.receipt" ? title : rawLabel(item);
   return {
     id: `${item.id}-${String(item.seq)}`,
+    eventId: item.id,
+    runId,
+    ...eventOrigin(item),
+    progress: counters,
     title,
     occurredAt: item.occurredAt,
     time: formatTime(item.occurredAt),
-    author,
-    via,
     result: eventResult(item),
     badge: badgeFor(item, catalog),
-    meta: eventMeta(item),
     href: entityHref(ctx, item),
     tag: item.entityType ? entityTypeLabel(ctx, item.entityType) : undefined,
-    actor: [author, via].filter(Boolean).join(" · "),
-    raw: raw === title ? undefined : raw,
-    payload: item.payload,
+    raw: chunk || raw === title ? undefined : raw,
   };
 }
 export type FeedItem = ReturnType<typeof toFeedItem>;
