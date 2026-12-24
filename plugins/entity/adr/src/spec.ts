@@ -45,6 +45,12 @@ const COMPAT_FIELDS = [
   ["decision_reason", true],
   ["decided_at", false],
 ] as const;
+const BODY_FIELDS = Object.freeze([
+  Object.freeze({ field: "context", format: "markdown" }),
+  Object.freeze({ field: "decision", format: "markdown" }),
+  Object.freeze({ field: "consequences", format: "markdown" }),
+  Object.freeze({ field: "body", format: "markdown" }),
+]);
 export const ADR_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.adr",
   entityType: "adr",
@@ -53,11 +59,12 @@ export const ADR_TYPE_RULE = Object.freeze({
   owner: "adr",
   prefix: "adr",
   createIdPrefix: "adr-",
+  key: Object.freeze(["identifier"]),
   fields: FIELDS,
   statuses: ADR_STATUSES,
   relationTypes: RELATION_TYPES,
   relations: RELATION_RULES,
-  presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: Object.freeze([]), acceptsBlocks: true }),
+  presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: BODY_FIELDS, acceptsBlocks: true }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 function optCompat(

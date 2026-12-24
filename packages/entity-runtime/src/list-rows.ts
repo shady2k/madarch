@@ -1,4 +1,4 @@
-import type { Operations } from "@madarch/contract-operations";
+import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
 import { isRecord } from "./graph.ts";
 
 const PAGE_SIZE = 200;
@@ -23,4 +23,19 @@ export async function readListRows(
     if (total === undefined || rows.length >= total) return rows;
     if (items.length === 0) throw new Error("Source returned an incomplete list");
   }
+}
+
+export type RowSetHints = {
+  readonly titleField: string;
+  readonly keyField?: string;
+  readonly badgeColumns?: readonly string[];
+};
+
+export function rowSetHints(col: OperationDescriptor["collection"]): RowSetHints {
+  const out: { titleField: string; keyField?: string; badgeColumns?: readonly string[] } = {
+    titleField: col?.titleField ?? "title",
+  };
+  if (col?.keyField) out.keyField = col.keyField;
+  if (col?.badgeColumns?.length) out.badgeColumns = col.badgeColumns;
+  return out;
 }

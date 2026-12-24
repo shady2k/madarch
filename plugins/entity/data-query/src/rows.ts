@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readListRows, readRelatedIds, readSnapshot, type Node } from "@madarch/entity-runtime";
+import { readListRows, readRelatedIds, readSnapshot, rowSetHints, type Node } from "@madarch/entity-runtime";
 import {
   buildFields,
   compareRows,
@@ -87,7 +87,8 @@ function assembleResult(
     source: { entityKind: schema.kind, id: input.id },
     ...(desc.entityKind ? { entityKind: desc.entityKind } : {}),
     idField,
-    titleField: col?.titleField ?? "title",
+    ...rowSetHints(col),
+    operation: desc.name,
     fields: buildFields(desc, allRows),
     view: buildView(node, col?.columns, system, sort, input.settings),
   };
