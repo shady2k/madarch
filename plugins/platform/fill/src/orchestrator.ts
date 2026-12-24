@@ -337,17 +337,25 @@ async function executeRun(
   const writeLock = createWriteLock();
   const batchCache = new Map<string, Promise<F.FillBatch>>();
   type PendingCrossRelation = { producer: FP.AnyProducer; commitSha: string; rel: F.FillRelationIntent };
+  type PendingPairBucket = { fromKind: string; toKind: string; entries: PendingCrossRelation[] };
   type FailedCrossRelation = { fromKind: string; toKind: string; relationType: string; message: string };
+  const pairKey = (fromKind: string, toKind: string) => `${fromKind}\0${toKind}`;
   const seenCrossRelations = new Set<string>();
-  const pendingCrossRelations = new Map<string, PendingCrossRelation>();
-  const failedCrossRelations: FailedCrossRelation[] = [];
+  const pendingByPair = new Map<string, PendingPairBucket>();
+  const failedByPair = new Map<string, FailedCrossRelation>();
+  let firstFailedCrossRelation: FailedCrossRelation | undefined;
   const onCrossRelations = (p: FP.AnyProducer, commitSha: string, rels: readonly F.FillRelationIntent[]) => {
     for (const rel of rels) {
       const key = `${p.id}:${rel.relationType}:${rel.fromRef}:${rel.toRef}`;
-      if (!seenCrossRelations.has(key)) {
-        seenCrossRelations.add(key);
-        pendingCrossRelations.set(key, { producer: p, commitSha, rel });
+      if (seenCrossRelations.has(key)) continue;
+      seenCrossRelations.add(key);
+      const pk = pairKey(rel.fromKind, rel.toKind);
+      let bucket = pendingByPair.get(pk);
+      if (!bucket) {
+        bucket = { fromKind: rel.fromKind, toKind: rel.toKind, entries: [] };
+        pendingByPair.set(pk, bucket);
       }
+      bucket.entries.push({ producer: p, commitSha, rel });
     }
   };
   const producerById = new Map(runProducers.map((p) => [p.id, p]));
@@ -465,33 +473,53 @@ async function executeRun(
         releaseBudget(reservation, nodeTokens);
       });
   };
-  const matchesDepKinds = (depKinds: ReadonlySet<string>, rel: { fromKind: string; toKind: string }): boolean =>
-    (depKinds.has(rel.fromKind) || depKinds.has("*")) && (depKinds.has(rel.toKind) || depKinds.has("*"));
   const hasReadyCrossRelation = (): boolean => {
-    if (pendingCrossRelations.size === 0 || s.signal.aborted || emitter.failed()) return false;
+    if (pendingByPair.size === 0 || s.signal.aborted || emitter.failed()) return false;
     const notDoneKinds = new Set<string>();
     for (const n of nodeMap.values()) {
       if (n.status !== "done") notDoneKinds.add(n.kind);
     }
-    for (const entry of pendingCrossRelations.values()) {
-      if (!notDoneKinds.has(entry.rel.fromKind) && !notDoneKinds.has(entry.rel.toKind)) return true;
+    for (const bucket of pendingByPair.values()) {
+      if (!notDoneKinds.has(bucket.fromKind) && !notDoneKinds.has(bucket.toKind)) return true;
     }
     return false;
   };
   const findFailedCrossRelation = (depKinds: ReadonlySet<string>): FailedCrossRelation | undefined => {
-    if (failedCrossRelations.length === 0 || depKinds.size === 0) return undefined;
-    return failedCrossRelations.find((rel) => matchesDepKinds(depKinds, rel));
+    if (failedByPair.size === 0 || depKinds.size === 0) return undefined;
+    if (depKinds.has("*")) return firstFailedCrossRelation;
+    if (depKinds.size * depKinds.size <= failedByPair.size) {
+      for (const fromKind of depKinds) {
+        for (const toKind of depKinds) {
+          const hit = failedByPair.get(pairKey(fromKind, toKind));
+          if (hit) return hit;
+        }
+      }
+      return undefined;
+    }
+    for (const rel of failedByPair.values()) {
+      if (depKinds.has(rel.fromKind) && depKinds.has(rel.toKind)) return rel;
+    }
+    return undefined;
   };
   const hasPendingCrossRelation = (depKinds: ReadonlySet<string>): boolean => {
-    if (pendingCrossRelations.size === 0 || depKinds.size === 0) return false;
-    for (const entry of pendingCrossRelations.values()) {
-      if (matchesDepKinds(depKinds, entry.rel)) return true;
+    if (pendingByPair.size === 0 || depKinds.size === 0) return false;
+    if (depKinds.has("*")) return true;
+    if (depKinds.size * depKinds.size <= pendingByPair.size) {
+      for (const fromKind of depKinds) {
+        for (const toKind of depKinds) {
+          if (pendingByPair.has(pairKey(fromKind, toKind))) return true;
+        }
+      }
+      return false;
+    }
+    for (const bucket of pendingByPair.values()) {
+      if (depKinds.has(bucket.fromKind) && depKinds.has(bucket.toKind)) return true;
     }
     return false;
   };
   let relationFlushSeq = 0;
   const flushReadyCrossRelations = async () => {
-    if (pendingCrossRelations.size === 0 || s.signal.aborted || emitter.failed()) return;
+    if (pendingByPair.size === 0 || s.signal.aborted || emitter.failed()) return;
     const notDoneKinds = new Set<string>();
     for (const n of nodeMap.values()) {
       if (n.status !== "done") notDoneKinds.add(n.kind);
@@ -500,16 +528,18 @@ async function executeRun(
       string,
       { producer: FP.AnyProducer; commitSha: string; intents: F.FillRelationIntent[] }
     >();
-    for (const [key, entry] of pendingCrossRelations) {
-      if (notDoneKinds.has(entry.rel.fromKind) || notDoneKinds.has(entry.rel.toKind)) continue;
-      pendingCrossRelations.delete(key);
-      const pid = entry.producer.id;
-      let group = byProducer.get(pid);
-      if (!group) {
-        group = { producer: entry.producer, commitSha: entry.commitSha, intents: [] };
-        byProducer.set(pid, group);
+    for (const [pk, bucket] of pendingByPair) {
+      if (notDoneKinds.has(bucket.fromKind) || notDoneKinds.has(bucket.toKind)) continue;
+      pendingByPair.delete(pk);
+      for (const entry of bucket.entries) {
+        const pid = entry.producer.id;
+        let group = byProducer.get(pid);
+        if (!group) {
+          group = { producer: entry.producer, commitSha: entry.commitSha, intents: [] };
+          byProducer.set(pid, group);
+        }
+        group.intents.push(entry.rel);
       }
-      group.intents.push(entry.rel);
     }
     for (const [pid, group] of byProducer) {
       if (s.signal.aborted || emitter.failed()) break;
@@ -526,12 +556,17 @@ async function executeRun(
         const message =
           res.report.error ?? res.report.problems[0]?.message ?? `Relation batch write failed (${res.outcome})`;
         for (const rel of group.intents) {
-          failedCrossRelations.push({
-            fromKind: rel.fromKind,
-            toKind: rel.toKind,
-            relationType: rel.relationType,
-            message,
-          });
+          const pk = pairKey(rel.fromKind, rel.toKind);
+          if (!failedByPair.has(pk)) {
+            const failed: FailedCrossRelation = {
+              fromKind: rel.fromKind,
+              toKind: rel.toKind,
+              relationType: rel.relationType,
+              message,
+            };
+            failedByPair.set(pk, failed);
+            firstFailedCrossRelation ??= failed;
+          }
         }
       }
     }
@@ -586,30 +621,34 @@ async function executeRun(
       }
       const depNodes = n.dependsOn.map((d) => nodeMap.get(d));
       const depStates = depNodes.map((dn) => dn?.status ?? "skipped");
+      if (depStates.some((st) => st === "failed" || st === "skipped")) {
+        setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable" });
+        progressed = true;
+        continue;
+      }
+      if (!depStates.every((st) => st === "done")) continue;
       const depKinds = new Set<string>();
       for (const dn of depNodes) {
         if (dn) depKinds.add(dn.kind);
       }
       const failedRel = findFailedCrossRelation(depKinds);
-      if (depStates.some((st) => st === "failed" || st === "skipped") || failedRel) {
+      if (failedRel) {
         setNode(n.id, {
           status: "skipped",
           skipReason: "dependency_unavailable",
-          ...(failedRel ? { error: failedRel.message } : {}),
+          error: failedRel.message,
         });
-        if (failedRel) {
-          emitter.log(
-            "warn",
-            n.pluginId,
-            `Skipped ${n.title}: required relation ${failedRel.relationType} (${failedRel.fromKind} -> ${failedRel.toKind}) failed: ${failedRel.message}`,
-            n.id,
-          );
-        }
+        emitter.log(
+          "warn",
+          n.pluginId,
+          `Skipped ${n.title}: required relation ${failedRel.relationType} (${failedRel.fromKind} -> ${failedRel.toKind}) failed: ${failedRel.message}`,
+          n.id,
+        );
         progressed = true;
         continue;
       }
       if (hasPendingCrossRelation(depKinds)) continue;
-      if (depStates.every((st) => st === "done") && n.status === "waiting") {
+      if (n.status === "waiting") {
         setNode(n.id, { status: "pending" });
         progressed = true;
       }

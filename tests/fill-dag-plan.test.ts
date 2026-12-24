@@ -1409,6 +1409,181 @@ void test("Failed required cross-relation A->B skips dependent C while independe
   assert.equal(nodeD?.status, "done");
 });
 
+void test("Cross-kind relation index scales by kind pair with many pending relations and unfinished parents", async () => {
+  const events: string[] = [];
+  let releaseB!: () => void;
+  const bGate = new Promise<void>((r) => {
+    releaseB = r;
+  });
+  let relAbWrites = 0;
+  const base = mockOps({
+    "kind.a": { relations: { out: ["rel.ab"] } },
+    "kind.b": { relations: { in: ["rel.ab"] } },
+    "kind.c": {},
+    "kind.d": {},
+  });
+  const ops: Operations = {
+    list: () => [...base.list(), "kind.a.relation.link"],
+    describe: (name) =>
+      name === "kind.a.relation.link"
+        ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
+        : base.describe(name),
+    invoke: (name, input, signal) => {
+      if (name === "kind.a.upsert") {
+        events.push("write:kind.a");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
+      }
+      if (name === "kind.b.upsert") {
+        return bGate.then(() => {
+          events.push("write:kind.b");
+          return { outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } };
+        });
+      }
+      if (name === "kind.a.relation.link") {
+        relAbWrites++;
+        if (relAbWrites === 1) events.push("write:rel.ab");
+        return Promise.resolve({ outcome: "committed", value: { unchanged: false } });
+      }
+      if (name === "kind.c.upsert") {
+        events.push("write:kind.c");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-c" }, unchanged: false } });
+      }
+      if (name === "kind.d.upsert") {
+        events.push("write:kind.d");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-d" }, unchanged: false } });
+      }
+      return base.invoke(name, input, signal);
+    },
+  };
+  const ev = {
+    source: "repo",
+    path: "a.ts",
+    lineStart: 1,
+    lineEnd: 2,
+    commitSha: "sha1",
+    digest: "d1",
+    verifiedAt: "2026-12-25T00:00:00.000Z",
+  };
+  const manyRelations = Array.from({ length: 2000 }, (_, i) => ({
+    intent: "relation" as const,
+    relationType: "rel.ab",
+    fromRef: "ref-a",
+    fromKind: "kind.a",
+    toRef: `ref-b-${String(i)}`,
+    toKind: "kind.b",
+    evidence: ev,
+    validFrom: ev.verifiedAt,
+  }));
+  const prodAB: FillProducer = {
+    id: "combo-ab-many",
+    name: "Combo AB Many",
+    coverage: "full",
+    produces: ["kind.a", "kind.b"],
+    run: () =>
+      Promise.resolve({
+        producerId: "combo-ab-many",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-a",
+            entityKind: "kind.a",
+            fields: { name: "A" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          ...Array.from({ length: 2000 }, (_, i) => ({
+            intent: "entity" as const,
+            ref: `ref-b-${String(i)}`,
+            entityKind: "kind.b",
+            fields: { name: `B${String(i)}` },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          })),
+          ...manyRelations,
+        ],
+      }),
+  };
+  const prodC: FillProducer = {
+    id: "prod-c-many",
+    name: "Producer C Many",
+    coverage: "full",
+    produces: ["kind.c"],
+    reads: ["kind.a", "kind.b"],
+    run: () => {
+      events.push("run:prod-c");
+      return Promise.resolve({
+        producerId: "prod-c-many",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-c",
+            entityKind: "kind.c",
+            fields: { name: "C" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const prodD: FillProducer = {
+    id: "prod-d-many",
+    name: "Producer D Many",
+    coverage: "full",
+    produces: ["kind.d"],
+    run: () => {
+      events.push("run:prod-d");
+      releaseB();
+      return Promise.resolve({
+        producerId: "prod-d-many",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-d",
+            entityKind: "kind.d",
+            fields: { name: "D" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const svc = createFillService({
+    ops,
+    producers: [prodAB, prodC, prodD],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const rep = await svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+  );
+  assert.equal(
+    rep.status,
+    "completed",
+    JSON.stringify({ status: rep.status, problems: rep.problems, nodes: rep.nodes }),
+  );
+  assert.equal(relAbWrites, 2000);
+  assert.ok(events.indexOf("run:prod-d") < events.indexOf("write:rel.ab"), JSON.stringify(events));
+  assert.ok(events.indexOf("write:rel.ab") < events.indexOf("run:prod-c"), JSON.stringify(events));
+});
+
+void test("Structural gate: cross-kind relation checks are indexed by kind pair", () => {
+  const orchSrc = fs.readFileSync(path.resolve("plugins/platform/fill/src/orchestrator.ts"), "utf8");
+  assert.equal(orchSrc.includes("pendingByPair"), true);
+  assert.equal(orchSrc.includes("failedByPair"), true);
+  assert.equal(orchSrc.includes("pendingCrossRelations"), false);
+  assert.equal(orchSrc.includes("failedCrossRelations"), false);
+});
+
 void test("Structural gate: single unified FillProducer contract without FillAgentProducer", () => {
   const contractSrc = fs.readFileSync(path.resolve("packages/contracts/fill/src/index.ts"), "utf8");
   const orchSrc = fs.readFileSync(path.resolve("plugins/platform/fill/src/orchestrator.ts"), "utf8");
