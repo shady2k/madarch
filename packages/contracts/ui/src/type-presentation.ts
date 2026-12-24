@@ -129,9 +129,9 @@ function relationCandidates(
   const specific = endpoints && [key, ...endpoints.map(encodeURIComponent)].join(":");
   return [
     ...(specific ? [[sources?.get(specific), specific] as const] : []),
+    [sources?.get(`entity.${owner ?? ""}/${key}`), key],
     [sources?.get(key), key],
     [preset, key],
-    [sources?.get(`entity.${owner ?? ""}/${key}`), key],
     [sources?.get(`/${key}`), key],
   ];
 }

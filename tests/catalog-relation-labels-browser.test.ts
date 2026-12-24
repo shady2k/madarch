@@ -29,6 +29,7 @@ for (const language of ["en", "ru"] as const) {
           name: "Relation labels",
           template: "product-management",
           contentLanguage: language,
+          plugins: ["requirement", "person"],
         });
         await page.navigate(server.url);
         await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
@@ -40,7 +41,7 @@ for (const language of ["en", "ru"] as const) {
 
         const authorLabel = language === "ru" ? "Автор для" : "Author of";
         await page.navigate(
-          `${server.url}/?testLanguage=${language}&type=person#catalog?q=${encodeURIComponent(authorLabel)}`,
+          `${server.url}/?testLanguage=${language}&type=person#catalog?q=person`,
         );
         const person = await typeSheet(page, "person");
         assert.ok(person.includes(authorLabel), authorLabel);

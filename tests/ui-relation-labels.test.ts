@@ -113,8 +113,8 @@ void test("ADR labels do not rename a rule's incoming partOf link on a milestone
   const sources = relationSources(loadOwnerOperations(join(import.meta.dir, "..", "plugins", "entity")));
   const preset = PRODUCT_MANAGEMENT_PRESET.views.catalog.presentation;
   for (const [lang, generic, adr] of [
-    ["en", "Incoming: Part of", "Includes ADR"],
-    ["ru", "Входящая: Часть", "Включает решение"],
+    ["en", "Contains part", "Includes ADR"],
+    ["ru", "Содержит часть", "Включает решение"],
   ] as const) {
     await withLocale(lang, () => {
       const opts = { direction: "inverse" as const, owner: "milestone", sources, preset };
