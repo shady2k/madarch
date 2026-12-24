@@ -1,5 +1,7 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
-import { deleteEntity, parseDelete } from "./delete.ts";
+import { deleteEntity } from "./delete.ts";
+import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
+import { relationInputs } from "./relation-inputs.ts";
 import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
 import { relationOpHandler, touching } from "./relations.ts";
@@ -8,23 +10,53 @@ import { writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
 type Owner = Pick<S.EntitySchema, "prefix" | "kind">;
-const op = (rt: G.Runtime, s: Owner, n: string, mode: "read" | "write", fn: Direct): OperationSpec => ({
+const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
+  schema: ["Schema", "Схема"],
+  resolve: ["Resolve", "Поиск по ключу"],
+  get: ["Read", "Чтение"],
+  list: ["List", "Список"],
+  search: ["Search", "Поиск"],
+  create: ["Create", "Создание"],
+  upsert: ["Save", "Сохранение"],
+  update: ["Update", "Изменение"],
+  delete: ["Delete", "Удаление"],
+  "relation.link": ["Link relation", "Добавление связи"],
+  "relation.unlink": ["Unlink relation", "Удаление связи"],
+};
+const opLocales = (prefix: string, action: string) => {
+  const [en, ru] = OP_TITLES[action] ?? [action, action];
+  return { en: { title: `${en} ${prefix}` }, ru: { title: `${ru} (${prefix})` } };
+};
+const op = (
+  rt: G.Runtime,
+  s: Owner,
+  n: string,
+  mode: "read" | "write",
+  inputSchema: OperationSpec["inputSchema"],
+  fn: Direct,
+): OperationSpec => ({
   name: `${s.prefix}.${n}`,
   description: `${n} for ${s.prefix}`,
+  locales: opLocales(s.prefix, n),
   permission: `${s.prefix}.${mode}`,
   entityKind: s.kind,
-  inputSchema: { parse: (r) => S.record(r ?? {}) },
+  inputSchema,
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
 });
 export const createDeleteOp = (rt: G.Runtime, s: Owner): OperationSpec => ({
-  ...op(rt, s, "delete", "write", deleteEntity(rt, s.prefix)),
-  inputSchema: { parse: parseDelete },
+  ...op(rt, s, "delete", "write", entityDeleteInput, deleteEntity(rt, s.prefix)),
   inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
   inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
 });
-const full = (rt: G.Runtime, s: S.EntitySchema, n: string, fn: (i: G.RecordData, sn: G.Snapshot) => unknown) =>
-  op(rt, s, n, "read", async (i, _a, c) =>
+const full = (
+  rt: G.Runtime,
+  s: S.EntitySchema,
+  n: string,
+  inputSchema: OperationSpec["inputSchema"],
+  fn: (i: G.RecordData, sn: G.Snapshot) => unknown,
+) =>
+  op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
@@ -65,12 +97,13 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
-const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu }: S.EntitySchema) => ({
+const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu, keyEdge }: S.EntitySchema) => ({
   space: locales?.en?.space ?? "Entities",
   label: menu,
   idPrefix,
   columns: [titleField],
   schemaOperation: `${prefix}.schema`,
+  ...(keyEdge && !keyEdge.optional ? { requiredOwner: keyEdge.target } : {}),
   titleField,
   summaryField,
   detail: { ...top, operation: `${prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
@@ -78,21 +111,25 @@ const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu 
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true) {
+  const inputs = entityInputs(s);
+  const relations = relationInputs(s);
   const describe = () => Promise.resolve(S.schemaView(s));
   const rel = (on: boolean) =>
-    op(rt, s, on ? "relation.link" : "relation.unlink", "write", (i, _a, c) => relationOpHandler(rt, s, on)(i, c));
+    op(rt, s, on ? "relation.link" : "relation.unlink", "write", on ? relations.link : relations.unlink, (i, _a, c) =>
+      relationOpHandler(rt, s, on)(i, c),
+    );
   return [
-    { ...op(rt, s, "schema", "read", describe), description: `Describe ${s.prefix}`, handler: describe },
-    op(rt, s, "resolve", "read", (i, a) => resolve(rt, s, i, a)),
-    op(rt, s, "get", "read", (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
-    { ...full(rt, s, "list", (i, sn) => list(sn, s, i)), collection: collection(s) },
-    full(rt, s, "search", (i, sn) => list(sn, s, i, S.string(i["query"]))),
-    op(rt, s, "create", "write", writeHandler(rt, s, false)),
-    op(rt, s, "upsert", "write", writeHandler(rt, s, true)),
-    op(rt, s, "update", "write", (i, a, c) => update(rt, s, i, a, c)),
+    { ...op(rt, s, "schema", "read", inputs.schema, describe), description: `Describe ${s.prefix}`, handler: describe },
+    op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
+    op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
+    { ...full(rt, s, "list", inputs.list, (i, sn) => list(sn, s, i)), collection: collection(s) },
+    full(rt, s, "search", inputs.search, (i, sn) => list(sn, s, i, S.string(i["query"]))),
+    op(rt, s, "create", "write", inputs.create, writeHandler(rt, s, false)),
+    op(rt, s, "upsert", "write", inputs.upsert, writeHandler(rt, s, true)),
+    op(rt, s, "update", "write", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
     ...(deletable ? [createDeleteOp(rt, s)] : []),
     rel(true),
     rel(false),
-    ...Object.entries(qs).map(([n, q]) => full(rt, s, n, (i, sn) => q(sn, S.string(i["id"])))),
+    ...Object.entries(qs).map(([n, q]) => full(rt, s, n, entityReadInput, (i, sn) => q(sn, S.string(i["id"])))),
   ];
 }

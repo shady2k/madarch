@@ -7,8 +7,8 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { verifyGraphStorageContract } from "./graph-storage-suite.ts";
 
 const MEMORY_GRANTS = {
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [graph] },
 } as const;
 
 void test("graph-storage-memory satisfies the shared graphStorage contract", async () => {
