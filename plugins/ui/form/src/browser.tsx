@@ -3,11 +3,18 @@ import {
   useEffect,
   useRef,
   type FormHTMLAttributes,
+  type HTMLAttributes,
   type LabelHTMLAttributes,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { cn, type UiFieldLabelProps, type UiFormProps, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  cn,
+  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 
 const LABEL_FLAGS: ReadonlyArray<readonly [keyof UiFieldLabelProps, string]> = [
   ["stacked", "grid gap-1"],
@@ -48,12 +55,24 @@ function renderFieldLabel(raw: UiFieldLabelProps): ReactElement {
   );
 }
 
+export function renderFormActions(raw: UiFormActionsProps): ReactElement {
+  const { className, children, ...rest } = raw;
+  return (
+    <div className={cn("ui-form-actions", className)} {...(rest as HTMLAttributes<HTMLDivElement>)}>
+      {children as ReactNode}
+    </div>
+  );
+}
+
 export default function FormPlugin({
   context,
   props,
-}: UiReactComponentProps<UiFormProps | UiFieldLabelProps>): ReactElement {
+}: UiReactComponentProps<UiFormProps | UiFieldLabelProps | UiFormActionsProps>): ReactElement {
   if (context.componentId === "ui.field-label") {
     return renderFieldLabel((props ?? context.props ?? {}) as UiFieldLabelProps);
+  }
+  if (context.componentId === "ui.form-actions") {
+    return renderFormActions((props ?? context.props ?? {}) as UiFormActionsProps);
   }
   return <Form {...((props ?? context.props ?? {}) as UiFormProps)} />;
 }
@@ -71,7 +90,11 @@ function Form({ focusInvalid, dialog, stacked, className, children, ...rest }: U
     <form
       ref={form}
       onSubmitCapture={focusInvalid ? focusFirstInvalid : undefined}
-      className={cn(dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
+      className={cn(
+        "ui-form",
+        dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout),
+        className,
+      )}
       {...(rest as FormHTMLAttributes<HTMLFormElement>)}
     >
       <Fragment>{children as ReactNode}</Fragment>

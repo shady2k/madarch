@@ -46,6 +46,91 @@ async function measureTypeTrigger(page: CdpPage, url: string, width: number, hei
   );
 }
 
+async function measureConnectActions(page: CdpPage, url: string, width: number, height: number) {
+  await page.setViewport(width, height);
+  await page.navigate(`${url}/#sources/connect`);
+  await page.waitFor(
+    `Boolean(document.querySelector('form[aria-label="Подключить источник"] .ui-form-actions'))`,
+  );
+  await page.evalJs(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+  const metrics = await page.evalJs<{
+    display: string;
+    wrap: string;
+    direction: string;
+    columnGap: number;
+    rowGap: number;
+    overflow: boolean;
+    primary: { left: number; right: number; top: number; bottom: number; width: number };
+    cancel: { left: number; right: number; top: number; bottom: number; width: number };
+    actionsWidth: number;
+    adjacentGap: number;
+    submitType: string;
+  }>(`(() => {
+    const form = document.querySelector('form[aria-label="Подключить источник"]');
+    const actions = form?.querySelector(".ui-form-actions");
+    const buttons = actions ? [...actions.querySelectorAll(".ui-button")] : [];
+    const primary = buttons.find((button) => button.getAttribute("type") === "submit");
+    const cancel = buttons.find((button) => button.textContent?.trim() === "Отмена");
+    if (!form || !actions || !primary || !cancel) throw new Error("missing ConnectForm actions");
+    const style = getComputedStyle(actions);
+    const a = actions.getBoundingClientRect();
+    const p = primary.getBoundingClientRect();
+    const c = cancel.getBoundingClientRect();
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:-9999px;top:0;white-space:nowrap;visibility:hidden";
+    const first = primary.cloneNode(true);
+    const second = cancel.cloneNode(true);
+    probe.append(first, second);
+    document.body.append(probe);
+    const firstRect = first.getBoundingClientRect();
+    const secondRect = second.getBoundingClientRect();
+    const adjacentGap = secondRect.left - firstRect.right;
+    probe.remove();
+    const rect = (el) => ({ left: el.left, right: el.right, top: el.top, bottom: el.bottom, width: el.width });
+    return {
+      display: style.display,
+      wrap: style.flexWrap,
+      direction: style.flexDirection,
+      columnGap: parseFloat(style.columnGap),
+      rowGap: parseFloat(style.rowGap),
+      overflow: document.documentElement.scrollWidth > innerWidth + 1,
+      primary: rect(p),
+      cancel: rect(c),
+      actionsWidth: a.width,
+      adjacentGap,
+      submitType: primary.getAttribute("type") ?? "",
+    };
+  })()`);
+  assert.equal(metrics.display, "flex");
+  assert.equal(metrics.wrap, "wrap");
+  assert.equal(metrics.submitType, "submit");
+  assert.ok(metrics.columnGap >= 7.9, `${String(width)}px: action column gap >= 8px`);
+  assert.ok(metrics.rowGap >= 7.9, `${String(width)}px: action row gap >= 8px`);
+  assert.ok(metrics.adjacentGap >= 7.9, `${String(width)}px: adjacent ui.button gap >= 8px`);
+  assert.equal(metrics.overflow, false, `${String(width)}px: no horizontal overflow`);
+  if (width > 440) {
+    assert.ok(Math.abs(metrics.primary.top - metrics.cancel.top) <= 2, `${String(width)}px: actions share a row`);
+    assert.ok(
+      metrics.primary.left >= metrics.cancel.right + 7.9,
+      `${String(width)}px: primary action sits right of cancel with a gap`,
+    );
+  } else {
+    assert.ok(metrics.primary.top < metrics.cancel.top, `${String(width)}px: primary action comes first`);
+    assert.ok(
+      metrics.cancel.top >= metrics.primary.bottom + 7.9,
+      `${String(width)}px: stacked actions keep a gap`,
+    );
+    assert.ok(
+      Math.abs(metrics.primary.width - metrics.cancel.width) <= 2,
+      `${String(width)}px: stacked actions keep one width`,
+    );
+    assert.ok(
+      metrics.primary.width >= metrics.actionsWidth - 2,
+      `${String(width)}px: stacked actions fill the row`,
+    );
+  }
+}
+
 async function openRuSources(page: CdpPage, server: MemoryServer): Promise<void> {
   await page.navigate(server.url);
   await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
@@ -66,7 +151,9 @@ void test(
       });
       await openRuSources(page, server);
       await measureTypeTrigger(page, server.url, 1440, 900);
+      await measureConnectActions(page, server.url, 1440, 900);
       await measureTypeTrigger(page, server.url, 390, 844);
+      await measureConnectActions(page, server.url, 390, 844);
     } finally {
       await page.close();
       await server.stop();
