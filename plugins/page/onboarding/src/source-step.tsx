@@ -2,12 +2,13 @@ import { useState, type ReactElement } from "react";
 import {
   hashHref,
   record,
-  type UiAlertProps,
+  showToast,
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
+import { readOperationErrorCode } from "@madarch/contract-operations";
 import { ConnectForm } from "./connect-form.tsx";
 import { FillOffer } from "./fill-offer.tsx";
 import { goHash } from "./hash.ts";
@@ -21,7 +22,8 @@ interface ConnectedSource {
 
 interface Connection {
   readonly busy: boolean;
-  readonly failed: boolean;
+  readonly fieldError: string | undefined;
+  readonly setFieldError: (message: string | undefined) => void;
   readonly connected?: ConnectedSource;
   readonly connect: (type: string, location: string) => void;
 }
@@ -37,25 +39,29 @@ function sourceOf(raw: unknown): ConnectedSource {
 
 function useConnection(context: UiComponentContext): Connection {
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [fieldError, setFieldError] = useState<string>();
   const [connected, setConnected] = useState<ConnectedSource>();
   const connect = (type: string, location: string) => {
     setBusy(true);
-    setFailed(false);
+    setFieldError(undefined);
     void context
       .invoke("connections.connect", { type, location }, context.signal)
       .then(sourceOf)
       .then((next) => {
         setConnected(next);
       })
-      .catch(() => {
-        if (!context.signal.aborted) setFailed(true);
+      .catch((failure: unknown) => {
+        if (context.signal.aborted) return;
+        const code = readOperationErrorCode(failure);
+        if (code === "validation" || code === "source_absolute_path_required" || code === "source_git_url_invalid")
+          setFieldError(t(code));
+        else showToast({ variant: "alert", message: t(code ?? "connect-error") });
       })
       .finally(() => {
         if (!context.signal.aborted) setBusy(false);
       });
   };
-  return { busy, failed, ...(connected ? { connected } : {}), connect };
+  return { busy, fieldError, setFieldError, ...(connected ? { connected } : {}), connect };
 }
 
 function Body({
@@ -66,10 +72,9 @@ function Body({
   readonly context: UiComponentContext;
   readonly state: SourceTypesState;
   readonly connection: Connection;
-}): ReactElement {
-  const Alert = context.component<UiAlertProps>("ui.alert");
+}): ReactElement | null {
   const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
-  if (state.failed) return <Alert variant="problem">{t("load-error")}</Alert>;
+  if (state.failed) return null;
   if (!state.types) return <Skeleton label={t("loading")} />;
   if (!state.types.length) return <p className="m-0 text-small text-muted">{t("source-types-empty")}</p>;
   return (
@@ -77,7 +82,8 @@ function Body({
       context={context}
       types={state.types}
       busy={connection.busy}
-      failed={connection.failed}
+      fieldError={connection.fieldError}
+      setFieldError={connection.setFieldError}
       connect={connection.connect}
     />
   );

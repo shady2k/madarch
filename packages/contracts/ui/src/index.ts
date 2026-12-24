@@ -22,6 +22,7 @@ export type {
 } from "./runtime.ts";
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
+export { showToast, subscribeToToasts, type UiToast } from "./toast.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
 import type { ExtensionDeclaration, Plugin } from "@madarch/plugin-api";
 
@@ -199,9 +200,12 @@ export type {
   ViewSpec,
 } from "@madarch/contract-object";
 export type {
+  UiCollectionRowControls,
   UiCollectionViewProps,
   UiIntent,
   UiIntentKind,
+  UiRowAction,
+  UiRowToggle,
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,

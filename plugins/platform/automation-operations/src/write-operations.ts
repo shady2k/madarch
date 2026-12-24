@@ -27,11 +27,12 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
   if (!(await store.saveRule(rule, expected, signal))) throw new Error("Automation rule changed");
   return { outcome: "committed" as const, value: rule };
 }
-function updateRule(
-  store: A.AutomationStore,
-  resolvePermissions: ResolvePermissions,
-  eventCatalog?: ResolveEventCatalog,
-): O.OperationSpec {
+function validateUpdate(raw: unknown): boolean {
+  const rule = raw as Record<string, unknown>;
+  if (!("name" in rule) && typeof rule.enabled === "boolean") return true;
+  return validateRule(raw);
+}
+function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions, eventCatalog?: ResolveEventCatalog): O.OperationSpec {
   return operation(
     "automation.rule.update",
     "Update an automation rule",
@@ -41,14 +42,24 @@ function updateRule(
     parseUpdate,
     async (input, ctx) => {
       const { id, revision, ...patch } = input;
-      assertTriggerRegistered(patch.trigger, eventCatalog);
-      const { input: previousInput, ...current } = await ownedRule(store, id, ctx);
-      void previousInput;
+      const current = await ownedRule(store, id, ctx);
       const live = new Set(resolvePermissions(ctx));
       const permissions = current.permissions.filter((permission) => live.has(permission));
-      return save(store, { ...current, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
+      if (!("name" in patch)) {
+        const next: A.AutomationRule = {
+          ...current,
+          enabled: patch.enabled,
+          permissions,
+          revision: crypto.randomUUID(),
+        };
+        return save(store, next, revision, ctx.signal);
+      }
+      assertTriggerRegistered(patch.trigger, eventCatalog);
+      const { input: previousInput, ...rest } = current;
+      void previousInput;
+      return save(store, { ...rest, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
     },
-    { validate: validateRule },
+    { validate: validateUpdate },
   );
 }
 function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePermissions, workflows: ResolveWorkflows) {

@@ -38,6 +38,7 @@ import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plu
 import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
 import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugin-ui-workspace-navigation";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
+import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
@@ -108,6 +109,7 @@ const UI_ENTRIES = [
   [pluginSwitchUi, createPluginSwitch],
   [workspaceNavigationUi, createWorkspaceNavigation],
   [alertUi, createAlert],
+  [toastUi, createToast],
   [pageHeaderUi, createPageHeader],
   [iconUi, createIcon],
   [sheetUi, createSheet],
@@ -170,6 +172,7 @@ const UI_IDS = new Map<string, string>([
     formUi,
     choiceMenuUi,
     alertUi,
+    toastUi,
     pageHeaderUi,
     iconUi,
     sheetUi,
@@ -222,6 +225,7 @@ export const essentialUiIds = [
   cardUi,
   filterBarUi,
   alertUi,
+  toastUi,
 ].map(uiCatalogId);
 
 export function workspaceUiPlugins() {

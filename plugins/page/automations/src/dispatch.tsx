@@ -8,7 +8,7 @@ import {
   type UiFieldLabelProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
-import { KindsField } from "./kinds.tsx";
+import { KindsField, normalizeEntityKinds } from "./kinds.tsx";
 import { t } from "./messages.ts";
 import type { Row } from "./rows.tsx";
 
@@ -84,6 +84,20 @@ function control(field: DispatchField, props: FieldControl, title: (key: string)
   return textField(props);
 }
 
+export function normalizeDispatchInput(
+  operations: UiComponentContext["operations"],
+  schema: OperationDispatch,
+  input: Row,
+): Row {
+  let next = input;
+  for (const field of schema.fields) {
+    if (field.type !== "entity-kinds") continue;
+    const raw = fieldValue(next, field.path);
+    const normalized = normalizeEntityKinds(operations, raw);
+    if (normalized !== raw) next = setField(next, field.path, normalized);
+  }
+  return next;
+}
 export function DispatchFields({
   ctx,
   schema,

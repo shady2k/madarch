@@ -4,7 +4,7 @@ import { localizationAssetPath } from "@madarch/contract-localization";
 import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
-import type { Operations } from "@madarch/contract-operations";
+import { PublicOperationError, isOperationErrorCode, type Operations } from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
@@ -48,6 +48,13 @@ function isJson(request: Request): boolean {
   return request.headers.get("content-type")?.split(";")[0]?.trim() === "application/json";
 }
 const jsonValue = (value: unknown) => json({ value: value ?? null });
+function operationFailure(failure: unknown): Response {
+  const message = "Operation failed. Check the input and current access.";
+  if (failure instanceof PublicOperationError && isOperationErrorCode(failure.code)) {
+    return json({ error: message, code: failure.code }, 422);
+  }
+  return error(message, 422);
+}
 async function invoke(request: Request, url: URL, operations: Operations): Promise<Response> {
   if (request.headers.get("x-madarch-request") !== "invoke") return error("Request header required", 403);
   if (!isJson(request)) return error("Expected application/json", 415);
@@ -64,8 +71,8 @@ async function invoke(request: Request, url: URL, operations: Operations): Promi
   }
   try {
     return jsonValue(await operations.invoke(name, input, request.signal));
-  } catch {
-    return error("Operation failed. Check the input and current access.", 422);
+  } catch (failure) {
+    return operationFailure(failure);
   }
 }
 function publicPlugins(host: WebHost) {

@@ -5,7 +5,15 @@ import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { SourceSnapshot } from "@madarch/contract-source";
 import * as FP from "@madarch/fill-plan";
 import { runAgentFill, type AgentRt } from "./agent.ts";
-import { applyEntity, applyRelation, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
+import {
+  applyEntity,
+  applyRelation,
+  loadSchema,
+  makeTracker,
+  note,
+  type RunState,
+  type WriteTracker,
+} from "./executor.ts";
 import { discoverKinds } from "./plan.ts";
 type ResolveSrc = (
   source: F.FillSource,
@@ -69,6 +77,31 @@ async function execBatch(s: RunState, req: string, p: FP.AnyProducer, batch: F.F
     return finT(t, p, batch.commitSha, msg);
   }
 }
+async function requiredOwnerKind(
+  s: RunState,
+  kindByPrefix: ReadonlyMap<string, string>,
+  kind: string,
+): Promise<string | undefined> {
+  const prefix = s.catalog.writable.get(kind);
+  const sc = prefix ? await loadSchema(s, prefix) : undefined;
+  const target = sc?.keyEdge && !sc.keyEdge.optional ? sc.keyEdge.target : undefined;
+  return target ? kindByPrefix.get(target) : undefined;
+}
+async function expandRequiredKinds(
+  s: RunState,
+  kinds: F.FillRunInput["kinds"],
+): Promise<readonly string[] | undefined> {
+  if (!kinds) return undefined;
+  const kindByPrefix = new Map([...s.catalog.writable.entries()].map(([kind, prefix]) => [prefix, kind]));
+  const expanded = new Set(kinds);
+  for (const kind of expanded) {
+    const ownerKind = await requiredOwnerKind(s, kindByPrefix, kind);
+    if (ownerKind) expanded.add(ownerKind);
+  }
+  return [...expanded];
+}
+const withKinds = (input: F.FillRunInput, kinds: F.FillRunInput["kinds"], requestId: string) =>
+  kinds ? { ...input, kinds, requestId } : { ...input, requestId };
 async function runOne(
   s: RunState,
   rt: FillRt,
@@ -81,20 +114,21 @@ async function runOne(
   if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
   try {
     const st = { ...s, signal: sig };
+    const effectiveKinds = await expandRequiredKinds(st, input.kinds);
     if ("createSession" in p)
-      return await runAgentFill(rt, st, p, { ...input, requestId: req }, (b, cs) =>
-        execBatch({ ...s, signal: cs }, req, p, selectedBatch(b, input.kinds)),
+      return await runAgentFill(rt, st, p, withKinds(input, effectiveKinds, req), (b, cs) =>
+        execBatch({ ...s, signal: cs }, req, p, selectedBatch(b, effectiveKinds)),
       );
     const { scope, producers, kinds, mode, ...detIn } = input;
     void [scope, producers, kinds, mode];
-    const availableKinds = new Set(kinds ?? st.catalog.writable.keys());
+    const availableKinds = new Set(effectiveKinds ?? st.catalog.writable.keys());
     const ctx = {
       signal: sig,
       now: rt.now,
       availableKinds,
       ...(snap && p.mode === "deterministic" ? { snapshot: snap } : {}),
     };
-    return await execBatch(st, req, p, selectedBatch(await p.run({ ...detIn, requestId: req }, ctx), kinds));
+    return await execBatch(st, req, p, selectedBatch(await p.run({ ...detIn, requestId: req }, ctx), effectiveKinds));
   } catch (err) {
     return FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig));
   }

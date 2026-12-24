@@ -1,3 +1,4 @@
+import { PublicOperationError } from "@madarch/contract-operations";
 import { createHash } from "node:crypto";
 import { constants, closeSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
@@ -61,7 +62,7 @@ function snapshot(root: string, selection: SourceSelection, signal: AbortSignal)
 
 export function createWorktreeSource(directory?: string, localPath?: (path: string) => Promise<string>): Plugin {
   const checked = async (location: string) => {
-    if (!localPath) throw new Error("Local folder connections are not configured");
+    if (!localPath) throw new PublicOperationError("access_denied");
     return localPath(location);
   };
   return {

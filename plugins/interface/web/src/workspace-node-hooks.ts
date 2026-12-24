@@ -75,6 +75,7 @@ export function buildRootContext(
     renderBlock: slots.renderBlock,
     renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, base),
     component: slots.component,
+    hasReactComponent: (id) => slots.components.get(id)?.framework === "react",
     ...base,
   };
 }

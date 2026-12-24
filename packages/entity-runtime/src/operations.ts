@@ -97,12 +97,13 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
-const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu }: S.EntitySchema) => ({
+const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu, keyEdge }: S.EntitySchema) => ({
   space: locales?.en?.space ?? "Entities",
   label: menu,
   idPrefix,
   columns: [titleField],
   schemaOperation: `${prefix}.schema`,
+  ...(keyEdge && !keyEdge.optional ? { requiredOwner: keyEdge.target } : {}),
   titleField,
   summaryField,
   detail: { ...top, operation: `${prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },

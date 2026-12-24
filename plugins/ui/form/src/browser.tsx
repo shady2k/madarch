@@ -1,4 +1,12 @@
-import { Fragment, type FormHTMLAttributes, type LabelHTMLAttributes, type ReactElement, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  type FormHTMLAttributes,
+  type LabelHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { cn, type UiFieldLabelProps, type UiFormProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
 const LABEL_FLAGS: ReadonlyArray<readonly [keyof UiFieldLabelProps, string]> = [
@@ -21,6 +29,7 @@ function renderFieldLabel(raw: UiFieldLabelProps): ReactElement {
     emphasis: _6,
     pushed: _7,
     className,
+    error,
     children,
     ...rest
   } = raw;
@@ -30,6 +39,11 @@ function renderFieldLabel(raw: UiFieldLabelProps): ReactElement {
   return (
     <label {...(classes !== "" ? { className: classes } : {})} {...(rest as LabelHTMLAttributes<HTMLLabelElement>)}>
       {children as ReactNode}
+      {error && (
+        <span id={error.id} className="text-small text-ink">
+          {error.message}
+        </span>
+      )}
     </label>
   );
 }
@@ -41,11 +55,29 @@ export default function FormPlugin({
   if (context.componentId === "ui.field-label") {
     return renderFieldLabel((props ?? context.props ?? {}) as UiFieldLabelProps);
   }
-  const raw = (props ?? context.props ?? {}) as UiFormProps;
-  const { dialog, stacked, className, children, ...rest } = raw;
+  return <Form {...((props ?? context.props ?? {}) as UiFormProps)} />;
+}
+
+function focusFirstInvalid(form: HTMLFormElement | null): void {
+  form?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus();
+}
+
+function Form({ focusInvalid, dialog, stacked, className, children, ...rest }: UiFormProps): ReactElement {
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (focusInvalid) focusFirstInvalid(form.current);
+  }, [focusInvalid]);
   const layout = stacked ? "flex flex-col gap-4" : "space-y-4";
   return (
     <form
+      ref={form}
+      onSubmitCapture={
+        focusInvalid
+          ? (event) => {
+              focusFirstInvalid(event.currentTarget);
+            }
+          : undefined
+      }
       className={cn(dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
       {...(rest as FormHTMLAttributes<HTMLFormElement>)}
     >

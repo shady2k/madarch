@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+import { record, showToast, type UiComponentContext } from "@madarch/contract-ui";
 
 export interface SourceTypeOption {
   readonly id: string;
@@ -47,7 +48,10 @@ export function useSourceTypes(context: UiComponentContext): SourceTypesState {
         if (!signal.aborted) setState({ types: parseTypes(reply), failed: false });
       },
       () => {
-        if (!signal.aborted) setState({ types: [], failed: true });
+        if (!signal.aborted) {
+          setState({ types: [], failed: true });
+          showToast({ variant: "alert", message: t("load-error") });
+        }
       },
     );
     return () => {
