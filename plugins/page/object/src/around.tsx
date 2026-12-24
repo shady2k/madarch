@@ -49,7 +49,14 @@ function groupRelations(
 ): readonly RelationGroup[] {
   const map = new Map<
     string,
-    { direction: "out" | "in"; relationKey: string; entityKind: string; label: string; relationTitle: string; items: UiObjectRelation[] }
+    {
+      direction: "out" | "in";
+      relationKey: string;
+      entityKind: string;
+      label: string;
+      relationTitle: string;
+      items: UiObjectRelation[];
+    }
   >();
   for (const rel of model.relations) {
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
@@ -232,14 +239,7 @@ function AroundGroupRows({
       {" "}
       {groups.map((group) => {
         const listHref = groupListHref(context, queryHrefs, origin, group);
-        return (
-          <AroundGroupRow
-            key={group.id}
-            context={context}
-            group={group}
-            {...(listHref ? { listHref } : {})}
-          />
-        );
+        return <AroundGroupRow key={group.id} context={context} group={group} {...(listHref ? { listHref } : {})} />;
       })}
     </>
   );
@@ -256,10 +256,7 @@ export function AroundRelations({
 }): ReactElement | null {
   const sources = useMemo(() => relationSources(context.operations), [context.operations]);
   const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
-  const groups = useMemo(
-    () => groupRelations(context, model, sources, preset),
-    [context, model, sources, preset],
-  );
+  const groups = useMemo(() => groupRelations(context, model, sources, preset), [context, model, sources, preset]);
   const queryHrefs = useAroundQueryHrefs(context, groups.length, initialQueryHrefs);
   if (groups.length === 0) return null;
 
@@ -270,12 +267,7 @@ export function AroundRelations({
       <PageHeader variant="section" title={t("around")} />
       <div className={canDiagram ? "grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2" : "flex flex-col gap-2"}>
         <div className="flex min-w-0 flex-col gap-2">
-          <AroundGroupRows
-            context={context}
-            groups={groups}
-            queryHrefs={queryHrefs}
-            origin={model.ref}
-          />
+          <AroundGroupRows context={context} groups={groups} queryHrefs={queryHrefs} origin={model.ref} />
         </div>
         {canDiagram ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
       </div>

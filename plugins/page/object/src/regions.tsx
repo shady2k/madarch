@@ -94,6 +94,13 @@ function technicalValue(p: PropertiesProps, item: PropertyItem, value: JsonValue
   );
 }
 
+function propertyValue(binding: UiObjectBinding, key: string, value: JsonValue): string {
+  const { owner, collection } = binding;
+  return typeof value === "string" && value && collection.enumFields?.includes(key)
+    ? declaredValueLabel(owner, collection.locales, value)
+    : safeText(value);
+}
+
 function propertyItems(p: PropertiesProps) {
   const primary: PropertyItem[] = [];
   const technical: PropertyItem[] = [];
@@ -102,10 +109,7 @@ function propertyItems(p: PropertiesProps) {
     const item = {
       id: key,
       label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
-      value:
-        typeof value === "string" && value && p.binding.collection.enumFields?.includes(key)
-          ? declaredValueLabel(p.binding.owner, p.binding.collection.locales, value)
-          : safeText(value),
+      value: propertyValue(p.binding, key, value),
     };
     if (p.model.schema.fieldRules[key]?.technical) technical.push({ ...item, value: technicalValue(p, item, value) });
     else primary.push(item);
