@@ -209,6 +209,8 @@ void test("workflow route publishes a localized human-readable tab title", async
   try {
     await flush();
     assert.equal(titles["#automations/fill-from-sources/run"], "Заполнение из источников · Параметры запуска");
+    host.remove();
+    assert.equal(titles["#automations/fill-from-sources/run"], "Заполнение из источников · Параметры запуска");
   } finally {
     host.remove();
     installLocalization(previous);
