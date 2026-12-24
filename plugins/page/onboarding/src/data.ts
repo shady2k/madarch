@@ -44,6 +44,7 @@ const strings = (value: unknown) =>
 
 type WorkspaceRaw = Partial<Record<"id" | "name" | "template", unknown>>;
 type TemplateRaw = Partial<Record<"id" | "title" | "description" | "locales" | "plugins", unknown>>;
+type TemplateLocaleRaw = Partial<Record<"title" | "description", unknown>>;
 type PluginRaw = Partial<Record<"id" | "category", unknown>>;
 
 function toWorkspace(raw: WorkspaceRaw): WorkspaceSummary | undefined {
@@ -64,7 +65,7 @@ function toCurrent(value: unknown): WorkspaceSummary | null {
 }
 
 function parseLocaleEntry(lang: string, raw: unknown): readonly [string, TemplateLocale] | undefined {
-  const item = record(raw);
+  const item = record(raw) as TemplateLocaleRaw | undefined;
   if (!item) return undefined;
   const title = text(item.title).trim();
   const description = text(item.description).trim();
