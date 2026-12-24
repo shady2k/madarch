@@ -4,8 +4,10 @@ import { checkId } from "./relations.ts";
 import { sameProps, type EntitySchema } from "./schema.ts";
 
 type Meta = { updatedAt: string; updatedBy: string };
+type RequiredRules = NonNullable<EntitySchema["relations"]["required"]>;
+type RequiredRule = RequiredRules[string];
 
-function parseTargets(input: RecordData, rules: NonNullable<EntitySchema["relations"]["required"]>) {
+function parseTargets(input: RecordData, rules: RequiredRules) {
   for (const type of Object.keys(input)) {
     if (!Object.hasOwn(rules, type)) throw new Error(`Unknown required relation: ${type}`);
   }
@@ -59,13 +61,28 @@ export async function planRequired(
 type Plan = Awaited<ReturnType<typeof planRequired>>;
 const matchesOwner = (link: Edge | undefined, from: string, owner: string | undefined, relation: string) =>
   link?.active && link.fromId === from && link.toId === owner && link.relationType === relation;
+const targetTypes = (spec: RequiredRule) => (typeof spec.target === "string" ? [spec.target] : spec.target);
+function checkTargetNode(type: string, toId: string, spec: RequiredRule, nodes: Snapshot["nodes"], fromId: string) {
+  const allowed = targetTypes(spec);
+  if (fromId === toId || !allowed.includes(nodes.get(toId)?.entityType ?? ""))
+    throw new Error(`Expected a ${allowed.join("|")} target for ${type}`);
+}
+function checkTargetOwner(
+  type: string,
+  toId: string,
+  spec: RequiredRule,
+  edges: Snapshot["edges"],
+  membership: string | undefined,
+  owner: string | undefined,
+) {
+  const link = membership ? edges.get(membership) : undefined;
+  if (spec.targetOwnerRelation && !matchesOwner(link, toId, owner, spec.targetOwnerRelation))
+    throw new Error(`Target for ${type} must belong to the same owner`);
+}
 function checkTargets({ planned }: Plan, { nodes, edges }: Snapshot, fromId: string, owner?: string) {
   for (const { type, toId, rule, membership } of planned) {
-    if (fromId === toId || nodes.get(toId)?.entityType !== rule.target)
-      throw new Error(`Expected a ${rule.target} target for ${type}`);
-    const link = membership ? edges.get(membership) : undefined;
-    if (rule.targetOwnerRelation && !matchesOwner(link, toId, owner, rule.targetOwnerRelation))
-      throw new Error(`Target for ${type} must belong to the same owner`);
+    checkTargetNode(type, toId, rule, nodes, fromId);
+    checkTargetOwner(type, toId, rule, edges, membership, owner);
   }
 }
 

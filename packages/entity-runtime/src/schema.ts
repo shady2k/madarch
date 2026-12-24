@@ -20,7 +20,7 @@ export interface RelationEndpointValueRule {
   readonly to?: Readonly<Record<string, readonly string[]>>;
 }
 interface RequiredRelation {
-  readonly target: string;
+  readonly target: string | readonly string[];
   readonly count: number;
   readonly targetOwnerRelation?: string;
 }
@@ -178,11 +178,13 @@ const validOwnerRule = (key: KeyEdge | undefined, relation: string | undefined) 
   relation === undefined || Boolean(key && !key.optional && relation.trim());
 const validRequiredType = (s: EntitySchema, type: string) =>
   s.relations.out.includes(type) && s.keyEdge?.relationType !== type && !s.relations.keyOnly?.includes(type);
+const validRequiredTarget = (target: unknown): boolean =>
+  typeof target === "string" ? Boolean(target.trim()) : okStrs(target, true) && new Set(target).size === target.length;
 function checkRequired(s: EntitySchema) {
   for (const [type, rule] of Object.entries(s.relations.required ?? {})) {
     if (
       !validRequiredType(s, type) ||
-      !rule.target.trim() ||
+      !validRequiredTarget(rule.target) ||
       !Number.isSafeInteger(rule.count) ||
       rule.count < 1 ||
       !validOwnerRule(s.keyEdge, rule.targetOwnerRelation)
