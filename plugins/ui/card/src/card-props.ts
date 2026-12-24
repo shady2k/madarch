@@ -31,6 +31,8 @@ export interface CardProps {
   readonly badge?: string;
   readonly badges?: readonly CardBadgeItem[];
   readonly href?: string;
+  readonly ordered?: boolean;
+  readonly actions?: ReactNode;
   readonly items?: readonly CardListItem[];
   readonly rows?: readonly CardRowItem[];
   readonly emptyMessage?: string;
@@ -129,6 +131,8 @@ function readRichFields(
       : undefined;
   assignOpt(out, "href", resolvePathHref(props) ?? resolvePathHref(data));
   assignOpt(out, "badges", parseList(pickVal(props, data, "badges"), parseBadge));
+  assignOpt(out, "ordered", pickVal(props, data, "ordered") === true);
+  assignOpt(out, "actions", props.actions as ReactNode | undefined);
   assignOpt(out, "items", parseList(pickVal(props, data, "items"), parseItem));
   assignOpt(out, "rows", parseList(props.rows, parseRow));
   assignOpt(out, "variant", variant);

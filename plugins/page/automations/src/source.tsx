@@ -1,0 +1,104 @@
+import { useEffect, useState } from "react";
+import {
+  hashHref,
+  record,
+  type OperationDispatch,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
+import { fieldValue, menu, setField } from "./dispatch.tsx";
+import { t } from "./messages.ts";
+import { fText, type Row } from "./rows.tsx";
+
+type FormState = { input: Row; change: (input: Row) => void };
+type ControlProps = {
+  ctx: UiComponentContext;
+  rows: Row[] | null | undefined;
+  selection: NonNullable<OperationDispatch["sourceSelection"]>;
+  selected: Row | undefined;
+  change: (id: string) => void;
+  disabled: boolean;
+};
+function useSourceOptions(ctx: UiComponentContext, operation?: string) {
+  const [result, set] = useState<Row[] | null>();
+  useEffect(() => {
+    if (!operation) return;
+    const ac = new AbortController();
+    const signal = AbortSignal.any([ac.signal, ctx.signal]);
+    void ctx.invoke(operation, {}, signal).then(
+      (reply) => {
+        const items = record(reply)?.items;
+        if (!signal.aborted)
+          set(Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null);
+      },
+      () => {
+        if (!signal.aborted) set(null);
+      },
+    );
+    return () => {
+      ac.abort();
+    };
+  }, [ctx, operation]);
+  return result;
+}
+export function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  if (rows === undefined) return <Alert>{t("loading")}</Alert>;
+  if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
+  if (!rows.length)
+    return (
+      <Button
+        type="button"
+        onClick={() => {
+          location.hash = hashHref(selection.page, "connect");
+        }}
+      >
+        {t("connect-source")}
+      </Button>
+    );
+  return menu(
+    ctx,
+    t("choose-source"),
+    fText(selected, "id"),
+    [
+      { value: "", label: t("choose-source") },
+      ...rows.map((row) => ({ value: fText(row, "id"), label: fText(row, "displayName") })),
+    ],
+    change,
+    disabled,
+  );
+}
+const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;
+type Selection = NonNullable<OperationDispatch["sourceSelection"]>;
+function pickSelected(sources: readonly Row[] | null | undefined, selection: Selection, input: Row): Row | undefined {
+  const id = fieldValue(input, selection.path);
+  return sources?.find((row) => row.id === id);
+}
+function sourceSchema(schema: OperationDispatch, selection: Selection, selected: Row | undefined) {
+  if (selected && hasRevision(selected)) return schema;
+  return { ...schema, fields: schema.fields.filter(({ path }) => path[0] !== selection.path[0]) };
+}
+function sourceChange(state: FormState, selection: Selection) {
+  return (id: string) => {
+    const cleared = setField(state.input, selection.path.slice(0, -1), {});
+    state.change(setField(cleared, selection.path, id || undefined));
+  };
+}
+export function useSourceField(
+  ctx: UiComponentContext,
+  schema: OperationDispatch,
+  state: FormState,
+  required: boolean,
+) {
+  const selection = schema.sourceSelection;
+  const sources = useSourceOptions(ctx, selection?.operation);
+  if (!selection) return { schema, ready: true };
+  const selected = pickSelected(sources, selection, state.input);
+  return {
+    schema: sourceSchema(schema, selection, selected),
+    ready: !required || Boolean(selected),
+    control: { rows: sources, selection, selected, change: sourceChange(state, selection) },
+  };
+}

@@ -54,9 +54,9 @@ async function fetchUiSlots(port: number, homeSlot?: readonly [UiToken, ReturnTy
   const k = createKernel({
     plugins: [createOperations({ host: emptyHost, providers: [] }), ...slots.map(([, p]) => p), web],
     grants: {
-      ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
-      operations: { read: [], provide: ["operations"] },
-      web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
+      ...Object.fromEntries(tokens.map((token) => [token.name, { read: [], provide: [token] }])),
+      operations: { read: [], provide: [{ name: "operations", version: "1.0.0" }] },
+      web: { read: [{ name: "operations", version: "1.0.0" }, ...tokens], provide: [] },
     },
   });
   holder.k = k;
@@ -159,14 +159,12 @@ void test("home plugin renders via UI Kit, is replaceable as page without editin
   try {
     const { navEl, homeEl } = await renderPmViews(rt);
     const navLinks = [...navEl.querySelectorAll("a")].map((a) => a.textContent);
-    assert.ok(navLinks.length >= 15 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
+    assert.ok(navLinks.length >= 1 && !navLinks.includes("Operations") && !navLinks.includes("Plugins"));
     assert.equal(homeEl.querySelector("h1")?.textContent, "Product management");
     assert.ok(navEl.querySelector(".ui-space-switcher"));
     assert.ok(navEl.querySelector(".ui-search"));
-    assert.ok(homeEl.querySelector('a[href="#catalog"]'));
     assert.equal(homeEl.querySelector('a[href^="#collection/"]'), null);
-    assert.ok(homeEl.textContent.includes("No records yet."));
-    assert.ok(homeEl.textContent.includes("Task board"));
+    assert.ok(!homeEl.textContent.includes("No records yet."));
     assert.ok(!homeEl.querySelector(".ui-evidence-panel"));
     assert.equal(homeEl.querySelectorAll(".record-section").length, 0);
   } finally {

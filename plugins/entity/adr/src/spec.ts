@@ -1,19 +1,9 @@
 import { t } from "./messages.ts";
 import { countActiveRelations } from "@madarch/entity-runtime";
-import type { OperationSchema } from "@madarch/contract-operations";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
-import {
-  asRecord,
-  assertAllowedKeys,
-  checkEntityId,
-  optEnum,
-  optInt,
-  optString,
-  reqString,
-  type JsonRecord,
-} from "./validators.ts";
-const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
+import { assertAllowedKeys, checkEntityId, optEnum, optString, reqString, type JsonRecord } from "./validators.ts";
+export const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
 export type AdrStatus = (typeof ADR_STATUSES)[number];
 export interface AdrEntity extends EntityBase {
   readonly entityType: "adr";
@@ -81,22 +71,6 @@ function optCompat(
   }
   return out;
 }
-export const listAdrsSchema: OperationSchema = {
-  parse(input: unknown): AdrListInput {
-    const obj = input === undefined ? {} : asRecord(input, "input");
-    assertAllowedKeys(obj, ["status", "identifier", "tag", "limit", "offset"], "input");
-    const status = optEnum(obj, "status", ADR_STATUSES);
-    const identifier = optString(obj, "identifier");
-    const tag = optString(obj, "tag");
-    return {
-      ...(status !== undefined ? { status } : {}),
-      ...(identifier !== undefined ? { identifier } : {}),
-      ...(tag !== undefined ? { tag } : {}),
-      limit: optInt(obj, "limit", 100, 1, 500),
-      offset: optInt(obj, "offset", 0, 0, 100000),
-    };
-  },
-};
 export function createAdr(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): AdrEntity {
   assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId"], "adr");
   const id = checkEntityId(explicitId ?? `adr-${crypto.randomUUID().slice(0, 8)}`);
