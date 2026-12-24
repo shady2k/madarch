@@ -26,7 +26,7 @@ async function withTranslation<T>(
 ): Promise<T> {
   const kernel = createKernel({
     plugins: [createTranslation(options)],
-    grants: { translation: { read: [], provide: [translation.name] } },
+    grants: { translation: { read: [], provide: [translation] } },
   });
   await kernel.start();
   try {

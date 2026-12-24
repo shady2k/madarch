@@ -1,0 +1,310 @@
+import { useEffect, useId, useState } from "react";
+import {
+  fillTarget,
+  record,
+  showToast,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiFormProps,
+  type UiInputProps,
+} from "@madarch/contract-ui";
+import { readOperationErrorCode } from "@madarch/contract-operations";
+import { localization } from "@madarch/contract-i18n";
+import { t } from "./messages.ts";
+
+const actions = {
+  list: "connections.list",
+  types: "connections.types",
+  connect: "connections.connect",
+  remove: "connections.remove",
+};
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+const translated = (v: unknown) => {
+  const labels = record(v);
+  const lang = localization()?.language().split("-")[0] ?? "en";
+  return text(labels?.[lang] ?? labels?.en);
+};
+const items = (v: unknown) => {
+  const rows = record(v)?.items;
+  return Array.isArray(rows) ? (rows as unknown[]).map(record).filter((item) => item !== undefined) : [];
+};
+function reportWriteFailure(op: string, failure: unknown, fieldError: (message: string) => void) {
+  const code = readOperationErrorCode(failure);
+  if (
+    op === actions.connect &&
+    (code === "validation" || code === "source_absolute_path_required" || code === "source_git_url_invalid")
+  ) {
+    fieldError(t(code));
+    return;
+  }
+  showToast({ variant: "alert", message: t(code ?? (op === actions.connect ? "connect-error" : "disconnect-error")) });
+}
+
+function readFailure(signal: AbortSignal) {
+  if (!signal.aborted) showToast({ variant: "alert", message: t("unavailable") });
+}
+
+function useLoadConnections(
+  context: UiComponentContext,
+  setRows: (rows: ReturnType<typeof items>) => void,
+  setTypes: (types: ReturnType<typeof items>) => void,
+) {
+  useEffect(() => {
+    const ac = new AbortController();
+    const signal = AbortSignal.any([ac.signal, context.signal]);
+    void Promise.all([context.invoke(actions.list, {}, signal), context.invoke(actions.types, {}, signal)]).then(
+      ([list, kinds]) => {
+        if (!signal.aborted) {
+          setRows(items(list));
+          setTypes(items(kinds));
+        }
+      },
+      () => {
+        readFailure(signal);
+      },
+    );
+    return () => {
+      ac.abort();
+    };
+  }, [context, setRows, setTypes]);
+}
+
+function useConnections(context: UiComponentContext, afterWrite: () => void) {
+  const [rows, setRows] = useState<ReturnType<typeof items>>();
+  const [types, setTypes] = useState<ReturnType<typeof items>>([]);
+  const [fieldError, setFieldError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useLoadConnections(context, setRows, setTypes);
+  async function write(op: string, params: unknown) {
+    setFieldError(undefined);
+    setBusy(true);
+    const { signal } = context;
+    try {
+      const result = record(await context.invoke(op, params, signal));
+      if (result?.outcome !== "committed") throw new Error("Source change failed");
+      afterWrite();
+      await context.invoke(actions.list, {}, signal).then(
+        (list) => {
+          setRows(items(list));
+        },
+        () => {
+          readFailure(signal);
+        },
+      );
+    } catch (failure) {
+      if (!signal.aborted) reportWriteFailure(op, failure, setFieldError);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { rows, types, fieldError, setFieldError, busy, write };
+}
+const has = (context: UiComponentContext, op: string) => context.operations.some(({ name }) => name === op);
+type State = ReturnType<typeof useConnections>;
+export function Connections({ context }: { context: UiComponentContext }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const [open, setOpen] = useState(() => context.route?.[1] === "connect");
+  const close = () => {
+    setOpen(false);
+  };
+  const state = useConnections(context, close);
+  const connect = (type: string, location: string) => {
+    void state.write(actions.connect, { type, location });
+  };
+  return (
+    <>
+      {has(context, actions.connect) &&
+        (open ? (
+          <ConnectForm context={context} state={state} cancel={close} connect={connect} />
+        ) : (
+          <Button
+            type="button"
+            onClick={() => {
+              state.setFieldError(undefined);
+              setOpen(true);
+            }}
+          >
+            {t("connect")}
+          </Button>
+        ))}
+      {state.rows?.length === 0 && <Alert>{t("empty")}</Alert>}
+      {state.rows?.map((row) => (
+        <SourceCard key={text(row.id)} context={context} state={state} row={row} />
+      ))}
+    </>
+  );
+}
+function SourceCard({
+  context,
+  state,
+  row,
+}: {
+  context: UiComponentContext;
+  state: State;
+  row: Record<string, unknown>;
+}) {
+  const Card = context.component("ui.card");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const title = translated(state.types.find(({ id }) => id === row.connectorId)?.displayNames);
+  const meta = [title, text(row.branch), text(row.commit), text(row.remoteAddress)].filter(Boolean).join(" · ");
+  const nested = Array.isArray(row.alternatives) && row.alternatives.length > 0;
+  const fill = fillTarget(context);
+  const remove = has(context, actions.remove);
+  return (
+    <Card
+      title={text(row.displayName)}
+      meta={meta}
+      content={
+        nested ? (
+          <Alert>
+            {t("nested")} {(row.alternatives as string[]).join(", ")}
+          </Alert>
+        ) : undefined
+      }
+      actions={
+        fill || remove ? (
+          <>
+            {fill ? <Button href={fill}>{t("fill")}</Button> : null}
+            {remove ? <RemoveButton context={context} state={state} id={row.id} /> : null}
+          </>
+        ) : undefined
+      }
+    />
+  );
+}
+
+type FormProps = {
+  context: UiComponentContext;
+  state: State;
+  cancel: () => void;
+  connect: (type: string, location: string) => void;
+};
+function useConnectInput(state: State) {
+  const { types, setFieldError } = state;
+  const [selected, choose] = useState("");
+  const [value, change] = useState("");
+  const type = types.find(({ id }) => id === selected) ?? types[0];
+  const changeLocation = (next: string) => {
+    change(next);
+    setFieldError(undefined);
+  };
+  const changeType = (next: string) => {
+    choose(next);
+    changeLocation("");
+  };
+  return { type, id: text(type?.id), value, changeLocation, changeType };
+}
+
+function ConnectForm({ context, state, cancel, connect }: FormProps) {
+  const { types, busy, fieldError, setFieldError } = state;
+  const { type, id, value, changeLocation, changeType } = useConnectInput(state);
+  const Form = context.component<UiFormProps>("ui.form");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Form
+      aria-label={t("connect")}
+      focusInvalid={Boolean(fieldError) && !busy}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!id || busy) return;
+        if (value.trim()) connect(id, value.trim());
+        else setFieldError(t("location-required"));
+      }}
+    >
+      <SourceTypeField {...{ context, types, busy, id }} change={changeType} />
+      {type && (
+        <Location
+          {...{ context, value, busy }}
+          field={translated(type.locationLabels)}
+          error={fieldError}
+          change={changeLocation}
+        />
+      )}
+      <Button type="submit" disabled={busy || !id}>
+        {t("connect")}
+      </Button>
+      <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
+        {t("cancel")}
+      </Button>
+    </Form>
+  );
+}
+
+function SourceTypeField({
+  context,
+  types,
+  busy,
+  id,
+  change,
+}: Pick<State, "types" | "busy"> & {
+  context: UiComponentContext;
+  id: string;
+  change: (value: string) => void;
+}) {
+  const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  return (
+    <Choice
+      label={t("type")}
+      labelled
+      className="sm:w-auto"
+      value={id}
+      options={types.map((item) => ({ value: text(item.id), label: translated(item.displayNames) }))}
+      onChange={change}
+      {...(busy ? { disabledReason: t("loading") } : {})}
+    />
+  );
+}
+
+function Location({
+  context,
+  field,
+  value,
+  busy,
+  error,
+  change,
+}: {
+  context: UiComponentContext;
+  field: string;
+  value: string;
+  busy: boolean;
+  error: string | undefined;
+  change: (v: string) => void;
+}) {
+  const errorId = useId();
+  const Label = context.component<UiFieldLabelProps>("ui.field-label");
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <Label stacked {...(error && { error: { id: errorId, message: error } })}>
+      {field}
+      <Input
+        value={value}
+        disabled={busy}
+        {...(error && { "aria-invalid": true, "aria-describedby": errorId })}
+        onChange={(e) => {
+          change(e.target.value);
+        }}
+      />
+    </Label>
+  );
+}
+
+function RemoveButton({ context, state, id }: { context: UiComponentContext; state: State; id: unknown }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      disabled={state.busy}
+      onClick={() => {
+        void state.write(actions.remove, { id });
+      }}
+    >
+      {t("disconnect")}
+    </Button>
+  );
+}

@@ -5,6 +5,7 @@ import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
@@ -25,6 +26,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 const lookup = createComponentLookup(
   new Map<string, { render: typeof Home; framework: "react" }>([
     ["ui.alert", { render: Alert as typeof Home, framework: "react" }],
+    ["ui.badge", { render: Badge as typeof Home, framework: "react" }],
     ["ui.button", { render: Button as typeof Home, framework: "react" }],
     ["ui.card", { render: Card as typeof Home, framework: "react" }],
     ["ui.icon", { render: Icon as typeof Home, framework: "react" }],
@@ -41,13 +43,14 @@ const op = (name: string, label?: string) => ({
   name,
   owner: name.split(".")[0] ?? name,
   description: name,
-  ...(label ? { collection: { space: "S", label, columns: ["title"] } } : {}),
+  ...(label ? { entityKind: name.split(".")[0] ?? name, collection: { space: "S", label, columns: ["title"] } } : {}),
 });
 
 async function mountHome(
   operations: UiComponentContext["operations"],
   invoke: UiComponentContext["invoke"],
   props: Readonly<Record<string, unknown>> = PRODUCT_MANAGEMENT_PRESET.views.home,
+  pages?: UiComponentContext["pages"],
 ) {
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -61,6 +64,7 @@ async function mountHome(
       renderComponent: () => Promise.resolve(document.createElement("div")),
       component: lookup,
       props,
+      ...(pages ? { pages } : {}),
     });
     await new Promise((r) => setTimeout(r, 20));
   });
@@ -71,7 +75,7 @@ async function mountHome(
 const cardByTitle = (root: HTMLElement, title: string) =>
   [...root.querySelectorAll("section.home-reading-group")].find((s) => s.querySelector("h3")?.textContent === title);
 
-void test("ProjectMap renders Files card for populated, empty, error and omits when unregistered", async () => {
+void test("ProjectMap renders Files card for populated and error, and omits empty or unregistered", async () => {
   const prev = location.hash;
   location.hash = "#page/home";
   try {
@@ -84,10 +88,10 @@ void test("ProjectMap renders Files card for populated, empty, error and omits w
     assert.ok(filesCard.textContent.includes("src/app.ts"));
     assert.equal(filesCard.getAttribute("data-variant"), "reading");
     assert.equal(filesCard.classList.contains("ui-card"), false);
-    assert.ok(filesCard.querySelector('a[href^="#collection/file.list/"] svg'));
+    assert.ok(filesCard.querySelector('a[href^="#object/file/"] svg'));
 
     const empty = await mountHome(ops, () => Promise.resolve({ items: [] }));
-    assert.ok(cardByTitle(empty, "Files")?.textContent.includes("No records yet."));
+    assert.equal(cardByTitle(empty, "Files"), undefined);
 
     const failed = await mountHome(ops, (name) =>
       name === "file.list" ? Promise.reject(new Error("boom")) : Promise.resolve({ items: [] }),
@@ -96,6 +100,118 @@ void test("ProjectMap renders Files card for populated, empty, error and omits w
 
     const missing = await mountHome([], () => Promise.resolve({ items: [] }));
     assert.equal(cardByTitle(missing, "Files"), undefined);
+  } finally {
+    location.hash = prev;
+  }
+});
+
+const starterProps = {
+  projection: { titleFields: ["title"] },
+  sections: [
+    { key: "samples", labelKey: "Samples", items: [{ kind: "list", operation: "sample.list" }] },
+    { key: "other", labelKey: "Other", items: [{ kind: "list", operation: "other.list" }] },
+  ],
+};
+
+void test("ProjectMap skips empty collections and updates first-run guidance as the workspace changes", async () => {
+  const prev = location.hash;
+  location.hash = "#page/home";
+  try {
+    const ops = [op("sample.list", "Samples"), op("other.list", "Other"), op("graph.counts"), op("fill.status")];
+    let count = 0;
+    let running = false;
+    const calls: string[] = [];
+    const invoke: UiComponentContext["invoke"] = (name) => {
+      calls.push(name);
+      if (name === "graph.counts") return Promise.resolve({ "sample.list": count, "other.list": 0 });
+      if (name === "fill.status") return Promise.resolve({ running });
+      return Promise.resolve({ items: [{ id: "r-1", title: "A sample" }] });
+    };
+    const empty = await mountHome(ops, invoke, starterProps);
+    assert.equal(empty.querySelectorAll("section.ui-card li").length, 3);
+    assert.ok(empty.querySelector('a[href="#catalog"]'));
+    assert.deepEqual(
+      calls.filter((name) => name.endsWith(".list")),
+      [],
+    );
+    running = true;
+    const filling = await mountHome(ops, invoke, starterProps);
+    assert.equal(filling.querySelector("section.ui-card"), null);
+    running = false;
+    count = 1;
+    const partial = await mountHome(ops, invoke, starterProps);
+    assert.ok(cardByTitle(partial, "Samples")?.textContent.includes("A sample"));
+    assert.equal(cardByTitle(partial, "Other"), undefined);
+    assert.deepEqual(
+      calls.filter((name) => name.endsWith(".list")),
+      ["sample.list"],
+    );
+  } finally {
+    location.hash = prev;
+  }
+});
+
+const connectedPages: NonNullable<UiComponentContext["pages"]> = [
+  { pageId: "catalog", href: "#catalog", page: { id: "catalog", title: "Catalog", nodes: [] } },
+  { pageId: "sources", href: "#sources", page: { id: "sources", title: "Sources", nodes: [] } },
+  {
+    pageId: "automations",
+    href: "#automations",
+    page: {
+      id: "automations",
+      title: "Automations",
+      nodes: [
+        {
+          componentId: "page.automations",
+          instanceId: "automations-main",
+          props: {
+            automations: {
+              defaultWorkflow: { id: "fill-from-sources", operation: "fill.run" },
+              operations: { run: { start: "automation.run.start" } },
+            },
+          },
+        },
+      ],
+    },
+  },
+];
+
+void test("FirstRun offers fill first when a source is connected and fill is available", async () => {
+  const prev = location.hash;
+  location.hash = "#page/home";
+  try {
+    const ops = [
+      op("graph.counts"),
+      op("connections.list"),
+      op("connections.connect"),
+      op("fill.status"),
+      op("fill.run"),
+      op("automation.run.start"),
+    ];
+    const calls: string[] = [];
+    const invoke: UiComponentContext["invoke"] = (name) => {
+      calls.push(name);
+      if (name === "graph.counts") return Promise.resolve({});
+      if (name === "connections.list") return Promise.resolve({ items: [{ id: "src-1" }] });
+      if (name === "fill.status") return Promise.resolve({ running: false });
+      return Promise.resolve({ items: [] });
+    };
+    const el = await mountHome(ops, invoke, starterProps, connectedPages);
+    assert.ok(calls.includes("connections.list"));
+    assert.ok(el.textContent.includes("Source connected."));
+    assert.ok(el.textContent.includes("Done"));
+    const links = [...el.querySelectorAll("a")];
+    const fill = links.find((link) => link.textContent.trim() === "Fill…");
+    assert.ok(fill);
+    assert.equal(fill.getAttribute("href"), "#automations/fill-from-sources/run");
+    assert.equal(fill.getAttribute("data-variant"), "default");
+    const catalog = links.find((link) => link.textContent.trim() === "Create a record");
+    assert.ok(catalog);
+    assert.equal(catalog.getAttribute("href"), "#catalog");
+    assert.equal(catalog.getAttribute("data-variant"), "outline");
+    const another = links.find((link) => link.textContent.trim() === "Connect another source");
+    assert.ok(another);
+    assert.equal(another.getAttribute("href"), "#sources/connect");
   } finally {
     location.hash = prev;
   }
@@ -128,7 +244,7 @@ void test("What changed includes fresh ADR past card limit of 5 when event log i
   }));
   const calls: Array<[string, unknown]> = [];
   try {
-    const el = await mountHome([op("adr.list"), op("events.list")], (name, input) => {
+    const el = await mountHome([op("adr.list", "Decisions"), op("events.list")], (name, input) => {
       calls.push([name, input]);
       if (name === "adr.list") {
         const lim = (input as { limit?: number } | undefined)?.limit ?? 100;
@@ -199,6 +315,10 @@ const PAR_NAMES = [
 ];
 void test("loadHome starts metadata, statements, and section reads in parallel with slow events/workspace", async () => {
   const started: string[] = [];
+  let allStarted: () => void = () => undefined;
+  const startedBarrier = new Promise<void>((resolve) => {
+    allStarted = resolve;
+  });
   const pending: Record<string, (value: unknown) => void> = {};
   const ctx: UiComponentContext = {
     instanceId: "home-par",
@@ -206,6 +326,7 @@ void test("loadHome starts metadata, statements, and section reads in parallel w
     operations: PAR_NAMES.map((name) => op(name, name === "adr.list" ? "Decisions" : undefined)),
     invoke: (name) => {
       started.push(name);
+      if (started.length === PAR_NAMES.length) allStarted();
       if (name !== "events.list" && name !== "workspace.current") return Promise.resolve({ items: [] });
       return new Promise((resolve) => {
         pending[name] = resolve;
@@ -217,6 +338,7 @@ void test("loadHome starts metadata, statements, and section reads in parallel w
     component: lookup,
   };
   const promise = loadHome(ctx, parseHomeConfig(PRODUCT_MANAGEMENT_PRESET.views.home));
+  await startedBarrier;
   assert.deepEqual(
     PAR_NAMES.filter((n) => !started.includes(n)),
     [],
