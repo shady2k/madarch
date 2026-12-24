@@ -97,7 +97,9 @@ test("existing system queries use current entity columns with saved view overrid
   try {
     const { id, customId } = await seedRepositoryQueries(env);
     const readColumns = async (queryId: string, settings?: ViewSpec) =>
-      (await env.call<RowsResult>("data-query.rows", { id: queryId, settings })).view?.columns;
+      (
+        await env.call<RowsResult>("data-query.rows", settings ? { id: queryId, settings } : { id: queryId })
+      ).view?.columns;
     assert.deepEqual(await readColumns(id), ["name", "url", "default_branch", "tree_snapshot"]);
     assert.deepEqual(await readColumns(customId), ["url"]);
 
