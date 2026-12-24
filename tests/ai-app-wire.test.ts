@@ -9,6 +9,7 @@ import {
   scopedOperations,
   type Operations,
   type RuleAuthority,
+  operationRegistry,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createAcpProvider } from "../plugins/ai/acp/src/index.ts";
@@ -103,7 +104,7 @@ async function runWireCase(
 ) {
   await k.start();
   await k.use(operations, async (svc: Operations) => {
-    await svc.invoke("fill.run", { source: { kind: "git-repo" } });
+    await svc.invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
     const d =
       (
         (await svc.invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
@@ -118,7 +119,7 @@ async function runWireCase(
         host.current().permissions,
         "fill.run",
         {
-          source: { kind: "git-repo" },
+          source: { kind: "git-repo", revision: "HEAD" },
           requestId: mode,
           producers: ["agent"],
           budget: mode === "overspend" ? { maxTokens: 5 } : budget,
@@ -158,7 +159,7 @@ for (const mode of ["success", "overspend", "unknown"] as const) {
         ...start.grants,
         operations: {
           read: [...g.opReads, ...start.opReads],
-          provide: ["operations", "operations.registry", "operations.scoped"],
+          provide: [operations, operationRegistry, scopedOperations],
         },
       },
     });

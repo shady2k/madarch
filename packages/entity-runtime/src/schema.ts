@@ -3,6 +3,7 @@ type FieldType = keyof typeof types;
 interface Field {
   readonly type: FieldType;
   readonly translatable?: true;
+  readonly technical?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
 }
@@ -12,6 +13,11 @@ export interface KeyEdge {
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;
+  readonly requiredForFill?: true;
+}
+export interface RelationEndpointValueRule {
+  readonly from?: Readonly<Record<string, readonly string[]>>;
+  readonly to?: Readonly<Record<string, readonly string[]>>;
 }
 export interface RelationRules {
   readonly out: readonly string[];
@@ -19,6 +25,7 @@ export interface RelationRules {
   readonly keyOnly?: readonly string[];
   readonly legacyIds?: readonly string[];
   readonly endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
+  readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
 export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {
@@ -28,12 +35,14 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly title: string;
   readonly menu: string;
   readonly titleField: string;
+  readonly listColumns?: Collection["columns"];
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyKey?: readonly string[];
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
+  readonly stampsRelationEvidence?: true;
   readonly presentation?: Readonly<Record<string, unknown>>;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
@@ -124,12 +133,28 @@ function checkField(n: string, f: Field, keys: readonly string[]): void {
   if (RESERVED.has(n) || !Object.hasOwn(types, f.type) || !allowedEnum(f) || !allowedTranslation)
     throw new Error(`Invalid field: ${n}`);
 }
+function checkValueRule(raw: unknown, label: string): void {
+  if (raw === undefined) return;
+  for (const [field, vals] of Object.entries(record(raw)))
+    if (!field.trim() || !okStrs(vals, true)) throw new Error(`Invalid endpointValues: ${label}.${field}`);
+}
+function checkEndpointValues(ev: RelationRules["endpointValues"]): void {
+  if (ev === undefined) return;
+  for (const [k, rule] of Object.entries(record(ev))) {
+    const obj = record(rule);
+    if (!k.trim()) throw new Error(`Invalid endpointValues: ${k}`);
+    checkValueRule(obj["from"], `${k}.from`);
+    checkValueRule(obj["to"], `${k}.to`);
+  }
+}
 function checkRelations(r: RelationRules): void {
   if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? []].every((list) => okStrs(list)))
     throw new Error("Invalid relations");
-  if (r.endpoints === undefined) return;
-  for (const [k, p] of Object.entries(record(r.endpoints)))
-    if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);
+  if (r.endpoints !== undefined) {
+    for (const [k, p] of Object.entries(record(r.endpoints)))
+      if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);
+  }
+  checkEndpointValues(r.endpointValues);
 }
 function checkKeyFields({ legacyKey: lk, keyEdge, pathProjection, fields }: EntitySchema): void {
   if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
@@ -141,7 +166,7 @@ export function validateSchema(s: EntitySchema): EntitySchema {
     throw new Error("Invalid entity");
   checkKeyFields(s);
   const keys = [...s.key, ...(s.legacyKey ?? [])];
-  for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField])
+  for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
   checkRelations(s.relations);

@@ -15,6 +15,8 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
@@ -56,6 +58,8 @@ function makeContext(overrides?: Readonly<Record<string, UiReactComponent>>): Ui
   const base: Record<string, UiReactComponent> = {
     "ui.alert": AlertPlugin as UiReactComponent,
     "ui.button": ButtonPlugin as UiReactComponent,
+    "ui.card": CardPlugin as UiReactComponent,
+    "ui.icon": IconPlugin as UiReactComponent,
     "ui.input": InputPlugin as UiReactComponent,
     "ui.textarea": TextareaPlugin as UiReactComponent,
     "ui.page-header": PageHeaderPlugin as UiReactComponent,
@@ -151,7 +155,7 @@ void test("ui.input matches ui.textarea data-aria-invalid contract for all aria-
   }
 });
 
-void test("view.settings renders Entity catalog action via ui.button linking to #catalog", async () => {
+void test("view.settings omits duplicate Entity catalog button and renders interface controls via ui.button", async () => {
   installLocalization(makeI18n());
   const seen: UiButtonProps[] = [];
   const spyButton: UiReactComponent<UiButtonProps> = (input) => {
@@ -162,15 +166,12 @@ void test("view.settings renders Entity catalog action via ui.button linking to 
   const context = makeContext({ "ui.button": spyButton as UiReactComponent });
   const host = await mount(() => SharedReact.createElement(SettingsView, { context }), context);
   try {
-    const catalogCall = seen.find((p) => p.href === "#catalog");
-    assert.ok(catalogCall, "expected ui.button called with href=#catalog");
-    assert.equal(catalogCall.variant, "outline");
-    assert.equal(catalogCall.size, "sm");
-    const link = host.querySelector<HTMLAnchorElement>(`a.ui-button[href="#catalog"]`);
-    assert.ok(link, "expected rendered ui.button anchor linking to #catalog");
-    assert.equal(link.dataset.variant, "outline");
-    assert.equal(link.dataset.size, "sm");
-    assert.equal(link.textContent, "Entity catalog");
+    assert.equal(
+      seen.find((p) => p.href === "#catalog"),
+      undefined,
+    );
+    assert.equal(host.querySelector(`a[href="#catalog"]`), null);
+    assert.ok(seen.length > 0, "expected settings controls to render via ui.button");
   } finally {
     host.remove();
     installLocalization(undefined);

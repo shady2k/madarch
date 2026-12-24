@@ -1,6 +1,7 @@
 import type { OperationContext } from "@madarch/contract-operations";
 import { apply, readByIds, type Access, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
-import { edgeId, keyId, keyOwner, keyRelation } from "./identity.ts";
+import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
+import { edgeId, keyId, keyOwner, keyRelationAtId } from "./identity.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
 import * as S from "./schema.ts";
 type Meta = { updatedAt: string; updatedBy: string };
@@ -9,25 +10,31 @@ const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
     ? undefined
     : edgeId(s.keyEdge.relationType, ...(s.keyEdge.side === "from" ? ([id, o] as const) : ([o, id] as const)));
 async function parseWrite(s: S.EntitySchema, input: RecordData) {
-  const { requestId, ownerId, ownerEvidence, ...rest } = input;
+  const { ownerId, ownerEvidence, ...rest } = input;
   const { fields: raw, prov } = S.splitProvenance(rest, s);
   const fields = S.validateFields(s, raw, false);
   const ro = S.parseOwner(s, ownerId);
+  if (!ro && s.keyEdge?.requiredForFill && prov["fillMode"] !== undefined) throw new Error("Fill requires an owner");
   const id = await keyId(
     s,
     s.key.map((k) => fields[k]),
     ro,
   );
-  return { requestId: S.string(requestId), ro, ownerEvidence, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
+  return { ro, ownerEvidence, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
 }
 type PW = Awaited<ReturnType<typeof parseWrite>>;
-async function ownerLink(s: S.EntitySchema, p: PW, owner: string | undefined, meta: Meta) {
+function ownerLink(s: S.EntitySchema, p: PW, owner: string | undefined, meta: Meta) {
   if (!s.keyEdge || !owner) {
     if (p.ownerEvidence !== undefined) throw new Error("Unexpected ownerEvidence");
     return [];
   }
   const evidence = p.ownerEvidence === undefined ? (p.prov["evidence"] ?? null) : S.parseEvidence(p.ownerEvidence);
-  return [{ kind: "edge", value: { ...(await keyRelation(s.keyEdge, p.id, owner, meta)), ...p.prov, evidence } }];
+  return [
+    {
+      kind: "edge",
+      value: { ...keyRelationAtId(s.keyEdge, p.id, owner, S.string(p.keyEdgeId), meta), ...p.prov, evidence },
+    },
+  ];
 }
 type Link = { value: { id: string } & RecordData };
 const sameEdge = (up: boolean, sn: Snapshot, l: Link | undefined, prov: RecordData) => {
@@ -53,25 +60,45 @@ const idsOf = ({ id, ro, keyEdgeId }: PW) => [
   ...(ro ? [`node:${ro}`] : []),
   ...(keyEdgeId ? [`edge:${keyEdgeId}`] : []),
 ];
-const unchanged = (entity: Node) => ({ outcome: "committed" as const, value: { entity, unchanged: true } });
 const det = (c: Node | undefined, v: unknown) => (c?.["fillMode"] === "deterministic" && v === "agent" ? c : undefined);
+const sameNode = (s: S.EntitySchema, p: PW, cur: Node | undefined, cand: RecordData): cur is Node =>
+  cur !== undefined && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]);
+function prepare(
+  s: S.EntitySchema,
+  p: PW,
+  snap: Snapshot,
+  meta: Meta,
+  upsert: boolean,
+  id = p.id,
+  cur = snap.nodes.get(id),
+): Prepared {
+  const owner = s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined;
+  checkCur(s, cur, id, upsert);
+  const kept = det(cur, p.prov["fillMode"]);
+  if (kept) return { changes: [], item: { id, changed: false }, value: { entity: kept, unchanged: true } };
+  const [links, cand] = [ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
+  const ok = sameEdge(upsert, snap, links[0], p.prov);
+  if (ok && sameNode(s, p, cur, cand))
+    return { changes: [], item: { id, changed: false }, value: { entity: cur, unchanged: true } };
+  const entity = mkNode(s, p, id, cand, meta, cur);
+  const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links)];
+  return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };
+}
+const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: c.principal.id });
 export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
-    const p = await parseWrite(s, i);
+    const { requestId, ...row } = i;
+    const req = S.string(requestId);
+    const p = await parseWrite(s, row);
     const snap = await readByIds(rt.graph, a.scope, idsOf(p), a.signal);
-    const owner = s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined;
-    const hit = s.legacyKey
-      ? await resolveWriteTarget(rt, a, s, p.fields, p.id)
-      : { id: p.id, cur: snap.nodes.get(p.id) };
-    checkCur(s, hit.cur, hit.id, upsert);
-    const kept = det(hit.cur, p.prov["fillMode"]);
-    if (kept) return unchanged(kept);
-    const meta = { updatedAt: rt.now(), updatedBy: c.principal.id };
-    const [links, cand] = [await ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
-    const ok = sameEdge(upsert, snap, links[0], p.prov);
-    const fields = [...Object.keys(s.fields), ...Object.keys(p.prov)];
-    if (ok && hit.cur && S.sameProps(hit.cur, cand, fields)) return unchanged(hit.cur);
-    const entity = mkNode(s, p, hit.id, cand, meta, hit.cur);
-    const changes = [{ kind: "node" as const, value: entity }, ...(ok ? [] : links)];
-    return apply(rt.graph, a, p.requestId, changes, { entity, unchanged: false });
+    const hit = s.legacyKey ? await resolveWriteTarget(rt, a, s, p.fields, p.id) : undefined;
+    const { changes, value } = prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur);
+    return changes.length ? apply(rt.graph, a, req, changes, value) : { outcome: "committed" as const, value };
   };
+export const writeBatch = (rt: Runtime, s: S.EntitySchema) => async (i: RecordData, a: Access, c: OperationContext) => {
+  const rows = await Promise.all(batchEntries(i).map((row) => parseWrite(s, row)));
+  const meta = writeMeta(rt, c);
+  return commitBatch(rt.graph, a, i, rows.flatMap(idsOf), (snap) =>
+    rows.map((p) => remember(snap, prepare(s, p, snap, meta, true))),
+  );
+};

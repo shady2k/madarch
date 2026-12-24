@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import {
   extractBodyFields,
   extractFieldRules,
@@ -21,7 +22,8 @@ import { loadObjectTranslation, type ObjectTranslationState } from "./translatio
 
 const resolveTitleField = (idTitle: string | undefined, binding: UiObjectBinding): string =>
   idTitle ?? binding.detail.titleField ?? binding.collection.titleField ?? "title";
-const presentationExtras = (pres?: { readonly selfEmbed?: true; readonly layout?: UiObjectSchema["layout"] }) => ({
+const presentationExtras = (pres?: Pick<UiObjectSchema, "selfEmbed" | "layout" | "navigationSourceField">) => ({
+  ...(pres?.navigationSourceField ? { navigationSourceField: pres.navigationSourceField } : {}),
   ...(pres?.selfEmbed === true ? { selfEmbed: true as const } : {}),
   ...(pres?.layout !== undefined ? { layout: pres.layout } : {}),
 });
@@ -42,6 +44,9 @@ function buildSchema(
     kind: ref.entityKind,
     titleField,
     fieldRules,
+    ...(Array.isArray(schemaRaw.key)
+      ? { keyFields: schemaRaw.key.filter((key): key is string => typeof key === "string") }
+      : {}),
     bodyFields,
     acceptsBlocks,
     ...presentationExtras(id.presentation),
@@ -50,7 +55,7 @@ function buildSchema(
 
 function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
   const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
-  return typeof hit === "string" ? hit.trim() : fallback;
+  return recordTitle("page.object", hit, fallback);
 }
 
 function extractProperties(
@@ -100,6 +105,39 @@ export interface LoadedObjectModel {
   readonly outgoing: unknown;
   readonly incoming: unknown;
   readonly translation: ObjectTranslationState;
+  readonly sourceOperation?: string;
+}
+
+function selfEmbed(
+  context: UiComponentContext,
+  ref: ObjectRef,
+  schema: UiObjectSchema,
+  entity: Readonly<Record<string, unknown>>,
+): readonly UiBodyItem[] {
+  if (
+    !schema.selfEmbed ||
+    !context.operations.some((op) => op.entityKind === ref.entityKind && op.objectRole === "rows")
+  )
+    return [];
+  const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
+  const navigationOperation =
+    typeof source === "string" && context.operations.some((op) => op.name === source && op.collection)
+      ? source
+      : undefined;
+  return [
+    { kind: "embed", id: "self-embed", ref: { source: ref }, ...(navigationOperation ? { navigationOperation } : {}) },
+  ];
+}
+
+function resolveDisplayTitle(
+  context: UiComponentContext,
+  sourceOperation: unknown,
+  entity: Readonly<Record<string, unknown>>,
+  titleField: string,
+  fallback: string,
+): string {
+  const source = context.operations.find((op) => op.name === sourceOperation);
+  return source?.collection?.label ?? extractTitle(entity, titleField, fallback);
 }
 
 function assembleModel(
@@ -116,12 +154,11 @@ function assembleModel(
   tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
-  const hasRows = context.operations.some((op) => op.entityKind === ref.entityKind && op.objectRole === "rows");
-  const selfItem: readonly UiBodyItem[] =
-    schema.selfEmbed === true && hasRows ? [{ kind: "embed", id: "self-embed", ref: { source: ref } }] : [];
   const rawRev = entity["version"];
   const revision = typeof rawRev === "number" && Number.isFinite(rawRev) ? rawRev : 0;
+  const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
   return {
+    ...(typeof source === "string" ? { sourceOperation: source } : {}),
     binding,
     prefix: binding.detail.operation.replace(/\.get$/, ""),
     rawEntity: entity,
@@ -134,9 +171,9 @@ function assembleModel(
       owner: binding.owner,
       revision,
       schema,
-      title: extractTitle(tr.displayEntity, schema.titleField, ref.id),
+      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
-      body: [...fieldBodyItems(tr.displayEntity, schema), ...blockItems, ...selfItem],
+      body: [...fieldBodyItems(tr.displayEntity, schema), ...blockItems, ...selfEmbed(context, ref, schema, entity)],
       relations: parseRelations(dObj, binding.detail, context.operations),
     },
   };

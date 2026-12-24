@@ -56,15 +56,17 @@ export default function ViewSelectorComponent({
       className: "ui-view-selector flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line pb-2",
       "data-testid": "view-selector",
     },
-    <Tabs
-      items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
-      {...(activeId ? { activeId } : {})}
-      label={t("views")}
-      onSelect={(id) => {
-        const found = raw.views.find((v) => v.ref.id === id);
-        if (found) raw.onSelect(found.ref);
-      }}
-    />,
+    raw.views.length > 1 ? (
+      <Tabs
+        items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
+        {...(activeId ? { activeId } : {})}
+        label={t("views")}
+        onSelect={(id) => {
+          const found = raw.views.find((v) => v.ref.id === id);
+          if (found) raw.onSelect(found.ref);
+        }}
+      />
+    ) : null,
     <SelectorActions context={context} raw={raw} />,
   );
 }

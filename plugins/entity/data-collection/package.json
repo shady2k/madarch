@@ -16,7 +16,10 @@
   "madarch": {
     "id": "data-collection",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ]
   }
 }
