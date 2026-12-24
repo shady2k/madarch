@@ -2,6 +2,7 @@
   "columns": "Columns",
   "count": "{{shown}} of {{total}}",
   "filters": "Filters",
+  "group": "Groups",
   "search-placeholder": "Search records…",
   "sort": "Sort",
   "view": "View"

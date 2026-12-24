@@ -9,6 +9,8 @@ function storageIds(mode: Mode): string[] {
     "graph-storage-postgres",
     "postgres",
     "pg-boss",
+    "events",
+    "automation-storage-postgres",
     "operation-receipts-postgres",
     "auth-local",
     "auth-storage-postgres",

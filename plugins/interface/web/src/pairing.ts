@@ -91,12 +91,13 @@ export async function clientRoute(
     const operator = request.headers.get("origin") === origin && browserAuthorized(request, approval);
     return pairRequest(request, path, pairing, operator);
   }
-  if (!path.startsWith("/api/operations")) return undefined;
+  if (!operationPath(path)) return undefined;
   const selected = await clientOperations(request, ops, pairing, approval, session);
   if (!selected) return json({ error: "Authorization required" }, 401);
   return isInvocation(request, path) ? invoke(request, url, selected) : selected;
 }
 
+const operationPath = (path: string) => path.startsWith("/api/operations") || path === "/api/ui/events";
 const isInvocation = (request: Request, path: string) => path === "/api/operations/invoke" && request.method === "POST";
 
 export function operatorLogin(

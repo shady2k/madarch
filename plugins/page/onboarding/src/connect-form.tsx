@@ -1,9 +1,11 @@
-import { useId, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type {
   UiButtonProps,
   UiChoiceMenuProps,
   UiComponentContext,
-  UiFieldLabelProps,
+  UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiInputProps,
 } from "@madarch/contract-ui";
@@ -29,10 +31,9 @@ type TypeProps = Pick<Props, "types" | "busy"> & {
 
 function TypeField({ context, types, type, busy, change }: TypeProps): ReactElement {
   const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   return (
-    <Label stacked>
-      {t("source-type")}
+    <Field label={t("source-type")}>
       <Choice
         label={t("source-type")}
         labelled
@@ -45,7 +46,7 @@ function TypeField({ context, types, type, busy, change }: TypeProps): ReactElem
         testId="onboarding-source-type"
         {...(busy ? { disabledReason: t("working") } : {})}
       />
-    </Label>
+    </Field>
   );
 }
 
@@ -64,22 +65,42 @@ function LocationField({
   readonly error: string | undefined;
   readonly change: (value: string) => void;
 }): ReactElement {
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
-  const errorId = useId();
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Label stacked {...(error ? { error: { id: errorId, message: error } } : {})}>
-      {label}
+    <Field
+      label={label}
+      placeholder={t("source-location-placeholder")}
+      hint={t("source-location-hint")}
+      {...(error ? { error } : {})}
+    >
       <Input
         data-testid="onboarding-source-location"
         value={value}
         disabled={busy}
-        {...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
         onChange={(event) => {
           change(event.target.value);
         }}
       />
-    </Label>
+    </Field>
+  );
+}
+
+function ConnectActions({
+  context,
+  disabled,
+}: {
+  readonly context: UiComponentContext;
+  readonly disabled: boolean;
+}): ReactElement {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" disabled={disabled}>
+        {t("connect-action")}
+      </Button>
+    </Actions>
   );
 }
 
@@ -88,7 +109,7 @@ export function ConnectForm({ context, types, busy, fieldError, setFieldError, c
   const [location, setLocation] = useState("");
   const selected = types.find((item) => item.id === type) ?? types[0];
   const Form = context.component<UiFormProps>("ui.form");
-  const Button = context.component<UiButtonProps>("ui.button");
+  const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
   const locationLabel = localized(selected?.locationLabels) || t("source-location");
   const changeType = (next: string) => {
     setType(next);
@@ -109,17 +130,17 @@ export function ConnectForm({ context, types, busy, fieldError, setFieldError, c
         else setFieldError(t("location-required"));
       }}
     >
-      <TypeField context={context} types={types} type={selected?.id ?? ""} busy={busy} change={changeType} />
-      <LocationField
-        {...{ context, busy }}
-        label={locationLabel}
-        value={location}
-        error={fieldError}
-        change={changeLocation}
-      />
-      <Button type="submit" disabled={busy || !selected}>
-        {t("connect-action")}
-      </Button>
+      <Layout>
+        <TypeField context={context} types={types} type={selected?.id ?? ""} busy={busy} change={changeType} />
+        <LocationField
+          {...{ context, busy }}
+          label={locationLabel}
+          value={location}
+          error={fieldError}
+          change={changeLocation}
+        />
+        <ConnectActions context={context} disabled={busy || !selected} />
+      </Layout>
     </Form>
   );
 }

@@ -19,7 +19,7 @@ export interface UiChoiceMenuOption {
   readonly separatorBefore?: boolean;
 }
 
-export interface UiChoiceMenuProps {
+export interface UiChoiceMenuProps extends UiHtmlProps {
   readonly label: string;
   readonly value: string;
   readonly options: readonly UiChoiceMenuOption[];
@@ -43,6 +43,19 @@ export interface UiFormProps extends UiHtmlProps {
 }
 
 export interface UiFormActionsProps extends UiHtmlProps {
+  readonly children?: unknown;
+}
+
+export interface UiFormLayoutProps extends UiHtmlProps {
+  readonly children?: unknown;
+}
+
+export interface UiFormFieldProps extends UiHtmlProps {
+  readonly label: string;
+  readonly placeholder?: string;
+  readonly hint?: string;
+  readonly error?: string;
+  readonly required?: boolean;
   readonly children?: unknown;
 }
 

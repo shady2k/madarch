@@ -10,6 +10,7 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { EdgeRelationLists, type EdgeRecord } from "./edge-lists.tsx";
+import type { RelationsBindings } from "./messages.ts";
 
 interface RelationsViewProps {
   readonly owner?: string;
@@ -24,6 +25,7 @@ interface RelationsViewProps {
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
   readonly presentation?: unknown;
+  readonly bindings?: RelationsBindings;
 }
 
 function reference(value: unknown): RelationReference | undefined {

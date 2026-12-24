@@ -153,12 +153,17 @@ export interface FillRunReport {
   readonly producers: readonly FillProducerReport[];
   readonly problems: readonly FillProblem[];
 }
-export type FillStatus = { readonly running: boolean; readonly runs: number; readonly lastRun?: FillRunReport };
+export type FillStatus = {
+  readonly running: boolean;
+  readonly runs: number;
+  readonly lastRun?: FillRunReport;
+  readonly report?: FillRunReport;
+};
 export interface FillService {
   producers(): readonly FillProducerDescriptor[];
   plan(producerIds?: Ss): FillPlan;
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;
-  status(graphId: string): FillStatus;
+  status(graphId: string, runId?: string): FillStatus;
 }
 export const fill: ServiceToken<FillService> = { name: "fill", version: "1.0.0" };
 export function fillReportStatus(ps: readonly FillProducerReport[], o: FillOutcome): Status {

@@ -93,7 +93,7 @@ const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeO
       "plugins/storage/automation",
       "@madarch/plugin-automation-storage",
       "createPostgresAutomationStorage",
-      `${API},${CS},packages/contracts/automation,packages/contracts/event-log`,
+      `${API},${CS},${CQ},packages/contracts/automation,packages/contracts/event-log`,
       {},
     ],
   ] as const;

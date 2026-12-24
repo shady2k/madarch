@@ -1,4 +1,4 @@
-import type { OperationContext } from "@madarch/contract-operations";
+import { PublicOperationError, type OperationContext } from "@madarch/contract-operations";
 import { apply, checkAccess, readByIds, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId as hashId } from "./identity.ts";
@@ -61,11 +61,18 @@ const parseNote = (v: unknown): string | undefined => {
 };
 const idFor = async (r: RelationRules, rel: string, f: string, t: string, makeId?: EdgeIdFn) =>
   r.legacyIds?.includes(rel) ? `${rel}:${f}:${t}` : ((await makeId?.(rel, f, t)) ?? hashId(rel, f, t));
+const managedRelation = (rules: RelationRules, type: string) =>
+  Object.hasOwn(rules.required ?? {}, type) || rules.managed?.includes(type);
+function checkMutable(r: RelationRule, relationType: string) {
+  if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
+    throw new Error("Key relations are set at creation");
+  if (managedRelation(r.relations, relationType))
+    throw new PublicOperationError("validation", `Required relation ${relationType} must be set through create/upsert`);
+}
 async function relTarget(r: RelationRule, input: RecordData, makeId?: EdgeIdFn) {
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
   const relationType = string(fields["relationType"]);
-  if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
-    throw new Error("Key relations are set at creation");
+  checkMutable(r, relationType);
   const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
   const id = await idFor(r.relations, relationType, fromId, toId, makeId);
   return { link: { relationType, fromId, toId }, prov, note, id };

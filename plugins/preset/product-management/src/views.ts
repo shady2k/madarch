@@ -1,6 +1,6 @@
 import { catalogAreas } from "./catalog.ts";
 import { presentation } from "./messages.ts";
-import { automations, evidencePanel, glossary } from "./profiles.ts";
+import { automations, evidencePanel, glossary, relations } from "./profiles.ts";
 
 const repository = { operation: "repository.list", titleField: "name" };
 const glossaryOperation = glossary.operations.list;
@@ -62,6 +62,7 @@ export const views = {
   automations,
   automationsPage: { nav: { anyOperation: [automations.operations.rule.list] } },
   evidencePanel,
+  relations,
   home: {
     evidencePanel,
     template: { operation: "template.state", titleField: "title" },

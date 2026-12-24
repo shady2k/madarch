@@ -14,13 +14,14 @@ interface SavedViewItem {
   readonly ref: ObjectRef;
   readonly title: string;
   readonly settings: ViewSpec;
+  readonly isDefault: boolean;
 }
 
 interface EmbedQueryState {
   readonly search: string;
   readonly offset: number;
   readonly settings?: ViewSpec;
-  readonly active?: ObjectRef;
+  readonly active?: ObjectRef | undefined;
   readonly tick: number;
 }
 
@@ -28,6 +29,7 @@ interface RawSavedView {
   readonly ref?: unknown;
   readonly title?: unknown;
   readonly settings?: unknown;
+  readonly isDefault?: unknown;
 }
 
 function parseViewsResponse(raw: unknown): readonly SavedViewItem[] {
@@ -41,6 +43,7 @@ function parseViewsResponse(raw: unknown): readonly SavedViewItem[] {
       return {
         ref: { entityKind: refObj.entityKind, id: refObj.id },
         title: typeof obj.title === "string" ? obj.title : refObj.id,
+        isDefault: obj.isDefault === true,
         settings: (record(obj.settings) as ViewSpec | undefined) ?? {},
       };
     })

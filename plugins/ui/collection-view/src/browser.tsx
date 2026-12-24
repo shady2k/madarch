@@ -4,13 +4,11 @@ import {
   type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
-  type UiDialogProps,
   type UiReactComponentProps,
-  type UiPageHeaderProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
-import { FilterPanel, SortPanel } from "./panels.tsx";
+import { FilterPanel, GroupPanel, SortPanel } from "./panels.tsx";
 import { PaginationBar } from "./save-bar.tsx";
 import { ContentView } from "./views.tsx";
 import { t } from "./messages.ts";
@@ -40,13 +38,29 @@ function withoutSort(spec: ViewSpec): ViewSpec {
   return rest;
 }
 
-function ActiveSubPanel(p: {
+interface SubPanelProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
   readonly panel: ToolPanel;
   readonly onReplace: (next: ViewSpec) => void;
-}): ReactElement | null {
+}
+
+function GroupSettings(p: SubPanelProps): ReactElement {
+  const { groupBy, ...settings } = p.settings;
+  return (
+    <GroupPanel
+      context={p.context}
+      fields={p.raw.fields}
+      groupBy={groupBy ?? ""}
+      onChange={(field) => {
+        p.onReplace(field ? { ...settings, groupBy: field } : settings);
+      }}
+    />
+  );
+}
+
+function ActiveSubPanel(p: SubPanelProps): ReactElement | null {
   if (p.panel === "filters") {
     return (
       <FilterPanel
@@ -70,7 +84,7 @@ function ActiveSubPanel(p: {
       />
     );
   }
-  return null;
+  return p.panel === "group" ? <GroupSettings {...p} /> : null;
 }
 
 interface BodyProps {
@@ -78,7 +92,7 @@ interface BodyProps {
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
-  readonly showInspector: boolean;
+  readonly inspector: "columns" | "view" | null;
   readonly emit: (patch: Partial<ViewSpec>) => void;
   readonly onClose: () => void;
 }
@@ -150,7 +164,11 @@ function CollectionBody(p: BodyProps): ReactElement {
         )}
         {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
       </div>
-      {p.showInspector ? <InspectorSlot {...inspProps} /> : null}
+      {p.inspector ? (
+        <div className="order-first md:order-none">
+          <InspectorSlot {...inspProps} section={p.inspector} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -178,49 +196,15 @@ function useCollectionUiState(raw: UiCollectionViewProps) {
   return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
 }
 
-function ListSettingsDialog({
-  context,
-  raw,
-  state: s,
-}: Pick<BodyProps, "context" | "raw"> & {
-  readonly state: ReturnType<typeof useCollectionUiState>;
-}) {
-  const Dialog = context.component<UiDialogProps>("ui.dialog");
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  return (
-    <Dialog
-      open
-      title={t("view-settings")}
-      closeLabel={t("close")}
-      onOpenChange={(open) => {
-        if (!open) s.closePanel();
-      }}
-    >
-      <Header variant="section" title={t("filters")} />
-      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel="filters" onReplace={s.replace} />
-      <Header variant="section" title={t("sort")} />
-      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel="sort" onReplace={s.replace} />
-      <InspectorSlot
-        context={context}
-        raw={raw}
-        settings={s.settings}
-        columns={s.columns}
-        onPreview={s.emit}
-        onClose={s.closePanel}
-      />
-    </Dialog>
-  );
-}
-
 export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
   const raw = (props ?? context.props) as UiCollectionViewProps;
   const s = useCollectionUiState(raw);
-  const showInspector = !raw.listPage && (s.panel === "columns" || s.panel === "view");
+  const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (
-    <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
+    <div className="ui-collection-view flex min-w-0 flex-col gap-3 pb-4" data-testid="collection-view">
       {!raw.hideChrome ? (
         <>
           <CollectionHeader
@@ -236,14 +220,13 @@ export default function CollectionViewComponent({
           <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
         </>
       ) : null}
-      {raw.listPage && s.panel === "view" ? <ListSettingsDialog context={context} raw={raw} state={s} /> : null}
       {raw.filterPanel as ReactNode}
       <CollectionBody
         context={context}
         raw={raw}
         settings={s.settings}
         columns={s.columns}
-        showInspector={showInspector}
+        inspector={inspector}
         emit={s.emit}
         onClose={s.closePanel}
       />

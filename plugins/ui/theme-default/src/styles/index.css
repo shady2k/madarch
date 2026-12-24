@@ -231,6 +231,10 @@ li.ui-plugin-directory-row {
   margin-block: 0;
 }
 
+.ui-plugin-directory-row > p {
+  margin-block: 0;
+}
+
 .ui-plugin-directory-row > [data-state] {
   display: contents;
 }
@@ -4739,8 +4743,28 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   margin-inline-start: 0;
 }
 
+.ui-choice-menu-trigger {
+  height: var(--control-page);
+  min-height: var(--control-page);
+  white-space: nowrap;
+}
+
 .ui-form {
   container-type: inline-size;
+}
+
+.ui-form-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.ui-form-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
 }
 
 .ui-form.space-y-4 > .ui-button + .ui-button {

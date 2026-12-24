@@ -3,6 +3,8 @@
   "field-description": "Описание",
   "field-name": "Имя",
   "menu": "Программные системы",
+  "rel-doc.use-case-system:forward": "Принадлежит программной системе",
+  "rel-doc.use-case-system:inverse": "Содержит сценарий использования",
   "rel-architecture.serves-domain:forward": "Обслуживает домен",
   "rel-architecture.serves-domain:inverse": "Обслуживается системой",
   "rel-describes:forward": "Описывает",

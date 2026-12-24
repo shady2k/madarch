@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogTitle } from "@madarch/contract-i18n";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { useRunEvents } from "./run-events.ts";
 import { available, type Bindings, type Row } from "./rows.tsx";
 
 export type EventOption = { readonly value: string; readonly label: string };
@@ -79,7 +80,7 @@ function useListScope(context: UiComponentContext, bindings?: Bindings) {
 type ListScope = ReturnType<typeof useListScope>;
 
 function applyUpdatedRule(
-  prev: { scope: ListScope; data: { rules: Row[]; runs: Row[] } | null } | undefined,
+  prev: { scope: ListScope; data: ListsData | null } | undefined,
   scope: ListScope,
   idKey: string,
   nextId: string,
@@ -94,9 +95,19 @@ function applyUpdatedRule(
     },
   };
 }
+function useListResult(scope: ListScope) {
+  const [result, set] = useState<{ scope: ListScope; data: ListsData | null }>();
+  const store = useCallback(
+    (data: ListsData | null) => {
+      set((prev) => (data === null && prev?.scope === scope && prev.data ? prev : { scope, data }));
+    },
+    [scope],
+  );
+  return { result, set, store };
+}
 function useLists(context: UiComponentContext, bindings?: Bindings) {
   const scope = useListScope(context, bindings);
-  const [result, set] = useState<{ scope: typeof scope; data: { rules: Row[]; runs: Row[] } | null }>();
+  const { result, set, store } = useListResult(scope);
   const [version, refresh] = useState(0);
   const seqRef = useRef(0);
   useEffect(() => {
@@ -104,12 +115,12 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
     const controller = new AbortController();
     const signal = AbortSignal.any([scope.signal, controller.signal]);
     void fetchLists(scope.invoke, scope.ruleOp, scope.runOp, signal).then((data) => {
-      if (!signal.aborted && seq === seqRef.current) set({ scope, data });
+      if (!signal.aborted && seq === seqRef.current) store(data);
     });
     return () => {
       controller.abort();
     };
-  }, [scope, version]);
+  }, [scope, store, version]);
   const patchRule = (updated: Row) => {
     const idKey = bindings?.ruleFields?.id;
     const nextId = idKey ? updated[idKey] : undefined;
@@ -120,9 +131,7 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
   const refreshNow = async () => {
     const seq = ++seqRef.current;
     const data = await fetchLists(scope.invoke, scope.ruleOp, scope.runOp, scope.signal);
-    if (!scope.signal.aborted && seq === seqRef.current) {
-      set((prev) => (data === null && prev?.scope === scope && prev.data ? prev : { scope, data }));
-    }
+    if (!scope.signal.aborted && seq === seqRef.current) store(data);
     return data;
   };
   return {
@@ -132,6 +141,7 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
     refresh: () => {
       refresh((v) => v + 1);
     },
+    invalidate: refresh,
   };
 }
 
@@ -171,17 +181,19 @@ function applyCommittedUpdate(p: InvokeParams, response: unknown) {
   p.lists.refresh();
 }
 
-async function runInvoke(p: InvokeParams): Promise<boolean> {
+type InvokeResult = { readonly ok: boolean; readonly response?: unknown };
+async function runInvoke(p: InvokeParams): Promise<InvokeResult> {
   const { signal } = p.context;
   try {
     const response = await p.context.invoke(p.action, p.input, signal);
-    if (!signal.aborted) applyCommittedUpdate(p, response);
-    return true;
+    if (signal.aborted) return { ok: false };
+    applyCommittedUpdate(p, response);
+    return { ok: true, response };
   } catch (err) {
-    if (signal.aborted) return false;
+    if (signal.aborted) return { ok: false };
     const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
     p.onError(p.formatError?.(err, refreshed) ?? readErrorReason(err));
-    return false;
+    return { ok: false };
   }
 }
 
@@ -227,18 +239,17 @@ type InvokeFn = (
   formatError?: FormatError,
 ) => Promise<boolean>;
 
-export function usePage(context: UiComponentContext, bindings?: Bindings) {
-  const lists = useLists(context, bindings);
-  const filters = usePageFilters();
-  const [editor, edit] = useState<Row>();
+function useWriter(context: UiComponentContext, bindings: Bindings | undefined, lists: ReturnType<typeof useLists>) {
   const writing = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ failed: boolean; reason?: string }>({ failed: false });
   const dismissError = () => {
     setError({ failed: false });
   };
-  const invoke: InvokeFn = async (action, input, refreshOnError = false, formatError) => {
-    if (writing.current || !available(context, action)) return false;
+  const invokeResult = async (
+    ...[action, input, refreshOnError = false, formatError]: Parameters<InvokeFn>
+  ): Promise<InvokeResult> => {
+    if (writing.current || !available(context, action)) return { ok: false };
     writing.current = true;
     setPending(true);
     dismissError();
@@ -252,16 +263,25 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
       setPending(false);
     }
   };
+  const invoke: InvokeFn = async (...args) => (await invokeResult(...args)).ok;
   return {
-    ...lists,
-    ...filters,
-    editor,
-    edit,
     pending,
     failed: error.failed,
     errorReason: error.reason,
     dismissError,
     invoke,
+    invokeResult,
   };
+}
+export function usePage(context: UiComponentContext, bindings?: Bindings) {
+  const lists = useLists(context, bindings);
+  useRunEvents(
+    available(context, bindings?.operations?.run?.list) ? context.subscribeEvent : undefined,
+    context.signal,
+    lists.invalidate,
+  );
+  const filters = usePageFilters();
+  const [editor, edit] = useState<Row>();
+  return { ...lists, ...filters, editor, edit, ...useWriter(context, bindings, lists) };
 }
 export type Page = ReturnType<typeof usePage>;

@@ -6,8 +6,9 @@ import {
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
+  type UiFormActionsProps,
 } from "@madarch/contract-ui";
-import { fieldValue, menu, setField } from "./dispatch.tsx";
+import { fieldMenu, fieldValue, setField } from "./dispatch.tsx";
 import { t } from "./messages.ts";
 import { fText, type Row } from "./rows.tsx";
 
@@ -49,21 +50,24 @@ function useSourceOptions(ctx: UiComponentContext, operation?: string) {
 }
 export function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
   const Button = ctx.component<UiButtonProps>("ui.button");
+  const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   if (rows === undefined) return <Alert>{t("loading")}</Alert>;
   if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   if (!rows.length)
     return (
-      <Button
-        type="button"
-        onClick={() => {
-          location.hash = hashHref(selection.page, "connect");
-        }}
-      >
-        {t("connect-source")}
-      </Button>
+      <Actions>
+        <Button
+          type="button"
+          onClick={() => {
+            location.hash = hashHref(selection.page, "connect");
+          }}
+        >
+          {t("connect-source")}
+        </Button>
+      </Actions>
     );
-  return menu(
+  return fieldMenu(
     ctx,
     t("choose-source"),
     fText(selected, "id"),
@@ -73,6 +77,7 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
     ],
     change,
     disabled,
+    { hint: t("source-hint") },
   );
 }
 const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;

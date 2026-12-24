@@ -211,13 +211,13 @@ function makeTx(
   pendingReceipts: Map<string, string>,
   pendingEvents: EventEntry[],
 ): GraphTransaction {
+  const incident = (id: string, at: string) =>
+    [...(committedRows?.values() ?? [])].filter(
+      (r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)),
+    );
   return {
-    hasLiveEdges: (id, at) =>
-      Promise.resolve(
-        Array.from(committedRows?.values() ?? []).some(
-          (r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)),
-        ),
-      ),
+    liveEdges: (id, at) => Promise.resolve(incident(id, at)),
+    hasLiveEdges: (id, at) => Promise.resolve(incident(id, at).length > 0),
     orderedEdges: (id, type, inc) =>
       Promise.resolve(
         [...new Map([...(committedRows ?? []), ...pendingRows]).values()].filter((r) => orderedEdge(r, id, type, inc)),

@@ -56,6 +56,8 @@ export const emptySchema = {
   additionalProperties: false,
 } as const;
 
+export const statusSchema = { ...emptySchema, properties: { runId: nonBlank } } as const;
+
 export const planSchema = {
   type: "object",
   additionalProperties: false,
@@ -99,6 +101,7 @@ export const operationSchemas = [
   foldersSchema,
   emptySchema,
   planSchema,
+  statusSchema,
   runSchema,
   runRootSchema,
   runConnectedSchema,

@@ -18,6 +18,7 @@ import { createDialog, dialogUi } from "@madarch/plugin-ui-dialog";
 import { createDisclosure, disclosureUi } from "@madarch/plugin-ui-disclosure";
 import { createViewSelector, viewSelectorUi } from "@madarch/plugin-ui-view-selector";
 import { createViewTools, viewToolsUi } from "@madarch/plugin-ui-view-tools";
+import { createComponentInspector, componentInspectorUi } from "@madarch/plugin-ui-component-inspector";
 import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
@@ -64,10 +65,19 @@ import type { Plugin } from "@madarch/plugin-api";
 type Slot = (typeof UI_SLOTS)[number];
 
 function webGrants(plugins: readonly Plugin[], slots: readonly Slot[]) {
-  const providesById = new Map(plugins.map((plugin) => [plugin.manifest.id, plugin.manifest.provides]));
+  const manifests = new Map(plugins.map(({ manifest }) => [manifest.id, manifest]));
   return {
     ...Object.fromEntries(
-      slots.map((slot) => [slot.name, { read: [], provide: providesById.get(slot.name) ?? [slot] }]),
+      slots.map((slot) => {
+        const manifest = manifests.get(slot.name);
+        return [
+          slot.name,
+          {
+            read: [...(manifest?.requires ?? []), ...(manifest?.optional ?? [])],
+            provide: manifest?.provides ?? [slot],
+          },
+        ];
+      }),
     ),
     web: { read: [operations, ...slots], provide: [] },
   };
@@ -125,7 +135,7 @@ const UI_ENTRIES = [
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
-  [pageObjectUi, createPageObject],
+  [pageObjectUi, () => createPageObject().withNodeProps(pageObjectUi.name, { relations: views.relations })],
   [relationsUi, createRelations],
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
@@ -152,6 +162,7 @@ const UI_ENTRIES = [
   [viewSelectorUi, createViewSelector],
   [viewToolsUi, createViewTools],
   [viewInspectorUi, createViewInspector],
+  [componentInspectorUi, createComponentInspector],
   [viewOptionsUi, createViewOptions],
   [collectionViewUi, createCollectionView],
   [dependencyViewUi, createDependencyView],

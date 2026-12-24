@@ -9,12 +9,12 @@ type UiAutomationBindings = Readonly<{
   defaultWorkflow?: Readonly<{ id: string; operation: string }>;
   operations?: Readonly<{
     rule?: Readonly<Partial<Record<"list" | "create" | "update" | "delete", string>>>;
-    run?: Readonly<Partial<Record<"list" | "start" | "cancel", string>>>;
+    run?: Readonly<Partial<Record<"list" | "get" | "start" | "cancel", string>>>;
     schedule?: Readonly<{ preview?: string }>;
   }>;
   ruleFields?: Readonly<Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string>>;
   triggerFields?: Readonly<Record<"topic" | "cron" | "timeZone", string>>;
-  runFields?: Readonly<Record<"id" | "ruleId" | "name" | "startedAt" | "status", string>>;
+  runFields?: Readonly<Record<"id" | "ruleId" | "name" | "startedAt" | "finishedAt" | "status", string>>;
   labels?: Readonly<Record<string, string>>;
   runStatus?: Readonly<{
     labelKeys: Readonly<Record<string, string>>;
@@ -50,8 +50,13 @@ type UiEvidencePanelBindings = Readonly<{
   markers?: Readonly<Record<"proposed" | "stale" | "missing" | "unknown", string>>;
 }>;
 
+type UiRelationsBindings = Readonly<{
+  operations?: Readonly<Partial<Record<"nodes", string>>>;
+}>;
+
 export interface UiProfileNodeProps {
   readonly glossary?: UiGlossaryBindings;
   readonly automations?: UiAutomationBindings;
   readonly evidencePanel?: UiEvidencePanelBindings;
+  readonly relations?: UiRelationsBindings;
 }

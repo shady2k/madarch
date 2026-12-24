@@ -86,9 +86,11 @@ function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactE
 
 function RowMeta({
   item,
+  metaLabel,
   hasDescription,
 }: {
   readonly item: UiPluginDirectoryItem;
+  readonly metaLabel: string | undefined;
   readonly hasDescription: boolean;
 }): ReactElement | null {
   if (!item.meta) return null;
@@ -97,6 +99,7 @@ function RowMeta({
     <div
       className={`col-start-1 ${rowStart} min-w-0 text-small tabular-nums md:col-start-3 md:row-start-1 md:justify-self-end`}
     >
+      {metaLabel ? <span className="md:hidden">{metaLabel} · </span> : null}
       {item.meta as ReactNode}
     </div>
   );
@@ -135,7 +138,12 @@ function RowSwitch({ context, item, onChange }: RowProps): ReactElement | null {
   );
 }
 
-function PluginRow({ context, item, onChange }: RowProps): ReactElement {
+function PluginRow({
+  context,
+  item,
+  metaLabel,
+  onChange,
+}: RowProps & { readonly metaLabel: string | undefined }): ReactElement {
   const hasDescription = Boolean(item.description);
   return (
     <li data-testid={item.testId} className={ROW_GRID}>
@@ -147,7 +155,7 @@ function PluginRow({ context, item, onChange }: RowProps): ReactElement {
           {item.description}
         </p>
       ) : null}
-      <RowMeta item={item} hasDescription={hasDescription} />
+      <RowMeta item={item} metaLabel={metaLabel} hasDescription={hasDescription} />
       <RowPin item={item} hasDescription={hasDescription} />
       <RowSwitch context={context} item={item} onChange={onChange} />
     </li>
@@ -157,16 +165,18 @@ function PluginRow({ context, item, onChange }: RowProps): ReactElement {
 function DirectoryRows({
   context,
   items,
+  metaLabel,
   onChange,
 }: {
   readonly context: RowProps["context"];
   readonly items: readonly UiPluginDirectoryItem[];
+  readonly metaLabel: string | undefined;
   readonly onChange: NonNullable<UiPluginDirectoryProps["onChange"]>;
 }): ReactElement {
   return (
     <ul className="m-0 list-none divide-y divide-line p-0">
       {items.map((item) => (
-        <PluginRow key={item.id} context={context} item={item} onChange={onChange} />
+        <PluginRow key={item.id} context={context} item={item} metaLabel={metaLabel} onChange={onChange} />
       ))}
     </ul>
   );
@@ -194,7 +204,7 @@ function PluginsDirectory({ context, props }: UiReactComponentProps<UiPluginDire
                 <span className="col-start-3 justify-self-end">{input.metaLabel}</span>
               </div>
             ) : null}
-            <DirectoryRows context={context} items={group.items} onChange={onChange} />
+            <DirectoryRows context={context} items={group.items} metaLabel={input.metaLabel} onChange={onChange} />
           </>
         );
         return group.title ? (

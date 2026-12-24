@@ -13,6 +13,7 @@ import {
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
 import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
@@ -205,8 +206,8 @@ export function BodyRegion({
   context,
   model,
   binding,
-  list,
-}: Omit<RegionBaseProps, "actions"> & { readonly list?: boolean }): ReactElement {
+  listTitle,
+}: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
   return (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
@@ -216,7 +217,7 @@ export function BodyRegion({
             context={context}
             item={item}
             parentRef={model.ref}
-            list={list === true && item.id === "self-embed"}
+            listTitle={item.id === "self-embed" ? listTitle : undefined}
           />
         ) : (
           <div key={item.id} data-body-item={item.id}>

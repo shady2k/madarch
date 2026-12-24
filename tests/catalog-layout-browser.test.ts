@@ -107,6 +107,7 @@ async function readMobileRowLayout(page: CdpPage) {
     toggleBesideTitle: boolean;
     descriptionBelowTitle: boolean;
     metaBelowDescription: boolean;
+    metaText: string;
     pinBelowDescription: boolean;
   }>(`(() => {
     const row = document.querySelector("[data-testid^='catalog-row-']");
@@ -114,14 +115,31 @@ async function readMobileRowLayout(page: CdpPage) {
     const title = box(row.children[0]);
     const toggleBtn = box(row.querySelector("[role='switch']"));
     const description = box(row.querySelector("p"));
-    const meta = box(row.children[2]);
+    const metaEl = row.children[2];
+    const meta = box(metaEl);
     const pin = box(row.children[3]);
     const below = (el, base) => Boolean(el && base && el.top >= base.bottom - 1);
     return {
       toggleBesideTitle: Boolean(title && toggleBtn && toggleBtn.left >= title.right && Math.abs(toggleBtn.top - title.top) < 12),
       descriptionBelowTitle: below(description, title),
       metaBelowDescription: below(meta, description),
+      metaText: metaEl?.textContent?.trim() ?? "",
       pinBelowDescription: below(pin, description),
+    };
+  })()`);
+}
+
+async function readMetaLabelState(page: CdpPage) {
+  return page.evalJs<{ descriptionMarginBottom: string; labelVisible: boolean; labelText: string }>(`(() => {
+    const firstRow = document.querySelector("[data-testid^='catalog-row-']");
+    const description = firstRow?.querySelector("p");
+    const labels = [...document.querySelectorAll("[data-testid^='catalog-row-'] span")].filter((el) =>
+      el.textContent?.trim().endsWith("·"),
+    );
+    return {
+      descriptionMarginBottom: description ? getComputedStyle(description).marginBottom : "",
+      labelVisible: labels.some((el) => getComputedStyle(el).display !== "none"),
+      labelText: labels[0]?.textContent?.trim() ?? "",
     };
   })()`);
 }
@@ -138,6 +156,10 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
   assert.match(layout.fonts[0] ?? "", /system-ui/, `${String(width)}px: catalog heading font`);
   assert.equal(new Set(layout.fonts).size, 1, `${String(width)}px: catalog typography ${layout.fonts.join(" / ")}`);
   assert.ok(layout.completeRows > 0, "expected at least one visible catalog row");
+  const metaLabel = await readMetaLabelState(page);
+  assert.equal(metaLabel.descriptionMarginBottom, "0px", `${String(width)}px: row description margin-bottom reset`);
+  assert.equal(metaLabel.labelVisible, width < 700, `${String(width)}px: meta label visibility on narrow width`);
+  if (width < 700) assert.match(metaLabel.labelText, /^(Records|Записи) ·$/, "390px: localized mobile meta label");
   if (width === 1440 && height === 900) {
     assert.equal(layout.firstRowHeight, 53, "1440×900: target catalog row height");
     assert.equal(layout.completeRows, 12, "1440×900: full catalog rows visible");
@@ -152,6 +174,7 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
     assert.equal(mobile.toggleBesideTitle, true, "390px: switch stays beside the title");
     assert.equal(mobile.descriptionBelowTitle, true, "390px: description sits below the title");
     assert.equal(mobile.metaBelowDescription, true, "390px: count sits below the description");
+    assert.match(mobile.metaText, /^(Records|Записи) · \d+$/, "390px: visible label sits beside the count");
     assert.equal(mobile.pinBelowDescription, true, "390px: pin sits below the description");
   }
 }

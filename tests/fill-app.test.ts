@@ -171,6 +171,7 @@ serveTest("apps/madarch hides fill operations without fill.read permission", asy
     output: [
       "graph.read",
       "graph.counts",
+      "graph.nodes",
       "graph.schema",
       "graph.search",
       "graph.show",

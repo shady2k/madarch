@@ -99,14 +99,41 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
 }
 const current = (r: J | undefined, at: number) =>
   r && !r.revokedAt && isVisible(r, at) && (r.fact as Fact)?.kind === "node" ? body(r) : undefined;
-async function guard(tx: Tx, g: Guard, row: J | undefined, cs: Action[]) {
-  const v = current(row, Date.now());
+async function guard(tx: Tx, g: Guard, prior: J[], cs: Action[]) {
+  const v = current(prior[0], Date.now());
   if (!v || v.version !== g.expectedVersion) return "version" as const;
   if ("patch" in g) return g.observedVersion === g.expectedVersion ? undefined : ("version" as const);
   if (![v.entityType === g.entityType, v.id === g.id].every(Boolean)) return "version" as const;
+  return revokeEntity(tx, g, prior, cs);
+}
+async function revokeEntity(tx: Tx, g: Exclude<Guard, { patch: unknown }>, prior: J[], cs: Action[]) {
   const revokedAt = new Date().toISOString();
-  if ((await tx.hasLiveEdges?.(g.id, revokedAt)) !== false) return "relations" as const;
+  if (g.ownedEdge) {
+    const edges = await ownedEdges(tx, g.id, revokedAt, g.ownedEdge);
+    if (!edges) return "relations" as const;
+    prior.push(...edges);
+    for (const edge of edges) cs.push({ action: "revoke", id: edge.id, revokedAt });
+  } else if ((await tx.hasLiveEdges?.(g.id, revokedAt)) !== false) return "relations" as const;
   return void cs.push({ action: "revoke", id: `node:${g.id}`, revokedAt });
+}
+async function ownedEdges(
+  tx: Tx,
+  id: string,
+  at: string,
+  owned: NonNullable<Exclude<Guard, { patch: unknown }>["ownedEdge"]>,
+) {
+  const edges = await tx.liveEdges?.(id, at);
+  const endpoint = owned.side === "from" ? "fromId" : "toId";
+  if (
+    !edges ||
+    edges.length > 1 ||
+    edges.some((edge) => {
+      const value = body(edge);
+      return value?.relationType !== owned.relationType || value[endpoint] !== id;
+    })
+  )
+    return undefined;
+  return edges;
 }
 const orderedOf = (c: Cond | undefined) => (c && "ordered" in c ? c.ordered : undefined);
 const overlayOf = (c: Cond | undefined) => (c && "overlay" in c ? c : undefined);
@@ -150,8 +177,8 @@ const deltaOf = (r: MainReq, k: Ranked) => k?.changes?.map(parse) ?? r.cs;
 async function applyMain(tx: Tx, r: MainReq, ranked: Ranked, sig: AbortSignal, a: EdgePolicy, sc: G.Scope) {
   const delta = deltaOf(r, ranked);
   const keys = ranked ? delta.flatMap(endpoints) : ids(r.cs, r.g);
-  const prior = keys.length ? await tx.getByIds(keys) : [];
-  const conflict = r.g && (await guard(tx, r.g, prior[0], delta));
+  const prior = keys.length ? [...(await tx.getByIds(keys))] : [];
+  const conflict = r.g && (await guard(tx, r.g, prior, delta));
   if (conflict) return { outcome: "rolled_back" as const, conflict };
   const rs = batch(delta, prior, a);
   if (!rs) return { outcome: "rolled_back" as const };

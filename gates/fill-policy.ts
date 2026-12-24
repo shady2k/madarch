@@ -54,7 +54,7 @@ export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ ty
     [CF, "@madarch/contract-fill", CF_S, `${api},${CS}`, {}, typeOnly],
     [EX, "@madarch/plugin-source-excerpt", "createSourceExcerpt", `${api},${co},${CS}`, {}],
     [FP, "@madarch/fill-plan", FP_S, CF, {}, typeOnly],
-    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${FP},${co},${CA},${CS}`, {}],
+    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${FP},${co},${CA},${CS},packages/contracts/queue`, {}],
     [FR, "@madarch/plugin-fill-repo", "fillRepo,createFillRepo", `${api},${CF},${CS}`, {}],
     [FM, "@madarch/plugin-fill-markdown", "fillMarkdown,createFillMarkdown", `${api},${CF},${CS}`, {}],
     [FD, "@madarch/plugin-fill-db-schema", "fillDbSchema,createFillDbSchema", `${api},${CF},${CS}`, {}],

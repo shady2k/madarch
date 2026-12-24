@@ -120,6 +120,14 @@ function compactTrigger(
     </Button>
   );
 }
+function triggerA11yProps(raw: UiChoiceMenuProps): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (raw.id !== undefined) out.id = raw.id;
+  if (raw["aria-describedby"] !== undefined) out["aria-describedby"] = raw["aria-describedby"];
+  if (raw["aria-invalid"] !== undefined) out["aria-invalid"] = raw["aria-invalid"];
+  return out;
+}
+
 function renderTrigger(
   context: UiComponentContext,
   raw: UiChoiceMenuProps,
@@ -136,11 +144,12 @@ function renderTrigger(
       disabled={meta.disabled}
       disabledReason={raw.disabledReason ?? ""}
       className={cn(
-        "h-[var(--control-page)] w-full max-w-full min-w-0 justify-between gap-2 text-left",
+        "ui-choice-menu-trigger h-[var(--control-page)] w-full max-w-full min-w-0 justify-between gap-2 whitespace-nowrap text-left",
         raw.className ?? "sm:w-48",
       )}
       aria-label={triggerLabel}
-      title={triggerLabel}
+      title={raw.title ?? triggerLabel}
+      {...triggerA11yProps(raw)}
       {...meta.testAttr}
     >
       <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>

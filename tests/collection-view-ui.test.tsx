@@ -217,6 +217,9 @@ test("collection-view renders selector, tools, inspector, sortable table, and is
   assert.ok(instA.querySelector('[data-testid="view-inspector"]'));
   assert.equal(instB.querySelector('[data-testid="view-inspector"]'), null);
   act(() => {
+    (instA.querySelector('[data-testid="view-tool-view"]') as HTMLElement).click();
+  });
+  act(() => {
     (instA.querySelector('[data-testid="view-mode-board"]') as HTMLElement).click();
     (instA.querySelector('[data-testid="table-sort-title"]') as HTMLElement).click();
   });

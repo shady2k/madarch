@@ -1,6 +1,7 @@
 import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { localizationAssets, localizationAssetPath } from "@madarch/contract-localization";
+import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import type { Operations } from "@madarch/contract-operations";
 import { auth } from "@madarch/contract-auth";
@@ -83,37 +84,55 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
       version: "0.1.0",
       id: "web",
       requires: [operations],
-      optional: webOptional(tokens, localization, mcp),
+      optional: [...webOptional(tokens, localization, mcp), ...eventsCapability(host)],
       provides: [],
     },
-    async setup(ctx) {
-      const ops = ctx.get(operations);
-      if (!ops) throw new Error("Missing operations");
-      const slotValues = () => tokens.map((token) => ({ owner: token.name, value: ctx.get(token) }));
-      const provider = localization ? ctx.get(localizationAssets) : undefined;
-      const hasLocalization = () => provider !== undefined && ctx.get(localizationAssets) === provider;
-      if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
-      const assets = await buildAssets(host, provider?.entry);
-      const ui = liveAssets(host, slotValues);
-      const hostname = listenerHost(host);
-      const origin = bindOrigin(host, hostname, host.port);
-      const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
-      const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
-      ctx.effect(() => {
-        const server = Bun.serve({
-          port: host.port,
-          hostname,
-          maxRequestBodySize: 1024 * 1024,
-          fetch: handler(host, assets, ops, origin, ui, hasLocalization, route, oauthRoute),
-        });
-        ctx.log.log("web.listening", { origin });
-        return () => {
-          ui.close();
-          return server.stop(true);
-        };
-      });
-    },
+    setup: (ctx) => setupWeb(ctx, host, tokens, localization, mcp),
   };
+}
+
+function eventsCapability(host: WebHost) {
+  return host.eventSubscriptions?.length
+    ? [{ ...platformEvents, extensions: host.eventSubscriptions.map(({ extension }) => extension) }]
+    : [];
+}
+
+async function setupWeb(
+  ctx: PluginContext,
+  host: WebHost,
+  tokens: readonly UiToken[],
+  localization: boolean,
+  mcp: boolean,
+) {
+  const ops = ctx.get(operations);
+  if (!ops) throw new Error("Missing operations");
+  const slotValues = () => tokens.map((token) => ({ owner: token.name, value: ctx.get(token) }));
+  const provider = localization ? ctx.get(localizationAssets) : undefined;
+  const hasLocalization = () => provider !== undefined && ctx.get(localizationAssets) === provider;
+  if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
+  const assets = await buildAssets(host, provider?.entry);
+  const ui = liveAssets(host, slotValues);
+  const hostname = listenerHost(host);
+  const origin = bindOrigin(host, hostname, host.port);
+  const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
+  const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
+  const serviceHost = {
+    ...host,
+    eventSource: () => (host.eventSubscriptions?.length ? ctx.get(platformEvents) : undefined),
+  };
+  ctx.effect(() => {
+    const server = Bun.serve({
+      port: host.port,
+      hostname,
+      maxRequestBodySize: 1024 * 1024,
+      fetch: handler(serviceHost, assets, ops, origin, ui, hasLocalization, route, oauthRoute),
+    });
+    ctx.log.log("web.listening", { origin });
+    return () => {
+      ui.close();
+      return server.stop(true);
+    };
+  });
 }
 
 function entityTypes(ops: Operations): readonly string[] {
@@ -152,9 +171,9 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
     available,
     [...Object.values(FACET_CLASSES), ...Object.values(SIDEBAR_CLASSES)],
     host.prebuilt,
-    host.uiWatchIntervalMs,
     host.uiInputStamp,
     host.subscribeAccess,
+    host.subscribePlugins,
   );
 }
 

@@ -1,3 +1,4 @@
+export type { UiInspection, UiInspectorProps } from "./inspection.ts";
 export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {
   UiPluginDependency,
@@ -22,6 +23,7 @@ export type {
 } from "./runtime.ts";
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
+export { searchCommands } from "./search-commands.ts";
 export { showToast, subscribeToToasts, type UiToast } from "./toast.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
 import type { ExtensionDeclaration, Plugin } from "@madarch/plugin-api";
@@ -63,6 +65,8 @@ export type {
   UiChoiceMenuProps,
   UiFieldLabelProps,
   UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiTabItem,
   UiTabsProps,
@@ -215,6 +219,7 @@ export type {
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,
+  UiViewToolPanel,
   UiViewToolsProps,
 } from "./collection-view.ts";
 export {

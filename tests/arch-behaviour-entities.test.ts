@@ -1,7 +1,8 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityExternalSystem, entityExternalSystem } from "../plugins/entity/external-system/src/index.ts";
@@ -13,7 +14,9 @@ import { createEntityStateMachine, entityStateMachine } from "../plugins/entity/
 import { createEntityTechnology, entityTechnology } from "../plugins/entity/technology/src/index.ts";
 import { createEntityTransition, entityTransition } from "../plugins/entity/transition/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
+import { createTestHost } from "./dev-workspace-graph.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
 
 type Entry = readonly [
   prefix: string,
@@ -69,22 +72,27 @@ function requireEntry(prefix: string): Entry {
 }
 
 async function bootSubset(entries: readonly Entry[]) {
-  const harness = createMemoryGraph();
+  const entityPlugins = entries.map(([, , fn]) => fn({ resolveScope: scope }));
   const providers = entries.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const perms = entries.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
   const host = createTestHost("owner:arch-behaviour", "arch-behaviour", perms);
   const grants = {
-    "memory-graph": { read: [], provide: [graph] },
+    "graph-storage-memory": { read: [], provide: [graphStorage] },
+    "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
     operations: { read: providers.map((p) => p.token), provide: [operations] },
-    ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
+    ...Object.fromEntries(
+      entityPlugins.map(({ manifest }) => [manifest.id, { read: [graph], provide: manifest.provides }]),
+    ),
   };
   const kernel = createKernel({
     plugins: [
-      harness.plugin,
-      ...entries.map(([, , fn]) => fn({ resolveScope: scope })),
+      createMemoryGraphStorage(),
+      createGraph(),
+      ...entityPlugins,
       createOperations({ validator: createContractValidator(), host, providers }),
     ],
     grants,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>
@@ -103,24 +111,92 @@ async function createEntity(call: Call, prefix: string, fields: Readonly<Record<
 
 async function verifyIsolated(entry: Entry): Promise<void> {
   const [prefix, , , sample, ownerPrefix] = entry;
-  const env = await bootSubset(ownerPrefix ? [requireEntry(ownerPrefix), entry] : [entry]);
+  const dependencies = ownerPrefix ? [requireEntry(ownerPrefix)] : [];
+  if (prefix === "transition") dependencies.push(requireEntry("state"));
+  const env = await bootSubset([...dependencies, entry]);
   try {
     const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
     assert.equal(schema.entityType, prefix);
     assert.ok(schema.idPrefix.endsWith("-"));
     assert.ok(schema.locales.en["title"] && schema.locales.ru["title"]);
-    let ownerId: string | undefined;
+    let owner: { ownerId: string } | undefined;
     if (ownerPrefix) {
       await assert.rejects(() => createEntity(env.call, prefix, sample, `iso-no-owner-${prefix}`));
-      ownerId = await createEntity(env.call, ownerPrefix, requireEntry(ownerPrefix)[3], `iso-owner-${prefix}`);
+      owner = {
+        ownerId: await createEntity(env.call, ownerPrefix, requireEntry(ownerPrefix)[3], `iso-owner-${prefix}`),
+      };
     }
-    const id = await createEntity(env.call, prefix, ownerId ? { ...sample, ownerId } : sample, `iso-${prefix}`);
+    const requiredRelations =
+      prefix === "transition"
+        ? transitionTargets(await createEntity(env.call, "state", { name: "open", ...owner }, "iso-endpoint"))
+        : undefined;
+    const id = await createEntity(
+      env.call,
+      prefix,
+      {
+        ...sample,
+        ...owner,
+        ...(requiredRelations && { requiredRelations }),
+      },
+      `iso-${prefix}`,
+    );
     const listed = await env.call<{ items: Array<{ id: string }> }>(`${prefix}.list`, {});
     assert.equal(listed.items.length, 1);
     assert.equal(listed.items[0]?.id, id);
   } finally {
     await env.kernel.stop();
   }
+}
+
+const transitionTargets = (from: string, to = from) => ({ "transition-from": [from], "transition-to": [to] });
+
+async function verifyTransitionBatch(call: Call, row: Record<string, unknown>, toId: string, requestId: string) {
+  const batch = await call<{ outcome: string }>("transition.upsert-batch", {
+    requestId,
+    items: [{ ...row, requiredRelations: transitionTargets(toId) }],
+    progress: { runId: "fixture", producerId: "fixture", processed: 1, total: 1 },
+  });
+  assert.equal(batch.outcome, "committed");
+}
+
+async function verifyEndpointWrites(
+  call: Call,
+  nextId: (tag: string) => string,
+  row: Record<string, unknown>,
+  trId: string,
+  fromId: string,
+  toId: string,
+) {
+  const read = () => call<EdgeList>("transition.get", { id: trId });
+  const endpoints = async () =>
+    Object.fromEntries(
+      (await read()).outgoing
+        .filter((e) => e.relationType === "transition-from" || e.relationType === "transition-to")
+        .map((e) => [e.relationType, [e.toId]]),
+    );
+  assert.deepEqual(await endpoints(), transitionTargets(fromId, toId));
+  for (const prefix of ["transition", "state"]) {
+    await assert.rejects(
+      () =>
+        call(`${prefix}.relation.unlink`, {
+          requestId: nextId("unlink"),
+          relationType: "transition-from",
+          fromId: trId,
+          toId: fromId,
+        }),
+      /must be set through create\/upsert/,
+    );
+  }
+  const upsert = (requiredRelations: ReturnType<typeof transitionTargets>) =>
+    call<{ outcome: string }>("transition.upsert", { ...row, requestId: nextId("upsert"), requiredRelations });
+  const choices = [transitionTargets(toId, fromId), transitionTargets(fromId, toId)];
+  await upsert(transitionTargets(fromId));
+  const results = await Promise.all(choices.map(upsert));
+  assert.ok(results.every((r) => r.outcome === "committed"));
+  const final = await endpoints();
+  assert.ok(choices.some((choice) => Object.entries(choice).every(([key, ids]) => final[key]?.[0] === ids[0])));
+  await verifyTransitionBatch(call, row, toId, nextId("batch"));
+  assert.deepEqual(await endpoints(), transitionTargets(toId));
 }
 
 async function verifyStateMachineLinks(call: Call, nextId: (tag: string) => string): Promise<void> {
@@ -130,14 +206,25 @@ async function verifyStateMachineLinks(call: Call, nextId: (tag: string) => stri
   const fromId = await createEntity(call, "state", { name: "open", ownerId: smId, initial: true }, nextId("st"));
   const toId = await createEntity(call, "state", { name: "closed", ownerId: smId, final: true }, nextId("st"));
   const evId = await createEntity(call, "state-event", { name: "close" }, nextId("sev"));
+  const row = { name: "open->closed", guard: "ready", ownerId: smId };
+  const foreignOwner = await createEntity(call, "state-machine", { name: "Other" }, nextId("sm"));
+  const foreign = await createEntity(call, "state", { name: "open", ownerId: foreignOwner }, nextId("st"));
+  for (const invalid of [
+    row,
+    { ...row, requiredRelations: { "transition-from": [fromId] } },
+    { ...row, requiredRelations: transitionTargets(evId, toId) },
+    { ...row, requiredRelations: { ...transitionTargets(fromId, toId), "transition-to": [fromId, toId] } },
+    { ...row, requiredRelations: transitionTargets(fromId, foreign) },
+  ])
+    await assert.rejects(() => createEntity(call, "transition", invalid, nextId("invalid")));
+  assert.equal((await call<{ total: number }>("transition.list", {})).total, 0);
   const trId = await createEntity(
     call,
     "transition",
-    { name: "open->closed", guard: "ready", ownerId: smId },
+    { ...row, requiredRelations: transitionTargets(fromId, toId) },
     nextId("tr"),
   );
-  await link("transition", "transition-from", trId, fromId);
-  await link("transition", "transition-to", trId, toId);
+  await verifyEndpointWrites(call, nextId, row, trId, fromId, toId);
   await link("transition", "transition-event", trId, evId);
   await assert.rejects(() => link("state-machine", "state-belongs-to-machine", fromId, smId));
   await assert.rejects(() => link("transition", "transition-machine", trId, smId));
