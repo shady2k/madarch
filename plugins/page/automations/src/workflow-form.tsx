@@ -6,7 +6,7 @@ import {
   type UiComponentContext,
   type UiFormProps,
 } from "@madarch/contract-ui";
-import { DispatchFields, fieldValue, menu, setField, textField } from "./dispatch.tsx";
+import { DispatchFields, fieldValue, menu, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
 import { t, tKey } from "./messages.ts";
 import { useWorkspaceTimeZone, type Page } from "./model.ts";
 import { available, fText, isRuleEnabled, type Bindings, type Row } from "./rows.tsx";
@@ -25,8 +25,8 @@ const modes = ["manual", "event", "schedule"] as const;
 const defaultTrigger = (trigger: Row) => (trigger.topic ? "event" : trigger.cron ? "schedule" : "manual");
 const ruleInput = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.input ?? ""]) ?? {};
 const ruleTrigger = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.trigger ?? ""]) ?? {};
-function initialInput(b: Bindings, rule: Row, schema: OperationDispatch, settings: boolean) {
-  const base = ruleInput(b, rule);
+function initialInput(ctx: UiComponentContext, b: Bindings, rule: Row, schema: OperationDispatch, settings: boolean) {
+  const base = normalizeDispatchInput(ctx.operations, schema, ruleInput(b, rule));
   const selection = schema.sourceSelection;
   const source = settings ? undefined : new URLSearchParams(location.hash.split("?")[1] ?? "").get("source");
   if (!selection || !source || fieldValue(base, selection.path)) return base;
@@ -38,6 +38,7 @@ const validTrigger = (mode: string, fields: ReturnType<typeof triggerFields>) =>
   mode === "manual" || (mode === "event" ? hasText(fields.topic) : hasText(fields.cron));
 
 function useWorkflowForm({
+  ctx,
   b,
   rule,
   page,
@@ -47,7 +48,7 @@ function useWorkflowForm({
   settings,
   timeZone,
 }: FormProps & { timeZone: string }) {
-  const [input, change] = useState(() => initialInput(b, rule, schema, settings));
+  const [input, change] = useState(() => initialInput(ctx, b, rule, schema, settings));
   const trigger = ruleTrigger(b, rule);
   const [mode, setMode] = useState(() => defaultTrigger(trigger));
   const [fields, setFields] = useState(() => triggerFields(trigger));
@@ -55,7 +56,8 @@ function useWorkflowForm({
   const valid = !settings || validTrigger(mode, fields);
   function submit() {
     const revision = fText(rule, b.ruleFields?.revision);
-    const base = { id, revision, input };
+    const normalized = normalizeDispatchInput(ctx.operations, schema, input);
+    const base = { id, revision, input: normalized };
     if (!settings) return page.invoke(op, base);
     const { topic, cron } = fields;
     return page.invoke(op, {
