@@ -1,18 +1,9 @@
-import { installDom } from "./helpers/dom.ts";
-installDom();
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import type { OperationDescriptor } from "@madarch/contract-operations";
-import {
-  buildUiSlots,
-  hashHref,
-  type UiComponentContext,
-  type UiExtension,
-  type UiOperationInfo,
-} from "@madarch/contract-ui";
-import { __modules } from "../plugins/interface/web/src/browser-modules.ts";
+import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
+import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
@@ -27,38 +18,46 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import { createSettingsPage } from "../plugins/page/settings/src/index.ts";
+import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import SettingsView from "../plugins/page/settings/src/browser.tsx";
+import SettingsSidebar from "../plugins/page/settings/src/sidebar.tsx";
+import { SharedReact } from "./ui-platform-widgets.ts";
 
-const op = (name: string, group: string, title = name): OperationDescriptor => ({
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const { createRoot } = __modules["react-dom/client"] as {
+  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
+};
+
+const op = (name: string, owner: string, title = name): OperationDescriptor => ({
   name,
-  kind: "query",
-  scope: "workspace",
+  owner,
   description: name,
-  group,
   title,
-  inputSchema: { type: "object" },
-  outputSchema: { type: "object" },
 });
-
 const ADMIN_OPS: readonly OperationDescriptor[] = [
   op("workspace.current", "workspace"),
   op("workspace.update-settings", "workspace"),
   op("workspace.navigation", "workspace"),
-  op("template.state", "template"),
-  op("template.configure", "template"),
-  op("pairing.approve", "pairing"),
+  op("template.state", "product-management"),
   op("marketplace.list", "marketplace"),
+  op("pairing.approve", "auth"),
   op("graph.counts", "graph"),
-  op("events.list", "events", "События"),
 ];
-
 const NON_ADMIN_OPS: readonly OperationDescriptor[] = [op("workspace.current", "workspace")];
 
 const DATA: Readonly<Record<string, unknown>> = {
   "workspace.current": {
-    workspace: { id: "w1", name: "madarch", contentLanguage: "ru", timeZone: "UTC", plugins: [] },
+    workspace: {
+      id: "madarch",
+      name: "madarch",
+      template: "product-management",
+      contentLanguage: "en",
+      translationLanguages: ["en"],
+      plugins: [],
+    },
   },
-  "template.state": { applied: true, preset: { id: "product-management", title: "Product management" } },
+  "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": {
     sources: [{ id: "team", label: "Team", url: "https://catalog.example/team" }],
   },
@@ -78,22 +77,27 @@ const WIDGETS = Object.entries({
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
-  "ui.textarea": InputPlugin,
+  "ui.textarea": TextareaPlugin,
+  "page.settings": SettingsView,
+  "page.settings.sidebar": SettingsSidebar,
 });
 
-function operationInfo(ops: readonly OperationDescriptor[]): readonly UiOperationInfo[] {
-  return ops.map(({ name, kind, group, title, description }) => ({
-    name,
-    kind,
-    group,
-    title: title ?? name,
-    description,
-  }));
+function makeI18n(): Localization {
+  return {
+    language: () => "ru",
+    languages: () => ["ru", "en"],
+    select: () => undefined,
+    subscribe: () => () => undefined,
+    translate: (_ns, dicts, key, vals) =>
+      (dicts.ru?.[key] ?? dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
+        vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
+      ),
+  };
 }
 
 async function flush() {
   for (let i = 0; i < 6; i += 1) {
-    await act(async () => {
+    await SharedReact.act(async () => {
       await Promise.resolve();
     });
   }
@@ -104,60 +108,47 @@ async function mountComponent(
   ops: readonly OperationDescriptor[],
   invoke?: (name: string, input: unknown) => Promise<unknown>,
 ) {
-  const settings = createSettingsPage() as unknown as UiExtension;
-  const slots = buildUiSlots([settings]);
-  __modules.clear();
-  for (const [id, fn] of WIDGETS) __modules.set(id, { default: fn });
-  const loaded = await loadSlots(slots);
-  const comp = loaded.reactComponents.get(componentId);
-  assert.ok(comp, `missing component ${componentId}`);
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  const ctx: UiComponentContext = buildRootContext({
-    route: ["settings"],
-    operations: operationInfo(ops),
+  installLocalization(makeI18n());
+  const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
+  const slots = loadSlots(
+    WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
+  );
+  const runInvoke = invoke ?? ((name: string) => Promise.resolve(DATA[name] ?? {}));
+  const extra = { route: ["settings"], pages: [], reload: () => undefined };
+  const ctx = buildRootContext(
     slots,
-    invoke: invoke ?? (async (name) => DATA[name] ?? null),
-    signal: new AbortController().signal,
-    activeLocale: "ru",
-    hasReactComponent: (id) => loaded.reactComponents.has(id),
-    component: () => () => null,
-  });
-  const renderWith = async (nextCtx: UiComponentContext) => {
-    await act(async () => {
-      root.render(createElement(UiRuntimeContext.Provider, { value: loaded }, createElement(comp, { context: nextCtx })));
+    componentId,
+    { operations: ops, signal: new AbortController().signal },
+    runInvoke,
+    extra,
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const renderWith = async (nextCtx: typeof ctx) => {
+    const view = SharedReact.createElement(
+      UiRuntimeContext.Provider,
+      { value: slots },
+      SharedReact.createElement(slots.components.get(componentId) ?? (() => null), { context: nextCtx }),
+    );
+    await SharedReact.act(async () => {
+      root.render(view);
     });
     await flush();
   };
   await renderWith(ctx);
   return {
     host,
+    slots,
     ctx,
     renderWith,
     text: () => host.textContent ?? "",
     dispose: async () => {
-      await act(async () => {
+      await SharedReact.act(async () => {
         root.unmount();
       });
       host.remove();
     },
   };
-}
-
-function makeCtx(ops: readonly OperationDescriptor[], locale: string, invoke: (name: string, input: unknown) => Promise<unknown>) {
-  const settings = createSettingsPage() as unknown as UiExtension;
-  const slots = buildUiSlots([settings]);
-  return buildRootContext({
-    route: ["settings"],
-    operations: operationInfo(ops),
-    slots,
-    invoke,
-    signal: new AbortController().signal,
-    activeLocale: locale,
-    hasReactComponent: () => false,
-    component: () => () => null,
-  });
 }
 
 void test("settings sidebar replaces left menu with back link, personal and admin groups", async () => {
@@ -204,8 +195,8 @@ void test("settings view uses a named section without tabpanel role and hides he
     assert.ok(section);
     const labelledBy = section.getAttribute("aria-labelledby");
     assert.ok(labelledBy);
-    assert.ok(view.host.querySelector(`#${CSS.escape(labelledBy)}`));
-    assert.equal(view.host.querySelector(`a[href="${hashHref("catalog")}"]`), null);
+    assert.ok(view.host.querySelector(`[id="${labelledBy}"]`));
+    assert.equal(view.host.querySelector(`a[href="#catalog"]`), null);
     assert.equal(view.host.querySelector(".pref-side"), null);
   } finally {
     await view.dispose();
@@ -240,16 +231,16 @@ void test("catalogs section deduplicates in-flight marketplace.list requests acr
       calls += 1;
       return pending;
     }
-    return DATA[name] ?? null;
+    return DATA[name] ?? {};
   });
   try {
     assert.equal(calls, 1);
-    await act(async () => {
+    await SharedReact.act(async () => {
       location.hash = "#settings?section=pairing";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     await flush();
-    await act(async () => {
+    await SharedReact.act(async () => {
       location.hash = "#settings?section=catalogs";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
@@ -272,14 +263,14 @@ void test("catalogs section distinguishes errors from empty results and allows r
       if (attempt === 1) throw new Error("network down");
       return { sources: [{ id: "recovered", label: "Recovered", url: "https://catalog.example/recovered" }] };
     }
-    return DATA[name] ?? null;
+    return DATA[name] ?? {};
   });
   try {
     assert.equal(attempt, 1);
     assert.ok(view.text().includes("Не удалось загрузить внешние каталоги плагинов."));
     const retry = [...view.host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Повторить");
     assert.ok(retry, "retry button should be rendered");
-    await act(async () => {
+    await SharedReact.act(async () => {
       retry.click();
     });
     await flush();
@@ -297,14 +288,20 @@ void test("plugins section re-reads plugins when context changes (e.g. locale sw
       pluginReads += 1;
       return { plugins: [] };
     }
-    return DATA[name] ?? null;
+    return DATA[name] ?? {};
   };
   const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace")];
   location.hash = "#settings?section=plugins";
   const view = await mountComponent("page.settings", ops, invoke);
   try {
     assert.equal(pluginReads, 1);
-    const nextCtx = makeCtx(ops, "en", invoke);
+    const nextCtx = buildRootContext(
+      view.slots,
+      "page.settings",
+      { operations: ops, signal: new AbortController().signal },
+      invoke,
+      { route: ["settings"], pages: [], reload: () => undefined },
+    );
     await view.renderWith(nextCtx);
     assert.equal(pluginReads, 2, "plugins should be re-read when context changes");
   } finally {
