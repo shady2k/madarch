@@ -3,6 +3,7 @@ import type { OperationContext, OperationDescriptor, OperationSpec } from "@mada
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
 import { isRec, nonEmpty } from "./eval.ts";
+import { defaultsInput } from "./defaults.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
@@ -94,11 +95,12 @@ export function createEnsureDefaultsOp(
   return {
     name: "data-query.ensure-defaults",
     description: "Idempotently create default queries and saved views for active entity sources",
+    locales: { en: { title: "Ensure default queries" }, ru: { title: "Создание запросов по умолчанию" } },
     permission: "data-query.write",
     entityKind: schema.kind,
     mode: "write",
     scope: "workspace",
-    inputSchema: { parse: parseDefaultsInput },
+    inputSchema: defaultsInput,
     async handler(raw, context) {
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();

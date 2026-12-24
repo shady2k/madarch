@@ -1,0 +1,183 @@
+import { localization } from "@madarch/contract-i18n";
+import {
+  record,
+  type UiComponentContext,
+  type UiPluginDirectoryItem,
+  type UiPluginDirectoryProps,
+  type UiPluginSwitchState,
+} from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+
+const categories = ["entities", "fill-and-sources", "interface-and-pages", "platform-and-storage"] as const;
+export const pluginWriteOperation = "workspace.update-plugins";
+const listPlugins = "workspace.plugins";
+
+type Category = (typeof categories)[number];
+/** Validated projection of workspace.plugins; catalog-only fields are not used here. */
+interface PluginContractRef {
+  readonly name: string;
+  readonly version: string;
+}
+
+export interface PluginDependentContracts {
+  readonly id: string;
+  readonly contracts: readonly PluginContractRef[];
+}
+
+export interface PluginEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly category: Category;
+  readonly available: boolean;
+  readonly enabled: boolean;
+  readonly required: boolean;
+  readonly requiredReason?: Readonly<{ en: string; ru: string }>;
+  readonly enables: readonly string[];
+  readonly dependents: readonly string[];
+  readonly dependentContracts?: readonly PluginDependentContracts[];
+}
+
+const isCategory = (value: unknown): value is Category => categories.some((category) => category === value);
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry: unknown) => typeof entry === "string");
+
+function parseReason(value: unknown): PluginEntry["requiredReason"] {
+  const reason = record(value);
+  if (!reason) return undefined;
+  const { en, ru } = reason;
+  return typeof en === "string" && typeof ru === "string" ? { en, ru } : undefined;
+}
+
+function parseContracts(value: unknown): readonly PluginContractRef[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const contracts: PluginContractRef[] = [];
+  for (const entry of value) {
+    const contract = record(entry) as Partial<PluginContractRef> | undefined;
+    if (!contract || typeof contract.name !== "string" || typeof contract.version !== "string") return undefined;
+    contracts.push({ name: contract.name, version: contract.version });
+  }
+  return contracts;
+}
+
+function parseDependentContracts(value: unknown): readonly PluginDependentContracts[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const result: PluginDependentContracts[] = [];
+  for (const entry of value) {
+    const row = record(entry) as Partial<{ id: unknown; contracts: unknown }> | undefined;
+    const contracts = parseContracts(row?.contracts);
+    if (!row || typeof row.id !== "string" || !contracts) return undefined;
+    result.push({ id: row.id, contracts });
+  }
+  return result;
+}
+
+function parseIdentity(row: Partial<Record<keyof PluginEntry, unknown>>) {
+  const { id, title, description, category } = row;
+  if (typeof id !== "string" || typeof title !== "string" || typeof description !== "string" || !isCategory(category))
+    return null;
+  return { id, title, description, category };
+}
+
+function parseStatus(row: Readonly<Record<string, unknown>>) {
+  const { available, enabled, required, enables, dependents } = row;
+  if (typeof available !== "boolean" || typeof enabled !== "boolean" || typeof required !== "boolean") return null;
+  if (!isStringList(enables) || !isStringList(dependents)) return null;
+  return { available, enabled, required, enables, dependents };
+}
+
+function parseEntry(value: unknown): PluginEntry | null {
+  const row = record(value);
+  if (!row) return null;
+  const identity = parseIdentity(row);
+  const status = parseStatus(row);
+  if (!identity || !status) return null;
+  const requiredReason = parseReason(row.requiredReason);
+  const dependentContracts = parseDependentContracts(row.dependentContracts);
+  return {
+    ...identity,
+    ...status,
+    ...(requiredReason ? { requiredReason } : {}),
+    ...(dependentContracts ? { dependentContracts } : {}),
+  };
+}
+
+export async function readWorkspacePlugins(context: UiComponentContext): Promise<readonly PluginEntry[] | null> {
+  if (!context.operations.some(({ name }) => name === listPlugins)) return null;
+  const result = await context.invoke(listPlugins, {}, context.signal).catch(() => null);
+  const items = record(result)?.plugins;
+  if (!Array.isArray(items)) return null;
+  return items.map(parseEntry).filter((item) => item !== null);
+}
+
+function requiredReason(plugin: PluginEntry): string {
+  const lang = localization()?.language().split("-")[0] === "ru" ? "ru" : "en";
+  return plugin.requiredReason?.[lang] || t("plugin-required");
+}
+
+function lockedReason(plugin: PluginEntry, canWrite: boolean): string | undefined {
+  if (plugin.required) return requiredReason(plugin);
+  if (!canWrite) return t("plugin-no-write");
+  if (!plugin.available && !plugin.enabled) return t("plugin-not-available");
+  return undefined;
+}
+
+function switchState(plugin: PluginEntry, canWrite: boolean, pending: string | undefined): UiPluginSwitchState {
+  const reason = lockedReason(plugin, canWrite);
+  if (reason) return { status: "locked", enabled: plugin.enabled, reason };
+  if (pending === plugin.id) return { status: "pending", enabled: plugin.enabled };
+  if (pending) return { status: "locked", enabled: plugin.enabled, reason: t("plugin-update-in-progress") };
+  return { status: plugin.enabled ? "enabled" : "disabled" };
+}
+
+function categoryLabel(category: Category): string {
+  switch (category) {
+    case "entities":
+      return t("plugin-category-entities");
+    case "fill-and-sources":
+      return t("plugin-category-fill-and-sources");
+    case "interface-and-pages":
+      return t("plugin-category-interface-and-pages");
+    case "platform-and-storage":
+      return t("plugin-category-platform-and-storage");
+  }
+}
+
+export function pluginGroups(
+  visible: readonly PluginEntry[],
+  all: readonly PluginEntry[],
+  canWrite: boolean,
+  pending: string | undefined,
+): UiPluginDirectoryProps["groups"] {
+  const names = new Map(all.map(({ id, title }) => [id, title]));
+  const lost = new Map(
+    all.flatMap((plugin) =>
+      (plugin.dependentContracts ?? []).map(({ id, contracts }) => [
+        `${plugin.id}\u0000${id}`,
+        contracts.map(({ name, version }) => `${name}@${version}`),
+      ]),
+    ),
+  );
+  const labels = (ids: readonly string[], owner?: string) =>
+    ids.map((id) => {
+      const contracts = owner ? lost.get(`${owner}\u0000${id}`) : undefined;
+      return { id, label: names.get(id) || id, ...(contracts?.length ? { contracts } : {}) };
+    });
+  return categories.map((id) => ({
+    id,
+    title: categoryLabel(id),
+    items: visible
+      .filter((plugin) => plugin.category === id)
+      .map(
+        (plugin): UiPluginDirectoryItem => ({
+          id: plugin.id,
+          label: plugin.title || plugin.id,
+          description: plugin.description,
+          state: switchState(plugin, canWrite, pending),
+          dependenciesToEnable: labels(plugin.enables),
+          dependents: { mode: "blocking", plugins: labels(plugin.dependents, plugin.id) },
+          retainsRecords: plugin.category === "entities",
+        }),
+      ),
+  }));
+}

@@ -11,6 +11,12 @@
     "fractional-indexing": "4.0.0"
   },
   "madarch": {
-    "id": "graph"
+    "id": "graph",
+    "provides": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

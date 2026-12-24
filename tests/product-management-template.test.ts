@@ -1,4 +1,5 @@
 import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -78,13 +79,13 @@ export function createProductManagementRuntime(
       storage,
       createGraph(),
       ...wiring.plugins,
-      createOperations({ host: hostOf(permissions), providers: wiring.providers }),
+      createOperations({ host: hostOf(permissions), providers: wiring.providers, validator: createContractValidator() }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
       ...wiring.grants,
-      operations: { read: wiring.opReads, provide: [operations.name] },
+      operations: { read: wiring.opReads, provide: [operations] },
     },
   });
   const call = <T>(name: string, input: unknown = {}) =>

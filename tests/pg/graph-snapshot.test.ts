@@ -12,9 +12,9 @@ function boot() {
   return createKernel({
     plugins: [createPostgres({ connectionString: PG_URL }), createPostgresGraphStorage(), createGraph()],
     grants: {
-      postgres: { read: [], provide: [storage.name] },
-      "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      postgres: { read: [], provide: [storage] },
+      "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
     },
   });
 }
