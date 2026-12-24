@@ -81,5 +81,7 @@
   "preview-error": "Could not preview the schedule",
   "types-group": "Types",
   "required-added": "Also selected required types: {{names}}",
-  "dependents-removed": "Also cleared dependent types: {{names}}"
+  "dependents-removed": "Also cleared dependent types: {{names}}",
+  "event-unavailable": "Event unavailable",
+  "event-trigger": "On event"
 }

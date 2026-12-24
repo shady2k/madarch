@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import { objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
 
 export interface ResolvedLink {
@@ -50,10 +51,10 @@ function extractEntity(raw: unknown, op: DetailOp, id: string): Record<string, u
   return entity[idField] === id ? entity : undefined;
 }
 
-function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp): string {
+function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp, id: string): string {
   const titleField = op.collection.detail.titleField ?? op.collection.titleField ?? op.collection.columns[0];
   const value = titleField ? entity[titleField] : undefined;
-  return typeof value === "string" && value.trim() ? value : op.collection.label;
+  return recordTitle(op.owner, value, id);
 }
 
 async function resolveOne(
@@ -69,7 +70,7 @@ async function resolveOne(
     const entity = extractEntity(raw, op, id);
     if (entity) {
       const href = objectHrefForOperation(context.operations, op.name, id);
-      if (href) return { href, owner: op.owner, title: entityTitle(entity, op) };
+      if (href) return { href, owner: op.owner, title: entityTitle(entity, op, id) };
     }
   }
   return undefined;
