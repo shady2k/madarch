@@ -2,6 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer } from "./ui-browser-cdp.test.ts";
 
+async function checkDetail(page: Awaited<ReturnType<typeof launchCdpPage>>, url: string, row: string) {
+  const href = await page.evalJs<string>(`(${row}).querySelector('a').getAttribute('href')`);
+  assert.match(href, /^#events\/.+/);
+  await page.evalJs(`(${row}).querySelector('a').click(); void 0`);
+  await page.waitFor(`Boolean(document.querySelector('main details:not([open])')) &&
+        document.querySelector('main details summary')?.textContent === 'Technical data (JSON)'`);
+  assert.equal(await page.evalJs(`location.hash`), href);
+  await page.navigate(`${url}/${href}`);
+  await page.waitFor(`Boolean(document.querySelector('main details:not([open])'))`);
+  await page.evalJs(`location.hash = "#events"; void 0`);
+}
+
 void test("Events and Home render the shared collection in Chromium", { timeout: 60_000 }, async () => {
   const server = await startMemoryWebServer();
   try {
@@ -23,6 +35,7 @@ void test("Events and Home render the shared collection in Chromium", { timeout:
       );
       assert.deepEqual(headers.slice(0, 5), ["Time", "Event", "Result", "Author", "Run via"]);
       assert.equal(await page.evalJs(`Boolean((${collection}).querySelector('[data-testid="collection-day"]'))`), true);
+      await checkDetail(page, server.url, event);
       await page.setViewport(390, 760);
       await page.waitFor(`Boolean((${event})?.closest('[data-testid="mobile-record-list"]'))`);
       assert.equal(await page.evalJs(`document.documentElement.scrollWidth <= innerWidth`), true);

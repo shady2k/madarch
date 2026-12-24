@@ -200,6 +200,7 @@ export default function CollectionViewComponent({
           <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
         </>
       ) : null}
+      {raw.filterPanel}
       <CollectionBody
         context={context}
         raw={raw}

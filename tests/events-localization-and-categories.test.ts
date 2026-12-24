@@ -15,7 +15,7 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -33,7 +33,7 @@ const lookup = createComponentLookup(
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
   ]),
 );
@@ -160,8 +160,16 @@ const CATALOG = [
 ];
 const flush = () => new Promise((r) => setTimeout(r, 20));
 async function mount(): Promise<HTMLElement> {
-  const invoke: UiComponentContext["invoke"] = (name) =>
-    Promise.resolve({ items: name === "events.catalog" ? CATALOG : ITEMS });
+  const invoke: UiComponentContext["invoke"] = (name, input) => {
+    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
+    const { category } = input as { category: string };
+    return Promise.resolve({
+      items:
+        category === "errors"
+          ? ITEMS.filter((item) => item.payload && ["failed", "denied"].includes(item.payload.outcome))
+          : ITEMS,
+    });
+  };
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = mountReactComponent(EventsView, {
@@ -194,7 +202,7 @@ async function assertRussianFeed() {
   const ru = await mount();
   assert.ok(ru.textContent.includes("Visible Task"));
   assert.ok(ru.textContent.includes("Запуск перевода"));
-  assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /ошибка/i);
+  assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /[!]Ошибка/i);
   assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
   assert.ok(ru.textContent.includes("Операция"));
   assert.ok(ru.textContent.includes("Запуск автоматизации"));
@@ -203,16 +211,10 @@ async function assertRussianFeed() {
   assert.doesNotMatch(ru.textContent, /Запуск перевода \(выполнено\)/);
   assert.doesNotMatch(ru.textContent, /operation\.receipt/);
   assert.doesNotMatch(ru.textContent, /automation\.run/);
-  assert.doesNotMatch(ru.textContent, /supported fact/);
-  assert.doesNotMatch(ru.textContent, /revoked fact/);
-  await clickByText(ru, /Фильтры/);
-  await clickByText(ru, /^Служебные и фоновые$/);
-  assert.match(ru.textContent, /Запуск перевода.*выполнено/is);
-  assert.ok([...ru.querySelectorAll("button")].some((button) => button.textContent === "Все категории"));
-  assert.ok(ru.textContent.includes("supported fact"));
-  assert.ok(ru.textContent.includes("revoked fact"));
-  await clickByText(ru, /^Сущности$/);
+  await clickByText(ru, /^Только ошибки$/);
   assert.doesNotMatch(ru.textContent, /Visible Task/);
+  await clickByText(ru, /^Все$/);
+  assert.match(ru.textContent, /Visible Task/);
 }
 
 async function assertEnglishFeed() {

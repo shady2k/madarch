@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type {
   JsonValue,
   ObjectRef,
@@ -78,6 +79,8 @@ export interface UiCollectionViewProps {
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly mobileColumns?: readonly string[];
+  readonly filterPanel?: ReactNode;
+  readonly statusIcons?: boolean;
   readonly badgeColumns?: readonly string[];
   readonly statusVariants?: Readonly<Record<string, string>>;
   /** Table mode: insert a localized separator when the local calendar day changes. */

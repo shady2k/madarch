@@ -1,4 +1,4 @@
-import { createEventLog, eventAuditMigration, eventLogSchema } from "./event-log.ts";
+import { createEventLog, eventAuditMigration, eventLogSchema, fillProgressIndexes } from "./event-log.ts";
 import { createOutbox, outboxSchema, runActive } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
 import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
@@ -160,6 +160,7 @@ export function createStorage(pool: Pool, connectionString: string): Storage {
     eventLog: createEventLog({ transaction: txRun }, resolve, async () => {
       await mig("storage.events.1", eventLogSchema)();
       await mig("storage.events.2", eventAuditMigration)();
+      await mig("storage.events.3", fillProgressIndexes)();
     }),
     transaction: txRun,
     async migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {

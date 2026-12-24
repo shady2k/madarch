@@ -15,7 +15,7 @@ import TableView from "../plugins/ui/table/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -38,7 +38,7 @@ const lookup = createComponentLookup(
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputRow, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
   ]),
 );
@@ -183,34 +183,10 @@ const fmtTime = (lang: string) =>
 const fmtDay = (lang: string) =>
   new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(REL_EVENT.occurredAt));
 
-async function checkSheetAndFilters(el: HTMLElement) {
-  assert.equal(el.querySelectorAll('[role="group"]').length, 0);
-  const filters = [...el.querySelectorAll("button")].find((b) => /Фильтры/.test(b.textContent));
-  assert.ok(filters);
-  await SharedReact.act(() => {
-    filters.click();
-  });
-  const groups = el.querySelectorAll('[role="group"]');
-  assert.equal(groups.length, 2);
-  assert.equal(groups[0]?.querySelectorAll("button").length, 8);
-  assert.equal(groups[1]?.querySelectorAll("button").length, 7);
-  const details = [...el.querySelectorAll("button")].find((b) => b.textContent.trim() === "Детали");
-  assert.ok(details);
-  details.focus();
-  await SharedReact.act(() => {
-    details.click();
-  });
-  const dialog = document.querySelector('[role="dialog"]');
-  assert.ok(dialog && dialog.textContent.includes("req-1:0") && dialog.textContent.includes("depends_on"));
-  const close = [...dialog.querySelectorAll("button")].find((b) => /Закрыть/.test(b.textContent));
-  assert.ok(close);
-  await SharedReact.act(() => {
-    close.click();
-  });
-  assert.equal(document.querySelector('[role="dialog"]'), null);
-  assert.notEqual(document.body.style.pointerEvents, "none");
-  for (let i = 0; i < 20 && document.activeElement !== details; i += 1) await new Promise((r) => setTimeout(r, 0));
-  assert.equal(document.activeElement, details);
+function checkLinksAndFilters(el: HTMLElement) {
+  assert.ok(el.querySelector("details:not([open])"));
+  assert.ok(el.querySelector('[data-testid="event-row"] a[href="#events/req-1%3A0"]'));
+  assert.ok(!el.querySelector('[role="dialog"]'));
 }
 
 async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
@@ -227,7 +203,7 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
   assert.ok(calls.some(([n, i]) => n === "events.list" && field(i, "search") === "cmp-entity-task"));
 }
 
-void test("EventsView renders flat day-grouped rows, localizes entity type, opens sheet, and resolves names", async () => {
+void test("EventsView renders flat day-grouped rows, localizes entity type, links to details and resolves names", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const [calls, priorPointer] = [[] as Array<[string, unknown]>, document.body.style.pointerEvents];
   try {
@@ -235,7 +211,7 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     const ruEl = await mountEvents(makeInvoke(calls, { fail: false }));
-    assert.equal(ruEl.querySelectorAll("section.ui-card, details").length, 0);
+    assert.equal(ruEl.querySelectorAll("section.ui-card").length, 0);
     assert.equal(ruEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("ru"));
     const [r0, r1] = ruEl.querySelectorAll('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child');
     assert.ok(r0 && r1);
@@ -244,7 +220,7 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
     assert.ok(ruEl.textContent.includes("Компонент") && !ruEl.textContent.includes("[component]"));
     assert.ok(ruEl.textContent.includes(RAW_REL));
     assert.equal(ruEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("ru"));
-    await checkSheetAndFilters(ruEl);
+    checkLinksAndFilters(ruEl);
     await checkSearch(ruEl, calls);
     localStorage.setItem("madarch.language", "en");
     await bootLocalization({});
@@ -262,24 +238,14 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
   }
 });
 
-void test("EventsView does not cache lookup failure and retries on Refresh", async () => {
+void test("EventsView retries name lookup after the page is reloaded", async () => {
   const [failRef, calls] = [{ fail: true }, [] as Array<[string, unknown]>];
   const el = await mountEvents(makeInvoke(calls, failRef));
-  assert.equal(
-    el.querySelector('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child')?.textContent,
-    "depends on: cmp-entity-task → Graph Core",
-  );
-  failRef.fail = false;
-  const refresh = [...el.querySelectorAll("button")].find((b) => /Refresh|Обновить/.test(b.textContent));
-  assert.ok(refresh);
-  await SharedReact.act(async () => {
-    refresh.click();
-    await flush();
-  });
-  assert.equal(
-    el.querySelector('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child')?.textContent,
-    "depends on: Task Entity → Graph Core",
-  );
-  assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
+  assert.match(el.textContent, /cmp-entity-task → Graph Core/);
   el.remove();
+  failRef.fail = false;
+  const reloaded = await mountEvents(makeInvoke(calls, failRef));
+  assert.match(reloaded.textContent, /Task Entity → Graph Core/);
+  assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
+  reloaded.remove();
 });

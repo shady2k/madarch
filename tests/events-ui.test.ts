@@ -22,7 +22,7 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
@@ -94,7 +94,7 @@ const lookup = createComponentLookup(
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["page.events", { render: EventsView, framework: "react" }],
@@ -254,15 +254,14 @@ void test("EventsView guards double-click Load more and stale filter races", asy
     name === "events.catalog" ? Promise.resolve({ items: catalog }) : new Promise((r) => void pending.push(r)),
   );
   await actResolve(pending.shift(), { items: [] });
-  assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
-  await actClick(el, "Refresh");
+  assert.ok(el.textContent.includes("No events yet") && el.querySelector("input"));
+  await actClick(el, "All");
   await actResolve(pending.shift(), { items: [evItem("2", "First page")], cursor: "2" });
   await actClick(el, "Load more", "Load more");
   assert.equal(pending.length, 1);
   await actResolve(pending.shift(), { items: [evItem(2, "Repeated event"), evItem("1", "Second page")] });
   assert.match(el.textContent, /First page.*Second page/s);
   assert.doesNotMatch(el.textContent, /Repeated event/);
-  await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");
   const [staleReq, freshReq] = pending.splice(0, 2);
@@ -270,13 +269,13 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   await actResolve(staleReq, { items: [evItem(9, "Stale match")] });
   assert.ok(el.textContent.includes("Fresh match") && !el.textContent.includes("Stale match"));
 });
-void test("category filters allow loading past a hidden page and retrying the same cursor", async () => {
+void test("the collection honors the server cursor and retries failures", async () => {
   const cursors: unknown[] = [];
   const el = await mountView(EventsView, "events", (name, input) => {
     if (name === "events.catalog") return Promise.resolve({ items: [] });
     const cursor = (input as { cursor?: unknown }).cursor;
     cursors.push(cursor);
-    if (!cursor) return Promise.resolve({ items: [{ ...evItem(3, "Hidden"), topic: "graph.supported" }], cursor: "3" });
+    if (!cursor) return Promise.resolve({ items: [], cursor: "3" });
     if (cursors.length === 2) return Promise.reject(new Error("temporary failure"));
     return Promise.resolve({ items: [{ ...evItem(2, "Older visible"), occurredAt: "2026-12-19T10:00:00Z" }] });
   });

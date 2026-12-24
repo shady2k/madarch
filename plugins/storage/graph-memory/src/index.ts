@@ -15,14 +15,54 @@ function findStart(all: readonly EventRecord[], before: bigint | undefined): num
   }
   return lo - 1;
 }
-const okMeta = (e: EventRecord, q: EventQuery) =>
-  (!q.topic || e.topic === q.topic) &&
-  (!q.entityType || e.entityType === q.entityType) &&
-  (!q.entityId || e.entityId === q.entityId);
+const CHUNK = "fill.chunk.completed";
+type Payload = { mode?: string; outcome?: string; runId?: string };
+const eventPayload = (e: EventRecord) => e.payload as Payload | undefined;
+const isReceipt = (e: EventRecord) => e.topic === "operation.receipt";
+const receiptOutcome = (e: EventRecord) =>
+  isReceipt(e) ? e.summary?.toLowerCase().match(/\(([a-z_]+)\)$/)?.[1] : undefined;
+function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
+  const result = eventPayload(e)?.outcome || receiptOutcome(e);
+  if (!result) return e.topic === CHUNK || /\.(queued|started)$/.test(e.topic) ? "in-progress" : "success";
+  if (["failed", "denied", "rolled_back", "error"].includes(result)) return "error";
+  return ["committed", "success", "succeeded", "completed"].includes(result) ? "success" : "in-progress";
+}
+const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
+function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
+  const reading = isRead(e);
+  const chunk = e.topic === CHUNK;
+  if (category === "errors") return outcome(e) === "error";
+  if (category === "technical") return reading || chunk;
+  if (category !== "changes") return true;
+  return (!reading || outcome(e) === "error") && latestOrRegular(e, latest);
+}
+const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
+  e.topic !== CHUNK || !e.entityId || latest.has(e.seq);
+const exactKeys = ["id", "topic", "entityType", "entityId"] as const;
+function okMeta(e: EventRecord, q: EventQuery) {
+  return (
+    exactKeys.every((key) => !q[key] || e[key] === q[key]) &&
+    (!q.actor || [e.actor, e.audit?.actor.id, e.audit?.actor.name].includes(q.actor)) &&
+    (!q.via || e.audit?.via === q.via)
+  );
+}
+const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
+  (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId].includes(q.runId)) &&
+  (!q.outcome || outcome(e) === q.outcome);
 const okText = (e: EventRecord, needle?: string) =>
-  !needle || [e.topic, e.summary, e.entityType, e.entityId].some((v) => v?.toLowerCase().includes(needle));
-const matchRow = (e: EventRecord | undefined, q: EventQuery, sinceMs?: number, needle?: string): e is EventRecord =>
-  Boolean(e && (sinceMs === undefined || Date.parse(e.occurredAt) >= sinceMs) && okMeta(e, q) && okText(e, needle));
+  !needle ||
+  [e.topic, e.summary, e.entityType, e.entityId, e.id, e.actor, e.audit?.actor.id, e.audit?.actor.name, e.audit?.via]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .includes(needle);
+function latestChunks(all: readonly EventRecord[], until: number) {
+  const byRun = new Map<string, number>();
+  for (const e of all) {
+    if (e.topic === CHUNK && e.entityId && Date.parse(e.occurredAt) <= until) byRun.set(e.entityId, e.seq);
+  }
+  return new Set(byRun.values());
+}
 function parseCursor(raw?: string): bigint | undefined {
   if (raw === undefined) return undefined;
   if (!/^\d{1,19}$/.test(raw) || BigInt(raw) > MAX_BIGINT) throw new Error("Invalid cursor");
@@ -35,14 +75,30 @@ function parseSince(raw?: string): number | undefined {
   return ms;
 }
 const normLimit = (raw?: number) => Math.min(Math.max(Math.trunc(raw ?? 50), 1), 200);
+function matcher(all: readonly EventRecord[], q: EventQuery) {
+  const since = parseSince(q.since) ?? -Infinity;
+  const until = parseSince(q.until) ?? Infinity;
+  const latest = q.category === "changes" ? latestChunks(all, until) : new Set<number>();
+  const needle = q.search?.trim().toLowerCase();
+  return (e: EventRecord) => {
+    const at = Date.parse(e.occurredAt);
+    return (
+      at >= since &&
+      at <= until &&
+      okMeta(e, q) &&
+      okRunAndOutcome(e, q) &&
+      okText(e, needle) &&
+      matchesCategory(e, q.category, latest)
+    );
+  };
+}
 function queryEvents(all: readonly EventRecord[] | undefined, q: EventQuery) {
   if (!all?.length) return { items: [] };
-  const [lim, before, sinceMs] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.since)];
-  const needle = q.search?.trim().toLowerCase();
+  const [lim, before, matches] = [normLimit(q.limit), parseCursor(q.cursor), matcher(all, q)];
   const items: EventRecord[] = [];
   for (let i = findStart(all, before); i >= 0; i--) {
     const e = all[i];
-    if (!matchRow(e, q, sinceMs, needle)) continue;
+    if (!e || !matches(e)) continue;
     if (items.length === lim) return { items, cursor: String(items[lim - 1]?.seq) };
     items.push(e);
   }
