@@ -189,18 +189,24 @@ void test("theme compiler emits the responsive area column and no permanent deta
   assert.match(css, /\.bg-action-bg\s*\{\s*background-color:\s*var\(--action-bg\)/);
   assert.match(css, /padding-inline:\s*7px/);
 });
-function assertDetailSheet(lang: "en" | "ru", expected: readonly string[]): void {
-  const preview = document.querySelector(".cat-preview");
+function assertTypePage(lang: "en" | "ru", expected: readonly string[], openHref?: string): void {
+  const preview = document.querySelector<HTMLElement>('[data-testid="catalog-type-page"]');
   assert.ok(preview);
-  const openLink = preview.querySelector<HTMLAnchorElement>('a.ui-button[href="#object/fixture.query/glossary"]');
-  assert.ok(openLink?.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  const openLink = preview.querySelector<HTMLAnchorElement>('[data-testid="open-records"]');
+  if (openHref) {
+    assert.ok(openLink);
+    assert.equal(openLink.getAttribute("href"), openHref);
+    assert.ok(openLink.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
+  } else {
+    assert.equal(openLink, null);
+  }
   for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
   for (const raw of ["identifier", "ambiguous", "defines"]) {
     assert.equal(preview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
   }
 }
-async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
-  sessionStorage.clear();
+async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, string]) {
   const view = await mountCatalog(lang);
   try {
     assert.equal(document.querySelector(".cat-preview"), null);
@@ -211,6 +217,7 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
     const links = row.querySelectorAll('a.ui-button[href="#object/fixture.query/glossary"]');
     assert.equal(links.length, 2);
+    assert.equal(links[1]?.textContent, texts[0]);
     const unrouted = view.host.querySelector('[data-testid="catalog-row-task"]');
     assert.ok(unrouted);
     assert.equal(unrouted.querySelector("a"), null);
@@ -220,9 +227,21 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     await SharedReact.act(() => {
       inspectUnrouted.click();
     });
-    assert.ok(document.querySelector(".cat-preview"));
+    assertTypePage(lang, [], undefined);
     assert.equal(document.querySelector(".cat-preview a"), null);
-    assert.equal(links[1]?.textContent, texts[0]);
+  } finally {
+    await view.stop();
+    sessionStorage.clear();
+    location.hash = "";
+  }
+}
+
+async function assertReloadedCatalog(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
+  const second = await mountCatalog(lang);
+  try {
+    assert.equal(location.hash, "#catalog");
+    const row = second.host.querySelector('[data-testid="catalog-row-glossary-term"]');
+    assert.ok(row);
     const inspectBtn = [...row.querySelectorAll("button")].find((b) =>
       b.getAttribute("aria-label")?.startsWith(texts[1]),
     );
@@ -230,14 +249,20 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     await SharedReact.act(() => {
       inspectBtn.click();
     });
-    assertDetailSheet(lang, expected);
+    assertTypePage(lang, expected, "#object/fixture.query/glossary");
   } finally {
-    await view.stop();
+    await second.stop();
     sessionStorage.clear();
     location.hash = "";
   }
 }
-void test("catalog shows separate counts, direct link, About type sheet, and localized labels", async () => {
+
+async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
+  sessionStorage.clear();
+  await assertInitialCatalog(lang, texts);
+  await assertReloadedCatalog(lang, texts, expected);
+}
+void test("catalog shows separate counts, direct link, full type page, and localized labels", async () => {
   await verifyLocale("en", ["5", "About "], ["Key", "Do not confuse with", "Defines"]);
   await verifyLocale("ru", ["5", "О типе:"], ["Ключ", "Не путать с", "Определяет"]);
 });

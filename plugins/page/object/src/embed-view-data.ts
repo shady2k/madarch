@@ -60,13 +60,15 @@ export function findRoleOps(context: UiComponentContext, sourceKind: string) {
   };
 }
 
-const BASE_INTENTS = new Set<UiIntentKind>(["open", "search", "page", "preview", "about"]);
+const BASE_INTENTS: readonly UiIntentKind[] = ["open", "search", "page", "preview"];
 
-export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIntentKind[] => [
-  ...BASE_INTENTS,
-  ...(hasViews ? (["select-view"] as const) : []),
-  ...(hasSave ? (["save-as"] as const) : []),
-];
+export function buildAllowed(hasViews: boolean, hasSave: boolean, hasAbout = true): readonly UiIntentKind[] {
+  const intents = new Set<UiIntentKind>(BASE_INTENTS);
+  if (hasAbout) intents.add("about");
+  if (hasViews) intents.add("select-view");
+  if (hasSave) intents.add("save-as");
+  return [...intents];
+}
 
 interface EmbedDataArgs {
   readonly context: UiComponentContext;

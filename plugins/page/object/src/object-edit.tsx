@@ -137,7 +137,10 @@ export function ObjectEditForm(p: {
   readonly loaded: LoadedObjectModel;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
+  readonly plain?: boolean;
 }): ReactElement {
+  const inner = <EditFormInner context={p.context} loaded={p.loaded} onCancel={p.onCancel} onSaved={p.onSaved} />;
+  if (p.plain) return inner;
   const Card = p.context.component("ui.card");
-  return <Card title={t("edit-object")} content={<EditFormInner {...p} />} />;
+  return <Card title={t("edit-object")} content={inner} />;
 }

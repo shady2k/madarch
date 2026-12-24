@@ -1,17 +1,16 @@
 import { messages } from "@madarch/contract-i18n";
-import { useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import {
   resolveObjectBinding,
+  catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   readNavigationViews,
   navigationViewLabel,
   type ViewSpec,
   targetHref,
   type ObjectRef,
-  type RowFieldMeta,
   type RowsResult,
   type UiAlertProps,
-  type UiSheetProps,
   type UiBodyItem,
   type UiCollectionViewProps,
   type UiComponentContext,
@@ -55,30 +54,14 @@ function resolveRowSetView(context: UiComponentContext) {
   );
 }
 
-function AboutSheet(p: {
-  readonly context: UiComponentContext;
-  readonly onClose: () => void;
-  readonly fields: readonly RowFieldMeta[];
-  readonly show: boolean;
-}): ReactElement | null {
-  if (!p.show) return null;
-  const Sheet = p.context.component<UiSheetProps>("ui.sheet");
-  const DefinitionList = p.context.component("ui.definition-list");
-  const items = p.fields.map((f) => ({ id: f.key, label: f.label, value: f.format }));
-  return (
-    <Sheet
-      open
-      side="right"
-      variant="detail"
-      title={t("about-view")}
-      closeLabel={t("close")}
-      onOpenChange={(open) => {
-        if (!open) p.onClose();
-      }}
-    >
-      <DefinitionList items={items} />
-    </Sheet>
-  );
+function aboutTypeHref(
+  context: UiComponentContext,
+  item: Extract<UiBodyItem, { kind: "embed" }>,
+  data: RowsResult,
+): string | undefined {
+  const kind = data.entityKind ?? item.ref.source.entityKind;
+  const operation = item.navigationOperation ?? resolveObjectBinding(context.operations, kind)?.listOperation;
+  return operation ? catalogTypeLocation(context.pages, operation)?.typeHref : undefined;
 }
 
 function LoadedRowsBody(p: {
@@ -90,18 +73,15 @@ function LoadedRowsBody(p: {
   readonly viewsOpName?: string | undefined;
   readonly saveOpName?: string | undefined;
 }): ReactElement {
-  const [showAbout, setShowAbout] = useState(false);
   const View = resolveRowSetView(p.context);
   const { query, views, busy, limit } = p.state;
-  const toggleAbout = () => {
-    setShowAbout((v) => !v);
-  };
+  const aboutHref = aboutTypeHref(p.context, p.item, p.data);
   const intentCtx = {
     context: p.context,
     source: p.item.ref.source,
     ...(p.saveOpName ? { saveOpName: p.saveOpName } : {}),
+    ...(aboutHref ? { aboutHref } : {}),
     embed: p.state,
-    toggleAbout,
   };
   const viewProps: UiCollectionViewProps = {
     data: p.data,
@@ -110,13 +90,12 @@ function LoadedRowsBody(p: {
     fields: p.data.fields ?? [],
     listPage: p.list === true,
     state: { search: query.search, offset: query.offset, limit, busy },
-    allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName)),
+    allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName), Boolean(aboutHref)),
     onIntent: dispatchIntent.bind(undefined, intentCtx),
   };
   return (
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
       <View {...viewProps} />
-      <AboutSheet context={p.context} fields={p.data.fields ?? []} show={showAbout} onClose={toggleAbout} />
     </div>
   );
 }

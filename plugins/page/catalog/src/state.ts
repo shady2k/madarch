@@ -109,18 +109,19 @@ function resolveInitialFilter(
   return { query, areaId: knownAreas.has(rawArea) ? rawArea : "" };
 }
 
-function writeCatalogHash(query: string, areaId: string): void {
+function writeCatalogHash(query: string, areaId: string, detailOp: string): void {
   const path = catalogHashPath();
   if (!path) return;
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (areaId) params.set("area", areaId);
+  if (detailOp) params.set("type", detailOp);
   const suffix = params.toString();
   const next = suffix ? `${path}?${suffix}` : path;
   if (location.hash !== next) history.replaceState(history.state, "", next);
 }
 
-function persistCatalogState(state: SavedCatalogState): void {
+function persistCatalogState(state: SavedCatalogState, detailOp: string): void {
   const { query, areaId, menuOpen } = state;
   try {
     const empty = !query && !areaId && !menuOpen;
@@ -129,7 +130,7 @@ function persistCatalogState(state: SavedCatalogState): void {
   } catch {
     // Storage may be unavailable in restricted contexts.
   }
-  writeCatalogHash(query, areaId);
+  writeCatalogHash(query, areaId, detailOp);
 }
 
 function deriveCatalog(entries: readonly CatalogEntry[], query: string, areaId: string) {
@@ -169,24 +170,43 @@ function useStatusFilter(query: string, admin: boolean, pickArea: (area: string)
   };
 }
 
+function initialDetailOp(entries: readonly CatalogEntry[]): string {
+  const type = new URLSearchParams(location.hash.split("?", 2)[1]).get("type");
+  return entries.some((item) => item.listOp === type && item.enabled) ? (type ?? "") : "";
+}
+
+function useDetailOp(entries: readonly CatalogEntry[]) {
+  const [detailOp, setDetailOp] = useState(() => initialDetailOp(entries));
+  useEffect(() => {
+    const sync = () => {
+      const type = new URLSearchParams(location.hash.split("?", 2)[1]).get("type") ?? "";
+      if (!type) setDetailOp("");
+      else if (entries.some((item) => item.listOp === type && item.enabled)) setDetailOp(type);
+    };
+    window.addEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+    };
+  }, [entries]);
+  return [detailOp, setDetailOp] as const;
+}
+
 export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: ReadonlySet<string>, admin: boolean) {
   const [initial] = useState(() => initialCatalogState(entries));
   const [query, setQuery] = useState(initial.query);
   const [areaId, setAreaId] = useState(initial.areaId);
   const [menuOpen, setMenuOpen] = useState(initial.menuOpen);
-  const [detailOp, setDetailOp] = useState(() => {
-    const params = new URLSearchParams(location.hash.split("?", 2)[1]);
-    const type = params.get("type");
-    return entries.some((item) => item.listOp === type && item.enabled) ? (type ?? "") : "";
-  });
+  const [detailOp, setDetailOp] = useDetailOp(entries);
   const filters = useStatusFilter(query, admin, setAreaId);
   const filtered = entries.filter((entry) => {
     if (serviceIds.has(entry.pluginId) !== filters.showingService) return false;
     return filters.selected === "all" || entry.enabled === (filters.selected === "active");
   });
   useEffect(() => {
-    persistCatalogState({ query, areaId, menuOpen });
-  }, [query, areaId, menuOpen]);
+    persistCatalogState({ query, areaId, menuOpen }, detailOp);
+  }, [query, areaId, menuOpen, detailOp]);
   const derived = deriveCatalog(filtered, query, areaId);
   const detailEntry = entries.find((entry) => entry.listOp === detailOp && (entry.enabled || filtered.includes(entry)));
   const pickArea = (next: string) => {
