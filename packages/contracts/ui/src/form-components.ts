@@ -15,6 +15,7 @@ export interface UiTextareaProps extends UiHtmlProps {
 export interface UiChoiceMenuOption {
   readonly value: string;
   readonly label: string;
+  readonly description?: string;
   readonly separatorBefore?: boolean;
 }
 

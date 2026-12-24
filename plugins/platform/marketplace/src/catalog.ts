@@ -72,16 +72,38 @@ function parseExtensions(value: unknown): readonly ExtensionDeclaration[] | unde
   return Object.freeze(value.map(parseExtension));
 }
 
+type ItemLocaleEntry = { readonly title?: string; readonly description?: string };
+
+function parseLocaleEntry(lang: string, raw: unknown): readonly [string, ItemLocaleEntry] | undefined {
+  const key = lang.trim();
+  if (!key || !isRecord(raw)) return undefined;
+  const title = str(raw.title);
+  const description = str(raw.description);
+  if (!title && !description) return undefined;
+  return [key, Object.freeze({ ...(title ? { title } : {}), ...(description ? { description } : {}) })];
+}
+
+function parseItemLocales(value: unknown): Readonly<Record<string, ItemLocaleEntry>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).flatMap(([lang, raw]) => {
+    const entry = parseLocaleEntry(lang, raw);
+    return entry ? [entry] : [];
+  });
+  return entries.length ? Object.freeze(Object.fromEntries(entries)) : undefined;
+}
+
 function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin") {
   const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
   const provides = contracts(meta.provides, "provides");
   const requires = contracts(meta.requires, "requires");
   const extensions = parseExtensions(meta.extensions);
+  const locales = parseItemLocales(meta.locales);
   return {
     ...(plugins ? { plugins } : {}),
     ...(provides ? { provides } : {}),
     ...(requires ? { requires } : {}),
     ...(extensions ? { extensions } : {}),
+    ...(locales ? { locales } : {}),
   };
 }
 
