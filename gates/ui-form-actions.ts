@@ -7,7 +7,6 @@ const FORM_ROLE_BY_NAME: Readonly<Record<string, JsxFormRole>> = {
   Form: "form",
   Button: "button",
 };
-const PROP_ACTIONS_NAMES = new Set(["FormActions", "Actions"]);
 const COMPONENT_ROLE: Readonly<Record<string, JsxFormRole>> = {
   "ui.form": "form",
   "ui.form-actions": "actions",
@@ -16,7 +15,6 @@ const COMPONENT_ROLE: Readonly<Record<string, JsxFormRole>> = {
 
 type AliasInfo = {
   readonly aliases: ReadonlyMap<string, JsxFormRole>;
-  readonly localDeclarations: ReadonlySet<string>;
 };
 type FormScope = { readonly form: number; readonly actions: number };
 type ScanContext = {
@@ -64,35 +62,20 @@ function bindArrayAliases(
   });
 }
 
-function bindVariable(
-  node: ts.VariableDeclaration,
-  aliases: Map<string, JsxFormRole>,
-  localDeclarations: Set<string>,
-): void {
+function bindVariable(node: ts.VariableDeclaration, aliases: Map<string, JsxFormRole>): void {
   if (!node.initializer) return;
-  if (ts.isIdentifier(node.name)) {
-    const id = componentCallId(node.initializer);
-    if (id && COMPONENT_ROLE[id]) {
-      bindAlias(node.name, node.initializer, aliases);
-      return;
-    }
-    localDeclarations.add(node.name.text);
-  } else if (ts.isArrayBindingPattern(node.name)) {
-    bindArrayAliases(node.name, node.initializer, aliases);
-  }
+  if (ts.isIdentifier(node.name)) bindAlias(node.name, node.initializer, aliases);
+  else if (ts.isArrayBindingPattern(node.name)) bindArrayAliases(node.name, node.initializer, aliases);
 }
 
 function collectFormAliases(sf: ts.SourceFile): AliasInfo {
   const aliases = new Map<string, JsxFormRole>();
-  const localDeclarations = new Set<string>();
   const visit = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node)) bindVariable(node, aliases, localDeclarations);
-    else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name)
-      localDeclarations.add(node.name.text);
+    if (ts.isVariableDeclaration(node)) bindVariable(node, aliases);
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { aliases, localDeclarations };
+  return { aliases };
 }
 
 function identifierRole(tag: ts.Identifier, info: AliasInfo): JsxFormRole | undefined {
@@ -100,7 +83,6 @@ function identifierRole(tag: ts.Identifier, info: AliasInfo): JsxFormRole | unde
   if (tag.text === "button") return "button";
   const bound = info.aliases.get(tag.text);
   if (bound) return bound;
-  if (PROP_ACTIONS_NAMES.has(tag.text)) return info.localDeclarations.has(tag.text) ? undefined : "actions";
   return FORM_ROLE_BY_NAME[tag.text];
 }
 

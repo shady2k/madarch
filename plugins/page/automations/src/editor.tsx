@@ -3,8 +3,8 @@ import type {
   UiButtonProps,
   UiComponentContext,
   UiDialogProps,
-  UiFieldLabelProps,
   UiFormActionsProps,
+  UiFormFieldProps,
   UiFormLayoutProps,
   UiFormProps,
   UiInputProps,
@@ -54,10 +54,32 @@ function Actions({ context, bindings, state }: Sub) {
     </FormActions>
   );
 }
+type FieldMeta = { readonly placeholder: string; readonly hint: string };
+const FIELD_META: Readonly<Record<string, () => FieldMeta>> = {
+  name: () => ({ placeholder: t("name-placeholder"), hint: t("name-hint") }),
+  topic: () => ({ placeholder: t("topic-placeholder"), hint: t("topic-hint") }),
+  cron: () => ({ placeholder: t("cron-example-value"), hint: t("cron-example") }),
+  zone: () => ({ placeholder: t("zone-placeholder"), hint: t("zone-hint") }),
+  operation: () => ({ placeholder: t("operation-placeholder"), hint: t("operation-hint") }),
+  input: () => ({ placeholder: t("input-placeholder"), hint: t("input-hint") }),
+};
+const EMPTY_META = (): FieldMeta => ({ placeholder: "", hint: "" });
+function fieldMeta(key: string): FieldMeta {
+  return (FIELD_META[key] ?? EMPTY_META)();
+}
+function inputError(value: string): string | undefined {
+  if (!value.trim()) return undefined;
+  try {
+    JSON.parse(value);
+    return undefined;
+  } catch {
+    return t("invalid-json");
+  }
+}
 function Fields({ context, bindings, state }: Sub) {
-  const [Input, Label, B, FormActions] = [
+  const [Input, Field, B, FormActions] = [
     context.component<UiInputProps>("ui.input"),
-    context.component<UiFieldLabelProps>("ui.field-label"),
+    context.component<UiFormFieldProps>("ui.form-field"),
     context.component<UiButtonProps>("ui.button"),
     context.component<UiFormActionsProps>("ui.form-actions"),
   ];
@@ -65,23 +87,32 @@ function Fields({ context, bindings, state }: Sub) {
     state.set((p) => ({ ...p, enabled: !p.enabled }));
   };
   return (
-    <div className="grid gap-3 pb-4">
-      {FIELDS.map(([k, lk]) => (
-        <Label key={k} stacked className="grid gap-1">
-          {labelOf(bindings, lk)}
-          <Input
-            disabled={state.pending}
-            value={state.fields[k]}
-            onChange={({ target }) => {
-              state.change(k, target.value);
-            }}
-          />
-        </Label>
-      ))}
+    <>
+      {FIELDS.map(([k, lk]) => {
+        const meta = fieldMeta(k);
+        const error = k === "input" ? inputError(state.fields.input) : undefined;
+        return (
+          <Field
+            key={k}
+            label={labelOf(bindings, lk)}
+            placeholder={meta.placeholder}
+            hint={meta.hint}
+            {...(error !== undefined ? { error } : {})}
+          >
+            <Input
+              disabled={state.pending}
+              value={state.fields[k]}
+              onChange={({ target }) => {
+                state.change(k, target.value);
+              }}
+            />
+          </Field>
+        );
+      })}
       <FormActions>
         {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, toggle)}
       </FormActions>
-    </div>
+    </>
   );
 }
 export function RuleEditor(props: Props) {
@@ -104,6 +135,7 @@ export function RuleEditor(props: Props) {
     >
       <Form
         dialog
+        focusInvalid={Boolean(inputError(state.fields.input))}
         onSubmit={(e) => {
           e.preventDefault();
           void state.write(false);

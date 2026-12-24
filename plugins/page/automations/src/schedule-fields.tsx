@@ -3,6 +3,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiFieldLabelProps,
+  type UiFormFieldProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -77,10 +78,9 @@ export function TimeField({
   update,
 }: DisabledProps & { readonly time: string; readonly update: (time: string) => void }): ReactElement {
   const Input = ctx.component<UiInputProps>("ui.input");
-  const Label = ctx.component<UiFieldLabelProps>("ui.field-label");
+  const Field = ctx.component<UiFormFieldProps>("ui.form-field");
   return (
-    <Label stacked>
-      {t("time")}
+    <Field label={t("time")}>
       <Input
         type="time"
         value={time}
@@ -89,31 +89,37 @@ export function TimeField({
           update(target.value);
         }}
       />
-    </Label>
+    </Field>
   );
 }
 export function CronField({
   ctx,
   cron,
   disabled,
+  error,
   change,
-}: DisabledProps & { readonly cron: string; readonly change: (cron: string) => void }): ReactElement {
+}: DisabledProps & {
+  readonly cron: string;
+  readonly error?: string | undefined;
+  readonly change: (cron: string) => void;
+}): ReactElement {
   const Input = ctx.component<UiInputProps>("ui.input");
-  const Label = ctx.component<UiFieldLabelProps>("ui.field-label");
+  const Field = ctx.component<UiFormFieldProps>("ui.form-field");
   return (
-    <>
-      <Label stacked>
-        {t("cron")}
-        <Input
-          value={cron}
-          disabled={disabled}
-          placeholder={t("cron-example-value")}
-          onChange={({ target }) => {
-            change(target.value);
-          }}
-        />
-      </Label>
-      <p className="m-0 text-small text-secondary">{t("cron-example")}</p>
-    </>
+    <Field
+      label={t("cron")}
+      placeholder={t("cron-example-value")}
+      hint={t("cron-example")}
+      required
+      {...(error !== undefined ? { error } : {})}
+    >
+      <Input
+        value={cron}
+        disabled={disabled}
+        onChange={({ target }) => {
+          change(target.value);
+        }}
+      />
+    </Field>
   );
 }

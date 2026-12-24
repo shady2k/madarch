@@ -8,7 +8,7 @@ import {
   type UiComponentContext,
   type UiFormActionsProps,
 } from "@madarch/contract-ui";
-import { fieldValue, menu, setField } from "./dispatch.tsx";
+import { fieldMenu, fieldValue, setField } from "./dispatch.tsx";
 import { t } from "./messages.ts";
 import { fText, type Row } from "./rows.tsx";
 
@@ -67,7 +67,7 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
         </Button>
       </Actions>
     );
-  return menu(
+  return fieldMenu(
     ctx,
     t("choose-source"),
     fText(selected, "id"),
@@ -77,6 +77,7 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
     ],
     change,
     disabled,
+    { hint: t("source-hint") },
   );
 }
 const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;
