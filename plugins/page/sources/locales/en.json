@@ -23,5 +23,6 @@
   "source_git_host_not_allowed": "The Git host is not allowed by the server.",
   "connect-error": "Could not complete the source connection. Try again.",
   "disconnect-error": "Could not disconnect the source. Try again.",
+  "fill": "Fill…",
   "nested": "Nested repositories found. This source is connected as a folder:"
 }
