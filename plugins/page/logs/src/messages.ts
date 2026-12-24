@@ -1,4 +1,4 @@
-import type { Actor, Via } from "@madarch/contract-audit";
+import type { Via } from "@madarch/contract-audit";
 import { messages, missingLabel } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
@@ -21,15 +21,10 @@ export const viaLabel = (value: string): string =>
     ? viaLabels[value as keyof typeof viaLabels]()
     : missingLabel("page.logs", `via-${value}`);
 
-const actors: Record<Actor["kind"], () => string> = {
-  user: () => t("actor-kind-user"),
-  agent: () => t("actor-kind-agent"),
-  automation: () => t("actor-kind-automation"),
-  system: () => t("actor-kind-system"),
+export const actorKindLabel = (value: string): string => {
+  const key = `actor-kind-${value}`;
+  return Object.hasOwn(en, key) ? t(key as keyof typeof en) : missingLabel("page.logs", key);
 };
-const actorKindLabels = new Map(Object.entries(actors));
-export const actorKindLabel = (value: string): string =>
-  actorKindLabels.get(value)?.() ?? missingLabel("page.logs", `actor-kind-${value}`);
 
 const outcomeLabels = {
   committed: () => t("outcome-committed"),
