@@ -71,13 +71,13 @@ function matchingCommit(sha: string | null, revision: string, requested: string)
   return resolved.startsWith(revision.toLowerCase()) && resolved.startsWith(requested);
 }
 const binding = { owner: "source", prefix: "source" };
-function excerptProvider(git: SourceProvider, ops: Operations): OperationProvider {
+function excerptProvider(git: SourceProvider, ops: Operations, entityKind?: string): OperationProvider {
   const operation = {
     name: "source.excerpt",
     description: "Read exact Git lines of a visible statement source",
     locales: { en: { title: "Read source excerpt" }, ru: { title: "Чтение фрагмента исходного кода" } },
     permission: "file.read",
-    entityKind: "code.file",
+    ...(entityKind ? { entityKind } : {}),
     mode: "read" as const,
     inputSchema: excerptSchema,
     validate: (input: unknown) => {
@@ -94,7 +94,7 @@ function excerptProvider(git: SourceProvider, ops: Operations): OperationProvide
   };
   return { ...binding, operations: [operation] };
 }
-export function createSourceExcerpt(): Plugin {
+export function createSourceExcerpt(options: { readonly entityKind?: string } = {}): Plugin {
   const requires = [gitSource, operations, operationRegistry];
   return {
     manifest: { version: "0.1.0", id: "source-excerpt", requires, provides: [] },
@@ -103,7 +103,7 @@ export function createSourceExcerpt(): Plugin {
       const ops = ctx.get(operations);
       const registry = ctx.get(operationRegistry);
       if (!git || !ops || !registry) throw new Error("Missing source excerpt services");
-      const off = registry.register(excerptProvider(git, ops), binding);
+      const off = registry.register(excerptProvider(git, ops, options.entityKind), binding);
       ctx.effect(() => off);
     },
   };

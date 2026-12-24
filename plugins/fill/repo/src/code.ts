@@ -15,6 +15,10 @@ export interface RepoKinds {
 }
 export interface RepoRelations {
   readonly moduleFolder: string;
+  readonly contains: string;
+  readonly imports: string;
+  readonly authoredBy: string;
+  readonly commit: string;
 }
 
 export interface BuildCtx {
@@ -116,7 +120,7 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
       line_end: sym.lineEnd,
     };
     addEntity(ctx, ctx.kinds.symbol, symRef, vals, ev, { ref: fileRef, kind: ctx.kinds.file });
-    addRelation(ctx, "contains", fileRef, ctx.kinds.file, symRef, ctx.kinds.symbol, ev);
+    addRelation(ctx, ctx.relations.contains, fileRef, ctx.kinds.file, symRef, ctx.kinds.symbol, ev);
   }
   for (const imp of extractImports(text)) {
     const target = ctx.resolveImport(rel, imp.specifier);
@@ -124,7 +128,7 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
     if (!targetRef) continue;
     const fileKind = ctx.kinds.file;
     const evidence = evFor(ctx, rel, imp.line, imp.line, digest);
-    addRelation(ctx, "imports", fileRef, fileKind, targetRef, fileKind, evidence, imp.specifier);
+    addRelation(ctx, ctx.relations.imports, fileRef, fileKind, targetRef, fileKind, evidence, imp.specifier);
   }
 }
 
@@ -183,8 +187,8 @@ export function addAuthors(ctx: BuildCtx): void {
         repoEv,
       );
     }
-    addRelation(ctx, "authoredBy", commitRef, ctx.kinds.commit, accountRef, ctx.kinds.account, repoEv);
-    addRelation(ctx, "commit", commitRef, ctx.kinds.commit, ctx.repoRef, ctx.kinds.repository, repoEv);
+    addRelation(ctx, ctx.relations.authoredBy, commitRef, ctx.kinds.commit, accountRef, ctx.kinds.account, repoEv);
+    addRelation(ctx, ctx.relations.commit, commitRef, ctx.kinds.commit, ctx.repoRef, ctx.kinds.repository, repoEv);
     for (const file of commit.files) {
       let fileRef = ctx.fileRefs.get(file);
       const ev = makeEvidence(
@@ -215,7 +219,7 @@ export function addAuthors(ctx: BuildCtx): void {
           );
         }
       }
-      addRelation(ctx, "commit", commitRef, ctx.kinds.commit, fileRef, ctx.kinds.file, ev);
+      addRelation(ctx, ctx.relations.commit, commitRef, ctx.kinds.commit, fileRef, ctx.kinds.file, ev);
     }
   }
 }
