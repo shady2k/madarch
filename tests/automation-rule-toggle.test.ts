@@ -11,6 +11,7 @@ import {
   automationOperations,
   createAutomationOperations,
 } from "../plugins/platform/automation-operations/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
 function memoryStore(): AutomationStore {
@@ -49,13 +50,14 @@ function makeKernel(store: AutomationStore, principalId: () => string, permissio
   return createKernel({
     plugins: [
       {
-        manifest: { id: "memory-automation-store", requires: [], provides: [automationStore.name] },
+        manifest: { id: "memory-automation-store", version: "0.1.0", requires: [], provides: [automationStore] },
         setup(ctx) {
           ctx.provide(automationStore, store);
         },
       },
       createAutomationOperations(() => permissions),
       createOperations({
+        validator: createContractValidator(),
         host: {
           current: () => ({
             workspaceId: "ws-1",
@@ -71,9 +73,9 @@ function makeKernel(store: AutomationStore, principalId: () => string, permissio
       }),
     ],
     grants: {
-      "memory-automation-store": { read: [], provide: [automationStore.name] },
-      "automation-operations": { read: [automationStore.name], provide: [automationOperations.name] },
-      operations: { read: [automationOperations.name], provide: [operations.name] },
+      "memory-automation-store": { read: [], provide: [automationStore] },
+      "automation-operations": { read: [automationStore], provide: [automationOperations] },
+      operations: { read: [automationOperations], provide: [operations] },
     },
   });
 }

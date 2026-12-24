@@ -70,7 +70,7 @@ function startAutomationsProxy(targetUrl: string) {
       const upstreamRes = await fetch(upstream, {
         method: req.method,
         headers: rewriteHeaders(req, targetUrl),
-        body: req.method === "GET" || req.method === "HEAD" ? undefined : req.body,
+        ...(req.method === "GET" || req.method === "HEAD" ? {} : { body: req.body }),
       });
       if (url.pathname === "/api/operations" && upstreamRes.ok) {
         const list = (await upstreamRes.json()) as { name: string }[];
@@ -196,8 +196,6 @@ void test(
     try {
       await server.invoke("workspace.create", {
         name: "Automations Test",
-        template: "product-management",
-        language: "ru",
       });
       await verifyDesktopAutomations(page, proxy.url);
       await verifyMobileAutomations(page);

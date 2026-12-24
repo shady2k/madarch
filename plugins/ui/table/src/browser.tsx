@@ -203,9 +203,33 @@ interface TableRowProps extends RowOpts {
   readonly hasActions: boolean;
   readonly controls?: UiCollectionRowControls | undefined;
 }
-function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
+function primaryColumn(
+  columns: readonly string[],
+  opt: RowOpts,
+  controls?: UiCollectionRowControls,
+): string | undefined {
   const title = opt.presentation.titleField;
-  const primary = (opt.onOpen || controls) && title && columns.includes(title) ? title : columns[0];
+  return (opt.onOpen || controls) && title && columns.includes(title) ? title : columns[0];
+}
+
+function TableActionCell({
+  context,
+  pad,
+  controls,
+}: {
+  readonly context: UiComponentContext;
+  readonly pad: string;
+  readonly controls?: UiCollectionRowControls | undefined;
+}): ReactElement {
+  return (
+    <td className={cn(pad, "w-px whitespace-nowrap")}>
+      {controls?.actions?.length ? <RowActions context={context} actions={controls.actions} /> : null}
+    </td>
+  );
+}
+
+function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
+  const primary = primaryColumn(columns, opt, controls);
   const pad =
     opt.density === "compact" ? "px-2 py-1 align-middle text-ink md:px-3" : "px-2 py-2 align-middle text-ink md:px-3";
   return (
@@ -234,11 +258,7 @@ function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: T
           />
         </td>
       ))}
-      {hasActions ? (
-        <td className={cn(pad, "w-px whitespace-nowrap")}>
-          {controls?.actions?.length ? <RowActions context={context} actions={controls.actions} /> : null}
-        </td>
-      ) : null}
+      {hasActions ? <TableActionCell context={context} pad={pad} controls={controls} /> : null}
     </tr>
   );
 }

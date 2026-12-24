@@ -43,7 +43,7 @@ export const ruleSchema = {
   definitions,
 } as const;
 const updateFullSchema = {
-  ...ruleSchema,
+  ...emptySchema,
   required: [...revisionSchema.required, ...ruleSchema.required],
   properties: { ...revisionSchema.properties, ...ruleSchema.properties },
 } as const;
@@ -54,6 +54,7 @@ const updateToggleSchema = {
 } as const;
 export const updateSchema = {
   anyOf: [updateToggleSchema, updateFullSchema],
+  definitions,
 } as const;
 export const dispatchSchema = {
   ...revisionSchema,

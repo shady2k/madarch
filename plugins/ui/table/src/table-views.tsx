@@ -168,20 +168,50 @@ const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: 
   return typeof id === "string" && id ? id : String(idx);
 };
 const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) => text(row[primary] ?? id);
+const mobileTitleCls =
+  "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
+
+function mobileTitleHref(
+  p: MobileRowProps,
+  id: string | undefined,
+  controls?: UiCollectionRowControls,
+): string | undefined {
+  if (controls?.href) return controls.href;
+  return id && p.operation ? objectHrefForOperation(p.context.operations, p.operation, id) : undefined;
+}
+
+function MobileTitleLink(p: {
+  readonly context: UiComponentContext;
+  readonly href: string | undefined;
+  readonly title: string;
+}): ReactElement {
+  if (!p.href) return <span className={mobileTitleCls}>{p.title}</span>;
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      href={p.href}
+      variant="ghost"
+      size="content"
+      className={`${mobileTitleCls} justify-start text-left hover:underline`}
+    >
+      {p.title}
+    </Button>
+  );
+}
+
 function MobileTitle(
   p: MobileRowProps & { readonly primary: string; readonly controls?: UiCollectionRowControls | undefined },
 ): ReactElement {
   const id = p.onOpen || p.operation ? recordId(p.row, p.idField) : undefined;
   const title = rowLabel(p.row, p.primary, id);
-  const cls = "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
+  const Button = p.context.component<UiButtonProps>("ui.button");
   if (p.controls?.onOpen) {
-    const Button = p.context.component<UiButtonProps>("ui.button");
     return (
       <Button
         type="button"
         variant="ghost"
         size="content"
-        className={`${cls} justify-start text-left`}
+        className={`${mobileTitleCls} justify-start text-left`}
         onClick={p.controls.onOpen}
       >
         {title}
@@ -194,22 +224,12 @@ function MobileTitle(
         context={p.context}
         id={id}
         label={title}
-        className={`${cls} whitespace-normal text-left`}
+        className={`${mobileTitleCls} whitespace-normal text-left`}
         onOpen={p.onOpen}
       />
     );
   }
-  const href =
-    p.controls?.href ?? (id && p.operation ? objectHrefForOperation(p.context.operations, p.operation, id) : undefined);
-  if (href) {
-    const Button = p.context.component<UiButtonProps>("ui.button");
-    return (
-      <Button href={href} variant="ghost" size="content" className={`${cls} justify-start text-left hover:underline`}>
-        {title}
-      </Button>
-    );
-  }
-  return <span className={cls}>{title}</span>;
+  return <MobileTitleLink context={p.context} href={mobileTitleHref(p, id, p.controls)} title={title} />;
 }
 function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
   const raw = text(p.row[p.column]);

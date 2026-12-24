@@ -39,7 +39,12 @@ function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermiss
       const live = new Set(resolvePermissions(ctx));
       const permissions = current.permissions.filter((permission) => live.has(permission));
       if (!("name" in patch)) {
-        const next: A.AutomationRule = { ...current, enabled: patch.enabled, permissions, revision: crypto.randomUUID() };
+        const next: A.AutomationRule = {
+          ...current,
+          enabled: patch.enabled,
+          permissions,
+          revision: crypto.randomUUID(),
+        };
         return save(store, next, revision, ctx.signal);
       }
       const { input: previousInput, ...rest } = current;
