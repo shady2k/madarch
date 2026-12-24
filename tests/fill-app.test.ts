@@ -69,6 +69,31 @@ serveTest("ALX-5452: fill.run with kinds=[code.directory, code.file] retains own
   assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
   assert.ok(report.value.nodesWritten > 0 && report.value.edgesWritten > 0);
 });
+serveTest("ALX-5452: fill.run with subset kinds=[code.file] and [code.symbol] expands required owners", async () => {
+  const env = {
+    MADARCH_GRAPH: "memory",
+    MADARCH_HOST_ACCESS: FILL_ACCESS,
+    MADARCH_FILL_SOURCE_ROOT: process.cwd(),
+  };
+  for (const [tag, kinds] of [
+    ["file", ["code.file"]],
+    ["symbol", ["code.symbol"]],
+  ] as const) {
+    const payload = JSON.stringify({
+      source: { kind: "git-repo", revision: "HEAD", include: ["plugins/storage/graph"] },
+      kinds,
+      requestId: `alx-5452-kinds-${tag}`,
+    });
+    const ran = await runApp(["invoke", "fill.run", payload], env);
+    assert.equal(ran.status, 0);
+    const report = ran.output as {
+      outcome: string;
+      value: { status: string; nodesWritten: number; problems: unknown[] };
+    };
+    assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
+    assert.ok(report.value.nodesWritten > 0, `expected nodesWritten > 0 for ${tag}`);
+  }
+});
 void test(
   "apps/madarch fills from a real madarch repository fragment and respects MADARCH_FILL_DISABLED",
   { skip: process.platform !== "linux", timeout: 60_000 },

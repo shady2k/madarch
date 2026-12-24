@@ -51,6 +51,7 @@ interface CollectionPresentation {
   readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
   readonly schemaOperation?: string;
+  readonly requiredOwner?: string;
   readonly titleField?: string;
   readonly idPrefix?: string;
   readonly summaryField?: string;
