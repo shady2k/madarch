@@ -97,17 +97,25 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
-const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu, keyEdge }: S.EntitySchema) => ({
-  space: locales?.en?.space ?? "Entities",
-  label: menu,
-  idPrefix,
-  columns: [titleField],
-  schemaOperation: `${prefix}.schema`,
-  ...(keyEdge && !keyEdge.optional ? { requiredOwner: keyEdge.target } : {}),
-  titleField,
-  summaryField,
-  detail: { ...top, operation: `${prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
-  locales,
+function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema): readonly string[] {
+  const primary = new Set(summaryField ? [titleField, summaryField] : [titleField]);
+  const extra = Object.entries(fields)
+    .filter(([name, field]) => !primary.has(name) && !field.technical)
+    .slice(0, 3)
+    .map(([name]) => name);
+  return [...primary, ...extra];
+}
+const collection = (s: S.EntitySchema) => ({
+  space: s.locales?.en?.space ?? "Entities",
+  label: s.menu,
+  idPrefix: s.idPrefix,
+  columns: s.listColumns ?? defaultListColumns(s),
+  schemaOperation: `${s.prefix}.schema`,
+  ...(s.keyEdge && !s.keyEdge.optional ? { requiredOwner: s.keyEdge.target } : {}),
+  titleField: s.titleField,
+  summaryField: s.summaryField,
+  detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
+  locales: s.locales,
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true) {

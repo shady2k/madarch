@@ -8,7 +8,7 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readSnapshot, type Node } from "@madarch/entity-runtime";
+import { readListRows, readSnapshot, type Node } from "@madarch/entity-runtime";
 import { compareRows, matchFilter, matchSearch, toJsonRows, type Row } from "./filter.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
 import { schema } from "./schema.ts";
@@ -120,7 +120,7 @@ async function runCollectionRows(
   ).nodes.get(input.id);
   if (!node || node.entityType !== "data-collection") throw new Error("Collection not found");
   const { desc, invoke } = resolveSourceDesc(node, context);
-  return buildRowsResult(node, desc, await invoke(desc.name, { limit: 200 }, signal), input);
+  return buildRowsResult(node, desc, await readListRows(invoke, desc.name, signal), input);
 }
 
 export function createCollectionRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

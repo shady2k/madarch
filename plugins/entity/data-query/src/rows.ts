@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readSnapshot, type Node } from "@madarch/entity-runtime";
+import { readListRows, readSnapshot, type Node } from "@madarch/entity-runtime";
 import {
   buildFields,
   compareRows,
@@ -23,6 +23,7 @@ import {
   type QueryRowsInput,
 } from "./eval.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
+import { isDefaultQuery } from "./defaults.ts";
 import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
@@ -95,15 +96,23 @@ function filterAndOrder(
   return { ordered: sort ? [...matched].sort((a, b) => compareRows(a, b, sort)) : matched, sort };
 }
 
-function buildView(node: Node, sort: ViewSpec["sort"], settings?: ViewSpec): ViewSpec {
-  const cols = Array.isArray(node["defaultColumns"]) ? (node["defaultColumns"] as string[]) : undefined;
-  return { ...(cols ? { columns: cols } : {}), ...(sort ? { sort } : {}), ...settings };
+function buildView(
+  node: Node,
+  sourceColumns: readonly string[] | undefined,
+  system: boolean,
+  sort: ViewSpec["sort"],
+  settings?: ViewSpec,
+): ViewSpec {
+  const stored = Array.isArray(node["defaultColumns"]) ? (node["defaultColumns"] as string[]) : undefined;
+  const columns = system ? sourceColumns : (stored ?? sourceColumns);
+  return { ...(columns ? { columns } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
 function assembleResult(
   node: Node,
   desc: OperationDescriptor,
   rawRows: unknown,
+  system: boolean,
   parentIds: ReadonlySet<string> | undefined,
   input: QueryRowsInput,
 ): RowsResult {
@@ -123,7 +132,7 @@ function assembleResult(
     idField,
     titleField: col?.titleField ?? "title",
     fields: buildFields(desc, allRows),
-    view: buildView(node, sort, input.settings),
+    view: buildView(node, col?.columns, system, sort, input.settings),
   };
 }
 
@@ -151,7 +160,9 @@ async function runQueryRows(
   if (node?.entityType !== "data-query") throw new Error("Query not found");
   const { reads, desc, invoke } = resolveSource(node, context);
   const parentIds = await resolveParentIds(backend, scope, node, input.contextRef, reads, invoke, signal);
-  return assembleResult(node, desc, await invoke(desc.name, { limit: 200 }, signal), parentIds, input);
+  const system = await isDefaultQuery(node, desc);
+  const rawRows = await readListRows(invoke, desc.name, signal);
+  return assembleResult(node, desc, rawRows, system, parentIds, input);
 }
 
 export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
