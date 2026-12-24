@@ -107,6 +107,24 @@ function renderSelection(props: { disabled?: boolean; initial?: string[] } = {})
   });
   return { host, root };
 }
+const groupBox = (host: HTMLElement, id: string) =>
+  host.querySelector<HTMLInputElement>(`[data-testid="plugin-directory-group-${id}"]`);
+function clickBox(box: HTMLElement | null) {
+  act(() => {
+    box?.click();
+  });
+}
+function withSelection(props: { disabled?: boolean; initial?: string[] }, check: (host: HTMLElement) => void) {
+  const { host, root } = renderSelection(props);
+  try {
+    check(host);
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  }
+}
 function checkSearchAndSelectAll(host: HTMLElement) {
   const search = host.querySelector<HTMLInputElement>('input[type="search"]');
   expect(search?.getAttribute("placeholder")).toBe("Search types");
@@ -152,73 +170,53 @@ function checkAbout(host: HTMLElement) {
   expect(document.activeElement).toBe(about);
 }
 test("selection mode searches, counts, selects all, clears, and toggles without filling on last uncheck", () => {
-  const { host, root } = renderSelection();
-  try {
+  withSelection({}, (host) => {
     expect(host.textContent).toContain("0 of 3 selected");
     expect(host.textContent).toContain("Core types");
     checkSearchAndSelectAll(host);
     checkToggles(host);
     checkAbout(host);
-  } finally {
-    act(() => {
-      root.unmount();
-    });
-    host.remove();
-  }
+  });
 });
-test("selection mode selects and clears a whole group with an indeterminate state that follows search", () => {
-  const { host, root } = renderSelection();
-  try {
-    const core = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]');
-    const extra = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-extra"]');
-    const alpha = host.querySelector<HTMLInputElement>('input[aria-label="Alpha type"]');
+test("selection mode selects and clears a whole group with an indeterminate state", () => {
+  withSelection({}, (host) => {
+    const core = groupBox(host, "core");
+    const extra = groupBox(host, "extra");
     expect(core?.checked).toBe(false);
     expect(core?.indeterminate).toBe(false);
-    act(() => {
-      core?.click();
-    });
+    clickBox(core);
     expect(host.textContent).toContain("2 of 3 selected");
     expect(core?.checked).toBe(true);
-    expect(core?.indeterminate).toBe(false);
     expect(extra?.checked).toBe(false);
-    act(() => {
-      alpha?.click();
-    });
+    clickBox(host.querySelector<HTMLInputElement>('input[aria-label="Alpha type"]'));
     expect(host.textContent).toContain("1 of 3 selected");
     expect(core?.checked).toBe(false);
     expect(core?.indeterminate).toBe(true);
+  });
+});
+test("selection mode applies group selection to the search-filtered items", () => {
+  withSelection({ initial: ["beta"] }, (host) => {
+    expect(groupBox(host, "core")?.indeterminate).toBe(true);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     if (search) setValue(search, "alpha");
     expect(host.textContent).not.toContain("Beta type");
-    const filteredCore = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]');
-    expect(filteredCore?.checked).toBe(false);
-    expect(filteredCore?.indeterminate).toBe(false);
-    act(() => {
-      filteredCore?.click();
-    });
+    const filtered = groupBox(host, "core");
+    expect(filtered?.checked).toBe(false);
+    expect(filtered?.indeterminate).toBe(false);
+    clickBox(filtered);
     expect(host.textContent).toContain("2 of 3 selected");
-    act(() => {
-      filteredCore?.click();
-    });
+    clickBox(filtered);
     expect(host.textContent).toContain("1 of 3 selected");
     if (search) setValue(search, "");
     expect(host.textContent).toContain("Beta type");
-    expect(host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]')?.indeterminate).toBe(
-      true,
-    );
-  } finally {
-    act(() => {
-      root.unmount();
-    });
-    host.remove();
-  }
+    expect(groupBox(host, "core")?.indeterminate).toBe(true);
+  });
 });
 test("selection mode passes disabled to search, actions, and type toggles", () => {
-  const { host, root } = renderSelection({ disabled: true, initial: ["alpha"] });
-  try {
+  withSelection({ disabled: true, initial: ["alpha"] }, (host) => {
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     const alpha = host.querySelector<HTMLInputElement>('input[aria-label="Alpha type"]');
-    const group = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]');
+    const group = groupBox(host, "core");
     const selectAll = findButton(host, "Select all");
     const clear = findButton(host, "Clear selection");
     expect(search?.disabled).toBe(true);
@@ -230,10 +228,5 @@ test("selection mode passes disabled to search, actions, and type toggles", () =
       alpha?.click();
     });
     expect(host.textContent).toContain("1 of 3 selected");
-  } finally {
-    act(() => {
-      root.unmount();
-    });
-    host.remove();
-  }
+  });
 });

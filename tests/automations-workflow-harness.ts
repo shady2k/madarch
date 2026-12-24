@@ -22,6 +22,7 @@ import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -64,6 +65,7 @@ const lookup = createComponentLookup(
     ["ui.page-header", { render: Header, framework: "react" as const }],
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
     ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
+    ["ui.table", { render: Table, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
   ]),
 );

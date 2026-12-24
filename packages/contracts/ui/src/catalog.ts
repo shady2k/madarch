@@ -21,6 +21,11 @@ export interface UiCatalogPlacement {
 
 const strVal = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined);
 
+function readSection(raw: unknown): readonly string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((operation): operation is string => typeof operation === "string" && !!operation);
+}
+
 function readArea(raw: unknown): UiCatalogArea | undefined {
   const area = record(raw);
   if (!area) return undefined;
@@ -28,33 +33,40 @@ function readArea(raw: unknown): UiCatalogArea | undefined {
   const sectionsRaw = record(area.sections);
   if (!id || !sectionsRaw) return undefined;
   const sections: Record<string, readonly string[]> = {};
-  for (const [section, operations] of Object.entries(sectionsRaw)) {
-    if (!Array.isArray(operations)) continue;
-    sections[section] = operations.filter(
-      (operation): operation is string => typeof operation === "string" && !!operation,
-    );
-  }
+  for (const [section, operations] of Object.entries(sectionsRaw)) sections[section] = readSection(operations);
   const label = strVal(area.label);
   return label ? { id, sections, label } : { id, sections };
 }
 
-export function readCatalogConfig(pages: readonly UiNavPage[] | undefined = []): UiCatalogConfig {
-  const areas: UiCatalogArea[] = [];
-  const seen = new Set<string>();
-  let presentation: UiPresentation | undefined;
+function catalogNodes(pages: readonly UiNavPage[]): readonly Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
   for (const { page } of pages) {
     for (const node of page.nodes) {
       const catalog = record(node.props?.catalog);
-      if (!catalog) continue;
-      if (!presentation) presentation = readPresentation(catalog.presentation);
-      if (!Array.isArray(catalog.areas)) continue;
-      for (const raw of catalog.areas) {
-        const area = readArea(raw);
-        if (!area || seen.has(area.id)) continue;
-        seen.add(area.id);
-        areas.push(area);
-      }
+      if (catalog) out.push(catalog);
     }
+  }
+  return out;
+}
+
+function addAreas(areas: UiCatalogArea[], seen: Set<string>, raw: unknown): void {
+  if (!Array.isArray(raw)) return;
+  for (const candidate of raw) {
+    const area = readArea(candidate);
+    if (area && !seen.has(area.id)) {
+      seen.add(area.id);
+      areas.push(area);
+    }
+  }
+}
+
+export function readCatalogConfig(pages: readonly UiNavPage[] = []): UiCatalogConfig {
+  const areas: UiCatalogArea[] = [];
+  const seen = new Set<string>();
+  let presentation: UiPresentation | undefined;
+  for (const catalog of catalogNodes(pages)) {
+    presentation ??= readPresentation(catalog.presentation);
+    addAreas(areas, seen, catalog.areas);
   }
   return { areas, ...(presentation ? { presentation } : {}) };
 }

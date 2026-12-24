@@ -53,6 +53,7 @@ export type {
   UiPageNavigation,
   UiNavigationView,
   UiNavigationSnapshot,
+  UiNavPage,
   UiPageRoute,
 } from "./page.ts";
 export type {

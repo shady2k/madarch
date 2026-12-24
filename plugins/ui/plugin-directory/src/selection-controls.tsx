@@ -75,57 +75,80 @@ type ResultProps = {
   readonly emptyMessage: string;
 };
 const GROUP_TITLE_CLASS =
-  "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-sans)] text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
-function SelectionGroup({
+  "m-0 min-w-0 break-words [overflow-wrap:anywhere] text-body font-semibold leading-[var(--fs-body-line)] text-ink [font-family:var(--font-sans)]";
+type GroupBase = {
+  readonly context: UiComponentContext;
+  readonly group: UiPluginDirectoryProps["groups"][number];
+  readonly selectedSet: ReadonlySet<string>;
+  readonly onToggle?: ((id: string) => void) | undefined;
+  readonly onSelectGroup?: ((ids: readonly string[], selected: boolean) => void) | undefined;
+  readonly disabled: boolean;
+};
+type HeaderProps = GroupBase & {
+  readonly ids: readonly string[];
+  readonly allSelected: boolean;
+  readonly partial: boolean;
+};
+function GroupHeader({
   context,
   group,
-  selectedSet,
-  onToggle,
+  ids,
+  allSelected,
+  partial,
   onSelectGroup,
   disabled,
-}: Omit<ResultProps, "groups" | "emptyMessage"> & {
-  readonly group: UiPluginDirectoryProps["groups"][number];
-}): ReactElement {
-  const Card = context.component("ui.card");
+}: HeaderProps): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
+  const title = group.title ?? group.id;
+  return (
+    <div className="flex min-w-0 items-center gap-2.5 border-b border-line pb-2.5">
+      <Input
+        type="checkbox"
+        className="shrink-0"
+        checked={allSelected}
+        ref={(element) => {
+          if (element) element.indeterminate = partial;
+        }}
+        disabled={disabled || ids.length === 0}
+        aria-label={allSelected ? t("clear-group", { group: title }) : t("select-group", { group: title })}
+        data-testid={`plugin-directory-group-${group.id}`}
+        onChange={() => {
+          onSelectGroup?.(ids, !allSelected);
+        }}
+      />
+      {group.title ? <h3 className={GROUP_TITLE_CLASS}>{group.title}</h3> : null}
+    </div>
+  );
+}
+function GroupItems({ context, group, selectedSet, onToggle, disabled }: GroupBase): ReactElement {
+  return (
+    <ul className="m-0 list-none divide-y divide-line p-0">
+      {group.items.map((item) => (
+        <SelectionRow
+          key={item.id}
+          context={context}
+          item={item}
+          checked={selectedSet.has(item.id)}
+          onToggle={onToggle}
+          disabled={disabled}
+        />
+      ))}
+    </ul>
+  );
+}
+function SelectionGroup(props: GroupBase): ReactElement {
+  const { context, group, selectedSet } = props;
+  const Card = context.component("ui.card");
   const ids = group.items.map((item) => item.id);
   const selectedCount = ids.filter((id) => selectedSet.has(id)).length;
   const allSelected = ids.length > 0 && selectedCount === ids.length;
   const partial = selectedCount > 0 && !allSelected;
-  const title = group.title ?? group.id;
   return (
     <Card
       content={
         <div className="grid min-w-0 gap-2">
-          <div className="flex min-w-0 items-center gap-2.5 border-b border-line pb-2.5">
-            <Input
-              type="checkbox"
-              className="shrink-0"
-              checked={allSelected}
-              ref={(element) => {
-                if (element) element.indeterminate = partial;
-              }}
-              disabled={disabled || ids.length === 0}
-              aria-label={allSelected ? t("clear-group", { group: title }) : t("select-group", { group: title })}
-              data-testid={`plugin-directory-group-${group.id}`}
-              onChange={() => {
-                onSelectGroup?.(ids, !allSelected);
-              }}
-            />
-            {group.title ? <h3 className={GROUP_TITLE_CLASS}>{group.title}</h3> : null}
-          </div>
-          <ul className="m-0 list-none divide-y divide-line p-0">
-            {group.items.map((item) => (
-              <SelectionRow
-                key={item.id}
-                context={context}
-                item={item}
-                checked={selectedSet.has(item.id)}
-                onToggle={onToggle}
-                disabled={disabled}
-              />
-            ))}
-          </ul>
+          <GroupHeader {...props} ids={ids} allSelected={allSelected} partial={partial} />
+          <GroupItems {...props} />
         </div>
       }
     />

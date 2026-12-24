@@ -29,18 +29,9 @@ function translated(config: UiCatalogConfig, key: string): string | undefined {
   if (!dictionary || !Object.hasOwn(dictionary, key)) return undefined;
   return messages(presentation.namespace, presentation.locales)(key);
 }
-type KindEntry = {
-  kind: string;
-  label: string;
-  description: string;
-  areaId: string;
-  areaOrder: number;
-};
-function placement(op: Op, config: UiCatalogConfig): Pick<KindEntry, "areaId" | "areaOrder"> {
-  const found = catalogAreaOf(op.name, config);
-  return found
-    ? { areaId: found.areaId, areaOrder: found.areaOrder }
-    : { areaId: "other", areaOrder: config.areas.length };
+type KindEntry = { kind: string; label: string; description: string; areaId: string; areaOrder: number };
+function areaOf(op: Op, config: UiCatalogConfig): Pick<KindEntry, "areaId" | "areaOrder"> {
+  return catalogAreaOf(op.name, config) ?? { areaId: "other", areaOrder: config.areas.length };
 }
 function kindEntry(op: Op, config: UiCatalogConfig): KindEntry | undefined {
   const { entityKind, collection } = op;
@@ -50,7 +41,7 @@ function kindEntry(op: Op, config: UiCatalogConfig): KindEntry | undefined {
     kind: entityKind,
     label: localized(op, "label") ?? localized(op, "menu") ?? collection.label,
     description,
-    ...placement(op, config),
+    ...areaOf(op, config),
   };
 }
 function kindEntries(operations: readonly Op[], selected: readonly string[], config: UiCatalogConfig): KindEntry[] {
@@ -111,20 +102,21 @@ function withAbout(
   disabled: boolean,
   show: (name: string, description: string) => void,
 ) {
+  const open = (label: string, description: string | undefined) => {
+    show(label, description ?? "");
+  };
   return kindGroups(entries, config).map((group) => ({
     ...group,
     items: group.items.map((item) => {
       const entry = entries.find((candidate) => candidate.kind === item.id);
-      return {
-        ...item,
-        ...(disabled
-          ? {}
-          : {
-              onAbout: () => {
-                show(item.label, entry?.description ?? "");
-              },
-            }),
-      };
+      const extra = disabled
+        ? {}
+        : {
+            onAbout: () => {
+              open(item.label, entry?.description);
+            },
+          };
+      return { ...item, ...extra };
     }),
   }));
 }
