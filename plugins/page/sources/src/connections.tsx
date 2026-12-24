@@ -242,6 +242,7 @@ function SourceTypeField({
     <Choice
       label={t("type")}
       labelled
+      className="sm:w-auto"
       value={id}
       options={types.map((item) => ({ value: text(item.id), label: translated(item.displayNames) }))}
       onChange={change}

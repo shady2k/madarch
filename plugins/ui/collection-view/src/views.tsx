@@ -138,6 +138,19 @@ interface ContentProps {
   readonly onSort: (field: string) => void;
 }
 
+function rowControlProps(raw: ContentProps["raw"]) {
+  return {
+    ...(raw.rowControls ? { rowControls: raw.rowControls } : {}),
+    ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
+    ...(raw.statusVariants ? { statusVariants: raw.statusVariants } : {}),
+    ...(raw.compact ? { compact: true } : {}),
+  };
+}
+
+function tableTitleField(titleField: string | undefined, columns: readonly string[]): string | undefined {
+  return titleField && columns.includes(titleField) ? titleField : undefined;
+}
+
 function TableSlot(p: ContentProps): ReactElement {
   const Table = p.context.component("ui.table");
   const { raw, settings } = p;
@@ -151,7 +164,7 @@ function TableSlot(p: ContentProps): ReactElement {
   return (
     <Table
       rows={raw.data.rows}
-      titleField={titleField && p.columns.includes(titleField) ? titleField : undefined}
+      titleField={tableTitleField(titleField, p.columns)}
       onOpen={onOpen}
       columns={p.columns}
       columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
@@ -161,6 +174,7 @@ function TableSlot(p: ContentProps): ReactElement {
       sort={settings.sort}
       sortableColumns={raw.fields.filter((f) => f.sortable).map((f) => f.key)}
       onSort={raw.allowed.includes("preview") ? p.onSort : undefined}
+      {...rowControlProps(raw)}
     />
   );
 }

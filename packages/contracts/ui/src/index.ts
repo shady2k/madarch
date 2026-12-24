@@ -200,9 +200,12 @@ export type {
   ViewSpec,
 } from "@madarch/contract-object";
 export type {
+  UiCollectionRowControls,
   UiCollectionViewProps,
   UiIntent,
   UiIntentKind,
+  UiRowAction,
+  UiRowToggle,
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,

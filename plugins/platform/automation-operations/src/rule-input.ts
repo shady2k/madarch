@@ -41,7 +41,14 @@ export function parseRule(value: unknown): RuleInput {
   };
 }
 export function parseUpdate(value: unknown) {
-  return { ...parseRevision(value), ...parseRule(value) };
+  const rule = object(value);
+  const rev = parseRevision(value);
+  const isToggle = Object.keys(rule).every((key) => key === "id" || key === "revision" || key === "enabled");
+  if (isToggle) {
+    if (typeof rule.enabled !== "boolean") throw new Error("Expected enabled flag");
+    return { ...rev, enabled: rule.enabled };
+  }
+  return { ...rev, ...parseRule(value) };
 }
 export function parseSchedulePreview(value: unknown) {
   const raw = object(value);

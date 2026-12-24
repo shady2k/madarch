@@ -64,17 +64,20 @@ async function assertRetentionNotes(page: CdpPage, expected: number): Promise<vo
   assert.equal(await page.evalJs<number>(retentionNotesExpr), expected, `retention notices: ${String(expected)}`);
 }
 
+type CatalogLayout = {
+  menuVisible: boolean;
+  toggleVisible: boolean;
+  toggleOnFilterRow: boolean;
+  sideBySide: boolean;
+  completeRows: number;
+  firstRowHeight: number;
+  controlHeights: { toggle: number; search: number; status: number };
+  overflow: boolean;
+  fonts: string[];
+};
+
 async function readCatalogLayout(page: CdpPage) {
-  return page.evalJs<{
-    menuVisible: boolean;
-    toggleVisible: boolean;
-    toggleOnFilterRow: boolean;
-    sideBySide: boolean;
-    completeRows: number;
-    firstRowHeight: number;
-    overflow: boolean;
-    fonts: string[];
-  }>(`(() => {
+  return page.evalJs<CatalogLayout>(`(() => {
     const toggle = document.querySelector("[data-testid='catalog-area-toggle']");
     const menu = document.querySelector("[data-testid='catalog-area-menu']");
     const rows = [...document.querySelectorAll("[data-testid^='catalog-row-']")];
@@ -86,6 +89,7 @@ async function readCatalogLayout(page: CdpPage) {
     const area = menu.getBoundingClientRect();
     const toggleRect = toggle.getBoundingClientRect();
     const search = page.querySelector("input[type=search]").getBoundingClientRect();
+    const status = document.querySelector("[data-testid='catalog-status']").getBoundingClientRect();
     const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily;
     const completeRows = rows.filter((row) => {
       const bounds = row.getBoundingClientRect();
@@ -98,6 +102,11 @@ async function readCatalogLayout(page: CdpPage) {
       sideBySide: Math.abs(area.top - first.top) < 60 && area.right < first.left,
       completeRows,
       firstRowHeight: Math.round(first.height),
+      controlHeights: {
+        toggle: Math.round(toggleRect.height),
+        search: Math.round(search.height),
+        status: Math.round(status.height),
+      },
       overflow: document.documentElement.scrollWidth > innerWidth,
       fonts: [".cat-page h1", ".cat-page li a", ".cat-page input"].map(font),
     };
@@ -142,9 +151,14 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
   assert.ok(layout.completeRows > 0, "expected at least one visible catalog row");
   if (width === 1440 && height === 900) {
     assert.equal(layout.firstRowHeight, 53, "1440×900: target catalog row height");
-    assert.equal(layout.completeRows, 11, "1440×900: full catalog rows visible");
+    assert.equal(layout.completeRows, 12, "1440×900: full catalog rows visible");
   }
   if (width === 390) {
+    assert.deepEqual(
+      layout.controlHeights,
+      { toggle: 32, search: 32, status: 32 },
+      "390px: catalog filter controls share the 32px page-control height",
+    );
     const mobile = await readMobileRowLayout(page);
     assert.equal(mobile.toggleBesideTitle, true, "390px: switch stays beside the title");
     assert.equal(mobile.descriptionBelowTitle, true, "390px: description sits below the title");
