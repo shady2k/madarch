@@ -1,3 +1,5 @@
+import { readComponents, watchInspection } from "./inspection-snapshot.ts";
+import type { UiInspectorProps } from "@madarch/contract-ui";
 import {
   useAllowedPages,
   useWorkspaceNavigation,
@@ -152,6 +154,12 @@ interface WorkspaceAppProps {
   readonly buildSha?: string;
 }
 
+function WorkspaceInspector({ slots, buildSha }: { readonly slots: Slots; readonly buildSha: string | undefined }) {
+  if (slots.components.get("ui.component-inspector")?.framework !== "react") return null;
+  const Inspector = slots.component<UiInspectorProps>("ui.component-inspector");
+  return <Inspector read={readComponents} watch={watchInspection} {...(buildSha ? { buildSha } : {})} />;
+}
+
 export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {
   const s = useWorkspaceBundle(slots, access);
   const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed, s.activeTab);
@@ -172,6 +180,7 @@ export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: Works
   return (
     <UiRuntimeContext.Provider value={rootCtx}>
       <Root {...rootProps}>{renderPageContent(pageState, JSON.stringify([s.tabId, s.activeTarget?.view]))}</Root>
+      <WorkspaceInspector slots={slots} buildSha={buildSha} />
     </UiRuntimeContext.Provider>
   );
 }

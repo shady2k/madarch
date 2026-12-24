@@ -192,6 +192,7 @@
         "@madarch/plugin-ui-table": "workspace:*",
         "@madarch/plugin-ui-textarea": "workspace:*",
         "@madarch/plugin-ui-toast": "workspace:*",
+        "@madarch/plugin-ui-component-inspector": "workspace:*",
         "@madarch/plugin-ui-view-inspector": "workspace:*",
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
@@ -1356,6 +1357,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/component-inspector": {
+      "name": "@madarch/plugin-ui-component-inspector",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/definition-list": {
       "name": "@madarch/plugin-ui-definition-list",
       "version": "0.1.0",
@@ -2092,6 +2102,8 @@
     "@madarch/plugin-ui-choice-menu": ["@madarch/plugin-ui-choice-menu@workspace:plugins/ui/choice-menu"],
 
     "@madarch/plugin-ui-collection-view": ["@madarch/plugin-ui-collection-view@workspace:plugins/ui/collection-view"],
+
+    "@madarch/plugin-ui-component-inspector": ["@madarch/plugin-ui-component-inspector@workspace:plugins/ui/component-inspector"],
 
     "@madarch/plugin-ui-definition-list": ["@madarch/plugin-ui-definition-list@workspace:plugins/ui/definition-list"],
 
