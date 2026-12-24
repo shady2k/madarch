@@ -40,6 +40,7 @@
   --text-body: var(--fs-body);
   --text-title: var(--fs-h1);
   --text-h2: var(--fs-h2);
+  --text-h3: var(--fs-h3);
   --text-small: var(--fs-small);
   --text-meta: var(--fs-meta);
   --text-code: var(--fs-code);

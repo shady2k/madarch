@@ -17,8 +17,6 @@ import { fieldLabel, relationLabel, t } from "./messages.ts";
 
 export { FormatValue };
 
-const HEADING_CLS = "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
-
 interface RegionBaseProps {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
@@ -90,11 +88,12 @@ export function PropertiesRegion({
     }));
   const editPanel = <ObjectEditPanel context={context} {...(actions ? { actions } : {})} />;
   if (!items.length) return <section data-region="properties">{editPanel}</section>;
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const DefinitionList = context.component("ui.definition-list");
   return (
     <section data-region="properties" className="flex flex-col gap-2">
       {editPanel}
-      <h2 className={HEADING_CLS}>{t("properties")}</h2>
+      <PageHeader variant="section" title={t("properties")} />
       <DefinitionList items={items} />
     </section>
   );
@@ -128,10 +127,11 @@ function ReadOnlyRelations({
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
 }): ReactElement {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const sources = relationSources(context.operations);
   return (
     <section data-region="relations" className="flex flex-col gap-2">
-      <h2 className={HEADING_CLS}>{t("relations")}</h2>
+      <PageHeader variant="section" title={t("relations")} />
       {model.relations.length === 0 ? (
         <p className="m-0 text-small text-muted">{t("no-relations")}</p>
       ) : (

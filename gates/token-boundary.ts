@@ -86,6 +86,66 @@ function checkDuplicates(definitions: ReadonlyMap<string, Definition[]>, out: Vi
 }
 const versionSuffix = /\.v\d+$/;
 const manifestFields = new Set(["provides", "requires", "optional"]);
+function isGrantReference(field: ts.PropertyAssignment): boolean {
+  const grant = field.parent;
+  const entry = grant.parent;
+  if (!ts.isPropertyAssignment(entry) || !ts.isObjectLiteralExpression(entry.parent)) return false;
+  const grants = entry.parent.parent;
+  return ts.isPropertyAssignment(grants) && grants.name.getText() === "grants";
+}
+function isTokenDecoration(node: ts.ObjectLiteralExpression, checker: ts.TypeChecker, sdkMember?: ts.Symbol): boolean {
+  const [token, extension] = node.properties;
+  return (
+    node.properties.length === 2 &&
+    !!token &&
+    !!extension &&
+    ts.isSpreadAssignment(token) &&
+    ts.isPropertyAssignment(extension) &&
+    extension.name.getText() === "extensions" &&
+    tokenType(checker.getTypeAtLocation(token.expression), sdkMember)
+  );
+}
+function isAppGrantDecoration(
+  node: ts.ObjectLiteralExpression,
+  field: ts.PropertyAssignment,
+  checker: ts.TypeChecker,
+  sdkMember?: ts.Symbol,
+): boolean {
+  return (
+    node.getSourceFile().fileName.includes("/apps/") &&
+    isGrantReference(field) &&
+    isTokenDecoration(node, checker, sdkMember)
+  );
+}
+function isSdkManifest(node: ts.Node, checker: ts.TypeChecker, manifest?: ts.Symbol): boolean {
+  return !!manifest && ts.isObjectLiteralExpression(node) && checker.getContextualType(node)?.getSymbol() === manifest;
+}
+// Inline SDK manifest entries are references, as are token decorations in
+// application grant maps (whose return type is often inferred).
+function isCapabilityReference(
+  node: ts.ObjectLiteralExpression,
+  checker: ts.TypeChecker,
+  manifest?: ts.Symbol,
+  sdkMember?: ts.Symbol,
+): boolean {
+  const array = node.parent;
+  if (!ts.isArrayLiteralExpression(array)) return false;
+  const field = array.parent;
+  if (!ts.isPropertyAssignment(field) || !ts.isIdentifier(field.name)) return false;
+  if (manifestFields.has(field.name.text)) return isSdkManifest(field.parent, checker, manifest);
+  return field.name.text === "provide" && isAppGrantDecoration(node, field, checker, sdkMember);
+}
+function isTokenDefinitionCandidate(
+  node: ts.Node,
+  checker: ts.TypeChecker,
+  manifest: ts.Symbol | undefined,
+  sdkMember: ts.Symbol | undefined,
+): node is ts.ObjectLiteralExpression | ts.ClassLikeDeclaration {
+  return (
+    ts.isClassLike(node) ||
+    (ts.isObjectLiteralExpression(node) && !isCapabilityReference(node, checker, manifest, sdkMember))
+  );
+}
 function manifestNames(node: ts.Expression, names: TokenNames, checker: ts.TypeChecker, seen: Set<ts.Node>): string[] {
   if (seen.has(node)) return [];
   seen.add(node);
@@ -155,6 +215,7 @@ export function checkTokenBoundary(root: string, manifestOnly = false): Violatio
   );
   const checker = program.getTypeChecker();
   const token = sdkType(program, root, "ServiceToken");
+  const manifest = sdkType(program, root, "PluginManifest");
   const sdkMember = token && checker.getDeclaredTypeOfSymbol(token).getProperty("type");
   const names = new TokenNames(checker);
   const definitions = new Map<string, Definition[]>();
@@ -174,7 +235,7 @@ export function checkTokenBoundary(root: string, manifestOnly = false): Violatio
       const reference = typedReferenceName(node, names, checker, sdkMember);
       for (const name of [...versionedNames(node, names, checker), ...typedSlotNames(node, names), reference ?? ""])
         if (versionSuffix.test(name)) report(name);
-      if (ts.isObjectLiteralExpression(node) || ts.isClassLike(node))
+      if (isTokenDefinitionCandidate(node, checker, manifest, sdkMember))
         recordToken(node, names, checker, sdkMember, definitions, { file, line }, report);
       ts.forEachChild(node, visit);
     };
