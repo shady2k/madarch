@@ -163,9 +163,8 @@ export function WorkflowPage(props: ViewProps) {
   const heading = headerTitle(title, mode);
   const tabKey = ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
   useEffect(() => {
-    if (!ctx.setPageTitle) return;
-    ctx.setPageTitle(tabKey, heading);
-  }, [ctx.setPageTitle, tabKey, heading]);
+    if (rule) ctx.setPageTitle?.(tabKey, heading);
+  }, [ctx.setPageTitle, tabKey, heading, rule]);
   return (
     <>
       <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
