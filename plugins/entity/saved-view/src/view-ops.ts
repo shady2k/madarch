@@ -3,8 +3,9 @@ import type { ObjectRef } from "@madarch/contract-object";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply, type Node } from "@madarch/entity-runtime";
+import { listInput, saveInput } from "./view.operation-schemas.ts";
 import { schema } from "./schema.ts";
-import { decodeView, parseListInput, parseSaveInput, verifySourceRead } from "./view-parse.ts";
+import { decodeView, normalizeSource, normalizeSaveInput, verifySourceRead } from "./view-parse.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
 
@@ -15,7 +16,7 @@ function compareViews(a: ReturnType<typeof decodeView>, b: ReturnType<typeof dec
 async function updateExistingView(
   backend: Graph,
   scope: Scope,
-  input: ReturnType<typeof parseSaveInput>,
+  input: ReturnType<typeof normalizeSaveInput>,
   now: string,
   actor: string,
   signal: AbortSignal,
@@ -42,7 +43,7 @@ async function updateExistingView(
 async function createView(
   backend: Graph,
   scope: Scope,
-  input: ReturnType<typeof parseSaveInput>,
+  input: ReturnType<typeof normalizeSaveInput>,
   now: string,
   actor: string,
   signal: AbortSignal,
@@ -79,18 +80,19 @@ function listForSourceOp(ctx: PluginContext, resolveScope: ResolveScope): Operat
   return {
     name: "saved-view.list-for-source",
     description: "List saved views attached to a collection or query source",
+    locales: { en: { title: "List saved views" }, ru: { title: "Список сохранённых представлений" } },
     permission: "saved-view.read",
     entityKind: schema.kind,
     mode: "read",
     scope: "workspace",
     objectRole: "views",
-    inputSchema: { parse: parseListInput },
+    inputSchema: listInput,
     async handler(raw, context) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();
-      const { source } = parseListInput(raw);
+      const source = normalizeSource((raw as { source: ObjectRef }).source);
       await verifySourceRead(source, context, signal);
       const snap = await readSnapshot(backend, resolveScope(context), signal, 50, {
         nodeType: "saved-view",
@@ -110,18 +112,19 @@ function saveViewOp(ctx: PluginContext, resolveScope: ResolveScope, now: () => s
   return {
     name: "saved-view.save",
     description: "Create or update a saved view with optimistic version check",
+    locales: { en: { title: "Save view" }, ru: { title: "Сохранение представления" } },
     permission: "saved-view.write",
     entityKind: schema.kind,
     mode: "write",
     scope: "workspace",
     objectRole: "save-view",
-    inputSchema: { parse: parseSaveInput },
+    inputSchema: saveInput,
     async handler(raw, context) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();
-      const input = parseSaveInput(raw);
+      const input = normalizeSaveInput(raw as Parameters<typeof normalizeSaveInput>[0]);
       await verifySourceRead(input.source, context, signal);
       const scope = resolveScope(context);
       return input.id

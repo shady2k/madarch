@@ -18,11 +18,11 @@ function workspacePlugin(
 ): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "workspace",
-      description: "Workspace creation, switching, and persisted plugin configuration",
-      requires: [workspaceState.name],
-      optional: [marketplaceCatalog.name],
-      provides: [workspaceOperations.name],
+      requires: [workspaceState],
+      optional: [marketplaceCatalog],
+      provides: [workspaceOperations],
     },
     setup(ctx) {
       const state = () => (ctx.signal.aborted ? undefined : ctx.get(workspaceState));
@@ -30,7 +30,7 @@ function workspacePlugin(
       ctx.effect(() => bindStorage(state));
       const catalog = catalogLookup(ctx);
       ctx.effect(() => install(catalog));
-      const operations = [...readOps(options.store), ...writeOps(options, catalog)];
+      const operations = [...readOps(options, catalog), ...writeOps(options, catalog)];
       ctx.provide(workspaceOperations, Object.freeze({ owner: "workspace", prefix: "workspace", operations }));
     },
   };
@@ -45,6 +45,10 @@ export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { rea
   }, options.stateFile);
   let catalog: CatalogLookup | undefined;
   return {
+    sources: workspaceSources(
+      storageAccessor(() => storage()),
+      options.stateFile,
+    ),
     plugin: workspacePlugin(
       { ...options, store },
       (lookup) => {
@@ -60,8 +64,30 @@ export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { rea
         };
       },
     ),
+    template: (id: string) => (id ? store.get(id)?.template : undefined),
     lastWorkspaceId: () => store.lastWorkspaceId(),
     contentLanguage: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.contentLanguage : undefined),
-    enabledPlugins: (id: string) => enabledPlugins(store, id, catalog),
+    enabledPlugins: (id: string) => enabledPlugins(store, id, catalog, options.policy ?? {}),
+  };
+}
+
+function storageAccessor(lookup: () => WorkspaceStateStore | undefined) {
+  return () => {
+    const current = lookup();
+    if (!current) throw new Error("Workspace state storage unavailable");
+    return current;
+  };
+}
+function workspaceSources(storage: () => WorkspaceStateStore, stateFile: string) {
+  const items = (all: Record<string, readonly unknown[]> | undefined, id: string) =>
+    all && Object.hasOwn(all, id) ? (all[id] ?? []) : [];
+  return {
+    list: (id: string) => items(storage().read(stateFile).sources, id),
+    update(id: string, change: (sources: readonly unknown[]) => readonly unknown[]) {
+      storage().transact(stateFile, (state) => {
+        if (!state.workspaces.some((item) => item.id === id)) throw new Error("Workspace not found");
+        state.sources = { ...state.sources, [id]: change(items(state.sources, id)) };
+      });
+    },
   };
 }

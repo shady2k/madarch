@@ -1,4 +1,3 @@
-import { FeedView } from "./feed.tsx";
 import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import {
@@ -141,5 +140,5 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
       </p>
     );
   }
-  return Array.isArray(context.props?.feed) ? <FeedView context={context} /> : <LogFeed context={context} />;
+  return <LogFeed context={context} />;
 }

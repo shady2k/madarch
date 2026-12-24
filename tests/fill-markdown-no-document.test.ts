@@ -1,8 +1,9 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -21,7 +22,9 @@ import {
   moduleFolderRelation,
   moduleKind,
 } from "../plugins/entity/module/src/index.ts";
-import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
+import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
 import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
@@ -41,7 +44,8 @@ const RK = {
   file: fileKind,
   module: moduleKind,
   symbol: symbolKind,
-  person: personKind,
+  account: accountKind,
+  commit: commitKind,
 };
 const MK = {
   document: documentKind,
@@ -56,6 +60,8 @@ const ENT = [
   ["file", entityFile, createEntityFile],
   ["module", entityModule, createEntityModule],
   ["symbol", entitySymbol, createEntitySymbol],
+  ["account", entityAccount, createEntityAccount],
+  ["commit", entityCommit, createEntityCommit],
   ["person", entityPerson, createEntityPerson],
   ["document", entityDocument, createEntityDocument],
   ["adr", entityAdr, createEntityAdr],
@@ -67,16 +73,16 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   revision: c.revision,
 });
 const grantsOf = (act: (typeof ENT)[number][]) => ({
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-  "fill.repo": { read: [], provide: [fillRepo.name] },
-  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  "fill.repo": { read: [], provide: [fillRepo] },
+  "fill.markdown": { read: [], provide: [fillMarkdown] },
   "platform.fill": {
-    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name],
-    provide: ["fill"],
+    read: [operations, operationRegistry, fillRepo, fillMarkdown],
+    provide: [{ name: "fill", version: "1.0.0" }],
   },
-  operations: { read: act.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+  operations: { read: act.map(([, t]) => t), provide: [operations, operationRegistry] },
 });
 function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
   const act = ENT.filter(([p]) => only.includes(p));
@@ -99,6 +105,7 @@ function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
       createGraph(),
       ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: act.map(([p, token]) => ({ token, owner: p, prefix: p })),
         allowRegistration: true,
@@ -191,7 +198,18 @@ void test("markdown fill without document or file attaches direct source evidenc
   assert.deepEqual([termEv?.path, termEv?.commitSha, termEv?.lineStart], ["docs/glossary.md", sha, 3]);
 });
 void test("markdown fill without document links ADR and terms directly to file when enabled", async () => {
-  const only = ["repository", "directory", "file", "module", "symbol", "person", "adr", "glossary-term"];
+  const only = [
+    "repository",
+    "directory",
+    "file",
+    "module",
+    "symbol",
+    "account",
+    "commit",
+    "person",
+    "adr",
+    "glossary-term",
+  ];
   const { res, items } = await runCase(only, ["repo", "markdown"], "file-link");
   assert.deepEqual(
     [res.outcome, res.value.status, res.value.skippedKinds, res.value.problems],

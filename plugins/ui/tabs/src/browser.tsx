@@ -59,7 +59,7 @@ function resolveCloseLabel(closeLabel: UiTabsProps["closeLabel"], name: string):
 const DEFAULT_LIST =
   "ui-tabs ui-tabs-list inline-flex max-w-full flex-wrap items-center gap-1 border-b border-line text-secondary";
 const CHROME_LIST =
-  "ui-tabs ui-tabs-list flex min-h-[38px] items-end gap-1 overflow-x-auto border-b border-line bg-chrome px-3 pt-1.5 wide:px-[27px]";
+  "ui-tabs ui-tabs-list flex shrink-0 min-h-[38px] items-end gap-1 overflow-x-auto border-b border-line bg-chrome px-3 pt-1.5 wide:px-[27px]";
 
 function isClosable(raw: UiTabsProps, tab: UiTabItem, count: number): boolean {
   return typeof raw.onClose === "function" && (tab.closable ?? count > 1);

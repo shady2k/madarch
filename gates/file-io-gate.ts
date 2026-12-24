@@ -10,6 +10,7 @@ const FS_OWNERS: ReadonlySet<string> = exact(
   "plugins/renderer/archify/src/engine.ts",
   "plugins/renderer/archify/src/vendor.ts",
   "plugins/source/worktree/src/index.ts",
+  "plugins/source/git/src/connection.ts",
   "plugins/storage/marketplace/src/index.ts",
   "plugins/storage/workspace/src/index.ts",
 );

@@ -11,7 +11,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 function plugin(setup: Plugin["setup"]): Plugin {
-  return { manifest: { id: "one", requires: [], provides: [] }, setup };
+  return { manifest: { version: "0.1.0", id: "one", requires: [], provides: [] }, setup };
 }
 void test("stopping during replacement does not count a failure or wait again", async () => {
   const entered = deferred();
