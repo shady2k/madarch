@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -8,6 +9,15 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
 
+function exampleContext() {
+  return {
+    principal: { id: exampleScope.subject },
+    workspaceId: exampleScope.graphId,
+    revision: exampleScope.revision,
+    opaque: null,
+    signal: new AbortController().signal,
+  };
+}
 void test("use-case.delete is versioned, idempotent and hides the revoked record", () =>
   withOperations([["use-case", entityUseCase, createEntityUseCase({ resolveScope })]], async (invoke) => {
     const { value } = await invoke<{ value: { entity: { id: string } } }>("use-case.create", {
@@ -133,14 +143,10 @@ void test("use-case.delete publishes a writable example and ignores edge facts w
       assert.equal(op.permission, "use-case.write");
       assert.equal(op.mode, "write");
       assert.ok(op.inputDescription?.trim());
-      const context = {
-        principal: { id: exampleScope.subject },
-        workspaceId: exampleScope.graphId,
-        revision: exampleScope.revision,
-        opaque: null,
-        signal: new AbortController().signal,
-      };
-      assert.deepEqual(await op.handler(op.inputSchema.parse(op.inputExample), context), { outcome: "committed" });
+      createContractValidator().compile(op.inputSchema)(op.inputExample);
+      assert.deepEqual(await op.handler(op.inputExample, exampleContext()), {
+        outcome: "committed",
+      });
     });
   } finally {
     await kernel.stop();

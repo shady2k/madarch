@@ -93,7 +93,9 @@ WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
 ORDER BY id`;
 // Nonstandard timestamps stay on the portable Date.parse path rather than changing read semantics.
 export const COUNT_NODES = `
-WITH times AS (
+WITH current_revision AS (
+  SELECT COALESCE((SELECT revision FROM madarch_graph_revisions WHERE graph_id = $1), '0') AS revision
+), times AS (
   SELECT fact #>> '{value,entityType}' AS type, fact #>> '{value,id}' AS node_id, revoked_at,
     CASE WHEN valid_from ~ $4 AND pg_input_is_valid(valid_from, 'timestamptz') THEN valid_from::timestamptz END AS starts,
     CASE WHEN revoked_at ~ $4 AND pg_input_is_valid(revoked_at, 'timestamptz') THEN revoked_at::timestamptz END AS ends
@@ -101,6 +103,8 @@ WITH times AS (
   WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
     AND fact #>> '{value,entityType}' = ANY($2::text[]) AND jsonb_typeof(fact #> '{value,entityType}') = 'string'
     AND jsonb_typeof(fact #> '{value,id}') = 'string'
-)
+), totals AS (
 SELECT type, count(DISTINCT node_id) FILTER (WHERE starts <= $3 AND (revoked_at IS NULL OR ends > $3))::text AS count,
-  bool_or(starts IS NULL OR (revoked_at IS NOT NULL AND ends IS NULL)) AS fallback FROM times GROUP BY type`;
+  bool_or(starts IS NULL OR (revoked_at IS NOT NULL AND ends IS NULL)) AS fallback FROM times GROUP BY type
+)
+SELECT revision, totals.* FROM current_revision LEFT JOIN totals ON true`;

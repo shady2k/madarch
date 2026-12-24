@@ -1,8 +1,11 @@
+import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+export { GRAPH_EVENTS } from "./events.ts";
 
 /** graphId is the isolation boundary. */
 export interface Scope {
   readonly graphId: string;
+  readonly audit?: Audit;
   readonly subject: string;
   readonly revision: string;
 }
@@ -41,10 +44,17 @@ export interface Page {
   readonly cursor?: string;
 }
 interface GraphEventQuery {
+  readonly id?: string | undefined;
   readonly topic?: string | undefined;
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
+  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly outcome?: "success" | "error" | "in-progress" | undefined;
+  readonly runId?: string | undefined;
+  readonly actor?: string | undefined;
+  readonly via?: string | undefined;
+  readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
@@ -56,6 +66,7 @@ interface GraphEventEntry {
   readonly entityType?: string;
   readonly entityId?: string;
   readonly actor?: string;
+  readonly audit?: Audit;
   readonly summary?: string;
   readonly payload: unknown;
   readonly occurredAt: string;
@@ -106,6 +117,12 @@ export interface GraphStorage {
   transaction(scope: Scope, signal: AbortSignal, work: (tx: GraphTransaction) => Promise<void>): Promise<ApplyOutcome>;
   read(scope: Scope, signal: AbortSignal): Promise<readonly Justification[]>;
   /** Aggregate distinct visible node IDs by requested type. Undefined requests the portable fallback. */
+  countNodesWithRevision?(
+    scope: Scope,
+    types: readonly string[],
+    at: number,
+    signal: AbortSignal,
+  ): Promise<{ readonly revision: string; readonly counts: ReadonlyMap<string, number> } | undefined>;
   countNodes?(
     scope: Scope,
     types: readonly string[],
@@ -121,6 +138,18 @@ export interface GraphStorage {
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
+}
+/** Owner prepares a batch from current facts under the graph's write lock. */
+interface GraphBatch {
+  readonly ids: readonly string[];
+  readonly intent: unknown;
+  readonly progress: {
+    readonly runId: string;
+    readonly producerId: string;
+    readonly processed: number;
+    readonly total: number;
+  };
+  prepare(rows: readonly Justification[]): { changes: readonly Change[]; items: readonly unknown[] };
 }
 interface OverlayCondition {
   readonly id: string;
@@ -143,9 +172,16 @@ export interface Graph {
           | { readonly observedVersion: number | undefined; readonly patch: unknown }
           | { readonly entityType: string }
         )),
+    batch?: GraphBatch,
   ): Promise<ApplyOutcome>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
+  countNodesWithRevision?(
+    scope: Scope,
+    types: readonly string[],
+    at: number,
+    signal: AbortSignal,
+  ): Promise<{ readonly revision: string; readonly counts: ReadonlyMap<string, number> } | undefined>;
   countNodes?(
     scope: Scope,
     types: readonly string[],
@@ -154,5 +190,34 @@ export interface Graph {
   ): Promise<ReadonlyMap<string, number> | undefined>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
-export const graphStorage: ServiceToken<GraphStorage> = { name: "graph.storage", version: "1.0.0" };
-export const graph: ServiceToken<Graph> = { name: "graph", version: "1.0.0" };
+export const graphStorage: ServiceToken<GraphStorage> = {
+  name: "graph.storage",
+  version: "1.0.0",
+  contract: {
+    requiredMethods: ["transaction", "read"],
+    controls: {
+      transaction: { 1: "signal", 2: "callback" },
+      read: { 1: "signal" },
+      countNodes: { 3: "signal" },
+      countNodesWithRevision: { 3: "signal" },
+      readNodes: { 2: "signal" },
+      readEdges: { 2: "signal" },
+      getByIds: { 2: "signal" },
+      listEvents: { 2: "signal" },
+    },
+  },
+};
+export const graph: ServiceToken<Graph> = {
+  name: "graph",
+  version: "1.0.0",
+  contract: {
+    requiredMethods: ["apply", "read"],
+    controls: {
+      apply: { 3: "signal", 5: ["prepare"] },
+      read: { 2: "signal" },
+      countNodes: { 3: "signal" },
+      countNodesWithRevision: { 3: "signal" },
+      listEvents: { 2: "signal" },
+    },
+  },
+};

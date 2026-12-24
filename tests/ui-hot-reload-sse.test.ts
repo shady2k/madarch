@@ -87,11 +87,11 @@ function setupWarmRace() {
   fs.writeFileSync(compA, 'export default () => "A_V1";\n');
   fs.writeFileSync(compB, 'export default () => "B_V1";\n');
   let slots = [compSlot("ui.a", "ui.a", compA), themeSlot(".a { color: red; }")];
-  const ui = uiAssets(() => slots, [], undefined, 30, uiInputStamp);
+  const ui = uiAssets(() => slots, [], undefined, uiInputStamp);
   const [startedA, releaseA] = [deferred(), deferred()];
   const st: WarmState = { ready: false, edited: false, bBuilt: false, bBuiltAtReady: false };
   const spy = {
-    ...(ui.prepare ? { prepare: ui.prepare } : {}),
+    prepare: ui.prepare,
     readyEvent: (items?: readonly UiContribution[] | null) => {
       st.bBuiltAtReady = st.bBuilt;
       st.ready = true;
@@ -159,11 +159,10 @@ void test("prebuilt metadata mismatch is warmed during prepare instead of reusin
       () => [compSlot("ui.a", "ui.a", comp2, "1.0.1"), themeSlot(".a{}")],
       [],
       prebuilt,
-      0,
       uiInputStamp,
     );
     try {
-      return ui.readyEvent(await ui.prepare?.()).changed[0]?.url;
+      return ui.readyEvent(await ui.prepare()).changed[0]?.url;
     } finally {
       ui.close();
     }
@@ -212,7 +211,20 @@ void test("temporarily duplicate componentId keeps SSE subscription alive and re
   const compA = path.join(dir, "a.ts");
   fs.writeFileSync(compA, 'export default () => "A";\n');
   let slots = [compSlot("ui.a1", "ui.dup", compA), compSlot("ui.a2", "ui.dup", compA), themeSlot(".a{}")];
-  const ui = uiAssets(() => slots, [], undefined, 30, uiInputStamp);
+  let changed: (() => void) | undefined;
+  const ui = uiAssets(
+    () => slots,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    (listener) => {
+      changed = listener;
+      return () => {
+        changed = undefined;
+      };
+    },
+  );
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => createUiEventsResponse(r, ui, {}) });
   const abort = new AbortController();
   try {
@@ -222,6 +234,7 @@ void test("temporarily duplicate componentId keeps SSE subscription alive and re
     const nextEvent = sseStream(reader);
     assert.equal((await nextEvent("ready")).changed.length, 0);
     slots = [compSlot("ui.a1", "ui.dup", compA), themeSlot(".a{}")];
+    changed?.();
     assert.equal((await nextEvent("ui-update")).changed[0]?.componentId, "ui.dup");
   } finally {
     abort.abort();
