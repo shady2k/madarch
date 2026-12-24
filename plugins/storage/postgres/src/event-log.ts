@@ -29,7 +29,7 @@ const SEL = `
       'total', sum((latest.payload->>'total')::numeric)
     ) AS value
     FROM (
-      SELECT DISTINCT ON (chunk.payload->>'producerId') chunk.entity_id, chunk.payload
+      SELECT DISTINCT ON (NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id) chunk.entity_id, chunk.payload
       FROM madarch_events chunk
       WHERE chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
         AND jsonb_typeof(chunk.payload->'processed') = 'number'
@@ -41,7 +41,7 @@ const SEL = `
           OR ($14 = 'changes' AND e.topic = 'fill.chunk.completed'
             AND chunk.entity_id = e.entity_id AND chunk.seq <= e.seq)
         )
-      ORDER BY chunk.payload->>'producerId', chunk.seq DESC
+      ORDER BY NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id, chunk.seq DESC
     ) latest
     HAVING count(*) > 0
   ) progress ON TRUE

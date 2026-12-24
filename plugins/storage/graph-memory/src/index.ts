@@ -1,7 +1,8 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
 type EventEntry = NonNullable<Parameters<GraphTransaction["record"]>[2]>[number];
-type EventRecord = EventEntry & { readonly seq: number };
+type Progress = { runId: string; processed: number; total: number };
+type EventRecord = EventEntry & { readonly seq: number; readonly progress?: Progress };
 type EventQuery = Parameters<NonNullable<GraphStorage["listEvents"]>>[1];
 const MAX_BIGINT = 9223372036854775807n;
 function findStart(all: readonly EventRecord[], before: bigint | undefined): number {
@@ -16,7 +17,12 @@ function findStart(all: readonly EventRecord[], before: bigint | undefined): num
   return lo - 1;
 }
 const CHUNK = "fill.chunk.completed";
-type Payload = { mode?: string; outcome?: string; runId?: string };
+type Payload = Partial<Progress> & {
+  mode?: string;
+  outcome?: string;
+  operation?: string;
+  producerId?: string;
+};
 const eventPayload = (e: EventRecord) => e.payload as Payload | undefined;
 const isReceipt = (e: EventRecord) => e.topic === "operation.receipt";
 const receiptOutcome = (e: EventRecord) =>
@@ -47,7 +53,7 @@ function okMeta(e: EventRecord, q: EventQuery) {
   );
 }
 const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
-  (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId].includes(q.runId)) &&
+  (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId, e.progress?.runId].includes(q.runId)) &&
   (!q.outcome || outcome(e) === q.outcome);
 const okText = (e: EventRecord, needle?: string) =>
   !needle ||
@@ -56,12 +62,69 @@ const okText = (e: EventRecord, needle?: string) =>
     .join(" ")
     .toLowerCase()
     .includes(needle);
-function latestChunks(all: readonly EventRecord[], until: number) {
-  const byRun = new Map<string, number>();
+function indexChunks(all: readonly EventRecord[], until: number) {
+  const byRun = new Map<string, EventRecord[]>();
+  const byCause = new Map<string, EventRecord[]>();
+  const receipts = new Set<string>();
   for (const e of all) {
-    if (e.topic === CHUNK && e.entityId && Date.parse(e.occurredAt) <= until) byRun.set(e.entityId, e.seq);
+    if (Date.parse(e.occurredAt) > until) continue;
+    if (isFillReceipt(e)) receipts.add(e.id);
+    if (e.topic !== CHUNK) continue;
+    appendChunk(byRun, e.entityId, e);
+    appendChunk(byCause, e.audit?.causedBy?.eventId, e);
   }
-  return new Set(byRun.values());
+  return { byRun, byCause, receipts };
+}
+const isFillReceipt = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.operation === "fill.run";
+function appendChunk(index: Map<string, EventRecord[]>, key: string | undefined, event: EventRecord) {
+  if (key === undefined) return;
+  const chunks = index.get(key);
+  if (chunks) chunks.push(event);
+  else index.set(key, [event]);
+}
+function visibleChunks(index: ReturnType<typeof indexChunks>) {
+  const result = new Set<number>();
+  for (const chunks of index.byRun.values()) {
+    const latest = chunks.at(-1);
+    const cause = latest?.audit?.causedBy?.eventId;
+    if (latest && (!cause || !index.receipts.has(cause))) result.add(latest.seq);
+  }
+  return result;
+}
+function progressSample(chunk: EventRecord) {
+  const payload = eventPayload(chunk);
+  if (typeof payload?.processed !== "number" || typeof payload.total !== "number") return undefined;
+  const runId = chunk.entityId ?? "";
+  return {
+    key: JSON.stringify([payload.producerId || "", runId]),
+    runId,
+    processed: payload.processed,
+    total: payload.total,
+  };
+}
+function progressOf(chunks: readonly EventRecord[]) {
+  const latest = new Map<string, Progress>();
+  for (const chunk of chunks) {
+    const sample = progressSample(chunk);
+    if (sample) latest.set(sample.key, sample);
+  }
+  if (!latest.size) return undefined;
+  const result = { runId: "", processed: 0, total: 0 };
+  for (const item of latest.values()) {
+    if (item.runId > result.runId) result.runId = item.runId;
+    result.processed += item.processed;
+    result.total += item.total;
+  }
+  return result;
+}
+function projectProgress(e: EventRecord, q: EventQuery, index: ReturnType<typeof indexChunks>) {
+  const chunks = isFillReceipt(e) ? index.byCause.get(e.id) : chunksForRun(e, q, index);
+  const progress = chunks && progressOf(chunks);
+  return progress ? { ...e, progress } : e;
+}
+function chunksForRun(e: EventRecord, q: EventQuery, index: ReturnType<typeof indexChunks>) {
+  if (q.category !== "changes" || e.topic !== CHUNK || e.entityId === undefined) return undefined;
+  return index.byRun.get(e.entityId)?.filter((chunk) => chunk.seq <= e.seq);
 }
 function parseCursor(raw?: string): bigint | undefined {
   if (raw === undefined) return undefined;
@@ -75,10 +138,8 @@ function parseSince(raw?: string): number | undefined {
   return ms;
 }
 const normLimit = (raw?: number) => Math.min(Math.max(Math.trunc(raw ?? 50), 1), 200);
-function matcher(all: readonly EventRecord[], q: EventQuery) {
+function matcher(q: EventQuery, until: number, latest: ReadonlySet<number>) {
   const since = parseSince(q.since) ?? -Infinity;
-  const until = parseSince(q.until) ?? Infinity;
-  const latest = q.category === "changes" ? latestChunks(all, until) : new Set<number>();
   const needle = q.search?.trim().toLowerCase();
   return (e: EventRecord) => {
     const at = Date.parse(e.occurredAt);
@@ -92,15 +153,18 @@ function matcher(all: readonly EventRecord[], q: EventQuery) {
     );
   };
 }
-function queryEvents(all: readonly EventRecord[] | undefined, q: EventQuery) {
-  if (!all?.length) return { items: [] };
-  const [lim, before, matches] = [normLimit(q.limit), parseCursor(q.cursor), matcher(all, q)];
+function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
+  const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
+  const index = indexChunks(all, until);
+  const matches = matcher(q, until, visibleChunks(index));
   const items: EventRecord[] = [];
   for (let i = findStart(all, before); i >= 0; i--) {
     const e = all[i];
-    if (!e || !matches(e)) continue;
+    if (!e) continue;
+    const item = projectProgress(e, q, index);
+    if (!matches(item)) continue;
     if (items.length === lim) return { items, cursor: String(items[lim - 1]?.seq) };
-    items.push(e);
+    items.push(item);
   }
   return { items };
 }

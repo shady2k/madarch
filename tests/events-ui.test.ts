@@ -301,3 +301,64 @@ void test("HomeView falls back to legacy summary when event log is empty on upgr
   assert.ok(homeEl.textContent.includes("Legacy ADR"));
   location.hash = "";
 });
+
+async function seedFillHistory(kernel: ReturnType<typeof makeKernel>, host: ReturnType<typeof makeHost>) {
+  const scope = { graphId: "fill-events", subject: "alice", revision: "1" };
+  const actor = { kind: "user" as const, id: "alice", name: "Alice" };
+  const audit = {
+    actor,
+    via: "web" as const,
+    effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } },
+  };
+  const base = { workspaceId: scope.graphId, occurredAt: "2026-12-23T10:00:00Z" };
+  await kernel.use(graphStorage, (store) =>
+    store.transaction(scope, host.current().signal, async (tx) => {
+      await tx.record("fill-history", "ok", [
+        {
+          ...base,
+          id: "chunk",
+          topic: "fill.chunk.completed",
+          entityId: "run",
+          payload: { runId: "run", processed: 3, total: 5 },
+          audit: { ...audit, causedBy: { eventId: "complete", actor, via: "web" } },
+        },
+        {
+          ...base,
+          id: "complete",
+          topic: "operation.receipt",
+          payload: { operation: "fill.run", outcome: "committed" },
+          audit,
+        },
+      ]);
+    }),
+  );
+}
+
+void test("memory events attach fill progress to the receipt before filtering", async () => {
+  const host = makeHost("fill-events");
+  const kernel = makeKernel(host);
+  await kernel.start();
+  try {
+    await seedFillHistory(kernel, host);
+    const list = (input: object) =>
+      kernel.use(
+        operations,
+        (ops) => ops.invoke("events.list", input) as Promise<{ items: Array<{ id: string; progress?: unknown }> }>,
+      );
+    assert.deepEqual(
+      (await list({})).items.map(({ id }) => id),
+      ["complete"],
+    );
+    assert.deepEqual((await list({ runId: "run", outcome: "success" })).items[0]?.progress, {
+      runId: "run",
+      processed: 3,
+      total: 5,
+    });
+    assert.deepEqual(
+      (await list({ category: "technical" })).items.map(({ id }) => id),
+      ["chunk"],
+    );
+  } finally {
+    await kernel.stop();
+  }
+});

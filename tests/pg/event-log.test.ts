@@ -305,6 +305,15 @@ async function seedCompletedFill(kernel: ReturnType<typeof createPgEventsKernel>
     via: "web" as const,
     effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } },
   };
+  const legacyChunk = (id: string, processed: number, producerId?: string) => ({
+    id,
+    workspaceId,
+    topic: "fill.chunk.completed",
+    entityId: "fill-two",
+    occurredAt: "2026-01-02T01:00:00Z",
+    payload: { runId: "fill-two", processed, total: 30, producerId },
+    audit: { ...audit, causedBy: { eventId: "receipt", actor, via: audit.via } },
+  });
   await kernel.use(storage, (svc) =>
     svc.eventLog?.append(undefined, [
       {
@@ -314,8 +323,10 @@ async function seedCompletedFill(kernel: ReturnType<typeof createPgEventsKernel>
         entityId: "fill-two",
         occurredAt: "2026-01-02T01:00:00Z",
         payload: { producerId: "a", runId: "fill-two", processed: 70, total: 100 },
-        audit: { ...audit, causedBy: { eventId: "receipt", actor, via: "web" } },
+        audit: { ...audit, causedBy: { eventId: "receipt", actor, via: audit.via } },
       },
+      legacyChunk("old-snapshot", 10),
+      legacyChunk("new-snapshot", 20, ""),
       {
         id: "receipt",
         workspaceId,
@@ -340,7 +351,7 @@ void test("a completed fill receipt carries progress and replaces its chunk row 
     );
     assert.deepEqual(
       page.items.map(({ id, progress }) => ({ id, progress })),
-      [{ id: "receipt", progress: { runId: "fill-two", processed: 70, total: 100 } }],
+      [{ id: "receipt", progress: { runId: "fill-two", processed: 90, total: 130 } }],
     );
     const current = await kernel.use(operations, (ops) => ops.invoke("events.list", {}) as Promise<ListedEvents>);
     assert.deepEqual(

@@ -7,7 +7,7 @@ const fields = [
   ["topic", "filter-topic"],
   ["entityType", "filter-entity-type"],
   ["entityId", "filter-entity-id"],
-  ["actor", "filter-actor"],
+  ["actor", "column-author"],
   ["via", "column-via"],
   ["since", "filter-since"],
   ["until", "filter-until"],
