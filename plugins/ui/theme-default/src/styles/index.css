@@ -4661,13 +4661,13 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   margin-inline-start: 0.5em;
 }
 
-.sheet-drawer.evidence-panel {
+.ui-dialog.evidence-panel {
   width: min(36rem, 100vw);
   overflow-wrap: anywhere;
 }
 
 @media (max-width: 40rem) {
-  .sheet-drawer.evidence-panel {
+  .ui-dialog.evidence-panel {
     width: 100vw;
     border: 0;
     border-radius: 0;

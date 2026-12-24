@@ -85,6 +85,7 @@ export type {
   UiInputChangeEvent,
   UiInputProps,
   UiInputType,
+  UiDialogProps,
   UiPageHeaderProps,
   UiRef,
   UiSheetProps,
@@ -248,3 +249,4 @@ export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";
 export type { LayoutAvailable } from "./layout.ts";
+export type { UiDependencyNode, UiDependencyViewProps } from "./dependency-view.ts";

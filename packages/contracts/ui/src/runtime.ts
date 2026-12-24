@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+export type { ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiActiveTab, UiTabState, UiTarget } from "./target.ts";
 import type {

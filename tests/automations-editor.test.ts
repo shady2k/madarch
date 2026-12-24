@@ -13,7 +13,7 @@ import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
-import Sheet from "../plugins/ui/sheet/src/browser.tsx";
+import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
@@ -38,7 +38,7 @@ const COMPONENTS = {
     });
   },
   "ui.page-header": Header,
-  "ui.sheet": Sheet,
+  "ui.dialog": Dialog,
   "ui.skeleton": Skeleton,
   "ui.table": Table,
   "ui.tabs": Tabs,

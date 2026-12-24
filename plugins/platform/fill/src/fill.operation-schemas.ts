@@ -90,10 +90,13 @@ export const connectSchema = {
   required: ["type", "location"],
 } as const;
 export const disconnectSchema = { ...emptySchema, properties: { id: connectionText }, required: ["id"] } as const;
+const folderPath = { type: "string", minLength: 1, maxLength: 4096 } as const;
+export const foldersSchema = { ...emptySchema, properties: { path: folderPath } } as const;
 
 export const operationSchemas = [
   connectSchema,
   disconnectSchema,
+  foldersSchema,
   emptySchema,
   planSchema,
   runSchema,
