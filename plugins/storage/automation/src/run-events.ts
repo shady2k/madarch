@@ -10,6 +10,11 @@ const topics = {
   cancelled: "automation.run.cancelled",
 } as const;
 const progressTopic = "automation.run.progress";
+const titles = {
+  started: "Запуск автоматизации запущен",
+  finished: "Запуск автоматизации завершён",
+  cancelled: "Запуск автоматизации отменён",
+} as const;
 
 export const runEvents = [
   ...Object.entries(topics).map(([key, id]) => ({
@@ -18,7 +23,10 @@ export const runEvents = [
     eventVersion: version,
     payloadSchema: runEventPayload,
     triggerable: false,
-    locales: { en: { title: `Automation run ${key}` } },
+    locales: {
+      en: { title: `Automation run ${key}` },
+      ru: { title: titles[key as keyof typeof titles] },
+    },
   })),
   {
     slot: "event",
@@ -26,7 +34,10 @@ export const runEvents = [
     eventVersion: version,
     payloadSchema: progressEventPayload,
     triggerable: false,
-    locales: { en: { title: "Automation run progress" } },
+    locales: {
+      en: { title: "Automation run progress" },
+      ru: { title: "Ход запуска автоматизации" },
+    },
   },
 ];
 

@@ -1,3 +1,5 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
@@ -10,21 +12,17 @@ import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/s
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { DB_SCHEMA_RELATIONS, DB_SCHEMA_TABLE_FIELDS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
 import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
 import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
 import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
-import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
@@ -47,7 +45,7 @@ const BROKEN: FillProducer = {
   name: "Broken",
   capabilities: ["snapshot"],
   coverage: "full",
-  produces: ["doc.document"],
+  produces: ["org.person"],
   run: () => Promise.reject(new Error("boom")),
 };
 const ENTITIES = [
@@ -67,11 +65,11 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   subject: c.principal.id,
   revision: c.revision,
 });
-function fillGrants(tokens: readonly { name: string; version: string }[]) {
+function fillGrants(tokens: readonly { name: string; version: string }[], entPlugins: readonly Plugin[]) {
   return {
     "graph-storage-memory": { read: [], provide: [graphStorage] },
     "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-    ...Object.fromEntries(ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+    ...Object.fromEntries(entPlugins.map((pl) => [pl.manifest.id, { read: [graph], provide: pl.manifest.provides }])),
     "fill.repo": { read: [], provide: [fillRepo] },
     "fill.db-schema": { read: [], provide: [fillDbSchema] },
     "platform.fill": {
@@ -102,6 +100,7 @@ function makeKernel() {
     subscribe: () => () => {},
   };
   const [now, tokens] = [() => "2026-12-20T00:00:00.000Z", [fillRepo, fillDbSchema]];
+  const entPlugins = ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   const rk = {
     repository: repositoryKind,
     directory: directoryKind,
@@ -116,13 +115,14 @@ function makeKernel() {
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
-      ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+      ...entPlugins,
       fillOperations(host),
-      createFillRepo({ kinds: rk, relations: { moduleFolder: moduleFolderRelation } }),
-      createFillDbSchema({ kinds: dk, relations: { writesTable: writesTableRelation } }),
+      createFillRepo({ kinds: rk, relations: REPO_RELATIONS }),
+      createFillDbSchema({ kinds: dk, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
       createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),
     ],
-    grants: fillGrants(tokens),
+    grants: fillGrants(tokens, entPlugins),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
 }
 const strField = (obj: Record<string, unknown>, key: string): string => (typeof obj[key] === "string" ? obj[key] : "");

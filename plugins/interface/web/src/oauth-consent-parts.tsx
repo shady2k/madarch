@@ -1,5 +1,11 @@
 import { useState, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiFormProps, UiInputProps } from "@madarch/contract-ui";
+import type {
+  UiButtonProps,
+  UiComponentContext,
+  UiFormActionsProps,
+  UiFormProps,
+  UiInputProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export interface OAuthConsentData {
@@ -74,6 +80,7 @@ export function LoginForm({
   readonly onLogin?: ((code: string) => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Input = context.component<UiInputProps>("ui.input");
   const Button = context.component<UiButtonProps>("ui.button");
   const [code, setCode] = useState("");
@@ -93,9 +100,11 @@ export function LoginForm({
         placeholder={t("oauth-login-code")}
         autoComplete="off"
       />
-      <Button type="submit" disabled={busy || !code.trim()}>
-        {busy ? t("loading") : t("oauth-login-submit")}
-      </Button>
+      <Actions>
+        <Button type="submit" disabled={busy || !code.trim()}>
+          {busy ? t("loading") : t("oauth-login-submit")}
+        </Button>
+      </Actions>
     </Form>
   );
 }

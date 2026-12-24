@@ -1,3 +1,4 @@
+import { automationTableProps, buildRunsView, formatDate } from "./table-view.ts";
 import { WorkflowPage } from "./workflow.tsx";
 import {
   hashHref,
@@ -21,12 +22,9 @@ import {
   cancelRunError,
   EmptyState,
   fText,
-  isCancellable,
   isRuleEnabled,
-  labelOf,
   ruleDescription,
   runStatusOf,
-  runTitle,
   statusText,
   workflowTitle,
   type Bindings,
@@ -70,9 +68,6 @@ const cancelRun = (b: Bindings, page: Page) => (r: Row) => {
   const id = fText(r, b.runFields?.id);
   void page.invoke(b.operations?.run?.cancel, { id }, true, cancelRunError(b, id));
 };
-const formatDate = (raw: string) => (Number.isFinite(Date.parse(raw)) ? new Date(raw).toLocaleString() : "");
-const attentionVariants = (b: Bindings) =>
-  Object.fromEntries((b.runStatus?.attention ?? []).map((st) => [statusText(b, st).toLowerCase(), "attention"]));
 function ruleStartActions(canStart: boolean, on: boolean, pending: boolean, onStart: () => void) {
   if (!canStart) return {};
   return {
@@ -133,45 +128,6 @@ function ruleRowControls(
     };
   };
 }
-function automationTableProps(
-  b: Bindings,
-  page: Page,
-  sourceId: string,
-  entityKind: string,
-  columns: readonly string[],
-  rows: readonly Record<string, string>[],
-  rowControls: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined,
-): UiCollectionViewProps {
-  return {
-    data: {
-      format: "row-set",
-      version: "1.0.0",
-      source: { entityKind: sourceId, id: sourceId },
-      entityKind,
-      idField: "id",
-      titleField: "name",
-      total: rows.length,
-      offset: 0,
-      limit: rows.length || 1,
-      rows,
-      view: { display: "table", density: "normal", columns },
-    },
-    views: [],
-    fields: [
-      { key: "name", label: labelOf(b, "name"), format: "text", sortable: false },
-      { key: "status", label: t("result"), format: "text", sortable: false },
-      { key: columns[2] ?? "startedAt", label: t("started"), format: "text", sortable: false },
-    ],
-    state: { search: page.query, offset: 0, limit: rows.length || 1, busy: page.pending },
-    allowed: [],
-    onIntent: () => {},
-    rowControls,
-    badgeColumns: ["status"],
-    statusVariants: attentionVariants(b),
-    compact: true,
-    hideChrome: true,
-  };
-}
 function buildRulesView(
   ctx: UiComponentContext,
   b: Bindings,
@@ -197,51 +153,6 @@ function buildRulesView(
     ruleRowControls(ctx, b, page, byId),
   );
 }
-function runRowControls(
-  ctx: UiComponentContext,
-  b: Bindings,
-  page: Page,
-  byId: Map<string, Row>,
-): (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined {
-  const cancel = cancelRun(b, page);
-  const canCancel = available(ctx, b.operations?.run?.cancel);
-  return (row) => {
-    const source = byId.get(typeof row.id === "string" ? row.id : "");
-    if (!source || !canCancel || !isCancellable(b, runStatusOf(b, source))) return undefined;
-    return {
-      actions: [
-        {
-          id: "cancel",
-          label: t("cancel"),
-          disabled: page.pending,
-          variant: "outline" as const,
-          onClick: () => {
-            cancel(source);
-          },
-        },
-      ],
-    };
-  };
-}
-function buildRunsView(ctx: UiComponentContext, b: Bindings, page: Page, shown: readonly Row[]): UiCollectionViewProps {
-  const byId = new Map(shown.map((r) => [fText(r, b.runFields?.id), r]));
-  const rulesById = new Map((page.data?.rules ?? []).map((r) => [fText(r, b.ruleFields?.id), r]));
-  const rows = shown.map((row) => ({
-    id: fText(row, b.runFields?.id),
-    name: runTitle(row, rulesById.get(fText(row, b.runFields?.ruleId)), b),
-    status: statusText(b, runStatusOf(b, row)),
-    startedAt: formatDate(fText(row, b.runFields?.startedAt)),
-  }));
-  return automationTableProps(
-    b,
-    page,
-    "automation-runs",
-    "automation-run",
-    ["name", "status", "startedAt"],
-    rows,
-    runRowControls(ctx, b, page, byId),
-  );
-}
 function Items({
   ctx,
   b,
@@ -253,7 +164,7 @@ function Items({
   const viewProps =
     page.tab === "rules"
       ? buildRulesView(ctx, b, page, shown, latestRuns(runs, b))
-      : buildRunsView(ctx, b, page, shown);
+      : buildRunsView(ctx, b, page, shown, cancelRun(b, page));
   return <CollectionView {...viewProps} />;
 }
 function ListBody({

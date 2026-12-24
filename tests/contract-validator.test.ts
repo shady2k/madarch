@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import ts from "typescript";
 import { parseQueryFilter } from "../packages/contracts/object/src/index.ts";
-import { operationSchemas } from "../plugins/entity/use-case/src/update.operation-schemas.ts";
+import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
+import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { schemaKey } from "../plugins/platform/contract-validator/src/schema-key.ts";
 import { assertClosedSchema } from "../plugins/platform/contract-validator/tools/schema-profile.ts";
@@ -123,7 +124,7 @@ test("compiled assertion rejects values outside JSON without leaking details or 
       return null;
     },
   };
-  const assertInput = compile(operationSchemas[0]);
+  const assertInput = compile(entityInputs(useCaseSchema).update);
   const base = { id: "one", requestId: "one" };
   class Live {
     steps = null;

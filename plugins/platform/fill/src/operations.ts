@@ -4,6 +4,7 @@ import type * as O from "@madarch/contract-operations";
 import {
   emptySchema,
   planSchema,
+  statusSchema,
   runRootSchema,
   runSchema,
   runConnectedSchema,
@@ -157,8 +158,8 @@ export function buildFillProvider(
       "fill.status",
       "Read fill status for current graph",
       FILL_LOC.status,
-      emptySchema,
-      (_r, c) => svc.status(scopeOf(c).graphId),
+      statusSchema,
+      (r, c) => svc.status(scopeOf(c).graphId, isRec(r) ? pick(r, ["runId"], cStr).runId : undefined),
       true,
     ),
   ];

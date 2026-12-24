@@ -37,6 +37,7 @@ export const schema = {
   relations: {
     out: ["partOf", "constrains", "state-belongs-to-machine"],
     in: ["hasPart", "transition-from", "transition-to"],
+    managed: ["transition-from", "transition-to"],
     endpoints: {
       "state-belongs-to-machine": [["state"], ["state-machine"]],
       "transition-from": [["transition"], ["state"]],

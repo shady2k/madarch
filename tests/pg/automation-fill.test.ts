@@ -91,6 +91,10 @@ void test(
             status: "complete",
             totalTokens: 12,
           });
+          const status = (await ops.invoke("fill.status", { runId: run.runId })) as {
+            report?: { status?: string };
+          };
+          assert.equal(status.report?.status, "completed");
           const { items } = (await ops.invoke("events.list", { topic: "operation.receipt" })) as {
             items: Array<{ payload: Record<string, unknown> }>;
           };

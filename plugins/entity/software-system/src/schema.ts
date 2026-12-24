@@ -17,7 +17,8 @@ export const schema = {
   key: ["name"],
   relations: {
     out: ["hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],
-    in: ["hasPart", "software-system.contains", "describes", "documents"],
+    in: ["hasPart", "software-system.contains", "describes", "documents", "doc.use-case-system"],
+    keyOnly: ["doc.use-case-system"],
     endpoints: {
       "software-system.contains": [["software-system"], ["software-system"]],
       "architecture.serves-domain": [["software-system", "component"], ["domain"]],

@@ -63,6 +63,9 @@ const lookup = createComponentLookup(
     ["ui.dialog", { render: Dialog, framework: "react" as const }],
     ["ui.choice-menu", { render: ChoiceStub, framework: "react" as const }],
     ["ui.field-label", { render: Form, framework: "react" as const }],
+    ["ui.form-actions", { render: Form, framework: "react" as const }],
+    ["ui.form-layout", { render: Form, framework: "react" as const }],
+    ["ui.form-field", { render: Form, framework: "react" as const }],
     ["ui.filter-bar", { render: FilterBar, framework: "react" as const }],
     ["ui.form", { render: Form, framework: "react" as const }],
     ["ui.icon", { render: Icon, framework: "react" as const }],
@@ -109,6 +112,7 @@ const kindOp: OperationDescriptor = {
 const ops: OperationDescriptor[] = [
   { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
   { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+  { name: "automation.run.get", owner: "automation-operations", description: "Read run" },
   { name: "automation.run.start", owner: "automation-operations", description: "Start" },
   { name: "automation.rule.update", owner: "automation-operations", description: "Update" },
   { name: "automation.schedule.preview", owner: "automation-operations", description: "Preview" },

@@ -5,11 +5,13 @@ import type { Plugin } from "@madarch/plugin-api";
 import { emptySchema } from "./dev-workspace.operation-schemas.ts";
 import { DEV_WORKSPACE_PRESET, devWorkspace } from "./preset.ts";
 import { seedOp, type PresetRuntime } from "./seed-op.ts";
+import type { SeedRelations } from "./seed-data.ts";
 
 export { DEV_WORKSPACE_PRESET, devWorkspace };
 
 interface DevWorkspaceOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
+  readonly relations: SeedRelations;
   readonly maxPages?: number;
   readonly pageSize?: number;
 }
@@ -43,6 +45,7 @@ export function createDevWorkspace(options: DevWorkspaceOptions): Plugin {
       const rt: PresetRuntime = {
         backend,
         resolveScope: options.resolveScope,
+        relations: Object.freeze({ ...options.relations }),
         lifecycle: lifecycle.signal,
         maxPages,
         pageSize,
