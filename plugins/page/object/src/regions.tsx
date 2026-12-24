@@ -1,4 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
+import { enumLabel } from "@madarch/contract-i18n";
 import {
   provenanceProps,
   type JsonValue,
@@ -98,12 +99,17 @@ function propertyItems(p: PropertiesProps) {
   const technical: PropertyItem[] = [];
   for (const [key, value] of Object.entries(p.model.properties)) {
     if (p.excludedFields?.has(key)) continue;
+    const rule = p.model.schema.fieldRules[key];
+    const displayValue =
+      typeof value === "string" && rule?.values?.includes(value)
+        ? enumLabel(p.binding.owner, p.binding.collection.locales, value)
+        : safeText(value);
     const item = {
       id: key,
       label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
-      value: safeText(value),
+      value: displayValue,
     };
-    if (p.model.schema.fieldRules[key]?.technical) technical.push({ ...item, value: technicalValue(p, item, value) });
+    if (rule?.technical) technical.push({ ...item, value: technicalValue(p, item, value) });
     else primary.push(item);
   }
   return { primary, technical };

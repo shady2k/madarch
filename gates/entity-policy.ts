@@ -4,7 +4,7 @@ const extendedEntities =
   );
 const entityDir = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 const entityNames = [
-  ..."Module File Directory Symbol Table Database Repository Service Requirement UseCase Milestone OpenQuestion Rule GlossaryTerm Person Block Document Environment Deployment Host".split(
+  ..."Module File Directory Symbol Table Database Repository Service Requirement UseCase Milestone OpenQuestion Rule GlossaryTerm Account Person Block Document Environment Deployment Host".split(
     " ",
   ),
   ...extendedEntities,
@@ -28,9 +28,9 @@ const viewEntitySpecs = (contracts: string, runtime: string) =>
   );
 
 const WITH_KIND = new Set(
-  "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
+  "Repository Directory File Module Symbol Account Person Document GlossaryTerm Database Table Commit".split(" "),
 );
-const WITH_UI = new Set(["Milestone", "Person"]);
+const WITH_UI = new Set(["Milestone", "Account", "Person"]);
 const REACT_DEP: Record<string, string> = { react: "19.3.0" };
 const NO_DEP: Record<string, string> = {};
 

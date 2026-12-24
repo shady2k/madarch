@@ -41,6 +41,7 @@ export const schema = {
       "code.directory-repository",
       "code.database-repository",
       "code.contract-repository",
+      "commit",
     ],
     keyOnly: [
       "code.file-repository",
