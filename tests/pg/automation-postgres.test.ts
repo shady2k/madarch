@@ -17,7 +17,7 @@ async function withAutomation(fn: (store: AutomationStore) => Promise<void>) {
     plugins: [createPostgres({ connectionString: PG_URL }), createPostgresAutomationStorage()],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage.name], provide: [automationStore.name] },
+      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
     },
   });
   try {

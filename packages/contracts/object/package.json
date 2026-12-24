@@ -2,6 +2,9 @@
   "name": "@madarch/contract-object",
   "private": true,
   "type": "module",
+  "dependencies": {
+    "@madarch/plugin-api": "workspace:*"
+  },
   "exports": {
     ".": "./src/index.ts"
   }

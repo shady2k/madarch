@@ -29,7 +29,7 @@ export function createFillDbSchema(options: FillDbSchemaOptions): Plugin {
   };
   Object.freeze(producer);
   return {
-    manifest: { id: "fill.db-schema", requires: [], provides: [fillDbSchema.name] },
+    manifest: { version: "0.1.0", id: "fill.db-schema", requires: [], provides: [fillDbSchema] },
     setup(ctx) {
       ctx.provide(fillDbSchema, producer);
     },

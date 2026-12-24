@@ -1,7 +1,17 @@
-import { useId, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type AnchorHTMLAttributes,
+  type ButtonHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   type UiButtonProps,
   type UiButtonSize,
+  type UiIconProps,
+  type UiInputProps,
   type UiButtonVariant,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
@@ -9,6 +19,7 @@ import { buildButtonClassName, isCurrentAria } from "./styles.ts";
 
 function stripCustomProps(raw: UiButtonProps) {
   const {
+    copyValue: _copy,
     variant: _v,
     size: _s,
     fit: _f,
@@ -25,7 +36,7 @@ function stripCustomProps(raw: UiButtonProps) {
     ref: _ref,
     ...rest
   } = raw;
-  void [_v, _s, _f, _d, _dr, _c, _t, _ad, _href, _ref];
+  void [_copy, _v, _s, _f, _d, _dr, _c, _t, _ad, _href, _ref];
   return { children, type, target, rel, rest };
 }
 
@@ -102,9 +113,65 @@ function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButto
   );
 }
 
+async function writeClipboard(value: string, field: HTMLInputElement | null): Promise<boolean> {
+  const clipboard = (navigator as { readonly clipboard?: Clipboard }).clipboard;
+  if (clipboard) {
+    try {
+      await clipboard.writeText(value);
+      return true;
+    } catch {
+      // Plain HTTP or denied Clipboard API: try selection-based copy.
+    }
+  }
+  return field !== null && copySelection(field);
+}
+
+function copySelection(field: HTMLInputElement): boolean {
+  const focused = document.activeElement;
+  const legacy: { execCommand?: (command: "copy") => boolean } = document;
+  try {
+    field.select();
+    return legacy.execCommand?.("copy") ?? false;
+  } catch {
+    return false;
+  } finally {
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }
+}
+
+function CopyButton({
+  context,
+  raw,
+}: {
+  readonly context: UiReactComponentProps<UiButtonProps>["context"];
+  readonly raw: UiButtonProps & { readonly copyValue: string };
+}): ReactElement {
+  const reasonId = useId();
+  const [copied, setCopied] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const props = {
+    ...raw,
+    children: <Icon name={copied === raw.copyValue ? "check" : "copy"} size={12} />,
+    onClick: () => {
+      void writeClipboard(raw.copyValue, field.current).then((ok) => {
+        setCopied(ok ? raw.copyValue : undefined);
+      });
+    },
+  };
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <>
+      {renderControl(resolveState(props, reasonId), stripCustomProps(props), props)}
+      <Input ref={field} className="sr-only" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
+    </>
+  );
+}
+
 export default function ButtonPlugin({ context, props }: UiReactComponentProps<UiButtonProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiButtonProps;
   const reasonId = useId();
+  if (raw.copyValue !== undefined) return <CopyButton context={context} raw={{ ...raw, copyValue: raw.copyValue }} />;
   const state = resolveState(raw, reasonId);
   const stripped = stripCustomProps(raw);
   return (

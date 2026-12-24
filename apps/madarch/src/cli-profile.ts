@@ -5,8 +5,8 @@ import { join } from "node:path";
 const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "madarch", "cli-profiles");
 type Profile = { origin: string; token: string; expiresAt: string };
 
-export async function readProfile(): Promise<Profile | undefined> {
-  const file = Bun.file(join(configDir(), "active.json"));
+export async function readProfile(adapter: "cli" | "mcp" = "cli"): Promise<Profile | undefined> {
+  const file = Bun.file(join(configDir(), adapter === "cli" ? "active.json" : "mcp.json"));
   if (!(await file.exists())) return undefined;
   const value = (await file.json()) as Partial<Profile> | null;
   if (typeof value?.origin !== "string" || typeof value.token !== "string" || typeof value.expiresAt !== "string")
@@ -14,7 +14,7 @@ export async function readProfile(): Promise<Profile | undefined> {
   return { origin: serverOrigin(value.origin), token: value.token, expiresAt: value.expiresAt };
 }
 
-export async function saveProfile(profile: Profile) {
+export async function saveProfile(profile: Profile, adapter: "cli" | "mcp" = "cli") {
   const dir = configDir();
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const temp = join(dir, `.profile-${crypto.randomUUID()}`);
@@ -25,7 +25,7 @@ export async function saveProfile(profile: Profile) {
     } finally {
       await file.close();
     }
-    await fs.rename(temp, join(dir, "active.json"));
+    await fs.rename(temp, join(dir, adapter === "cli" ? "active.json" : "mcp.json"));
   } finally {
     await fs.rm(temp, { force: true });
   }

@@ -9,7 +9,7 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 const slot: ServiceToken<string> = { name: "example.slot", version: "1.0.0" };
 function contribution(value: string, extra?: Plugin["setup"]): Plugin {
   return {
-    manifest: { id: "contribution", requires: [], provides: [slot] },
+    manifest: { version: "0.1.0", id: "contribution", requires: [], provides: [slot] },
     setup(ctx) {
       ctx.provide(slot, value);
       return extra?.(ctx);
@@ -24,7 +24,7 @@ function httpFixture() {
   let starts = 0;
   let stops = 0;
   const web: Plugin = {
-    manifest: { id: "fixture-web", requires: [], optional: [slot], provides: [] },
+    manifest: { version: "0.1.0", id: "fixture-web", requires: [], optional: [slot], provides: [] },
     setup(ctx) {
       ctx.effect(() => {
         starts++;
@@ -110,7 +110,7 @@ void test("hot replacement preserves the listener and in-flight HTTP request", a
 void test("recovery reactivates a required consumer blocked by an unavailable slot", async () => {
   let setups = 0;
   const dependent: Plugin = {
-    manifest: { id: "dependent", requires: [slot], provides: [] },
+    manifest: { version: "0.1.0", id: "dependent", requires: [slot], provides: [] },
     setup(ctx) {
       assert.equal(ctx.get(slot), "restored");
       setups++;

@@ -16,6 +16,8 @@ export interface UiHtmlProps {
   readonly "aria-describedby"?: string;
   readonly "aria-hidden"?: UiAriaBool;
   readonly "aria-expanded"?: UiAriaBool;
+  readonly "aria-checked"?: UiAriaBool;
+  readonly "aria-busy"?: UiAriaBool;
   readonly "aria-pressed"?: UiAriaBool;
   readonly "aria-selected"?: UiAriaBool;
   readonly "aria-controls"?: string;
@@ -50,9 +52,14 @@ interface UiButtonCommonProps extends UiHtmlProps {
 }
 export type UiButtonProps = UiButtonCommonProps &
   (
-    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement> }
-    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement> }
+    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement>; readonly copyValue?: never }
+    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement>; readonly copyValue?: string }
   );
+
+export interface UiDisclosureProps {
+  readonly label: string;
+  readonly children?: unknown;
+}
 
 export interface UiSkeletonProps {
   readonly label: string;
@@ -86,17 +93,28 @@ export interface UiBadgeProps extends UiHtmlProps {
   readonly ref?: UiRef<HTMLSpanElement>;
 }
 export interface UiInputChangeEvent {
-  readonly target: { readonly value: string };
+  readonly target: { readonly value: string; readonly checked?: boolean };
   readonly currentTarget: { readonly value: string };
 }
 
-export type UiInputType = "text" | "search" | "email" | "password" | "number" | "url" | "tel";
+export type UiInputType =
+  | "text"
+  | "search"
+  | "email"
+  | "password"
+  | "number"
+  | "url"
+  | "tel"
+  | "datetime-local"
+  | "time"
+  | "checkbox";
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;
   readonly name?: string;
   readonly value?: string;
   readonly defaultValue?: string;
+  readonly checked?: boolean;
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;

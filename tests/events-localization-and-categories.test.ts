@@ -1,0 +1,247 @@
+import "./dom.ts";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
+import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
+import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
+import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
+import Form from "../plugins/ui/form/src/browser.tsx";
+import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import EventsView from "../plugins/page/logs/src/events.tsx";
+import { SharedReact } from "./ui-platform-widgets.ts";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const lookup = createComponentLookup(
+  new Map([
+    ["ui.alert", { render: AlertPlugin, framework: "react" }],
+    ["ui.badge", { render: BadgePlugin, framework: "react" }],
+    ["ui.button", { render: ButtonPlugin, framework: "react" }],
+    ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
+    ["ui.icon", { render: IconPlugin, framework: "react" }],
+    ["ui.input", { render: InputPlugin, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: TableView, framework: "react" }],
+    ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
+    ["ui.field-label", { render: Form, framework: "react" }],
+    ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
+  ]),
+);
+
+const OPS = [
+  {
+    name: "events.list",
+    owner: "events-operations",
+    description: "List events",
+    locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
+  },
+  {
+    name: "events.catalog",
+    owner: "events-operations",
+    description: "Event catalog",
+    locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
+  },
+  {
+    name: "automation.run.list",
+    owner: "automation-run-operations",
+    description: "List automation runs",
+    locales: { en: { title: "List automation runs" }, ru: { title: "Список запусков автоматизации" } },
+  },
+  {
+    name: "translation.run",
+    owner: "translation",
+    description: "Run translation",
+    locales: { en: { title: "Run translation" }, ru: { title: "Запуск перевода" } },
+  },
+  {
+    name: "fill.run",
+    owner: "fill",
+    description: "Run fill",
+    locales: { en: { title: "Run fill" }, ru: { title: "Запуск заполнения" } },
+  },
+];
+
+const ITEMS = [
+  {
+    seq: 1,
+    id: "e1",
+    topic: "operation.receipt",
+    entityType: "automation.run",
+    entityId: "run-1",
+    actor: "local",
+    summary: "translation.run (committed)",
+    occurredAt: "2026-12-23T10:00:00Z",
+    payload: { operation: "translation.run", outcome: "committed", actorId: "local" },
+  },
+  {
+    seq: 2,
+    id: "e2",
+    topic: "operation.receipt",
+    entityType: "automation.run",
+    entityId: "run-2",
+    actor: "local",
+    summary: "translation.run (failed)",
+    occurredAt: "2026-12-23T10:01:00Z",
+    payload: { operation: "translation.run", outcome: "failed", actorId: "local" },
+  },
+  {
+    seq: 3,
+    id: "e3",
+    topic: "operation.receipt",
+    entityType: "automation.run",
+    entityId: "run-3",
+    actor: "local",
+    summary: "fill.run (denied)",
+    occurredAt: "2026-12-23T10:02:00Z",
+    payload: { operation: "fill.run", outcome: "denied", actorId: "local" },
+  },
+  {
+    seq: 4,
+    id: "e4",
+    topic: "graph.supported",
+    entityId: "node:1",
+    summary: "supported fact",
+    occurredAt: "2026-12-23T10:03:00Z",
+  },
+  {
+    seq: 5,
+    id: "e5",
+    topic: "graph.revoked",
+    entityId: "node:2",
+    summary: "revoked fact",
+    occurredAt: "2026-12-23T10:04:00Z",
+  },
+  {
+    seq: 6,
+    id: "e6",
+    topic: "entity.created",
+    entityType: "task",
+    entityId: "t-1",
+    summary: "Visible Task",
+    occurredAt: "2026-12-23T10:05:00Z",
+  },
+];
+
+const CATALOG = [
+  {
+    topic: "operation.receipt",
+    owner: "operation-receipts",
+    triggerable: false,
+    locales: { en: { title: "Operation" }, ru: { title: "Операция" } },
+  },
+  {
+    topic: "graph.supported",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Fact recorded" }, ru: { title: "Факт записан" } },
+  },
+  {
+    topic: "graph.revoked",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Fact retracted" }, ru: { title: "Факт отозван" } },
+  },
+  {
+    topic: "entity.created",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Created" }, ru: { title: "Создано" } },
+  },
+];
+const flush = () => new Promise((r) => setTimeout(r, 20));
+async function mount(): Promise<HTMLElement> {
+  const invoke: UiComponentContext["invoke"] = (name, input) => {
+    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
+    const { category } = input as { category: string };
+    return Promise.resolve({
+      items:
+        category === "errors"
+          ? ITEMS.filter((item) => item.payload && ["failed", "denied"].includes(item.payload.outcome))
+          : ITEMS,
+    });
+  };
+  let el: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    el = mountReactComponent(EventsView, {
+      instanceId: "ev-loc",
+      componentId: "page.events",
+      operations: OPS,
+      invoke,
+      signal: new AbortController().signal,
+      renderBlock: () => document.createElement("div"),
+      renderComponent: () => Promise.resolve(document.createElement("div")),
+      component: lookup,
+    });
+    await flush();
+  });
+  assert.ok(el);
+  return el;
+}
+
+const clickByText = async (el: HTMLElement, re: RegExp) => {
+  const btn = [...el.querySelectorAll("button")].find((b) => re.test(b.textContent));
+  assert.ok(btn, `Expected button matching ${String(re)}`);
+  await SharedReact.act(() => {
+    btn.click();
+  });
+};
+
+async function assertRussianFeed() {
+  localStorage.setItem("madarch.language", "ru");
+  await bootLocalization({});
+  const ru = await mount();
+  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Автор"));
+  assert.ok(ru.textContent.includes("Visible Task"));
+  assert.ok(ru.textContent.includes("Запуск перевода"));
+  assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /[!]Ошибка/i);
+  assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
+  assert.ok(ru.textContent.includes("Операция"));
+  assert.ok(ru.textContent.includes("Запуск автоматизации"));
+  assert.ok(ru.textContent.includes("Локально"));
+  assert.doesNotMatch(ru.textContent, /translation\.run \(committed\)/);
+  assert.doesNotMatch(ru.textContent, /Запуск перевода \(выполнено\)/);
+  assert.doesNotMatch(ru.textContent, /operation\.receipt/);
+  assert.doesNotMatch(ru.textContent, /automation\.run/);
+  await clickByText(ru, /^Только ошибки$/);
+  assert.doesNotMatch(ru.textContent, /Visible Task/);
+  await clickByText(ru, /^Все$/);
+  assert.match(ru.textContent, /Visible Task/);
+}
+
+async function assertEnglishFeed() {
+  localStorage.setItem("madarch.language", "en");
+  await bootLocalization({});
+  const en = await mount();
+  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Author"));
+  assert.match(en.textContent, /Run translation.*failed/is);
+  assert.match(en.textContent, /Run fill.*denied/is);
+  assert.ok(en.textContent.includes("Operation"));
+  assert.ok(en.textContent.includes("Automation run"));
+  assert.ok(en.textContent.includes("Local"));
+  assert.doesNotMatch(en.textContent, /Run translation \(committed\)/);
+}
+
+void test("EventsView localizes receipts, outcomes, actors, system types and filters categories (ru/en)", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  try {
+    await assertRussianFeed();
+    await assertEnglishFeed();
+  } finally {
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
+  }
+});

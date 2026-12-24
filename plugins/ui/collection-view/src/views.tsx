@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { localization } from "@madarch/contract-i18n";
 import {
   text,
   type JsonValue,
@@ -138,12 +139,50 @@ interface ContentProps {
   readonly onSort: (field: string) => void;
 }
 
+function rowControlProps(raw: ContentProps["raw"]) {
+  return {
+    ...(raw.rowControls ? { rowControls: raw.rowControls } : {}),
+    ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
+    ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
+    ...(raw.statusIcons ? { statusIcons: true } : {}),
+    ...(raw.statusVariants ? { statusVariants: raw.statusVariants } : {}),
+    ...(raw.compact ? { compact: true } : {}),
+  };
+}
+
+function tableTitleField(titleField: string | undefined, columns: readonly string[]): string | undefined {
+  return titleField && columns.includes(titleField) ? titleField : undefined;
+}
+
+function daySeparators(rows: readonly Row[], field: string): readonly (string | null)[] {
+  const format = new Intl.DateTimeFormat(localization()?.language() || undefined, { dateStyle: "long" });
+  let last: string | undefined;
+  return rows.map((row) => {
+    const raw = text(row[field]);
+    const ms = Date.parse(raw);
+    const label = Number.isFinite(ms) ? format.format(ms) : raw || t("ungrouped");
+    if (label === last) return null;
+    last = label;
+    return label;
+  });
+}
+
 function TableSlot(p: ContentProps): ReactElement {
   const Table = p.context.component("ui.table");
   const { raw, settings } = p;
+  const { entityKind, titleField } = raw.data;
+  const onOpen =
+    entityKind && raw.allowed.includes("open")
+      ? (id: string) => {
+          raw.onIntent({ kind: "open", ref: { entityKind, id } });
+        }
+      : undefined;
   return (
     <Table
       rows={raw.data.rows}
+      separators={raw.groupByDay ? daySeparators(raw.data.rows, raw.groupByDay) : undefined}
+      titleField={tableTitleField(titleField, p.columns)}
+      onOpen={onOpen}
       columns={p.columns}
       columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
       idField={raw.data.idField ?? "id"}
@@ -152,6 +191,7 @@ function TableSlot(p: ContentProps): ReactElement {
       sort={settings.sort}
       sortableColumns={raw.fields.filter((f) => f.sortable).map((f) => f.key)}
       onSort={raw.allowed.includes("preview") ? p.onSort : undefined}
+      {...rowControlProps(raw)}
     />
   );
 }

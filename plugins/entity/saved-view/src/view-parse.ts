@@ -8,42 +8,33 @@ type Data = Readonly<Record<string, unknown>>;
 const isRec = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-function parseSourceRef(raw: unknown): ObjectRef {
-  if (!isRec(raw)) throw new Error("Invalid source ref");
-  const [entityKind, id] = [nonEmpty(raw["entityKind"]), nonEmpty(raw["id"])];
-  if (!entityKind || !id) throw new Error("Invalid source ref");
-  return { entityKind, id };
-}
+export const normalizeSource = ({ entityKind, id }: ObjectRef): ObjectRef => ({
+  entityKind: entityKind.trim(),
+  id: id.trim(),
+});
 
-export function parseListInput(raw: unknown): { readonly source: ObjectRef } {
-  if (!isRec(raw)) throw new Error("Expected object");
-  return { source: parseSourceRef(raw["source"]) };
-}
+type SaveInput = {
+  source: ObjectRef;
+  title: string;
+  settings: ViewSpec;
+  id?: string;
+  key?: string;
+  requestId?: string;
+  expectedVersion?: number;
+  isDefault?: boolean;
+};
 
-function parseExpectedVersion(raw: unknown): number | undefined {
-  if (raw === undefined) return undefined;
-  if (typeof raw !== "number" || !Number.isSafeInteger(raw) || raw < 1) throw new Error("Invalid expectedVersion");
-  return raw;
-}
-
-export function parseSaveInput(raw: unknown) {
-  if (!isRec(raw)) throw new Error("Expected object");
-  const source = parseSourceRef(raw["source"]);
-  const title = nonEmpty(raw["title"]);
-  const settings = parseViewSpec(raw["settings"]);
-  if (!title || !settings) throw new Error("Invalid saved view input");
+export function normalizeSaveInput(raw: SaveInput) {
   return {
-    source,
-    title,
-    settings,
-    id: nonEmpty(raw["id"]),
-    key: nonEmpty(raw["key"]),
-    requestId: nonEmpty(raw["requestId"]) ?? `sv-${crypto.randomUUID()}`,
-    expectedVersion: parseExpectedVersion(raw["expectedVersion"]),
-    isDefault: raw["isDefault"] === true,
+    ...raw,
+    source: normalizeSource(raw.source),
+    title: raw.title.trim(),
+    id: nonEmpty(raw.id),
+    key: nonEmpty(raw.key),
+    requestId: nonEmpty(raw.requestId) ?? `sv-${crypto.randomUUID()}`,
+    isDefault: raw.isDefault ?? false,
   };
 }
-
 function findSourceDetail(reads: readonly OperationDescriptor[], entityKind: string) {
   const listDesc = reads.find((d) => d.entityKind === entityKind && d.collection?.detail !== undefined);
   const detail = listDesc?.collection?.detail;
