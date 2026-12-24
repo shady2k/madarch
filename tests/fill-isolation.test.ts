@@ -45,7 +45,7 @@ interface RunEnvelope {
 const BROKEN: FillProducer = {
   id: "broken",
   name: "Broken",
-  mode: "deterministic",
+  capabilities: ["snapshot"],
   coverage: "full",
   produces: ["doc.document"],
   run: () => Promise.reject(new Error("boom")),

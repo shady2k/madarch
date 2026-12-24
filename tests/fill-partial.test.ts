@@ -26,7 +26,7 @@ const ev = (p: string) => ({
 const twoProducer = (bad: boolean): FillProducer => ({
   id: "two",
   name: "Two",
-  mode: "deterministic",
+  capabilities: ["snapshot"],
   coverage: "full",
   produces: [repositoryKind],
   run: () =>

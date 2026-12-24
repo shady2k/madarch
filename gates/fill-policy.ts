@@ -4,7 +4,7 @@ const SW = "plugins/source/worktree";
 const CF = "packages/contracts/fill";
 const FP = "packages/fill-plan";
 const FP_S =
-  "ExecResult,AnyProducer,sortProducers,describeProducer,selectProducers,buildPlan,splitIntents,resolveFillOutcome,WriteTracker,makeTracker,noteProblem,recordWriteOutcome,buildProducerReport,failProducerResult,createRunAcc,recordExecResult,buildRunReport,addUsage";
+  "ExecResult,AnyProducer,DagPlanOptions,zeroCounters,sumCounters,describeProducer,selectProducers,checkAiRequirement,buildDagPlan,buildPlan,splitIntents,resolveFillOutcome,WriteTracker,makeTracker,noteProblem,recordWriteOutcome,buildProducerReport,failProducerResult,createRunAcc,recordExecResult,buildRunReport,addUsage";
 const CA = "packages/contracts/ai";
 const [PF, FR, FM, FD] = [
   "plugins/platform/fill",
@@ -15,7 +15,7 @@ const [PF, FR, FM, FD] = [
 const EX = "plugins/platform/source-excerpt";
 const FA = "plugins/fill/agent";
 const CF_S =
-  "FillMode,FillCoverage,FillOutcome,FillSource,FillEvidence,FillBudget,FillScope,FillOwnerRef,FillEntityIntent,FillRelationIntent,FillIntent,FillProblem,FillBatch,FillProducerInput,FillProducerContext,FillProducer,FillAgentCitation,FillAgentFact,FillAgentProposal,FillAgentTask,FillAgentParseResult,FillAgentProducer,FillProducerDescriptor,FillPlanStep,FillPlan,FillProducerReport,FillRunInput,FillRunReport,FillStatus,FillService,fill,fillReportStatus";
+  "FillCoverage,FillCapability,FillOutcome,FillPlanNodeReason,FillPlanNodeStatus,FillLogLevel,FillSource,FillEvidence,FillBudget,FillScope,FillOwnerRef,FillCounters,FillUsageByModel,FillUsage,FillSourceRevision,FillRunActions,FillEntityIntent,FillRelationIntent,FillIntent,FillProblem,FillBatch,FillProducerInput,FillProducerContext,FillProducer,FillAgentCitation,FillAgentFact,FillAgentProposal,FillAgentTask,FillAgentParseResult,FillAgentProducer,FillProducerDescriptor,FillPlanNode,FillPlanDiagnostic,FillAiBlock,FillPlan,FillLogEntry,FillPlanEvent,FillProducerReport,FillRunInput,FillRunReport,FillStatus,FillService,fill,requiresAiProducer,fillReportStatus";
 const digestModules = new Set([`${FR}/src/git.ts`, `${FD}/src/files.ts`]);
 
 export const FILL_APP_INT = `${PF},${EX},${FR},${FM},${FD},${FA},${CF},${CS},${SG},${SW}`;

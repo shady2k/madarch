@@ -1,8 +1,11 @@
 import type { SourceSnapshot } from "@madarch/contract-source";
 import type { ServiceToken } from "@madarch/plugin-api";
-export type FillMode = "deterministic" | "agent";
 export type FillCoverage = "full" | "gaps";
+export type FillCapability = "snapshot" | "ai" | "graph.read";
 export type FillOutcome = "committed" | "rolled_back" | "unknown";
+export type FillPlanNodeReason = "selected" | "dependency" | "gap" | "split";
+export type FillPlanNodeStatus = "pending" | "waiting" | "running" | "done" | "skipped" | "failed";
+export type FillLogLevel = "debug" | "info" | "warn" | "error";
 type Row = Readonly<Record<string, unknown>>;
 type Ss = readonly string[];
 type Status = "completed" | "partial" | "failed" | "cancelled";
@@ -30,6 +33,39 @@ export type FillEvidence = {
 export type FillBudget = { readonly maxTurns?: number; readonly maxTokens?: number; readonly timeoutMs?: number };
 export type FillScope = { readonly graphId: string; readonly subject: string; readonly revision: string };
 export type FillOwnerRef = { readonly ref: string; readonly kind: string; readonly where: Row };
+export type FillCounters = {
+  readonly created: number;
+  readonly updated: number;
+  readonly deleted: number;
+  readonly fresh: number;
+  readonly skipped: number;
+  readonly errors: number;
+  readonly needsReview: number;
+};
+export type FillUsageByModel = {
+  readonly providerId: string;
+  readonly modelId: string;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly cacheReadTokens: number | null;
+  readonly cacheWriteTokens: number | null;
+  readonly totalTokens: number | null;
+  readonly status: "complete" | "partial" | "unknown";
+};
+export type FillUsage = {
+  readonly status: "complete" | "partial" | "unknown";
+  readonly totalTokens: number | null;
+  readonly byModel?: readonly FillUsageByModel[];
+  readonly budget?: { readonly maxTokens?: number };
+  readonly cost?: number | null;
+};
+export type FillSourceRevision = {
+  readonly id: string;
+  readonly kind: string;
+  readonly label?: string;
+  readonly revision: string;
+};
+export type FillRunActions = { readonly stop: boolean; readonly retry: boolean; readonly retrySelected: boolean };
 export type FillEntityIntent = Ev & {
   readonly intent: "entity";
   readonly ref: string;
@@ -79,22 +115,23 @@ export type FillProducerContext = {
   readonly availableKinds?: ReadonlySet<string>;
   readonly now: () => string;
 };
-export interface FillProducer {
+type ProducerBase = {
   readonly id: string;
   readonly name: string;
-  readonly mode: FillMode;
   readonly coverage: FillCoverage;
   readonly produces: Ss | "*";
   readonly reads?: Ss;
+  readonly dependsOn?: Ss;
+  readonly capabilities?: readonly FillCapability[];
+  readonly requiresAi?: boolean;
+};
+export interface FillProducer extends ProducerBase {
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
 }
 export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
 export type FillAgentFact = Omit<FillEntityIntent, keyof Ev> | Omit<FillRelationIntent, keyof Ev>;
 export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
-export type FillAgentTask = {
-  readonly instructions: string;
-  readonly initialMessage: string;
-};
+export type FillAgentTask = { readonly instructions: string; readonly initialMessage: string };
 export type FillAgentParseResult =
   | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
   | { readonly ok: false; readonly error: string };
@@ -115,16 +152,78 @@ type AgentSessionOut = {
   };
   finish(): FillBatch;
 };
-export interface FillAgentProducer extends Omit<FillProducer, "mode" | "run"> {
-  readonly mode: "agent";
+export interface FillAgentProducer extends ProducerBase {
   createSession(input: AgentSessionIn): Promise<AgentSessionOut>;
 }
-export type FillProducerDescriptor = Omit<FillProducer, "run"> & Ks;
-export type FillPlanStep = FillProducerDescriptor & { readonly order: number };
-export type FillPlan = Ks & { readonly steps: readonly FillPlanStep[]; readonly skipped: Ss };
+export type FillProducerDescriptor = ProducerBase & Ks;
+export type FillPlanNode = {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: string;
+  readonly unit: string;
+  readonly pluginId: string;
+  readonly pluginName: string;
+  readonly dependsOn: Ss;
+  readonly parentId?: string;
+  readonly reason: FillPlanNodeReason;
+  readonly status: FillPlanNodeStatus;
+  readonly requiresAi?: boolean;
+  readonly summary?: string;
+  readonly error?: string;
+  readonly skipReason?: string;
+  readonly counters: FillCounters;
+};
+export type FillPlanDiagnostic = {
+  readonly code:
+    | "cycle"
+    | "unknown_dependency"
+    | "coverage_conflict"
+    | "requires_ai"
+    | "unsupported_kind"
+    | "unknown_producer";
+  readonly message: string;
+  readonly chain?: Ss;
+  readonly kind?: string;
+  readonly producerIds?: Ss;
+  readonly nodeId?: string;
+};
+export type FillAiBlock = { readonly message: string; readonly nodeIds: Ss; readonly actions: Ss };
+export type FillPlan = Ks & {
+  readonly nodes: readonly FillPlanNode[];
+  readonly producers: readonly FillProducerDescriptor[];
+  readonly skipped: Ss;
+  readonly diagnostics: readonly FillPlanDiagnostic[];
+  readonly blockedByAi?: FillAiBlock;
+};
+export type FillLogEntry = {
+  readonly id: string;
+  readonly sequence: number;
+  readonly runId: string;
+  readonly nodeId?: string;
+  readonly at: string;
+  readonly level: FillLogLevel;
+  readonly source: string;
+  readonly message: string;
+  readonly detail?: unknown;
+};
+export type FillPlanEvent =
+  | {
+      readonly version: "1.0.0";
+      readonly type: "plan.initialized";
+      readonly runId: string;
+      readonly nodes: readonly FillPlanNode[];
+      readonly diagnostics?: readonly FillPlanDiagnostic[];
+    }
+  | {
+      readonly version: "1.0.0";
+      readonly type: "plan.updated";
+      readonly runId: string;
+      readonly nodes: readonly FillPlanNode[];
+    }
+  | { readonly version: "1.0.0"; readonly type: "node.updated"; readonly runId: string; readonly node: FillPlanNode }
+  | { readonly version: "1.0.0"; readonly type: "log"; readonly runId: string; readonly entry: FillLogEntry };
 export interface FillProducerReport {
   readonly producerId: string;
-  readonly mode: FillMode;
   readonly coverage: FillCoverage;
   readonly status: Status;
   readonly nodes: number;
@@ -136,11 +235,10 @@ export interface FillProducerReport {
 export type FillRunInput = FillProducerInput & {
   readonly scope: FillScope;
   readonly producers?: Ss;
-  readonly mode?: FillMode;
   readonly kinds?: Ss;
 };
 export interface FillRunReport {
-  readonly usage?: { readonly status: "complete" | "partial" | "unknown"; readonly totalTokens: number | null };
+  readonly usage?: FillUsage;
   readonly runId: string;
   readonly status: Status;
   readonly commitSha: string;
@@ -152,15 +250,25 @@ export interface FillRunReport {
   readonly finishedAt: string;
   readonly producers: readonly FillProducerReport[];
   readonly problems: readonly FillProblem[];
+  readonly nodes?: readonly FillPlanNode[];
+  readonly counters?: FillCounters;
+  readonly sources?: readonly FillSourceRevision[];
+  readonly diagnostics?: readonly FillPlanDiagnostic[];
+  readonly actions?: FillRunActions;
 }
 export type FillStatus = { readonly running: boolean; readonly runs: number; readonly lastRun?: FillRunReport };
 export interface FillService {
   producers(): readonly FillProducerDescriptor[];
-  plan(producerIds?: Ss): FillPlan;
+  plan(producerIds?: Ss, workspaceId?: string, kinds?: Ss, requiredOwners?: Readonly<Record<string, string>>): FillPlan;
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;
   status(graphId: string): FillStatus;
 }
 export const fill: ServiceToken<FillService> = { name: "fill", version: "1.0.0" };
+export function requiresAiProducer(
+  p: Pick<ProducerBase, "requiresAi" | "capabilities"> & { createSession?: unknown },
+): boolean {
+  return p.requiresAi === true || p.capabilities?.includes("ai") === true || typeof p.createSession === "function";
+}
 export function fillReportStatus(ps: readonly FillProducerReport[], o: FillOutcome): Status {
   if (o === "rolled_back") return "cancelled";
   if (o === "unknown") return "partial";

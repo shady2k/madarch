@@ -25,6 +25,7 @@ const fillChanged = {
 } as const;
 type Opts = {
   live?: boolean;
+  onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
   sourceRoot?: string;
   connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
@@ -139,6 +140,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
     readTools,
     lang,
     resolveSource,
+    onProgress: o.onProgress,
     producerEnabled: o.producerEnabled,
   });
   register(ctx, reg, svc, o.sourceRoot, connections, ac);

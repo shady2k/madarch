@@ -27,7 +27,7 @@ const makeAi = (capture: (i: AiOpenInput) => void): Ai => ({
 const agentProducer: FillAgentProducer = {
   id: "agent",
   name: "Agent",
-  mode: "agent",
+  requiresAi: true,
   coverage: "full",
   produces: [],
   createSession: () =>

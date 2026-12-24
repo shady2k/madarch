@@ -155,7 +155,7 @@ const BROKEN_EV = {
 const brokenProducer = (): FillProducer => ({
   id: "broken",
   name: "Broken",
-  mode: "deterministic",
+  capabilities: ["snapshot"],
   coverage: "full",
   produces: [glossaryTermKind],
   run: () =>

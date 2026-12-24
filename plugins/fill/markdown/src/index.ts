@@ -16,7 +16,7 @@ export function createFillMarkdown(options: FillMarkdownOptions): Plugin {
   const producer: FillProducer = {
     id: "markdown",
     name: "Markdown, ADR & Glossary Extractor",
-    mode: "deterministic",
+    capabilities: Object.freeze(["snapshot"]),
     coverage: "full",
     produces,
     ...(reads ? { reads } : {}),

@@ -10,7 +10,7 @@ import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
 import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
 import { createGitSource, localSourceFolders, localSourcePolicy } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
-import { type FillProducer } from "@madarch/contract-fill";
+import { type FillPlanEvent, type FillProducer } from "@madarch/contract-fill";
 import { join } from "node:path";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
@@ -123,6 +123,7 @@ export function buildFillWiring(
   resolveContentLanguage?: (workspaceId: string) => string | undefined,
   pluginEnabled?: (workspaceId: string, id: string) => boolean,
   live = false,
+  progressSink?: Map<string, (event: FillPlanEvent) => Promise<void>>,
 ) {
   const { sourceRoot, connections, plugins } = sourceWiring(env, stateDir, store, pluginEnabled ?? (() => true));
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
@@ -133,6 +134,9 @@ export function buildFillWiring(
   }));
   const fillPlugin = createFill({
     live,
+    ...(progressSink
+      ? { onProgress: (runId: string, ev: FillPlanEvent) => progressSink.get(runId)?.(ev) ?? Promise.resolve() }
+      : {}),
     producerTokens: active.map((entry) => entry.token),
     ...(sourceRoot ? { sourceRoot } : {}),
     connections,
@@ -148,6 +152,7 @@ export function buildFillWiring(
       ...(useAgent ? ["fill.agent"] : []),
     ],
     fillSource: { connected: true, sourceRootConfigured: Boolean(sourceRoot) },
+    progressSink,
     providers: [],
     grants: buildFillGrants(active, useAgent, fillPlugin, live),
     opReads: [] as ServiceToken<unknown>[],

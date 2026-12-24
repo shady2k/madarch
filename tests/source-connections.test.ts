@@ -58,7 +58,7 @@ async function checkConnections(origin: string, root: string, repo: string, sha:
   assert.equal(source.supportsRevision, true);
   const listed = (await invoke("connections.list")).output as { items: { id: string; supportsRevision: boolean }[] };
   assert.equal(listed.items.find((item) => item.id === source.id)?.supportsRevision, true);
-  const payload = { source: { id: source.id }, mode: "deterministic" };
+  const payload = { source: { id: source.id } };
   const run = await invoke("fill.run", payload);
   assert.equal(run.status, 0, JSON.stringify(run.output));
   assert.equal((run.output as { value: { commitSha: string } }).value.commitSha, sha);

@@ -170,12 +170,13 @@ void test("fill.producers exposes canonical kinds matching active schemas and ow
     await k2.stop();
   }
 });
-void test("fill.plan orders deterministic before gaps and skips missing producers", async () => {
+void test("fill.plan builds unified DAG plan with AI requirement and skips missing producers", async () => {
   const agent: FillProducer = {
     id: "agent",
     name: "Agent",
-    mode: "agent",
     coverage: "gaps",
+    capabilities: ["ai", "graph.read"],
+    requiresAi: true,
     produces: "*",
     run: () => Promise.resolve({ producerId: "agent", commitSha: "abc", intents: [] }),
   };
@@ -183,13 +184,24 @@ void test("fill.plan orders deterministic before gaps and skips missing producer
   await k.start();
   try {
     const defaultPlan = (await k.use(operations, (o) => o.invoke("fill.plan", undefined))) as {
-      steps: Array<{ id: string }>;
+      nodes: Array<{ id: string; pluginId: string }>;
+      producers: Array<{ id: string }>;
+      blockedByAi?: { nodeIds: string[]; message: string };
     };
-    assert.ok(defaultPlan.steps.length > 0);
+    assert.ok(defaultPlan.nodes.length > 0);
+    assert.equal(defaultPlan.blockedByAi, undefined);
     const p = (await k.use(operations, (o) =>
       o.invoke("fill.plan", { producers: ["agent", "repo", "markdown", "missing"] }),
-    )) as { steps: Array<{ id: string }>; skipped: string[] };
-    assert.deepEqual([p.steps.map((s) => s.id), p.skipped], [["repo", "markdown", "agent"], ["missing"]]);
+    )) as {
+      nodes: Array<{ id: string; pluginId: string; dependsOn: string[]; requiresAi?: boolean }>;
+      producers: Array<{ id: string }>;
+      skipped: string[];
+      blockedByAi?: { nodeIds: string[]; message: string };
+    };
+    assert.deepEqual(p.skipped, ["missing"]);
+    assert.ok(p.nodes.some((n) => n.pluginId === "markdown" && n.dependsOn.some((d) => d.startsWith("repo:"))));
+    assert.ok(p.blockedByAi && p.blockedByAi.nodeIds.length > 0);
+    assert.match(p.blockedByAi.message, /CLI\/MCP/);
   } finally {
     await k.stop();
   }
