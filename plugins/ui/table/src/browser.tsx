@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
 import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
@@ -178,10 +179,15 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
   );
 }
 
+function tableCellLabel(p: CellProps): string {
+  const label = text(p.value);
+  return p.column === p.presentation.titleField ? recordTitle("ui.table", label, recordId(p.row, p.idField)) : label;
+}
+
 function TableCellValue(
   p: CellProps & { readonly controls?: UiCollectionRowControls | undefined },
 ): ReactElement | string {
-  const label = text(p.value);
+  const label = tableCellLabel(p);
   if (p.isPrimary && hasTitleControls(p.controls)) {
     return <ControlTitle context={p.context} label={label} controls={p.controls} />;
   }
@@ -203,13 +209,9 @@ interface TableRowProps extends RowOpts {
   readonly hasActions: boolean;
   readonly controls?: UiCollectionRowControls | undefined;
 }
-function primaryColumn(
-  columns: readonly string[],
-  opt: RowOpts,
-  controls?: UiCollectionRowControls,
-): string | undefined {
+function primaryColumn(columns: readonly string[], opt: RowOpts): string | undefined {
   const title = opt.presentation.titleField;
-  return (opt.onOpen || controls) && title && columns.includes(title) ? title : columns[0];
+  return title && columns.includes(title) ? title : columns[0];
 }
 
 function TableActionCell({
@@ -229,7 +231,7 @@ function TableActionCell({
 }
 
 function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
-  const primary = primaryColumn(columns, opt, controls);
+  const primary = primaryColumn(columns, opt);
   const pad =
     opt.density === "compact" ? "px-2 py-1 align-middle text-ink md:px-3" : "px-2 py-2 align-middle text-ink md:px-3";
   return (
@@ -349,7 +351,9 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
           <DesktopRows context={context} cfg={cfg} opt={opt} hasActions={hasActions} controls={rowControlsList} />
         </table>
       </div>
-      <span className="text-meta text-muted">{t("records", { count: cfg.rows.length })}</span>
+      {cfg.hideRecordCount ? null : (
+        <span className="text-meta text-muted">{t("records", { count: cfg.rows.length })}</span>
+      )}
     </div>
   );
 }

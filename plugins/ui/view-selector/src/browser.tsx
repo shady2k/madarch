@@ -1,4 +1,4 @@
-import { createElement, type ReactElement } from "react";
+import { createElement, type ReactNode, type ReactElement } from "react";
 import {
   type UiButtonProps,
   type UiComponentContext,
@@ -19,7 +19,7 @@ function SelectorActions({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
       {raw.canSave ? (
         <Button
           type="button"
@@ -39,6 +39,7 @@ function SelectorActions({
           <span>{t("about-view")}</span>
         </Button>
       ) : null}
+      {raw.actions as ReactNode}
     </div>
   );
 }
@@ -56,7 +57,7 @@ export default function ViewSelectorComponent({
       className: "ui-view-selector flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line pb-2",
       "data-testid": "view-selector",
     },
-    raw.views.length > 1 ? (
+    raw.views.length > 1 || (raw.showSingleView && raw.views.length === 1) ? (
       <Tabs
         items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
         {...(activeId ? { activeId } : {})}
