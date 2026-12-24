@@ -1,6 +1,6 @@
 import { storageGrant } from "@madarch/plugin-postgres";
 import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
-import { queue, type ManifestEvent } from "@madarch/contract-queue";
+import { platformEvents, queue, type ManifestEvent } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
@@ -43,7 +43,7 @@ const resolveScope = (
   revision: ctx.revision,
 });
 
-function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boolean) {
+function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boolean, live = false) {
   if (!isPg) {
     return {
       plugins: [createMemoryGraphStorage()],
@@ -52,10 +52,14 @@ function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boo
     };
   }
   const receipts = createPostgresOperationReceipts();
+  const graphPlugin = createPostgresGraphStorage(true, isEventRegistered, live);
   return {
-    plugins: [createPostgresGraphStorage(true, isEventRegistered), receipts],
+    plugins: [graphPlugin, receipts],
     grants: {
-      "graph-storage-postgres": { read: [storageGrant, queue], provide: [graphStorage] },
+      "graph-storage-postgres": {
+        read: [storageGrant, queue, ...(live ? [platformEvents] : [])],
+        provide: graphPlugin.manifest.provides,
+      },
       "operation-receipts-postgres": { read: [eventLog], provide: receipts.manifest.provides },
     },
     opReads: [operationReceipts],
@@ -78,6 +82,16 @@ function buildGraphOps(
     }),
   ] as const;
 }
+const fillMetadata = ({ producerIds, fillSource }: ReturnType<typeof buildFillWiring>) => ({
+  producerIds,
+  fillSource,
+});
+
+function legacyGraphOwners() {
+  const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
+  return new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]);
+}
+
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -85,8 +99,8 @@ function buildGraphWiring(
   enabled: (ws: string, id: string) => boolean,
   eventCatalog?: (workspaceId?: string) => readonly ManifestEvent[],
   isEventRegistered?: (topic: string) => boolean,
+  live = false,
 ) {
-  const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const entities = mergeEntityWiring(
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
@@ -98,8 +112,9 @@ function buildGraphWiring(
     progressiveReadToolSchemas(),
     start.workspace.contentLanguage,
     enabled,
+    live,
   );
-  const sw = storageWiring(mode === "postgres", isEventRegistered);
+  const sw = storageWiring(mode === "postgres", isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
@@ -113,9 +128,8 @@ function buildGraphWiring(
       ...fill.grants,
     },
     opReads: [...sw.opReads, graphOperations, ...entities.opReads],
-    producerIds: fill.producerIds,
-    fillSource: fill.fillSource,
-    legacyOwners: new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]),
+    ...fillMetadata(fill),
+    legacyOwners: legacyGraphOwners(),
   };
 }
 
@@ -189,7 +203,15 @@ function composeWorkspace(
   const graph =
     mode === "none"
       ? EMPTY_WIRING
-      : buildGraphWiring(host, mode, start, pluginEnabled, eventCatalog, isEventRegistered);
+      : buildGraphWiring(
+          host,
+          mode,
+          start,
+          pluginEnabled,
+          eventCatalog,
+          isEventRegistered,
+          Boolean(options.eventRegistry),
+        );
   for (const id of graph.producerIds) {
     available.add(id);
     defaults.add(id);
@@ -294,6 +316,9 @@ function finalizeWiring(
     pluginEnabled,
     eventCatalog,
     graph.fillSource,
+    options.eventRegistry
+      ? { eventRegistry: options.eventRegistry, compile: createContractValidator().compile }
+      : undefined,
   );
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
   const g = mergeAutomation(graph, auto);

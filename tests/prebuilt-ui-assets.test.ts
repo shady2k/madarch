@@ -140,7 +140,7 @@ void test("prebuilt entry matching accepts compiled /$bunfs/ paths with matching
         owner: "ui.comp.a",
         value: { slot: "component", version: "1.0.0", componentId: "ui.comp.a", entry },
       };
-      return uiAssets(() => [nextSlot], [], prebuilt, 0);
+      return uiAssets(() => [nextSlot], [], prebuilt);
     };
     const sameBase = makeUi("/$bunfs/root/" + path.basename(files.first));
     const [okItem] = sameBase.list();

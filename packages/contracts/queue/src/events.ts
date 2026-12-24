@@ -30,6 +30,14 @@ export interface ManifestEvent {
   readonly locales: NonNullable<ExtensionDeclaration["locales"]>;
   readonly description?: string;
   readonly triggerable: boolean;
+  readonly eventVersion?: string;
+  readonly payloadSchema?: NonNullable<ExtensionDeclaration["payloadSchema"]>;
+}
+function eventContract({ id, eventVersion, payloadSchema }: ExtensionDeclaration) {
+  if (eventVersion !== undefined && payloadSchema !== undefined) return { eventVersion, payloadSchema };
+  if (eventVersion !== undefined || payloadSchema !== undefined)
+    throw new Error(`Incomplete event contract: ${id ?? ""}`);
+  return {};
 }
 function toManifestEvent(owner: string, ext: ExtensionDeclaration): ManifestEvent | undefined {
   if (ext.slot !== "event") return undefined;
@@ -40,6 +48,7 @@ function toManifestEvent(owner: string, ext: ExtensionDeclaration): ManifestEven
     topic: ext.id,
     owner,
     locales,
+    ...eventContract(ext),
     ...(ext.description !== undefined ? { description: ext.description } : {}),
     triggerable: ext.triggerable === true,
   });
