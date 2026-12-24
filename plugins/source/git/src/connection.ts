@@ -1,3 +1,4 @@
+import { PublicOperationError } from "@madarch/contract-operations";
 import { mkdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative } from "node:path";
 import { git } from "./git-io.ts";
@@ -16,13 +17,13 @@ function remote(location: string, hosts: readonly string[]): URL {
   if (
     !url ||
     !["https:", "ssh:"].includes(url.protocol) ||
-    !hosts.includes(url.hostname) ||
     invalidIdentity(url) ||
     url.search ||
     url.hash ||
     !url.pathname.slice(1)
   )
-    throw new Error("Git URL is not allowed");
+    throw new PublicOperationError("source_git_url_invalid");
+  if (!hosts.includes(url.hostname)) throw new PublicOperationError("source_git_host_not_allowed");
   return url;
 }
 
@@ -71,9 +72,16 @@ async function prepareRemote(
 const remove = (cache: string) => rm(cache, { recursive: true, force: true });
 export function gitConnection(options: GitConnectionOptions) {
   async function prepareLocal(location: string, signal: AbortSignal) {
-    if (!options.localPath) throw new Error("Local Git connections are not configured");
+    if (!options.localPath) throw new PublicOperationError("source_roots_unconfigured");
     const path = await options.localPath(location);
-    const dir = (await git(path, ["rev-parse", "--absolute-git-dir"], signal)).toString().trim();
+    const dir = (
+      await git(path, ["rev-parse", "--absolute-git-dir"], signal).catch(() => {
+        signal.throwIfAborted();
+        throw new PublicOperationError("source_git_root_required");
+      })
+    )
+      .toString()
+      .trim();
     await options.localPath(await realpath(dir));
     const common = (await git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"], signal))
       .toString()
@@ -82,7 +90,7 @@ export function gitConnection(options: GitConnectionOptions) {
     const bare = (await git(path, ["rev-parse", "--is-bare-repository"], signal)).toString().trim();
     const expected =
       bare === "true" ? dir : (await git(path, ["rev-parse", "--show-toplevel"], signal)).toString().trim();
-    if (relative(path, await realpath(expected))) throw new Error("Select the Git repository root");
+    if (relative(path, await realpath(expected))) throw new PublicOperationError("source_git_root_required");
     return path;
   }
   return {
@@ -96,16 +104,28 @@ export function gitConnection(options: GitConnectionOptions) {
   };
 }
 
+function within(root: string, path: string): boolean {
+  const fromRoot = relative(root, path);
+  return fromRoot === "" || (!isAbsolute(fromRoot) && fromRoot !== ".." && !fromRoot.startsWith("../"));
+}
+
+function assertAbsoluteSourcePath(path: string): void {
+  if (!isAbsolute(path) || path.includes("\0")) throw new PublicOperationError("source_absolute_path_required");
+}
+
 export function localSourcePolicy(allowed: readonly string[]) {
   return async (path: string) => {
-    if (!isAbsolute(path)) throw new Error("An absolute source path is required");
-    const source = await realpath(path);
+    assertAbsoluteSourcePath(path);
+    if (!allowed.length) throw new PublicOperationError("source_roots_unconfigured");
+    const source = await realpath(path).catch(() => undefined);
     for (const folder of allowed) {
-      const root = await realpath(folder).catch(() => null);
+      const root = await realpath(folder).catch(() => undefined);
       if (!root) continue;
-      const fromRoot = relative(root, source);
-      if (fromRoot === "" || (!isAbsolute(fromRoot) && fromRoot !== ".." && !fromRoot.startsWith("../"))) return source;
+      if (source && within(root, source)) return source;
+      if (!source && [folder, root].some((allowedRoot) => within(allowedRoot, path))) {
+        throw new PublicOperationError("source_location_unavailable");
+      }
     }
-    throw new Error("The source path is not allowed");
+    throw new PublicOperationError("source_root_not_allowed");
   };
 }

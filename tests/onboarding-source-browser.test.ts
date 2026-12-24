@@ -89,6 +89,44 @@ async function selectLocalFolder(page: CdpPage): Promise<void> {
   );
 }
 
+async function submitSource(page: CdpPage, selector: string): Promise<void> {
+  await page.evalJs(
+    `document.querySelector(${JSON.stringify(selector)}).form.querySelector('[type="submit"]').click()`,
+  );
+}
+
+async function checkInvalidLocation(page: CdpPage, selector: string, value: string, message: string): Promise<void> {
+  await setInput(page, selector, value);
+  await submitSource(page, selector);
+  await page.waitFor(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)});
+    const error = document.getElementById(input.getAttribute("aria-describedby"));
+    return input.getAttribute("aria-invalid") === "true" && input.form.contains(error)
+      && error.textContent === ${JSON.stringify(message)} && document.activeElement === input;
+  })()`);
+  assert.equal(await page.evalJs(`document.activeElement.value`), value);
+}
+
+async function checkPolicyToast(page: CdpPage, selector: string, value: string, message: string): Promise<void> {
+  await page.setViewport(390, 900);
+  await setInput(page, selector, value);
+  await submitSource(page, selector);
+  await page.waitFor(
+    `document.querySelector('[data-testid="ui-toast"] [role="alert"]')?.textContent === ${JSON.stringify(message)}`,
+  );
+  assert.equal(
+    await page.evalJs(`(() => {
+    const input = document.querySelector(${JSON.stringify(selector)});
+    const toast = document.querySelector('[data-testid="ui-toast"]');
+    const bounds = toast.getBoundingClientRect();
+    return input.value === ${JSON.stringify(value)} && input.getAttribute("aria-invalid") !== "true"
+      && !input.form.contains(toast) && bounds.bottom <= innerHeight && innerHeight - bounds.bottom <= 24;
+  })()`),
+    true,
+  );
+  await clickText(page, "Закрыть");
+}
+
 async function connectSource(page: CdpPage, server: MemoryServer, folder: string): Promise<void> {
   await setRuLanguage(page, server.url);
   await submitTemplate(page);
@@ -96,6 +134,14 @@ async function connectSource(page: CdpPage, server: MemoryServer, folder: string
   assert.match(await headingText(page), /Подключить источник/);
   await selectLocalFolder(page);
   for (const width of [1440, 390]) await expectFits(page, width);
+  await checkInvalidLocation(page, SOURCE_LOCATION, "", "Введите путь или адрес.");
+  await checkInvalidLocation(page, SOURCE_LOCATION, "relative/path", "Введите абсолютный путь к папке.");
+  await checkPolicyToast(
+    page,
+    SOURCE_LOCATION,
+    path.dirname(folder),
+    "Выбранная папка находится вне разрешённых сервером каталогов.",
+  );
   await page.setViewport(1440, 900);
   await setInput(page, SOURCE_LOCATION, folder);
   await page.waitFor(`!document.querySelector('form button[type="submit"]').disabled`);
@@ -179,6 +225,48 @@ void test(
       const page = await launchCdpPage();
       try {
         await checkEmptyHome(page, server);
+      } finally {
+        await page.close();
+      }
+    } finally {
+      await server.stop();
+    }
+  },
+);
+
+void test(
+  "Sources reports unconfigured roots in a mobile toast and keeps field errors in the form",
+  { timeout: 60_000 },
+  async () => {
+    const server = await startMemoryWebServer({ MADARCH_SOURCE_LOCAL_ROOTS: "" });
+    try {
+      const page = await launchCdpPage();
+      try {
+        await setRuLanguage(page, server.url);
+        await submitTemplate(page);
+        await clickText(page, "Пропустить");
+        await page.waitFor(`Boolean(document.querySelector('main a[href="#sources/connect"]'))`);
+        await page.evalJs(`document.querySelector('main a[href="#sources/connect"]').click()`);
+        const input = 'form[aria-label="Подключить источник"] input';
+        await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(input)}))`);
+        await page.evalJs(
+          `document.querySelector(${JSON.stringify(input)}).form.querySelector('[aria-haspopup="menu"]').focus()`,
+        );
+        await page.pressKey("Enter");
+        await page.waitFor(
+          `[...document.querySelectorAll('[role="menuitemradio"]')].some(el => el.textContent.includes("Локальная папка"))`,
+        );
+        await page.evalJs(
+          `[...document.querySelectorAll('[role="menuitemradio"]')].find(el => el.textContent.includes("Локальная папка")).click()`,
+        );
+        await checkInvalidLocation(page, input, "relative/path", "Введите абсолютный путь к папке.");
+        await checkPolicyToast(
+          page,
+          input,
+          os.tmpdir(),
+          "На сервере не настроен список разрешённых папок для локальных источников.",
+        );
+        assert.deepEqual(await server.invoke("connections.list", {}), { items: [] });
       } finally {
         await page.close();
       }

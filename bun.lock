@@ -46,7 +46,9 @@
         "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
         "@madarch/kernel": "workspace:*",
         "@madarch/plugin-acceptance-criterion": "workspace:*",
         "@madarch/plugin-adr": "workspace:*",
@@ -187,6 +189,7 @@
         "@madarch/plugin-ui-statement-link": "workspace:*",
         "@madarch/plugin-ui-table": "workspace:*",
         "@madarch/plugin-ui-textarea": "workspace:*",
+        "@madarch/plugin-ui-toast": "workspace:*",
         "@madarch/plugin-ui-view-inspector": "workspace:*",
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
@@ -963,6 +966,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -981,6 +985,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1177,6 +1182,7 @@
     "plugins/source/git": {
       "name": "@madarch/plugin-source-git",
       "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1184,6 +1190,7 @@
     "plugins/source/worktree": {
       "name": "@madarch/plugin-source-worktree",
       "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1587,6 +1594,15 @@
       "name": "@madarch/plugin-theme-default",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
+      },
+    },
+    "plugins/ui/toast": {
+      "name": "@madarch/plugin-ui-toast",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
       },
     },
     "plugins/ui/view-inspector": {
@@ -2103,6 +2119,8 @@
     "@madarch/plugin-ui-table": ["@madarch/plugin-ui-table@workspace:plugins/ui/table"],
 
     "@madarch/plugin-ui-textarea": ["@madarch/plugin-ui-textarea@workspace:plugins/ui/textarea"],
+
+    "@madarch/plugin-ui-toast": ["@madarch/plugin-ui-toast@workspace:plugins/ui/toast"],
 
     "@madarch/plugin-ui-view-inspector": ["@madarch/plugin-ui-view-inspector@workspace:plugins/ui/view-inspector"],
 

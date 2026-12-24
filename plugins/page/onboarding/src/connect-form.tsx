@@ -1,6 +1,5 @@
-import { useState, type ReactElement } from "react";
+import { useId, useState, type ReactElement } from "react";
 import type {
-  UiAlertProps,
   UiButtonProps,
   UiChoiceMenuProps,
   UiComponentContext,
@@ -17,11 +16,12 @@ type Props = {
   readonly context: UiComponentContext;
   readonly types: readonly SourceTypeOption[];
   readonly busy: boolean;
-  readonly failed: boolean;
+  readonly fieldError: string | undefined;
+  readonly setFieldError: (message: string | undefined) => void;
   readonly connect: ConnectSource;
 };
 
-type TypeProps = Omit<Props, "context" | "failed" | "connect"> & {
+type TypeProps = Pick<Props, "types" | "busy"> & {
   readonly context: UiComponentContext;
   readonly type: string;
   readonly change: (value: string) => void;
@@ -54,23 +54,27 @@ function LocationField({
   label,
   value,
   busy,
+  error,
   change,
 }: {
   readonly context: UiComponentContext;
   readonly label: string;
   readonly value: string;
   readonly busy: boolean;
+  readonly error: string | undefined;
   readonly change: (value: string) => void;
 }): ReactElement {
   const Label = context.component<UiFieldLabelProps>("ui.field-label");
+  const errorId = useId();
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Label stacked>
+    <Label stacked {...(error && { error: { id: errorId, message: error } })}>
       {label}
       <Input
         data-testid="onboarding-source-location"
         value={value}
         disabled={busy}
+        {...(error && { "aria-invalid": true, "aria-describedby": errorId })}
         onChange={(event) => {
           change(event.target.value);
         }}
@@ -79,46 +83,43 @@ function LocationField({
   );
 }
 
-function submitConnect(
-  selected: SourceTypeOption | undefined,
-  location: string,
-  busy: boolean,
-  connect: ConnectSource,
-): void {
-  const value = location.trim();
-  if (selected && value && !busy) connect(selected.id, value);
-}
-
-function canSubmit(selected: SourceTypeOption | undefined, location: string, busy: boolean): boolean {
-  return !busy && Boolean(selected) && location.trim().length > 0;
-}
-
-export function ConnectForm({ context, types, busy, failed, connect }: Props): ReactElement {
+export function ConnectForm({ context, types, busy, fieldError, setFieldError, connect }: Props): ReactElement {
   const [type, setType] = useState(() => types[0]?.id ?? "");
   const [location, setLocation] = useState("");
   const selected = types.find((item) => item.id === type) ?? types[0];
-  const [Form, Button, Alert] = [
-    context.component<UiFormProps>("ui.form"),
-    context.component<UiButtonProps>("ui.button"),
-    context.component<UiAlertProps>("ui.alert"),
-  ];
+  const Form = context.component<UiFormProps>("ui.form");
+  const Button = context.component<UiButtonProps>("ui.button");
   const locationLabel = localized(selected?.locationLabels) || t("source-location");
+  const changeType = (next: string) => {
+    setType(next);
+    setFieldError(undefined);
+  };
+  const changeLocation = (next: string) => {
+    setLocation(next);
+    setFieldError(undefined);
+  };
   return (
-    <>
-      {failed ? <Alert variant="problem">{t("access-error")}</Alert> : null}
-      <Form
-        stacked
-        onSubmit={(event) => {
-          event.preventDefault();
-          submitConnect(selected, location, busy, connect);
-        }}
-      >
-        <TypeField context={context} types={types} type={selected?.id ?? ""} busy={busy} change={setType} />
-        <LocationField context={context} label={locationLabel} value={location} busy={busy} change={setLocation} />
-        <Button type="submit" disabled={!canSubmit(selected, location, busy)}>
-          {t("connect-action")}
-        </Button>
-      </Form>
-    </>
+    <Form
+      stacked
+      focusInvalid={Boolean(fieldError) && !busy}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!selected || busy) return;
+        if (location.trim()) connect(selected.id, location.trim());
+        else setFieldError(t("location-required"));
+      }}
+    >
+      <TypeField context={context} types={types} type={selected?.id ?? ""} busy={busy} change={changeType} />
+      <LocationField
+        {...{ context, busy }}
+        label={locationLabel}
+        value={location}
+        error={fieldError}
+        change={changeLocation}
+      />
+      <Button type="submit" disabled={busy || !selected}>
+        {t("connect-action")}
+      </Button>
+    </Form>
   );
 }

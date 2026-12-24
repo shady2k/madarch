@@ -6,6 +6,19 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { callApp, withAppServer } from "../test-support/app-server.ts";
 
+async function checkDeniedConnection(origin: string, location: string) {
+  const denied = await fetch(`${origin}/api/operations/invoke?name=connections.connect`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
+    body: JSON.stringify({ type: "source.worktree", location }),
+  });
+  assert.equal(denied.status, 422);
+  assert.deepEqual(await denied.json(), {
+    error: "Operation failed. Check the input and current access.",
+    code: "source_root_not_allowed",
+  });
+}
+
 async function checkConnections(origin: string, root: string, repo: string, sha: string) {
   const invoke = (name: string, data: unknown = {}) => callApp(origin, ["invoke", name, JSON.stringify(data)]);
   assert.deepEqual((await invoke("connections.list")).output, { items: [] });
@@ -13,10 +26,7 @@ async function checkConnections(origin: string, root: string, repo: string, sha:
   const types = (await invoke("connections.types")).output as { items: { id: string }[] };
   assert.deepEqual(types.items.map((item) => item.id).sort(), ["source.git", "source.worktree"]);
   symlinkSync(tmpdir(), join(root, "outside"));
-  assert.equal(
-    (await invoke("connections.connect", { type: "source.worktree", location: join(root, "outside") })).status,
-    1,
-  );
+  await checkDeniedConnection(origin, join(root, "outside"));
   const folder = await invoke("connections.connect", { type: "source.worktree", location: root });
   assert.equal(folder.status, 0, JSON.stringify(folder.output));
   assert.deepEqual((folder.output as { value: { alternatives: string[] } }).value.alternatives, ["repo"]);

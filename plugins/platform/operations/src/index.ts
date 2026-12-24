@@ -133,8 +133,9 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     let raw: unknown;
     try {
       raw = await e.handler(parsed, ctx);
-    } catch {
+    } catch (error) {
       check();
+      if (error instanceof O.PublicOperationError) throw error;
       throw new Error(A.ERR_FAILED);
     }
     const settled = e.mode === "write" ? R.settleWrite(raw, verify, call.signal) : (check(), raw);

@@ -1,6 +1,7 @@
 // Protected by G5/trust-contour. Any new plugins/ui/<id> package or slot: "component"
 // registration requires owner + Architect approval before updating this registry.
 export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = {
+  "plugins/ui/toast": ["ui.toast"],
   "plugins/ui/alert": ["ui.alert"],
   "plugins/ui/badge": ["ui.badge"],
   "plugins/ui/breadcrumb": ["ui.breadcrumb"],
