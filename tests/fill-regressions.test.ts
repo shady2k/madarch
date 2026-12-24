@@ -1,11 +1,13 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -54,16 +56,15 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   revision: c.revision,
 });
 const grants = {
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-  "fill.repo": { read: [], provide: [fillRepo.name] },
-  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+  "fill.repo": { read: [], provide: [fillRepo] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema] },
   "platform.fill": {
-    read: [operations.name, operationRegistry.name, fillRepo.name, fillDbSchema.name],
-    provide: ["fill"],
+    read: [operations, operationRegistry, fillRepo, fillDbSchema],
+    provide: [{ name: "fill", version: "1.0.0" }],
   },
-  operations: { read: ENT.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+  operations: { read: ENT.map(([, t]) => t), provide: [operations, operationRegistry] },
 };
 function wrapStore(seedCount: number) {
   const seed = seedCount
@@ -116,6 +117,8 @@ function makeRepo(name: string, files: Record<string, string>) {
     },
   };
 }
+const entityGrants = (plugins: readonly Plugin[]) =>
+  Object.fromEntries(plugins.map((p) => [p.manifest.id, { read: [graph], provide: p.manifest.provides }]));
 function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
   const perms = opts.perms ?? [
     "graph.read",
@@ -135,11 +138,13 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
     subscribe: () => () => {},
   };
   const [store, now] = [wrapStore(opts.seed ?? 0), () => "2026-12-20T00:00:00.000Z"];
+  const entityPlugins = ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   const plugins = [
     store.plugin,
     createGraph(),
-    ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+    ...entityPlugins,
     createOperations({
+      validator: createContractValidator(),
       host,
       providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,
@@ -148,7 +153,15 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
     createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillDbSchema], now }),
   ];
-  return { kernel: createKernel({ plugins, grants }), getReads: store.getReads };
+  const kernel = createFixtureKernel(plugins, entityPlugins);
+  return { kernel, getReads: store.getReads };
+}
+function createFixtureKernel(plugins: readonly Plugin[], entityPlugins: readonly Plugin[]) {
+  return createKernel({
+    plugins,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    grants: { ...grants, ...entityGrants(entityPlugins) },
+  });
 }
 void test("finding #1: fill.run succeeds on >40k rows with zero full-graph scans", async () => {
   const repo = makeRepo("big", { "src/a.ts": "export const x = 1;\n", "db/schema.sql": "CREATE TABLE t1 (id INT);\n" });

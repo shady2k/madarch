@@ -1,9 +1,15 @@
-import type { OperationDescriptor } from "@madarch/contract-operations";
+import { isOperationErrorCode, type OperationDescriptor } from "@madarch/contract-operations";
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
-  if (!response.ok)
-    throw Object.assign(new Error(`Request failed (${String(response.status)}).`), { status: response.status });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
+    throw Object.assign(new Error(`Request failed (${String(response.status)}).`), {
+      status: response.status,
+      ...(isOperationErrorCode(code) && { code }),
+    });
+  }
   return (await response.json()) as T;
 }
 

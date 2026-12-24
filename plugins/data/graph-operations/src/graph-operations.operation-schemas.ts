@@ -1,0 +1,99 @@
+import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
+
+const payloadDepth = MAX_JSON_DEPTH - 4;
+const nonEmpty = { type: "string", minLength: 1 } as const;
+
+export const eventsListSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    id: nonEmpty,
+    technical: { type: "boolean" },
+    topic: nonEmpty,
+    entityType: nonEmpty,
+    entityId: nonEmpty,
+    search: { type: "string", maxLength: 200 },
+    since: { type: "string", minLength: 1 },
+    cursor: { type: "string", pattern: "^[0-9]{1,19}$" },
+    limit: { type: "integer", minimum: 1, maximum: 200 },
+  },
+} as const;
+
+export const eventsCatalogSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {},
+} as const;
+
+export const countsSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["collections"],
+  properties: {
+    collections: {
+      type: "array",
+      items: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.list$" },
+      maxItems: 256,
+    },
+  },
+} as const;
+
+export const readSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    cursor: nonEmpty,
+    limit: { type: "integer", minimum: 1, maximum: 1000 },
+    asOf: { type: "string", minLength: 1 },
+  },
+} as const;
+
+const closed = { type: "object", additionalProperties: false } as const;
+const support = {
+  ...closed,
+  required: ["kind", "value"],
+  properties: {
+    kind: { type: "string", enum: ["support"] },
+    value: {
+      ...closed,
+      required: ["id", "fact", "validFrom"],
+      properties: { id: nonEmpty, fact: jsonValueRef(payloadDepth), validFrom: nonEmpty },
+    },
+  },
+} as const;
+const revoke = {
+  ...closed,
+  required: ["kind", "value"],
+  properties: {
+    kind: { type: "string", enum: ["revoke"] },
+    value: { ...closed, required: ["id", "revokedAt"], properties: { id: nonEmpty, revokedAt: nonEmpty } },
+  },
+} as const;
+const definitions = jsonValueDefinitions(payloadDepth);
+function applySchema(items: typeof support | typeof revoke | { anyOf: readonly [typeof support, typeof revoke] }) {
+  return {
+    ...closed,
+    required: ["requestId", "changes"],
+    properties: { requestId: nonEmpty, changes: { type: "array", items } },
+  } as const;
+}
+const supportOnly = { ...applySchema(support), definitions };
+const revokeOnly = applySchema(revoke);
+const both = { ...applySchema({ anyOf: [support, revoke] }), definitions };
+
+export function makeApplySchema(allowedKinds: readonly string[] = ["support", "revoke"]) {
+  if (!allowedKinds.length || allowedKinds.some((kind) => kind !== "support" && kind !== "revoke"))
+    throw new Error("Invalid allowedKinds");
+  if (allowedKinds.includes("support")) return allowedKinds.includes("revoke") ? both : supportOnly;
+  return revokeOnly;
+}
+
+export const operationSchemas = [
+  eventsListSchema,
+  eventsCatalogSchema,
+  countsSchema,
+  readSchema,
+  supportOnly,
+  revokeOnly,
+  both,
+] as const;

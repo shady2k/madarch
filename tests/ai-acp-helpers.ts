@@ -80,9 +80,9 @@ export async function withAcp(
       }),
     ],
     grants: {
-      "ai-storage-memory": { read: [], provide: [aiStore.name] },
-      "ai.acp": { read: [], provide: [pTok.name] },
-      "platform.ai": { read: [aiStore.name, pTok.name], provide: [cTok.name] },
+      "ai-storage-memory": { read: [], provide: [aiStore] },
+      "ai.acp": { read: [], provide: [pTok] },
+      "platform.ai": { read: [aiStore, pTok], provide: [cTok] },
     },
   });
   await k.start();

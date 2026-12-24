@@ -1,4 +1,6 @@
+import { localization } from "@madarch/contract-i18n";
 import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { operationTitle } from "./description.ts";
 import { t, tKey } from "./messages.ts";
 
 export type Row = Record<string, unknown>;
@@ -15,11 +17,12 @@ export const statusText = (b: Bindings, raw: string) => {
 export const isCancellable = (b: Bindings, st: string) => Boolean(b.runStatus?.cancellable.includes(st));
 export const isRuleEnabled = (b: Bindings, r: Row) => Boolean(b.ruleFields && r[b.ruleFields.enabled] === true);
 export const runStatusOf = (b: Bindings, r: Row) => fText(r, b.runFields?.status);
-export function ruleDescription(r: Row, b: Bindings): string {
+export function ruleDescription(r: Row, b: Bindings, ctx?: UiComponentContext): string {
   const [rf, tf] = [b.ruleFields, b.triggerFields];
   const trig = rf ? record(r[rf.trigger]) : undefined;
   const sched = [fText(trig, tf?.cron), fText(trig, tf?.timeZone)].filter(Boolean).join(" · ");
-  return [fText(trig, tf?.topic) || sched, fText(r, rf?.operation)].filter(Boolean).join(" → ");
+  const triggerText = fText(trig, tf?.topic) || sched || t("row-manual");
+  return [triggerText, operationTitle(ctx, fText(r, rf?.operation))].filter(Boolean).join(" → ");
 }
 type EmptyProps = {
   readonly context: UiComponentContext;
@@ -53,66 +56,9 @@ function RunBadge({ ctx, b, run }: { readonly ctx: UiComponentContext; readonly 
   const raw = runStatusOf(b, run);
   return <Badge variant={b.runStatus?.attention.includes(raw) ? "attention" : "neutral"}>{statusText(b, raw)}</Badge>;
 }
-const canStart = (ctx: UiComponentContext, b: Bindings, on: boolean) => on && available(ctx, b.operations?.run?.start);
-function RuleTitle({ row, b, ctx, edit }: Pick<Base, "row" | "b" | "ctx"> & { readonly edit: (r: Row) => void }) {
-  const [Button, name] = [ctx.component<UiButtonProps>("ui.button"), fText(row, b.ruleFields?.name)];
-  if (!available(ctx, b.operations?.rule?.update)) return <strong>{name}</strong>;
-  return (
-    <Button
-      variant="ghost"
-      size="content"
-      className="font-semibold"
-      onClick={() => {
-        edit(row);
-      }}
-    >
-      {name}
-    </Button>
-  );
-}
-const RuleStatus = (p: { b: Bindings; on: boolean; latest?: Row | undefined }) => (
-  <div className="text-small text-secondary tabular-nums">
-    {labelOf(p.b, p.on ? "enabled" : "paused")}
-    {p.latest && (
-      <>
-        {" "}
-        · <RunTime b={p.b} run={p.latest} />
-      </>
-    )}
-  </div>
-);
-export function RuleRow({
-  row,
-  b,
-  ctx,
-  edit,
-  start,
-  latest,
-  pending,
-}: Base & { readonly edit: (r: Row) => void; readonly start: (r: Row) => void; readonly latest?: Row | undefined }) {
-  const [Button, on] = [ctx.component<UiButtonProps>("ui.button"), isRuleEnabled(b, row)];
-  return (
-    <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
-      <div className="min-w-0 flex-1">
-        <RuleTitle row={row} b={b} ctx={ctx} edit={edit} />
-        <div className="break-words text-small text-secondary">{ruleDescription(row, b)}</div>
-      </div>
-      <RuleStatus b={b} on={on} latest={latest} />
-      <div>{latest && <RunBadge ctx={ctx} b={b} run={latest} />}</div>
-      {canStart(ctx, b, on) && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={() => {
-            start(row);
-          }}
-        >
-          {t("start")}
-        </Button>
-      )}
-    </div>
-  );
+export function workflowTitle(row: Row, b: Bindings) {
+  const locales = record(row.titles);
+  return fText(locales, localization()?.language().split("-")[0]) || fText(row, b.ruleFields?.name);
 }
 export function RunRow({ row, b, ctx, cancel, pending }: Base & { readonly cancel: (r: Row) => void }) {
   const Button = ctx.component<UiButtonProps>("ui.button");
