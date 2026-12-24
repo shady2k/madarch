@@ -36,6 +36,7 @@ import { createEntityTable, entityTable } from "../plugins/entity/table/src/inde
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -129,14 +130,12 @@ void it("publishes distinct ID prefixes for all 48 entity collections", async ()
     plugins: [
       createMemoryGraph().plugin,
       ...cases.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map((p) => p.token.name), provide: [operations.name] },
-      ...Object.fromEntries(
-        providers.map((p) => ["system.entity." + p.prefix, { read: [graph.name], provide: [p.token.name] }]),
-      ),
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map((p) => p.token), provide: [operations] },
+      ...Object.fromEntries(providers.map((p) => ["system.entity." + p.prefix, { read: [graph], provide: [p.token] }])),
     },
   });
   await kernel.start();

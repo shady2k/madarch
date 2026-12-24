@@ -28,6 +28,7 @@ export interface WebHost {
   readonly uiWatchIntervalMs?: number;
   readonly uiInputStamp?: InputStamp;
   readonly buildSha?: string;
+  readonly isMcpEnabled?: () => boolean;
   readonly mcpScope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
 }
 export interface Assets {
@@ -46,11 +47,15 @@ const error = (message: string, status: number) => json({ error: message }, stat
 function isJson(request: Request): boolean {
   return request.headers.get("content-type")?.split(";")[0]?.trim() === "application/json";
 }
+const jsonValue = (value: unknown) => json({ value: value ?? null });
 async function invoke(request: Request, url: URL, operations: Operations): Promise<Response> {
   if (request.headers.get("x-madarch-request") !== "invoke") return error("Request header required", 403);
   if (!isJson(request)) return error("Expected application/json", 415);
   const name = url.searchParams.get("name") ?? "";
-  if (!operations.describe(name)) return error("Operation not found", 404);
+  if (!operations.describe(name)) {
+    await operations.auditDenied?.(name);
+    return error("Operation not found", 404);
+  }
   let input: unknown;
   try {
     input = await request.json();
@@ -58,16 +63,16 @@ async function invoke(request: Request, url: URL, operations: Operations): Promi
     return error("Invalid JSON", 400);
   }
   try {
-    return json({ value: (await operations.invoke(name, input, request.signal)) ?? null });
+    return jsonValue(await operations.invoke(name, input, request.signal));
   } catch {
     return error("Operation failed. Check the input and current access.", 422);
   }
 }
 function publicPlugins(host: WebHost) {
   const health = host.health();
-  return host.plugins().map(({ id, description, requires, optional, provides }) => ({
+  return host.plugins().map(({ id, version, requires, optional, provides }) => ({
     id,
-    description,
+    version,
     requires,
     optional,
     provides,
@@ -89,12 +94,23 @@ export function handler(
   const file = (path: string) =>
     path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
   const pairing = host.pairingIdentity && pairingStore(host.pairingIdentity);
+  const gateway = (request: Request, url: URL) => {
+    const enabled = host.isMcpEnabled?.() ?? true;
+    return routeGateway(
+      request,
+      url,
+      enabled ? oauthRoute : undefined,
+      enabled ? mcpRoute : undefined,
+      headers,
+      hasLocalization,
+    );
+  };
   return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
-    const routed = await routeGateway(request, url, oauthRoute, mcpRoute, headers, hasLocalization);
+    const routed = await gateway(request, url);
     if (routed) return routed;
-    const api = await clientRoute(request, url, { origin, pairing, approval: host.pairingApproval, ops, invoke });
+    const api = await routeOperations(request, url, ops, host, origin, pairing, oauthRoute);
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
     const login = operatorLogin(request, url.pathname, host.pairingApproval, headers);
@@ -102,6 +118,25 @@ export function handler(
     if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers, server);
     return read(url, host, api ?? ops, file, ui, hasLocalization);
   };
+}
+function routeOperations(
+  request: Request,
+  url: URL,
+  ops: Operations,
+  host: WebHost,
+  origin: string,
+  pairing: ReturnType<typeof pairingStore> | undefined,
+  oauthRoute?: OAuthRoute,
+) {
+  const auth = oauthRoute?.auth();
+  return clientRoute(request, url, {
+    origin,
+    pairing,
+    approval: host.pairingApproval,
+    ops,
+    invoke,
+    ...(auth && { session: { auth, scope: oauthRoute?.scope } }),
+  });
 }
 function read(
   url: URL,

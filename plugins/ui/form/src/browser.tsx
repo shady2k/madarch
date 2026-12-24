@@ -42,10 +42,11 @@ export default function FormPlugin({
     return renderFieldLabel((props ?? context.props ?? {}) as UiFieldLabelProps);
   }
   const raw = (props ?? context.props ?? {}) as UiFormProps;
-  const { dialog, className, children, ...rest } = raw;
+  const { dialog, stacked, className, children, ...rest } = raw;
+  const layout = stacked ? "flex flex-col gap-4" : "space-y-4";
   return (
     <form
-      className={cn(dialog ? "flex min-h-0 flex-1 flex-col gap-0" : "my-4 max-w-2xl space-y-4", className)}
+      className={cn(dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
       {...(rest as FormHTMLAttributes<HTMLFormElement>)}
     >
       <Fragment>{children as ReactNode}</Fragment>

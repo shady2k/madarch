@@ -15,7 +15,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 function plugin(setup: Plugin["setup"]): Plugin {
-  return { manifest: { id: "p", requires: [], provides: [] }, setup };
+  return { manifest: { version: "0.1.0", id: "p", requires: [], provides: [] }, setup };
 }
 function watcher(signals: ReturnType<typeof deferred>[], armed: ReturnType<typeof deferred>[], count: () => void) {
   let subscriptions = 0;
@@ -75,11 +75,12 @@ void test("watch survives a second manual recovery racing the first failure", as
   await kernel.stop();
   signals[2]?.resolve();
 });
+const sourceToken = { name: "source", version: "1.0.0" };
 function migrationPlugins(entered: () => void, release: Promise<void>, restore: (f: () => void) => void): Plugin[] {
-  const token = { name: "source", version: "1.0.0" };
+  const token = sourceToken;
   return [
     {
-      manifest: { id: "provider", requires: [], provides: ["source"] },
+      manifest: { version: "0.1.0", id: "provider", requires: [], provides: [sourceToken] },
       setup(ctx) {
         restore(() => {
           ctx.provide(token, true);
@@ -87,7 +88,7 @@ function migrationPlugins(entered: () => void, release: Promise<void>, restore: 
       },
     },
     {
-      manifest: { id: "consumer", requires: ["source"], provides: [] },
+      manifest: { version: "0.1.0", id: "consumer", requires: [sourceToken], provides: [] },
       migrations: [
         {
           id: "b",
@@ -102,6 +103,10 @@ function migrationPlugins(entered: () => void, release: Promise<void>, restore: 
     },
   ];
 }
+const migrationGrants = {
+  provider: { provide: [sourceToken] },
+  consumer: { read: [sourceToken] },
+};
 void test("old and candidate generations share in-flight migration", async () => {
   const [entered, release] = [deferred(), deferred()];
   let restore = () => {},
@@ -119,14 +124,14 @@ void test("old and candidate generations share in-flight migration", async () =>
   assert.ok(provider && consumer);
   const kernel = createKernel({
     plugins: [provider, consumer],
-    grants: { provider: { provide: ["source"] }, consumer: { read: ["source"] } },
+    grants: migrationGrants,
   });
   await kernel.start();
   const run = kernel.recover(
     {
       ...provider,
       setup(ctx) {
-        ctx.provide({ name: "source", version: "1.0.0" }, true);
+        ctx.provide(sourceToken, true);
       },
     },
     async () => {},
@@ -151,7 +156,7 @@ void test("halt prevents settle from visiting later fibers", async () => {
     ),
   );
   await composition.start(
-    admitPlugin({ ...plugin(() => {}), manifest: { id: "second", requires: [], provides: [] } }, g),
+    admitPlugin({ ...plugin(() => {}), manifest: { version: "0.1.0", id: "second", requires: [], provides: [] } }, g),
   );
   const [first, second] = [...composition["fibers"].values()];
   assert.ok(first && second);

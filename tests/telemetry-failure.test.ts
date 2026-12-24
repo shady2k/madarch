@@ -9,7 +9,7 @@ const serializationFailure = "serialization failure";
 const grants = { telemetry: { observeLogs: true, provide: [token] } };
 
 const probe = (id: string, setup: Plugin["setup"]): Plugin => ({
-  manifest: { id, requires: [], provides: [] },
+  manifest: { version: "0.1.0", id, requires: [], provides: [] },
   setup,
 });
 

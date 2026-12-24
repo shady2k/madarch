@@ -10,11 +10,11 @@ export function rendererPlugins(): readonly Plugin[] {
 }
 
 export const rendererGrants = {
-  mermaid: { read: [], provide: [mermaidRenderer.name] },
-  likec4: { read: [], provide: [likec4Renderer.name] },
-  archify: { read: [], provide: [archifyRenderer.name] },
+  mermaid: { read: [], provide: [mermaidRenderer] },
+  likec4: { read: [], provide: [likec4Renderer] },
+  archify: { read: [], provide: [archifyRenderer] },
   "renderer-registry": {
-    read: [mermaidRenderer.name, likec4Renderer.name, archifyRenderer.name],
-    provide: [renderer.name],
+    read: [mermaidRenderer, likec4Renderer, archifyRenderer],
+    provide: [renderer],
   },
 };

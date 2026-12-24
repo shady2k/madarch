@@ -40,6 +40,20 @@ const OPS: OperationDescriptor[] = [
   { name: "events.list", owner: "events", description: "Events" },
   { name: "automation.rule.list", owner: "auto", description: "Automations" },
   { name: "graph.counts", owner: "graph", description: "Counts" },
+  {
+    name: "fixture-query.list",
+    owner: "fixture-query",
+    description: "Queries",
+    entityKind: "fixture.query",
+    collection: { space: "Internal", label: "Queries", columns: ["title"] },
+  },
+  {
+    name: "fixture-query.rows",
+    owner: "fixture-query",
+    description: "Rows",
+    entityKind: "fixture.query",
+    objectRole: "rows",
+  },
 ];
 
 const PAGES: NonNullable<UiComponentContext["pages"]> = [
@@ -149,6 +163,16 @@ function assertZones(sidebar: Element | null): void {
   );
 }
 
+function invokeSidebarFixture(op: string) {
+  return Promise.resolve(
+    op === "graph.counts"
+      ? { "task.list": 2, "service.list": 1 }
+      : {
+          items: ["task.list", "service.list"].map((name) => ({ id: name, sourceOperation: name })),
+        },
+  );
+}
+
 void test("shell desktop and mobile nav lock outer scroll and pin all 6 sidebar links around scrollable groups", async () => {
   const slots = makeSlots();
   let el: HTMLElement | undefined;
@@ -156,7 +180,7 @@ void test("shell desktop and mobile nav lock outer scroll and pin all 6 sidebar 
     el = await slots.renderComponent(
       { componentId: "ui.shell", instanceId: "sh-zones" },
       OPS,
-      () => Promise.resolve({}),
+      invokeSidebarFixture,
       new AbortController().signal,
       { pages: PAGES },
     );

@@ -1,3 +1,4 @@
+import { resolveObjectBinding } from "./object.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { ObjectRef } from "@madarch/contract-object";
 
@@ -70,13 +71,19 @@ function extractQueryItems(raw: unknown): readonly unknown[] {
   return Array.isArray(items) ? items : [];
 }
 
+function queryDestination(item: unknown): { id: string; operation: string } | undefined {
+  if (!item || typeof item !== "object") return undefined;
+  const { id, sourceOperation, requiredParentRelation } = item as Record<string, unknown>;
+  return typeof id === "string" && id.trim() && typeof sourceOperation === "string" && !requiredParentRelation
+    ? { id, operation: sourceOperation }
+    : undefined;
+}
+
 function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], entityKind: string): void {
   for (const item of items) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    const [id, srcOp] = [rec["id"], rec["sourceOperation"]];
-    if (typeof id === "string" && typeof srcOp === "string" && !out.has(srcOp)) {
-      out.set(srcOp, targetHref({ kind: "object", ref: { entityKind, id } }));
+    const candidate = queryDestination(item);
+    if (candidate && !out.has(candidate.operation)) {
+      out.set(candidate.operation, targetHref({ kind: "object", ref: { entityKind, id: candidate.id } }));
     }
   }
 }
@@ -85,10 +92,16 @@ export async function loadQueryHrefs(
   operations: readonly OperationDescriptor[],
   invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
   signal: AbortSignal,
+  requireObjectBinding = false,
 ): Promise<ReadonlyMap<string, string>> {
   const rowsKinds = new Set(operations.filter((o) => o.objectRole === "rows" && o.entityKind).map((o) => o.entityKind));
   const lists = operations.flatMap(({ collection, entityKind, name }) =>
-    collection && entityKind && rowsKinds.has(entityKind) ? [{ name, entityKind }] : [],
+    collection &&
+    entityKind &&
+    rowsKinds.has(entityKind) &&
+    (!requireObjectBinding || resolveObjectBinding(operations, entityKind))
+      ? [{ name, entityKind }]
+      : [],
   );
   const results = await Promise.all(lists.map(({ name }) => invoke(name, { limit: 200 }, signal).catch(() => null)));
   const hrefs = new Map<string, string>();

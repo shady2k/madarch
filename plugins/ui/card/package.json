@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "card"
+    "id": "card",
+    "provides": [
+      {
+        "name": "ui.card",
+        "version": "1.0.0"
+      }
+    ]
   }
 }
