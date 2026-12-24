@@ -47,7 +47,6 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
   "plugins/entity/milestone": ["entity.milestone.work"],
-  "plugins/entity/account": ["entity.account.link-person"],
   "plugins/entity/person": ["entity.person.tasks"],
   "plugins/entity/task": ["entity.task.move-stage"],
   "plugins/nav/sidebar": ["nav.sidebar", "nav.sidebar.pin"],

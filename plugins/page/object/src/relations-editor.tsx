@@ -109,7 +109,13 @@ export function RelationsEditor(p: {
         unlinkLabel={t("delete")}
       />
       {canLink ? (
-        <AddRelationControls context={context} loaded={loaded} types={schema.relationsOut} onChanged={onChanged} />
+        <AddRelationControls
+          context={context}
+          loaded={loaded}
+          types={schema.relationsOut}
+          endpoints={schema.relationsEndpoints}
+          onChanged={onChanged}
+        />
       ) : null}
     </div>
   );

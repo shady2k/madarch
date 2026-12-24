@@ -1,11 +1,38 @@
 import { describe, expect, test } from "bun:test";
-import type { FillEntityIntent } from "../packages/contracts/fill/src/index.ts";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { FillEntityIntent, FillRelationIntent } from "../packages/contracts/fill/src/index.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
+import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
+import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
+import {
+  createEntityModule,
+  entityModule,
+  moduleFolderRelation,
+  moduleKind,
+} from "../plugins/entity/module/src/index.ts";
+import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
+import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
 import { buildRepoBatch } from "../plugins/fill/repo/src/builder.ts";
 import type { RepoKinds } from "../plugins/fill/repo/src/code.ts";
+import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createFill } from "../plugins/platform/fill/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { schema as accountSchema } from "../plugins/entity/account/src/schema.ts";
 import { schema as personSchema } from "../plugins/entity/person/src/schema.ts";
 import { schema as commitSchema } from "../plugins/entity/commit/src/schema.ts";
-import { moduleFolderRelation } from "../plugins/entity/module/src/index.ts";
+import { resolveFixtureSource } from "./fill-source-fixture.ts";
 
 const KINDS: RepoKinds = {
   repository: "code.repository",
@@ -116,5 +143,306 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
     expect(byName.get("Korachentsov Alexander")?.kind).toBe("user");
     expect(byName.get("shady2k-dev-bot[bot]")?.kind).toBe("bot");
     expect(byName.get("shady2k")?.uid).not.toBe(byName.get("Korachentsov Alexander")?.uid);
+  });
+
+  test("preserves commit links to deleted files and records removed_at without contains edge", () => {
+    const batch = buildRepoBatch(
+      {
+        name: "madarch",
+        commitSha: "bbb222",
+        defaultBranch: "main",
+        url: null,
+        files: [{ path: "src/app.ts", content: "export const ok = true;\n", digest: "d1", bytes: 24, binary: false }],
+        commits: [
+          {
+            sha: "bbb222",
+            name: "shady2k",
+            email: "shady2k@users.noreply.github.com",
+            files: ["src/old.ts"],
+            subject: "remove old.ts",
+            authorDate: "2026-12-24T12:00:00Z",
+          },
+          {
+            sha: "aaa111",
+            name: "shady2k",
+            email: "shady2k@users.noreply.github.com",
+            files: ["src/old.ts", "src/app.ts"],
+            subject: "add files",
+            authorDate: "2026-12-24T10:00:00Z",
+          },
+        ],
+      },
+      KINDS,
+      { moduleFolder: moduleFolderRelation },
+      "2026-12-24T12:00:00Z",
+      "2026-12-24T12:00:00Z",
+      new AbortController().signal,
+    );
+
+    const oldFileRef = `${KINDS.file}:madarch:src/old.ts`;
+    const deletedFiles = batch.intents.filter(
+      (i): i is FillEntityIntent => i.intent === "entity" && i.ref === oldFileRef,
+    );
+    expect(deletedFiles).toHaveLength(1);
+    expect(deletedFiles[0]?.fields.path).toBe("src/old.ts");
+    expect(deletedFiles[0]?.fields.removed_at).toBe("2026-12-24T12:00:00Z");
+
+    const containsOld = batch.intents.filter(
+      (i): i is FillRelationIntent =>
+        i.intent === "relation" && i.relationType === "contains" && i.toRef === oldFileRef,
+    );
+    expect(containsOld).toHaveLength(0);
+
+    const commitOld = batch.intents.filter(
+      (i): i is FillRelationIntent => i.intent === "relation" && i.relationType === "commit" && i.toRef === oldFileRef,
+    );
+    expect(commitOld).toHaveLength(2);
+  });
+});
+
+describe("ALX-5464 write validation and rerun persistence", () => {
+  const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+    graphId: c.workspaceId,
+    subject: c.principal.id,
+    revision: c.revision,
+  });
+
+  function makeRepoWithDeletedFile() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-alx5464-"));
+    const put = (r: string, c: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, r)), { recursive: true });
+      fs.writeFileSync(path.join(dir, r), c, "utf8");
+    };
+    const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
+    git("init");
+    git("config", "user.name", "Alice");
+    git("config", "user.email", "alice@example.com");
+    put("src/keep.ts", "export const keep = 1;\n");
+    put("src/gone.ts", "export const gone = 1;\n");
+    git("add", ".");
+    git("commit", "-m", "initial");
+
+    git("config", "user.name", "ci-bot[bot]");
+    git("config", "user.email", "ci-bot[bot]@users.noreply.github.com");
+    fs.rmSync(path.join(dir, "src/gone.ts"));
+    git("add", "-A");
+    git("commit", "-m", "delete gone.ts");
+
+    return {
+      dir,
+      cleanup: () => {
+        fs.rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  }
+
+  test("enforces account kind and endpoints on write and preserves manual links across fill reruns", async () => {
+    const fx = makeRepoWithDeletedFile();
+    const ent = [
+      ["repository", repositoryKind, entityRepository, createEntityRepository],
+      ["directory", directoryKind, entityDirectory, createEntityDirectory],
+      ["file", fileKind, entityFile, createEntityFile],
+      ["module", moduleKind, entityModule, createEntityModule],
+      ["symbol", symbolKind, entitySymbol, createEntitySymbol],
+      ["account", accountKind, entityAccount, createEntityAccount],
+      ["commit", commitKind, entityCommit, createEntityCommit],
+      ["person", personKind, entityPerson, createEntityPerson],
+    ] as const;
+    const perms = ["graph.read", "fill.read", "fill.write", ...ent.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
+    const host = {
+      current: () => ({
+        principal: { id: "alice" },
+        workspaceId: "g-5464",
+        revision: "1",
+        permissions: perms,
+        opaque: undefined,
+        signal: new AbortController().signal,
+      }),
+      subscribe: () => () => {},
+    };
+    const grants = {
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
+      ...Object.fromEntries(
+        ent.map(([p, kind, t]) => [
+          `system.entity.${p}`,
+          { read: [graph], provide: [{ ...t, extensions: [{ slot: "entity", id: kind }] }] },
+        ]),
+      ),
+      "fill.repo": { read: [], provide: [fillRepo] },
+      "platform.fill": {
+        read: [operations, operationRegistry, fillRepo],
+        provide: [{ name: "fill", version: "1.0.0" }],
+      },
+      operations: { read: ent.map(([, , t]) => t), provide: [operations, operationRegistry] },
+    };
+    const k = createKernel({
+      plugins: [
+        createMemoryGraphStorage(),
+        createGraph(),
+        ...ent.map(([, , , cr]) => cr({ resolveScope: scopeOf, now: () => "2026-12-24T12:00:00.000Z" })),
+        createOperations({
+          validator: createContractValidator(),
+          host,
+          providers: ent.map(([p, , token]) => ({ token, owner: p, prefix: p })),
+          allowRegistration: true,
+        }),
+        createFillRepo({
+          kinds: {
+            repository: repositoryKind,
+            directory: directoryKind,
+            file: fileKind,
+            module: moduleKind,
+            symbol: symbolKind,
+            account: accountKind,
+            commit: commitKind,
+          },
+          relations: { moduleFolder: moduleFolderRelation },
+        }),
+        createFill({
+          resolveSource: resolveFixtureSource,
+          producerTokens: [fillRepo],
+          now: () => "2026-12-24T12:00:00.000Z",
+        }),
+      ],
+      grants,
+      inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    });
+
+    await k.start();
+    try {
+      const src = { kind: "git-repo", path: fx.dir };
+      const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "fill-1" }))) as {
+        outcome: string;
+      };
+      expect(r1.outcome).toBe("committed");
+
+      const accounts = (await k.use(operations, (o) => o.invoke("account.list", { limit: 50 }))) as {
+        items: Array<{ id: string; kind: string; name: string }>;
+      };
+      const userAcc = accounts.items.find((a) => a.kind === "user");
+      const botAcc = accounts.items.find((a) => a.kind === "bot");
+      expect(userAcc).toBeDefined();
+      expect(botAcc).toBeDefined();
+
+      const files = (await k.use(operations, (o) => o.invoke("file.list", { limit: 50 }))) as {
+        items: Array<{ id: string; path: string; removed_at?: string | null }>;
+      };
+      const goneFile = files.items.find((f) => f.path === "src/gone.ts");
+      expect(goneFile).toBeDefined();
+      expect(goneFile?.removed_at).toBeTruthy();
+
+      const commits = (await k.use(operations, (o) => o.invoke("commit.list", { limit: 50 }))) as {
+        items: Array<{ id: string; commitSubject?: string | null }>;
+      };
+      const deleteCommit = commits.items.find((c) => c.commitSubject === "delete gone.ts");
+      expect(deleteCommit).toBeDefined();
+      const deleteCommitDetail = (await k.use(operations, (o) => o.invoke("commit.get", { id: deleteCommit!.id }))) as {
+        outgoing: Array<{ relationType: string; toId: string }>;
+      };
+      expect(deleteCommitDetail.outgoing.some((e) => e.relationType === "commit" && e.toId === goneFile!.id)).toBe(
+        true,
+      );
+
+      const personRes = (await k.use(operations, (o) =>
+        o.invoke("person.create", { uid: "alice-person", name: "Alice", requestId: "p-1" }),
+      )) as { outcome: string; value: { entity: { id: string } } };
+      expect(personRes.outcome).toBe("committed");
+      const personId = personRes.value.entity.id;
+
+      // Reject wrong kind or target on account.relation.link
+      await expect(
+        k.use(operations, (o) =>
+          o.invoke("account.relation.link", {
+            relationType: "belongsTo",
+            fromId: botAcc!.id,
+            toId: personId,
+            requestId: "bad-1",
+          }),
+        ),
+      ).rejects.toThrow(/Operation failed/);
+
+      await expect(
+        k.use(operations, (o) =>
+          o.invoke("account.relation.link", {
+            relationType: "maintainedBy",
+            fromId: userAcc!.id,
+            toId: personId,
+            requestId: "bad-2",
+          }),
+        ),
+      ).rejects.toThrow(/Operation failed/);
+
+      await expect(
+        k.use(operations, (o) =>
+          o.invoke("account.relation.link", {
+            relationType: "belongsTo",
+            fromId: userAcc!.id,
+            toId: goneFile!.id,
+            requestId: "bad-3",
+          }),
+        ),
+      ).rejects.toThrow(/Operation failed/);
+
+      await expect(
+        k.use(operations, (o) =>
+          o.invoke("person.relation.link", {
+            relationType: "belongsTo",
+            fromId: goneFile!.id,
+            toId: personId,
+            requestId: "bad-4",
+          }),
+        ),
+      ).rejects.toThrow(/Operation failed/);
+
+      const userBefore = (await k.use(operations, (o) => o.invoke("account.get", { id: userAcc!.id }))) as {
+        outgoing: Array<{ relationType: string; toId: string }>;
+      };
+      const botBefore = (await k.use(operations, (o) => o.invoke("account.get", { id: botAcc!.id }))) as {
+        outgoing: Array<{ relationType: string; toId: string }>;
+      };
+      expect(userBefore.outgoing).toHaveLength(0);
+      expect(botBefore.outgoing).toHaveLength(0);
+
+      // Valid links succeed
+      const okUser = (await k.use(operations, (o) =>
+        o.invoke("account.relation.link", {
+          relationType: "belongsTo",
+          fromId: userAcc!.id,
+          toId: personId,
+          requestId: "ok-1",
+        }),
+      )) as { outcome: string };
+      expect(okUser.outcome).toBe("committed");
+
+      const okBot = (await k.use(operations, (o) =>
+        o.invoke("account.relation.link", {
+          relationType: "maintainedBy",
+          fromId: botAcc!.id,
+          toId: personId,
+          requestId: "ok-2",
+        }),
+      )) as { outcome: string };
+      expect(okBot.outcome).toBe("committed");
+
+      // Rerun preserves manual links and deleted file commit relation
+      const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "fill-2" }))) as {
+        outcome: string;
+      };
+      expect(r2.outcome).toBe("committed");
+
+      const userAfter = (await k.use(operations, (o) => o.invoke("account.get", { id: userAcc!.id }))) as {
+        outgoing: Array<{ relationType: string; toId: string }>;
+      };
+      expect(userAfter.outgoing.some((e) => e.relationType === "belongsTo" && e.toId === personId)).toBe(true);
+
+      const botAfter = (await k.use(operations, (o) => o.invoke("account.get", { id: botAcc!.id }))) as {
+        outgoing: Array<{ relationType: string; toId: string }>;
+      };
+      expect(botAfter.outgoing.some((e) => e.relationType === "maintainedBy" && e.toId === personId)).toBe(true);
+    } finally {
+      await k.stop();
+      fx.cleanup();
+    }
   });
 });

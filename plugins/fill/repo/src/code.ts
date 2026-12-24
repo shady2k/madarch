@@ -144,6 +144,7 @@ function accountUid(commit: SourceCommit): string {
 export function addAuthors(ctx: BuildCtx): void {
   const seenAccounts = new Set<string>();
   const seenCommits = new Set<string>();
+  const seenDeletedFiles = new Set<string>();
   for (const commit of ctx.meta.commits) {
     const uid = accountUid(commit);
     if (!uid) continue;
@@ -178,8 +179,7 @@ export function addAuthors(ctx: BuildCtx): void {
     addRelation(ctx, "authoredBy", commitRef, ctx.kinds.commit, accountRef, ctx.kinds.account, repoEv);
     addRelation(ctx, "commit", commitRef, ctx.kinds.commit, ctx.repoRef, ctx.kinds.repository, repoEv);
     for (const file of commit.files) {
-      const fileRef = ctx.fileRefs.get(file);
-      if (!fileRef) continue;
+      let fileRef = ctx.fileRefs.get(file);
       const ev = makeEvidence(
         ctx.meta.name,
         file,
@@ -189,6 +189,24 @@ export function addAuthors(ctx: BuildCtx): void {
         sha256Hex(`${commit.sha}:${file}`),
         ctx.verifiedAt,
       );
+      if (!fileRef) {
+        fileRef = refFor(ctx.kinds.file, ctx.meta.name, file);
+        if (!seenDeletedFiles.has(file)) {
+          seenDeletedFiles.add(file);
+          addEntity(
+            ctx,
+            ctx.kinds.file,
+            fileRef,
+            {
+              path: file,
+              language: languageOf(file),
+              ...(commit.authorDate ? { removed_at: commit.authorDate } : {}),
+            },
+            ev,
+            { ref: ctx.repoRef, kind: ctx.kinds.repository },
+          );
+        }
+      }
       addRelation(ctx, "commit", commitRef, ctx.kinds.commit, fileRef, ctx.kinds.file, ev);
     }
   }

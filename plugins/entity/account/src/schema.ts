@@ -39,6 +39,11 @@ export const schema = {
   relations: {
     out: ["belongsTo", "maintainedBy"],
     in: ["authoredBy"],
+    endpoints: {
+      belongsTo: [["account"], ["person"]],
+      maintainedBy: [["account"], ["person"]],
+      authoredBy: [["commit"], ["account"]],
+    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

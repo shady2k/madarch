@@ -58,6 +58,10 @@ export const schema = {
       "belongsTo",
       "maintainedBy",
     ],
+    endpoints: {
+      belongsTo: [["account"], ["person"]],
+      maintainedBy: [["account"], ["person"]],
+    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

@@ -1,6 +1,7 @@
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -76,8 +77,9 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   subject: c.principal.id,
   revision: c.revision,
 });
+const activeOwner = new AsyncLocalStorage<string>();
 function spyStorage() {
-  const stats = { tx: 0, reads: 0 };
+  const stats = { tx: 0, reads: 0, byOwner: new Map<string, number>() };
   const inner = createMemoryGraphStorage();
   const plugin: Plugin = {
     manifest: inner.manifest,
@@ -88,6 +90,8 @@ function spyStorage() {
         ctx.provide(t as typeof graphStorage, {
           transaction: (sc, sg, w) => {
             stats.tx += 1;
+            const owner = activeOwner.getStore() ?? "other";
+            stats.byOwner.set(owner, (stats.byOwner.get(owner) ?? 0) + 1);
             return s.transaction(sc, sg, w);
           },
           read: (sc, sg) => {
@@ -102,6 +106,31 @@ function spyStorage() {
     },
   };
   return { plugin, stats };
+}
+function trackOwner(owner: string, inner: Plugin): Plugin {
+  return {
+    manifest: inner.manifest,
+    setup(ctx) {
+      const cap = Object.create(ctx) as typeof ctx;
+      cap.provide = ((token: unknown, service: unknown) => {
+        if (service && typeof service === "object" && "operations" in service) {
+          const prov = service as { operations: ReadonlyArray<{ handler: (...a: unknown[]) => unknown }> };
+          const operations = Object.freeze(
+            prov.operations.map((op) =>
+              Object.freeze({
+                ...op,
+                handler: (...args: unknown[]) => activeOwner.run(owner, () => op.handler(...args)),
+              }),
+            ),
+          );
+          ctx.provide(token as typeof graphStorage, Object.freeze({ ...prov, operations }) as never);
+          return;
+        }
+        ctx.provide(token as typeof graphStorage, service as never);
+      }) as typeof ctx.provide;
+      return inner.setup(cap);
+    },
+  };
 }
 function makeFixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-fill-r-"));
@@ -169,7 +198,7 @@ function makeK(now: () => string) {
   const plugins = [
     spy.plugin,
     createGraph(),
-    ...ENT.map(([, , , cr]) => cr({ resolveScope: scopeOf, now })),
+    ...ENT.map(([p, , , cr]) => trackOwner(p, cr({ resolveScope: scopeOf, now }))),
     createOperations({
       validator: createContractValidator(),
       host,
@@ -230,20 +259,40 @@ void test("fill.run writes via entity ops and rerun has zero fact writes and ver
   await k.start();
   try {
     const src = { kind: "git-repo", path: fx.dir };
+    const snapshotOwners = () => new Map(stats.byOwner);
+    const prevOwnersTx = (snap: Map<string, number>) => {
+      let sum = 0;
+      for (const [owner, count] of snap) {
+        if (owner !== "account" && owner !== "commit") sum += count;
+      }
+      return sum;
+    };
     const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r1" }))) as Env;
     assert.deepEqual(
       [r1.outcome, r1.value.status, r1.value.commitSha, stats.reads],
       ["committed", "completed", fx.sha, 0],
     );
-    assert.ok(stats.tx < 25, `expected owner chunks, got ${String(stats.tx)} transactions`);
+    const r1Owners = snapshotOwners();
+    const r1Prev = prevOwnersTx(r1Owners);
+    const r1Account = r1Owners.get("account") ?? 0;
+    const r1Commit = r1Owners.get("commit") ?? 0;
+    assert.ok(r1Prev < 20, `expected previous owner chunks < 20, got ${String(r1Prev)}`);
+    assert.ok(r1Account > 0 && r1Account <= 2, `expected account chunks 1..2, got ${String(r1Account)}`);
+    assert.ok(r1Commit > 0 && r1Commit <= 2, `expected commit chunks 1..2, got ${String(r1Commit)}`);
     const items1 = await readAll(k);
-    const [txBefore, readsBefore] = [stats.tx, stats.reads];
+    const readsBefore = stats.reads;
     const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
     assert.deepEqual(
       [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.reads],
       ["committed", 0, 0, readsBefore],
     );
-    assert.ok(stats.tx - txBefore < 25);
+    const r2Owners = snapshotOwners();
+    const r2Prev = prevOwnersTx(r2Owners) - r1Prev;
+    const r2Account = (r2Owners.get("account") ?? 0) - r1Account;
+    const r2Commit = (r2Owners.get("commit") ?? 0) - r1Commit;
+    assert.ok(r2Prev < 20, `expected rerun previous owner chunks < 20, got ${String(r2Prev)}`);
+    assert.ok(r2Account > 0 && r2Account <= 2, `expected rerun account chunks 1..2, got ${String(r2Account)}`);
+    assert.ok(r2Commit > 0 && r2Commit <= 2, `expected rerun commit chunks 1..2, got ${String(r2Commit)}`);
     const r3 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
     assert.deepEqual([r3.outcome, r3.value.nodesWritten, r3.value.edgesWritten], ["committed", 0, 0]);
     assert.deepEqual(vers(await readAll(k)), vers(items1));
