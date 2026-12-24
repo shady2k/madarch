@@ -8,6 +8,9 @@ export interface ResolvedLink {
 
 export type RelatedLinkMap = ReadonlyMap<string, ResolvedLink>;
 
+const BATCH_SIZE = 200;
+const MAX_CONCURRENCY = 4;
+
 type CollectionOp = UiComponentContext["operations"][number];
 type DetailOp = CollectionOp & {
   readonly collection: NonNullable<CollectionOp["collection"]> & {
@@ -56,6 +59,45 @@ function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp): s
   return typeof value === "string" && value.trim() ? value : op.collection.label;
 }
 
+function isNotFoundError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  return (err as { status?: unknown }).status === 404;
+}
+
+async function resolveWithBatch(
+  context: UiComponentContext,
+  ops: readonly DetailOp[],
+  ids: readonly string[],
+  signal: AbortSignal,
+): Promise<Map<string, ResolvedLink>> {
+  const links = new Map<string, ResolvedLink>();
+  const byPrefix = new Map(ops.map((op) => [opPrefix(op), op]));
+  for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+    if (signal.aborted) break;
+    const chunk = ids.slice(i, i + BATCH_SIZE);
+    let raw: unknown;
+    try {
+      raw = await context.invoke("graph.nodes", { ids: chunk }, signal);
+    } catch {
+      break;
+    }
+    const body = record(raw);
+    if (!body) continue;
+    for (const id of chunk) {
+      const node = record(body[id]);
+      const entityType = typeof node?.["entityType"] === "string" ? node["entityType"] : undefined;
+      const op = entityType ? byPrefix.get(entityType) : undefined;
+      if (!op) continue;
+      const href = objectHrefForOperation(context.operations, op.name, id);
+      if (!href) continue;
+      const rawTitle = node?.["title"];
+      const title = typeof rawTitle === "string" && rawTitle.trim() ? rawTitle : op.collection.label;
+      links.set(id, { href, owner: op.owner, title });
+    }
+  }
+  return links;
+}
+
 async function resolveOne(
   context: UiComponentContext,
   ops: readonly DetailOp[],
@@ -65,7 +107,13 @@ async function resolveOne(
   for (const op of orderOpsForId(ops, id)) {
     if (signal.aborted) return undefined;
     const { detail } = op.collection;
-    const raw = await context.invoke(detail.operation, { [detail.inputField]: id }, signal).catch(() => null);
+    let raw: unknown;
+    try {
+      raw = await context.invoke(detail.operation, { [detail.inputField]: id }, signal);
+    } catch (err) {
+      if (isNotFoundError(err)) continue;
+      return undefined;
+    }
     const entity = extractEntity(raw, op, id);
     if (entity) {
       const href = objectHrefForOperation(context.operations, op.name, id);
@@ -73,6 +121,26 @@ async function resolveOne(
     }
   }
   return undefined;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  signal: AbortSignal,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length && !signal.aborted) {
+      const idx = next++;
+      const item = items[idx];
+      if (item === undefined) break;
+      results[idx] = await fn(item);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }
 
 export async function resolveRelatedLinks(
@@ -85,11 +153,15 @@ export async function resolveRelatedLinks(
   if (!unique.length || signal.aborted) return links;
   const ops = context.operations.filter(isDetailOp);
   if (!ops.length) return links;
-  const entries = await Promise.all(
-    unique.map(async (id) => [id, await resolveOne(context, ops, id, signal)] as const),
-  );
-  for (const [id, link] of entries) {
-    if (link) links.set(id, link);
+  if (context.operations.some((op) => op.name === "graph.nodes")) {
+    return resolveWithBatch(context, ops, unique, signal);
+  }
+  const resolved = await mapWithConcurrency(unique, MAX_CONCURRENCY, signal, async (id) => ({
+    id,
+    link: await resolveOne(context, ops, id, signal),
+  }));
+  for (const entry of resolved) {
+    if (entry?.link) links.set(entry.id, entry.link);
   }
   return links;
 }

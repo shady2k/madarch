@@ -3,6 +3,8 @@ import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/c
 import { edgeLabel, t, type RelationDirection, type RelationPresentation, type RelationSourceMap } from "./messages.ts";
 import type { RelatedLinkMap, ResolvedLink } from "./resolve-links.ts";
 
+export const GROUP_PAGE_SIZE = 20;
+
 export interface EdgeRecord {
   readonly id: string;
   readonly relationType: string;
@@ -16,11 +18,32 @@ export interface EdgeRecord {
   readonly evidence?: string;
 }
 
+export interface EdgeGroup {
+  readonly relationType: string;
+  readonly edges: readonly EdgeRecord[];
+}
+
+export function groupEdgesByType(edges: readonly EdgeRecord[]): readonly EdgeGroup[] {
+  const groups = new Map<string, EdgeRecord[]>();
+  for (const edge of edges) {
+    let bucket = groups.get(edge.relationType);
+    if (!bucket) {
+      bucket = [];
+      groups.set(edge.relationType, bucket);
+    }
+    bucket.push(edge);
+  }
+  return [...groups.entries()].map(([relationType, items]) => ({ relationType, edges: items }));
+}
+
 interface CardProps {
   readonly context: UiComponentContext;
   readonly owner?: string;
   readonly title: string;
-  readonly edges: readonly EdgeRecord[];
+  readonly groups: readonly EdgeGroup[];
+  readonly totalEdges: number;
+  readonly visibleLimits: Readonly<Record<string, number>>;
+  readonly onShowMore: (relationType: string) => void;
   readonly links: RelatedLinkMap;
   readonly loading: boolean;
   readonly hideEmpty: boolean;
@@ -59,36 +82,59 @@ function TargetDisplay(p: {
 }
 
 export function EdgeListCard(p: CardProps): ReactElement | null {
-  if (p.hideEmpty && !p.edges.length) return null;
+  if (p.hideEmpty && !p.totalEdges) return null;
   const [Card, Badge, Button] = [
     p.context.component("ui.card"),
     p.context.component<UiBadgeProps>("ui.badge"),
     p.context.component<UiButtonProps>("ui.button"),
   ];
-  const list = (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
-      {p.edges.map((edge) => {
-        const link = edgeLink(edge, p.links);
-        const detail = edge.note ?? edge.evidence;
+  const content = (
+    <div className="flex flex-col gap-3">
+      {p.groups.map((group) => {
+        const limit = p.visibleLimits[group.relationType] ?? GROUP_PAGE_SIZE;
+        const visible = group.edges.slice(0, limit);
+        const remaining = group.edges.length - visible.length;
+        const firstLink = visible[0] ? edgeLink(visible[0], p.links) : undefined;
+        const label = edgeLabel(group.relationType, p, firstLink?.owner || undefined);
         return (
-          <li key={edge.id} className="flex flex-wrap items-center gap-2">
-            <Badge>{edgeLabel(edge.relationType, p, link?.owner || undefined)}</Badge>
-            <TargetDisplay link={link} targetId={edge.targetId} loading={p.loading} />
-            {detail ? <span className="text-muted">{`— ${detail}`}</span> : null}
-            {p.canUnlink && p.onUnlink ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => p.onUnlink?.(edge)}>
-                {p.unlinkLabel}
-              </Button>
+          <div key={group.relationType} className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 text-small">
+              <Badge>{label}</Badge>
+              <span className="text-muted">{group.edges.length}</span>
+            </div>
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
+              {visible.map((edge) => {
+                const link = edgeLink(edge, p.links);
+                const detail = edge.note ?? edge.evidence;
+                return (
+                  <li key={edge.id} className="flex flex-wrap items-center gap-2">
+                    <TargetDisplay link={link} targetId={edge.targetId} loading={p.loading && !link} />
+                    {detail ? <span className="text-muted">{`— ${detail}`}</span> : null}
+                    {p.canUnlink && p.onUnlink ? (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => p.onUnlink?.(edge)}>
+                        {p.unlinkLabel}
+                      </Button>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+            {remaining > 0 ? (
+              <div>
+                <Button type="button" variant="ghost" size="sm" onClick={() => p.onShowMore(group.relationType)}>
+                  {`${t("show-more")} (${String(Math.min(remaining, GROUP_PAGE_SIZE))} / ${String(remaining)})`}
+                </Button>
+              </div>
             ) : null}
-          </li>
+          </div>
         );
       })}
-    </ul>
+    </div>
   );
   return (
     <Card
       title={p.title}
-      content={p.edges.length ? list : <p className="m-0 text-small text-muted">{t("no-links")}</p>}
+      content={p.totalEdges ? content : <p className="m-0 text-small text-muted">{t("no-links")}</p>}
     />
   );
 }

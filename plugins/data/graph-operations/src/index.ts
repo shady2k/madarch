@@ -4,7 +4,7 @@ import type { OperationContext, OperationProvider, OperationSpec } from "@madarc
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
-import { countsSchema, makeApplySchema, readSchema } from "./graph-operations.operation-schemas.ts";
+import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 type ReadInput = { cursor?: string; limit?: number; asOf?: string };
@@ -75,6 +75,42 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
       countVisible(await rt.backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
     signal.throwIfAborted();
     return Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+  },
+});
+const nodeTitle = (v: Record<string, unknown>, id: string): string => {
+  for (const key of ["title", "name", "path"]) {
+    const val = v[key];
+    if (typeof val === "string" && val.trim()) return val;
+  }
+  return id;
+};
+const buildNodesOp = (rt: OpRuntime): OperationSpec => ({
+  name: "graph.nodes",
+  description: "Read metadata (id, entityType, title) for up to 200 visible graph nodes by id",
+  locales: { en: { title: "Read node summaries" }, ru: { title: "Чтение сводок узлов" } },
+  permission: "graph.read",
+  mode: "read",
+  inputSchema: nodesSchema,
+  inputDescription: "Object with a required ids array of up to 200 node ids; [] returns {}",
+  inputExample: { ids: [] },
+  async handler(raw, context) {
+    const { scope, signal } = readAccess(rt, context);
+    const ids = [...new Set((raw as { ids: string[] }).ids)];
+    if (!ids.length) return {};
+    const types = context.principal.types;
+    const allowAll = !types || types.includes("*");
+    const page = await rt.backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
+    signal.throwIfAborted();
+    const out: Record<string, { id: string; entityType: string; title: string }> = {};
+    for (const item of page.items) {
+      if (!isNodeFact(item)) continue;
+      const v = (item as { value?: Record<string, unknown> }).value;
+      const id = typeof v?.["id"] === "string" ? v["id"] : undefined;
+      const entityType = typeof v?.["entityType"] === "string" ? v["entityType"] : undefined;
+      if (!v || !id || !entityType || (!allowAll && !types.includes(entityType))) continue;
+      out[id] = { id, entityType, title: nodeTitle(v, id) };
+    }
+    return out;
   },
 });
 const buildReadOp = (rt: OpRuntime): OperationSpec =>
@@ -161,7 +197,13 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
         if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
         return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };
       }, rt.searchCursors);
-      const ops = Object.freeze([buildReadOp(rt), buildCountsOp(rt), buildApplyOp(rt, applySchema), ...reads]);
+      const ops = Object.freeze([
+        buildReadOp(rt),
+        buildCountsOp(rt),
+        buildNodesOp(rt),
+        buildApplyOp(rt, applySchema),
+        ...reads,
+      ]);
       ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
     },
   };
