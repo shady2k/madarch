@@ -17,13 +17,17 @@ type ProgressSink = (runId: string, event: F.FillPlanEvent) => Promise<void>;
 type FillRt = AgentRt & {
   changed?: ((workspaceId: string) => Promise<void>) | undefined;
   onProgress?: ProgressSink | undefined;
+  maxConcurrency?: number | undefined;
   ops: Operations;
   producers: readonly FP.AnyProducer[];
   lifecycle: AbortSignal;
   producerEnabled?: ((workspaceId: string, producerId: string) => boolean) | undefined;
   resolveSource?: ResolveSrc | undefined;
 };
-const MAX_CONCURRENCY = 4;
+// Default bounded parallelism when runtime does not specify maxConcurrency.
+const DEFAULT_MAX_CONCURRENCY = 4;
+const resolveMaxConcurrency = (value: number | undefined): number =>
+  value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_MAX_CONCURRENCY;
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isSafeInteger(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
 const FORB = "AI or required graph read permission unavailable (ai.use / graph.read)";
@@ -69,14 +73,31 @@ async function execBatch(
     return finT(t, p, batch.commitSha, msg);
   }
 }
-async function resolveRequiredOwners(s: RunState): Promise<Record<string, string>> {
+async function resolveRequiredOwners(
+  s: RunState,
+  producers: readonly FP.AnyProducer[],
+  requestedKinds?: readonly string[],
+): Promise<Record<string, string>> {
   const kindByPrefix = new Map([...s.catalog.writable.entries()].map(([k, pf]) => [pf, k]));
   const owners: Record<string, string> = {};
-  for (const [kind, prefix] of s.catalog.writable.entries()) {
+  const hasWildcard = !requestedKinds && producers.some((p) => p.produces === "*");
+  const queue = hasWildcard
+    ? [...s.catalog.writable.keys()]
+    : [...new Set(requestedKinds ?? producers.flatMap((p) => (p.produces === "*" ? [] : [...p.produces])))];
+  const visited = new Set<string>();
+  while (queue.length > 0) {
+    const kind = queue.shift()!;
+    if (visited.has(kind)) continue;
+    visited.add(kind);
+    const prefix = s.catalog.writable.get(kind);
+    if (!prefix) continue;
     const sc = await loadSchema(s, prefix);
     const target = sc?.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) ? sc.keyEdge.target : undefined;
     const ownerKind = target ? kindByPrefix.get(target) : undefined;
-    if (ownerKind) owners[kind] = ownerKind;
+    if (ownerKind) {
+      owners[kind] = ownerKind;
+      if (!visited.has(ownerKind)) queue.push(ownerKind);
+    }
   }
   return owners;
 }
@@ -118,15 +139,17 @@ async function runProducer(
   rt: FillRt,
   input: F.FillRunInput,
   runId: string,
+  req: string,
   p: FP.AnyProducer,
   effectiveKinds: readonly string[] | undefined,
   snap: SourceSnapshot | undefined,
   serializeWrite: <T>(fn: () => Promise<T>) => Promise<T>,
+  onUsage?: (u: NonNullable<F.FillRunReport["usage"]>) => void,
 ): Promise<FP.ExecResult> {
-  const [req, sig] = [`${runId}:${p.id}`, pSig(s.signal, input.budget?.timeoutMs)];
+  const sig = pSig(s.signal, input.budget?.timeoutMs);
   if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
   try {
-    const st = { ...s, signal: sig };
+    const st = onUsage ? { ...s, signal: sig, usage: onUsage } : { ...s, signal: sig };
     if ("createSession" in p)
       return await runAgentFill(
         rt,
@@ -151,9 +174,21 @@ async function runProducer(
 function createEmitter(onProgress: ProgressSink | undefined, runId: string, now: () => string) {
   let chain = Promise.resolve();
   let seq = 0;
+  let failure: unknown;
+  let failed = false;
   const emit = (ev: F.FillPlanEvent) => {
-    if (!onProgress) return;
-    chain = chain.then(() => onProgress(runId, ev)).catch(() => {});
+    if (!onProgress || failed) return;
+    chain = chain
+      .then(() => {
+        if (failed) return;
+        return onProgress(runId, ev);
+      })
+      .catch((err) => {
+        if (!failed) {
+          failed = true;
+          failure = err;
+        }
+      });
   };
   const log = (level: F.FillLogLevel, source: string, message: string, nodeId?: string, detail?: unknown) =>
     emit({
@@ -172,7 +207,15 @@ function createEmitter(onProgress: ProgressSink | undefined, runId: string, now:
         ...(detail !== undefined ? { detail } : {}),
       },
     });
-  return { emit, log, flush: () => chain };
+  return {
+    emit,
+    log,
+    failed: () => failed,
+    flush: async () => {
+      await chain;
+      if (failed) throw failure;
+    },
+  };
 }
 function createWriteLock() {
   let chain: Promise<unknown> = Promise.resolve();
@@ -197,12 +240,15 @@ async function executeRun(
   const s = mkState(rt, signal, rp, inv);
   const producers = workspaceProducers(rt, input.scope.graphId);
   const active = new Set(s.catalog.writable.keys());
-  const requiredOwners = await resolveRequiredOwners(s);
+  const selectedForPlan = FP.selectProducers(producers, input.producers).selected;
+  const requiredOwners = await resolveRequiredOwners(s, selectedForPlan, input.kinds);
   const aiAvailable = Boolean(rt.ai);
+  const unit = input.source.connectionId ?? input.source.repository ?? input.source.path ?? "default";
   const plan = FP.buildDagPlan(producers, active, {
     ...(input.producers ? { producerIds: input.producers } : {}),
     ...(input.kinds ? { kinds: input.kinds } : {}),
     requiredOwners,
+    unit,
     aiAvailable,
   });
   const emitter = createEmitter(rt.onProgress, runId, rt.now);
@@ -217,7 +263,6 @@ async function executeRun(
   const resolvedInput = withSnapshot(input, snap);
 
   let usage: F.FillUsage | undefined;
-  s.usage = (snapshot) => (usage = FP.addUsage(usage, snapshot));
   const reports: F.FillProducerReport[] = [];
   const problems: F.FillProblem[] = plan.skipped.map((id) => ({
     producerId: id,
@@ -234,62 +279,99 @@ async function executeRun(
   };
   const writeLock = createWriteLock();
   const producerById = new Map(runProducers.map((p) => [p.id, p]));
-  const producerCalls = new Map<string, Promise<FP.ExecResult>>();
-  const plannedKindsByPlugin = new Map<string, string[]>();
-  for (const n of plan.nodes) {
-    if (n.status === "skipped" || n.kind === "*") continue;
-    plannedKindsByPlugin.set(n.pluginId, [...(plannedKindsByPlugin.get(n.pluginId) ?? []), n.kind]);
-  }
+  const maxConcurrency = resolveMaxConcurrency(rt.maxConcurrency);
+  const maxTokens = input.budget?.maxTokens;
+  const maxTurns = input.budget?.maxTurns;
   const budgetPool = {
-    remainingTokens: input.budget?.maxTokens,
-    remainingTurns: input.budget?.maxTurns,
+    spentTokens: 0,
+    reservedTokens: 0,
+    spentTurns: 0,
+    reservedTurns: 0,
   };
-  const reserveBudget = (p: FP.AnyProducer): string | undefined => {
-    if (!requiresAiProducer(p)) return undefined;
-    if (budgetPool.remainingTokens !== undefined && budgetPool.remainingTokens <= 0) return "AI token budget exhausted";
-    if (budgetPool.remainingTurns !== undefined) {
-      if (budgetPool.remainingTurns <= 0) return "AI turn budget exhausted";
-      budgetPool.remainingTurns -= 1;
+  type Reservation = { tokens: number; turns: number };
+  const remainingAiNodes = (excludeId?: string) => {
+    let count = 0;
+    for (const node of nodeMap.values()) {
+      if (node.id === excludeId) continue;
+      if (node.requiresAi && (node.status === "pending" || node.status === "waiting")) count += 1;
     }
-    return undefined;
+    return count;
   };
-  const launchProducer = (pluginId: string): Promise<FP.ExecResult> => {
-    const existing = producerCalls.get(pluginId);
-    if (existing) return existing;
-    const p = producerById.get(pluginId)!;
-    const budgetErr = reserveBudget(p);
+  const reserveBudget = (
+    n: F.FillPlanNode,
+    p: FP.AnyProducer,
+  ): { error?: string; res?: Reservation; budget?: F.FillBudget } => {
+    if (!requiresAiProducer(p)) return { ...(resolvedInput.budget ? { budget: resolvedInput.budget } : {}) };
+    const shareDiv = 1 + remainingAiNodes(n.id);
+    let tokens = 0;
+    let turns = 0;
+    if (maxTokens !== undefined) {
+      const avail = maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens;
+      if (avail <= 0) return { error: "AI token budget exhausted" };
+      tokens = Math.max(1, Math.floor(avail / shareDiv));
+      budgetPool.reservedTokens += tokens;
+    }
+    if (maxTurns !== undefined) {
+      const availTurns = maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns;
+      if (availTurns <= 0) {
+        budgetPool.reservedTokens -= tokens;
+        return { error: "AI turn budget exhausted" };
+      }
+      turns = Math.max(1, Math.floor(availTurns / shareDiv));
+      budgetPool.reservedTurns += turns;
+    }
+    const budget: F.FillBudget = {
+      ...(resolvedInput.budget ?? {}),
+      ...(maxTokens !== undefined ? { maxTokens: tokens } : {}),
+      ...(maxTurns !== undefined ? { maxTurns: turns } : {}),
+    };
+    return { res: { tokens, turns }, budget };
+  };
+  const releaseBudget = (res: Reservation | undefined, nodeTokens: number | null) => {
+    if (!res) return;
+    budgetPool.reservedTokens -= res.tokens;
+    budgetPool.reservedTurns -= res.turns;
+    if (maxTokens !== undefined) budgetPool.spentTokens += Math.max(0, nodeTokens ?? res.tokens);
+    if (maxTurns !== undefined) budgetPool.spentTurns += 1;
+  };
+  const expandedKinds = input.kinds
+    ? (() => {
+        const set = new Set(input.kinds);
+        for (const k of set) {
+          const owner = requiredOwners[k];
+          if (owner) set.add(owner);
+        }
+        return [...set];
+      })()
+    : undefined;
+  const launchNode = (n: F.FillPlanNode): Promise<FP.ExecResult> => {
+    const p = producerById.get(n.pluginId)!;
+    const req = `${runId}:${n.id}`;
+    const { error: budgetErr, res: reservation, budget } = reserveBudget(n, p);
     if (budgetErr) {
-      const res = FP.failProducerResult(p, `${runId}:${p.id}`, budgetErr, false);
-      producerCalls.set(pluginId, Promise.resolve(res));
-      return producerCalls.get(pluginId)!;
+      const res = FP.failProducerResult(p, req, budgetErr, false);
+      FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+      return Promise.resolve(res);
     }
-    const expandedKinds = input.kinds
-      ? (() => {
-          const set = new Set(input.kinds);
-          for (const k of set) {
-            const owner = requiredOwners[k];
-            if (owner) set.add(owner);
-          }
-          return [...set];
-        })()
-      : undefined;
-    const effKinds = input.kinds
-      ? p.produces === "*" || (Array.isArray(p.produces) && p.produces.length === 0)
-        ? expandedKinds
-        : plannedKindsByPlugin.get(pluginId)
-      : undefined;
+    const effKinds = n.kind !== "*" ? [n.kind] : expandedKinds;
+    const baseInput = budget ? { ...resolvedInput, budget } : resolvedInput;
     const stepInput =
       requiresAiProducer(p) && acc.sha
-        ? { ...resolvedInput, source: { ...resolvedInput.source, commitSha: acc.sha } }
-        : resolvedInput;
-    const call = runProducer(s, rt, stepInput, runId, p, effKinds, snap, writeLock).then((res) => {
-      FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
-      if (usage?.totalTokens != null && budgetPool.remainingTokens !== undefined)
-        budgetPool.remainingTokens = Math.max(0, (input.budget?.maxTokens ?? 0) - usage.totalTokens);
-      return res;
-    });
-    producerCalls.set(pluginId, call);
-    return call;
+        ? { ...baseInput, source: { ...baseInput.source, commitSha: acc.sha } }
+        : baseInput;
+    let nodeTokens: number | null = null;
+    const captureNodeUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
+      usage = FP.addUsage(usage, snapshot);
+      if (snapshot.totalTokens != null) nodeTokens = (nodeTokens ?? 0) + snapshot.totalTokens;
+    };
+    return runProducer(s, rt, stepInput, runId, req, p, effKinds, snap, writeLock, captureNodeUsage)
+      .then((res) => {
+        FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+        return res;
+      })
+      .finally(() => {
+        releaseBudget(reservation, nodeTokens);
+      });
   };
 
   // Bounded-concurrency DAG scheduler
@@ -299,7 +381,7 @@ async function executeRun(
     const n = nodeMap.get(id)!;
     setNode(id, { status: "running" });
     emitter.log("info", n.pluginId, `Started ${n.title}`, id);
-    const res = await launchProducer(n.pluginId);
+    const res = await launchNode(n);
     const ok =
       res.report.status === "completed" ||
       (res.report.status === "partial" && res.outcome !== "unknown" && !res.report.error);
@@ -321,6 +403,7 @@ async function executeRun(
   };
 
   while (true) {
+    if (emitter.failed()) break;
     let progressed = false;
     for (const n of nodeMap.values()) {
       if (done(n.status) || n.status === "running") continue;
@@ -339,7 +422,7 @@ async function executeRun(
         setNode(n.id, { status: "pending" });
         progressed = true;
       }
-      if (nodeMap.get(n.id)!.status === "pending" && inFlight.size < MAX_CONCURRENCY) {
+      if (nodeMap.get(n.id)!.status === "pending" && inFlight.size < maxConcurrency) {
         const p = runNode(n.id).finally(() => inFlight.delete(p));
         inFlight.add(p);
         progressed = true;

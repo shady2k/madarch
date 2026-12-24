@@ -105,7 +105,7 @@ export function buildDagPlan(
   opts: DagPlanOptions = {},
 ): F.FillPlan {
   const { selected, skipped } = selectProducers(ps, opts.producerIds);
-  const unit = opts.unit ?? "source";
+  const unit = opts.unit?.trim() || "default";
   const owners = opts.requiredOwners ?? {};
   const diagnostics: F.FillPlanDiagnostic[] = skipped.map((id) => ({
     code: "unknown_producer",
@@ -170,7 +170,7 @@ export function buildDagPlan(
         requiresAi: true,
         counters: zeroCounters(),
       });
-    } else if (opts.kinds) {
+    } else if (opts.kinds || added.has(kind)) {
       diagnostics.push({ code: "unsupported_kind", message: `No producer covers kind "${kind}"`, kind });
       rawNodes.push({
         id: `unassigned:${kind}:${unit}`,
@@ -209,8 +209,10 @@ export function buildDagPlan(
     }
   }
   const byKind = new Map<string, string[]>();
+  const byKindAll = new Map<string, string[]>();
   const byPlugin = new Map<string, string[]>();
   for (const n of rawNodes) {
+    byKindAll.set(n.kind, [...(byKindAll.get(n.kind) ?? []), n.id]);
     if (n.status === "skipped") continue;
     byKind.set(n.kind, [...(byKind.get(n.kind) ?? []), n.id]);
     byPlugin.set(n.pluginId, [...(byPlugin.get(n.pluginId) ?? []), n.id]);
@@ -220,7 +222,11 @@ export function buildDagPlan(
     if (n.status === "skipped") return Object.freeze(n);
     const deps = new Set<string>();
     const owner = owners[n.kind];
-    if (owner && owner !== n.kind) for (const id of byKind.get(owner) ?? []) if (id !== n.id) deps.add(id);
+    if (owner && owner !== n.kind) {
+      const activeOwners = byKind.get(owner) ?? [];
+      const ownerTargets = activeOwners.length > 0 ? activeOwners : (byKindAll.get(owner) ?? []);
+      for (const id of ownerTargets) if (id !== n.id) deps.add(id);
+    }
     const prod = prodById.get(n.pluginId);
     if (prod?.reads) {
       for (const rk of prod.reads)

@@ -11,4 +11,14 @@ export const runEventPayload = {
   additionalProperties: false,
 } as const;
 
-export const operationSchemas = [runEventPayload];
+export const progressEventPayload = {
+  type: "object",
+  properties: {
+    runId: { type: "string", minLength: 1 },
+    sequence: { type: "integer", minimum: 0 },
+  },
+  required: ["runId", "sequence"],
+  additionalProperties: false,
+} as const;
+
+export const operationSchemas = [runEventPayload, progressEventPayload];
