@@ -86,6 +86,24 @@ async function openRepositoryList(page: CdpPage, url: string) {
   );
 }
 
+async function checkListPanels(page: CdpPage) {
+  const dialogTitle = `document.querySelector('[role="dialog"]')?.textContent`;
+  const closeDialog = async () => {
+    await page.evalJs(`document.querySelector('[role="dialog"] button[aria-label="Close"]').click()`);
+    await page.waitFor(`!document.querySelector('[role="dialog"]')`);
+  };
+  await page.evalJs(`document.querySelector('[data-testid="view-about"]').click()`);
+  await page.waitFor(`${dialogTitle}?.includes('About view')`);
+  await closeDialog();
+  await page.evalJs(
+    `[...document.querySelectorAll('main button')].find(b => b.textContent === 'View settings').click()`,
+  );
+  await page.waitFor(`!!document.querySelector('[role="dialog"] [data-testid="view-inspector"]')`);
+  await closeDialog();
+  const aboutType = `document.querySelector('main a[href*="type=repository.list"]')`;
+  assert.ok(await page.evalJs(`${aboutType}.textContent.includes('About type')`));
+}
+
 async function exerciseRepositoryList(page: CdpPage) {
   const count = `document.querySelector('[data-testid="view-count"]')?.textContent`;
   await page.waitFor(`${count}?.includes('205')`);
@@ -97,10 +115,10 @@ async function exerciseRepositoryList(page: CdpPage) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await setSearch("no-matching-repository");
-  await page.waitFor(`document.querySelector('.ui-collection-view')?.textContent.includes('No matching items')`);
+  await page.waitFor(`${count} === '0 of 0'`);
   await setSearch("madarch");
   const row = `[...document.querySelectorAll('main tbody button')].find(b => b.textContent === 'madarch')`;
-  await page.waitFor(`Boolean(${row})`);
+  await page.waitFor(`Boolean(${row}) && ${count} === '1 of 1'`);
   await page.evalJs(`(${row}).click()`);
   await page.waitFor(`location.hash.startsWith('#object/code.repository/')`);
   await page.waitFor(`Boolean(document.querySelector('main a[href*="view.query"]'))`);
@@ -122,6 +140,7 @@ void test("repository query stays a list on empty, single and large results", { 
       await server.invoke("repository.create", { name: `repo-${String(i)}`, requestId: `repo-${String(i)}` });
     }
     await openRepositoryList(page, server.url);
+    await checkListPanels(page);
     await exerciseRepositoryList(page);
   } finally {
     await page.close();

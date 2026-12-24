@@ -30,7 +30,7 @@ function openRow(ref: ObjectRef, context: UiComponentContext): void {
   window.location.hash = previous ? `${href}?${new URLSearchParams({ return: previous })}` : href;
 }
 
-export function dispatchIntent(event: UiIntent, p: IntentCtx): void {
+export function dispatchIntent(p: IntentCtx, event: UiIntent): void {
   if (event.kind === "open") {
     openRow(event.ref, p.context);
     return;

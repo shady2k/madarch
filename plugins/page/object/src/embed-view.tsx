@@ -111,9 +111,7 @@ function LoadedRowsBody(p: {
     listPage: p.list === true,
     state: { search: query.search, offset: query.offset, limit, busy },
     allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName)),
-    onIntent: (event) => {
-      dispatchIntent(event, intentCtx);
-    },
+    onIntent: dispatchIntent.bind(undefined, intentCtx),
   };
   return (
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
