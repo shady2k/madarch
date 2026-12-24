@@ -7,7 +7,7 @@ import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema
 import { createFillMarkdown, fillMarkdown } from "@madarch/plugin-fill-markdown";
 import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
 import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
-import { createGitSource, localSourcePolicy } from "@madarch/plugin-source-git";
+import { createGitSource, localSourceFolders, localSourcePolicy } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
 import { type FillProducer, fill } from "@madarch/contract-fill";
 import { join } from "node:path";
@@ -83,7 +83,9 @@ function sourceWiring(
   enabled: ConnectionOptions["enabled"],
 ) {
   const sourceRoot = env.MADARCH_FILL_SOURCE_ROOT?.trim();
-  const localPath = localSourcePolicy(split(env.MADARCH_SOURCE_LOCAL_ROOTS));
+  const localRoots = split(env.MADARCH_SOURCE_LOCAL_ROOTS);
+  const localPath = localSourcePolicy(localRoots);
+  const folders = localSourceFolders(localRoots);
   const hosts = split(env.MADARCH_SOURCE_GIT_HOSTS);
   const transport = (url: URL): Readonly<Record<string, string>> =>
     url.protocol === "ssh:" && env.MADARCH_SOURCE_GIT_SSH_CONFIG
@@ -99,6 +101,7 @@ function sourceWiring(
       join(stateDir, "sources", safeSegment(workspace), safeSegment(source)),
     store,
     enabled,
+    folders,
   };
   return {
     sourceRoot,
