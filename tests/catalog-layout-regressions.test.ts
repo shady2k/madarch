@@ -195,8 +195,9 @@ function assertTypePage(lang: "en" | "ru", expected: readonly string[], openHref
   assert.equal(document.querySelector('[role="dialog"]'), null);
   const openLink = preview.querySelector<HTMLAnchorElement>('[data-testid="open-records"]');
   if (openHref) {
-    assert.equal(openLink?.getAttribute("href"), openHref);
-    assert.ok(openLink?.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
+    assert.ok(openLink);
+    assert.equal(openLink.getAttribute("href"), openHref);
+    assert.ok(openLink.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
   } else {
     assert.equal(openLink, null);
   }
@@ -205,8 +206,7 @@ function assertTypePage(lang: "en" | "ru", expected: readonly string[], openHref
     assert.equal(preview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
   }
 }
-async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
-  sessionStorage.clear();
+async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, string]) {
   const view = await mountCatalog(lang);
   try {
     assert.equal(document.querySelector(".cat-preview"), null);
@@ -234,6 +234,9 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     sessionStorage.clear();
     location.hash = "";
   }
+}
+
+async function assertReloadedCatalog(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
   const second = await mountCatalog(lang);
   try {
     assert.equal(location.hash, "#catalog");
@@ -252,6 +255,12 @@ async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string],
     sessionStorage.clear();
     location.hash = "";
   }
+}
+
+async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
+  sessionStorage.clear();
+  await assertInitialCatalog(lang, texts);
+  await assertReloadedCatalog(lang, texts, expected);
 }
 void test("catalog shows separate counts, direct link, full type page, and localized labels", async () => {
   await verifyLocale("en", ["5", "About "], ["Key", "Do not confuse with", "Defines"]);

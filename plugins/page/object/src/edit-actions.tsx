@@ -24,6 +24,35 @@ export interface ObjectEditActions {
   readonly onChanged: () => void;
 }
 
+function EditDialogBody({
+  context,
+  actions,
+}: {
+  readonly context: UiComponentContext;
+  readonly actions: ObjectEditActions;
+}): ReactElement {
+  const Section = context.component<UiPageHeaderProps>("ui.page-header");
+  const { loaded, onCloseEdit, onChanged } = actions;
+  const finish = () => {
+    onCloseEdit();
+    onChanged();
+  };
+  const lang = loaded.translation.targetLang ?? "";
+  return (
+    <div className="flex flex-col gap-4">
+      {actions.canEditObject ? (
+        <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} plain />
+      ) : null}
+      {actions.canWriteTranslation ? (
+        <>
+          {actions.canEditObject ? <Section variant="section" title={t("edit-translation", { lang })} /> : null}
+          <TranslationEditForm context={context} loaded={loaded} onSaved={finish} plain />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function EditDialog({
   context,
   actions,
@@ -33,13 +62,7 @@ function EditDialog({
 }): ReactElement | null {
   const Dialog = context.component("ui.dialog");
   const Button = context.component<UiButtonProps>("ui.button");
-  const Section = context.component<UiPageHeaderProps>("ui.page-header");
-  const { loaded, onCloseEdit, onChanged } = actions;
-  const finish = () => {
-    onCloseEdit();
-    onChanged();
-  };
-  const lang = loaded.translation.targetLang ?? "";
+  const lang = actions.loaded.translation.targetLang ?? "";
   const title = actions.canEditObject ? t("edit-object") : t("edit-translation", { lang });
   const trigger = (
     <Button type="button" variant="outline" size="sm" fit>
@@ -54,21 +77,11 @@ function EditDialog({
       open={actions.editing}
       onOpenChange={(open: boolean) => {
         if (open) actions.onToggleEdit();
-        else onCloseEdit();
+        else actions.onCloseEdit();
       }}
       size="wide"
     >
-      <div className="flex flex-col gap-4">
-        {actions.canEditObject ? (
-          <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} plain />
-        ) : null}
-        {actions.canWriteTranslation ? (
-          <>
-            {actions.canEditObject ? <Section variant="section" title={t("edit-translation", { lang })} /> : null}
-            <TranslationEditForm context={context} loaded={loaded} onSaved={finish} plain />
-          </>
-        ) : null}
-      </div>
+      <EditDialogBody context={context} actions={actions} />
     </Dialog>
   );
 }

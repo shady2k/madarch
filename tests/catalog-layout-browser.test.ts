@@ -168,9 +168,7 @@ async function verifyFilterPersistence(page: CdpPage): Promise<void> {
   const countLink = `${objectLinks}[1]`;
   const href = await page.evalJs<string>(`${titleLink}.getAttribute("href")`);
   assert.equal(href, await page.evalJs(`${countLink}.getAttribute("href")`));
-  const aboutHref = await page.evalJs<string>(
-    `${row}.querySelector("a[href*='type=task.list']").getAttribute("href")`,
-  );
+  const aboutHref = await page.evalJs<string>(`${row}.querySelector("a[href*='type=task.list']").getAttribute("href")`);
   assert.ok(aboutHref.startsWith("#catalog?") && aboutHref.includes("type=task.list"), aboutHref);
   for (const link of [titleLink, countLink]) {
     await clickCenter(page, link);
@@ -287,7 +285,10 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   const mark = await page.evalJs<string>(`document.querySelector("[data-testid='nav-brand-mark']")?.textContent || ""`);
   assert.equal(mark, "m·");
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
-  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] a[href*='type=requirement.list']")`);
+  await clickCenter(
+    page,
+    `document.querySelector("[data-testid='catalog-row-requirement'] a[href*='type=requirement.list']")`,
+  );
   await page.waitFor(`Boolean(document.querySelector('[data-testid="catalog-type-page"]'))`);
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog']"))`), false);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);

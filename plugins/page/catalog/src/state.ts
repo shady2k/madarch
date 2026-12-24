@@ -170,21 +170,13 @@ function useStatusFilter(query: string, admin: boolean, pickArea: (area: string)
   };
 }
 
-export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: ReadonlySet<string>, admin: boolean) {
-  const [initial] = useState(() => initialCatalogState(entries));
-  const [query, setQuery] = useState(initial.query);
-  const [areaId, setAreaId] = useState(initial.areaId);
-  const [menuOpen, setMenuOpen] = useState(initial.menuOpen);
-  const [detailOp, setDetailOp] = useState(() => {
-    const params = new URLSearchParams(location.hash.split("?", 2)[1]);
-    const type = params.get("type");
-    return entries.some((item) => item.listOp === type && item.enabled) ? (type ?? "") : "";
-  });
-  const filters = useStatusFilter(query, admin, setAreaId);
-  const filtered = entries.filter((entry) => {
-    if (serviceIds.has(entry.pluginId) !== filters.showingService) return false;
-    return filters.selected === "all" || entry.enabled === (filters.selected === "active");
-  });
+function initialDetailOp(entries: readonly CatalogEntry[]): string {
+  const type = new URLSearchParams(location.hash.split("?", 2)[1]).get("type");
+  return entries.some((item) => item.listOp === type && item.enabled) ? (type ?? "") : "";
+}
+
+function useDetailOp(entries: readonly CatalogEntry[]) {
+  const [detailOp, setDetailOp] = useState(() => initialDetailOp(entries));
   useEffect(() => {
     const sync = () => {
       const type = new URLSearchParams(location.hash.split("?", 2)[1]).get("type") ?? "";
@@ -198,6 +190,20 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
       window.removeEventListener("popstate", sync);
     };
   }, [entries]);
+  return [detailOp, setDetailOp] as const;
+}
+
+export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: ReadonlySet<string>, admin: boolean) {
+  const [initial] = useState(() => initialCatalogState(entries));
+  const [query, setQuery] = useState(initial.query);
+  const [areaId, setAreaId] = useState(initial.areaId);
+  const [menuOpen, setMenuOpen] = useState(initial.menuOpen);
+  const [detailOp, setDetailOp] = useDetailOp(entries);
+  const filters = useStatusFilter(query, admin, setAreaId);
+  const filtered = entries.filter((entry) => {
+    if (serviceIds.has(entry.pluginId) !== filters.showingService) return false;
+    return filters.selected === "all" || entry.enabled === (filters.selected === "active");
+  });
   useEffect(() => {
     persistCatalogState({ query, areaId, menuOpen }, detailOp);
   }, [query, areaId, menuOpen, detailOp]);
