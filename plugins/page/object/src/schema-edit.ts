@@ -10,10 +10,19 @@ export interface EditableField {
   readonly values?: readonly string[];
 }
 
+export type RelationEndpointMap = Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
+export interface RelationEndpointValueRule {
+  readonly from?: Readonly<Record<string, readonly string[]>>;
+  readonly to?: Readonly<Record<string, readonly string[]>>;
+}
+export type RelationEndpointValuesMap = Readonly<Record<string, RelationEndpointValueRule>>;
+
 export interface ParsedEditSchema {
   readonly fields: readonly EditableField[];
   readonly relationsOut: readonly string[];
   readonly relationsIn: readonly string[];
+  readonly relationsEndpoints: RelationEndpointMap;
+  readonly relationsEndpointValues: RelationEndpointValuesMap;
 }
 
 const strArr = (v: unknown): readonly string[] =>
@@ -27,11 +36,65 @@ function ruleKind(rule: FieldRule, isMd: boolean): EditFieldKind {
   return isMd || rule.format === "markdown" ? "multiline" : "text";
 }
 
+function parseEndpoints(raw: unknown): RelationEndpointMap {
+  const obj = record(raw);
+  if (!obj) return {};
+  const out: Record<string, readonly [readonly string[], readonly string[]]> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!Array.isArray(v) || v.length !== 2) continue;
+    const [from, to] = [strArr(v[0]), strArr(v[1])];
+    if (from.length && to.length) out[k] = [from, to];
+  }
+  return out;
+}
+
+function parseValueSide(raw: unknown): Readonly<Record<string, readonly string[]>> | undefined {
+  const obj = record(raw);
+  if (!obj) return undefined;
+  const out: Record<string, readonly string[]> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const vals = strArr(v);
+    if (vals.length) out[k] = vals;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function parseEndpointValues(raw: unknown): RelationEndpointValuesMap {
+  const obj = record(raw);
+  if (!obj) return {};
+  const out: Record<string, RelationEndpointValueRule> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const rule = record(v);
+    if (!rule) continue;
+    const from = parseValueSide(rule.from);
+    const to = parseValueSide(rule.to);
+    if (from || to) out[k] = { ...(from ? { from } : {}), ...(to ? { to } : {}) };
+  }
+  return out;
+}
+
+export function allowedRelationsFor(
+  types: readonly string[],
+  endpointValues: RelationEndpointValuesMap,
+  entity: Readonly<Record<string, unknown>>,
+): readonly string[] {
+  return types.filter((relType) => {
+    const rule = Object.hasOwn(endpointValues, relType) ? endpointValues[relType]?.from : undefined;
+    if (!rule) return true;
+    return Object.entries(rule).every(([field, allowed]) => {
+      const val = entity[field];
+      return typeof val === "string" && allowed.includes(val);
+    });
+  });
+}
+
 export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
   const raw = record(rawSchema) ?? {};
   const rel = record(raw.relations) ?? {};
   const relationsOut = strArr(rel.out);
   const relationsIn = strArr(rel.in);
+  const relationsEndpoints = parseEndpoints(rel.endpoints);
+  const relationsEndpointValues = parseEndpointValues(rel.endpointValues);
   const keys = new Set(strArr(raw.key));
   const rules = extractFieldRules(raw, md);
   const fields = Object.entries(rules).map(([name, rule]) => ({
@@ -40,7 +103,7 @@ export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, 
     immutable: keys.has(name),
     ...(rule.values?.length ? { values: rule.values } : {}),
   }));
-  return { fields, relationsOut, relationsIn };
+  return { fields, relationsOut, relationsIn, relationsEndpoints, relationsEndpointValues };
 }
 
 function valueToDraft(value: unknown): string {

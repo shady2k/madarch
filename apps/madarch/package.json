@@ -105,6 +105,7 @@
     "@madarch/plugin-ci-job": "workspace:*",
     "@madarch/plugin-incident": "workspace:*",
     "@madarch/plugin-known-issue": "workspace:*",
+    "@madarch/plugin-account": "workspace:*",
     "@madarch/plugin-person": "workspace:*",
     "@madarch/plugin-block": "workspace:*",
     "@madarch/plugin-statement": "workspace:*",

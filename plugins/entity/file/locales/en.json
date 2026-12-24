@@ -16,6 +16,8 @@
   "menu": "Files",
   "rel-code.file-repository:forward": "File in repository",
   "rel-code.file-repository:inverse": "Incoming: File in repository",
+  "rel-commit:forward": "Touches",
+  "rel-commit:inverse": "Commit",
   "rel-imports:forward": "Imports",
   "rel-imports:inverse": "Incoming: Imports",
   "space": "Entities",

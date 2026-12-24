@@ -23,11 +23,37 @@ const checkEndpoints = (ep: RelationRules["endpoints"], type: string, fk: string
   const rule = ep && Object.hasOwn(ep, type) ? ep[type] : undefined;
   if (rule && (!rule[0].includes(fk) || !rule[1].includes(tk))) throw new Error("Invalid relation direction");
 };
+const checkFieldValues = (
+  node: RecordData | undefined,
+  rules: Readonly<Record<string, readonly string[]>> | undefined,
+  side: string,
+) => {
+  if (!rules) return;
+  for (const [field, allowed] of Object.entries(rules)) {
+    const val = typeof node?.[field] === "string" ? node[field] : "";
+    if (!allowed.includes(val)) throw new Error(`Invalid relation ${side} ${field}: ${val || "unknown"}`);
+  }
+};
+const checkEndpointValues = (
+  ev: RelationRules["endpointValues"],
+  type: string,
+  fromNode: RecordData | undefined,
+  toNode: RecordData | undefined,
+) => {
+  const rule = ev && Object.hasOwn(ev, type) ? ev[type] : undefined;
+  if (!rule) return;
+  checkFieldValues(fromNode, rule.from, "from");
+  checkFieldValues(toNode, rule.to, "to");
+};
 function validateLink(r: RelationRule, sn: Snapshot, { relationType, fromId, toId }: Target["link"], on: boolean) {
-  const [fk, tk] = [fromId, toId].map((id) => sn.nodes.get(id)?.entityType);
+  const [fromNode, toNode] = [sn.nodes.get(fromId), sn.nodes.get(toId)];
+  const [fk, tk] = [fromNode?.entityType, toNode?.entityType];
   if (!fk || !tk || fromId === toId) throw new Error("Invalid relation endpoints");
   if (!hasOwner(r, relationType, fk, tk)) throw new Error("Relation not permitted by entity schema");
-  if (on) checkEndpoints(r.relations.endpoints, relationType, fk, tk);
+  if (on) {
+    checkEndpoints(r.relations.endpoints, relationType, fk, tk);
+    checkEndpointValues(r.relations.endpointValues, relationType, fromNode, toNode);
+  }
 }
 const parseNote = (v: unknown): string | undefined => {
   if (v === undefined || typeof v === "string") return v;
