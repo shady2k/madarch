@@ -4,6 +4,8 @@ import type {
   UiComponentContext,
   UiDialogProps,
   UiFieldLabelProps,
+  UiFormActionsProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiInputProps,
 } from "@madarch/contract-ui";
@@ -35,10 +37,11 @@ const btn = (B: React.ComponentType<UiButtonProps>, label: string, disabled: boo
   </B>
 );
 function Actions({ context, bindings, state }: Sub) {
+  const FormActions = context.component<UiFormActionsProps>("ui.form-actions");
   const B = context.component<UiButtonProps>("ui.button");
   const canDel = Boolean(state.id && available(context, bindings.operations?.rule?.delete));
   return (
-    <div className="flex flex-wrap gap-2">
+    <FormActions>
       {btn(B, t("save"), state.pending)}
       {canDel &&
         btn(B, t("delete"), state.pending, () => {
@@ -48,14 +51,15 @@ function Actions({ context, bindings, state }: Sub) {
         btn(B, t("confirm-delete"), state.pending, () => {
           void state.write(true);
         })}
-    </div>
+    </FormActions>
   );
 }
 function Fields({ context, bindings, state }: Sub) {
-  const [Input, Label, B] = [
+  const [Input, Label, B, FormActions] = [
     context.component<UiInputProps>("ui.input"),
     context.component<UiFieldLabelProps>("ui.field-label"),
     context.component<UiButtonProps>("ui.button"),
+    context.component<UiFormActionsProps>("ui.form-actions"),
   ];
   const toggle = () => {
     state.set((p) => ({ ...p, enabled: !p.enabled }));
@@ -74,17 +78,20 @@ function Fields({ context, bindings, state }: Sub) {
           />
         </Label>
       ))}
-      {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, toggle)}
+      <FormActions>
+        {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, toggle)}
+      </FormActions>
     </div>
   );
 }
 export function RuleEditor(props: Props) {
   const { context, bindings, close } = props;
   const state = useEditor(props);
-  const [Dialog, Alert, Form] = [
+  const [Dialog, Alert, Form, Layout] = [
     context.component<UiDialogProps>("ui.dialog"),
     context.component<UiAlertProps>("ui.alert"),
     context.component<UiFormProps>("ui.form"),
+    context.component<UiFormLayoutProps>("ui.form-layout"),
   ];
   return (
     <Dialog
@@ -102,9 +109,11 @@ export function RuleEditor(props: Props) {
           void state.write(false);
         }}
       >
-        <Fields context={context} bindings={bindings} state={state} />
-        {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
-        <Actions context={context} bindings={bindings} state={state} />
+        <Layout>
+          <Fields context={context} bindings={bindings} state={state} />
+          {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
+          <Actions context={context} bindings={bindings} state={state} />
+        </Layout>
       </Form>
     </Dialog>
   );

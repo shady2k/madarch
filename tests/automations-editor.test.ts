@@ -28,6 +28,9 @@ const COMPONENTS = {
   "ui.button": Button,
   "ui.collection-view": CollectionView,
   "ui.field-label": Form,
+  "ui.form-actions": Form,
+  "ui.form-layout": Form,
+  "ui.form-field": Form,
   "ui.filter-bar": FilterBar,
   "ui.form": Form,
   "ui.input": (wp: Parameters<typeof Input>[0]) => {

@@ -42,5 +42,7 @@
   "connected-question": "Запустить заполнение сейчас или вернуться к пространству позже?",
   "fill-now": "Заполнить сейчас",
   "fill-later": "Сделать позже",
-  "fill-unavailable": "Форма заполнения недоступна."
+  "fill-unavailable": "Форма заполнения недоступна.",
+  "source-location-placeholder": "/путь/к/папке или https://…",
+  "source-location-hint": "Путь к папке на сервере или адрес Git-репозитория."
 }
