@@ -10,6 +10,17 @@ type ResolveScope = (c: OperationContext) => Scope;
 
 const SKIP_OWNERS = new Set(["data-collection", "data-query", "saved-view", "block"]);
 
+export async function isDefaultQuery(node: Readonly<Record<string, unknown>>, desc: OperationDescriptor) {
+  const key = nonEmpty(node["slug"]);
+  return Boolean(
+    key &&
+    desc.collection?.detail &&
+    !SKIP_OWNERS.has(desc.owner) &&
+    key.endsWith(`:${desc.owner}`) &&
+    node["id"] === (await entityId(schema.prefix, [key, null])),
+  );
+}
+
 function parseDefaultsInput(raw: unknown) {
   const obj = isRec(raw) ? raw : {};
   const space = nonEmpty(obj["space"]) ?? "workspace";
@@ -32,7 +43,6 @@ function buildDefaultQueryNode(
     title,
     sourceOperation: desc.name,
     sourceKind: desc.entityKind ?? desc.owner,
-    defaultColumns: desc.collection?.columns ?? [],
     version: 1,
     createdAt: now,
     updatedAt: now,

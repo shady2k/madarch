@@ -74,7 +74,6 @@ function addRelationSources(source: UiPresentation, out: Map<string, UiPresentat
     if (!/^rel-[^:]+:(forward|inverse)(:[^:]+:[^:]+)?$/.test(key)) continue;
     if (!out.has(key)) out.set(key, source);
     else if (out.get(key)?.namespace !== source.namespace) out.set(key, undefined);
-    if (!out.has(`/${key}`)) out.set(`/${key}`, source);
     out.set(`${source.namespace}/${key}`, source);
   }
 }
@@ -119,7 +118,7 @@ export function resolveRelationLabel(
 }
 
 function relationOwner(key: string, opts: Parameters<typeof resolveRelationLabel>[2]): string {
-  return opts.owner ? `entity.${opts.owner}` : (opts.sources?.get(`/${key}`)?.namespace ?? "ui.relations");
+  return opts.owner ? `entity.${opts.owner}` : (opts.sources?.get(key)?.namespace ?? "ui.relations");
 }
 
 function relationCandidates(
@@ -132,6 +131,5 @@ function relationCandidates(
     [sources?.get(`entity.${owner ?? ""}/${key}`), key],
     [sources?.get(key), key],
     [preset, key],
-    [sources?.get(`/${key}`), key],
   ];
 }

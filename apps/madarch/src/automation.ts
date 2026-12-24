@@ -36,7 +36,12 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
 const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
 function executeWith(entityPrefixes: readonly string[]): Parameters<typeof createQueuedAutomation>[0] {
   const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = entityPrefixes.flatMap((prefix) => [`${prefix}.upsert`, `${prefix}.relation.link`]);
+  const fillWrites = entityPrefixes.flatMap((prefix) => [
+    `${prefix}.upsert`,
+    `${prefix}.upsert-batch`,
+    `${prefix}.relation.link`,
+    `${prefix}.relation.link-batch`,
+  ]);
   return async (rule, run, signal, report, scoped) => {
     const { workspaceId, principalId, ruleId } = rule;
     const { runId } = run;
@@ -105,6 +110,18 @@ function permissionsFor(host: Host): Parameters<typeof createAutomationOperation
     return access.permissions;
   };
 }
+function automationGrants(pgStorage: ReturnType<typeof createPostgresAutomationStorage>, worker: boolean) {
+  return {
+    "automation-storage-postgres": { read: [storageGrant], provide: pgStorage.manifest.provides },
+    "automation-operations": { read: [automationStore], provide: [automationOperations] },
+    "pg-boss": { read: [storageGrant], provide: [queue] },
+    "automation-runtime": {
+      read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+      provide: [automationRuntime],
+    },
+    "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
+  };
+}
 export function automationWiring(
   host: Host,
   enabled: boolean,
@@ -112,34 +129,29 @@ export function automationWiring(
   fillPrefixes: readonly string[],
   workflows: (workspace: string) => readonly AutomationWorkflow[] = () => [],
   pluginEnabled?: (workspace: string, id: string) => boolean,
+  eventCatalog?: (workspaceId?: string) => readonly { readonly topic: string; readonly triggerable: boolean }[],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
+  const pgStorage = createPostgresAutomationStorage();
+  const eventAvailable = eventCatalog
+    ? (topic: string, workspaceId?: string) =>
+        eventCatalog(workspaceId).some((item) => item.topic === topic && item.triggerable)
+    : undefined;
   return {
     plugins: [
-      createPostgresAutomationStorage(),
+      pgStorage,
       createPgBossQueue(worker),
-      createAutomationOperations(permissionsFor(host), workflows),
+      createAutomationOperations(permissionsFor(host), workflows, eventCatalog),
       createQueuedAutomation(
         worker ? executeWith(fillPrefixes) : undefined,
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
+        eventAvailable,
       ),
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: {
-      "automation-storage-postgres": { read: [storageGrant], provide: [automationStore] },
-      "automation-operations": { read: [automationStore], provide: [automationOperations] },
-      "pg-boss": { read: [storageGrant], provide: [queue] },
-      "automation-runtime": {
-        read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
-        provide: [automationRuntime],
-      },
-      "automation-run-operations": {
-        read: [operationRegistry, automationStore, automationRuntime],
-        provide: [],
-      },
-    },
+    grants: automationGrants(pgStorage, worker),
     opReads: [automationOperations],
   };
 }

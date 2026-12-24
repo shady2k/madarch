@@ -5,6 +5,7 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
+export { readListRows } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
 export { readSnapshot, safeApply, type Edge, type Node, type Snapshot } from "./graph.ts";
 export { countActiveRelations, createRelationOps, filterRelations } from "./relation-ops.ts";
@@ -39,10 +40,10 @@ function validateLabels(def: EntitySchema): void {
 }
 
 export function defineEntity(
-  schema: EntitySchema & { readonly deletable?: true },
+  schema: EntitySchema & { readonly deletable?: true; readonly batching?: false },
   queries: Readonly<Record<string, EntityQuery>> = {},
 ) {
-  const { deletable, ...def } = structuredClone(schema);
+  const { deletable, batching, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
@@ -68,7 +69,7 @@ export function defineEntity(
         signal: life.signal,
         now: o.now ?? (() => new Date().toISOString()),
       };
-      const operations = Object.freeze(operationsFor(rt, def, queries, deletable).map(Object.freeze));
+      const operations = Object.freeze(operationsFor(rt, def, queries, deletable, batching).map(Object.freeze));
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
     },
   });
@@ -95,3 +96,5 @@ export {
   withPage,
 } from "./input-schema.ts";
 export { relationInputs } from "./relation-inputs.ts";
+
+export { readRelatedIds, relationScopeInput } from "./relation-scope.ts";

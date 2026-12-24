@@ -4,7 +4,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { dispatchSchema, idSchema } from "./automation.operation-schemas.ts";
 import { AUTO_LOC, binding, operation } from "./operations-factory.ts";
 import { parseDispatch, parseId } from "./rule-input.ts";
-import { reads, visibleRun } from "./rule-operations.ts";
+import { reads, type ResolveEventCatalog, visibleRun } from "./rule-operations.ts";
 import { ownedRule, type ResolvePermissions, type ResolveWorkflows, writes } from "./write-operations.ts";
 
 export const automationOperations: ServiceToken<O.OperationProvider> = {
@@ -14,6 +14,7 @@ export const automationOperations: ServiceToken<O.OperationProvider> = {
 export function createAutomationOperations(
   resolvePermissions: ResolvePermissions,
   workflows: ResolveWorkflows = () => [],
+  eventCatalog?: ResolveEventCatalog,
 ): Plugin {
   return {
     manifest: {
@@ -27,7 +28,7 @@ export function createAutomationOperations(
       if (!store) throw new Error("Automation storage unavailable");
       ctx.provide(automationOperations, {
         ...binding,
-        operations: [...reads(store), ...writes(store, resolvePermissions, workflows)],
+        operations: [...reads(store, eventCatalog), ...writes(store, resolvePermissions, workflows, eventCatalog)],
       });
     },
   };

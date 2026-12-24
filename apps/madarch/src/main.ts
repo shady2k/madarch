@@ -46,10 +46,11 @@ function requireKernel(kernel: AppKernel | undefined): AppKernel {
 }
 function webhooksWiring(raw: string | undefined, journal: boolean, enabled: (workspaceId: string) => boolean) {
   if (raw?.trim() !== "1") return { enabled: false, plugins: [], grants: {} };
+  const plugin = createWebhooks({ routes: {}, subscriptions: [], journal, workspaceEnabled: enabled });
   return {
     enabled: true,
-    plugins: [createWebhooks({ routes: {}, subscriptions: [], journal, workspaceEnabled: enabled })],
-    grants: { webhooks: { read: [network, ...(journal ? [eventLog] : [])], provide: [webhooks] } },
+    plugins: [plugin],
+    grants: { webhooks: { read: [network, ...(journal ? [eventLog] : [])], provide: plugin.manifest.provides } },
   };
 }
 function optionalWiring(
@@ -152,6 +153,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
     ...BUILTIN_CATALOG_OPT,
     ...seed.options,
     initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
+    eventRegistry: () => getKernel().events(),
   };
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;

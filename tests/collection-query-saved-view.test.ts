@@ -1,74 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
-import type { RowsResult } from "../packages/contracts/object/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { createGraph } from "../plugins/data/graph/src/index.ts";
-import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
-import { createEntityCollection, entityCollection } from "../plugins/entity/data-collection/src/index.ts";
-import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
-import { createEntityQuery, entityQuery } from "../plugins/entity/data-query/src/index.ts";
-import { createEntitySavedView, entitySavedView } from "../plugins/entity/saved-view/src/index.ts";
-import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
-import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
-import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import type { RelationScope, RowsResult } from "../packages/contracts/object/src/index.ts";
+import { parseTarget, targetHref } from "../packages/contracts/ui/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
-import { createTestHost } from "./dev-workspace-graph.ts";
-
-const resolveScope = (c: OperationContext) => ({
-  graphId: c.workspaceId,
-  revision: c.revision,
-  subject: c.principal.id,
-});
-
-const ALL_SPECS = [
-  ["data-collection", entityCollection, createEntityCollection],
-  ["data-query", entityQuery, createEntityQuery],
-  ["saved-view", entitySavedView, createEntitySavedView],
-  ["block", entityBlock, createEntityBlock],
-  ["milestone", entityMilestone, createEntityMilestone],
-  ["task", entityTask, createEntityTask],
-] as const;
-
-async function bootEnv(
-  perms?: readonly string[],
-  principal = "alice",
-  storage?: ReturnType<typeof createMemoryGraphStorage>,
-) {
-  const providers = ALL_SPECS.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
-  const granted = perms ?? ALL_SPECS.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
-  const host = createTestHost(principal, "ws-1", [...granted]);
-  const kernel = createKernel({
-    plugins: [
-      storage ?? createMemoryGraphStorage(),
-      createGraph(),
-      ...ALL_SPECS.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers, validator: createContractValidator() }),
-    ],
-    grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
-      operations: { read: providers.map((p) => p.token), provide: [operations] },
-      ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
-    },
-  });
-  await kernel.start();
-  let seq = 0;
-  const req = () => `r-${String(++seq)}`;
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
-  return { kernel, req, call, stop: () => kernel.stop() };
-}
-
-async function createNode(env: Awaited<ReturnType<typeof bootEnv>>, prefix: string, fields: object): Promise<string> {
-  const res = await env.call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
-    requestId: env.req(),
-    ...fields,
-  });
-  assert.equal(res.outcome, "committed");
-  return res.value.entity.id;
-}
+import { bootEnv, createNode } from "./collection-query-harness.ts";
 
 const ACTIVE_OR_EMPTY = {
   op: "or",
@@ -233,6 +169,104 @@ test("data-query.rows enforces source read permission when access is revoked", a
       await assert.rejects(() => restricted.call("data-query.rows", { id: qId }), /Operation failed/);
     } finally {
       await restricted.stop();
+    }
+  } finally {
+    await env.stop();
+  }
+});
+
+type TestEnv = Awaited<ReturnType<typeof bootEnv>>;
+
+async function seedAroundGroup(env: TestEnv) {
+  const origin = await createNode(env, "milestone", { identifier: "Scope", name: "Scope" });
+  const other = await createNode(env, "milestone", { identifier: "Other", name: "Other" });
+  const linked: string[] = [];
+  for (let i = 0; i < 205; i++) {
+    const id = await createNode(env, "task", { title: `File ${String(i).padStart(3, "0")}` });
+    await env.call("task.relation.link", { requestId: env.req(), relationType: "partOf", fromId: id, toId: origin });
+    linked.push(id);
+  }
+  const unrelated = await createNode(env, "task", { title: "Scope is present in this unrelated title" });
+  await env.call("task.relation.link", {
+    requestId: env.req(),
+    relationType: "partOf",
+    fromId: unrelated,
+    toId: other,
+  });
+  const removed = linked.shift();
+  await env.call("task.relation.unlink", {
+    requestId: env.req(),
+    relationType: "partOf",
+    fromId: removed,
+    toId: origin,
+  });
+  return { origin, linked };
+}
+
+async function assertScopedPages(
+  env: TestEnv,
+  operation: string,
+  viewId: string,
+  relationScope: RelationScope,
+  linked: string[],
+) {
+  const input = { relationScope, settings: { sort: { field: "title", direction: "asc" } }, limit: 200 };
+  const first = await env.call<RowsResult>(operation, { id: viewId, ...input });
+  const last = await env.call<RowsResult>(operation, { id: viewId, ...input, offset: 200 });
+  assert.equal(first.total, 204);
+  assert.deepEqual(
+    [...first.rows, ...last.rows].map((row) => row["id"]),
+    linked,
+  );
+  const wrongDirection = await env.call<RowsResult>(operation, {
+    id: viewId,
+    relationScope: { ...relationScope, direction: "out" },
+  });
+  assert.equal(wrongDirection.total, 0);
+  await assert.rejects(
+    () =>
+      env.call(operation, {
+        id: viewId,
+        relationScope: { ...relationScope, origin: { ...relationScope.origin, id: "missing" } },
+      }),
+    /Operation failed/,
+  );
+}
+
+test("group navigation filters by active edge, direction and origin before paging past 200", async () => {
+  const env = await bootEnv();
+  try {
+    const { origin, linked } = await seedAroundGroup(env);
+    const id = await createNode(env, "data-query", {
+      slug: "scope:tasks",
+      title: "All tasks",
+      sourceOperation: "task.list",
+      sourceKind: "task",
+    });
+    const col = await createNode(env, "data-collection", {
+      slug: "scope:collection",
+      name: "Tasks",
+      sourceOperation: "task.list",
+      sourceKind: "task",
+    });
+    const route = parseTarget(
+      targetHref({
+        kind: "object",
+        ref: { entityKind: "view.query", id },
+        relationScope: {
+          origin: { entityKind: "milestone", id: origin },
+          key: "partOf",
+          direction: "in",
+        },
+      }),
+    );
+    assert.ok(route?.kind === "object" && route.relationScope);
+    const relationScope = route.relationScope;
+    for (const [operation, viewId] of [
+      ["data-query.rows", id],
+      ["data-collection.rows", col],
+    ] as const) {
+      await assertScopedPages(env, operation, viewId, relationScope, linked);
     }
   } finally {
     await env.stop();

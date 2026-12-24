@@ -3,9 +3,16 @@ import * as O from "@madarch/contract-operations";
 import { emptySchema, revisionSchema, ruleSchema, updateSchema } from "./automation.operation-schemas.ts";
 import { operation } from "./operations-factory.ts";
 import { parseEmpty, parseRevision, parseRule, parseUpdate, validateRule } from "./rule-input.ts";
+import type { ResolveEventCatalog } from "./rule-operations.ts";
 
 export type ResolveWorkflows = (workspaceId: string) => readonly A.AutomationWorkflow[];
 export type ResolvePermissions = (context: O.OperationContext) => readonly string[];
+function assertTriggerRegistered(trigger: A.AutomationRule["trigger"], eventCatalog?: ResolveEventCatalog): void {
+  if (!eventCatalog || !("topic" in trigger)) return;
+  const entry = eventCatalog().find((item) => item.topic === trigger.topic);
+  if (!entry) throw new Error(`Unregistered event topic: ${trigger.topic}`);
+  if (!entry.triggerable) throw new Error(`Event topic is not triggerable: ${trigger.topic}`);
+}
 export async function ownedRule(
   store: A.AutomationStore,
   id: string,
@@ -25,7 +32,11 @@ function validateUpdate(raw: unknown): boolean {
   if (!("name" in rule) && typeof rule.enabled === "boolean") return true;
   return validateRule(raw);
 }
-function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions): O.OperationSpec {
+function updateRule(
+  store: A.AutomationStore,
+  resolvePermissions: ResolvePermissions,
+  eventCatalog?: ResolveEventCatalog,
+): O.OperationSpec {
   return operation(
     "automation.rule.update",
     "Update an automation rule",
@@ -47,6 +58,7 @@ function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermiss
         };
         return save(store, next, revision, ctx.signal);
       }
+      assertTriggerRegistered(patch.trigger, eventCatalog);
       const { input: previousInput, ...rest } = current;
       void previousInput;
       return save(store, { ...rest, ...patch, permissions, revision: crypto.randomUUID() }, revision, ctx.signal);
@@ -101,6 +113,7 @@ export function writes(
   store: A.AutomationStore,
   resolvePermissions: ResolvePermissions,
   workflows: ResolveWorkflows,
+  eventCatalog?: ResolveEventCatalog,
 ): readonly O.OperationSpec[] {
   return [
     operation(
@@ -110,8 +123,9 @@ export function writes(
       "write",
       ruleSchema,
       parseRule,
-      (input, ctx) =>
-        save(
+      (input, ctx) => {
+        assertTriggerRegistered(input.trigger, eventCatalog);
+        return save(
           store,
           {
             ...input,
@@ -123,10 +137,11 @@ export function writes(
           },
           null,
           ctx.signal,
-        ),
+        );
+      },
       { validate: validateRule },
     ),
-    updateRule(store, resolvePermissions),
+    updateRule(store, resolvePermissions, eventCatalog),
     ensureDefaults(store, resolvePermissions, workflows),
     deleteRule(store),
   ];

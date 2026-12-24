@@ -35,6 +35,9 @@ function makeStubComponents(missing = new Set<string>()) {
     "ui.diagram-frame": (p: Record<string, unknown>) =>
       createElement("div", { "data-diagram": str(p.format) }, str(p.source)),
     "ui.sequence-view": (p: Record<string, unknown>) => createElement("div", { "data-sequence": "1" }, str(p.source)),
+    "ui.disclosure": (p: Record<string, unknown>) => createElement("details", null, p.children as ReactElement),
+    "ui.button": () => createElement("button"),
+    "ui.badge": (p: Record<string, unknown>) => createElement("span", null, p.children as ReactElement),
     "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
   };
   return {
@@ -165,7 +168,8 @@ test("plugins/page/object renders base layout with ordered blocks and #object/ r
   await flush();
   expect(host.querySelector("[data-layout-mode]")?.getAttribute("data-layout-mode")).toBe("base");
   expect(host.textContent).toContain("Widget Alpha");
-  expect(host.textContent).toContain("Related to: Widget Beta");
+  expect(host.textContent).toContain("Related to");
+  expect(host.textContent).toContain("Widget Beta");
   expect(host.textContent).toContain("Status:Active");
   expect(host.textContent).toContain("First block");
   expect(host.textContent).toContain("Second block");

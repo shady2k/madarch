@@ -106,6 +106,12 @@ void test("relation label resolution shares owner conflict handling across catal
     const opts = { direction: "forward" as const, sources, preset };
     assert.equal(parseRelations({ relations: { out: ["shared"] } }, sources, preset)[0]?.label, "Preset");
     assert.equal(relationsViewLabel("shared", opts), "Preset");
+    const descriptors = [owner("alpha", "Alpha"), owner("beta", "Beta")];
+    for (const order of [descriptors, [...descriptors].reverse()]) {
+      const sources = relationSources(order);
+      assert.equal(objectPageRelationLabel("shared", "forward", sources, "gamma"), "Label unavailable");
+      assert.equal(objectPageRelationLabel("shared", "forward", sources), "Label unavailable");
+    }
   });
 });
 

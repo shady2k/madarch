@@ -377,6 +377,7 @@
       "name": "@madarch/kernel",
       "dependencies": {
         "@deepseek-ai/cordis": "4.2.1",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },

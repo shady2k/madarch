@@ -26,6 +26,13 @@ export function relationLabel(
   direction: UiRelationDirection,
   sources: UiRelationSourceMap,
   owner?: string,
+  preset?: UiPresentation,
 ): string {
-  return resolveRelationLabel(type, lookup, { direction, sources, missing: missingLabel, ...(owner ? { owner } : {}) });
+  return resolveRelationLabel(type, lookup, {
+    direction,
+    sources,
+    missing: missingLabel,
+    ...(owner ? { owner } : {}),
+    ...(preset ? { preset } : {}),
+  });
 }

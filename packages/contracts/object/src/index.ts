@@ -6,6 +6,7 @@ export type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  RelationScope,
   Region,
 } from "./types.ts";
 export type {

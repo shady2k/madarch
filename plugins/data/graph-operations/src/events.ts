@@ -83,7 +83,21 @@ const EVENTS_META = {
   permission: "graph.read",
   locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
 };
-function makeEventsOp(handler: OperationSpec["handler"]) {
+export type EventCatalogItem = {
+  readonly topic: string;
+  readonly owner: string;
+  readonly locales: Readonly<Record<string, Readonly<{ title: string; description?: string }>>>;
+  readonly description?: string;
+  readonly triggerable: boolean;
+};
+const EVENTS_CATALOG_META = {
+  name: "events.catalog",
+  description: "List registered event definitions",
+  permission: "graph.read",
+  locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
+};
+const CATALOG_SCHEMA = Object.freeze({ type: "object", properties: {}, additionalProperties: false });
+function makeEventsOp(handler: OperationSpec["handler"], catalog?: () => readonly EventCatalogItem[]) {
   const op = Object.freeze({
     ...EVENTS_META,
     mode: "read" as const,
@@ -91,12 +105,24 @@ function makeEventsOp(handler: OperationSpec["handler"]) {
     validate: validateEventsList,
     handler,
   });
-  return Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze([op]) });
+  const ops: OperationSpec[] = [op];
+  if (catalog) {
+    ops.push(
+      Object.freeze({
+        ...EVENTS_CATALOG_META,
+        mode: "read" as const,
+        inputSchema: CATALOG_SCHEMA,
+        handler: () => Promise.resolve({ items: [...catalog()] }),
+      }),
+    );
+  }
+  return Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze(ops) });
 }
 export const createEventsOperationsPlugin = (
   resolveScope: (c: OperationContext) => Scope,
   translation?: ServiceToken<TranslationHost>,
   ownerPrefixes: readonly string[] = [],
+  eventCatalog?: () => readonly EventCatalogItem[],
 ): Plugin => {
   const optional = translation ? [translation] : [];
   return {
@@ -106,7 +132,7 @@ export const createEventsOperationsPlugin = (
       if (!backend || !reg) throw new Error("Missing graph or operation registry");
       const life = new AbortController();
       const handler = eventHandler(backend, resolveScope, life.signal);
-      const off = reg.register(makeEventsOp(handler), { owner: "events-operations", prefix: "events" });
+      const off = reg.register(makeEventsOp(handler, eventCatalog), { owner: "events-operations", prefix: "events" });
       const host = translation ? ctx.get(translation) : undefined;
       for (const { owner, operations } of host?.ownerOperations(backend, ownerPrefixes) ?? []) {
         ctx.effect(() => reg.register({ owner, prefix: owner, operations: [...operations] }, { owner, prefix: owner }));

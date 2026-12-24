@@ -1,6 +1,6 @@
 import { AiError, type RunPrincipal } from "../packages/contracts/ai/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { GRAPH_EVENTS, graph } from "../packages/contracts/graph/src/index.ts";
 import {
   operations as operationsToken,
   scopedOperations,
@@ -99,7 +99,7 @@ const grants = {
   "graph-storage-memory": { read: [], provide: [{ name: "graph.storage", version: "1.0.0" }] },
   "system.graph": {
     read: [{ name: "graph.storage", version: "1.0.0" }],
-    provide: [{ name: "graph", version: "1.0.0" }],
+    provide: [{ name: "graph", version: "1.0.0", extensions: GRAPH_EVENTS }],
   },
   "graph-operations": { read: [{ name: "graph", version: "1.0.0" }], provide: [graphOperations] },
   "events-operations": {
