@@ -1,7 +1,12 @@
+import { storageGrant } from "@madarch/plugin-postgres";
+import { platformEvents, queue } from "@madarch/contract-queue";
+import { createEvents } from "@madarch/plugin-events";
+import type { ServiceToken } from "@madarch/plugin-api";
 import {
   automationRuntime,
   automationStore,
   type AutomationRule,
+  type AutomationWorkflow,
   type AutomationProgress,
 } from "@madarch/contract-automation";
 import {
@@ -13,9 +18,20 @@ import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
-import { RUN_TTL_MS, createTranslationTrigger, failureStatus, statusOf } from "./automation-trigger.ts";
+import {
+  RUN_TTL_MS,
+  createTranslationTrigger,
+  failureOutcome,
+  statusOf,
+  type FillSourceContract,
+} from "./automation-trigger.ts";
 
-import { scopedOperations, type RuleAuthority, type ScopedOperations } from "@madarch/contract-operations";
+import {
+  scopedOperations,
+  type RuleAuthority,
+  type ScopedOperations,
+  operationRegistry,
+} from "@madarch/contract-operations";
 
 // The host has one active access record. Never synthesize access for a queued job's workspace.
 export function resolveAutomationHost(host: Host, authority: RuleAuthority): Host | undefined {
@@ -25,26 +41,61 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
 }
 
 const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
-function executeWith(entityPrefixes: readonly string[]): Parameters<typeof createQueuedAutomation>[0] {
+function buildRunAuthority(
+  rule: AutomationRule,
+  run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
+  entityPrefixes: readonly string[],
+): RuleAuthority {
+  const { workspaceId, principalId, ruleId } = rule;
+  const { runId } = run;
+  const isFill = rule.operation === "fill.run";
   const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = entityPrefixes.flatMap((prefix) => [`${prefix}.upsert`, `${prefix}.relation.link`]);
+  const fillWrites = entityPrefixes.flatMap((prefix) => [
+    `${prefix}.upsert`,
+    `${prefix}.upsert-batch`,
+    `${prefix}.relation.link`,
+    `${prefix}.relation.link-batch`,
+  ]);
+  const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
+  const runPrincipal = {
+    runId,
+    workspaceId,
+    principalId,
+    automationId: ruleId,
+    expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
+    allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
+    writeOperations,
+  };
+  return {
+    runId,
+    workspaceId,
+    principalId,
+    ruleId,
+    runPrincipal,
+    ...(run.audit && {
+      audit: {
+        actor: run.audit.actor,
+        via: run.audit.via,
+        ...(run.audit.causedBy && { causedBy: run.audit.causedBy }),
+      },
+    }),
+  };
+}
+function executeWith(
+  entityPrefixes: readonly string[],
+  fillSource?: FillSourceContract,
+): Parameters<typeof createQueuedAutomation>[0] {
   return async (rule, run, signal, report, scoped) => {
-    const { workspaceId, principalId, ruleId } = rule;
-    const { runId } = run;
-    const isFill = rule.operation === "fill.run";
-    const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
-    const runPrincipal = {
-      runId,
-      workspaceId,
-      principalId,
-      automationId: ruleId,
-      expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-      allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
-      writeOperations,
-    };
-    const authority = { runId, workspaceId, principalId, ruleId, runPrincipal };
+    const authority = buildRunAuthority(rule, run, entityPrefixes);
     await report({ at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } });
-    return invokeRule(scoped, authority, rule, AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]), report);
+    return invokeRule(
+      scoped,
+      authority,
+      rule,
+      AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]),
+      report,
+      fillSource,
+    );
   };
 }
 
@@ -53,60 +104,102 @@ async function recordUsage(result: unknown, report: (event: Omit<AutomationProgr
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
 }
 
-async function invokeRule(
+export async function invokeRule(
   scoped: ScopedOperations,
   authority: RuleAuthority,
   rule: AutomationRule,
   signal: AbortSignal,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
+  fillSource?: FillSourceContract,
 ) {
   const revoked = new AbortController();
+  let result: unknown;
   try {
-    const result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
+    result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
-    if (rule.operation === "fill.run") await recordUsage(result, report);
-    return statusOf(result, revoked.signal.aborted, signal.aborted);
   } catch (error) {
-    return failureStatus(error, revoked.signal.aborted, signal.aborted);
+    return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
+      operation: rule.operation,
+      input: rule.input,
+      ...(fillSource ? { fillSource } : {}),
+    });
   }
+  const outcome = statusOf(result, revoked.signal.aborted, signal.aborted);
+  if (rule.operation === "fill.run") {
+    try {
+      await recordUsage(result, report);
+    } catch {
+      // Preserve the confirmed operation outcome when usage persistence fails.
+    }
+  }
+  return outcome;
 }
-export function automationWiring(host: Host, enabled: boolean, worker: boolean, fillPrefixes: readonly string[]) {
-  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as string[] };
+function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {
+  return (context) => {
+    const access = host.current();
+    if (
+      access.principal.id !== context.principal.id ||
+      access.workspaceId !== context.workspaceId ||
+      access.revision !== context.revision
+    )
+      throw new Error("Automation authority changed");
+    return access.permissions;
+  };
+}
+function automationGrants(
+  pgStorage: ReturnType<typeof createPostgresAutomationStorage>,
+  worker: boolean,
+  live: boolean,
+) {
+  return {
+    ...(live ? { events: { read: [queue], provide: [platformEvents] } } : {}),
+    "automation-storage-postgres": {
+      read: [storageGrant, ...(live ? [platformEvents] : [])],
+      provide: pgStorage.manifest.provides,
+    },
+    "automation-operations": { read: [automationStore], provide: [automationOperations] },
+    "pg-boss": { read: [storageGrant], provide: [queue] },
+    "automation-runtime": {
+      read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+      provide: [automationRuntime],
+    },
+    "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
+  };
+}
+export function automationWiring(
+  host: Host,
+  enabled: boolean,
+  worker: boolean,
+  fillPrefixes: readonly string[],
+  workflows: (workspace: string) => readonly AutomationWorkflow[] = () => [],
+  pluginEnabled?: (workspace: string, id: string) => boolean,
+  eventCatalog?: (workspaceId?: string) => readonly { readonly topic: string; readonly triggerable: boolean }[],
+  fillSource?: FillSourceContract,
+  live?: Parameters<typeof createEvents>[0],
+) {
+  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
+  const pgStorage = createPostgresAutomationStorage(Boolean(live));
+  const eventAvailable = eventCatalog
+    ? (topic: string, workspaceId?: string) =>
+        eventCatalog(workspaceId).some((item) => item.topic === topic && item.triggerable)
+    : undefined;
   return {
     plugins: [
-      createPostgresAutomationStorage(),
+      pgStorage,
+      ...(live ? [createEvents(live)] : []),
       createPgBossQueue(worker),
-      createAutomationOperations((context) => {
-        const access = host.current();
-        if (
-          access.principal.id !== context.principal.id ||
-          access.workspaceId !== context.workspaceId ||
-          access.revision !== context.revision
-        )
-          throw new Error("Automation authority changed");
-        return access.permissions;
-      }),
+      createAutomationOperations(permissionsFor(host), workflows, eventCatalog),
       createQueuedAutomation(
-        worker ? executeWith(fillPrefixes) : undefined,
+        worker ? executeWith(fillPrefixes, fillSource) : undefined,
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
+        pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
+        eventAvailable,
       ),
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: {
-      "automation-storage-postgres": { read: ["storage"], provide: [automationStore.name] },
-      "automation-operations": { read: [automationStore.name], provide: [automationOperations.name] },
-      "pg-boss": { read: ["storage"], provide: ["queue"] },
-      "automation-runtime": {
-        read: [automationStore.name, "queue", ...(worker ? [scopedOperations.name] : [])],
-        provide: [automationRuntime.name],
-      },
-      "automation-run-operations": {
-        read: ["operations.registry", automationStore.name, automationRuntime.name],
-        provide: [],
-      },
-    },
-    opReads: [automationOperations.name],
+    grants: automationGrants(pgStorage, worker, Boolean(live)),
+    opReads: [automationOperations],
   };
 }

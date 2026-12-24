@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -54,16 +55,14 @@ async function boot(harness = createMemoryGraph(), skip?: string) {
   const perms = enabled.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
   const host = createTestHost("owner:test", "product-entities", perms);
   const grants = {
-    "memory-graph": { read: [], provide: [graph.name] },
-    operations: { read: providers.map((p) => p.token.name), provide: [operations.name] },
-    ...Object.fromEntries(
-      providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph.name], provide: [p.token.name] }]),
-    ),
+    "memory-graph": { read: [], provide: [graph] },
+    operations: { read: providers.map((p) => p.token), provide: [operations] },
+    ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
   };
   const plugins = [
     harness.plugin,
     ...enabled.map(([, , fn]) => fn({ resolveScope: scope })),
-    createOperations({ host, providers }),
+    createOperations({ validator: createContractValidator(), host, providers }),
   ];
   const kernel = createKernel({ plugins, grants });
   await kernel.start();

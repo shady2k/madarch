@@ -10,7 +10,8 @@ export interface RepoKinds {
   readonly file: string;
   readonly module: string;
   readonly symbol: string;
-  readonly person: string;
+  readonly account: string;
+  readonly commit: string;
 }
 export interface RepoRelations {
   readonly moduleFolder: string;
@@ -127,23 +128,65 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
   }
 }
 
-const personUid = (commit: SourceCommit): string => (commit.email || commit.name).trim().toLowerCase();
+const BOT_RE = /\[bot\]$|\b(?:dependabot|renovate|github-actions|gitlab-ci)\b|(?:^|[-_.\s])bot(?:$|[-_.\s@])/i;
+
+function classifyAccountKind(name: string, email: string): "user" | "bot" {
+  return BOT_RE.test(name) || BOT_RE.test(email) ? "bot" : "user";
+}
+
+function accountUid(commit: SourceCommit): string {
+  const name = commit.name.trim().toLowerCase();
+  const email = commit.email.trim().toLowerCase();
+  if (name && email) return `${name}<${email}>`;
+  return name || email;
+}
 
 export function addAuthors(ctx: BuildCtx): void {
-  const seenPeople = new Set<string>();
+  const seenAccounts = new Set<string>();
+  const seenCommits = new Set<string>();
+  const seenHistoricalFiles = new Set<string>();
+  const deletedAt = new Map<string, string>();
   for (const commit of ctx.meta.commits) {
-    const uid = personUid(commit);
-    if (!uid) continue;
-    const personRef = refFor(ctx.kinds.person, uid);
-    const repoEv = makeEvidence(ctx.meta.name, ".", 1, 1, commit.sha, sha256Hex(commit.sha), ctx.verifiedAt);
-    if (!seenPeople.has(uid)) {
-      seenPeople.add(uid);
-      addEntity(ctx, ctx.kinds.person, personRef, { uid, name: commit.name, email: commit.email || null }, repoEv);
+    if (!commit.deletedFiles?.length || !commit.authorDate) continue;
+    for (const file of commit.deletedFiles) {
+      if (!deletedAt.has(file)) deletedAt.set(file, commit.authorDate);
     }
-    addRelation(ctx, "authoredBy", ctx.repoRef, ctx.kinds.repository, personRef, ctx.kinds.person, repoEv);
+  }
+  for (const commit of ctx.meta.commits) {
+    const uid = accountUid(commit);
+    if (!uid) continue;
+    const accountRef = refFor(ctx.kinds.account, uid);
+    const commitRef = refFor(ctx.kinds.commit, commit.sha);
+    const repoEv = makeEvidence(ctx.meta.name, ".", 1, 1, commit.sha, sha256Hex(commit.sha), ctx.verifiedAt);
+    if (!seenAccounts.has(uid)) {
+      seenAccounts.add(uid);
+      const kind = classifyAccountKind(commit.name, commit.email);
+      addEntity(
+        ctx,
+        ctx.kinds.account,
+        accountRef,
+        { uid, name: commit.name, kind, email: commit.email || null, handle: commit.name || null, source: "git" },
+        repoEv,
+      );
+    }
+    if (!seenCommits.has(commit.sha)) {
+      seenCommits.add(commit.sha);
+      addEntity(
+        ctx,
+        ctx.kinds.commit,
+        commitRef,
+        {
+          hash: commit.sha,
+          commitSubject: commit.subject || null,
+          author_date: commit.authorDate || null,
+        },
+        repoEv,
+      );
+    }
+    addRelation(ctx, "authoredBy", commitRef, ctx.kinds.commit, accountRef, ctx.kinds.account, repoEv);
+    addRelation(ctx, "commit", commitRef, ctx.kinds.commit, ctx.repoRef, ctx.kinds.repository, repoEv);
     for (const file of commit.files) {
-      const fileRef = ctx.fileRefs.get(file);
-      if (!fileRef) continue;
+      let fileRef = ctx.fileRefs.get(file);
       const ev = makeEvidence(
         ctx.meta.name,
         file,
@@ -153,7 +196,26 @@ export function addAuthors(ctx: BuildCtx): void {
         sha256Hex(`${commit.sha}:${file}`),
         ctx.verifiedAt,
       );
-      addRelation(ctx, "authoredBy", fileRef, ctx.kinds.file, personRef, ctx.kinds.person, ev);
+      if (!fileRef) {
+        fileRef = refFor(ctx.kinds.file, ctx.meta.name, file);
+        if (!seenHistoricalFiles.has(file)) {
+          seenHistoricalFiles.add(file);
+          const removedAt = deletedAt.get(file);
+          addEntity(
+            ctx,
+            ctx.kinds.file,
+            fileRef,
+            {
+              path: file,
+              language: languageOf(file),
+              ...(removedAt ? { removed_at: removedAt } : {}),
+            },
+            ev,
+            { ref: ctx.repoRef, kind: ctx.kinds.repository },
+          );
+        }
+      }
+      addRelation(ctx, "commit", commitRef, ctx.kinds.commit, fileRef, ctx.kinds.file, ev);
     }
   }
 }

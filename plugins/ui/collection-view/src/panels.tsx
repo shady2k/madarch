@@ -138,3 +138,24 @@ export function SortPanel(p: {
     </div>
   );
 }
+
+export function GroupPanel(p: {
+  readonly context: UiComponentContext;
+  readonly fields: readonly RowFieldMeta[];
+  readonly groupBy: string;
+  readonly onChange: (field: string) => void;
+}): ReactElement {
+  const ChoiceMenu = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const options = [
+    { value: "", label: t("no-grouping") },
+    ...p.fields.map((field) => ({ value: field.key, label: field.label })),
+  ];
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] border border-line p-2"
+      data-testid="collection-group-panel"
+    >
+      <ChoiceMenu label={t("field")} value={p.groupBy} options={options} onChange={p.onChange} testId="group-field" />
+    </div>
+  );
+}

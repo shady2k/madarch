@@ -208,3 +208,16 @@ test("rejects a view registration colliding with ui.tabs without granting a tabl
     "ui-arch/ui-plugin-registry",
   ]);
 });
+
+test("page data cannot mount the underlying table or old log viewer directly", () => {
+  expect(
+    rules({
+      [HOME]: `
+    const id = "ui.table";
+    context.component(id);
+    context["component"]("ui.log-viewer");
+    context.component("ui.collection-view");
+  `,
+    }),
+  ).toEqual(["ui-arch/page-collection-view", "ui-arch/page-collection-view"]);
+});
