@@ -14,7 +14,10 @@
   "madarch": {
     "id": "person",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ]
   }
 }

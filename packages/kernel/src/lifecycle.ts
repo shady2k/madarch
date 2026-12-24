@@ -88,10 +88,10 @@ export class Lifecycle {
   private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
     try {
       if (!this.stoppingIds) validateGraph(plugins);
-      for (const { plugin, caps } of plugins) {
+      for (const { plugin, manifest, caps } of plugins) {
         const ids = applied.get(caps.id) ?? new Map<string, Promise<void>>();
         applied.set(caps.id, ids);
-        await this.composition.start({ plugin: withMigrations(plugin, ids), caps });
+        await this.composition.start({ plugin: withMigrations(plugin, ids), manifest, caps });
       }
       await this.composition.settle();
     } catch (error) {

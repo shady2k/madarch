@@ -74,7 +74,7 @@ const textSchema = {
 
 function provPlugin(token: ServiceToken<OperationProvider>, id: string, provider: OperationProvider): Plugin {
   return {
-    manifest: { id, requires: [], provides: [token.name] },
+    manifest: { version: "0.1.0", id, requires: [], provides: [token] },
     setup: (ctx) => {
       ctx.provide(token, provider);
     },
@@ -92,10 +92,10 @@ function echoPlugin(handler: OperationSpec["handler"], schema: S = textSchema): 
   });
 }
 function makeKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
-  const grants: Record<string, { read?: string[]; provide?: string[] }> = {
-    operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
+  const grants: Record<string, { read?: Plugin["manifest"]["provides"]; provide?: Plugin["manifest"]["provides"] }> = {
+    operations: { read: bindings.map((b) => b.token), provide: [operations] },
   };
-  for (const b of bindings) grants[b.owner] = { provide: [b.token.name] };
+  for (const b of bindings) grants[b.owner] = { provide: [b.token] };
   return createKernel({ plugins: [...plugins, createOperations({ host, providers: bindings })], grants });
 }
 

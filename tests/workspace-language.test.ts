@@ -1,5 +1,8 @@
+import { workspaceState } from "../packages/contracts/workspace-state/src/index.ts";
+import { network } from "../packages/contracts/network/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
-import { createMarketplace } from "../plugins/platform/marketplace/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
 import assert from "node:assert/strict";
@@ -14,7 +17,7 @@ import { createWorkspace, workspaceOperations } from "../plugins/platform/worksp
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-const mf = "marketplace.files";
+const mf = { name: "marketplace.files", version: "1.0.0" };
 
 function makeWorkspaceHost(permissions: string[], workspaceId = "") {
   const signal = new AbortController().signal;
@@ -45,6 +48,20 @@ function makeWorkspaceHost(permissions: string[], workspaceId = "") {
   };
 }
 
+const grants = {
+  network: { provide: [network] },
+  "workspace-storage": { provide: [workspaceState] },
+  "marketplace-storage": { read: [], provide: [mf] },
+  marketplace: {
+    read: [network, mf],
+    provide: [marketplaceOperations, marketplaceCatalog],
+  },
+  workspace: {
+    read: [marketplaceCatalog, workspaceState],
+    provide: [workspaceOperations],
+  },
+  operations: { read: [workspaceOperations], provide: [operations] },
+};
 async function bootWorkspace(dir: string, permissions: string[], workspaceId = "") {
   const host = makeWorkspaceHost(permissions, workspaceId);
   const storage = createWorkspaceStorage();
@@ -61,6 +78,7 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
       storage.plugin,
       workspace.plugin,
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
         providerAvailability: (id) => {
@@ -69,14 +87,7 @@ async function bootWorkspace(dir: string, permissions: string[], workspaceId = "
         },
       }),
     ],
-    grants: {
-      network: { provide: ["network"] },
-      "workspace-storage": { provide: ["workspace.state"] },
-      "marketplace-storage": { read: [], provide: [mf] },
-      marketplace: { read: ["network", mf], provide: ["operations.provider.marketplace", marketplaceCatalog.name] },
-      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
-      operations: { read: [workspaceOperations.name], provide: ["operations"] },
-    },
+    grants,
   });
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>
@@ -188,6 +199,32 @@ void test("translation languages are canonical, distinct, persisted, and exclude
   }
 });
 
+void test("workspace creation validates and stores translation languages with the content language", async () => {
+  const dir = makeTempDir("madarch-create-languages-");
+  const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  try {
+    for (const translationLanguages of [null, ["bad tag"], [42]]) {
+      await assert.rejects(() => env.call("workspace.create", { name: "Invalid", translationLanguages }));
+    }
+    await env.call("workspace.create", {
+      name: "Example",
+      contentLanguage: "ru",
+      translationLanguages: [" RU ", "EN", "en", "pt-br"],
+    });
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, "workspaces.json"), "utf8")) as {
+      workspaces: { contentLanguage: string; translationLanguages: string[] }[];
+    };
+    assert.equal(saved.workspaces.length, 1);
+    const [workspace] = saved.workspaces;
+    assert.ok(workspace);
+    assert.equal(workspace.contentLanguage, "ru");
+    assert.deepEqual(workspace.translationLanguages, ["en", "pt-BR"]);
+  } finally {
+    await env.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("workspace.update-settings requires workspace.write permission", async () => {
   const dir = makeTempDir("madarch-lang-perm-");
   fs.writeFileSync(
@@ -201,8 +238,16 @@ void test("workspace.update-settings requires workspace.write permission", async
   );
   const env = await bootWorkspace(dir, ["workspace.read"], "madarch");
   try {
-    assert.ok(!(await env.kernel.use(operations, (api) => api.list())).includes("workspace.update-settings"));
+    const list = await env.kernel.use(operations, (api) => api.list());
+    assert.ok(!list.includes("workspace.update-settings"));
+    assert.ok(!list.includes("workspace.update-navigation"));
     await assert.rejects(() => env.call("workspace.update-settings", { contentLanguage: "ru" }), /Operation not found/);
+    await assert.rejects(
+      () => env.call("workspace.update-navigation", { pages: [], views: [] }),
+      /Operation not found/,
+    );
+    const result = await env.call<{ navigation: unknown }>("workspace.navigation", {});
+    assert.equal(result.navigation, null);
   } finally {
     await env.kernel.stop();
     fs.rmSync(dir, { recursive: true, force: true });

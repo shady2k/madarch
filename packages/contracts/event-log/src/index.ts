@@ -1,3 +1,4 @@
+import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export interface EventLogEntry {
@@ -6,7 +7,9 @@ export interface EventLogEntry {
   readonly topic: string;
   readonly entityType?: string;
   readonly entityId?: string;
+  /** Legacy rows only. */
   readonly actor?: string;
+  readonly audit?: Audit;
   readonly summary?: string;
   readonly payload: unknown;
   readonly occurredAt: string;

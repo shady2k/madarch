@@ -27,12 +27,14 @@ export function parseCreate(input: unknown) {
   const template = optStr(input.template);
   const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
   const plugins = parseStringList(input.plugins, "plugins");
+  const translationLanguages = parseStringList(input.translationLanguages, "translationLanguages");
   return {
     name,
     ...(id ? { id } : {}),
     ...(template ? { template } : {}),
     ...(contentLanguage ? { contentLanguage } : {}),
     ...(plugins ? { plugins } : {}),
+    ...(translationLanguages ? { translationLanguages } : {}),
   };
 }
 

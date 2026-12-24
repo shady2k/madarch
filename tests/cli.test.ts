@@ -56,7 +56,7 @@ const makeDiag = (getKernel: () => ReturnType<typeof createKernel>) => ({
 
 function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
   const grants: Record<string, HostGrants[string]> = {
-    operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
+    operations: { read: bindings.map((b) => b.token), provide: [operations] },
   };
   for (const p of plugins) {
     grants[p.manifest.id] = { read: [...p.manifest.requires], provide: [...p.manifest.provides] };
@@ -90,7 +90,7 @@ function echoPlugin(): Plugin {
     ],
   };
   return {
-    manifest: { id: "echo", requires: [], provides: [echoToken.name] },
+    manifest: { version: "0.1.0", id: "echo", requires: [], provides: [echoToken] },
     setup: (ctx) => void ctx.provide(echoToken, provider),
   };
 }

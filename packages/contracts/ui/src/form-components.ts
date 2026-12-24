@@ -35,6 +35,7 @@ export interface UiChoiceMenuProps {
 
 export interface UiFormProps extends UiHtmlProps {
   readonly dialog?: boolean;
+  readonly stacked?: boolean;
   readonly onSubmit?: (event: { preventDefault: () => void }) => void;
   readonly children?: unknown;
 }

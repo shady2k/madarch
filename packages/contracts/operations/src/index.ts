@@ -1,3 +1,4 @@
+import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
 export type Principal = Readonly<{ id: string; types?: readonly string[] }>;
@@ -6,13 +7,45 @@ export interface OperationContext {
   readonly workspaceId: string;
   readonly revision: string;
   readonly opaque: unknown;
+  readonly audit?: Audit;
+  readonly eventId?: string;
+  readonly can?: (permission: string) => boolean;
   readonly signal: AbortSignal;
   readonly runPrincipal?: RunPrincipal;
   readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
+  readonly safeArgsFor?: (name: string, input: unknown) => SafeJson;
   readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
 }
-export type OperationSchema = { parse(input: unknown): unknown };
+type DispatchChoice = { readonly value: string; readonly label: string };
+export type DispatchField = { readonly path: readonly [string, ...string[]]; readonly label: string } & (
+  | { readonly type: "string"; readonly required?: boolean }
+  | { readonly type: "choice"; readonly options: readonly DispatchChoice[] }
+  | { readonly type: "entity-kinds" }
+);
+export interface OperationDispatch {
+  readonly sourceSelection?: {
+    readonly operation: string;
+    readonly page: string;
+    readonly path: readonly [string, ...string[]];
+  };
+  readonly fields: readonly DispatchField[];
+  readonly locales: Readonly<Record<string, Readonly<Record<string, string>>>>;
+}
+type SchemaType = "object" | "array" | "string" | "integer" | "number" | "boolean";
+type Nullable<T extends SchemaType> = readonly [T, "null"] | readonly ["null", T];
+export type OperationSchema =
+  | { parse(input: unknown): unknown; readonly dispatch?: OperationDispatch }
+  | {
+      readonly type: "object" | Nullable<"object">;
+      readonly additionalProperties: false;
+      readonly [keyword: string]: unknown;
+    }
+  | {
+      readonly type: Exclude<SchemaType, "object"> | "null" | Nullable<Exclude<SchemaType, "object">>;
+      readonly [keyword: string]: unknown;
+    }
+  | { readonly anyOf: readonly [OperationSchema, ...OperationSchema[]]; readonly [keyword: string]: unknown };
 interface CollectionPresentation {
   readonly space: string;
   readonly label: string;
@@ -32,18 +65,24 @@ export interface OperationSpec extends OperationMetadata {
   readonly permission: string;
   readonly scope?: OperationScope;
   readonly inputSchema: OperationSchema;
+  readonly optionalInput?: true;
+  readonly dispatch?: OperationDispatch;
+  readonly validate?: (input: unknown) => boolean;
   readonly mode?: "read" | "write";
   readonly handler: (input: unknown, context: OperationContext) => Promise<unknown>;
 }
+export type OperationLocales = Readonly<Record<string, Readonly<{ readonly title: string }>>>;
 interface OperationMetadata {
   readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
+  readonly locales?: OperationLocales;
 }
 export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;
+  readonly dispatch?: OperationDispatch;
 }
 export interface OperationProvider {
   readonly owner: string;
@@ -52,6 +91,8 @@ export interface OperationProvider {
 }
 type ClientGrant = Readonly<Record<string, unknown>>;
 export interface Operations {
+  forWeb?(grant?: ClientGrant): Operations;
+  auditDenied?(name: string): Promise<void>;
   forClient?(grant: ClientGrant): Operations;
   list(): readonly string[];
   describeAll?(): readonly OperationDescriptor[];
@@ -73,8 +114,10 @@ export interface RunPrincipal {
 export interface RuleAuthority extends Pick<RunPrincipal, "workspaceId" | "principalId" | "runId"> {
   readonly ruleId: string;
   readonly runPrincipal: RunPrincipal;
+  readonly audit?: Pick<Audit, "actor" | "via" | "causedBy">;
 }
 export interface ScopedOperations {
+  safeArgsFor?(name: string, input: unknown): SafeJson;
   invoke(
     authority: RuleAuthority,
     permissions: readonly string[],
@@ -84,6 +127,28 @@ export interface ScopedOperations {
     onRevoked: () => void,
   ): Promise<unknown>;
 }
-export const scopedOperations: ServiceToken<ScopedOperations> = { name: "operations.scoped", version: "1.0.0" };
-export const operations: ServiceToken<Operations> = { name: "operations", version: "1.0.0" };
-export const operationRegistry: ServiceToken<OperationRegistry> = { name: "operations.registry", version: "1.0.0" };
+export const scopedOperations: ServiceToken<ScopedOperations> = {
+  name: "operations.scoped",
+  version: "1.0.0",
+  contract: { requiredMethods: ["invoke"], controls: { invoke: { 4: "signal", 5: "callback" } } },
+};
+export const operations: ServiceToken<Operations> = {
+  name: "operations",
+  version: "1.0.0",
+  contract: {
+    requiredMethods: ["list", "describe", "invoke"],
+    facades: ["forClient", "forWeb"],
+    controls: {
+      forClient: { 0: "client-grant" },
+      forWeb: { 0: "client-grant" },
+      invoke: { 2: "signal" },
+      "forClient().invoke": { 2: "signal" },
+      "forWeb().invoke": { 2: "signal" },
+    },
+  },
+};
+export const operationRegistry: ServiceToken<OperationRegistry> = {
+  name: "operations.registry",
+  version: "1.0.0",
+  contract: { requiredMethods: ["register"], controls: { register: { 0: "operation-provider" } } },
+};

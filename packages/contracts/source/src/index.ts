@@ -32,8 +32,33 @@ export interface SourceSelection {
 export interface SourceProvider {
   snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;
 }
-export const gitSource: ServiceToken<SourceProvider> = { name: "source.git", version: "1.0.0" };
-export const worktreeSource: ServiceToken<SourceProvider> = { name: "source.worktree", version: "1.0.0" };
+export interface SourceType {
+  readonly title: Readonly<Record<string, string>>;
+  readonly field: Readonly<Record<string, string>>;
+  readonly help?: Readonly<Record<string, string>>;
+}
+export interface SourceInspection {
+  readonly title: string;
+  readonly branch?: string | null;
+  readonly commit?: string;
+  readonly url?: string | null;
+  readonly redirectType?: string;
+  readonly alternatives?: readonly string[];
+}
+export interface SourceConnection {
+  readonly id: string;
+  readonly type: string;
+  readonly location: string;
+  readonly inspection: SourceInspection;
+}
+export interface SourceConnector extends SourceProvider {
+  readonly type: SourceType;
+  inspect(location: string, cache: string, signal: AbortSignal): Promise<SourceInspection>;
+  snapshotAt(location: string, cache: string, selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;
+  remove(cache: string): Promise<void>;
+}
+export const gitSource: ServiceToken<SourceConnector> = { name: "source.git", version: "1.0.0" };
+export const worktreeSource: ServiceToken<SourceConnector> = { name: "source.worktree", version: "1.0.0" };
 
 const ignoredSegments = new Set([".git", "node_modules", ".tmp", "vendor", "dist"]);
 function matches(path: string, pattern: string): boolean {
