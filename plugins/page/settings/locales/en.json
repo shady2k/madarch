@@ -26,6 +26,12 @@
   "loading": "Loading settings…",
   "locale-unavailable": "Interface language switching is unavailable in this session.",
   "name": "Name",
+  "navigation": "Workspace navigation",
+  "navigation-desc": "The shared workspace menu: page sections and collection views. Personal pins stay private to each participant.",
+  "navigation-save-failed": "Could not save workspace navigation.",
+  "navigation-saved": "Workspace navigation saved.",
+  "navigation-unavailable": "Workspace navigation is unavailable: its data could not be loaded.",
+  "page-home": "Home",
   "no-plugins": "No plugins match the search.",
   "pairing-approve": "Approve",
   "pairing-code": "Pairing code from the terminal",
@@ -65,5 +71,10 @@
   "plugin-not-available": "This plugin or a dependency is not available in this installation.",
   "plugin-update-in-progress": "Another plugin change is in progress.",
   "plugin-update-failed": "Could not confirm the plugin change. Check its current status before trying again.",
-  "plugins-unavailable": "The workspace plugin list is unavailable."
+  "plugins-unavailable": "The workspace plugin list is unavailable.",
+  "time-zone": "Workspace time zone",
+  "time-zone-help": "IANA time zone used for all schedules in this workspace, for example Europe/Moscow.",
+  "time-zone-example": "Europe/Moscow",
+  "time-zone-saved": "Workspace time zone updated.",
+  "time-zone-save-failed": "Could not update the workspace time zone."
 }

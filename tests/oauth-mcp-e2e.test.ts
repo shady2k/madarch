@@ -9,6 +9,7 @@ import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index
 import { createService } from "../plugins/auth/local/src/service.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { MemoryStore } from "./oauth-fixture.ts";
 
@@ -16,7 +17,7 @@ const PRINCIPAL = "11111111-1111-4111-8111-111111111111";
 const VERIFIER = "v".repeat(48);
 const CHALLENGE = createHash("sha256").update(VERIFIER).digest("base64url");
 const REDIRECT = "https://ob.example/cb";
-const schema = { parse: (input: unknown) => input ?? {} };
+const schema = { type: "object", additionalProperties: false } as const;
 const taskToken: ServiceToken<OperationProvider> = { name: "task.operations", version: "1.0.0" };
 const taskOperations: OperationSpec[] = [
   {
@@ -26,6 +27,7 @@ const taskOperations: OperationSpec[] = [
     permission: "task.read",
     entityKind: "work.task",
     inputSchema: schema,
+    optionalInput: true,
     handler: () => Promise.resolve({ items: ["task-1"] }),
   },
 ];
@@ -71,7 +73,11 @@ beforeAll(async () => {
       createLocalAuth(),
       createMcp(),
       taskProvider,
-      createOperations({ host, providers: [{ token: taskToken, owner: "task-owner", prefix: "task" }] }),
+      createOperations({
+        host,
+        validator: createContractValidator(),
+        providers: [{ token: taskToken, owner: "task-owner", prefix: "task" }],
+      }),
       createWeb(
         {
           health: () => ({ live: true, ready: true }),

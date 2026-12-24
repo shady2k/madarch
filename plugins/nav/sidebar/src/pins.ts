@@ -1,73 +1,48 @@
 import { useSyncExternalStore } from "react";
 import {
-  DEFAULT_COLLECTION_VIEW,
-  record,
+  NAVIGATION_PINS_EVENT,
+  navigationViewKey,
+  parseNavigationPins,
+  readNavigationPins,
+  toggledNavigationPins,
+  writeNavigationPins,
   type UiNavigationSnapshot,
+  type UiNavigationStorage,
   type WorkspaceNavigationView,
 } from "@madarch/contract-ui";
 
-const KEY = "madarch.sidebar.pins";
-const EVENT = "madarch-sidebar-pins";
 const EMPTY = "[]";
 
-export const pinKey = ({ operation, view }: WorkspaceNavigationView): string => JSON.stringify([operation, view]);
-
-function storageKey(scope: UiNavigationSnapshot | undefined): string {
-  return scope ? `${KEY}:${JSON.stringify([scope.workspaceId, scope.principalId])}` : KEY;
-}
-
-function read(key: string): string {
+function browserStorage(): UiNavigationStorage | undefined {
   try {
-    return localStorage.getItem(key) ?? EMPTY;
+    return typeof localStorage === "undefined" ? undefined : localStorage;
   } catch {
-    return EMPTY;
+    return undefined;
   }
-}
-
-function parse(value: string): readonly WorkspaceNavigationView[] {
-  try {
-    const raw: unknown = JSON.parse(value);
-    if (Array.isArray(raw))
-      return (raw as unknown[]).flatMap((item) => {
-        if (typeof item === "string") return [{ operation: item, view: DEFAULT_COLLECTION_VIEW }];
-        const pair = record(item);
-        return typeof pair?.operation === "string" && typeof pair.view === "string"
-          ? [{ operation: pair.operation, view: pair.view }]
-          : [];
-      });
-  } catch {
-    /* Stale browser data does not break navigation. */
-  }
-  return [];
 }
 
 function subscribe(sync: () => void): () => void {
   window.addEventListener("storage", sync);
-  window.addEventListener(EVENT, sync);
+  window.addEventListener(NAVIGATION_PINS_EVENT, sync);
   return () => {
     window.removeEventListener("storage", sync);
-    window.removeEventListener(EVENT, sync);
+    window.removeEventListener(NAVIGATION_PINS_EVENT, sync);
   };
 }
 
 export function usePins(scope: UiNavigationSnapshot | undefined): ReadonlySet<string> {
-  const key = storageKey(scope);
   const raw = useSyncExternalStore(
     subscribe,
-    () => read(key),
+    () => readNavigationPins(browserStorage(), scope),
     () => EMPTY,
   );
-  return new Set(parse(raw).map(pinKey));
+  return new Set(parseNavigationPins(raw).map(navigationViewKey));
 }
 
 export function togglePin(scope: UiNavigationSnapshot | undefined, target: WorkspaceNavigationView): void {
-  const key = storageKey(scope);
-  const pins = new Map(parse(read(key)).map((item) => [pinKey(item), item]));
-  if (!pins.delete(pinKey(target))) pins.set(pinKey(target), target);
-  try {
-    localStorage.setItem(key, JSON.stringify([...pins.values()]));
-    window.dispatchEvent(new Event(EVENT));
-  } catch {
-    /* Restricted storage does not break navigation. */
+  const storage = browserStorage();
+  const pins = parseNavigationPins(readNavigationPins(storage, scope));
+  if (writeNavigationPins(storage, scope, toggledNavigationPins(pins, target))) {
+    window.dispatchEvent(new Event(NAVIGATION_PINS_EVENT));
   }
 }

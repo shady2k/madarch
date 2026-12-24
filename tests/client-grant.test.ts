@@ -12,7 +12,7 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
 const noop: OperationSpec["handler"] = () => Promise.resolve("ok");
-const schema = { parse: (i: unknown) => i ?? {} };
+const schema = { type: "object", additionalProperties: false } as const;
 const DEFAULT_PERMS = ["task.read", "task.write", "adr.read", "adr.write", "graph.read"];
 function makeHost(p = DEFAULT_PERMS, subjects: Record<string, readonly string[]> = { cli: p }) {
   const signal = new AbortController().signal;
@@ -20,7 +20,7 @@ function makeHost(p = DEFAULT_PERMS, subjects: Record<string, readonly string[]>
   return { host: { current: () => base, subscribe: () => () => {}, permissionsFor: (id: string) => subjects[id] } };
 }
 function op(name: string, mode: "read" | "write", permission: string, handler = noop): OperationSpec {
-  return { name, description: name, permission, inputSchema: schema, mode, handler };
+  return { name, description: name, permission, inputSchema: schema, optionalInput: true, mode, handler };
 }
 function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string, s: OperationSpec[]): Plugin {
   return {

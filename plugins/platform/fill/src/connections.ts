@@ -15,15 +15,18 @@ function list(options: ConnectionOptions, workspace: string): readonly SourceCon
   // The workspace store is server-owned and only this module writes this collection.
   return options.store.list(workspace) as readonly SourceConnection[];
 }
-const publicItem = ({ id, type, inspection }: SourceConnection) => ({
+const publicItem = ({ id, type, inspection }: SourceConnection, connectors: ReadonlyMap<string, SourceConnector>) => ({
   id,
   connectorId: type,
+  supportsRevision: connectors.get(type)?.supportsRevision === true,
   displayName: inspection.title,
   branch: inspection.branch,
   commit: inspection.commit,
   remoteAddress: inspection.url,
   alternatives: inspection.alternatives,
 });
+const publicItems = (options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>, workspace: string) =>
+  list(options, workspace).map((source) => publicItem(source, connectors));
 function op(
   name: string,
   en: string,
@@ -66,7 +69,7 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
     options.store.update(workspace, (items) => items.filter((item) => (item as SourceConnection).id !== id));
   }
   return {
-    provider: providerFor(options, connectors, connectWith(options, available), remove),
+    provider: providerFor(options, connectors, connectWith(options, connectors, available), remove),
     async snapshot(workspace: string, id: string, selection: SourceSelection, signal: AbortSignal) {
       const source = find(workspace, id);
       const connector = available(workspace, source.type);
@@ -82,6 +85,7 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
 type Connect = (workspace: string, input: { type: string; location: string }, signal: AbortSignal) => Promise<unknown>;
 function connectWith(
   options: ConnectionOptions,
+  connectors: ReadonlyMap<string, SourceConnector>,
   available: (workspace: string, type: string) => SourceConnector,
 ): Connect {
   async function connect(workspace: string, input: { type: string; location: string }, signal: AbortSignal) {
@@ -101,7 +105,7 @@ function connectWith(
       available(workspace, type);
       const source = { id, type, location, inspection };
       options.store.update(workspace, (items) => [...items, source]);
-      return { outcome: "committed", value: publicItem(source) };
+      return { outcome: "committed", value: publicItem(source, connectors) };
     } catch {
       await connector.remove(cache);
       signal.throwIfAborted();
@@ -126,7 +130,7 @@ function providerFor(
         "Список подключённых источников",
         emptySchema,
         "read",
-        (_input, ctx) => Promise.resolve({ items: list(options, ctx.workspaceId).map(publicItem) }),
+        (_input, ctx) => Promise.resolve({ items: publicItems(options, connectors, ctx.workspaceId) }),
       ),
       op("connections.types", "List source types", "Список типов источников", emptySchema, "read", (_input, ctx) =>
         Promise.resolve({

@@ -7,6 +7,7 @@ export interface WorkspaceInfo {
   readonly template?: string;
   readonly contentLanguage: string;
   readonly translationLanguages: readonly string[];
+  readonly timeZone: string;
   readonly plugins: readonly string[];
 }
 export interface TemplateInfo {
@@ -25,6 +26,7 @@ export interface SettingsData {
   readonly template: TemplateInfo | null;
   readonly plugins: readonly PluginEntry[] | null;
   readonly sources: readonly CatalogSource[];
+  readonly counts: ReadonlyMap<string, number>;
 }
 const optStr = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -40,6 +42,7 @@ function parseWorkspace(raw: unknown): WorkspaceInfo | null {
     name: optStr(ws.name) ?? ws.id,
     contentLanguage: optStr(ws.contentLanguage) ?? "en",
     translationLanguages: strings(ws.translationLanguages),
+    timeZone: optStr(ws.timeZone) ?? "UTC",
     plugins: strings(ws.plugins),
     ...(template ? { template } : {}),
   };
@@ -70,18 +73,31 @@ async function readOp(context: UiComponentContext, op: string, input: object): P
   if (!hasOp(context, op)) return null;
   return context.invoke(op, input, context.signal).catch(() => null);
 }
+function parseCounts(raw: unknown): ReadonlyMap<string, number> {
+  const data = record(raw);
+  const counts = new Map<string, number>();
+  for (const [name, count] of Object.entries(data ?? {})) {
+    if (typeof count === "number") counts.set(name, count);
+  }
+  return counts;
+}
 export async function loadSettingsData(context: UiComponentContext): Promise<SettingsData> {
-  const [wsRaw, tplRaw, catRaw, plugins] = await Promise.all([
+  const collections = context.operations
+    .filter((operation) => operation.collection && operation.name.endsWith(".list"))
+    .map((operation) => operation.name);
+  const [wsRaw, tplRaw, catRaw, plugins, countsRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
     readOp(context, "template.state", {}),
     readOp(context, "marketplace.list", { kind: "plugins" }),
     readWorkspacePlugins(context),
+    readOp(context, "graph.counts", { collections }),
   ]);
   return {
     workspace: parseWorkspace(wsRaw),
     template: parseTemplate(tplRaw),
     plugins,
     sources: parseSources(catRaw),
+    counts: parseCounts(countsRaw),
   };
 }
 const templateLabels = new Map([

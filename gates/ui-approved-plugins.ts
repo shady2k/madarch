@@ -41,6 +41,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/view-options": ["ui.view-options"],
   "plugins/ui/view-selector": ["ui.view-selector"],
   "plugins/ui/view-tools": ["ui.view-tools"],
+  "plugins/ui/workspace-navigation": ["ui.workspace-navigation"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {

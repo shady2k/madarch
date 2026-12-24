@@ -3,6 +3,8 @@ import type { OperationProvider } from "../packages/contracts/operations/src/ind
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { uiPlugin, type UiPageDefinition, type UiToken } from "../packages/contracts/ui/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createSpaceSwitcher, spaceSwitcherUi } from "../plugins/ui/space-switcher/src/index.ts";
 import { createSearch, searchUi } from "../plugins/ui/search/src/index.ts";
@@ -66,7 +68,8 @@ const DATA_OPS: OperationProvider = {
       name: "fixture.entities",
       permission: "read",
       description: "List entities",
-      inputSchema: { parse: (v) => v },
+      inputSchema: emptySchema,
+      optionalInput: true,
       collection: { space: "Core", label: "Entities", columns: ["title"] },
       handler: () =>
         Promise.resolve({
@@ -80,7 +83,8 @@ const DATA_OPS: OperationProvider = {
       name: "fixture.glossary",
       permission: "read",
       description: "List glossary",
-      inputSchema: { parse: (v) => v },
+      inputSchema: emptySchema,
+      optionalInput: true,
       collection: { space: "Docs", label: "Glossary", columns: ["term"] },
       handler: () =>
         Promise.resolve({
@@ -98,7 +102,8 @@ const DATA_OPS: OperationProvider = {
       name: "fixture.secret",
       permission: "admin",
       description: "Hidden list",
-      inputSchema: { parse: (v) => v },
+      inputSchema: emptySchema,
+      optionalInput: true,
       handler: () => Promise.resolve({ items: [{ id: "s1", title: "Secret" }] }),
     },
   ],
@@ -141,6 +146,7 @@ function buildOpsPlugin(providerToken: { readonly name: string; readonly version
       }),
       subscribe: () => () => {},
     },
+    validator: createContractValidator(),
     providers: [{ token: providerToken, owner: "fixture", prefix: "fixture" }],
   });
 }

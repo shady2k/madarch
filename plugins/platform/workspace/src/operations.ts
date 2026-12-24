@@ -98,10 +98,38 @@ function createSelection(request: ReturnType<typeof parseCreate>) {
   };
 }
 
-function createOp(
-  { store, available, policy, onActiveChange, navigationDefaults }: WorkspaceOptions,
+type OpCtx = Parameters<OperationSpec["handler"]>[1];
+type CreateDeps = {
+  readonly store: WorkspaceOptions["store"];
+  readonly available: WorkspaceOptions["available"];
+  readonly policy?: WorkspaceOptions["policy"] | undefined;
+  readonly onActiveChange?: WorkspaceOptions["onActiveChange"] | undefined;
+  readonly navigationDefaults?: WorkspaceOptions["navigationDefaults"] | undefined;
+};
+function createWorkspace(
+  request: ReturnType<typeof parseCreate>,
+  { store, available, policy, onActiveChange, navigationDefaults }: CreateDeps,
   catalog: CatalogLookup,
-): OperationSpec {
+  ctx: OpCtx,
+) {
+  const create = async (selection: { enable?: readonly string[] }) => {
+    ctx.signal.throwIfAborted();
+    const navigation = navigationDefaults?.(request.template);
+    const record = store.create({
+      ...request,
+      plugins: selection.enable ?? [],
+      ...(navigation ? { navigation } : {}),
+    });
+    await onActiveChange?.(record);
+    return { outcome: "committed" as const, value: record };
+  };
+  if (!request.template && !request.plugins?.length) return create({});
+  return readCatalog(catalog, ctx.signal, (snapshot) =>
+    create(resolveComposition({ catalog: snapshot, available, policy }, { plugins: [] }, createSelection(request))),
+  );
+}
+function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
+  const { store, available, policy, onActiveChange, navigationDefaults } = options;
   return {
     name: "workspace.create",
     description: "Create a workspace, remember it on disk, and open it",
@@ -114,26 +142,22 @@ function createOp(
       parseCreate(input);
       return true;
     },
-    inputDescription: "Object with name and optional id, template, contentLanguage, translationLanguages, plugins",
-    inputExample: { name: "My Space", template: "dev-workspace", contentLanguage: "en", translationLanguages: ["ru"] },
-    handler: async (input, ctx) => {
-      const request = parseCreate(input);
-      const create = async (selection: { enable?: readonly string[] }) => {
-        ctx.signal.throwIfAborted();
-        const navigation = navigationDefaults?.(request.template);
-        const record = store.create({
-          ...request,
-          plugins: selection.enable ?? [],
-          ...(navigation ? { navigation } : {}),
-        });
-        await onActiveChange?.(record);
-        return { outcome: "committed" as const, value: record };
-      };
-      if (!request.template && !request.plugins?.length) return create({});
-      return readCatalog(catalog, ctx.signal, (snapshot) =>
-        create(resolveComposition({ catalog: snapshot, available, policy }, { plugins: [] }, createSelection(request))),
-      );
+    inputDescription:
+      "Object with name and optional id, template, contentLanguage, translationLanguages, timeZone, plugins",
+    inputExample: {
+      name: "My Space",
+      template: "dev-workspace",
+      contentLanguage: "en",
+      translationLanguages: ["ru"],
+      timeZone: "Europe/Moscow",
     },
+    handler: (input, ctx) =>
+      createWorkspace(
+        parseCreate(input),
+        { store, available, policy, onActiveChange, navigationDefaults },
+        catalog,
+        ctx,
+      ),
   };
 }
 
@@ -195,7 +219,7 @@ function updatePluginsOp(
 function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.update-settings",
-    description: "Update the source language and configured translation languages for the current workspace",
+    description: "Update the source language, translation languages, and time zone for the current workspace",
     locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
     permission: "workspace.write",
     scope: "workspace",
@@ -205,8 +229,9 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
       parseUpdateSettings(input);
       return true;
     },
-    inputDescription: "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), or both",
-    inputExample: { contentLanguage: "en", translationLanguages: ["ru"] },
+    inputDescription:
+      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), and/or timeZone (IANA time zone)",
+    inputExample: { contentLanguage: "en", translationLanguages: ["ru"], timeZone: "Europe/Moscow" },
     async handler(input, ctx) {
       ctx.signal.throwIfAborted();
       const record = store.updateSettings(ctx.workspaceId, parseUpdateSettings(input));

@@ -181,6 +181,10 @@ test("boundary runs a declarative schema before additional validation and dispat
         service.invoke("example.write", { id: "one", requestId: "one", patch: { unexpected: 42 } }),
         /Invalid input/,
       );
+      await assert.rejects(
+        service.invoke("example.write", { id: "one", requestId: "one", patch: { steps: null }, extraField: true }),
+        /Invalid input/,
+      );
       expect(calls).toEqual([]);
       expect(await service.invoke("example.write", { id: "one", requestId: "one", patch: { steps: null } })).toBe("ok");
       expect(calls).toEqual(["validate", "handler"]);

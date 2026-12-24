@@ -10,40 +10,11 @@ import type {
 } from "@madarch/contract-ui";
 import { RuleEditor } from "./editor.tsx";
 import { usePage, type Page } from "./model.ts";
+import { filterLabelOf, latestRuns, visible } from "./list-model.ts";
 import { t } from "./messages.ts";
-import {
-  available,
-  EmptyState,
-  fText,
-  isCancellable,
-  isRuleEnabled,
-  labelOf,
-  RuleRow,
-  RunRow,
-  ruleDescription,
-  runStatusOf,
-  statusText,
-  type Bindings,
-  type Row,
-} from "./rows.tsx";
+import { available, EmptyState, fText, RuleRow, RunRow, type Bindings, type Row } from "./rows.tsx";
 
 type ViewProps = { readonly ctx: UiComponentContext; readonly b: Bindings; readonly page: Page };
-function visible(row: Row, page: Page, b: Bindings): boolean {
-  const isRule = page.tab === "rules";
-  const active = isRule ? isRuleEnabled(b, row) : isCancellable(b, runStatusOf(b, row));
-  const hay = [fText(row, isRule ? b.ruleFields?.name : b.runFields?.name), isRule ? ruleDescription(row, b) : ""]
-    .join(" ")
-    .toLowerCase();
-  return (!page.filter || active) && hay.includes(page.query.trim().toLowerCase());
-}
-function latestRuns(runs: readonly Row[], b: Bindings) {
-  const map = new Map<string, Row>();
-  for (const run of runs) {
-    const id = fText(run, b.runFields?.ruleId);
-    if (id && !map.has(id)) map.set(id, run);
-  }
-  return map;
-}
 const startRun = (b: Bindings, page: Page) => (r: Row) => {
   const rf = b.ruleFields;
   void page.invoke(b.operations?.run?.start, {
@@ -75,8 +46,6 @@ function Items({
   });
   return <Card variant="reading" rows={rows} />;
 }
-const filterLabelOf = (b: Bindings, isRule: boolean) =>
-  isRule ? labelOf(b, "enabled") : statusText(b, b.runStatus?.cancellable.at(-1) ?? "");
 function ListBody({
   ctx,
   b,
@@ -99,7 +68,7 @@ function Rows({ ctx, b, page }: ViewProps) {
     page.setFilter(false);
   };
   if (!all.length) return <EmptyState context={ctx} tab={page.tab} filtered={false} reset={reset} />;
-  const shown = all.filter((row) => visible(row, page, b));
+  const shown = all.filter((row) => visible(row, page, b, ctx));
   const FilterBar = ctx.component("ui.filter-bar");
   const count = t("count", { shown: String(shown.length), total: String(all.length) });
   return (

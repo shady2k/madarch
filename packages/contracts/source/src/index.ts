@@ -53,6 +53,7 @@ export interface SourceConnection {
 }
 export interface SourceConnector extends SourceProvider {
   readonly type: SourceType;
+  readonly supportsRevision?: boolean;
   inspect(location: string, cache: string, signal: AbortSignal): Promise<SourceInspection>;
   snapshotAt(location: string, cache: string, selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;
   remove(cache: string): Promise<void>;

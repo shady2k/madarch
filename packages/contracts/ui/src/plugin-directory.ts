@@ -42,7 +42,13 @@ export interface UiPluginDirectoryProps {
     readonly title?: string;
     readonly items: readonly UiPluginDirectoryItem[];
   }[];
-  readonly onChange: (id: string, enabled: boolean) => void;
+  readonly mode?: "plugins" | "selection";
+  readonly disabled?: boolean;
+  readonly selected?: readonly string[];
+  readonly onToggle?: (id: string) => void;
+  readonly onSelectAll?: (ids: readonly string[]) => void;
+  readonly onClearSelection?: () => void;
+  readonly onChange?: (id: string, enabled: boolean) => void;
   readonly controls?: unknown;
   readonly emptyMessage?: string;
 }

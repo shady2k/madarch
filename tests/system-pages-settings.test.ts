@@ -12,6 +12,7 @@ import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
@@ -154,6 +155,7 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
         host,
         providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
         providerAvailability: () => () => true,
+        validator: createContractValidator(),
       }),
     ],
     grants: {

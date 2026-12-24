@@ -25,6 +25,7 @@ export const automations = {
   operations: {
     rule: operations("automation.rule", "list", "create", "update", "delete"),
     run: operations("automation.run", "list", "start", "cancel"),
+    schedule: { preview: "automation.schedule.preview" },
   },
   ruleFields: { id: "ruleId", ...identity("revision", "name", "enabled", "trigger", "operation", "input") },
   triggerFields: identity("topic", "cron", "timeZone"),

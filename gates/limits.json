@@ -119,6 +119,7 @@
     "plugins/ui/disclosure": ["react@19.3.0"],
     "plugins/ui/plugin-directory": ["react@19.3.0"],
     "plugins/ui/plugin-switch": ["react@19.3.0"],
+    "plugins/ui/workspace-navigation": ["react@19.3.0"],
     "plugins/ui/view-selector": ["react@19.3.0"],
     "plugins/ui/view-tools": ["react@19.3.0"],
     "plugins/ui/view-inspector": ["react@19.3.0"],

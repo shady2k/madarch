@@ -53,6 +53,16 @@ export const dispatchSchema = {
   definitions,
 } as const;
 
+export const schedulePreviewSchema = {
+  ...emptySchema,
+  required: ["cron", "timeZone"],
+  properties: {
+    cron: nonBlank,
+    timeZone: nonBlank,
+    count: { type: "integer", minimum: 1, maximum: 10 },
+  },
+} as const;
+
 export const operationSchemas = [
   emptySchema,
   idSchema,
@@ -60,4 +70,5 @@ export const operationSchemas = [
   ruleSchema,
   updateSchema,
   dispatchSchema,
+  schedulePreviewSchema,
 ] as const;

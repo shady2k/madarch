@@ -17,6 +17,7 @@ import { sha256Hex } from "../plugins/platform/translation/src/digest.ts";
 import { createTranslation, translation } from "../plugins/platform/translation/src/index.ts";
 import type { TranslationAiPort } from "../plugins/platform/translation/src/types.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 
 type AiOptions = {
   readonly enabled?: () => boolean;
@@ -25,7 +26,6 @@ type AiOptions = {
 export type RunFixture = Awaited<ReturnType<typeof createRunFixture>>;
 const taskOps: ServiceToken<OperationProvider> = { name: "task.fixture.ops", version: "1.0.0" };
 const workspaceOps: ServiceToken<OperationProvider> = { name: "workspace.fixture.ops", version: "1.0.0" };
-const parse = (raw: unknown) => raw ?? {};
 const PERMISSIONS = ["task.read", "task.write", "translation.write", "workspace.read", "graph.read"];
 const ALLOWED = [
   "translation.run",
@@ -45,7 +45,8 @@ const schemaOp: OperationSpec = {
   description: "Task schema",
   permission: "task.read",
   mode: "read",
-  inputSchema: { parse },
+  inputSchema: emptySchema,
+  optionalInput: true,
   handler: () => Promise.resolve({ translatableFields: ["title", "description"] }),
 };
 const taskPlugin: Plugin = {
@@ -58,7 +59,8 @@ function workspacePlugin(settings: { languages: string[] }): Plugin {
     description: "Workspace settings",
     permission: "workspace.read",
     mode: "read",
-    inputSchema: { parse },
+    inputSchema: emptySchema,
+    optionalInput: true,
     handler: () => Promise.resolve({ contentLanguage: "en", translationLanguages: [...settings.languages] }),
   };
   return {
@@ -121,7 +123,7 @@ function makeKernel(host: Host, settings: { languages: string[] }, ai: Translati
   const ruleHost = (authority: { workspaceId: string; principalId: string }) =>
     authority.workspaceId === "ws" && authority.principalId === "alice" ? host : undefined;
   const operations = createOperations({
-        validator: createContractValidator(),
+    validator: createContractValidator(),
     host,
     ruleHost,
     providers: [
