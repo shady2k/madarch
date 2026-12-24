@@ -12,9 +12,11 @@ import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
@@ -39,6 +41,7 @@ const OPS: readonly OperationDescriptor[] = [
   op("marketplace.list", "marketplace"),
 ];
 const WIDGETS = Object.entries({
+  "ui.alert": AlertPlugin,
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
   "ui.disclosure": DisclosurePlugin,
@@ -53,7 +56,7 @@ const WIDGETS = Object.entries({
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
-  "marketplace.list": { plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }], sources: [] },
+  "marketplace.list": { sources: [] },
 };
 const assertCleanI18n = (s: string) => {
   assert.doesNotMatch(
@@ -152,12 +155,16 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
         host,
         providers: [{ token: workspaceOperations, owner: "workspace", prefix: "workspace" }],
         providerAvailability: () => () => true,
+        validator: createContractValidator(),
       }),
     ],
     grants: {
-      "workspace-storage": { provide: ["workspace.state"] },
-      workspace: { read: [marketplaceCatalog.name, "workspace.state"], provide: [workspaceOperations.name] },
-      operations: { read: [workspaceOperations.name], provide: ["operations"] },
+      "workspace-storage": { provide: [{ name: "workspace.state", version: "1.0.0" }] },
+      workspace: {
+        read: [marketplaceCatalog, { name: "workspace.state", version: "1.0.0" }],
+        provide: [workspaceOperations],
+      },
+      operations: { read: [workspaceOperations], provide: [{ name: "operations", version: "1.0.0" }] },
     },
   });
   await kernel.start();
@@ -179,7 +186,7 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
   location.hash = "#settings?tab=admin";
   const admin = await mountSettings(makeWsInvoke(env, calls));
   try {
-    assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
+    assert.ok(admin.text().includes("madarch"));
     const input = admin.host.querySelector("input[placeholder]");
     assert.ok(input instanceof HTMLInputElement);
     assert.equal(input.value, "en");

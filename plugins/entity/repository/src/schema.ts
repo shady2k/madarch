@@ -9,6 +9,7 @@ export const schema = {
   idPrefix: "repo-",
   summaryField: "url",
   titleField: "name",
+  listColumns: ["name", "url", "default_branch", "tree_snapshot"],
   fields: {
     name: {
       type: "text",

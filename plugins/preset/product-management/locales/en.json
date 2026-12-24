@@ -1,4 +1,6 @@
 {
+  "navigation-task-list": "Tasks",
+  "navigation-task-board": "Task board",
   "catalog-area-architecture": "Architecture",
   "catalog-area-code": "Code",
   "catalog-area-data": "Data",
@@ -30,6 +32,7 @@
   "rel-affects:forward": "Affects",
   "rel-appliesTo:forward": "Applies to",
   "rel-authoredBy:forward": "Authored by",
+  "rel-authoredBy:inverse": "Authored",
   "rel-blocks:forward": "Blocks",
   "rel-code.ci-job-workflow:forward": "Job in workflow",
   "rel-code.contains:forward": "Contains",

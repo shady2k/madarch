@@ -1,23 +1,20 @@
 import { t } from "./messages.ts";
 import { countActiveRelations } from "@madarch/entity-runtime";
-import type { OperationSchema } from "@madarch/contract-operations";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import {
-  asRecord,
   assertAllowedKeys,
   checkEntityId,
   optEnum,
-  optInt,
   optString,
   optStringArray,
   reqEnum,
   type JsonRecord,
 } from "./validators.ts";
 export const COMPONENT_ID_PREFIX = "cmp-";
-const COMPONENT_KINDS = ["kernel", "contract", "plugin", "app", "service", "tool"] as const;
+export const COMPONENT_KINDS = ["kernel", "contract", "plugin", "app", "service", "tool"] as const;
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
-const COMPONENT_STATUSES = ["planned", "active", "deprecated"] as const;
+export const COMPONENT_STATUSES = ["planned", "active", "deprecated"] as const;
 export type ComponentStatus = (typeof COMPONENT_STATUSES)[number];
 export interface ComponentEntity extends EntityBase {
   readonly entityType: "component";
@@ -65,22 +62,6 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
-export const listComponentsSchema: OperationSchema = {
-  parse(input: unknown): ComponentListInput {
-    const obj = input === undefined ? {} : asRecord(input, "input");
-    assertAllowedKeys(obj, ["componentKind", "status", "tag", "limit", "offset"], "input");
-    const componentKind = optEnum(obj, "componentKind", COMPONENT_KINDS);
-    const status = optEnum(obj, "status", COMPONENT_STATUSES);
-    const tag = optString(obj, "tag");
-    return {
-      ...(componentKind !== undefined ? { componentKind } : {}),
-      ...(status !== undefined ? { status } : {}),
-      ...(tag !== undefined ? { tag } : {}),
-      limit: optInt(obj, "limit", 100, 1, 500),
-      offset: optInt(obj, "offset", 0, 0, 100000),
-    };
-  },
-};
 export function createComponent(
   data: JsonRecord,
   explicitId: string | undefined,
