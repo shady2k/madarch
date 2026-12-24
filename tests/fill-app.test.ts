@@ -49,6 +49,26 @@ async function assertFragmentRun(env: Record<string, string>): Promise<void> {
   assert.ok(report.value.nodesWritten > 0 && report.value.edgesWritten > 0);
   assert.ok(report.value.producers.every((p) => p.producerId !== "agent"));
 }
+serveTest("ALX-5452: fill.run with kinds=[code.directory, code.file] retains owner repository", async () => {
+  const env = {
+    MADARCH_GRAPH: "memory",
+    MADARCH_HOST_ACCESS: FILL_ACCESS,
+    MADARCH_FILL_SOURCE_ROOT: process.cwd(),
+  };
+  const payload = JSON.stringify({
+    source: { kind: "git-repo", revision: "HEAD", include: ["plugins/storage/graph"] },
+    kinds: ["code.directory", "code.file"],
+    requestId: "alx-5452-kinds-df",
+  });
+  const ran = await runApp(["invoke", "fill.run", payload], env);
+  assert.equal(ran.status, 0);
+  const report = ran.output as {
+    outcome: string;
+    value: { status: string; nodesWritten: number; edgesWritten: number; problems: unknown[] };
+  };
+  assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
+  assert.ok(report.value.nodesWritten > 0 && report.value.edgesWritten > 0);
+});
 void test(
   "apps/madarch fills from a real madarch repository fragment and respects MADARCH_FILL_DISABLED",
   { skip: process.platform !== "linux", timeout: 60_000 },

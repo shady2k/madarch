@@ -46,13 +46,23 @@ const finT = (t: WriteTracker, p: FP.AnyProducer, commitSha: string, error?: str
   t.cancelled && t.nodesWritten + t.edgesWritten > 0 && note(t, "Cancelled after partial writes"),
   FP.buildProducerReport(p, { ...t, commitSha, ...(error !== undefined ? { error } : {}) })
 );
+function expandOwnerRefs(intents: readonly F.FillIntent[], selected: ReadonlySet<string>): Set<string> {
+  const byRef = new Map(intents.flatMap((i) => (i.intent === "entity" ? [[i.ref, i] as const] : [])));
+  const keep = new Set([...byRef.values()].filter((i) => selected.has(i.entityKind)).map((i) => i.ref));
+  for (const ref of keep) {
+    const owner = byRef.get(ref)?.ownerRef;
+    if (owner && byRef.has(owner)) keep.add(owner);
+  }
+  return keep;
+}
 function selectedBatch(batch: F.FillBatch, kinds: F.FillRunInput["kinds"]): F.FillBatch {
   if (!kinds) return batch;
   const selected = new Set(kinds);
+  const keep = expandOwnerRefs(batch.intents, selected);
   return {
     ...batch,
     intents: batch.intents.filter((i) =>
-      i.intent === "entity" ? selected.has(i.entityKind) : selected.has(i.fromKind) && selected.has(i.toKind),
+      i.intent === "entity" ? keep.has(i.ref) : selected.has(i.fromKind) && selected.has(i.toKind),
     ),
   };
 }
