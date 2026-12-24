@@ -49,14 +49,13 @@ const toEvent = (r: OperationReceipt) => ({
   id: r.id,
   workspaceId: r.workspaceId,
   topic: "operation.receipt",
-  entityType: "automation.run",
-  entityId: r.runId,
-  actor: r.actorId,
+  ...(r.runId && { entityType: "automation.run", entityId: r.runId }),
+  ...(r.audit && { audit: r.audit }),
   summary: `${r.operation} (${r.outcome})`,
   payload: {
     runId: r.runId,
     automationId: r.automationId,
-    actorId: r.actorId,
+
     operation: r.operation,
     mode: r.mode,
     args: r.safeArgs,
@@ -92,7 +91,7 @@ const mockStorage = (failAppend: () => boolean) => {
   };
   const eventLog = makeEventLog(rows, failAppend);
   const plugin: Plugin = {
-    manifest: { id: "mock-storage", requires: [], provides: [storage.name] },
+    manifest: { version: "0.1.0", id: "mock-storage", requires: [], provides: [storage] },
     setup: (ctx) => void ctx.provide(storage, { ...svc, eventLog }),
   };
   return { plugin, rows, eventLog };
@@ -187,10 +186,14 @@ export async function setupAcceptKernel(
     ...ai.grants,
     ...g.grants,
     ...start.grants,
-    "mock-storage": { read: [], provide: [storage.name] },
+    "mock-storage": { read: [], provide: [storage] },
     operations: {
       read: [...g.opReads, ...start.opReads],
-      provide: ["operations", "operations.registry", "operations.scoped"],
+      provide: [
+        { name: "operations", version: "1.0.0" },
+        { name: "operations.registry", version: "1.0.0" },
+        { name: "operations.scoped", version: "1.0.0" },
+      ],
     },
   };
   const k = createKernel({ plugins: [st.plugin, ...plugins, ...g.plugins, ...start.plugins, ops], grants });
@@ -199,7 +202,7 @@ export async function setupAcceptKernel(
 }
 export const seedDoc = (k: ReturnType<typeof createKernel>) =>
   k.use(operations, async (ops: Operations) => {
-    await ops.invoke("fill.run", { source: { kind: "git-repo" } });
+    await ops.invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
     const d = (
       (await ops.invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
         items: { id: string }[];

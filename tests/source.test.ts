@@ -19,8 +19,8 @@ void test("git reads the selected commit while worktree previews local changes w
   const kernel = createKernel({
     plugins: [createGitSource(dir), createWorktreeSource(dir)],
     grants: {
-      [gitSource.name]: { read: [], provide: [gitSource.name] },
-      [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
+      [gitSource.name]: { read: [], provide: [gitSource] },
+      [worktreeSource.name]: { read: [], provide: [worktreeSource] },
     },
   });
   try {

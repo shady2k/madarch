@@ -44,7 +44,7 @@ export function createEventService(broker: Queue, onStop?: (stop: Disposable) =>
 
 /** @public */
 export const createEvents = (): Plugin => ({
-  manifest: { id: "events", requires: [queue.name], provides: [platformEvents.name] },
+  manifest: { version: "0.1.0", id: "events", requires: [queue], provides: [platformEvents] },
   setup(ctx) {
     const broker = ctx.get(queue);
     if (!broker) throw new Error("Missing queue service");

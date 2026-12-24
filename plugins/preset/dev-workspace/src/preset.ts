@@ -1,3 +1,4 @@
+import { graph } from "@madarch/contract-graph";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
@@ -35,7 +36,10 @@ const readPermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.read
 const writePermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.writePermission), "dev.write"]);
 
 const entityGrants = Object.fromEntries(
-  ENTITY_PLUGIN_PRESET.map((e) => [e.id, Object.freeze({ read: ["graph"], provide: [e.tokenName] })]),
+  ENTITY_PLUGIN_PRESET.map((e) => [
+    e.id,
+    Object.freeze({ read: [graph], provide: [{ name: e.tokenName, version: "1.0.0" }] }),
+  ]),
 );
 
 export const DEV_WORKSPACE_PRESET = Object.freeze({
@@ -50,6 +54,6 @@ export const DEV_WORKSPACE_PRESET = Object.freeze({
   permissions: Object.freeze([...readPermissions, ...writePermissions]),
   grants: Object.freeze({
     ...entityGrants,
-    "dev-workspace": Object.freeze({ read: ["graph"], provide: [devWorkspace.name] }),
+    "dev-workspace": Object.freeze({ read: [graph], provide: [devWorkspace] }),
   }),
 });

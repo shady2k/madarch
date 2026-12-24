@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { fill, type FillProducer } from "../packages/contracts/fill/src/index.ts";
 import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
@@ -96,6 +97,7 @@ function makeEnv(bad: boolean, onTx?: (n: number) => void) {
         now,
       }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: entityRepository, owner: "repository", prefix: "repository" }],
         allowRegistration: true,
@@ -103,11 +105,11 @@ function makeEnv(bad: boolean, onTx?: (n: number) => void) {
       createFill({ producers: [twoProducer(bad)], now }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-      "system.entity.repository": { read: [graph.name], provide: [entityRepository.name] },
-      "platform.fill": { read: [operations.name, operationRegistry.name], provide: ["fill"] },
-      operations: { read: [entityRepository.name], provide: [operations.name, operationRegistry.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.entity.repository": { read: [graph], provide: [entityRepository] },
+      "platform.fill": { read: [operations, operationRegistry], provide: [{ name: "fill", version: "1.0.0" }] },
+      operations: { read: [entityRepository], provide: [operations, operationRegistry] },
     },
   });
 }
