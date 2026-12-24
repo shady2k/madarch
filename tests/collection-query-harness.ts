@@ -37,20 +37,26 @@ export async function bootEnv(
   storage?: ReturnType<typeof createMemoryGraphStorage>,
 ) {
   const providers = ALL_SPECS.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
+  const entityPlugins = ALL_SPECS.map(([, , create]) => create({ resolveScope }));
   const granted = perms ?? ALL_SPECS.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
   const host = createTestHost(principal, "ws-1", [...granted]);
   const kernel = createKernel({
     plugins: [
       storage ?? createMemoryGraphStorage(),
       createGraph(),
-      ...ALL_SPECS.map(([, , create]) => create({ resolveScope })),
+      ...entityPlugins,
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage] },
       "system.graph": { read: [graphStorage], provide: [graph] },
       operations: { read: providers.map((p) => p.token), provide: [operations] },
-      ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
+      ...Object.fromEntries(
+        entityPlugins.map((plugin) => [
+          plugin.manifest.id,
+          { read: [graph], provide: plugin.manifest.provides },
+        ]),
+      ),
     },
   });
   await kernel.start();
