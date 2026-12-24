@@ -1,6 +1,5 @@
 import {
   isJsonValue,
-  parseViewSpec,
   type JsonValue,
   type ObjectRef,
   type QueryFilter,
@@ -66,12 +65,6 @@ export function toJsonRows(raw: unknown): Row[] {
   });
 }
 
-function parseRef(raw: unknown): ObjectRef | undefined {
-  if (!isRec(raw)) return undefined;
-  const [entityKind, id] = [nonEmpty(raw["entityKind"]), nonEmpty(raw["id"])];
-  return entityKind && id ? { entityKind, id } : undefined;
-}
-
 const localeLabels = (col: OperationDescriptor["collection"]): Readonly<Record<string, string>> =>
   col?.locales?.ru ?? col?.locales?.en ?? {};
 
@@ -94,13 +87,6 @@ export function buildFields(desc: OperationDescriptor, rows: readonly Row[]): Ro
 const parseIntBound = (raw: unknown, fb: number, min: number, max: number): number =>
   typeof raw === "number" && Number.isInteger(raw) && raw >= min ? Math.min(raw, max) : fb;
 
-function parseOpt<T>(raw: unknown, parse: (v: unknown) => T | undefined, err: string): T | undefined {
-  if (raw === undefined) return undefined;
-  const val = parse(raw);
-  if (!val) throw new Error(err);
-  return val;
-}
-
 export interface QueryRowsInput {
   readonly id: string;
   readonly search: string;
@@ -110,19 +96,24 @@ export interface QueryRowsInput {
   readonly contextRef?: ObjectRef;
 }
 
-export function parseRowsInput(raw: unknown): QueryRowsInput {
-  if (!isRec(raw)) throw new Error("Expected object");
-  const id = nonEmpty(raw["id"]);
-  if (!id) throw new Error("Expected id");
-  const settings = parseOpt(raw["settings"], parseViewSpec, "Invalid view settings");
-  const contextRef = parseOpt(raw["contextRef"], parseRef, "Invalid contextRef");
+export function normalizeRowsInput(raw: unknown): QueryRowsInput {
+  const input = raw as {
+    id: string;
+    search?: string;
+    offset?: number;
+    limit?: number;
+    settings?: ViewSpec;
+    contextRef?: ObjectRef;
+  };
   return {
-    id,
-    search: typeof raw["search"] === "string" ? raw["search"].trim() : "",
-    offset: parseIntBound(raw["offset"], 0, 0, 10000),
-    limit: parseIntBound(raw["limit"], 50, 1, 200),
-    ...(settings ? { settings } : {}),
-    ...(contextRef ? { contextRef } : {}),
+    ...input,
+    id: input.id.trim(),
+    search: input.search?.trim() ?? "",
+    offset: parseIntBound(input.offset, 0, 0, 10000),
+    limit: parseIntBound(input.limit, 50, 1, 200),
+    ...(input.contextRef
+      ? { contextRef: { entityKind: input.contextRef.entityKind.trim(), id: input.contextRef.id.trim() } }
+      : {}),
   };
 }
 

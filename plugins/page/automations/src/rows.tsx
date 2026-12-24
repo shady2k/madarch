@@ -1,4 +1,6 @@
-import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { localization } from "@madarch/contract-i18n";
+import { hashHref, record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { operationTitle } from "./description.ts";
 import { t, tKey } from "./messages.ts";
 
 export type Row = Record<string, unknown>;
@@ -15,11 +17,12 @@ export const statusText = (b: Bindings, raw: string) => {
 export const isCancellable = (b: Bindings, st: string) => Boolean(b.runStatus?.cancellable.includes(st));
 export const isRuleEnabled = (b: Bindings, r: Row) => Boolean(b.ruleFields && r[b.ruleFields.enabled] === true);
 export const runStatusOf = (b: Bindings, r: Row) => fText(r, b.runFields?.status);
-export function ruleDescription(r: Row, b: Bindings): string {
+export function ruleDescription(r: Row, b: Bindings, ctx?: UiComponentContext): string {
   const [rf, tf] = [b.ruleFields, b.triggerFields];
   const trig = rf ? record(r[rf.trigger]) : undefined;
   const sched = [fText(trig, tf?.cron), fText(trig, tf?.timeZone)].filter(Boolean).join(" · ");
-  return [fText(trig, tf?.topic) || sched, fText(r, rf?.operation)].filter(Boolean).join(" → ");
+  const triggerText = fText(trig, tf?.topic) || sched || t("row-manual");
+  return [triggerText, operationTitle(ctx, fText(r, rf?.operation))].filter(Boolean).join(" → ");
 }
 type EmptyProps = {
   readonly context: UiComponentContext;
@@ -53,9 +56,23 @@ function RunBadge({ ctx, b, run }: { readonly ctx: UiComponentContext; readonly 
   const raw = runStatusOf(b, run);
   return <Badge variant={b.runStatus?.attention.includes(raw) ? "attention" : "neutral"}>{statusText(b, raw)}</Badge>;
 }
+export function workflowTitle(row: Row, b: Bindings) {
+  const locales = record(row.titles);
+  return fText(locales, localization()?.language().split("-")[0]) || fText(row, b.ruleFields?.name);
+}
 const canStart = (ctx: UiComponentContext, b: Bindings, on: boolean) => on && available(ctx, b.operations?.run?.start);
+const isTypedWorkflow = (ctx: UiComponentContext, b: Bindings, row: Row) =>
+  ctx.operations.some((op) => op.name === fText(row, b.ruleFields?.operation) && op.dispatch);
 function RuleTitle({ row, b, ctx, edit }: Pick<Base, "row" | "b" | "ctx"> & { readonly edit: (r: Row) => void }) {
-  const [Button, name] = [ctx.component<UiButtonProps>("ui.button"), fText(row, b.ruleFields?.name)];
+  const [Button, name] = [ctx.component<UiButtonProps>("ui.button"), workflowTitle(row, b)];
+  const typed = isTypedWorkflow(ctx, b, row);
+  const prefix = ctx.route?.[0];
+  if (typed && prefix)
+    return (
+      <Button variant="link" size="content" href={hashHref(prefix, fText(row, b.ruleFields?.id))}>
+        {name}
+      </Button>
+    );
   if (!available(ctx, b.operations?.rule?.update)) return <strong>{name}</strong>;
   return (
     <Button
@@ -81,6 +98,30 @@ const RuleStatus = (p: { b: Bindings; on: boolean; latest?: Row | undefined }) =
     )}
   </div>
 );
+function StartAction({ row, b, ctx, start, pending }: Base & { readonly start: (r: Row) => void }) {
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const typed = isTypedWorkflow(ctx, b, row);
+  const prefix = ctx.route?.[0];
+  if (typed && prefix) {
+    return (
+      <Button variant="outline" size="sm" href={hashHref(prefix, fText(row, b.ruleFields?.id), "run")}>
+        {t("start")}
+      </Button>
+    );
+  }
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={pending}
+      onClick={() => {
+        start(row);
+      }}
+    >
+      {t("start")}
+    </Button>
+  );
+}
 export function RuleRow({
   row,
   b,
@@ -90,27 +131,16 @@ export function RuleRow({
   latest,
   pending,
 }: Base & { readonly edit: (r: Row) => void; readonly start: (r: Row) => void; readonly latest?: Row | undefined }) {
-  const [Button, on] = [ctx.component<UiButtonProps>("ui.button"), isRuleEnabled(b, row)];
+  const on = isRuleEnabled(b, row);
   return (
     <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <RuleTitle row={row} b={b} ctx={ctx} edit={edit} />
-        <div className="break-words text-small text-secondary">{ruleDescription(row, b)}</div>
+        <div className="break-words text-small text-secondary">{ruleDescription(row, b, ctx)}</div>
       </div>
       <RuleStatus b={b} on={on} latest={latest} />
       <div>{latest && <RunBadge ctx={ctx} b={b} run={latest} />}</div>
-      {canStart(ctx, b, on) && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={() => {
-            start(row);
-          }}
-        >
-          {t("start")}
-        </Button>
-      )}
+      {canStart(ctx, b, on) && <StartAction row={row} b={b} ctx={ctx} start={start} pending={pending} />}
     </div>
   );
 }

@@ -34,7 +34,7 @@ export async function runMcp(ops: Parameters<typeof listTools>[0]): Promise<void
 
 export function createMcp(): Plugin {
   return {
-    manifest: { id: "mcp", requires: [], provides: [mcp.name] },
+    manifest: { version: "0.1.0", id: "mcp", requires: [], provides: [mcp] },
     setup(ctx) {
       ctx.provide(mcp, {
         http: {

@@ -1,11 +1,11 @@
+import { digestAuditValue } from "./redact.ts";
 import type * as O from "@madarch/contract-operations";
+import type { Actor, Via } from "@madarch/contract-audit";
 import type { OperationReceipt } from "@madarch/contract-operation-receipt";
-type SafeJson = OperationReceipt["safeArgs"];
 type CR = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
 type ClientGrant = Readonly<Record<string, unknown>>;
 type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
 type RA = O.RuleAuthority;
-type Outcome = OperationReceipt["outcome"];
 const NF = "Operation not found",
   freeze = Object.freeze;
 interface AccessLike {
@@ -13,49 +13,10 @@ interface AccessLike {
   readonly principal: O.Principal;
   readonly permissions: readonly string[];
   readonly clientRights?: CR | undefined;
+  readonly actor?: Actor | undefined;
+  readonly via?: Via | undefined;
 }
 type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
-const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;
-const TOKEN_COUNT = /^(?:total|input|output|max|protected)Tokens$/i;
-const SV =
-  /(?:Bearer\s+\S{8,}|Basic\s+\S{8,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/gi;
-const KV =
-  /(["']?(?:password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi;
-const isSecretKey = (k: string): boolean => SK.test(k) && !TOKEN_COUNT.test(k);
-function safeString(v: string, seen: WeakSet<object>): SafeJson {
-  const t = v.trim();
-  if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
-    try {
-      return JSON.stringify(toSafeJson(JSON.parse(t), seen));
-    } catch {
-      // fall through to regex redaction
-    }
-  }
-  return v.replace(SV, "[REDACTED]").replace(KV, "$1[REDACTED]");
-}
-const safeObj = (v: object, seen: WeakSet<object>): SafeJson => {
-  if (seen.has(v)) return "[Circular]";
-  seen.add(v);
-  if (Array.isArray(v)) return v.map((i) => toSafeJson(i, seen));
-  const out: Record<string, SafeJson> = {};
-  for (const [k, i] of Object.entries(v as Record<string, unknown>))
-    if (i !== undefined) out[k] = isSecretKey(k) ? "[REDACTED]" : toSafeJson(i, seen);
-  return out;
-};
-const safeNum = (v: number): SafeJson => (Number.isFinite(v) ? v : null);
-const safeScalar = (v: unknown): SafeJson => {
-  if (typeof v === "boolean") return v;
-  if (typeof v === "number") return safeNum(v);
-  return v === null || v === undefined ? null : "[Unsupported]";
-};
-function toSafeJson(v: unknown, seen = new WeakSet()): SafeJson {
-  if (typeof v === "string") return safeString(v, seen);
-  return v && typeof v === "object" ? safeObj(v, seen) : safeScalar(v);
-}
-const sha = async (v: unknown): Promise<string> => {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(toSafeJson(v))));
-  return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, "0")).join("");
-};
 const ne = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 const strs = (v: unknown, n = 0, star = false): readonly string[] | undefined =>
   Array.isArray(v) && v.length >= n && v.every((s) => typeof s === "string" && s !== "" && (star || !s.includes("*")))
@@ -67,6 +28,7 @@ const okIds = (a: RA, rp: O.RunPrincipal): boolean =>
   [a.ruleId, a.workspaceId, a.principalId, a.runId, rp.automationId, rp.expiresAt].every(ne) &&
   (["runId", "workspaceId", "principalId"] as const).every((k) => rp[k] === a[k]) &&
   rp.automationId === a.ruleId;
+const runProvenance = (a: RA) => a.audit && { audit: a.audit };
 export function bindAuthority(a: RA): RA | undefined {
   const rp = (a as Partial<RA> | null)?.runPrincipal as O.RunPrincipal | null | undefined;
   if (!rp || typeof rp !== "object" || !okIds(a, rp) || !isLive(rp)) return;
@@ -74,7 +36,7 @@ export function bindAuthority(a: RA): RA | undefined {
   if (!allowedOperations || !writeOperations) return;
   const { runId, workspaceId, automationId, principalId, expiresAt } = rp;
   const p = freeze({ runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations });
-  return freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: p });
+  return freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: p, ...runProvenance(a) });
 }
 export const canOp = (rp: O.RunPrincipal, n: string, m: "read" | "write") =>
   rp.allowedOperations.includes(n) && (m !== "write" || rp.writeOperations.includes(n));
@@ -89,22 +51,10 @@ export function scopedHost<A extends AccessLike, C>(h: HostLike<A, C>, au: RA, p
     },
   };
 }
-export async function buildReceipt(b: RA, op: string, args: unknown, res: unknown, outcome: Outcome) {
-  const { runId, ruleId: automationId, principalId: actorId, workspaceId } = b;
-  return freeze({
-    id: `op-receipt:${runId}:${crypto.randomUUID()}`,
-    workspaceId,
-    runId,
-    automationId,
-    actorId,
-    operation: op,
-    mode: "write" as const,
-    outcome,
-    safeArgs: toSafeJson(args),
-    resultDigest: await sha(res),
-    occurredAt: new Date().toISOString(),
-  });
+export async function buildReceipt(r: Omit<OperationReceipt, "resultDigest" | "occurredAt">, result: unknown) {
+  return freeze({ ...r, resultDigest: await digestAuditValue(result), occurredAt: new Date().toISOString() });
 }
+export { safeArgsFrom } from "./safe-args.ts";
 const A = Object.fromEntries(
   "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"
     .split(" ")
@@ -133,6 +83,7 @@ const grants = (g: ClientGrant | null | undefined) => {
 export function clientHost<A extends AccessLike & { revision: string; opaque: unknown }, C>(
   base: HostLike<A, C> & { permissionsFor?: (id: string, ws: string, rev: string) => readonly string[] | undefined },
   grant: ClientGrant | null | undefined,
+  browser = false,
 ): HostLike<A, C> {
   return {
     subscribe: (l) => base.subscribe(l),
@@ -142,11 +93,29 @@ export function clientHost<A extends AccessLike & { revision: string; opaque: un
       if (a.workspaceId !== g.workspaceId || a.revision !== g.revision) throw new Error(NF);
       const p = base.permissionsFor?.(g.principalId as string, g.workspaceId, g.revision);
       const s = p ?? (a.principal.id === g.principalId ? a.permissions : []);
-      const [rd, wr] = [actions.includes("read"), actions.some((x) => x !== "read")];
-      const permissions = s.filter((p) => (rd && p.endsWith(".read")) || (wr && p.endsWith(".write")));
-      const id = g.principalId as string;
-      return { ...a, principal: { id, types }, opaque: undefined, permissions, clientRights: { actions, types } };
+      if (browser) {
+        return { ...a, principal: { id: g.principalId as string }, permissions: s, via: "web" as const };
+      }
+      return clientAccess(a, g, { actions, types }, s);
     },
   };
 }
 export { awaitWithSignal } from "./abort.ts";
+
+function clientAccess<A extends AccessLike>(a: A, g: ClientGrant, rights: CR, s: readonly string[]) {
+  const { actions, types } = rights;
+  const [rd, wr] = [actions.includes("read"), actions.some((x) => x !== "read")];
+  const permissions = s.filter((p) => (rd && p.endsWith(".read")) || (wr && p.endsWith(".write")));
+  const id = g.principalId as string;
+  const via = g.via === "mcp" ? "mcp" : "cli";
+  const actor = { kind: "agent", id: g.grantId as string, name: via === "mcp" ? "MCP client" : "CLI client" } as const;
+  return {
+    ...a,
+    principal: { id, types },
+    opaque: undefined,
+    permissions,
+    clientRights: { actions, types },
+    actor,
+    via,
+  };
+}

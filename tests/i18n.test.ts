@@ -75,3 +75,32 @@ test("checks fallback expressions, empty states and preset tuple labels", () => 
     'const ENTITY_SPECS = [["task", "Tasks"]]; <View emptyMessage={value || "Empty"} title={value ?? "Title"} />;';
   expect(scan(raw)).toEqual(Array<string>(3).fill("i18n/hardcoded"));
 });
+
+test("requires en/ru title locales in operation metadata (negative fixture)", () => {
+  const valid = `export const op = {
+    name: "sample.run",
+    description: desc,
+    locales: { en: { title: "Run sample" }, ru: { title: "Запуск примера" } },
+    permission: "sample.write",
+    inputSchema: schema,
+    handler: async () => ({}),
+  };`;
+  const missing = `export const op = {
+    name: "sample.run",
+    description: desc,
+    permission: "sample.write",
+    inputSchema: schema,
+    handler: async () => ({}),
+  };`;
+  const partial = `export const op = {
+    name: "sample.run",
+    description: desc,
+    locales: { en: { title: "Run sample" }, ru: { title: "   " } },
+    permission: "sample.write",
+    inputSchema: schema,
+    handler: async () => ({}),
+  };`;
+  expect(scan(valid)).toEqual([]);
+  expect(scan(missing)).toEqual(["i18n/missing-operation-locales"]);
+  expect(scan(partial)).toEqual(["i18n/missing-operation-locales"]);
+});
