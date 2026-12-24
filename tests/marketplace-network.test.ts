@@ -17,6 +17,7 @@ import {
 } from "../packages/contracts/network/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createMarketplace, marketplaceOperations } from "../plugins/platform/marketplace/src/index.ts";
 import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createNetwork } from "../plugins/platform/network/src/index.ts";
@@ -27,7 +28,7 @@ const encoder = new TextEncoder();
 
 function gatewayPlugin(gateway: NetworkGateway): Plugin {
   return {
-    manifest: { id: "network", requires: [], provides: [network.name] },
+    manifest: { version: "0.1.0", id: "network", requires: [], provides: [network] },
     setup(ctx) {
       ctx.provide(network, gateway);
     },
@@ -44,11 +45,11 @@ function marketplaceKernel(networkPlugin: Plugin, url: string) {
   return createKernel({
     plugins: [networkPlugin, storage.plugin, marketplace.plugin],
     grants: {
-      network: { provide: [network.name] },
-      "marketplace-storage": { provide: [marketplaceFiles.name] },
+      network: { provide: [network] },
+      "marketplace-storage": { provide: [marketplaceFiles] },
       marketplace: {
-        read: [network.name, "marketplace.files"],
-        provide: [marketplaceCatalog.name, marketplaceOperations.name],
+        read: [network, { name: "marketplace.files", version: "1.0.0" }],
+        provide: [marketplaceCatalog, marketplaceOperations],
       },
     },
   });
@@ -124,7 +125,7 @@ function memoryMarketplaceFixture() {
         : { templates: [], plugins: [] },
   };
   const provider: Plugin = {
-    manifest: { id: "marketplace-storage", requires: [], provides: [marketplaceFiles.name] },
+    manifest: { version: "0.1.0", id: "marketplace-storage", requires: [], provides: [marketplaceFiles] },
     setup(ctx) {
       dispose = ctx.provide(marketplaceFiles, files);
     },
@@ -141,11 +142,11 @@ function memoryMarketplaceKernel(provider: Plugin) {
   return createKernel({
     plugins: [createNetwork(), provider, marketplace.plugin],
     grants: {
-      network: { provide: [network.name] },
-      "marketplace-storage": { provide: [marketplaceFiles.name] },
+      network: { provide: [network] },
+      "marketplace-storage": { provide: [marketplaceFiles] },
       marketplace: {
-        read: [network.name, marketplaceFiles.name],
-        provide: [marketplaceCatalog.name, marketplaceOperations.name],
+        read: [network, marketplaceFiles],
+        provide: [marketplaceCatalog, marketplaceOperations],
       },
     },
   });
@@ -162,7 +163,10 @@ function invokeAddSource(kernel: ReturnType<typeof createKernel>, input: unknown
       opaque: undefined,
       signal: new AbortController().signal,
     };
-    return spec.handler(spec.inputSchema.parse(input), ctx);
+    const assertInput = createContractValidator().compile(spec.inputSchema);
+    assertInput(input);
+    if (spec.validate && !spec.validate(input)) throw new Error("Invalid input");
+    return spec.handler(input, ctx);
   });
 }
 

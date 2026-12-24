@@ -11,6 +11,18 @@
     "@madarch/contract-storage": "workspace:*"
   },
   "madarch": {
-    "id": "automation-storage-postgres"
+    "id": "automation-storage-postgres",
+    "provides": [
+      {
+        "name": "automation.storage",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "storage",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

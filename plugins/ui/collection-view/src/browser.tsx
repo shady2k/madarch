@@ -139,17 +139,21 @@ export default function CollectionViewComponent({
   const showInspector = s.panel === "columns" || s.panel === "view";
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
-      <CollectionHeader
-        context={context}
-        raw={raw}
-        settings={s.settings}
-        columns={s.columns}
-        panel={s.panel}
-        saving={s.saving}
-        onToggleSave={s.toggleSave}
-        onTogglePanel={s.togglePanel}
-      />
-      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
+      {!raw.hideChrome ? (
+        <>
+          <CollectionHeader
+            context={context}
+            raw={raw}
+            settings={s.settings}
+            columns={s.columns}
+            panel={s.panel}
+            saving={s.saving}
+            onToggleSave={s.toggleSave}
+            onTogglePanel={s.togglePanel}
+          />
+          <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
+        </>
+      ) : null}
       <CollectionBody
         context={context}
         raw={raw}

@@ -21,6 +21,8 @@ export interface FieldEntry {
 }
 
 export interface CatalogEntry {
+  readonly pluginId: string;
+  readonly enabled: boolean;
   readonly listOp: string;
   readonly prefix: string;
   readonly label: string;
@@ -91,6 +93,8 @@ function toEntry(
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
   return {
+    pluginId: op.owner,
+    enabled: true,
     listOp: op.name,
     prefix,
     label: translate(presentation, "menu", op.collection?.label ?? prefix),
@@ -158,8 +162,8 @@ export function formatAreaCounts(items: readonly CatalogEntry[]): string {
   return t("area-summary", { types: typesText, records: t("record-count", { count: recordsTotal }) });
 }
 
-export function entryHref(entry: CatalogEntry): string {
-  return entry.pageId ? hashHref(entry.pageId) : (entry.queryHref ?? hashHref("catalog"));
+export function entryHref(entry: CatalogEntry): string | undefined {
+  return entry.pageId ? hashHref(entry.pageId) : entry.queryHref;
 }
 
 export function openEntryLabel(entry: CatalogEntry): string {

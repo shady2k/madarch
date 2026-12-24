@@ -4,7 +4,7 @@ import { knownStrings, literalStrings, propertyName, valueParts } from "./fill-v
 import { collectKinds, collectRelations } from "./fill-ownership.ts";
 const ownerFile = /^plugins\/(?:entity\/[^/]+|platform\/automation-operations)\/src\//;
 const platformFile =
-  /^(?:packages\/graph-query|plugins\/(?:data\/graph-operations|platform\/(?:workspace|marketplace)))\/src\//;
+  /^(?:packages\/graph-query|plugins\/(?:data\/graph-operations|platform\/(?:workspace|marketplace|fill)))\/src\//;
 const metadataFile = /\/(?:schema|spec)\.ts$/;
 const operationShape = /^[\w-]+(?:\.[\w-]+)+$/;
 const operationSuffix = /\.(?:list|get|create|update|delete|schema|upsert|search|resolve)$/;
