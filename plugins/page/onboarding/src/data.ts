@@ -7,10 +7,16 @@ export interface WorkspaceSummary {
   readonly template?: string;
 }
 
+export interface TemplateLocale {
+  readonly title?: string;
+  readonly description?: string;
+}
+
 export interface TemplateSummary {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  readonly locales?: Readonly<Record<string, TemplateLocale>>;
   readonly pluginIds: readonly string[];
 }
 
@@ -37,7 +43,8 @@ const strings = (value: unknown) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 type WorkspaceRaw = Partial<Record<"id" | "name" | "template", unknown>>;
-type TemplateRaw = Partial<Record<"id" | "title" | "description" | "plugins", unknown>>;
+type TemplateRaw = Partial<Record<"id" | "title" | "description" | "locales" | "plugins", unknown>>;
+type TemplateLocaleRaw = Partial<Record<"title" | "description", unknown>>;
 type PluginRaw = Partial<Record<"id" | "category", unknown>>;
 
 function toWorkspace(raw: WorkspaceRaw): WorkspaceSummary | undefined {
@@ -57,15 +64,47 @@ function toCurrent(value: unknown): WorkspaceSummary | null {
   return workspace ? (toWorkspace(workspace) ?? null) : null;
 }
 
+function parseLocaleEntry(lang: string, raw: unknown): readonly [string, TemplateLocale] | undefined {
+  const item = record(raw) as TemplateLocaleRaw | undefined;
+  if (!item) return undefined;
+  const title = text(item.title).trim();
+  const description = text(item.description).trim();
+  if (!title && !description) return undefined;
+  return [lang, { ...(title ? { title } : {}), ...(description ? { description } : {}) }];
+}
+
+function parseLocales(value: unknown): Readonly<Record<string, TemplateLocale>> | undefined {
+  const root = record(value);
+  if (!root) return undefined;
+  const entries = Object.entries(root).flatMap(([lang, raw]) => {
+    const entry = parseLocaleEntry(lang, raw);
+    return entry ? [entry] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
 function toTemplate(raw: TemplateRaw): TemplateSummary | undefined {
   const id = text(raw.id);
   if (!id) return undefined;
+  const rawDescription = text(raw.description).trim();
+  const description = rawDescription === `Preset ${id}` ? "" : rawDescription;
+  const locales = parseLocales(raw.locales);
   return {
     id,
     title: text(raw.title) || id,
-    description: text(raw.description),
+    description,
+    ...(locales ? { locales } : {}),
     pluginIds: strings(raw.plugins),
   };
+}
+
+export function templateTitle(template: TemplateSummary, language: string): string {
+  return template.locales?.[language]?.title || template.locales?.en?.title || template.title;
+}
+
+export function templateDescription(template: TemplateSummary, language: string): string {
+  const localized = template.locales?.[language]?.description || template.locales?.en?.description;
+  return localized || template.description;
 }
 
 function toTemplates(value: unknown): readonly TemplateSummary[] {

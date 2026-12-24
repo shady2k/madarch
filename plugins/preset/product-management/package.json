@@ -13,6 +13,18 @@
   },
   "madarch": {
     "id": "product-management",
+    "title": "Product management",
+    "description": "Product requirements, use cases, milestones, architecture, code, and delivery in one workspace.",
+    "locales": {
+      "en": {
+        "title": "Product management",
+        "description": "Product requirements, use cases, milestones, architecture, code, and delivery in one workspace."
+      },
+      "ru": {
+        "title": "Система управления продуктом",
+        "description": "Требования к продукту, сценарии, вехи, архитектура, код и поставка в одном пространстве."
+      }
+    },
     "requires": [
       {
         "name": "graph",

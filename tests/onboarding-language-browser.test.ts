@@ -44,7 +44,7 @@ async function checkOnboarding(page: CdpPage, url: string): Promise<void> {
 }
 
 async function submitTemplateInEnglish(page: CdpPage): Promise<void> {
-  const trigger = `document.querySelectorAll('${source}')[1]`;
+  const trigger = `document.querySelectorAll('${source}')[0]`;
   await page.evalJs(`${trigger}.focus()`);
   await page.pressKey("Enter");
   const english = '[data-testid="onboarding-content-language-en"]';

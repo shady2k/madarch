@@ -13,6 +13,18 @@
   },
   "madarch": {
     "id": "dev-workspace",
+    "title": "Developer workspace",
+    "description": "Architecture decisions, diagrams, components, services, and tasks for a software project.",
+    "locales": {
+      "en": {
+        "title": "Developer workspace",
+        "description": "Architecture decisions, diagrams, components, services, and tasks for a software project."
+      },
+      "ru": {
+        "title": "Рабочее пространство разработчика",
+        "description": "Архитектурные решения, диаграммы, компоненты, сервисы и задачи для программного проекта."
+      }
+    },
     "requires": [
       {
         "name": "graph",

@@ -35,10 +35,10 @@ async function submitTemplate(page: CdpPage): Promise<void> {
   await page.waitFor(`Boolean(document.querySelector('[data-testid="onboarding-template-product-management"]'))`);
   await page.evalJs(`document.querySelector('[data-testid="onboarding-template-product-management"]').click()`);
   await page.waitFor(
-    `document.querySelector(${JSON.stringify(TEMPLATE_TRIGGER)}).getAttribute("aria-label").includes("Product Management")`,
+    `document.querySelector(${JSON.stringify(TEMPLATE_TRIGGER)}).getAttribute("aria-label").includes("Система управления продуктом")`,
   );
   await page.evalJs(
-    `document.querySelectorAll(${JSON.stringify(LANGUAGE)})[1].closest("form").querySelector('[type="submit"]').click()`,
+    `document.querySelectorAll(${JSON.stringify(LANGUAGE)})[0].closest("form").querySelector('[type="submit"]').click()`,
   );
   await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(SOURCE_TRIGGER)}))`);
 }
@@ -128,7 +128,7 @@ async function finishLater(page: CdpPage): Promise<void> {
 async function checkEmptyHome(page: CdpPage, server: MemoryServer): Promise<void> {
   await setRuLanguage(page, server.url);
   await page.evalJs(
-    `document.querySelector(${JSON.stringify(LANGUAGE)}).closest("form").querySelector('[type="submit"]').click()`,
+    `document.querySelectorAll(${JSON.stringify(LANGUAGE)})[1].closest("form").querySelector('[type="submit"]').click()`,
   );
   await page.waitFor(`Boolean(document.querySelector("main ol"))`);
   assert.equal(await page.evalJs<string>(`location.hash`), "");

@@ -36,7 +36,14 @@ function ChoiceMenuItem({
         <DropdownMenuPrimitive.ItemIndicator className="absolute left-2 top-2 inline-flex items-center">
           <Icon name="check" size={14} />
         </DropdownMenuPrimitive.ItemIndicator>
-        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{option.label}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block break-words [overflow-wrap:anywhere]">{option.label}</span>
+          {option.description ? (
+            <span className="mt-0.5 block break-words text-meta font-normal text-muted [overflow-wrap:anywhere]">
+              {option.description}
+            </span>
+          ) : null}
+        </span>
       </DropdownMenuPrimitive.RadioItem>
     </Fragment>
   );
@@ -129,15 +136,14 @@ function renderTrigger(
       disabled={meta.disabled}
       disabledReason={raw.disabledReason ?? ""}
       className={cn(
-        "h-auto min-h-9 w-full max-w-full min-w-0 justify-between gap-2 whitespace-normal text-left",
+        "h-[var(--control-page)] w-full max-w-full min-w-0 justify-between gap-2 text-left",
         raw.className ?? "sm:w-48",
       )}
       aria-label={triggerLabel}
+      title={triggerLabel}
       {...meta.testAttr}
     >
-      <span className="min-w-0 flex-1 whitespace-normal break-words text-left [overflow-wrap:anywhere]">
-        {meta.triggerText}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
       <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
     </Button>
   );
