@@ -7,7 +7,6 @@ import type {
   UiInputProps,
   UiPageHeaderProps,
 } from "@madarch/contract-ui";
-import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 
 export function PairingForm({ context }: { readonly context: UiComponentContext }): ReactElement {
@@ -31,7 +30,7 @@ export function PairingForm({ context }: { readonly context: UiComponentContext 
     }
   };
   return (
-    <section className={SECTION_CLS}>
+    <section className="min-w-0">
       <PageHeader variant="section" title={t("pairing-title")} />
       <Form onSubmit={(e) => void submit(e)}>
         <Label stacked small>

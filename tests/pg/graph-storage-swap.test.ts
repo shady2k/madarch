@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { graph, graphStorage } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
@@ -15,8 +15,8 @@ void test("createGraph swaps seamlessly between graph-storage-memory and graph-s
       createKernel({
         plugins: [createMemoryGraphStorage(), createGraph()],
         grants: {
-          "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-          "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+          "graph-storage-memory": { read: [], provide: [graphStorage] },
+          "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
         },
       }),
     "swap_mem",
@@ -30,9 +30,9 @@ void test("createGraph swaps seamlessly between graph-storage-memory and graph-s
           createGraph(),
         ],
         grants: {
-          postgres: { read: [], provide: [storage.name] },
-          "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
-          "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+          postgres: { read: [], provide: [storage] },
+          "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
+          "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
         },
       }),
     "swap_pg",

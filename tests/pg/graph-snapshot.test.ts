@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -12,9 +12,9 @@ function boot() {
   return createKernel({
     plugins: [createPostgres({ connectionString: PG_URL }), createPostgresGraphStorage(), createGraph()],
     grants: {
-      postgres: { read: [], provide: [storage.name] },
-      "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      postgres: { read: [], provide: [storage] },
+      "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
     },
   });
 }
@@ -121,12 +121,17 @@ void test("PostgreSQL counts respect graph, exact visibility boundaries, and nod
     await k.use(graphStorage, async (st) => {
       const write = (sc: typeof scope, rows: ReturnType<typeof row>[]) =>
         st.transaction(sc, signal, (tx) => tx.upsert(rows));
+      const empty = await st.countNodesWithRevision?.(scope, ["item"], now, signal);
+      assert.deepEqual(empty, { revision: "0", counts: new Map() });
       assert.equal((await write(scope, countRows(row, iso))).outcome, "committed");
       assert.equal(
         (await write({ ...scope, graphId: crypto.randomUUID() }, [row("other-graph", iso(-1))])).outcome,
         "committed",
       );
       assert.deepEqual(await st.countNodes?.(scope, ["item", "empty"], now, signal), new Map([["item", 2]]));
+      const snapshot = await st.countNodesWithRevision?.(scope, ["item", "empty"], now, signal);
+      assert.ok(snapshot && snapshot.revision !== "0");
+      assert.deepEqual(snapshot.counts, new Map([["item", 2]]));
       assert.equal(
         (await write(scope, [row("legacy-date", new Date(now - 60_000).toUTCString())])).outcome,
         "committed",

@@ -1,23 +1,25 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
+import { declaredValueLabel } from "@madarch/contract-i18n";
 import {
   provenanceProps,
-  readProvenance,
-  relationSources,
-  targetHref,
+  type JsonValue,
+  type UiButtonProps,
   type UiComponentContext,
+  type UiDisclosureProps,
   type UiObjectBinding,
   type UiBadgeProps,
   type UiObjectModel,
   type UiPageHeaderProps,
 } from "@madarch/contract-ui";
-import { EmbeddedRelationsEditor, ObjectEditPanel, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { AroundRelations } from "./around.tsx";
+import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
-import { fieldLabel, relationLabel, t } from "./messages.ts";
+import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
+import { fieldLabel, t } from "./messages.ts";
 
 export { FormatValue };
-
-const HEADING_CLS = "m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]";
 
 interface RegionBaseProps {
   readonly context: UiComponentContext;
@@ -43,7 +45,7 @@ function renderTranslationBadge(context: UiComponentContext, actions?: ObjectEdi
 }
 
 function renderHeaderBadge(context: UiComponentContext, actions?: ObjectEditActions): ReactElement | undefined {
-  const prov = actions ? provenanceProps(readProvenance([actions.loaded.rawEntity])) : undefined;
+  const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
   const trBadge = renderTranslationBadge(context, actions);
   if (!prov) return trBadge;
   const Provenance = context.component("ui.provenance-badge");
@@ -60,6 +62,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const badge = renderHeaderBadge(context, actions);
+  const titleControl = HeaderKeyControl({ context, model, binding });
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
     <div data-region="title">
@@ -68,44 +71,108 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         title={model.title}
         breadcrumbs={<Breadcrumb items={crumbs} />}
         {...(badge ? { badge } : {})}
+        {...(titleControl ? { titleControl } : {})}
         actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
       />
     </div>
   );
 }
 
-export function PropertiesRegion({
-  context,
-  model,
-  binding,
-  excludedFields,
-  actions,
-}: RegionBaseProps & { readonly excludedFields?: ReadonlySet<string> }): ReactElement {
-  const items = Object.entries(model.properties)
-    .filter(([key]) => !excludedFields?.has(key))
-    .map(([key, value]) => ({
-      id: key,
-      label: fieldLabel(key, binding.owner, binding.collection.locales),
-      value: safeText(value),
-    }));
-  const editPanel = <ObjectEditPanel context={context} {...(actions ? { actions } : {})} />;
-  if (!items.length) return <section data-region="properties">{editPanel}</section>;
+type PropertyItem = { id: string; label: string; value: ReactNode };
+type PropertiesProps = RegionBaseProps & { readonly excludedFields?: ReadonlySet<string> };
+
+function isTechnicalKeyField(p: PropertiesProps, field: string): boolean {
+  return Boolean(p.model.schema.keyFields?.includes(field) && p.model.schema.fieldRules[field]?.technical);
+}
+
+function valueWithKeyCopy(p: PropertiesProps, item: PropertyItem, value: JsonValue): ReactNode {
+  if (typeof value !== "string" || !value || !isTechnicalKeyField(p, item.id)) return item.value;
+  return (
+    <>
+      {item.value} <KeyCopyButton context={p.context} value={value} label={item.label} />
+    </>
+  );
+}
+
+function propertyDisplay(
+  binding: PropertiesProps["binding"],
+  key: string,
+  value: JsonValue,
+  values: readonly string[] | undefined,
+): string {
+  if (typeof value === "string" && value && (binding.collection.enumFields?.includes(key) || values?.includes(value))) {
+    return declaredValueLabel(binding.owner, binding.collection.locales, value);
+  }
+  return safeText(value);
+}
+
+function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item: PropertyItem; technical: boolean } {
+  const rule = p.model.schema.fieldRules[key];
+  const base = {
+    id: key,
+    label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
+    value: propertyDisplay(p.binding, key, value, rule?.values),
+  };
+  return {
+    item: { ...base, value: valueWithKeyCopy(p, base, value) },
+    technical: Boolean(rule?.technical),
+  };
+}
+
+function propertyItems(p: PropertiesProps) {
+  const primary: PropertyItem[] = [];
+  const technical: PropertyItem[] = [];
+  for (const [key, value] of Object.entries(p.model.properties)) {
+    if (p.excludedFields?.has(key)) continue;
+    const { item, technical: isTechnical } = propertyItem(p, key, value);
+    if (isTechnical) technical.push(item);
+    else primary.push(item);
+  }
+  return { primary, technical };
+}
+
+export function PropertiesRegion(p: PropertiesProps): ReactElement {
+  const { context } = p;
+  const { primary, technical } = propertyItems(p);
   const DefinitionList = context.component("ui.definition-list");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
     <section data-region="properties" className="flex flex-col gap-2">
-      {editPanel}
-      <h2 className={HEADING_CLS}>{t("properties")}</h2>
-      <DefinitionList items={items} />
+      {primary.length ? (
+        <>
+          <PageHeader variant="section" title={t("properties")} />
+          <DefinitionList items={primary} />
+        </>
+      ) : null}
+      {technical.length ? (
+        <div data-region="technical-properties">
+          <Disclosure label={t("technical-properties")}>
+            <DefinitionList items={technical} />
+          </Disclosure>
+        </div>
+      ) : null}
     </section>
   );
 }
 
-export function BodyRegion({ context, model, binding }: Omit<RegionBaseProps, "actions">): ReactElement {
+export function BodyRegion({
+  context,
+  model,
+  binding,
+  listTitle,
+}: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
   return (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
         item.kind === "embed" ? (
-          <EmbedItemView key={item.id} context={context} item={item} parentRef={model.ref} />
+          <EmbedItemView
+            key={item.id}
+            context={context}
+            item={item}
+            parentRef={model.ref}
+            listTitle={item.id === "self-embed" ? listTitle : undefined}
+          />
         ) : (
           <div key={item.id} data-body-item={item.id}>
             <FormatValue
@@ -121,37 +188,39 @@ export function BodyRegion({ context, model, binding }: Omit<RegionBaseProps, "a
   );
 }
 
-function ReadOnlyRelations({
+function RelationsEditorToggle({
   context,
-  model,
+  actions,
 }: {
   readonly context: UiComponentContext;
-  readonly model: UiObjectModel;
-}): ReactElement {
-  const sources = relationSources(context.operations);
+  readonly actions: ObjectEditActions;
+}) {
+  const [open, setOpen] = useState(false);
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <section data-region="relations" className="flex flex-col gap-2">
-      <h2 className={HEADING_CLS}>{t("relations")}</h2>
-      {model.relations.length === 0 ? (
-        <p className="m-0 text-small text-muted">{t("no-relations")}</p>
-      ) : (
-        <ul className="m-0 list-none space-y-1 p-0">
-          {model.relations.map((rel, idx) => {
-            const dir = rel.direction === "out" ? "forward" : "inverse";
-            const relTitle = relationLabel(rel.key, dir, sources);
-            const href = targetHref({ kind: "object", ref: rel.target });
-            return (
-              <li key={`${rel.direction}:${rel.key}:${rel.target.id}:${String(idx)}`} className="text-small">
-                <span className="text-muted">{relTitle}: </span>
-                <a href={href} className="text-ink underline underline-offset-2">
-                  {rel.label}
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    <div className="flex flex-col gap-2" data-region="relations-editor-toggle">
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen((current) => !current);
+          }}
+        >
+          {open ? t("hide-relations-editor") : t("manage-relations")}
+        </Button>
+      </div>
+      {open ? <EmbeddedRelationsEditor context={context} actions={actions} /> : null}
+    </div>
+  );
+}
+
+function canManageRelations(context: UiComponentContext, prefix: string): boolean {
+  return (
+    context.hasReactComponent?.("ui.relations") === true &&
+    context.operations.some((op) => op.name === `${prefix}.relation.link` || op.name === `${prefix}.relation.unlink`)
   );
 }
 
@@ -163,13 +232,14 @@ export function RelationsRegion({
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly actions?: ObjectEditActions;
-}): ReactElement {
-  if (actions && context.hasReactComponent?.("ui.relations")) {
-    return (
-      <section data-region="relations" className="flex flex-col gap-2">
-        <EmbeddedRelationsEditor context={context} actions={actions} />
-      </section>
-    );
-  }
-  return <ReadOnlyRelations context={context} model={model} />;
+}): ReactElement | null {
+  const editor = actions && canManageRelations(context, actions.loaded.prefix) ? actions : undefined;
+  const hasAround = model.relations.length > 0;
+  if (!hasAround && !editor) return null;
+  return (
+    <section data-region="relations" className="flex flex-col gap-3">
+      {hasAround ? <AroundRelations context={context} model={model} /> : null}
+      {editor ? <RelationsEditorToggle context={context} actions={editor} /> : null}
+    </section>
+  );
 }

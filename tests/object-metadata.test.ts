@@ -8,13 +8,15 @@ import { compileSpec } from "../packages/operation-spec/src/index.ts";
 import { buildPrebuiltUiAssets } from "../plugins/interface/web/src/build-prebuilt.ts";
 import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
 import { translateOperations } from "../plugins/interface/web/src/translate-operations.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 
+const compile = () => () => {};
 const owner = { owner: "selection-plugin", prefix: "selection" };
 const spec = {
   name: "selection.fetch",
   description: "Fetch rows",
   permission: "selection.read",
-  inputSchema: { parse: (raw: unknown) => raw },
+  inputSchema: emptySchema,
   handler: () => Promise.resolve([]),
   entityKind: "selection.collection",
   collection: {
@@ -37,24 +39,32 @@ const componentContribution = (componentId: string, renders?: unknown, render = 
   }) as unknown as BrowserContribution;
 
 test("object role survives descriptor serialization and localization", () => {
-  const { descriptor } = compileSpec(owner, { ...spec, objectRole: "rows" });
+  const { descriptor } = compileSpec(owner, { ...spec, objectRole: "rows" }, compile);
   expect(JSON.stringify(descriptor)).toContain('"objectRole":"rows"');
   expect(translateOperations([descriptor])[0]?.objectRole).toBe("rows");
-  expect(compileSpec(owner, spec).descriptor).not.toHaveProperty("objectRole");
+  expect(compileSpec(owner, spec, compile).descriptor).not.toHaveProperty("objectRole");
 });
 
 test("roles require valid explicit mode and scope while keeping defaults when omitted", () => {
   const asSpec = (extra: Record<string, unknown>) => ({ ...spec, ...extra }) as Parameters<typeof compileSpec>[1];
-  expect(() => compileSpec(owner, { ...spec, objectRole: "rows", mode: "write" })).toThrow("Invalid object role");
-  expect(() => compileSpec(owner, { ...spec, objectRole: "save-view" })).toThrow("Invalid object role");
-  expect(() => compileSpec(owner, { ...spec, objectRole: "blocks", scope: "app" })).toThrow("Invalid object role");
-  expect(() => compileSpec(owner, asSpec({ objectRole: "blocks", mode: "raed" }))).toThrow("Invalid operation mode");
-  expect(() => compileSpec(owner, asSpec({ objectRole: "blocks", scope: null }))).toThrow("Invalid operation scope");
-  const omitted = compileSpec(owner, { ...spec, objectRole: "blocks" });
+  expect(() => compileSpec(owner, { ...spec, objectRole: "rows", mode: "write" }, compile)).toThrow(
+    "Invalid object role",
+  );
+  expect(() => compileSpec(owner, { ...spec, objectRole: "save-view" }, compile)).toThrow("Invalid object role");
+  expect(() => compileSpec(owner, { ...spec, objectRole: "blocks", scope: "app" }, compile)).toThrow(
+    "Invalid object role",
+  );
+  expect(() => compileSpec(owner, asSpec({ objectRole: "blocks", mode: "raed" }), compile)).toThrow(
+    "Invalid operation mode",
+  );
+  expect(() => compileSpec(owner, asSpec({ objectRole: "blocks", scope: null }), compile)).toThrow(
+    "Invalid operation scope",
+  );
+  const omitted = compileSpec(owner, { ...spec, objectRole: "blocks" }, compile);
   expect([omitted.mode, omitted.scope, omitted.descriptor.objectRole]).toEqual(["read", "workspace", "blocks"]);
-  const plain = compileSpec(owner, asSpec({ mode: "raed", scope: null }));
+  const plain = compileSpec(owner, asSpec({ mode: "raed", scope: null }), compile);
   expect([plain.mode, plain.scope]).toEqual(["read", "workspace"]);
-  expect(compileSpec(owner, { ...spec, objectRole: "save-view", mode: "write" }).descriptor.objectRole).toBe(
+  expect(compileSpec(owner, { ...spec, objectRole: "save-view", mode: "write" }, compile).descriptor.objectRole).toBe(
     "save-view",
   );
 });
@@ -125,7 +135,7 @@ test("asset delivery preserves framework, filters invalid renders, and detects i
     { ...component, componentId: "malformed", framework: "react", renders: { format: "structured", version: 1 } },
     reusable,
   ] as unknown as UiModule[];
-  const assets = uiAssets(() => modules, [], undefined, 0);
+  const assets = uiAssets(() => modules);
   const initial = assets.list();
   expect(initial.find((item) => item.componentId === "dom")).toMatchObject({ framework: "dom" });
   expect(initial.find((item) => item.componentId === "dom")).not.toHaveProperty("renders");
@@ -161,7 +171,7 @@ async function buildPrebuiltRenderer(renders: { format: string; version: string 
     fs.writeFileSync(entry, 'export default () => "PREBUILT_RENDERER";\n');
     const prebuilt = await buildPrebuiltUiAssets([{ owner: id, value: { ...base, entry } }], { shellEntry: shell });
     const compiled = { owner: id, value: { ...base, entry: `/$bunfs/root/${path.basename(entry)}` } };
-    return uiAssets(() => [compiled], [], prebuilt, 0);
+    return uiAssets(() => [compiled], [], prebuilt);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

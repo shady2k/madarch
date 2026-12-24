@@ -23,28 +23,38 @@ export const FILL_APP_INT = `${PF},${EX},${FR},${FM},${FD},${FA},${CF},${CS},${S
 export const isFillDigestBuiltin = (file: string, spec: string): boolean =>
   digestModules.has(file) && spec === "node:crypto";
 
+const sourceBuiltins: Readonly<Record<string, readonly string[]>> = {
+  [`${SG}/src/index.ts`]: ["node:path"],
+  [`${SG}/src/connection.ts`]: ["node:fs/promises", "node:path"],
+  [`${SG}/src/git-io.ts`]: ["node:child_process"],
+  [`${SG}/src/blobs.ts`]: ["node:crypto"],
+  [`${SW}/src/index.ts`]: ["node:fs", "node:crypto", "node:path"],
+};
 export const isSourceBuiltinAllowed = (file: string, spec: string): boolean =>
-  (file === `${SG}/src/index.ts` && spec === "node:path") ||
-  (file === `${SG}/src/git-io.ts` && spec === "node:child_process") ||
-  (file === `${SG}/src/blobs.ts` && spec === "node:crypto") ||
-  (file === `${SW}/src/index.ts` && ["node:fs", "node:crypto", "node:path"].includes(spec));
+  sourceBuiltins[file]?.includes(spec) === true;
 
 export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ typeOnlyInternal: boolean }>) {
   return [
     [
       CS,
       "@madarch/contract-source",
-      "SourceFile,SourceCommit,SourceSnapshot,SourceSelection,SourceProvider,gitSource,worktreeSource,includesSourcePath,sourceInput,sourcePathForConsumer,sourceLineRange,evidenceLines",
+      "SourceFile,SourceCommit,SourceSnapshot,SourceSelection,SourceProvider,SourceType,SourceInspection,SourceConnection,SourceConnector,gitSource,worktreeSource,includesSourcePath,sourceInput,sourcePathForConsumer,sourceLineRange,evidenceLines",
       api,
       {},
       typeOnly,
     ],
-    [SG, "@madarch/plugin-source-git", "createGitSource", `${api},${CS}`, {}],
-    [SW, "@madarch/plugin-source-worktree", "createWorktreeSource", `${api},${CS}`, {}],
+    [
+      SG,
+      "@madarch/plugin-source-git",
+      "createGitSource,localSourceFolders,localSourcePolicy",
+      `${api},${CS},${co}`,
+      {},
+    ],
+    [SW, "@madarch/plugin-source-worktree", "createWorktreeSource", `${api},${CS},${co}`, {}],
     [CF, "@madarch/contract-fill", CF_S, `${api},${CS}`, {}, typeOnly],
     [EX, "@madarch/plugin-source-excerpt", "createSourceExcerpt", `${api},${co},${CS}`, {}],
     [FP, "@madarch/fill-plan", FP_S, CF, {}, typeOnly],
-    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${FP},${co},${CA},${CS}`, {}],
+    [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${FP},${co},${CA},${CS},packages/contracts/queue`, {}],
     [FR, "@madarch/plugin-fill-repo", "fillRepo,createFillRepo", `${api},${CF},${CS}`, {}],
     [FM, "@madarch/plugin-fill-markdown", "fillMarkdown,createFillMarkdown", `${api},${CF},${CS}`, {}],
     [FD, "@madarch/plugin-fill-db-schema", "fillDbSchema,createFillDbSchema", `${api},${CF},${CS}`, {}],

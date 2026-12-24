@@ -8,7 +8,7 @@ export async function resolveFixtureSource(source: FillSource, signal: AbortSign
   const git = source.kind === "git-repo";
   const token = git ? gitSource : worktreeSource;
   const plugin = git ? createGitSource(source.path) : createWorktreeSource(source.path);
-  const kernel = createKernel({ plugins: [plugin], grants: { [token.name]: { read: [], provide: [token.name] } } });
+  const kernel = createKernel({ plugins: [plugin], grants: { [token.name]: { read: [], provide: [token] } } });
   try {
     await kernel.start();
     const snapshot = await kernel.use(token, (provider) => provider.snapshot(source, signal));

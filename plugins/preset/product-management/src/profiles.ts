@@ -12,14 +12,24 @@ export const glossary = {
   operations: operations("glossary-term", "list", "schema", "get", "create"),
 } as const;
 
+export const fillWorkflow = {
+  id: "fill-from-sources",
+  name: "Fill from sources",
+  titles: { en: "Fill from sources", ru: "Заполнение из источников" },
+  operation: "fill.run",
+  input: { source: {}, mode: "deterministic" },
+} as const;
+
 export const automations = {
+  defaultWorkflow: { id: fillWorkflow.id, operation: fillWorkflow.operation },
   operations: {
     rule: operations("automation.rule", "list", "create", "update", "delete"),
-    run: operations("automation.run", "list", "start", "cancel"),
+    run: operations("automation.run", "list", "get", "start", "cancel"),
+    schedule: { preview: "automation.schedule.preview" },
   },
   ruleFields: { id: "ruleId", ...identity("revision", "name", "enabled", "trigger", "operation", "input") },
   triggerFields: identity("topic", "cron", "timeZone"),
-  runFields: { id: "runId", ...identity("ruleId", "name", "startedAt", "status") },
+  runFields: { id: "runId", ...identity("ruleId", "name", "startedAt", "finishedAt", "status") },
   labels: { timeZone: "time-zone", ...identity("name", "topic", "cron", "operation", "input", "enabled", "paused") },
   runStatus: {
     labelKeys: {
@@ -27,7 +37,7 @@ export const automations = {
       ...identity("cancelled", "skipped", "denied", "revoked", "unknown"),
     },
     cancellable: ["queued", "running"],
-    attention: ["failed", "denied", "revoked"],
+    attention: ["partial", "failed", "denied", "revoked"],
   },
 } as const;
 

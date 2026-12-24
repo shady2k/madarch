@@ -15,7 +15,9 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 
 const fixtureToken: ServiceToken<OperationProvider> = { name: "fixture.ops", version: "1.0.0" };
 const fillToken: ServiceToken<OperationProvider> = { name: "fill.ops", version: "1.0.0" };
@@ -98,7 +100,8 @@ const mkRead = (onRead: (c: OperationContext) => void) => ({
   description: "Inspect",
   permission: "fixture.read",
   mode: "read" as const,
-  inputSchema: { parse: (i: unknown) => i },
+  inputSchema: emptySchema,
+  optionalInput: true as const,
   handler: (_i: unknown, c: OperationContext) => (onRead(c), Promise.resolve({ ok: true })),
 });
 function harness(
@@ -107,7 +110,7 @@ function harness(
   onHost?: (a: RuleAuthority) => void,
 ) {
   const fixture: Plugin = {
-    manifest: { id: "fixture", requires: [], provides: [fixtureToken.name, fillToken.name] },
+    manifest: { version: "0.1.0", id: "fixture", requires: [], provides: [fixtureToken, fillToken] },
     setup: (ctx) =>
       void (ctx.provide(fillToken, makeFillOps(onAi)),
       ctx.provide(fixtureToken, { owner: "fixture", prefix: "fixture", operations: [mkRead(onRead)] })),
@@ -118,6 +121,7 @@ function harness(
     { token: fillToken, owner: "fill", prefix: "fill" },
   ];
   const opsPlugin = createOperations({
+    validator: createContractValidator(),
     onReceipt: { append: () => undefined },
     providers,
     host: { current: () => makeAccess("ws-1", "worker-1", perms), subscribe: () => () => {} },
@@ -129,8 +133,8 @@ function harness(
   return createKernel({
     plugins: [fixture, opsPlugin],
     grants: {
-      fixture: { read: [], provide: [fixtureToken.name, fillToken.name] },
-      operations: { read: [fixtureToken.name, fillToken.name], provide: [operations.name, scopedOperations.name] },
+      fixture: { read: [], provide: [fixtureToken, fillToken] },
+      operations: { read: [fixtureToken, fillToken], provide: [operations, scopedOperations] },
     },
   });
 }

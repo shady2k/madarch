@@ -2,10 +2,10 @@ import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
+  UiDialogProps,
   UiFieldLabelProps,
   UiFormProps,
   UiInputProps,
-  UiSheetProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { available, labelOf, type Bindings } from "./rows.tsx";
@@ -81,16 +81,14 @@ function Fields({ context, bindings, state }: Sub) {
 export function RuleEditor(props: Props) {
   const { context, bindings, close } = props;
   const state = useEditor(props);
-  const [Sheet, Alert, Form] = [
-    context.component<UiSheetProps>("ui.sheet"),
+  const [Dialog, Alert, Form] = [
+    context.component<UiDialogProps>("ui.dialog"),
     context.component<UiAlertProps>("ui.alert"),
     context.component<UiFormProps>("ui.form"),
   ];
   return (
-    <Sheet
+    <Dialog
       open
-      side="right"
-      variant="detail"
       title={state.id ? t("edit") : t("create")}
       closeLabel={t("close")}
       onOpenChange={(o) => {
@@ -98,6 +96,7 @@ export function RuleEditor(props: Props) {
       }}
     >
       <Form
+        dialog
         onSubmit={(e) => {
           e.preventDefault();
           void state.write(false);
@@ -107,6 +106,6 @@ export function RuleEditor(props: Props) {
         {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
         <Actions context={context} bindings={bindings} state={state} />
       </Form>
-    </Sheet>
+    </Dialog>
   );
 }

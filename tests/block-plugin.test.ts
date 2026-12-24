@@ -32,13 +32,10 @@ void it("starts isolated, exposes ru/en locales, and validates block CRUD", asyn
     assert.equal((await env.call<EntityView>("block.get", { id })).entity.title, "Updated Overview");
     await assert.rejects(
       () => env.call("block.update", { id, requestId: env.req(), patch: { name: "other" } }),
-      /Operation failed/,
+      /Invalid input/,
     );
-    await assert.rejects(() => env.create("block", { name: "bad", title: "Bad", position: "a0" }), /Operation failed/);
-    await assert.rejects(
-      () => env.create("block", { name: "bad-o", title: "Bad", ownerId: "svc-1" }),
-      /Operation failed/,
-    );
+    await assert.rejects(() => env.create("block", { name: "bad", title: "Bad", position: "a0" }), /Invalid input/);
+    await assert.rejects(() => env.create("block", { name: "bad-o", title: "Bad", ownerId: "svc-1" }), /Invalid input/);
   } finally {
     await env.stop();
   }
@@ -53,6 +50,9 @@ void it("uses ordered placement, enforces singleOwner on has-block, and supports
     const [posA, posB] = [await env.readPos(idA), await env.readPos(idB)];
     assert.ok(posA < posB);
     assert.deepEqual(await env.link("has-block", svcId, blockA), { outcome: "rolled_back", conflict: "placement" });
+    await assert.rejects(() => env.move("has-block", compId, blockB, 1, { at: "first", edgeId: idA }), /Invalid input/);
+    await assert.rejects(() => env.move("has-block", compId, blockB, 1, { at: "before" }), /Invalid input/);
+    assert.equal(await env.readPos(idB), posB);
     const moved = await env.move("has-block", compId, blockB, 1, { at: "before", edgeId: idA });
     assert.equal(moved.outcome, "committed");
     assert.equal(moved.value?.entity.version, 2);
@@ -61,7 +61,7 @@ void it("uses ordered placement, enforces singleOwner on has-block, and supports
       outcome: "rolled_back",
       conflict: "version",
     });
-    await assert.rejects(() => env.link("has-block", compId, blockA, { position: "a0" }), /Operation failed/);
+    await assert.rejects(() => env.link("has-block", compId, blockA, { position: "a0" }), /Invalid input/);
   } finally {
     await env.stop();
   }

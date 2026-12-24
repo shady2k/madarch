@@ -1,6 +1,13 @@
 import type { ReactElement } from "react";
-import type { UiChoiceMenuProps, UiComponentContext, UiInputProps, UiTextareaProps } from "@madarch/contract-ui";
-import { t } from "./messages.ts";
+import type {
+  UiChoiceMenuProps,
+  UiComponentContext,
+  UiInputProps,
+  UiObjectBinding,
+  UiTextareaProps,
+} from "@madarch/contract-ui";
+import { declaredValueLabel } from "@madarch/contract-i18n";
+import { fieldLabel, t } from "./messages.ts";
 import type { EditableField } from "./schema-edit.ts";
 
 function ChoiceField(p: {
@@ -34,13 +41,19 @@ function TextField(p: {
 export function FieldInput(p: {
   readonly context: UiComponentContext;
   readonly field: EditableField;
+  readonly binding: UiObjectBinding;
   readonly value: string;
   readonly onChange: (next: string) => void;
 }): ReactElement {
-  const { context, field, value, onChange } = p;
+  const { context, field, value, onChange, binding } = p;
+  const {
+    owner,
+    collection: { locales },
+  } = binding;
+  const label = fieldLabel(field.name, owner, locales);
   if (field.kind === "enum" && field.values?.length) {
-    const options = field.values.map((v) => ({ value: v, label: v }));
-    return <ChoiceField context={context} label={field.name} value={value} options={options} onChange={onChange} />;
+    const options = field.values.map((v) => ({ value: v, label: declaredValueLabel(owner, locales, v) }));
+    return <ChoiceField context={context} label={label} value={value} options={options} onChange={onChange} />;
   }
   if (field.kind === "boolean") {
     const options = [
@@ -48,13 +61,7 @@ export function FieldInput(p: {
       { value: "false", label: t("bool-false") },
     ];
     return (
-      <ChoiceField
-        context={context}
-        label={field.name}
-        value={value || "false"}
-        options={options}
-        onChange={onChange}
-      />
+      <ChoiceField context={context} label={label} value={value || "false"} options={options} onChange={onChange} />
     );
   }
   return <TextField context={context} kind={field.kind} value={value} onChange={onChange} />;

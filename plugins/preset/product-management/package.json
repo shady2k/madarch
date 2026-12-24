@@ -13,14 +13,29 @@
   },
   "madarch": {
     "id": "product-management",
+    "title": "Product management",
+    "description": "Product requirements, use cases, milestones, architecture, code, and delivery in one workspace.",
+    "locales": {
+      "en": {
+        "title": "Product management",
+        "description": "Product requirements, use cases, milestones, architecture, code, and delivery in one workspace."
+      },
+      "ru": {
+        "title": "Система управления продуктом",
+        "description": "Требования к продукту, сценарии, вехи, архитектура, код и поставка в одном пространстве."
+      }
+    },
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ],
     "plugins": [
       "graph",
-      "data-collection",
-      "data-query",
-      "saved-view",
+      "source.git",
+      "source.worktree",
+      "statement",
       "task",
       "requirement",
       "use-case",
@@ -29,8 +44,19 @@
       "open-question",
       "rule",
       "diagram",
-      "service",
       "component",
+      "glossary-term",
+      "account",
+      "person",
+      "environment",
+      "deployment",
+      "host",
+      "software-system",
+      "crosscutting-concept",
+      "domain",
+      "bounded-context",
+      "contract",
+      "api-operation",
       "state-machine",
       "state",
       "transition",
@@ -48,7 +74,18 @@
       "ci-workflow",
       "ci-job",
       "incident",
-      "known-issue"
+      "known-issue",
+      "data-collection",
+      "data-query",
+      "saved-view",
+      "service",
+      "repository",
+      "module",
+      "directory",
+      "file",
+      "symbol",
+      "database",
+      "table"
     ]
   }
 }
