@@ -38,6 +38,8 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly listColumns?: Collection["columns"];
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
+  readonly legacyUnscopedId?: true;
+  readonly idempotentCreate?: true;
   readonly legacyKey?: readonly string[];
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };

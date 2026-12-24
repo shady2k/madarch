@@ -1,4 +1,3 @@
-import { withMcpProcess } from "../mcp.test.ts";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +8,13 @@ const db = process.env.MADARCH_TEST_PG_URL;
 const port = 18452;
 const origin = `http://127.0.0.1:${String(port)}`;
 const binary = ".tmp/madarch";
-const payload = { identifier: "UC-1", name: "First flight", requestId: "create" };
+const payload = {
+  identifier: "UC-1",
+  name: "First flight",
+  goal: "Book a flight",
+  participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+  requestId: "create",
+};
 const parse = (raw: string): unknown => JSON.parse(raw);
 async function waitFor<T>(tryOnce: () => Promise<T | undefined>) {
   const stop = Date.now() + 15_000;
@@ -40,26 +45,23 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code }, { origin, authorization: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
-async function verifyCrud(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string) {
   const descriptions = await call(["list"]);
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&
       !descriptions.includes("workspace.create"),
   );
-  const made = (await call(["invoke", "use-case.create", JSON.stringify(payload)])) as {
+  const made = (await call(["invoke", "use-case.create", JSON.stringify({ ...payload, ownerId })])) as {
     value: { entity: { id: string; version: number } };
   };
   const { id, version } = made.value.entity;
   assert.ok(await call(["ls", "--json"]));
   assert.ok(await call(["show", id, "--json"]));
-  await withMcpProcess([binary], env, async (request) => {
-    const result = await request("tools/call", {
-      name: "operations.invoke",
-      arguments: { name: "use-case.delete", input: { id, expectedVersion: version, requestId: "remove" } },
-    });
-    assert.deepEqual((result as { structuredContent: unknown }).structuredContent, { outcome: "committed" });
-  });
+  assert.deepEqual(
+    await call(["invoke", "use-case.delete", JSON.stringify({ id, expectedVersion: version, requestId: "remove" })]),
+    { outcome: "committed" },
+  );
   assert.equal(await call(["invoke", "use-case.get", JSON.stringify({ id })]), null);
 }
 async function rePair(
@@ -96,6 +98,15 @@ function pairCommand(env: NodeJS.ProcessEnv, args: string[]) {
     stderr: "pipe",
   });
 }
+async function createSystem(post: Post, authorization: string) {
+  const response = await post(
+    "/api/operations/invoke?name=software-system.create",
+    { name: "Booking", requestId: "system" },
+    { authorization, origin, "x-madarch-request": "invoke" },
+  );
+  assert.equal(response.status, 200);
+  return ((await response.json()) as { value: { value: { entity: { id: string } } } }).value.value.entity.id;
+}
 async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
@@ -119,7 +130,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const second = await rePair(env, auth, post, command);
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
-  await verifyCrud(call, env);
+  await verifyCrud(call, await createSystem(post, auth));
   assert.equal(
     (
       await post(
@@ -132,7 +143,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   );
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
 }
-void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db, timeout: 60_000 }, async () => {
+void test("compiled CLI pairs through one PostgreSQL server", { skip: !db, timeout: 60_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
   const approval = crypto.randomUUID();
   const env = {

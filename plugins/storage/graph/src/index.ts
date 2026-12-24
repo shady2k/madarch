@@ -60,6 +60,13 @@ function createSnapshotReader(svc: Storage): GraphStorage["read"] {
     }
   };
 }
+async function readLiveEdges(tx: StorageTx, graphId: string, id: string, at: string) {
+  const time = Date.parse(at);
+  const { rows } = await tx.query(SQL.SELECT_ACTIVE_EDGES, [graphId, id]);
+  return rows
+    .filter((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time))
+    .map(toJustification);
+}
 function makeGraphTx(
   tx: StorageTx,
   handle: symbol,
@@ -69,12 +76,10 @@ function makeGraphTx(
   isEventRegistered?: (topic: string) => boolean,
   live?: PlatformEvents,
 ): GraphTransaction {
+  const liveEdges = (id: string, at: string) => readLiveEdges(tx, graphId, id, at);
   return {
-    async hasLiveEdges(id, at) {
-      const time = Date.parse(at);
-      const { rows } = await tx.query(SQL.SELECT_ACTIVE_EDGE_TIMES, [graphId, id]);
-      return rows.some((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time));
-    },
+    liveEdges,
+    hasLiveEdges: async (id, at) => (await liveEdges(id, at)).length > 0,
     orderedEdges: async (id, type, incoming) =>
       (await tx.query(SQL.selectOrderedEdges(incoming), [graphId, id, type])).rows.map(toJustification),
     getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),

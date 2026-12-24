@@ -9,7 +9,8 @@ import {
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
-import { operationSchemas } from "../plugins/entity/use-case/src/update.operation-schemas.ts";
+import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
+import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 
 const token: ServiceToken<{ nested: { write(input: unknown): string }; open(): { write(input: unknown): string } }> = {
@@ -121,7 +122,7 @@ test("provide rejects a missing required method before publication", async () =>
 function operationProvider(
   token: ServiceToken<OperationProvider>,
   calls: string[],
-  inputSchema: OperationSpec["inputSchema"] = operationSchemas[0],
+  inputSchema: OperationSpec["inputSchema"] = entityInputs(useCaseSchema).update,
 ): Plugin {
   return {
     manifest: { version: "0.1.0", id: "example", requires: [], provides: [token] },
@@ -200,7 +201,7 @@ function exampleProviderWithMissingSchema() {
     description: "Write",
     permission: "example.write",
     mode: "write",
-    inputSchema: operationSchemas[0],
+    inputSchema: entityInputs(useCaseSchema).update,
     handler: () => Promise.resolve("ok"),
   } as const;
   const binding = { owner: "example", prefix: "example" };

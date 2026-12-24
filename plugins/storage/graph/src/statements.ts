@@ -76,7 +76,7 @@ WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'`,
 const EDGE_ROWS = `SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'edge'`;
 export const SELECT_EDGES = `${EDGE_ROWS} AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2) ORDER BY id`;
-export const SELECT_ACTIVE_EDGE_TIMES = `SELECT valid_from, revoked_at FROM (${SELECT_EDGES}) AS edge
+export const SELECT_ACTIVE_EDGES = `SELECT id, fact, valid_from, revoked_at FROM (${SELECT_EDGES}) AS edge
 WHERE fact #> '{value,active}' IS DISTINCT FROM 'false'::jsonb`;
 export const selectOrderedEdges = (
   incoming: boolean,
