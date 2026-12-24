@@ -67,8 +67,8 @@ const toggleRule = (b: Bindings, page: Page) => (r: Row, next: boolean) => {
   );
 };
 const cancelRun = (b: Bindings, page: Page) => (r: Row) => {
-  const rf = b.runFields;
-  void page.invoke(b.operations?.run?.cancel, { id: rf ? r[rf.id] : undefined }, true, cancelRunError);
+  const id = fText(r, b.runFields?.id);
+  void page.invoke(b.operations?.run?.cancel, { id }, true, cancelRunError(b, id));
 };
 const formatDate = (raw: string) => (Number.isFinite(Date.parse(raw)) ? new Date(raw).toLocaleString() : "");
 const attentionVariants = (b: Bindings) =>

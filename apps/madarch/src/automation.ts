@@ -80,7 +80,7 @@ async function recordUsage(result: unknown, report: (event: Omit<AutomationProgr
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
 }
 
-async function invokeRule(
+export async function invokeRule(
   scoped: ScopedOperations,
   authority: RuleAuthority,
   rule: AutomationRule,
@@ -88,15 +88,26 @@ async function invokeRule(
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
 ) {
   const revoked = new AbortController();
+  let result: unknown;
   try {
-    const result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
+    result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
-    if (rule.operation === "fill.run") await recordUsage(result, report);
-    return statusOf(result, revoked.signal.aborted, signal.aborted);
   } catch (error) {
-    return failureOutcome(error, revoked.signal.aborted, signal.aborted);
+    return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
+      operation: rule.operation,
+      input: rule.input,
+    });
   }
+  const outcome = statusOf(result, revoked.signal.aborted, signal.aborted);
+  if (rule.operation === "fill.run") {
+    try {
+      await recordUsage(result, report);
+    } catch {
+      // Preserve the confirmed operation outcome when usage persistence fails.
+    }
+  }
+  return outcome;
 }
 function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {
   return (context) => {

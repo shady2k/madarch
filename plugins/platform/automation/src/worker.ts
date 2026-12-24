@@ -117,11 +117,7 @@ async function executeClaim(
   }
 }
 
-function finish(
-  { broker, context }: Worker,
-  run: AutomationRun,
-  outcome: ExecutionOutcome,
-) {
+function finish({ broker, context }: Worker, run: AutomationRun, outcome: ExecutionOutcome) {
   const { status, error } = normalizeOutcome(outcome);
   return broker.store.finishRun(
     { ...run, status, ...(error !== undefined ? { error } : {}), finishedAt: new Date().toISOString() },

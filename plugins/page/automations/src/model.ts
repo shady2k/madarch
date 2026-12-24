@@ -58,6 +58,22 @@ async function fetchLists(ctx: UiComponentContext, b: Bindings | undefined, sign
     () => null,
   );
 }
+function applyUpdatedRule(
+  prev: { context: UiComponentContext; data: { rules: Row[]; runs: Row[] } | null } | undefined,
+  context: UiComponentContext,
+  idKey: string,
+  nextId: string,
+  updated: Row,
+) {
+  if (!prev || prev.context !== context || !prev.data) return prev;
+  return {
+    context,
+    data: {
+      ...prev.data,
+      rules: prev.data.rules.map((row) => (row[idKey] === nextId ? updated : row)),
+    },
+  };
+}
 function useLists(context: UiComponentContext, bindings?: Bindings) {
   const [result, set] = useState<{ context: UiComponentContext; data: { rules: Row[]; runs: Row[] } | null }>();
   const [version, refresh] = useState(0);
@@ -78,20 +94,18 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
     const nextId = idKey ? updated[idKey] : undefined;
     if (!idKey || typeof nextId !== "string" || !nextId) return;
     seqRef.current += 1;
-    set((prev) => {
-      if (!prev || prev.context !== context || !prev.data) return prev;
-      return {
-        context,
-        data: {
-          ...prev.data,
-          rules: prev.data.rules.map((row) => (row[idKey] === nextId ? updated : row)),
-        },
-      };
-    });
+    set((prev) => applyUpdatedRule(prev, context, idKey, nextId, updated));
+  };
+  const refreshNow = async () => {
+    const seq = ++seqRef.current;
+    const data = await fetchLists(context, bindings, context.signal);
+    if (!context.signal.aborted && seq === seqRef.current) set({ context, data });
+    return data;
   };
   return {
     data: result?.context === context ? result.data : undefined,
     patchRule,
+    refreshNow,
     refresh: () => {
       refresh((v) => v + 1);
     },
@@ -113,6 +127,9 @@ function readErrorReason(err: unknown): string | undefined {
   return message || undefined;
 }
 
+type ListsData = { readonly rules: readonly Row[]; readonly runs: readonly Row[] } | null;
+type FormatError = (err: unknown, refreshed?: ListsData) => string | undefined;
+
 type InvokeParams = {
   readonly context: UiComponentContext;
   readonly bindings: Bindings | undefined;
@@ -121,7 +138,7 @@ type InvokeParams = {
   readonly input: Readonly<Record<string, unknown>>;
   readonly refreshOnError: boolean;
   readonly onError: (reason: string | undefined) => void;
-  readonly formatError?: ((err: unknown) => string | undefined) | undefined;
+  readonly formatError?: FormatError | undefined;
 };
 
 function applyCommittedUpdate(p: InvokeParams, response: unknown) {
@@ -132,14 +149,15 @@ function applyCommittedUpdate(p: InvokeParams, response: unknown) {
 }
 
 async function runInvoke(p: InvokeParams): Promise<boolean> {
+  const { signal } = p.context;
   try {
-    const response = await p.context.invoke(p.action, p.input, p.context.signal);
-    if (!p.context.signal.aborted) applyCommittedUpdate(p, response);
+    const response = await p.context.invoke(p.action, p.input, signal);
+    if (!signal.aborted) applyCommittedUpdate(p, response);
     return true;
   } catch (err) {
-    if (p.context.signal.aborted) return false;
-    p.onError(p.formatError?.(err) ?? readErrorReason(err));
-    if (p.refreshOnError) p.lists.refresh();
+    if (signal.aborted) return false;
+    const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
+    p.onError(p.formatError?.(err, refreshed) ?? readErrorReason(err));
     return false;
   }
 }
@@ -182,7 +200,7 @@ type InvokeFn = (
   action: string | undefined,
   input: Readonly<Record<string, unknown>>,
   refreshOnError?: boolean,
-  formatError?: (err: unknown) => string | undefined,
+  formatError?: FormatError,
 ) => Promise<boolean>;
 
 export function usePage(context: UiComponentContext, bindings?: Bindings) {

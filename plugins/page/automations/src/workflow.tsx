@@ -41,7 +41,8 @@ function History({ ctx, b, page, id, rule }: ViewProps & { readonly rule: Row })
         b={b}
         pending={page.pending}
         cancel={() => {
-          void page.invoke(b.operations?.run?.cancel, { id: fText(row, b.runFields?.id) }, true, cancelRunError);
+          const runId = fText(row, b.runFields?.id);
+          void page.invoke(b.operations?.run?.cancel, { id: runId }, true, cancelRunError(b, runId));
         }}
       />
     ),

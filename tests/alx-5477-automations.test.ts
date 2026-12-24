@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AutomationRule, AutomationRun, AutomationStore } from "../packages/contracts/automation/src/index.ts";
 import type { Queue, Delivery } from "../packages/contracts/queue/src/index.ts";
-import type { ScopedOperations } from "../packages/contracts/operations/src/index.ts";
+import type { RuleAuthority, ScopedOperations } from "../packages/contracts/operations/src/index.ts";
+import { parseInput } from "../plugins/platform/operations/src/access.ts";
+import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
+import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
@@ -23,6 +26,7 @@ import Automations from "../plugins/page/automations/src/browser.tsx";
 import { startWorker } from "../plugins/platform/automation/src/worker.ts";
 import { RUN } from "../plugins/platform/automation/src/triggers.ts";
 import { failureOutcome, failureStatus } from "../apps/madarch/src/automation-trigger.ts";
+import { invokeRule } from "../apps/madarch/src/automation.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -151,11 +155,14 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
       runsTab.click();
       await Promise.resolve();
     });
-    const cancelBtn = [...root.querySelectorAll("button")].find((b) => /Cancel run|Отменить запуск/.test(b.textContent));
+    const cancelBtn = [...root.querySelectorAll("button")].find((b) =>
+      /Cancel run|Отменить запуск/.test(b.textContent),
+    );
     assert.ok(cancelBtn);
     const listCallsBefore = calls.filter((c) => c === "automation.run.list").length;
     await SharedReact.act(async () => {
       cancelBtn.click();
+      await Promise.resolve();
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -168,6 +175,116 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
   } finally {
     root.remove();
   }
+});
+
+function activeCancel422Context() {
+  return makeContext({
+    invoke: (name) => {
+      if (name === "automation.run.list") {
+        return Promise.resolve({
+          items: [
+            {
+              ruleId: "r-1",
+              runId: "run-active",
+              name: "Fill from sources",
+              status: "running",
+              startedAt: "2026-12-24T19:08:55Z",
+            },
+          ],
+        });
+      }
+      if (name === "automation.run.cancel") {
+        return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
+      }
+      return Promise.resolve({ items: [] });
+    },
+  });
+}
+
+void test("Cancel run does not claim finished when refreshed run is still active", async () => {
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, activeCancel422Context()));
+      await Promise.resolve();
+    });
+    const runsTab = root.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+    assert.ok(runsTab);
+    await SharedReact.act(async () => {
+      runsTab.click();
+      await Promise.resolve();
+    });
+    const cancelBtn = [...root.querySelectorAll("button")].find((b) =>
+      /Cancel run|Отменить запуск/.test(b.textContent),
+    );
+    assert.ok(cancelBtn);
+    await SharedReact.act(async () => {
+      cancelBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const toast = root.querySelector('[data-testid="automation-toast"]');
+    assert.ok(toast);
+    assert.match(toast.textContent, /still active|всё ещё выполняется/);
+    assert.doesNotMatch(toast.textContent, /already finished|уже завершился/);
+    assert.doesNotMatch(toast.textContent, /Request failed \(422\)/);
+  } finally {
+    root.remove();
+  }
+});
+
+void test("real fill.run validation failure with empty input records missing source reason", async () => {
+  const provider = buildFillProvider({} as ReturnType<typeof createFillService>, undefined, true);
+  const fillRun = provider.operations.find((op) => op.name === "fill.run");
+  assert.ok(fillRun?.validate);
+  const validate = fillRun.validate.bind(fillRun);
+  const scoped = {
+    invoke: (_auth, _perms, _op, input, signal) =>
+      parseInput(
+        (raw) => {
+          validate(raw);
+          return raw;
+        },
+        input,
+        signal,
+        () => {},
+      ),
+  } as ScopedOperations;
+  const result = await invokeRule(
+    scoped,
+    {} as RuleAuthority,
+    { ...WORKER_RULE, input: {} },
+    new AbortController().signal,
+    () => Promise.resolve(),
+  );
+  assert.deepEqual(result, { status: "failed", error: "Invalid input: missing source" });
+  assert.deepEqual(
+    failureOutcome(new Error("Invalid input"), false, false, {
+      operation: "fill.run",
+      input: { source: { id: "conn-1" }, mode: "invalid" },
+    }),
+    { status: "failed", error: "Invalid input" },
+  );
+});
+
+void test("invokeRule preserves completed outcome when usage progress write fails", async () => {
+  const scoped = {
+    invoke: () =>
+      Promise.resolve({
+        outcome: "committed",
+        value: { status: "completed", usage: { inputTokens: 10, outputTokens: 5 } },
+      }),
+  } as unknown as ScopedOperations;
+  const result = await invokeRule(
+    scoped,
+    {} as RuleAuthority,
+    { ...WORKER_RULE, input: { source: { id: "conn-1" } } },
+    new AbortController().signal,
+    () => Promise.reject(new Error("PG write failed")),
+  );
+  assert.equal(result, "completed");
 });
 
 void test("failureOutcome returns failed with error reason instead of unknown", () => {
