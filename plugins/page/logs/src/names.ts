@@ -4,7 +4,7 @@ import { record, type UiComponentContext } from "@madarch/contract-ui";
 type NamedEvent = { topic: string; entityType?: string; entityId?: string; summary?: string; payload?: unknown };
 type Target = { readonly id: string; readonly op: string; readonly input: object };
 const EDGE_RE = /^([a-z][a-z0-9_.-]*):([a-z0-9][a-z0-9._-]*):([a-z0-9][a-z0-9._-]*)$/i;
-export const isRelation = (topic: string) => topic === "relation.created" || topic === "relation.deleted";
+export const isRelation = (topic: string) => topic.startsWith("relation.");
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 const pickLabel = (r: ReturnType<typeof record>, id: string) => {
   const v = ["title", "name", "path"].map((k) => str(r?.[k])).find((x) => x !== undefined);

@@ -52,12 +52,19 @@ function HeaderMeta({
   );
 }
 
+const sectionTitleClass = (raw: UiPageHeaderProps) =>
+  cn(
+    SECTION_HEADING,
+    raw.titleStyle === "sans" && "![font-family:var(--font-sans)]",
+    Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
+  );
+
 function SectionHeader(raw: UiPageHeaderProps): ReactElement {
   return (
     <header className={cn("page-header-section flex flex-col gap-1", raw.className)}>
       <div className="page-headline flex flex-wrap items-center justify-between gap-2">
         <div className="page-heading flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className={cn(SECTION_HEADING, Boolean(raw.hideTitle && raw.titleControl) && "sr-only")}>{raw.title}</h2>
+          <h2 className={sectionTitleClass(raw)}>{raw.title}</h2>
           {raw.titleControl ? (raw.titleControl as ReactNode) : null}
           {raw.badge ? (raw.badge as ReactNode) : null}
         </div>

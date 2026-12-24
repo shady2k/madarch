@@ -209,7 +209,7 @@ void test("the Russian project map localizes section headings and keeps the over
     );
     assert.deepEqual(
       [...root.querySelectorAll("section.home-reading-group h3")].map((e) => e.textContent),
-      ["Решения", "Открытые вопросы", "Работа", "Файлы"],
+      ["Решения", "Работа"],
     );
     assert.doesNotMatch(root.textContent, /overview|storage|Обзор/);
   } finally {

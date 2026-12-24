@@ -3,7 +3,13 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "auth-local"
+    "id": "auth-local",
+    "provides": [
+      {
+        "name": "auth",
+        "version": "1.0.0"
+      }
+    ]
   },
   "exports": {
     ".": "./src/index.ts"

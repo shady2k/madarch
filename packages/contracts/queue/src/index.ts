@@ -1,3 +1,13 @@
+export {
+  bindEventConsumer,
+  parseCapabilityVersions,
+  manifestEvents,
+  visibleEvents,
+  scopedService,
+  type ManifestEvent,
+} from "./events.ts";
+import type { ManifestEvent } from "./events.ts";
+import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
@@ -6,7 +16,9 @@ export interface PlatformEvent {
   readonly id: string;
   readonly workspaceId: string;
   readonly topic: string;
+  readonly sourceTopic?: string;
   readonly payload: JsonValue;
+  readonly cause?: NonNullable<Audit["causedBy"]>;
 }
 
 export interface Subscription {
@@ -39,11 +51,13 @@ export interface PlatformEvents {
   emit(event: PlatformEvent, signal?: AbortSignal): Promise<void>;
   /** Use inside the storage transaction that changes domain state. */
   stage(transaction: symbol, event: PlatformEvent): Promise<void>;
-  /** System registrations only: the host binds the identity to an explicit workspace. */
+  /** A manifest-declared subscription bound to an explicit workspace. */
   subscribe(
     subscription: Subscription,
     handler: (event: PlatformEvent, signal: AbortSignal) => Promise<void>,
   ): () => void;
+  /** Read the catalog of currently registered events. */
+  listEvents(): readonly ManifestEvent[];
 }
 
 export const queue: ServiceToken<Queue> = { name: "queue", version: "1.0.0" };
