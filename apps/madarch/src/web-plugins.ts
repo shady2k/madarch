@@ -36,6 +36,7 @@ import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
 import { createForm, formUi } from "@madarch/plugin-ui-form";
 import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plugin-directory";
 import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
+import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugin-ui-workspace-navigation";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
@@ -105,6 +106,7 @@ const UI_ENTRIES = [
   [choiceMenuUi, createChoiceMenu],
   [pluginDirectoryUi, createPluginDirectory],
   [pluginSwitchUi, createPluginSwitch],
+  [workspaceNavigationUi, createWorkspaceNavigation],
   [alertUi, createAlert],
   [pageHeaderUi, createPageHeader],
   [iconUi, createIcon],
@@ -183,6 +185,7 @@ const DOTTED_UI_IDS = new Set(
     languageSwitcherUi,
     pluginDirectoryUi,
     pluginSwitchUi,
+    workspaceNavigationUi,
     diagramFrameUi,
     sequenceViewUi,
     evidencePanelUi,

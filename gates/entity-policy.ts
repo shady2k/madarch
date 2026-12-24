@@ -138,6 +138,13 @@ const PLUGIN_MANAGEMENT_SPECS = (ui: string, react: { react: string }) => {
       localizedUi,
       react,
     ],
+    [
+      "plugins/ui/workspace-navigation",
+      "@madarch/plugin-ui-workspace-navigation",
+      "createWorkspaceNavigation,workspaceNavigationUi",
+      localizedUi,
+      react,
+    ],
   ] as const;
 };
 
@@ -171,7 +178,7 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/relations";
+  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/relations,plugins/ui/workspace-navigation";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",

@@ -18,15 +18,16 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTranslation, translation } from "../plugins/platform/translation/src/index.ts";
 import { createOwnerGraphPort } from "../plugins/platform/translation/src/owner-port.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 
 const taskOps: ServiceToken<OperationProvider> = { name: "task.fixture.ops", version: "1.0.0" };
-const parse = (raw: unknown) => raw ?? {};
 const schemaOp: OperationSpec = {
   name: "task.schema",
   description: "Task schema",
   permission: "task.read",
   mode: "read",
-  inputSchema: { parse },
+  inputSchema: emptySchema,
+  optionalInput: true,
   handler: () => Promise.resolve({ translatableFields: ["title", "description"] }),
 };
 const taskPlugin: Plugin = {

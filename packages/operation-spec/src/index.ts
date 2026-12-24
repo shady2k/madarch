@@ -15,21 +15,19 @@ const assertStr = (v: unknown, l: string, n: string, ns = false) => {
   if (typeof v !== "string" || !v.trim() || (ns && /\s/.test(v))) throw new Error(`Invalid operation ${l}: ${n}`);
 };
 type Compile = (schema: unknown) => (input: unknown) => void;
-function legacyParser(schema: object): ((input: unknown) => unknown) | undefined {
-  if (!("parse" in schema) || typeof schema.parse !== "function") return undefined;
-  return (schema.parse as (input: unknown) => unknown).bind(schema);
+function snapshotInput(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  return structuredClone(value);
 }
 function compileValidator(spec: OperationSpec, compile?: Compile): (input: unknown) => unknown {
   const { name, validate } = spec;
   const schema: unknown = spec.inputSchema;
   if (!schema || typeof schema !== "object") throw new Error(`Invalid input schema for operation: ${name}`);
-  const parse = legacyParser(schema);
-  if (parse && validate === undefined) return parse;
   if ("parse" in schema) throw new Error(`Invalid input schema for operation: ${name}`);
   if (!compile) throw new Error(`Invalid input schema for operation: ${name}; configure a contract validator`);
   const assert = compileDeclaration(name, schema, compile);
   return (input) => {
-    const value = input === undefined && spec.optionalInput ? {} : input;
+    const value = snapshotInput(input === undefined && spec.optionalInput ? {} : input);
     assert(value);
     if (validate && !validate(value)) throw new Error(`Input rejected by operation: ${name}`);
     return value;
@@ -58,9 +56,7 @@ const cloneEx = (name: string, value: unknown): unknown => {
   return freeze(JSON.parse(raw) as unknown);
 };
 function dispatchOf(s: OperationSpec): unknown {
-  if (s.dispatch) return cloneEx(s.name, s.dispatch);
-  const schema = s.inputSchema;
-  return "parse" in schema && schema.dispatch ? cloneEx(s.name, schema.dispatch) : undefined;
+  return s.dispatch ? cloneEx(s.name, s.dispatch) : undefined;
 }
 function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);

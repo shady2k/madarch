@@ -52,13 +52,14 @@ const storePlugin: Plugin = {
   manifest: { version: "0.1.0", id: "test-auth-store", requires: [], provides: [authStore] },
   setup: (ctx) => void ctx.provide(authStore, store),
 };
-const schema = { parse: (input: unknown) => input ?? {} };
+const schema = { type: "object", additionalProperties: false } as const;
 const spec = (name: string, mode: "read" | "write", permission: string, handler?: OperationSpec["handler"]) => ({
   name,
   description: name,
   mode,
   permission,
   inputSchema: schema,
+  optionalInput: true as const,
   handler: handler ?? (() => Promise.resolve("ok")),
 });
 const taskToken: ServiceToken<OperationProvider> = { name: "task.operations", version: "1.0.0" };

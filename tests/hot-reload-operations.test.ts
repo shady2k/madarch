@@ -7,6 +7,13 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
+const testValidator = {
+  compile: () => (input: unknown) => {
+    if (typeof input !== "string" && input !== null) throw new Error("Invalid input");
+  },
+  assertInput: () => {},
+};
+
 const token: ServiceToken<OperationProvider> = { name: "sample.ops", version: "1.0.0" };
 const slot: UiToken = { name: "sample.theme", version: "1.0.0" };
 const theme = (themeId: string) => uiPlugin(slot, { slot: "theme", version: "1.0.0", themeId });
@@ -24,7 +31,7 @@ function provider(handler: OperationProvider["operations"][number]["handler"], s
             name: "sample.read",
             description: "Read sample",
             permission: "read",
-            inputSchema: { parse: (input) => input },
+            inputSchema: { type: "string" },
             handler,
           },
         ],
@@ -47,6 +54,7 @@ function createFixture(port: number, initial: Plugin) {
       }),
       subscribe: () => () => {},
     },
+    validator: testValidator,
     providers: [{ token, owner: "sample", prefix: "sample" }],
   });
   const web = createWeb({ port, health: () => kernel.health(), plugins: () => [] }, [slot]);

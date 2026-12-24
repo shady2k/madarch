@@ -35,7 +35,6 @@ export interface OperationDispatch {
 type SchemaType = "object" | "array" | "string" | "integer" | "number" | "boolean";
 type Nullable<T extends SchemaType> = readonly [T, "null"] | readonly ["null", T];
 export type OperationSchema =
-  | { parse(input: unknown): unknown; readonly dispatch?: OperationDispatch }
   | {
       readonly type: "object" | Nullable<"object">;
       readonly additionalProperties: false;
