@@ -94,10 +94,24 @@ export function makeApplySchema(allowedKinds: readonly string[] = ["support", "r
   return revokeOnly;
 }
 
+export const nodesSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["ids"],
+  properties: {
+    ids: {
+      type: "array",
+      items: nonEmpty,
+      maxItems: 200,
+    },
+  },
+} as const;
+
 export const operationSchemas = [
   eventsListSchema,
   eventsCatalogSchema,
   countsSchema,
+  nodesSchema,
   readSchema,
   supportOnly,
   revokeOnly,

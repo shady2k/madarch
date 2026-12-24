@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
-import { EdgeListCard, type EdgeRecord } from "./edge-card.tsx";
-import { readPresentation, relationSources, t, type RelationSourceMap } from "./messages.ts";
-import { resolveRelatedLinks, type RelatedLinkMap } from "./resolve-links.ts";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import type { UiComponentContext } from "@madarch/contract-ui";
+import { EdgeListCard, GROUP_PAGE_SIZE, groupEdgesByType, type EdgeGroup, type EdgeRecord } from "./edge-card.tsx";
+import { readPresentation, relationSources, t, type RelationSourceMap, type RelationsBindings } from "./messages.ts";
+import { resolveRelatedLinksDetailed, type RelatedLinkMap, type ResolvedLink } from "./resolve-links.ts";
 
 export type { EdgeRecord };
 
@@ -18,36 +18,93 @@ interface EdgeListsProps {
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
   readonly presentation?: unknown;
+  readonly bindings?: RelationsBindings;
 }
 
-function linkAbortController(parent: AbortSignal) {
-  const controller = new AbortController();
-  const onAbort = () => {
-    controller.abort(parent.reason);
-  };
-  if (parent.aborted) controller.abort(parent.reason);
-  else parent.addEventListener("abort", onAbort, { once: true });
+function visibleUnresolvedIds(
+  groups: readonly EdgeGroup[],
+  limits: Readonly<Record<string, number>>,
+): readonly string[] {
+  const ids: string[] = [];
+  for (const group of groups) {
+    const limit = limits[group.relationType] ?? GROUP_PAGE_SIZE;
+    for (const edge of group.edges.slice(0, limit)) {
+      if (!edge.targetHref && edge.targetId) ids.push(edge.targetId);
+    }
+  }
+  return ids;
+}
+
+interface ResolveStore {
+  readonly context: UiComponentContext;
+  readonly batchOperation: string | undefined;
+  generation: number;
+  readonly settled: Set<string>;
+  readonly links: Map<string, ResolvedLink>;
+  readonly inFlight: Set<string>;
+  readonly controllers: Set<AbortController>;
+}
+
+function createStore(context: UiComponentContext, batchOperation: string | undefined): ResolveStore {
   return {
-    controller,
-    cleanup: () => {
-      parent.removeEventListener("abort", onAbort);
-      controller.abort();
-    },
+    context,
+    batchOperation,
+    generation: 0,
+    settled: new Set(),
+    links: new Map(),
+    inFlight: new Set(),
+    controllers: new Set(),
   };
 }
 
-function useResolvedLinks(context: UiComponentContext, ids: readonly string[]) {
-  const [state, setState] = useState<{ readonly links: RelatedLinkMap; readonly key: string }>();
+function startResolution(store: ResolveStore, ids: readonly string[], update: (state: ResolutionState) => void) {
+  const missing = [...new Set(ids)].filter((id) => !store.settled.has(id) && !store.inFlight.has(id));
+  if (!missing.length) return;
+  for (const id of missing) store.inFlight.add(id);
+  const generation = store.generation;
+  const controller = new AbortController();
+  store.controllers.add(controller);
+  const refresh = () => {
+    update({ links: new Map(store.links), loading: store.inFlight.size > 0 });
+  };
+  refresh();
+  const signal = AbortSignal.any([store.context.signal, controller.signal]);
+  const options = store.batchOperation ? { batchOperation: store.batchOperation } : {};
+  const finish = () => {
+    store.controllers.delete(controller);
+    if (store.generation !== generation) return;
+    for (const id of missing) store.inFlight.delete(id);
+    refresh();
+  };
+  void resolveRelatedLinksDetailed(store.context, missing, signal, options).then((result) => {
+    if (store.generation !== generation) return;
+    for (const id of result.settled) store.settled.add(id);
+    for (const [id, link] of result.links) store.links.set(id, link);
+    finish();
+  }, finish);
+}
+
+type ResolutionState = { readonly links: RelatedLinkMap; readonly loading: boolean };
+
+function useResolvedLinks(context: UiComponentContext, ids: readonly string[], bindings?: RelationsBindings) {
+  const batchOperation = bindings?.operations?.nodes;
+  const store = useMemo(() => createStore(context, batchOperation), [context, batchOperation]);
+  const [state, setState] = useState<{ store: ResolveStore; value: ResolutionState }>();
   const key = ids.join("\0");
   useEffect(() => {
-    if (!ids.length) return;
-    const { controller, cleanup } = linkAbortController(context.signal);
-    void resolveRelatedLinks(context, ids, controller.signal).then((links) => {
-      if (!controller.signal.aborted) setState({ links, key });
+    return () => {
+      store.generation++;
+      for (const controller of store.controllers) controller.abort();
+      store.controllers.clear();
+      store.inFlight.clear();
+    };
+  }, [store]);
+  useEffect(() => {
+    startResolution(store, key ? key.split("\0") : [], (value) => {
+      setState({ store, value });
     });
-    return cleanup;
-  }, [context, key]);
-  return state?.key === key ? { links: state.links, loading: false } : { links: new Map(), loading: ids.length > 0 };
+  }, [store, key]);
+  return state?.store === store ? state.value : { links: new Map(), loading: ids.length > 0 };
 }
 
 function sharedCardProps(p: EdgeListsProps, links: RelatedLinkMap, loading: boolean, sources: RelationSourceMap) {
@@ -65,97 +122,29 @@ function sharedCardProps(p: EdgeListsProps, links: RelatedLinkMap, loading: bool
   };
 }
 
-const PAGE_SIZE = 20;
-
-function EdgePageControls({
-  context,
-  current,
-  last,
-  select,
-}: {
-  readonly context: UiComponentContext;
-  readonly current: number;
-  readonly last: number;
-  readonly select: (page: number) => void;
-}) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <div className="flex items-center gap-2">
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={current === 0}
-        onClick={() => {
-          select(current - 1);
-        }}
-      >
-        {t("previous-page")}
-      </Button>
-      <span>
-        {current + 1} / {last + 1}
-      </span>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={current === last}
-        onClick={() => {
-          select(current + 1);
-        }}
-      >
-        {t("next-page")}
-      </Button>
-    </div>
-  );
-}
-
-function EdgeDirection(
-  p: EdgeListsProps & {
-    readonly edges: readonly EdgeRecord[];
-    readonly title: string;
-    readonly direction: "forward" | "inverse";
-    readonly sources: RelationSourceMap;
-  },
-): ReactElement | null {
-  const [page, setPage] = useState(0);
-  const last = Math.max(0, Math.ceil(p.edges.length / PAGE_SIZE) - 1);
-  const current = Math.min(page, last);
-  const edges = useMemo(() => p.edges.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE), [p.edges, current]);
-  const unresolved = useMemo(() => edges.filter((edge) => !edge.targetHref).map((edge) => edge.targetId), [edges]);
-  const { links, loading } = useResolvedLinks(p.context, unresolved);
-  if (p.hideEmpty && !p.edges.length) return null;
-  return (
-    <div className="flex flex-col gap-2">
-      <EdgeListCard
-        {...sharedCardProps(p, links, loading, p.sources)}
-        direction={p.direction}
-        title={p.title}
-        edges={edges}
-      />
-      {last > 0 ? <EdgePageControls context={p.context} current={current} last={last} select={setPage} /> : null}
-    </div>
-  );
+const EMPTY_EDGES: readonly EdgeRecord[] = [];
+function useEdgeGroups(edges: readonly EdgeRecord[] = EMPTY_EDGES) {
+  const groups = useMemo(() => groupEdgesByType(edges), [edges]);
+  const [visibleLimits, setLimits] = useState<Readonly<Record<string, number>>>({});
+  const onShowMore = useCallback((type: string) => {
+    setLimits((prev) => ({ ...prev, [type]: (prev[type] ?? GROUP_PAGE_SIZE) + GROUP_PAGE_SIZE }));
+  }, []);
+  const unresolved = useMemo(() => visibleUnresolvedIds(groups, visibleLimits), [groups, visibleLimits]);
+  return { groups, totalEdges: edges.length, visibleLimits, onShowMore, unresolved };
 }
 
 export function EdgeRelationLists(p: EdgeListsProps): ReactElement | null {
-  const [outgoing, incoming] = [p.outgoingEdges ?? [], p.incomingEdges ?? []];
+  const { unresolved: outIds, ...out } = useEdgeGroups(p.outgoingEdges);
+  const { unresolved: inIds, ...incoming } = useEdgeGroups(p.incomingEdges);
+  const unresolved = useMemo(() => [...outIds, ...inIds], [outIds, inIds]);
   const sources = useMemo(() => relationSources(p.context.operations), [p.context.operations]);
-  if (p.hideEmpty && !outgoing.length && !incoming.length) return null;
+  const { links, loading } = useResolvedLinks(p.context, unresolved, p.bindings ?? p.context.props?.relations);
+  if (p.hideEmpty && !out.totalEdges && !incoming.totalEdges) return null;
+  const shared = sharedCardProps(p, links, loading, sources);
   return (
     <div className="flex flex-col gap-3">
-      <EdgeDirection
-        {...p}
-        sources={sources}
-        direction="forward"
-        title={p.outgoingTitle ?? t("outgoing-links")}
-        edges={outgoing}
-      />
-      <EdgeDirection
-        {...p}
-        sources={sources}
-        direction="inverse"
-        title={p.incomingTitle ?? t("incoming-links")}
-        edges={incoming}
-      />
+      <EdgeListCard {...shared} direction="forward" title={p.outgoingTitle ?? t("outgoing-links")} {...out} />
+      <EdgeListCard {...shared} direction="inverse" title={p.incomingTitle ?? t("incoming-links")} {...incoming} />
     </div>
   );
 }

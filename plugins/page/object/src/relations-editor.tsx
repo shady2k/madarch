@@ -74,12 +74,7 @@ function useUnlinkAction(context: UiComponentContext, prefix: string, onChanged:
   return { error, unlink };
 }
 
-export function RelationsEditor(p: {
-  readonly context: UiComponentContext;
-  readonly loaded: LoadedObjectModel;
-  readonly onChanged: () => void;
-}): ReactElement | null {
-  const { context, loaded, onChanged } = p;
+function useEditorRelations(loaded: LoadedObjectModel) {
   const outEdges = useMemo(
     () => parseEdges(loaded.outgoing, "toId", loaded.model.relations),
     [loaded.outgoing, loaded.model.relations],
@@ -93,6 +88,16 @@ export function RelationsEditor(p: {
     () => allowedRelationsFor(schema.relationsOut, schema.relationsEndpointValues, loaded.rawEntity),
     [schema.relationsOut, schema.relationsEndpointValues, loaded.rawEntity],
   );
+  return { outEdges, inEdges, schema, allowedOutTypes };
+}
+
+export function RelationsEditor(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly onChanged: () => void;
+}): ReactElement | null {
+  const { context, loaded, onChanged } = p;
+  const { outEdges, inEdges, schema, allowedOutTypes } = useEditorRelations(loaded);
   const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && allowedOutTypes.length > 0;
   const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
   const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
@@ -102,6 +107,7 @@ export function RelationsEditor(p: {
     <div className="flex flex-col gap-3">
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <Relations
+        bindings={context.props?.relations}
         owner={loaded.binding.owner}
         outgoingEdges={outEdges}
         incomingEdges={inEdges}

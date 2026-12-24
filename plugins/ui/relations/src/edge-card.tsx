@@ -1,8 +1,10 @@
 import { recordTitle } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiChoiceMenuProps, UiComponentContext } from "@madarch/contract-ui";
+import type { UiBadgeProps, UiButtonProps, UiChoiceMenuProps, UiComponentContext } from "@madarch/contract-ui";
 import { edgeLabel, t, type RelationDirection, type RelationPresentation, type RelationSourceMap } from "./messages.ts";
 import type { RelatedLinkMap, ResolvedLink } from "./resolve-links.ts";
+
+export const GROUP_PAGE_SIZE = 20;
 
 export interface EdgeRecord {
   readonly id: string;
@@ -17,11 +19,32 @@ export interface EdgeRecord {
   readonly evidence?: string;
 }
 
+export interface EdgeGroup {
+  readonly relationType: string;
+  readonly edges: readonly EdgeRecord[];
+}
+
+export function groupEdgesByType(edges: readonly EdgeRecord[]): readonly EdgeGroup[] {
+  const groups = new Map<string, EdgeRecord[]>();
+  for (const edge of edges) {
+    let bucket = groups.get(edge.relationType);
+    if (!bucket) {
+      bucket = [];
+      groups.set(edge.relationType, bucket);
+    }
+    bucket.push(edge);
+  }
+  return [...groups.entries()].map(([relationType, items]) => ({ relationType, edges: items }));
+}
+
 interface CardProps {
   readonly context: UiComponentContext;
   readonly owner?: string;
   readonly title: string;
-  readonly edges: readonly EdgeRecord[];
+  readonly groups: readonly EdgeGroup[];
+  readonly totalEdges: number;
+  readonly visibleLimits: Readonly<Record<string, number>>;
+  readonly onShowMore: (relationType: string) => void;
   readonly links: RelatedLinkMap;
   readonly loading: boolean;
   readonly hideEmpty: boolean;
@@ -109,20 +132,57 @@ function EdgeListRow({ card, edge }: { readonly card: CardProps; readonly edge: 
   );
 }
 
+function EdgeGroupRows({ p, group }: { readonly p: CardProps; readonly group: EdgeGroup }) {
+  const Badge = p.context.component<UiBadgeProps>("ui.badge");
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const limit = p.visibleLimits[group.relationType] ?? GROUP_PAGE_SIZE;
+  const visible = group.edges.slice(0, limit);
+  const remaining = group.edges.length - visible.length;
+  const firstLink = visible[0] ? edgeLink(visible[0], p.links) : undefined;
+  const label = edgeLabel(group.relationType, p, firstLink?.owner || undefined);
+  return (
+    <div key={group.relationType} className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2 text-small">
+        <Badge>{label}</Badge>
+        <span className="text-muted">{group.edges.length}</span>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
+        {visible.map((edge) => (
+          <EdgeListRow key={edge.id} card={p} edge={edge} />
+        ))}
+      </ul>
+      {remaining > 0 ? (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              p.onShowMore(group.relationType);
+            }}
+          >
+            {`${t("show-more")} (${String(Math.min(remaining, GROUP_PAGE_SIZE))} / ${String(remaining)})`}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function EdgeListCard(p: CardProps): ReactElement | null {
-  if (p.hideEmpty && !p.edges.length) return null;
+  if (p.hideEmpty && !p.totalEdges) return null;
   const Card = p.context.component("ui.card");
-  const list = (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
-      {p.edges.map((edge) => (
-        <EdgeListRow key={edge.id} card={p} edge={edge} />
-      ))}
-    </ul>
+  const content = (
+    <div className="flex flex-col gap-3">
+      {p.groups.map((group) => {
+        return <EdgeGroupRows key={group.relationType} p={p} group={group} />;
+      })}
+    </div>
   );
   return (
     <Card
       title={p.title}
-      content={p.edges.length ? list : <p className="m-0 text-small text-muted">{t("no-links")}</p>}
+      content={p.totalEdges ? content : <p className="m-0 text-small text-muted">{t("no-links")}</p>}
     />
   );
 }

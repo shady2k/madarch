@@ -3,6 +3,7 @@ import {
   readPresentation,
   relationSources,
   resolveRelationLabel,
+  type UiComponentContext,
   type UiPresentation,
   type UiRelationDirection,
   type UiRelationSourceMap,
@@ -14,6 +15,7 @@ export { readPresentation, relationSources };
 export type RelationPresentation = UiPresentation;
 export type RelationDirection = UiRelationDirection;
 export type RelationSourceMap = UiRelationSourceMap;
+export type RelationsBindings = NonNullable<NonNullable<UiComponentContext["props"]>["relations"]>;
 
 export const t = messages("ui.relations", { en, ru });
 
