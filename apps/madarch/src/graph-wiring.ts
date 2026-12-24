@@ -114,6 +114,7 @@ function buildGraphWiring(
     },
     opReads: [...sw.opReads, graphOperations, ...entities.opReads],
     producerIds: fill.producerIds,
+    fillSource: fill.fillSource,
     legacyOwners: new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]),
   };
 }
@@ -125,6 +126,7 @@ const EMPTY_WIRING = {
   opReads: [] as ServiceToken<unknown>[],
   legacyOwners: new Set<string>(),
   producerIds: [] as string[],
+  fillSource: { connected: true, sourceRootConfigured: false },
 };
 export function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWiring>["workspace"]): void {
   if (!host.current().workspaceId && !process.env.MADARCH_HOST_ACCESS?.trim())
@@ -291,6 +293,7 @@ function finalizeWiring(
     wf,
     pluginEnabled,
     eventCatalog,
+    graph.fillSource,
   );
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
   const g = mergeAutomation(graph, auto);

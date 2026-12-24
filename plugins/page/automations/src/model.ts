@@ -76,6 +76,24 @@ function useListScope(context: UiComponentContext, bindings?: Bindings) {
   return useMemo(() => ({ invoke, signal, ruleOp, runOp }), [invoke, signal, ruleOp, runOp]);
 }
 
+type ListScope = ReturnType<typeof useListScope>;
+
+function applyUpdatedRule(
+  prev: { scope: ListScope; data: { rules: Row[]; runs: Row[] } | null } | undefined,
+  scope: ListScope,
+  idKey: string,
+  nextId: string,
+  updated: Row,
+) {
+  if (!prev || prev.scope !== scope || !prev.data) return prev;
+  return {
+    scope,
+    data: {
+      ...prev.data,
+      rules: prev.data.rules.map((row) => (row[idKey] === nextId ? updated : row)),
+    },
+  };
+}
 function useLists(context: UiComponentContext, bindings?: Bindings) {
   const scope = useListScope(context, bindings);
   const [result, set] = useState<{ scope: typeof scope; data: { rules: Row[]; runs: Row[] } | null }>();
@@ -97,20 +115,20 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
     const nextId = idKey ? updated[idKey] : undefined;
     if (!idKey || typeof nextId !== "string" || !nextId) return;
     seqRef.current += 1;
-    set((prev) => {
-      if (!prev || prev.scope !== scope || !prev.data) return prev;
-      return {
-        scope,
-        data: {
-          ...prev.data,
-          rules: prev.data.rules.map((row) => (row[idKey] === nextId ? updated : row)),
-        },
-      };
-    });
+    set((prev) => applyUpdatedRule(prev, scope, idKey, nextId, updated));
+  };
+  const refreshNow = async () => {
+    const seq = ++seqRef.current;
+    const data = await fetchLists(scope.invoke, scope.ruleOp, scope.runOp, scope.signal);
+    if (!scope.signal.aborted && seq === seqRef.current) {
+      set((prev) => (data === null && prev?.scope === scope && prev.data ? prev : { scope, data }));
+    }
+    return data;
   };
   return {
     data: result?.scope === scope ? result.data : undefined,
     patchRule,
+    refreshNow,
     refresh: () => {
       refresh((v) => v + 1);
     },
@@ -132,6 +150,9 @@ function readErrorReason(err: unknown): string | undefined {
   return message || undefined;
 }
 
+type ListsData = { readonly rules: readonly Row[]; readonly runs: readonly Row[] } | null;
+type FormatError = (err: unknown, refreshed?: ListsData) => string | undefined;
+
 type InvokeParams = {
   readonly context: UiComponentContext;
   readonly bindings: Bindings | undefined;
@@ -140,6 +161,7 @@ type InvokeParams = {
   readonly input: Readonly<Record<string, unknown>>;
   readonly refreshOnError: boolean;
   readonly onError: (reason: string | undefined) => void;
+  readonly formatError?: FormatError | undefined;
 };
 
 function applyCommittedUpdate(p: InvokeParams, response: unknown) {
@@ -150,14 +172,15 @@ function applyCommittedUpdate(p: InvokeParams, response: unknown) {
 }
 
 async function runInvoke(p: InvokeParams): Promise<boolean> {
+  const { signal } = p.context;
   try {
-    const response = await p.context.invoke(p.action, p.input, p.context.signal);
-    if (!p.context.signal.aborted) applyCommittedUpdate(p, response);
+    const response = await p.context.invoke(p.action, p.input, signal);
+    if (!signal.aborted) applyCommittedUpdate(p, response);
     return true;
   } catch (err) {
-    if (p.context.signal.aborted) return false;
-    p.onError(readErrorReason(err));
-    if (p.refreshOnError) p.lists.refresh();
+    if (signal.aborted) return false;
+    const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
+    p.onError(p.formatError?.(err, refreshed) ?? readErrorReason(err));
     return false;
   }
 }
@@ -197,6 +220,13 @@ function usePageFilters() {
   return { tab, select, query, setQuery, filter, setFilter };
 }
 
+type InvokeFn = (
+  action: string | undefined,
+  input: Readonly<Record<string, unknown>>,
+  refreshOnError?: boolean,
+  formatError?: FormatError,
+) => Promise<boolean>;
+
 export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const lists = useLists(context, bindings);
   const filters = usePageFilters();
@@ -207,7 +237,7 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const dismissError = () => {
     setError({ failed: false });
   };
-  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) {
+  const invoke: InvokeFn = async (action, input, refreshOnError = false, formatError) => {
     if (writing.current || !available(context, action)) return false;
     writing.current = true;
     setPending(true);
@@ -216,12 +246,12 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
       setError({ failed: true, ...(reason ? { reason } : {}) });
     };
     try {
-      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError });
+      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError, formatError });
     } finally {
       writing.current = false;
       setPending(false);
     }
-  }
+  };
   return {
     ...lists,
     ...filters,

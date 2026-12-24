@@ -144,6 +144,7 @@ export function buildFillWiring(
       ...active.map(({ plugin }) => plugin.manifest.id.slice("fill.".length)),
       ...(useAgent ? ["fill.agent"] : []),
     ],
+    fillSource: { connected: true, sourceRootConfigured: Boolean(sourceRoot) },
     providers: [],
     grants: buildFillGrants(active, useAgent),
     opReads: [] as ServiceToken<unknown>[],
