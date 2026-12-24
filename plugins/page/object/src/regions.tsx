@@ -135,12 +135,23 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
   );
 }
 
-export function BodyRegion({ context, model, binding }: Omit<RegionBaseProps, "actions">): ReactElement {
+export function BodyRegion({
+  context,
+  model,
+  binding,
+  list,
+}: Omit<RegionBaseProps, "actions"> & { readonly list?: boolean }): ReactElement {
   return (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
         item.kind === "embed" ? (
-          <EmbedItemView key={item.id} context={context} item={item} parentRef={model.ref} />
+          <EmbedItemView
+            key={item.id}
+            context={context}
+            item={item}
+            parentRef={model.ref}
+            list={list === true && item.id === "self-embed"}
+          />
         ) : (
           <div key={item.id} data-body-item={item.id}>
             <FormatValue

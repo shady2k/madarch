@@ -89,3 +89,7 @@ export function buildPatch(
   }
   return patch;
 }
+
+export function buildCreateFields(schema: ParsedEditSchema, draft: Readonly<Record<string, string>>) {
+  return buildPatch({ ...schema, fields: schema.fields.map((field) => ({ ...field, immutable: false })) }, {}, draft);
+}
