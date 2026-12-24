@@ -28,8 +28,8 @@ const agentProducer: FillAgentProducer = {
   id: "agent",
   name: "Agent",
   requiresAi: true,
-  coverage: "full",
-  produces: [],
+  coverage: "gaps",
+  produces: "*",
   createSession: () =>
     Promise.resolve({
       task: { instructions: "g", initialMessage: "{}" },
@@ -154,8 +154,8 @@ const makeKindRunOp = (onSession: (c: CapturedKinds) => void) => {
   return runOp;
 };
 void test("ALX-5452: agent session receives single effective kinds set with transitive required owners", async () => {
-  let captured: CapturedKinds | undefined;
-  const runOp = makeKindRunOp((c) => (captured = c));
+  const captured: CapturedKinds[] = [];
+  const runOp = makeKindRunOp((c) => captured.push(c));
   const ctx: OperationContext = {
     principal: { id: "local-test" },
     workspaceId: "ws-1",
@@ -170,8 +170,17 @@ void test("ALX-5452: agent session receives single effective kinds set with tran
     ctx,
   )) as { value: { status: string; problems: unknown[] } };
   assert.equal(out.value.status, "completed", JSON.stringify(out.value.problems));
-  assert.ok(captured);
-  assert.deepEqual([...captured.inputKinds].sort(), ["code.file", "code.repository", "code.symbol"]);
-  assert.deepEqual(captured.allowed, ["code.file", "code.repository", "code.symbol"]);
-  assert.deepEqual(captured.schemas, ["code.file", "code.repository", "code.symbol"]);
+  assert.equal(captured.length, 3);
+  assert.deepEqual(
+    captured.flatMap((c) => c.inputKinds),
+    ["code.repository", "code.file", "code.symbol"],
+  );
+  assert.deepEqual(
+    captured.flatMap((c) => c.allowed),
+    ["code.repository", "code.file", "code.symbol"],
+  );
+  assert.deepEqual(
+    captured.flatMap((c) => c.schemas),
+    ["code.repository", "code.file", "code.symbol"],
+  );
 });

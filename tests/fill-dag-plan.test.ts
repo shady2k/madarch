@@ -338,15 +338,16 @@ void test("Single producer covering independent A and dependent B executes per D
       };
     },
   };
+  let multiRunCalls = 0;
   const multiProd: FillProducer = {
     id: "multi",
     name: "Multi",
     coverage: "full",
     produces: ["kind.a", "kind.b"],
     run: (_input, ctx) => {
+      multiRunCalls += 1;
       const kinds = [...(ctx.availableKinds ?? [])].sort();
       timeline.push(`multi:${kinds.join(",")}`);
-      if (kinds.includes("kind.a")) releaseOwner();
       return Promise.resolve({
         producerId: "multi",
         commitSha: "sha1",
@@ -370,7 +371,12 @@ void test("Single producer covering independent A and dependent B executes per D
   const ops: Operations = {
     ...base,
     invoke: (name, input, signal) => {
-      if (name.endsWith(".upsert")) writtenKinds.push(name.slice(0, -7));
+      if (name.endsWith(".upsert")) {
+        const k = name.slice(0, -7);
+        writtenKinds.push(k);
+        timeline.push(`write:${k}`);
+        if (k === "kind.a") releaseOwner();
+      }
       return base.invoke(name, input, signal);
     },
   };
@@ -389,14 +395,13 @@ void test("Single producer covering independent A and dependent B executes per D
     new AbortController().signal,
   );
   assert.equal(rep.status, "completed");
-  assert.ok(timeline.includes("multi:kind.a"), "multi should run for kind.a alone");
-  assert.ok(timeline.includes("multi:kind.b"), "multi should run for kind.b alone");
+  assert.equal(multiRunCalls, 1, "multi producer should extract once and cache for DAG nodes");
   assert.ok(
-    timeline.indexOf("multi:kind.a") < timeline.indexOf("owner:end"),
-    "independent kind.a must start before owner completes",
+    timeline.indexOf("write:kind.a") < timeline.indexOf("owner:end"),
+    "independent kind.a must write before owner completes",
   );
   assert.ok(
-    timeline.indexOf("owner:end") < timeline.indexOf("multi:kind.b"),
+    timeline.indexOf("owner:end") < timeline.indexOf("write:kind.b"),
     "dependent kind.b must wait until owner completes",
   );
   const byKind = new Map((rep.nodes ?? []).map((n) => [n.kind, n]));
@@ -620,4 +625,277 @@ void test("persistedProgress stages automation.run.progress only when row is ins
   rowCount = 0;
   assert.equal(await append(new AbortController().signal, "SQL", "ws1", "run-1", progress), false);
   assert.equal(staged.length, 1);
+});
+
+void test("AI-first rejects mixed plan when rt.ai exists but isAvailable returns false", async () => {
+  let ranDet = false;
+  const det: FillProducer = {
+    id: "det",
+    name: "Det",
+    coverage: "full",
+    produces: ["kind.a"],
+    run: () => {
+      ranDet = true;
+      return Promise.resolve({ producerId: "det", commitSha: "sha1", intents: [] });
+    },
+  };
+  const aiProd: FillAgentProducer = {
+    id: "ai-p",
+    name: "AI",
+    coverage: "full",
+    produces: ["kind.b"],
+    requiresAi: true,
+    capabilities: ["ai"],
+    createSession: () => {
+      throw new Error("should not be called");
+    },
+  };
+  const svc = createFillService({
+    ops: mockOps({ "kind.a": {}, "kind.b": {} }),
+    producers: [det, aiProd],
+    ai: {
+      isAvailable: () => Promise.resolve(false),
+      open: () => {
+        throw new Error("should not open session");
+      },
+    },
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  await assert.rejects(
+    () =>
+      svc.run(
+        {
+          source: { kind: "directory", path: "/tmp" },
+          scope: { graphId: "ws1", subject: "u1", revision: "1" },
+        },
+        new AbortController().signal,
+      ),
+    /AI is not configured in madarch.*ai-p:kind\.b/,
+  );
+  assert.equal(ranDet, false);
+  const preview = await svc.planAsync(undefined, "ws1", undefined, { kind: "directory", path: "/tmp" });
+  assert.ok(preview.blockedByAi);
+});
+
+void test("Single producer covering two kinds extracts once and writes cross-kind relation once after both endpoints", async () => {
+  let runCalls = 0;
+  const writes: string[] = [];
+  const base = mockOps({
+    "kind.a": { relations: { out: ["rel.ab"] } },
+    "kind.b": { relations: { in: ["rel.ab"] } },
+  });
+  const ops = {
+    ...base,
+    list: () => [...base.list(), "kind.a.relation.link"],
+    describe: (name: string) =>
+      name === "kind.a.relation.link"
+        ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
+        : base.describe(name),
+    invoke: (name: string, input: unknown, signal?: AbortSignal) => {
+      if (name.endsWith(".upsert") || name.endsWith(".relation.link")) writes.push(name);
+      if (name.endsWith(".relation.link"))
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "edge-1" }, unchanged: false } });
+      return base.invoke(name, input, signal);
+    },
+  };
+  const ev = {
+    source: "repo",
+    path: "a.ts",
+    lineStart: 1,
+    lineEnd: 2,
+    commitSha: "sha1",
+    digest: "d1",
+    verifiedAt: "2026-12-25T00:00:00.000Z",
+  };
+  const prod: FillProducer = {
+    id: "combo",
+    name: "Combo",
+    coverage: "full",
+    produces: ["kind.a", "kind.b"],
+    run: () => {
+      runCalls += 1;
+      return Promise.resolve({
+        producerId: "combo",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-a",
+            entityKind: "kind.a",
+            fields: { name: "A" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "entity",
+            ref: "ref-b",
+            entityKind: "kind.b",
+            fields: { name: "B" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "relation",
+            relationType: "rel.ab",
+            fromRef: "ref-a",
+            fromKind: "kind.a",
+            toRef: "ref-b",
+            toKind: "kind.b",
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const svc = createFillService({
+    ops,
+    producers: [prod],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const rep = await svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+  );
+  assert.equal(runCalls, 1);
+  assert.equal(rep.status, "completed");
+  assert.deepEqual(writes, ["kind.a.upsert", "kind.b.upsert", "kind.a.relation.link"]);
+});
+
+void test("Sequential AI nodes receive full remaining budget and distinct sessionId", async () => {
+  const opened: Array<{ runId: string; sessionId?: string; maxTokens?: number }> = [];
+  const mkAiProd = (id: string, kind: string): FillAgentProducer => ({
+    id,
+    name: id,
+    coverage: "full",
+    produces: [kind],
+    requiresAi: true,
+    capabilities: ["ai"],
+    createSession: () =>
+      Promise.resolve({
+        task: { instructions: "do", initialMessage: "go" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({ producerId: id, commitSha: "sha1", intents: [] }),
+      }),
+  });
+  let idx = 0;
+  const spends = [700, 200];
+  const svc = createFillService({
+    ops: mockOps({
+      "kind.owner": {},
+      "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+    }),
+    producers: [mkAiProd("ai-owner", "kind.owner"), mkAiProd("ai-child", "kind.child")],
+    ai: {
+      isAvailable: () => Promise.resolve(true),
+      open: (inp) => {
+        opened.push({
+          runId: inp.runId,
+          ...(inp.sessionId ? { sessionId: inp.sessionId } : {}),
+          ...(inp.budget?.maxTokens !== undefined ? { maxTokens: inp.budget.maxTokens } : {}),
+        });
+        const spent = spends[idx++] ?? 0;
+        return Promise.resolve({
+          runId: inp.runId,
+          signal: new AbortController().signal,
+          run: () =>
+            Promise.resolve({
+              runId: inp.runId,
+              outcome: "completed" as const,
+              usage: { status: "complete" as const, totalTokens: spent },
+              finalSequence: 1,
+            }),
+          cancel: () => Promise.resolve(),
+          close: () => Promise.resolve(),
+        });
+      },
+    },
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const rp = {
+    runId: "run-seq",
+    workspaceId: "ws1",
+    automationId: "auto-1",
+    principalId: "u1",
+    expiresAt: "2099-01-01T00:00:00.000Z",
+    allowedOperations: [],
+    writeOperations: [],
+  };
+  const ops = mockOps({
+    "kind.owner": {},
+    "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      budget: { maxTokens: 1000 },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+    rp,
+    ops.invoke,
+  );
+  assert.equal(rep.status, "completed");
+  assert.equal(opened.length, 2);
+  assert.deepEqual(
+    opened.map((o) => o.maxTokens),
+    [1000, 300],
+  );
+  assert.equal(opened[0]!.runId, "run-seq");
+  assert.equal(opened[1]!.runId, "run-seq");
+  assert.notEqual(opened[0]!.sessionId, opened[1]!.sessionId);
+});
+
+void test("Mismatched explicit producer is skipped instead of executing as wildcard", () => {
+  const aiB: FillAgentProducer = {
+    id: "ai-b",
+    name: "AI B",
+    coverage: "full",
+    produces: ["kind.b"],
+    requiresAi: true,
+    capabilities: ["ai"],
+    createSession: () => {
+      throw new Error("should not run");
+    },
+  };
+  const plan = buildDagPlan([aiB], new Set(["kind.a", "kind.b"]), {
+    producerIds: ["ai-b"],
+    kinds: ["kind.a"],
+    aiAvailable: false,
+  });
+  assert.equal(plan.blockedByAi, undefined);
+  const mismatch = plan.nodes.find((n) => n.pluginId === "ai-b");
+  assert.equal(mismatch?.status, "skipped");
+  assert.equal(mismatch?.skipReason, "coverage_mismatch");
+  assert.ok(plan.diagnostics.some((d) => d.code === "unsupported_kind" && d.producerIds?.includes("ai-b")));
+});
+
+void test("Run with only unsupported kind returns partial status and retry enabled", async () => {
+  const svc = createFillService({
+    ops: mockOps({ "kind.a": {} }),
+    producers: [],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const rep = await svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      kinds: ["kind.missing"],
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+  );
+  assert.equal(rep.status, "partial");
+  assert.equal(rep.actions?.retry, true);
+  assert.equal(rep.nodes?.[0]?.status, "skipped");
 });

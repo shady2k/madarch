@@ -58,7 +58,17 @@ export const emptySchema = {
 export const planSchema = {
   type: "object",
   additionalProperties: false,
-  properties: { producers: nonBlankList, kinds: nonBlankList },
+  properties: {
+    producers: nonBlankList,
+    kinds: nonBlankList,
+    source: {
+      anyOf: [
+        { type: "object", additionalProperties: false, properties: { id: nonBlank, ...sourceBase }, required: ["id"] },
+        sourceWithPath,
+        sourceWithRoot,
+      ],
+    },
+  },
 } as const;
 
 export const runSchema = {

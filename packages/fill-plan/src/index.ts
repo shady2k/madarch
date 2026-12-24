@@ -187,10 +187,32 @@ export function buildDagPlan(
       });
     }
   }
-  // Ensure explicitly selected producers (including gap producers or empty produces) are never silently dropped.
+  // Ensure explicitly selected producers are never silently dropped, without executing coverage mismatches as "*".
   if (opts.producerIds) {
     for (const p of selected) {
       if (!rawNodes.some((n) => n.pluginId === p.id)) {
+        const mismatch = Boolean(opts.kinds) && p.produces !== "*" && !targetKinds.some((k) => p.produces.includes(k));
+        if (mismatch) {
+          diagnostics.push({
+            code: "unsupported_kind",
+            message: `Producer "${p.id}" does not cover requested kind(s): ${opts.kinds!.join(", ")}`,
+            producerIds: [p.id],
+          });
+          rawNodes.push({
+            id: `${p.id}:mismatch:${unit}`,
+            title: p.name,
+            kind: "*",
+            unit,
+            pluginId: p.id,
+            pluginName: p.name,
+            dependsOn: [],
+            reason: p.coverage === "gaps" ? "gap" : "selected",
+            status: "skipped",
+            skipReason: "coverage_mismatch",
+            counters: zeroCounters(),
+          });
+          continue;
+        }
         const ai = requiresAiProducer(p);
         rawNodes.push({
           id: `${p.id}:*:${unit}`,

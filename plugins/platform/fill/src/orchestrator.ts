@@ -45,15 +45,31 @@ const finT = (t: WriteTracker, p: FP.AnyProducer, commitSha: string, error?: str
   t.cancelled && t.nodesWritten + t.edgesWritten > 0 && note(t, "Cancelled after partial writes"),
   FP.buildProducerReport(p, { ...t, commitSha, ...(error !== undefined ? { error } : {}) })
 );
-function selectedBatch(batch: F.FillBatch, kinds: readonly string[] | undefined): F.FillBatch {
-  if (!kinds) return batch;
+const sourceUnit = (source?: F.FillSource) =>
+  source ? (source.connectionId ?? source.repository ?? source.path ?? "default") : "default";
+async function checkAiAvailable(rt: FillRt, workspaceId: string | undefined, signal: AbortSignal): Promise<boolean> {
+  if (!rt.ai) return false;
+  if (!rt.ai.isAvailable || !workspaceId) return true;
+  return rt.ai.isAvailable(workspaceId, signal);
+}
+function splitBatchForKinds(
+  batch: F.FillBatch,
+  kinds: readonly string[] | undefined,
+): { readonly batch: F.FillBatch; readonly crossRelations: readonly F.FillRelationIntent[] } {
+  if (!kinds) return { batch, crossRelations: [] };
   const selected = new Set(kinds);
-  return {
-    ...batch,
-    intents: batch.intents.filter((i) =>
-      i.intent === "entity" ? selected.has(i.entityKind) : selected.has(i.fromKind) && selected.has(i.toKind),
-    ),
-  };
+  const intents: F.FillIntent[] = [];
+  const crossRelations: F.FillRelationIntent[] = [];
+  for (const i of batch.intents) {
+    if (i.intent === "entity") {
+      if (selected.has(i.entityKind)) intents.push(i);
+    } else if (i.fromKind === i.toKind) {
+      if (selected.has(i.fromKind)) intents.push(i);
+    } else if (selected.has(i.fromKind) || selected.has(i.toKind)) {
+      crossRelations.push(i);
+    }
+  }
+  return { batch: { ...batch, intents }, crossRelations };
 }
 async function execBatch(
   s: RunState,
@@ -134,6 +150,29 @@ export function assertAiMutationAllowed(startedWithAi: boolean, node: F.FillPlan
   if (!startedWithAi && node.requiresAi)
     throw new Error(`Dynamic plan change cannot introduce AI-requiring step "${node.id}" in a run started without AI`);
 }
+async function preparePlan(
+  rt: FillRt,
+  s: RunState,
+  workspaceId: string | undefined,
+  producerIds: readonly string[] | undefined,
+  kinds: readonly string[] | undefined,
+  source: F.FillSource | undefined,
+) {
+  const producers = workspaceProducers(rt, workspaceId);
+  const active = new Set(s.catalog.writable.keys());
+  const selectedForPlan = FP.selectProducers(producers, producerIds).selected;
+  const requiredOwners = await resolveRequiredOwners(s, selectedForPlan, kinds);
+  const aiAvailable = await checkAiAvailable(rt, workspaceId, s.signal);
+  const unit = sourceUnit(source);
+  const plan = FP.buildDagPlan(producers, active, {
+    ...(producerIds ? { producerIds } : {}),
+    ...(kinds ? { kinds } : {}),
+    requiredOwners,
+    unit,
+    aiAvailable,
+  });
+  return { producers, active, requiredOwners, aiAvailable, unit, plan };
+}
 async function runProducer(
   s: RunState,
   rt: FillRt,
@@ -144,6 +183,8 @@ async function runProducer(
   effectiveKinds: readonly string[] | undefined,
   snap: SourceSnapshot | undefined,
   serializeWrite: <T>(fn: () => Promise<T>) => Promise<T>,
+  batchCache: Map<string, Promise<F.FillBatch>>,
+  onCrossRelations: (p: FP.AnyProducer, commitSha: string, rels: readonly F.FillRelationIntent[]) => void,
   onUsage?: (u: NonNullable<F.FillRunReport["usage"]>) => void,
 ): Promise<FP.ExecResult> {
   const sig = pSig(s.signal, input.budget?.timeoutMs);
@@ -156,17 +197,32 @@ async function runProducer(
         requiresAiProducer(p) ? { ...st, refToId: new Map() } : st,
         p,
         withKinds(input, effectiveKinds, req),
-        (b, cs) =>
-          serializeWrite(() => execBatch({ ...s, signal: cs }, runId, req, p, selectedBatch(b, effectiveKinds))),
+        (b, cs) => {
+          const split = splitBatchForKinds(b, effectiveKinds);
+          if (split.crossRelations.length > 0) onCrossRelations(p, b.commitSha, split.crossRelations);
+          return serializeWrite(() => execBatch({ ...s, signal: cs }, runId, req, p, split.batch));
+        },
+        req,
       );
     const { scope, producers, kinds, ...detIn } = input;
     void [scope, producers, kinds];
-    const availableKinds = new Set(effectiveKinds ?? st.catalog.writable.keys());
-    const batch = await p.run(
-      { ...detIn, requestId: req },
-      { signal: sig, now: rt.now, availableKinds, ...(snap ? { snapshot: snap } : {}) },
-    );
-    return await serializeWrite(() => execBatch(st, runId, req, p, selectedBatch(batch, effectiveKinds)));
+    let pending = batchCache.get(p.id);
+    if (!pending) {
+      const allKinds =
+        p.produces === "*"
+          ? new Set(st.catalog.writable.keys())
+          : new Set(p.produces.filter((k) => st.catalog.writable.has(k)));
+      pending = p.run(
+        { ...detIn, requestId: `${runId}:${p.id}` },
+        { signal: sig, now: rt.now, availableKinds: allKinds, ...(snap ? { snapshot: snap } : {}) },
+      );
+      batchCache.set(p.id, pending);
+    }
+    const batch = await pending;
+    if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
+    const split = splitBatchForKinds(batch, effectiveKinds);
+    if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
+    return await serializeWrite(() => execBatch(st, runId, req, p, split.batch));
   } catch (err) {
     return FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig));
   }
@@ -237,20 +293,17 @@ async function executeRun(
   inv?: Operations["invoke"],
 ): Promise<F.FillRunReport> {
   const startedAt = rt.now();
-  const s = mkState(rt, signal, rp, inv);
-  const producers = workspaceProducers(rt, input.scope.graphId);
-  const active = new Set(s.catalog.writable.keys());
-  const selectedForPlan = FP.selectProducers(producers, input.producers).selected;
-  const requiredOwners = await resolveRequiredOwners(s, selectedForPlan, input.kinds);
-  const aiAvailable = Boolean(rt.ai);
-  const unit = input.source.connectionId ?? input.source.repository ?? input.source.path ?? "default";
-  const plan = FP.buildDagPlan(producers, active, {
-    ...(input.producers ? { producerIds: input.producers } : {}),
-    ...(input.kinds ? { kinds: input.kinds } : {}),
-    requiredOwners,
-    unit,
-    aiAvailable,
-  });
+  const runAc = new AbortController();
+  const effSignal = AbortSignal.any([signal, runAc.signal]);
+  const s = mkState(rt, effSignal, rp, inv);
+  const { producers, requiredOwners, plan } = await preparePlan(
+    rt,
+    s,
+    input.scope.graphId,
+    input.producers,
+    input.kinds,
+    input.source,
+  );
   const emitter = createEmitter(rt.onProgress, runId, rt.now);
   emitter.emit({ version: "1.0.0", type: "plan.initialized", runId, nodes: plan.nodes, diagnostics: plan.diagnostics });
   assertPlanRunnable(plan);
@@ -259,7 +312,7 @@ async function executeRun(
   const snapIds = runProducers
     .filter((p) => p.capabilities?.includes("snapshot") || !requiresAiProducer(p))
     .map((p) => p.id);
-  const snap = await rt.resolveSource?.(input.source, signal, snapIds, input.scope.graphId);
+  const snap = await rt.resolveSource?.(input.source, effSignal, snapIds, input.scope.graphId);
   const resolvedInput = withSnapshot(input, snap);
 
   let usage: F.FillUsage | undefined;
@@ -278,6 +331,17 @@ async function executeRun(
     return next;
   };
   const writeLock = createWriteLock();
+  const batchCache = new Map<string, Promise<F.FillBatch>>();
+  const crossRelationMap = new Map<
+    string,
+    { producer: FP.AnyProducer; commitSha: string; rel: F.FillRelationIntent; flushed: boolean }
+  >();
+  const onCrossRelations = (p: FP.AnyProducer, commitSha: string, rels: readonly F.FillRelationIntent[]) => {
+    for (const rel of rels) {
+      const key = `${p.id}:${rel.relationType}:${rel.fromRef}:${rel.toRef}`;
+      if (!crossRelationMap.has(key)) crossRelationMap.set(key, { producer: p, commitSha, rel, flushed: false });
+    }
+  };
   const producerById = new Map(runProducers.map((p) => [p.id, p]));
   const maxConcurrency = resolveMaxConcurrency(rt.maxConcurrency);
   const maxTokens = input.budget?.maxTokens;
@@ -289,11 +353,12 @@ async function executeRun(
     reservedTurns: 0,
   };
   type Reservation = { tokens: number; turns: number };
-  const remainingAiNodes = (excludeId?: string) => {
+  const inFlight = new Set<Promise<void>>();
+  const readyAiNodes = (excludeId?: string) => {
     let count = 0;
     for (const node of nodeMap.values()) {
       if (node.id === excludeId) continue;
-      if (node.requiresAi && (node.status === "pending" || node.status === "waiting")) count += 1;
+      if (node.requiresAi && node.status === "pending") count += 1;
     }
     return count;
   };
@@ -302,7 +367,8 @@ async function executeRun(
     p: FP.AnyProducer,
   ): { error?: string; res?: Reservation; budget?: F.FillBudget } => {
     if (!requiresAiProducer(p)) return { ...(resolvedInput.budget ? { budget: resolvedInput.budget } : {}) };
-    const shareDiv = 1 + remainingAiNodes(n.id);
+    const availableSlots = Math.max(1, maxConcurrency - inFlight.size);
+    const shareDiv = Math.max(1, Math.min(availableSlots, 1 + readyAiNodes(n.id)));
     let tokens = 0;
     let turns = 0;
     if (maxTokens !== undefined) {
@@ -337,9 +403,14 @@ async function executeRun(
   const expandedKinds = input.kinds
     ? (() => {
         const set = new Set(input.kinds);
-        for (const k of set) {
+        const queue = [...set];
+        while (queue.length > 0) {
+          const k = queue.shift()!;
           const owner = requiredOwners[k];
-          if (owner) set.add(owner);
+          if (owner && !set.has(owner)) {
+            set.add(owner);
+            queue.push(owner);
+          }
         }
         return [...set];
       })()
@@ -364,7 +435,20 @@ async function executeRun(
       usage = FP.addUsage(usage, snapshot);
       if (snapshot.totalTokens != null) nodeTokens = (nodeTokens ?? 0) + snapshot.totalTokens;
     };
-    return runProducer(s, rt, stepInput, runId, req, p, effKinds, snap, writeLock, captureNodeUsage)
+    return runProducer(
+      s,
+      rt,
+      stepInput,
+      runId,
+      req,
+      p,
+      effKinds,
+      snap,
+      writeLock,
+      batchCache,
+      onCrossRelations,
+      captureNodeUsage,
+    )
       .then((res) => {
         FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
         return res;
@@ -373,24 +457,60 @@ async function executeRun(
         releaseBudget(reservation, nodeTokens);
       });
   };
+  const isKindReadyForRelations = (kind: string) => {
+    const matching = [...nodeMap.values()].filter((n) => n.kind === kind);
+    return matching.length === 0 || matching.every((n) => n.status === "done");
+  };
+  const flushReadyCrossRelations = async () => {
+    if (s.signal.aborted || emitter.failed()) return;
+    const ready: Array<{
+      key: string;
+      entry: { producer: FP.AnyProducer; commitSha: string; rel: F.FillRelationIntent; flushed: boolean };
+    }> = [];
+    for (const [key, entry] of crossRelationMap) {
+      if (entry.flushed) continue;
+      if (isKindReadyForRelations(entry.rel.fromKind) && isKindReadyForRelations(entry.rel.toKind)) {
+        entry.flushed = true;
+        ready.push({ key, entry });
+      }
+    }
+    if (ready.length === 0) return;
+    const byProducer = new Map<string, typeof ready>();
+    for (const item of ready) {
+      const pid = item.entry.producer.id;
+      byProducer.set(pid, [...(byProducer.get(pid) ?? []), item]);
+    }
+    for (const [pid, items] of byProducer) {
+      if (s.signal.aborted || emitter.failed()) break;
+      const producer = items[0]!.entry.producer;
+      const commitSha = items[0]!.entry.commitSha;
+      const batch: F.FillBatch = { producerId: pid, commitSha, intents: items.map((i) => i.entry.rel) };
+      const res = await writeLock(() => execBatch(s, runId, `${runId}:${pid}:relations`, producer, batch));
+      FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+    }
+  };
+  const isNodeOk = (res: FP.ExecResult, nodeKind: string): boolean => {
+    if (res.report.status === "completed") return true;
+    if (res.report.status !== "partial" || res.outcome !== "committed" || res.report.error) return false;
+    if (nodeKind !== "*" && res.report.skippedKinds.includes(nodeKind)) return false;
+    if (res.report.problems.some((pr) => /missing owner|unreadable|unavailable/i.test(pr.message))) return false;
+    return res.report.nodes + res.report.edges > 0 || res.report.problems.length === 0;
+  };
 
   // Bounded-concurrency DAG scheduler
   const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
-  const inFlight = new Set<Promise<void>>();
   const runNode = async (id: string) => {
     const n = nodeMap.get(id)!;
     setNode(id, { status: "running" });
     emitter.log("info", n.pluginId, `Started ${n.title}`, id);
     const res = await launchNode(n);
-    const ok =
-      res.report.status === "completed" ||
-      (res.report.status === "partial" && res.outcome !== "unknown" && !res.report.error);
+    const ok = isNodeOk(res, n.kind);
     const status: F.FillPlanNodeStatus = res.outcome === "rolled_back" ? "skipped" : ok ? "done" : "failed";
     const counters = Object.freeze({
       ...FP.zeroCounters(),
       created: res.report.nodes + res.report.edges,
       skipped: res.report.skippedKinds.length,
-      errors: res.report.error ? 1 : 0,
+      errors: res.report.error || status === "failed" ? 1 : 0,
     });
     setNode(id, {
       status,
@@ -403,7 +523,10 @@ async function executeRun(
   };
 
   while (true) {
-    if (emitter.failed()) break;
+    if (emitter.failed()) {
+      runAc.abort(new Error("Progress log write failed"));
+      break;
+    }
     let progressed = false;
     for (const n of nodeMap.values()) {
       if (done(n.status) || n.status === "running") continue;
@@ -434,10 +557,25 @@ async function executeRun(
     }
     if (!progressed) break;
   }
+  if (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+  await flushReadyCrossRelations();
   await emitter.flush();
   const outcome = FP.resolveFillOutcome(acc.unknown, acc.nodes + acc.edges, acc.cancelled);
-  const status = fillReportStatus(reports, outcome);
   const finalNodes = Object.freeze([...nodeMap.values()]);
+  const hasFailed = finalNodes.some((n) => n.status === "failed");
+  const hasDone = finalNodes.some((n) => n.status === "done");
+  const hasSkipped = finalNodes.some((n) => n.status === "skipped");
+  const baseStatus = fillReportStatus(reports, outcome);
+  const status: F.FillRunReport["status"] =
+    outcome === "rolled_back"
+      ? "cancelled"
+      : outcome === "unknown"
+        ? "partial"
+        : hasFailed && !hasDone && acc.nodes + acc.edges === 0
+          ? "failed"
+          : hasSkipped || hasFailed
+            ? "partial"
+            : baseStatus;
   const counters = finalNodes.reduce((sum, n) => FP.sumCounters(sum, n.counters), FP.zeroCounters());
   const sources: readonly F.FillSourceRevision[] = acc.sha
     ? [
@@ -490,6 +628,17 @@ export function createFillService(rt: FillRt) {
       kinds?: readonly string[],
       requiredOwners?: Readonly<Record<string, string>>,
     ) => FP.buildPlan(ordered(workspaceId), active(), ids, kinds, requiredOwners, Boolean(rt.ai)),
+    planAsync: async (
+      ids?: readonly string[],
+      workspaceId?: string,
+      kinds?: readonly string[],
+      source?: F.FillSource,
+      signal: AbortSignal = rt.lifecycle,
+      inv?: Operations["invoke"],
+    ) => {
+      const s = mkState(rt, AbortSignal.any([rt.lifecycle, signal]), undefined, inv);
+      return (await preparePlan(rt, s, workspaceId, ids, kinds, source)).plan;
+    },
     run: (i: F.FillRunInput, s: AbortSignal) => runP(i, s),
     runWithPrincipal: runP,
     status: (gid: string) =>

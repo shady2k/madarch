@@ -52,6 +52,7 @@ export async function runAgentFill<R>(
   p: F.FillAgentProducer,
   i: F.FillRunInput,
   fn: (b: F.FillBatch, sg: AbortSignal) => Promise<R>,
+  sessionId?: string,
 ) {
   const { rp, inv } = requireScoped(s);
   if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
@@ -72,6 +73,7 @@ export async function runAgentFill<R>(
   });
   const open = {
     runId: rp.runId,
+    ...(sessionId ? { sessionId } : {}),
     automationId: rp.automationId,
     goal: sess.task.instructions,
     context: { initialMessage: sess.task.initialMessage },

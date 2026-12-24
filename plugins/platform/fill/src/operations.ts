@@ -21,8 +21,18 @@ const cList = (v: unknown, k: string) =>
 const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
 const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
   Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
-const parsePlan = (i: unknown) =>
-  i === undefined ? {} : isRec(i) ? pick(i, ["producers", "kinds"], cList) : bad("input");
+const parsePlan = (
+  i: unknown,
+  sourceRoot?: string,
+): { producers?: readonly string[]; kinds?: readonly string[]; source?: F.FillSource } => {
+  if (i === undefined) return {};
+  if (!isRec(i)) bad("input");
+  const r = i as Rec;
+  return {
+    ...pick(r, ["producers", "kinds"], cList),
+    ...(r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
+  };
+};
 function parseSource(source: unknown, root?: string): F.FillSource {
   if (!isRec(source) || source.id === undefined) return sourceInput(source, root, cStr, cList);
   return {
@@ -137,8 +147,8 @@ export function buildFillProvider(
       FILL_LOC.plan,
       planSchema,
       (r, c) => {
-        const p = parsePlan(r);
-        return svc.plan(p.producers, c.workspaceId, p.kinds);
+        const p = parsePlan(r, sourceRoot);
+        return svc.planAsync(p.producers, c.workspaceId, p.kinds, p.source, c.signal, c.scopedInvoke ?? c.invoke);
       },
       true,
     ),
