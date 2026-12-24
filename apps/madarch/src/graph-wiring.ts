@@ -234,10 +234,18 @@ function makeEventAccessors(
   getEnabled: () => (ws: string, id: string) => boolean,
   eventRegistry?: () => readonly ManifestEvent[],
 ) {
+  const topicSets = new WeakMap<readonly ManifestEvent[], ReadonlySet<string>>();
+  const topicSetFor = (events: readonly ManifestEvent[]): ReadonlySet<string> => {
+    let set = topicSets.get(events);
+    if (!set) {
+      set = new Set(events.map((item) => item.topic));
+      topicSets.set(events, set);
+    }
+    return set;
+  };
   const catalog = (workspaceId?: string) =>
     enabledEventCatalog(host, catalogRef, getEnabled(), eventRegistry, workspaceId);
-  const isRegistered = (topic: string) =>
-    allRegisteredEvents(catalogRef, eventRegistry).some((item) => item.topic === topic);
+  const isRegistered = (topic: string) => topicSetFor(allRegisteredEvents(catalogRef, eventRegistry)).has(topic);
   return { catalog, isRegistered };
 }
 function createRuntimeOps(

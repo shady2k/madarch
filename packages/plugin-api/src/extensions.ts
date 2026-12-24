@@ -162,7 +162,10 @@ export function manifestEvents(
     const exts = manifest.provides.flatMap((cap) => cap.extensions ?? []);
     for (const ext of exts) {
       const event = toManifestEvent(manifest.id, ext);
-      if (event && !seen.has(event.topic)) seen.set(event.topic, event);
+      if (!event) continue;
+      const existing = seen.get(event.topic);
+      if (existing) throw new Error(`Duplicate event topic: ${event.topic} (${existing.owner}, ${event.owner})`);
+      seen.set(event.topic, event);
     }
   }
   return Object.freeze([...seen.values()].sort((a, b) => a.topic.localeCompare(b.topic)));

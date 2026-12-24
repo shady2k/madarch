@@ -1,4 +1,4 @@
-import { manifestEvents, type Plugin, type ServiceToken } from "@madarch/plugin-api";
+import { manifestEvents, type ManifestEvent, type Plugin, type ServiceToken } from "@madarch/plugin-api";
 import {
   Lifecycle,
   admitPlugin,
@@ -15,18 +15,19 @@ import type { Tracer } from "./tracing.ts";
 interface Generation {
   lifecycle: Lifecycle;
   plugins: readonly AdmittedPlugin[];
+  events: readonly ManifestEvent[];
   plans: Map<string, string>;
   users: number;
   published?: boolean;
   drained?: () => void;
 }
-function plans(plugins: readonly AdmittedPlugin[]): Map<string, string> {
+function createGen(lifecycle: Lifecycle, plugins: readonly AdmittedPlugin[]): Generation {
   const result = new Map<string, string>();
   for (const { plugin, caps } of plugins) {
     if (result.has(caps.id)) throw new Error("Duplicate plugin ID");
     result.set(caps.id, JSON.stringify(validatedMigrations(plugin).map(({ id, checksum }) => [id, checksum])));
   }
-  return result;
+  return { lifecycle, plugins, events: manifestEvents(plugins.map((p) => p.manifest)), plans: result, users: 0 };
 }
 function stagedPlugins(plugins: readonly AdmittedPlugin[], target: AdmittedPlugin, restore: boolean): Set<string> {
   const affected = new Set([target.caps.id]),
@@ -68,7 +69,7 @@ export class Activation {
     const logs: Observability["subscribeWhen"] = (l, active) =>
       this.subscribeWhen(l, () => !this.closed && this.logReady === true && active());
     const lifecycle = new Lifecycle(this.tracing, logs);
-    const generation: Generation = { lifecycle, plugins: admitted, plans: plans(admitted), users: 0 };
+    const generation = createGen(lifecycle, admitted);
     this.current = generation;
     await generation.lifecycle.start(admitted, this.applied);
     lifecycle.publish();
@@ -82,8 +83,8 @@ export class Activation {
   plugins(view?: "candidate") {
     return (view === "candidate" ? this.candidate : this.current)?.lifecycle.plugins() ?? [];
   }
-  manifests = () => (this.current?.published ? this.current.plugins.map(({ manifest }) => manifest) : []);
-  events = () => (this.current?.published ? manifestEvents(this.manifests()) : []);
+  manifests = () => (this.current?.published && !this.closed ? this.current.plugins.map((p) => p.manifest) : []);
+  events = () => (this.current?.published && !this.closed ? this.current.events : []);
   hasService(name: Capability): boolean {
     return !this.closed && Boolean(this.current?.lifecycle.has(name));
   }
@@ -125,9 +126,9 @@ export class Activation {
     this.verifyPlugins(old, incoming, plugins);
     validateGraph(plugins);
     const affected = stagedPlugins(plugins, incoming, recovery && !old.lifecycle.ready());
-    const nextPlans = plans(plugins);
-    for (const [id, plan] of nextPlans) if (plan !== old.plans.get(id)) throw new Error("Incompatible migrations");
-    const candidate: Generation = { lifecycle: old.lifecycle.fork(affected), plugins, plans: nextPlans, users: 0 };
+    const candidate = createGen(old.lifecycle.fork(affected), plugins);
+    for (const [id, plan] of candidate.plans)
+      if (plan !== old.plans.get(id)) throw new Error("Incompatible migrations");
     this.candidate = candidate;
     try {
       await candidate.lifecycle.start(

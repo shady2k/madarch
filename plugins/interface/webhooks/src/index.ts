@@ -136,7 +136,7 @@ const WEBHOOK_EVENTS = [
     slot: "event",
     id: "webhook.received",
     description: "An inbound webhook delivery was received",
-    triggerable: true,
+    triggerable: false,
     locales: {
       en: { title: "Webhook received", description: "An inbound webhook delivery was received" },
       ru: { title: "Получен вебхук" },

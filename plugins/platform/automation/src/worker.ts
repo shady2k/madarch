@@ -103,6 +103,8 @@ function finish({ broker, context }: Worker, run: AutomationRun, status: Automat
 
 async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal): Promise<void> {
   if (!w.translate) return;
+  const sourceTopic = job.event.sourceTopic;
+  if (w.broker.eventAvailable && (!sourceTopic || !w.broker.eventAvailable(sourceTopic, job.event.workspaceId))) return;
   await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
 }
 

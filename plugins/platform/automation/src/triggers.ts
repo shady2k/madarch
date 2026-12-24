@@ -133,6 +133,7 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
       id: JSON.stringify(["translation", d.event.id]),
       workspaceId: d.event.workspaceId,
       topic: TRANSLATION_RUN,
+      sourceTopic: d.event.topic,
       payload: d.event.payload,
       ...(d.event.cause && { cause: d.event.cause }),
     },

@@ -54,7 +54,7 @@ void test("storage and webhooks plugins declare their emitted events in manifest
     journal: true,
     workspaceEnabled: () => true,
   }).manifest.provides.flatMap((c) => c.extensions ?? []);
-  assert.ok(webhookEvents.some((e) => e.slot === "event" && e.id === "webhook.received" && e.triggerable === true));
+  assert.ok(webhookEvents.some((e) => e.slot === "event" && e.id === "webhook.received" && e.triggerable === false));
 });
 
 void test("withAutostartStatus preserves enabled=true and marks blocked when event is missing or non-triggerable", () => {
@@ -140,6 +140,45 @@ void test("kernel.events() and manifests() stay empty until activation completes
   } finally {
     await kernel.stop();
   }
+  assert.deepEqual(kernel.manifests(), []);
+  assert.deepEqual(kernel.events(), []);
+});
+
+void test("duplicate event topics across plugins fail kernel activation", async () => {
+  const svcA = { name: "ev-a", version: "1.0.0" };
+  const svcB = { name: "ev-b", version: "1.0.0" };
+  const pluginA: Plugin = {
+    manifest: {
+      id: "ev-a",
+      version: "0.1.0",
+      requires: [],
+      provides: [{ ...svcA, extensions: [evExt("shared.topic", "A")] }],
+    },
+    setup(ctx) {
+      ctx.provide(svcA, "a");
+    },
+  };
+  const pluginB: Plugin = {
+    manifest: {
+      id: "ev-b",
+      version: "0.1.0",
+      requires: [],
+      provides: [{ ...svcB, extensions: [evExt("shared.topic", "B")] }],
+    },
+    setup(ctx) {
+      ctx.provide(svcB, "b");
+    },
+  };
+  const kernel = createKernel({
+    plugins: [pluginA, pluginB],
+    grants: {
+      "ev-a": { provide: [{ ...svcA, extensions: [evExt("shared.topic", "A")] }] },
+      "ev-b": { provide: [{ ...svcB, extensions: [evExt("shared.topic", "B")] }] },
+    },
+  });
+  await assert.rejects(kernel.start(), /Duplicate event topic: shared\.topic/);
+  assert.deepEqual(kernel.events(), []);
+  await kernel.stop();
 });
 
 void test("stageAutomationEvents fails closed when registry is missing or topic is unregistered", async () => {
@@ -281,4 +320,38 @@ void test("automation delivery and execution re-check event availability per wor
   ac.abort();
   assert.equal(executed, false);
   assert.equal(finishedStatus, "skipped");
+});
+
+void test("deferred translation.run preserves sourceTopic and skips when revoked before execution", async () => {
+  const { rule, queuedRun, enqueued, broker, getConsumer } = makeWorkerFixtures();
+  const store = makeMockStore(rule, queuedRun, () => undefined);
+  let allowed = true;
+  const eventAvailable = (topic: string, ws?: string) => allowed && topic === "entity.created" && ws === "ws-a";
+  const delivery: Delivery = {
+    channel: "automation",
+    subscriptionId: "translation.event",
+    event: { id: "ev-tr-1", workspaceId: "ws-a", topic: "entity.created", payload: { kind: "node" } },
+  };
+  const ac = new AbortController();
+  await dispatchTrigger({ store, queue: broker, translations: true, eventAvailable }, delivery, ac.signal);
+  assert.equal(enqueued.length, 1);
+  const queuedTranslation = enqueued[0];
+  assert.ok(queuedTranslation);
+  assert.equal(queuedTranslation.event.sourceTopic, "entity.created");
+
+  allowed = false;
+  let translated = false;
+  const scoped = { invoke: () => Promise.resolve({ outcome: "committed" }) } as never;
+  startWorker(
+    makeWorkerCtx(ac.signal),
+    { store, queue: broker, eventAvailable },
+    undefined,
+    scoped,
+    () => ((translated = true), Promise.resolve("completed")),
+  );
+  const consumer = getConsumer();
+  assert.ok(consumer);
+  await consumer(queuedTranslation, ac.signal, 0);
+  ac.abort();
+  assert.equal(translated, false);
 });

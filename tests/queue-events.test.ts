@@ -113,3 +113,28 @@ void test("duplicate event registration throws and eventsFromManifest extracts d
   assert.equal(first.triggerable, true);
   assert.equal(first.locales.ru?.title, "Пример создан");
 });
+
+void test("createEventService reads kernel eventRegistry directly without manual registerEvent", async () => {
+  const { wrapped, drain, getConsumer } = captureQueue();
+  let active = [updatedDef];
+  const service = createEventService(wrapped, undefined, () => active);
+  const delivered: string[] = [];
+  service.subscribe({ workspaceId: "alpha", topic: "updated", id: "sub-reg" }, (event) => {
+    delivered.push(event.id);
+    return Promise.resolve();
+  });
+  assert.throws(() => service.registerEvent(updatedDef), /Duplicate event topic: updated/);
+  const ev = { workspaceId: "alpha", topic: "updated", id: "ev-reg", payload: null };
+  await service.emit(ev);
+  await drain();
+  assert.deepEqual(delivered, ["ev-reg"]);
+
+  active = [];
+  assert.deepEqual(service.listEvents(), []);
+  const consumer = getConsumer();
+  assert.ok(consumer);
+  await assert.rejects(
+    () => consumer({ channel: "events", subscriptionId: "sub-reg", event: ev }, new AbortController().signal, 0),
+    /Unregistered event topic: updated/,
+  );
+});

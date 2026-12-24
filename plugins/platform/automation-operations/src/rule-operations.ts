@@ -8,10 +8,17 @@ import { parseId, parseSchedulePreview } from "./rule-input.ts";
 export type EventCatalogEntry = Readonly<{ topic: string; triggerable: boolean }>;
 export type ResolveEventCatalog = () => readonly EventCatalogEntry[];
 
-export function withAutostartStatus(rule: A.AutomationRule, eventCatalog?: ResolveEventCatalog): A.AutomationRule {
-  if (!eventCatalog || !("topic" in rule.trigger)) return rule;
+const indexEventCatalog = (eventCatalog?: ResolveEventCatalog): ReadonlyMap<string, EventCatalogEntry> | undefined =>
+  eventCatalog ? new Map(eventCatalog().map((item) => [item.topic, item])) : undefined;
+
+export function withAutostartStatus(
+  rule: A.AutomationRule,
+  eventCatalog?: ResolveEventCatalog,
+  byTopic?: ReadonlyMap<string, EventCatalogEntry>,
+): A.AutomationRule {
+  if ((!eventCatalog && !byTopic) || !("topic" in rule.trigger)) return rule;
   const topic = rule.trigger.topic;
-  const entry = eventCatalog().find((item) => item.topic === topic);
+  const entry = (byTopic ?? indexEventCatalog(eventCatalog))?.get(topic);
   if (!entry)
     return {
       ...rule,
@@ -37,9 +44,11 @@ export function visibleRun({ audit, trigger, safeParams: _safeParams, ...run }: 
 }
 export function reads(store: A.AutomationStore, eventCatalog?: ResolveEventCatalog): readonly O.OperationSpec[] {
   return [
-    listOp("automation.rule.list", "List automation rules", AUTO_LOC.ruleList, async (ctx) => ({
-      items: (await store.listRules(ctx.workspaceId, ctx.signal)).map((rule) => withAutostartStatus(rule, eventCatalog)),
-    })),
+    listOp("automation.rule.list", "List automation rules", AUTO_LOC.ruleList, async (ctx) => {
+      const byTopic = indexEventCatalog(eventCatalog);
+      const rules = await store.listRules(ctx.workspaceId, ctx.signal);
+      return { items: rules.map((rule) => withAutostartStatus(rule, eventCatalog, byTopic)) };
+    }),
     operation(
       "automation.rule.get",
       "Read an automation rule",
