@@ -188,22 +188,14 @@ function useHomeData(context: UiComponentContext, config: ReturnType<typeof pars
     const scoped = { ...context, signal: AbortSignal.any([signal, controller.signal]) };
     let live: ReturnType<typeof record>;
     let generation = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     async function update() {
       const current = ++generation;
-      clearTimeout(timer);
       const [next, fill] = await Promise.all([
         loadHome(scoped, config, live),
         has(scoped, "fill.status") ? invoke("fill.status", {}, scoped.signal).catch(() => null) : null,
       ]);
       if (scoped.signal.aborted || current !== generation) return;
       save({ data: next, running: record(fill)?.running === true });
-      if (next.empty && !live) {
-        timer = setTimeout(() => {
-          void update();
-        }, 2_000);
-        if (typeof timer === "object") timer.unref();
-      }
     }
     const off = context.subscribeEvent?.("graph.counts.live", "1.0.0", (payload) => {
       const event = record(payload);
@@ -211,11 +203,14 @@ function useHomeData(context: UiComponentContext, config: ReturnType<typeof pars
       live = record(event.counts);
       if (live) void update();
     });
+    const offFill = context.subscribeEvent?.("fill.changed", "1.0.0", () => {
+      void update();
+    });
     void update();
     return () => {
+      offFill?.();
       off?.();
       controller.abort();
-      clearTimeout(timer);
     };
   }, [context, config, invoke, signal]);
   return state;

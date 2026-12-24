@@ -87,6 +87,11 @@ const fillMetadata = ({ producerIds, fillSource }: ReturnType<typeof buildFillWi
   fillSource,
 });
 
+function legacyGraphOwners() {
+  const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
+  return new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]);
+}
+
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -96,7 +101,6 @@ function buildGraphWiring(
   isEventRegistered?: (topic: string) => boolean,
   live = false,
 ) {
-  const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
   const entities = mergeEntityWiring(
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
@@ -108,6 +112,7 @@ function buildGraphWiring(
     progressiveReadToolSchemas(),
     start.workspace.contentLanguage,
     enabled,
+    live,
   );
   const sw = storageWiring(mode === "postgres", isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
@@ -124,7 +129,7 @@ function buildGraphWiring(
     },
     opReads: [...sw.opReads, graphOperations, ...entities.opReads],
     ...fillMetadata(fill),
-    legacyOwners: new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]),
+    legacyOwners: legacyGraphOwners(),
   };
 }
 

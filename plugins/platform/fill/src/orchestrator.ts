@@ -14,6 +14,7 @@ type ResolveSrc = (
   workspace: string,
 ) => Promise<SourceSnapshot>;
 type FillRt = AgentRt & {
+  changed?: ((workspaceId: string) => Promise<void>) | undefined;
   ops: Operations;
   producers: readonly FP.AnyProducer[];
   lifecycle: AbortSignal;
@@ -197,6 +198,7 @@ export function createFillService(rt: FillRt) {
     const st = states.get(input.scope.graphId) ?? { running: 0, runs: 0 };
     states.set(input.scope.graphId, st);
     st.running += 1;
+    void rt.changed?.(input.scope.graphId).catch(() => {});
     try {
       const id = rp?.runId ?? input.requestId ?? `fill-${crypto.randomUUID()}`;
       const rep = await executeRun(rt, input, id, AbortSignal.any([rt.lifecycle, signal]), rp, inv);
@@ -204,6 +206,7 @@ export function createFillService(rt: FillRt) {
       return rep;
     } finally {
       st.running -= 1;
+      void rt.changed?.(input.scope.graphId).catch(() => {});
     }
   }
   return {

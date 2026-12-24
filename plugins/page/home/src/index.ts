@@ -20,6 +20,7 @@ function withCounts(view: ReturnType<ReturnType<typeof uiPlugin>["withNodeProps"
     name: "events",
     version: "1.0.0",
     extensions: [
+      { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
       {
         slot: "event.subscription",
         id: "graph.committed",
