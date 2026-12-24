@@ -1,3 +1,4 @@
+export { OBJECT_LIST_LAYOUT } from "./types.ts";
 export type {
   BlockRef,
   FieldRule,
@@ -6,6 +7,7 @@ export type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  RelationScope,
   Region,
 } from "./types.ts";
 export type {

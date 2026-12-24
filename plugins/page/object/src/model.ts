@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import {
   extractBodyFields,
   extractFieldRules,
@@ -43,6 +44,9 @@ function buildSchema(
     kind: ref.entityKind,
     titleField,
     fieldRules,
+    ...(Array.isArray(schemaRaw.key)
+      ? { keyFields: schemaRaw.key.filter((key): key is string => typeof key === "string") }
+      : {}),
     bodyFields,
     acceptsBlocks,
     ...presentationExtras(id.presentation),
@@ -51,7 +55,7 @@ function buildSchema(
 
 function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
   const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
-  return typeof hit === "string" ? hit.trim() : fallback;
+  return recordTitle("page.object", hit, fallback);
 }
 
 function extractProperties(
@@ -101,6 +105,7 @@ export interface LoadedObjectModel {
   readonly outgoing: unknown;
   readonly incoming: unknown;
   readonly translation: ObjectTranslationState;
+  readonly sourceOperation?: string;
 }
 
 function selfEmbed(
@@ -124,6 +129,17 @@ function selfEmbed(
   ];
 }
 
+function resolveDisplayTitle(
+  context: UiComponentContext,
+  sourceOperation: unknown,
+  entity: Readonly<Record<string, unknown>>,
+  titleField: string,
+  fallback: string,
+): string {
+  const source = context.operations.find((op) => op.name === sourceOperation);
+  return source?.collection?.label ?? extractTitle(entity, titleField, fallback);
+}
+
 function assembleModel(
   context: UiComponentContext,
   binding: UiObjectBinding,
@@ -140,7 +156,9 @@ function assembleModel(
   const { schema, entity, rawSchema, dObj } = parsed;
   const rawRev = entity["version"];
   const revision = typeof rawRev === "number" && Number.isFinite(rawRev) ? rawRev : 0;
+  const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
   return {
+    ...(typeof source === "string" ? { sourceOperation: source } : {}),
     binding,
     prefix: binding.detail.operation.replace(/\.get$/, ""),
     rawEntity: entity,
@@ -153,7 +171,7 @@ function assembleModel(
       owner: binding.owner,
       revision,
       schema,
-      title: extractTitle(tr.displayEntity, schema.titleField, ref.id),
+      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
       body: [...fieldBodyItems(tr.displayEntity, schema), ...blockItems, ...selfEmbed(context, ref, schema, entity)],
       relations: parseRelations(dObj, binding.detail, context.operations),

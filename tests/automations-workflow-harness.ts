@@ -13,6 +13,10 @@ import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import DefinitionList from "../plugins/ui/definition-list/src/browser.tsx";
+import LogViewer from "../plugins/ui/log-viewer/src/browser.tsx";
+import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
@@ -21,6 +25,7 @@ import Header from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -52,6 +57,10 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: Badge, framework: "react" as const }],
     ["ui.button", { render: Button, framework: "react" as const }],
     ["ui.card", { render: Card, framework: "react" as const }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" as const }],
+    ["ui.definition-list", { render: DefinitionList, framework: "react" as const }],
+    ["ui.log-viewer", { render: LogViewer, framework: "react" as const }],
+    ["ui.dialog", { render: Dialog, framework: "react" as const }],
     ["ui.choice-menu", { render: ChoiceStub, framework: "react" as const }],
     ["ui.field-label", { render: Form, framework: "react" as const }],
     ["ui.filter-bar", { render: FilterBar, framework: "react" as const }],
@@ -62,6 +71,7 @@ const lookup = createComponentLookup(
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
     ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
+    ["ui.table", { render: Table, framework: "react" as const }],
   ]),
 );
 

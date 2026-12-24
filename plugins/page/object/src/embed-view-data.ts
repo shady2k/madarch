@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
   record,
   type ObjectRef,
+  type RelationScope,
   type RowsResult,
   type UiComponentContext,
   type UiIntentKind,
@@ -59,22 +60,26 @@ export function findRoleOps(context: UiComponentContext, sourceKind: string) {
   };
 }
 
-const BASE_INTENTS = new Set<UiIntentKind>(["open", "search", "page", "preview", "about"]);
+const BASE_INTENTS: readonly UiIntentKind[] = ["open", "search", "page", "preview"];
 
-export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIntentKind[] => [
-  ...BASE_INTENTS,
-  ...(hasViews ? (["select-view"] as const) : []),
-  ...(hasSave ? (["save-as"] as const) : []),
-];
+export function buildAllowed(hasViews: boolean, hasSave: boolean, hasAbout = true): readonly UiIntentKind[] {
+  const intents = new Set<UiIntentKind>(BASE_INTENTS);
+  if (hasAbout) intents.add("about");
+  if (hasViews) intents.add("select-view");
+  if (hasSave) intents.add("save-as");
+  return [...intents];
+}
 
 interface EmbedDataArgs {
   readonly context: UiComponentContext;
+  readonly list?: boolean | undefined;
   readonly source: ObjectRef;
-  readonly contextRef?: ObjectRef;
-  readonly initialView?: ObjectRef;
+  readonly contextRef?: ObjectRef | undefined;
+  readonly initialView?: ObjectRef | undefined;
+  readonly relationScope?: RelationScope | undefined;
   readonly initialSettings?: ViewSpec | undefined;
   readonly rowsOpName: string;
-  readonly viewsOpName?: string;
+  readonly viewsOpName?: string | undefined;
 }
 
 interface LoadResult {
@@ -99,6 +104,7 @@ function fetchEmbedCycle(
     limit,
     ...(q.settings ? { settings: q.settings } : {}),
     ...(p.contextRef ? { contextRef: p.contextRef } : {}),
+    ...(p.relationScope ? { relationScope: p.relationScope } : {}),
   };
   return Promise.all([loadViews, p.context.invoke(p.rowsOpName, rowsInput, signal)]).then(
     ([views, raw]) => ({
@@ -110,21 +116,62 @@ function fetchEmbedCycle(
   );
 }
 
-export function useEmbedData(p: EmbedDataArgs) {
-  const [query, setQuery] = useState<EmbedQueryState>(() => ({
+function initialEmbedQuery(p: EmbedDataArgs, viewKey: string | undefined): EmbedQueryState {
+  const saved =
+    p.list && p.context.tabState?.collection?.viewKey === viewKey ? p.context.tabState?.collection : undefined;
+  return {
     search: "",
     offset: 0,
+    tick: 0,
     ...(p.initialView ? { active: p.initialView } : {}),
     ...(p.initialSettings ? { settings: p.initialSettings } : {}),
-    tick: 0,
-  }));
+    ...saved,
+  };
+}
+
+function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string | undefined, data: RowsResult | null) {
+  const initialQuery = useRef(query);
+  const { setTabState, scroll } = p.context;
+  const saved = p.context.tabState?.collection;
+  const restoreTop = useRef(p.list && saved?.viewKey === viewKey ? saved?.scrollTop : undefined);
+  const remember = (scrollTop?: number) => {
+    if (!p.list) return;
+    const { search, offset, settings, active } = query;
+    setTabState?.({
+      collection: {
+        search,
+        offset,
+        ...(scrollTop !== undefined ? { scrollTop } : {}),
+        ...(viewKey ? { viewKey } : {}),
+        ...(settings ? { settings } : {}),
+        ...(active ? { active } : {}),
+      },
+    });
+  };
+  const persist = useEffectEvent(() => {
+    remember();
+  });
+  useEffect(() => {
+    if (query !== initialQuery.current) persist();
+  }, [query]);
+  useLayoutEffect(() => {
+    if (!data || restoreTop.current === undefined || !scroll) return;
+    scroll.to(restoreTop.current);
+    restoreTop.current = undefined;
+  }, [data, scroll]);
+  return () => {
+    remember(scroll?.top());
+  };
+}
+
+function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
   const [res, setRes] = useState<LoadResult>({ views: [], data: null, error: null });
   const [busy, setBusy] = useState(true);
   const limit = 25;
-
+  const { invoke, signal: contextSignal } = p.context;
   useEffect(() => {
     const ctrl = new AbortController();
-    const signal = AbortSignal.any([p.context.signal, ctrl.signal]);
+    const signal = AbortSignal.any([contextSignal, ctrl.signal]);
     setBusy(true);
     void fetchEmbedCycle(p, query, limit, signal).then((next) => {
       if (!signal.aborted) {
@@ -135,13 +182,22 @@ export function useEmbedData(p: EmbedDataArgs) {
     return () => {
       ctrl.abort();
     };
-  }, [p.context, p.source.entityKind, p.source.id, p.contextRef?.id, p.rowsOpName, p.viewsOpName, query]);
+  }, [invoke, contextSignal, p.source.id, p.contextRef?.id, p.relationScope, p.rowsOpName, p.viewsOpName, query]);
 
+  return { ...res, busy, limit };
+}
+
+export function useEmbedData(p: EmbedDataArgs) {
+  const target = p.context.activeTarget;
+  const viewKey = target?.kind === "object" ? target.view : undefined;
+  const [query, setQuery] = useState(() => initialEmbedQuery(p, viewKey));
+  const rows = useEmbedRows(p, query);
+  const rememberPosition = useListState(p, query, viewKey, rows.data);
   const patch = useCallback((next: Partial<EmbedQueryState>) => {
     setQuery((prev) => ({ ...prev, ...next }));
   }, []);
   const reload = useCallback(() => {
     setQuery((prev) => ({ ...prev, tick: prev.tick + 1 }));
   }, []);
-  return { query, patch, reload, ...res, busy, limit };
+  return { query, patch, reload, rememberPosition, ...rows };
 }

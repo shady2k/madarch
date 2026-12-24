@@ -1,6 +1,24 @@
-import type { OperationContext, OperationProvider, OperationSchema, OperationSpec } from "@madarch/contract-operations";
-import { connectSchema, disconnectSchema, emptySchema } from "./fill.operation-schemas.ts";
+import {
+  PublicOperationError,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSchema,
+  type OperationSpec,
+} from "@madarch/contract-operations";
+import { connectSchema, disconnectSchema, emptySchema, foldersSchema } from "./fill.operation-schemas.ts";
 import type { SourceConnection, SourceConnector, SourceSelection } from "@madarch/contract-source";
+
+export interface SourceFolderEntry {
+  readonly name: string;
+  readonly path: string;
+}
+
+export interface SourceFolderListing {
+  readonly path: string | null;
+  readonly parent: string | null;
+  readonly roots: readonly string[];
+  readonly items: readonly SourceFolderEntry[];
+}
 
 export interface ConnectionOptions {
   readonly cachePath: (workspace: string, source: string) => string;
@@ -9,6 +27,7 @@ export interface ConnectionOptions {
     update(workspace: string, change: (items: readonly unknown[]) => readonly unknown[]): void;
   };
   readonly enabled: (workspace: string, type: string) => boolean;
+  readonly folders?: (path: string | undefined, signal: AbortSignal) => Promise<SourceFolderListing>;
 }
 
 function list(options: ConnectionOptions, workspace: string): readonly SourceConnection[] {
@@ -47,13 +66,13 @@ function op(
 }
 function direct(ctx: OperationContext) {
   ctx.signal.throwIfAborted();
-  if (ctx.runPrincipal) throw new Error("Managing sources requires direct workspace access");
+  if (ctx.runPrincipal) throw new PublicOperationError("access_denied");
 }
 
 export function createConnections(options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>) {
   const available = (workspace: string, type: string) => {
     const connector = options.enabled(workspace, type) && connectors.get(type);
-    if (!connector) throw new Error("Source type unavailable");
+    if (!connector) throw new PublicOperationError("access_denied");
     return connector;
   };
   function find(workspace: string, id: string) {
@@ -92,6 +111,7 @@ function connectWith(
     const id = crypto.randomUUID();
     const cache = options.cachePath(workspace, id);
     const location = input.location.trim();
+    if (!location) throw new PublicOperationError("validation");
     let type = input.type;
     let connector = available(workspace, type);
     try {
@@ -106,10 +126,10 @@ function connectWith(
       const source = { id, type, location, inspection };
       options.store.update(workspace, (items) => [...items, source]);
       return { outcome: "committed", value: publicItem(source, connectors) };
-    } catch {
-      await connector.remove(cache);
+    } catch (error) {
+      await connector.remove(cache).catch(() => undefined);
       signal.throwIfAborted();
-      throw new Error("Cannot access source");
+      throw error;
     }
   }
   return connect;
@@ -124,14 +144,7 @@ function providerFor(
     owner: "connections",
     prefix: "connections",
     operations: [
-      op(
-        "connections.list",
-        "List connected sources",
-        "Список подключённых источников",
-        emptySchema,
-        "read",
-        (_input, ctx) => Promise.resolve({ items: publicItems(options, connectors, ctx.workspaceId) }),
-      ),
+      listOperation(options, connectors),
       op("connections.types", "List source types", "Список типов источников", emptySchema, "read", (_input, ctx) =>
         Promise.resolve({
           items: [...connectors]
@@ -151,8 +164,35 @@ function providerFor(
         "write",
         removeHandler(remove),
       ),
+      foldersOperation(options),
     ],
   };
+}
+
+function listOperation(options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>): OperationSpec {
+  return op(
+    "connections.list",
+    "List connected sources",
+    "Список подключённых источников",
+    emptySchema,
+    "read",
+    (_input, ctx) => Promise.resolve({ items: publicItems(options, connectors, ctx.workspaceId) }),
+  );
+}
+
+function foldersOperation(options: ConnectionOptions): OperationSpec {
+  return op(
+    "connections.folders",
+    "List allowed source folders",
+    "Список разрешённых папок источников",
+    foldersSchema,
+    "read",
+    (input, ctx) => {
+      direct(ctx);
+      if (!options.folders) throw new PublicOperationError("access_denied");
+      return options.folders((input as { path?: string }).path, ctx.signal);
+    },
+  );
 }
 
 function removeHandler(remove: (workspace: string, id: string) => Promise<void>): OperationSpec["handler"] {

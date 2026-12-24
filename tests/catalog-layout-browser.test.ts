@@ -20,8 +20,8 @@ function contrastRatio(a: string, b: string): number {
 async function measureActionLinkContrast(page: CdpPage, theme: "light" | "dark"): Promise<number> {
   const res = await page.evalJs<{ color: string; bg: string; href: string; cls: string }>(`(() => {
     document.documentElement.dataset.theme = ${JSON.stringify(theme)};
-    const link = document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]");
-    if (!link) throw new Error("catalog action link button not found in sheet");
+    const link = document.querySelector(".cat-preview a.ui-button[href]");
+    if (!link) throw new Error("catalog action link button not found on type page");
     const s = getComputedStyle(link);
     return { color: s.color, bg: s.backgroundColor, href: link.getAttribute("href") || "", cls: link.className };
   })()`);
@@ -47,34 +47,26 @@ async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
   await page.clickPoint(pt.x, pt.y);
 }
 
-async function assertFocusReturned(page: CdpPage, label: string): Promise<void> {
-  await page.waitFor(
-    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`,
-    3_000,
-  );
-  const focused = await page.evalJs<boolean>(
-    `document.activeElement === document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`,
-  );
-  assert.equal(focused, true, `expected focus to return to About type button after ${label}`);
-}
-
 const retentionNotesExpr = `(document.querySelector(".cat-page").textContent ?? "").split("records and relationships are kept").length - 1`;
 
 async function assertRetentionNotes(page: CdpPage, expected: number): Promise<void> {
   assert.equal(await page.evalJs<number>(retentionNotesExpr), expected, `retention notices: ${String(expected)}`);
 }
 
+type CatalogLayout = {
+  menuVisible: boolean;
+  toggleVisible: boolean;
+  toggleOnFilterRow: boolean;
+  sideBySide: boolean;
+  completeRows: number;
+  firstRowHeight: number;
+  controlHeights: { toggle: number; search: number; status: number };
+  overflow: boolean;
+  fonts: string[];
+};
+
 async function readCatalogLayout(page: CdpPage) {
-  return page.evalJs<{
-    menuVisible: boolean;
-    toggleVisible: boolean;
-    toggleOnFilterRow: boolean;
-    sideBySide: boolean;
-    completeRows: number;
-    firstRowHeight: number;
-    overflow: boolean;
-    fonts: string[];
-  }>(`(() => {
+  return page.evalJs<CatalogLayout>(`(() => {
     const toggle = document.querySelector("[data-testid='catalog-area-toggle']");
     const menu = document.querySelector("[data-testid='catalog-area-menu']");
     const rows = [...document.querySelectorAll("[data-testid^='catalog-row-']")];
@@ -86,6 +78,7 @@ async function readCatalogLayout(page: CdpPage) {
     const area = menu.getBoundingClientRect();
     const toggleRect = toggle.getBoundingClientRect();
     const search = page.querySelector("input[type=search]").getBoundingClientRect();
+    const status = document.querySelector("[data-testid='catalog-status']").getBoundingClientRect();
     const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily;
     const completeRows = rows.filter((row) => {
       const bounds = row.getBoundingClientRect();
@@ -98,6 +91,11 @@ async function readCatalogLayout(page: CdpPage) {
       sideBySide: Math.abs(area.top - first.top) < 60 && area.right < first.left,
       completeRows,
       firstRowHeight: Math.round(first.height),
+      controlHeights: {
+        toggle: Math.round(toggleRect.height),
+        search: Math.round(search.height),
+        status: Math.round(status.height),
+      },
       overflow: document.documentElement.scrollWidth > innerWidth,
       fonts: [".cat-page h1", ".cat-page li a", ".cat-page input"].map(font),
     };
@@ -109,7 +107,6 @@ async function readMobileRowLayout(page: CdpPage) {
     toggleBesideTitle: boolean;
     descriptionBelowTitle: boolean;
     metaBelowDescription: boolean;
-    metaText: string;
     pinBelowDescription: boolean;
   }>(`(() => {
     const row = document.querySelector("[data-testid^='catalog-row-']");
@@ -117,31 +114,14 @@ async function readMobileRowLayout(page: CdpPage) {
     const title = box(row.children[0]);
     const toggleBtn = box(row.querySelector("[role='switch']"));
     const description = box(row.querySelector("p"));
-    const metaEl = row.children[2];
-    const meta = box(metaEl);
+    const meta = box(row.children[2]);
     const pin = box(row.children[3]);
     const below = (el, base) => Boolean(el && base && el.top >= base.bottom - 1);
     return {
       toggleBesideTitle: Boolean(title && toggleBtn && toggleBtn.left >= title.right && Math.abs(toggleBtn.top - title.top) < 12),
       descriptionBelowTitle: below(description, title),
       metaBelowDescription: below(meta, description),
-      metaText: metaEl?.textContent?.trim() ?? "",
       pinBelowDescription: below(pin, description),
-    };
-  })()`);
-}
-
-async function readMetaLabelState(page: CdpPage) {
-  return page.evalJs<{ descriptionMarginBottom: string; labelVisible: boolean; labelText: string }>(`(() => {
-    const firstRow = document.querySelector("[data-testid^='catalog-row-']");
-    const description = firstRow?.querySelector("p");
-    const labels = [...document.querySelectorAll("[data-testid^='catalog-row-'] span")].filter((el) =>
-      el.textContent?.trim().endsWith("·"),
-    );
-    return {
-      descriptionMarginBottom: description ? getComputedStyle(description).marginBottom : "",
-      labelVisible: labels.some((el) => getComputedStyle(el).display !== "none"),
-      labelText: labels[0]?.textContent?.trim() ?? "",
     };
   })()`);
 }
@@ -158,20 +138,20 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
   assert.match(layout.fonts[0] ?? "", /system-ui/, `${String(width)}px: catalog heading font`);
   assert.equal(new Set(layout.fonts).size, 1, `${String(width)}px: catalog typography ${layout.fonts.join(" / ")}`);
   assert.ok(layout.completeRows > 0, "expected at least one visible catalog row");
-  const metaLabel = await readMetaLabelState(page);
-  assert.equal(metaLabel.descriptionMarginBottom, "0px", `${String(width)}px: row description margin-bottom reset`);
-  assert.equal(metaLabel.labelVisible, width < 768, `${String(width)}px: meta label visibility on narrow width`);
-  if (width < 768) assert.match(metaLabel.labelText, /^(Records|Записи) ·$/, "390px: localized mobile meta label");
   if (width === 1440 && height === 900) {
     assert.equal(layout.firstRowHeight, 53, "1440×900: target catalog row height");
     assert.equal(layout.completeRows, 12, "1440×900: full catalog rows visible");
   }
   if (width === 390) {
+    assert.deepEqual(
+      layout.controlHeights,
+      { toggle: 32, search: 32, status: 32 },
+      "390px: catalog filter controls share the 32px page-control height",
+    );
     const mobile = await readMobileRowLayout(page);
     assert.equal(mobile.toggleBesideTitle, true, "390px: switch stays beside the title");
     assert.equal(mobile.descriptionBelowTitle, true, "390px: description sits below the title");
     assert.equal(mobile.metaBelowDescription, true, "390px: count sits below the description");
-    assert.match(mobile.metaText, /^(Records|Записи) · \d+$/, "390px: visible label sits beside the count");
     assert.equal(mobile.pinBelowDescription, true, "390px: pin sits below the description");
   }
 }
@@ -183,10 +163,13 @@ async function verifyFilterPersistence(page: CdpPage): Promise<void> {
   await page.waitFor(`location.hash.includes("area=tasks")`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-task']"))`);
   const row = `document.querySelector("[data-testid='catalog-row-task']")`;
-  const titleLink = `${row}.querySelector("a")`;
-  const countLink = `${row}.querySelectorAll("a")[1]`;
+  const objectLinks = `${row}.querySelectorAll("a[href^='#object/']")`;
+  const titleLink = `${objectLinks}[0]`;
+  const countLink = `${objectLinks}[1]`;
   const href = await page.evalJs<string>(`${titleLink}.getAttribute("href")`);
   assert.equal(href, await page.evalJs(`${countLink}.getAttribute("href")`));
+  const aboutHref = await page.evalJs<string>(`${row}.querySelector("a[href*='type=task.list']").getAttribute("href")`);
+  assert.ok(aboutHref.startsWith("#catalog?") && aboutHref.includes("type=task.list"), aboutHref);
   for (const link of [titleLink, countLink]) {
     await clickCenter(page, link);
     await page.waitFor(`!document.querySelector(".cat-page") && location.hash === ${JSON.stringify(href)}`);
@@ -198,25 +181,29 @@ async function verifyFilterPersistence(page: CdpPage): Promise<void> {
   await page.evalJs(`sessionStorage.clear();`);
 }
 
-async function assertDesktopSheet(page: CdpPage): Promise<void> {
+async function assertDesktopTypePage(page: CdpPage): Promise<void> {
   await page.setViewport(1284, 900);
-  await page.waitFor(
-    `(() => {
-      const sheet = document.querySelector("[role='dialog']");
-      return Boolean(
-        sheet &&
-          getComputedStyle(sheet).transform === "none" &&
-          sheet.getAnimations().every((a) => a.playState !== "running"),
-      );
-    })()`,
-  );
-  const layout = await page.evalJs<{ width: number; fontSize: string; font: string; sectionFonts: string[] }>(`(() => {
-    const sheet = document.querySelector("[role='dialog']");
-    const title = getComputedStyle(sheet.querySelector("h2"));
-    const sectionFonts = [...sheet.querySelectorAll(".cat-preview h2")].map((h3) => getComputedStyle(h3).fontFamily);
-    return { width: sheet.getBoundingClientRect().width, fontSize: title.fontSize, font: title.fontFamily, sectionFonts };
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="catalog-type-page"]'))`);
+  const layout = await page.evalJs<{
+    width: number;
+    fontSize: string;
+    font: string;
+    sectionFonts: string[];
+    hasDialog: boolean;
+  }>(`(() => {
+    const preview = document.querySelector('[data-testid="catalog-type-page"]');
+    const title = getComputedStyle(preview.querySelector("h1"));
+    const sectionFonts = [...preview.querySelectorAll("h2")].map((h) => getComputedStyle(h).fontFamily);
+    return {
+      width: preview.getBoundingClientRect().width,
+      fontSize: title.fontSize,
+      font: title.fontFamily,
+      sectionFonts,
+      hasDialog: Boolean(document.querySelector("[role='dialog']")),
+    };
   })()`);
-  assert.ok(Math.abs(layout.width - 420) <= 0.5, `expected desktop sheet width ~420px, got ${String(layout.width)}`);
+  assert.equal(layout.hasDialog, false, "type page must not be rendered inside a sheet");
+  assert.ok(layout.width >= 700, `expected full-width type page, got ${String(layout.width)}px`);
   assert.equal(layout.fontSize, "24px");
   assert.match(layout.font, /system/i);
   assert.deepEqual(layout.sectionFonts, [layout.font, layout.font]);
@@ -242,21 +229,19 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   ] as const) {
     await assertCatalogLayout(page, width, height);
   }
-  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`);
-  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview a.ui-button[href]"))`);
-  await assertDesktopSheet(page);
+  const inspect = `document.querySelector("[data-testid='catalog-row-requirement'] a[href*='type=requirement.list']")`;
+  await clickCenter(page, inspect);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="catalog-type-page"]'))`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog']"))`), false);
+  assert.equal(await page.evalJs(`location.hash.includes("type=requirement.list")`), true);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="open-records"]'))`);
+  await assertDesktopTypePage(page);
   assert.ok((await measureActionLinkContrast(page, "light")) >= 15, "light theme action link contrast < 15:1");
   assert.ok((await measureActionLinkContrast(page, "dark")) >= 15, "dark theme action link contrast < 15:1");
-  await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
-  await page.waitFor(`!document.querySelector("[role='dialog']")`);
-  await assertFocusReturned(page, "desktop Close click");
-  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`);
-  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
-  await page.evalJs(
-    `document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }))`,
-  );
-  await page.waitFor(`!document.querySelector("[role='dialog']")`);
-  await assertFocusReturned(page, "desktop Escape");
+  await clickCenter(page, `document.querySelector('[data-testid="catalog-type-page"] [data-testid="trail"] a')`);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="catalog-row-requirement"]'))`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector('[data-testid="catalog-type-page"]'))`), false);
   await verifyFilterPersistence(page);
 }
 
@@ -300,15 +285,21 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   const mark = await page.evalJs<string>(`document.querySelector("[data-testid='nav-brand-mark']")?.textContent || ""`);
   assert.equal(mark, "m·");
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
-  await clickCenter(page, `document.querySelector("[data-testid='catalog-row-requirement'] button[title]")`);
-  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] .cat-preview"))`);
-  const dialogW = await page.evalJs<number>(
-    `Math.round(document.querySelector("[role='dialog']").getBoundingClientRect().width)`,
+  await clickCenter(
+    page,
+    `document.querySelector("[data-testid='catalog-row-requirement'] a[href*='type=requirement.list']")`,
   );
-  assert.ok(dialogW >= 388, `mobile sheet must span viewport width, got ${String(dialogW)}`);
-  await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label]")`);
-  await page.waitFor(`!document.querySelector("[role='dialog']")`);
-  await assertFocusReturned(page, "mobile Close click");
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="catalog-type-page"]'))`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog']"))`), false);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
+  const layout = await page.evalJs<{ width: number; overflow: boolean }>(`(() => ({
+    width: Math.round(document.querySelector('[data-testid="catalog-type-page"]').getBoundingClientRect().width),
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  }))()`);
+  assert.equal(layout.overflow, false, "mobile type page must not overflow horizontally");
+  assert.ok(layout.width <= 390 && layout.width >= 320, `mobile type page width: ${String(layout.width)}`);
+  await clickCenter(page, `document.querySelector('[data-testid="catalog-type-page"] [data-testid="trail"] a')`);
+  await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
 }
 
 const rowSelector = (id: string) => `[data-testid="catalog-row-${id}"]`;
@@ -365,7 +356,7 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
 }
 
 void test(
-  "browser regression: #catalog responsive layout, filter persistence, and About type sheet",
+  "browser regression: #catalog responsive layout, filter persistence, and full type page",
   { timeout: 90_000 },
   async () => {
     const server = await startMemoryWebServer();

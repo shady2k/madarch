@@ -1,4 +1,5 @@
 {
+  "schema-column-format": "Тип поля",
   "all-areas": "Все области",
   "area-other": "Прочее",
   "area-summary": "{{types}} · {{records}}",
@@ -18,7 +19,7 @@
   "record-count_many": "{{count}} записей",
   "record-count_one": "{{count}} запись",
   "record-count_other": "{{count}} записи",
-  "records": "Записи",
+  "records": "Записей",
   "relations": "Связи",
   "required-plugin": "Необходим для работы пространства.",
   "search-placeholder": "Найти тип, поле или связь",
@@ -33,5 +34,6 @@
   "type-count_many": "{{count}} типов",
   "type-count_one": "{{count}} тип",
   "type-count_other": "{{count}} типа",
-  "update-failed": "Не удалось изменить тип. Обновите каталог и попробуйте снова."
+  "update-failed": "Не удалось изменить тип. Обновите каталог и попробуйте снова.",
+  "schema-diagram": "Схема типа"
 }

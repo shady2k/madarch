@@ -2,6 +2,7 @@ import {
   isJsonValue,
   type JsonValue,
   type ObjectRef,
+  type RelationScope,
   type QueryFilter,
   type QueryFilterLeaf,
   type QuerySort,
@@ -94,6 +95,7 @@ export interface QueryRowsInput {
   readonly limit: number;
   readonly settings?: ViewSpec;
   readonly contextRef?: ObjectRef;
+  readonly relationScope?: RelationScope;
 }
 
 export function normalizeRowsInput(raw: unknown): QueryRowsInput {
@@ -104,12 +106,13 @@ export function normalizeRowsInput(raw: unknown): QueryRowsInput {
     limit?: number;
     settings?: ViewSpec;
     contextRef?: ObjectRef;
+    relationScope?: RelationScope;
   };
   return {
     ...input,
     id: input.id.trim(),
     search: input.search?.trim() ?? "",
-    offset: parseIntBound(input.offset, 0, 0, 10000),
+    offset: parseIntBound(input.offset, 0, 0, Number.MAX_SAFE_INTEGER),
     limit: parseIntBound(input.limit, 50, 1, 200),
     ...(input.contextRef
       ? { contextRef: { entityKind: input.contextRef.entityKind.trim(), id: input.contextRef.id.trim() } }

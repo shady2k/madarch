@@ -12,9 +12,11 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
-import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
+import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -29,9 +31,11 @@ const lookup = createComponentLookup(
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
-    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
+    ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
   ]),
 );
@@ -42,6 +46,12 @@ const OPS = [
     owner: "events-operations",
     description: "List events",
     locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
+  },
+  {
+    name: "events.catalog",
+    owner: "events-operations",
+    description: "Event catalog",
+    locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
   },
   {
     name: "automation.run.list",
@@ -72,6 +82,7 @@ const ITEMS = [
     entityId: "run-1",
     actor: "local",
     summary: "translation.run (committed)",
+    audit: { actor: { kind: "automation", id: "automation-1", name: "automation" }, via: "automation:manual" },
     occurredAt: "2026-12-23T10:00:00Z",
     payload: { operation: "translation.run", outcome: "committed", actorId: "local" },
   },
@@ -124,9 +135,44 @@ const ITEMS = [
   },
 ];
 
+const CATALOG = [
+  {
+    topic: "operation.receipt",
+    owner: "operation-receipts",
+    triggerable: false,
+    locales: { en: { title: "Operation" }, ru: { title: "Операция" } },
+  },
+  {
+    topic: "graph.supported",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Fact recorded" }, ru: { title: "Факт записан" } },
+  },
+  {
+    topic: "graph.revoked",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Fact retracted" }, ru: { title: "Факт отозван" } },
+  },
+  {
+    topic: "entity.created",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Created" }, ru: { title: "Создано" } },
+  },
+];
 const flush = () => new Promise((r) => setTimeout(r, 20));
 async function mount(): Promise<HTMLElement> {
-  const invoke: UiComponentContext["invoke"] = () => Promise.resolve({ items: ITEMS });
+  const invoke: UiComponentContext["invoke"] = (name, input) => {
+    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
+    const { category } = input as { category: string };
+    return Promise.resolve({
+      items:
+        category === "errors"
+          ? ITEMS.filter((item) => item.payload && ["failed", "denied"].includes(item.payload.outcome))
+          : ITEMS,
+    });
+  };
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = mountReactComponent(EventsView, {
@@ -157,33 +203,32 @@ async function assertRussianFeed() {
   localStorage.setItem("madarch.language", "ru");
   await bootLocalization({});
   const ru = await mount();
+  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Автор"));
   assert.ok(ru.textContent.includes("Visible Task"));
-  assert.ok(ru.textContent.includes("Запуск перевода (ошибка)"));
-  assert.ok(ru.textContent.includes("Запуск заполнения (отклонено)"));
+  assert.ok(ru.textContent.includes("Запуск перевода"));
+  assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /[!]Ошибка/i);
+  assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
   assert.ok(ru.textContent.includes("Операция"));
   assert.ok(ru.textContent.includes("Запуск автоматизации"));
   assert.ok(ru.textContent.includes("Локально"));
   assert.doesNotMatch(ru.textContent, /translation\.run \(committed\)/);
   assert.doesNotMatch(ru.textContent, /Запуск перевода \(выполнено\)/);
-  assert.doesNotMatch(ru.textContent, /operation\.receipt/);
+  assert.match(ru.textContent, /Ручной запуск автоматизации/);
+  assert.doesNotMatch(ru.textContent, /operation\.receipt|automation:manual/);
   assert.doesNotMatch(ru.textContent, /automation\.run/);
-  assert.doesNotMatch(ru.textContent, /supported fact/);
-  assert.doesNotMatch(ru.textContent, /revoked fact/);
-  await clickByText(ru, /Фильтры/);
-  await clickByText(ru, /^Служебные и фоновые$/);
-  assert.ok(ru.textContent.includes("Запуск перевода (выполнено)"));
-  assert.ok(ru.textContent.includes("supported fact"));
-  assert.ok(ru.textContent.includes("revoked fact"));
-  await clickByText(ru, /^Сущности$/);
+  await clickByText(ru, /^Только ошибки$/);
   assert.doesNotMatch(ru.textContent, /Visible Task/);
+  await clickByText(ru, /^Все$/);
+  assert.match(ru.textContent, /Visible Task/);
 }
 
 async function assertEnglishFeed() {
   localStorage.setItem("madarch.language", "en");
   await bootLocalization({});
   const en = await mount();
-  assert.ok(en.textContent.includes("Run translation (failed)"));
-  assert.ok(en.textContent.includes("Run fill (denied)"));
+  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Author"));
+  assert.match(en.textContent, /Run translation.*failed/is);
+  assert.match(en.textContent, /Run fill.*denied/is);
   assert.ok(en.textContent.includes("Operation"));
   assert.ok(en.textContent.includes("Automation run"));
   assert.ok(en.textContent.includes("Local"));

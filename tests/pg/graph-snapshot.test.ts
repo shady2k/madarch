@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -14,7 +14,7 @@ function boot() {
     grants: {
       postgres: { read: [], provide: [storage] },
       "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
     },
   });
 }

@@ -1,10 +1,16 @@
 import { resolveObjectBinding } from "./object.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import type { ObjectRef } from "@madarch/contract-object";
+import type { ViewSpec } from "@madarch/contract-object";
+import type { ObjectRef, RelationScope } from "@madarch/contract-object";
 
 export type UiTarget =
   | { readonly kind: "page"; readonly pageId: string; readonly view?: string }
-  | { readonly kind: "object"; readonly ref: ObjectRef; readonly view?: string };
+  | {
+      readonly kind: "object";
+      readonly ref: ObjectRef;
+      readonly view?: string;
+      readonly relationScope?: RelationScope;
+    };
 
 export interface UiActiveTab {
   readonly key: string;
@@ -17,6 +23,14 @@ export interface UiTabState {
   readonly view?: string;
   readonly search?: string;
   readonly scrollTop?: number;
+  readonly collection?: {
+    readonly scrollTop?: number;
+    readonly search: string;
+    readonly offset: number;
+    readonly viewKey?: string;
+    readonly settings?: ViewSpec;
+    readonly active?: ObjectRef;
+  };
   readonly filters?: Readonly<Record<string, string>>;
 }
 
@@ -53,7 +67,16 @@ export function targetHref(target: UiTarget): string {
     target.kind === "page"
       ? `#page/${encodeURIComponent(target.pageId)}`
       : `#object/${encodeURIComponent(target.ref.entityKind)}/${encodeURIComponent(target.ref.id)}`;
-  return target.view ? `${base}?view=${encodeURIComponent(target.view)}` : base;
+  const params = target.view ? [`view=${encodeURIComponent(target.view)}`] : [];
+  if (target.kind === "object" && target.relationScope) {
+    const { origin, key, direction } = target.relationScope;
+    params.push(
+      ...new URLSearchParams({ "related-kind": origin.entityKind, "related-id": origin.id, relation: key, direction })
+        .toString()
+        .split("&"),
+    );
+  }
+  return params.length ? `${base}?${params.join("&")}` : base;
 }
 
 export function objectHrefForOperation(
@@ -116,7 +139,11 @@ export function targetKey(target: UiTarget, space = ""): string {
     target.kind === "page"
       ? `page:${encodeURIComponent(target.pageId)}`
       : `object:${encodeURIComponent(target.ref.entityKind)}:${encodeURIComponent(target.ref.id)}`;
-  return `${encodeURIComponent(space)}|${id}`;
+  const scope =
+    target.kind === "object" && target.relationScope
+      ? `|${targetHref({ kind: "object", ref: target.ref, relationScope: target.relationScope })}`
+      : "";
+  return `${encodeURIComponent(space)}|${id}${scope}`;
 }
 
 function parsePageTarget(rawParts: readonly string[], extra: { readonly view?: string }): UiTarget | undefined {
@@ -144,5 +171,30 @@ export function parseTarget(hash: string): UiTarget | undefined {
   const pathPart = qIndex >= 0 ? clean.slice(0, qIndex) : clean;
   if (!pathPart) return undefined;
   const parsedQuery = parseViewQuery(qIndex >= 0 ? clean.slice(qIndex + 1) : undefined);
-  return parsedQuery.ok ? parseTargetPath(pathPart.split("/"), parsedQuery.view) : undefined;
+  if (!parsedQuery.ok) return undefined;
+  const target = parseTargetPath(pathPart.split("/"), parsedQuery.view);
+  return withRelationScope(target, qIndex < 0 ? "" : clean.slice(qIndex + 1));
+}
+
+function withRelationScope(target: UiTarget | undefined, query: string): UiTarget | undefined {
+  if (target?.kind !== "object") return target;
+  const params = new URLSearchParams(query);
+  const [entityKind, id, key, direction] = ["related-kind", "related-id", "relation", "direction"].map((name) =>
+    params.get(name),
+  );
+  if ([entityKind, id, key, direction].every((part) => part === null)) return target;
+  const origin = parseRelationOrigin(entityKind, id);
+  const validKey = nonBlankRelationParam(key);
+  if (!origin || !validKey) return undefined;
+  if (direction !== "in" && direction !== "out") return undefined;
+  return { ...target, relationScope: { origin, key: validKey, direction } };
+}
+
+const nonBlankRelationParam = (value: string | null | undefined) => (value?.trim() ? value : undefined);
+
+function parseRelationOrigin(
+  entityKind: string | null | undefined,
+  id: string | null | undefined,
+): ObjectRef | undefined {
+  return entityKind?.trim() && id?.trim() ? { entityKind, id } : undefined;
 }

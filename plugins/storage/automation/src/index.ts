@@ -1,3 +1,6 @@
+import { localizedEvent } from "@madarch/contract-event-log";
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
 import {
   automationStore,
   type AutomationProgress,
@@ -82,16 +85,24 @@ function createStore(svc: Storage): AutomationStore {
     queueRun: queueRun(svc),
     claimRun: async (ws, id, signal) => (await records<AutomationRun>(signal, SQL.claimRun, ws, id))[0],
     cancelQueuedRun: (ws, id, at, signal) => changed(signal, SQL.cancelQueuedRun, ws, id, at),
-    finishRun: (run, signal) => changed(signal, SQL.finishRun, run.workspaceId, run.runId, run.finishedAt, run.status),
+    finishRun: (run, signal) =>
+      changed(signal, SQL.finishRun, run.workspaceId, run.runId, run.finishedAt, run.status, run.error ?? null),
     appendProgress: (ws, id, event, signal) =>
       changed(signal, SQL.appendProgress, ws, id, event.sequence, JSON.stringify(event)),
     listProgress: (ws, id, signal) => records<AutomationProgress>(signal, SQL.listProgress, ws, id),
   };
 }
 
+const AUTOMATION_EVENTS = [localizedEvent("automation.queued", { en, ru }, false)] as const;
+
 export function createPostgresAutomationStorage(): Plugin {
   return {
-    manifest: { version: "0.1.0", id: "automation-storage-postgres", requires: [storage], provides: [automationStore] },
+    manifest: {
+      version: "0.1.0",
+      id: "automation-storage-postgres",
+      requires: [storage],
+      provides: [{ ...automationStore, extensions: AUTOMATION_EVENTS }],
+    },
     async setup(ctx) {
       const svc = ctx.get(storage);
       if (!svc) throw new Error("Storage service unavailable");

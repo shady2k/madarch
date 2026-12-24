@@ -1,4 +1,6 @@
-import { eventLog } from "@madarch/contract-event-log";
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
+import { localizedEvent, eventLog } from "@madarch/contract-event-log";
 import { network, type NetworkGateway } from "@madarch/contract-network";
 import type { Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { WebhookDeliveryStore } from "./delivery-store.ts";
@@ -131,13 +133,15 @@ function inboundOptions(options: WebhooksPluginOptions, ctx: Parameters<Plugin["
     ctx.log,
   );
 }
+const WEBHOOK_EVENTS = [localizedEvent("webhook.received", { en, ru }, false)] as const;
+
 export function createWebhooks(options: WebhooksPluginOptions): Plugin {
   return {
     manifest: {
       version: "0.1.0",
       id: "webhooks",
       requires: [network, ...(options.journal ? [eventLog] : [])],
-      provides: [webhooks],
+      provides: [{ ...webhooks, extensions: options.journal ? WEBHOOK_EVENTS : [] }],
     },
     setup(ctx) {
       const gateway = ctx.get(network);

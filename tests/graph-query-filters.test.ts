@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
@@ -10,7 +10,7 @@ void test("graph filters edgeEndpointId and nodeFields on fallback storage, vali
     plugins: [createMemoryGraphStorage(), createGraph()],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
     },
   });
   await kernel.start();

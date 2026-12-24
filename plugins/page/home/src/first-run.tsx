@@ -1,4 +1,5 @@
-import { hashHref, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { useEffect, useState } from "react";
+import { fillTarget, hashHref, record, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 function pageHref(context: UiComponentContext, pageId: string): string | undefined {
@@ -13,10 +14,73 @@ function connectHref(context: UiComponentContext): string | undefined {
   return `${sources}/connect`;
 }
 
+function useConnectedSource(context: UiComponentContext): boolean {
+  const [connected, setConnected] = useState(false);
+  const listable = context.operations.some(({ name }) => name === "connections.list");
+  useEffect(() => {
+    if (!listable) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, context.signal]);
+    void context.invoke("connections.list", {}, signal).then(
+      (reply) => {
+        if (signal.aborted) return;
+        const rows = record(reply)?.items;
+        setConnected(Array.isArray(rows) && rows.length > 0);
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [context, listable]);
+  return connected;
+}
+
+function ConnectedFirstRun({
+  context,
+  connect,
+  fill,
+}: {
+  readonly context: UiComponentContext;
+  readonly connect: string | undefined;
+  readonly fill: string;
+}) {
+  const Card = context.component("ui.card");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Card
+      title={t("start-title")}
+      description={t("start-connected-description")}
+      ordered
+      items={[
+        { label: t("start-step-types") },
+        { label: t("start-step-connection-done"), badge: t("start-done") },
+        { label: t("start-step-first") },
+      ]}
+      actions={
+        <>
+          <Button href={fill}>{t("start-fill-now")}</Button>
+          <Button href={catalogHref(context)} variant="outline">
+            {t("start-catalog")}
+          </Button>
+          {connect ? (
+            <Button href={connect} variant="outline">
+              {t("start-connect-another")}
+            </Button>
+          ) : null}
+        </>
+      }
+    />
+  );
+}
+
 export function FirstRun({ context }: { readonly context: UiComponentContext }) {
   const Card = context.component("ui.card");
   const Button = context.component<UiButtonProps>("ui.button");
   const connect = connectHref(context);
+  const connected = useConnectedSource(context);
+  const fill = connected ? fillTarget(context) : undefined;
+  if (fill) return <ConnectedFirstRun context={context} connect={connect} fill={fill} />;
   return (
     <Card
       title={t("start-title")}

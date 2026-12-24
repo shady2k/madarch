@@ -1,10 +1,15 @@
 import path from "node:path";
+import { runEventLocales } from "./event-locales.ts";
+import { runEntityLocales } from "./entity-locales.ts";
 import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import { runOperationLocales } from "./operation-locales.ts";
 import ts from "typescript";
-import { add, CODE_EXTS, lineOf, parseTs, readJson, walkFiles, type Violation } from "./scan.ts";
+import { add, CODE_EXTS, lineOf, loadTsOptions, parseTs, readJson, walkFiles, type Violation } from "./scan.ts";
 
-const scope = /^plugins\/(entity\/[^/]+|preset\/[^/]+|nav\/[^/]+|ui\/[^/]+|view\/[^/]+|interface\/web)\/src\//;
+const presentationScope =
+  /^plugins\/(entity\/[^/]+|preset\/[^/]+|nav\/[^/]+|ui\/[^/]+|view\/[^/]+|interface\/web)\/src\//;
+const scope = /^plugins\/[^/]+\/[^/]+\/src\//;
+const testFile = /(?:^|\/)(?:tests?|fixtures|__tests__)\/|\.(?:test|spec)\.[^.]+$/;
 const attributes = /^(aria-label|placeholder|title|label|description|disabledReason|emptyMessage|menu|space)$/;
 const constants = /^(TITLE|DESCRIPTION|ENTITY_SPECS)$/;
 const samples = new Set(["plugins/preset/dev-workspace/src/seed.ts", "plugins/preset/dev-workspace/src/seed-data.ts"]);
@@ -113,20 +118,21 @@ function insideOperationLocales(node: ts.Node): boolean {
   return false;
 }
 
-function isHardcodedPresentation(node: ts.Node, source: ts.SourceFile): boolean {
+function isHardcodedPresentation(node: ts.Node, file: string): boolean {
   const value = literalText(node);
-  if (!value || !/\p{L}/u.test(value) || samples.has(source.fileName)) return false;
+  if (!value || !/\p{L}/u.test(value) || samples.has(file)) return false;
   if (!isPresentation(node) || insideOperationLocales(node)) return false;
-  return !source.fileName.startsWith("plugins/entity/") || !operationDescription(node);
+  return !file.startsWith("plugins/entity/") || !operationDescription(node);
 }
 
-function scanFile(source: ts.SourceFile, dictionaries: Dictionaries, out: Violation[]): void {
+function scanFile(source: ts.SourceFile, dictionaries: Dictionaries, out: Violation[], keysFor: KeyResolver): void {
+  const file = source.fileName;
   const report = (node: ts.Node, rule: string, message: string) => {
-    add(out, `i18n/${rule}`, source.fileName, lineOf(source, node.getStart(source)), message);
+    add(out, `i18n/${rule}`, file, lineOf(source, node.getStart(source)), message);
   };
   function visit(node: ts.Node): void {
-    if (isTranslation(node)) checkCall(node, dictionaries, report);
-    if (isHardcodedPresentation(node, source))
+    if (isTranslation(node)) checkCall(node, dictionaries, report, keysFor);
+    if (presentationScope.test(file) && isHardcodedPresentation(node, file))
       report(node, "hardcoded", "Move presentation text into the plugin locale dictionaries");
     ts.forEachChild(node, visit);
   }
@@ -145,31 +151,81 @@ function checkCall(
   node: ts.CallExpression,
   dictionaries: Dictionaries,
   report: (node: ts.Node, rule: string, message: string) => void,
+  keysFor: KeyResolver,
 ): void {
   const [key, values] = node.arguments;
-  if (!key || !ts.isStringLiteralLike(key) || !key.text) {
-    report(node, "unreadable-call", "Translation key must be a nonempty string literal");
+  const keys = key && keysFor(key);
+  if (!keys?.length) {
+    report(node, "unreadable-call", "Translation key must be a nonempty literal or a finite union of literals");
     return;
   }
   const plural = hasCount(values);
   for (const language of new Set([...requiredLanguages, ...dictionaries.keys()])) {
-    if (!hasKey(dictionaries.get(language) ?? {}, key.text, language, plural)) {
-      report(node, "missing-key", `${language}: ${key.text}`);
+    for (const label of keys) {
+      if (!hasKey(dictionaries.get(language) ?? {}, label, language, plural)) {
+        report(node, "missing-key", `${language}: ${label}`);
+      }
     }
+  }
+}
+
+type KeyResolver = (node: ts.Expression) => readonly string[] | undefined;
+
+function keyResolver(root: string, files: readonly string[]): KeyResolver {
+  let program: ts.Program | undefined;
+  return (node) => {
+    if (ts.isStringLiteralLike(node)) return node.text ? [node.text] : undefined;
+    program ??= sourceProgram(root, files);
+    const source = program.getSourceFile(path.join(root, node.getSourceFile().fileName));
+    if (!source) return undefined;
+    const checker = program.getTypeChecker();
+    const bound = findNode(source, node.pos, node.end, node.kind);
+    if (!bound) return undefined;
+    const type = checker.getTypeAtLocation(bound);
+    const candidates: readonly ts.Type[] = type.isUnion() ? type.types : [type];
+    if (candidates.every((part): part is ts.StringLiteralType => part.isStringLiteral() && !!part.value))
+      return candidates.map((part) => part.value);
+    return undefined;
+  };
+}
+
+function findNode(node: ts.Node, start: number, end: number, kind: ts.SyntaxKind): ts.Node | undefined {
+  if (node.pos > start || node.end < end) return undefined;
+  if (node.kind === kind && node.pos === start && node.end === end) return node;
+  return ts.forEachChild(node, (child) => findNode(child, start, end, kind));
+}
+
+function sourceProgram(root: string, files: readonly string[]): ts.Program {
+  return ts.createProgram(
+    files.map((file) => path.join(root, file)),
+    { ...loadTsOptions(root), noEmit: true },
+  );
+}
+
+function scanPluginCalls(root: string, files: readonly string[], plugins: Map<string, Dictionaries>, out: Violation[]) {
+  const keysFor = keyResolver(root, files);
+  for (const file of files) {
+    const dir = file.split("/").slice(0, 3).join("/");
+    const dictionaries = plugins.get(dir) ?? new Map<string, Readonly<Record<string, unknown>>>();
+    scanFile(parseTs(root, file), dictionaries, out, keysFor);
   }
 }
 
 export function runI18n(root: string): Violation[] {
   const out: Violation[] = [];
-  const files = walkFiles(root, CODE_EXTS).filter((file) => scope.test(file));
+  const files = walkFiles(root, CODE_EXTS).filter((file) => scope.test(file) && !testFile.test(file));
   if (!files.length) add(out, "i18n/empty-scan", ".", 1, "No plugin source files scanned");
   const plugins = readDictionaries(root, out);
   for (const [dir, dictionaries] of plugins) checkParity(dir, dictionaries, out);
-  for (const file of files) {
-    const dir = file.split("/").slice(0, 3).join("/");
-    const dictionaries = plugins.get(dir) ?? new Map<string, Readonly<Record<string, unknown>>>();
-    scanFile(parseTs(root, file), dictionaries, out);
-  }
+  scanPluginCalls(root, files, plugins, out);
+  out.push(...runEventLocales(root, plugins));
   out.push(...runOperationLocales(root));
+  out.push(
+    ...runEntityLocales(
+      root,
+      files.filter((file) => presentationScope.test(file)),
+      plugins,
+    ),
+  );
   return out;
 }

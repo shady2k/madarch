@@ -13,7 +13,8 @@ export { useLegacyObjectNormalize, useShellScroll, useTabScrollSync } from "./wo
 export function useHashState() {
   const [hashState, setHashState] = useState<HashState>(() => parseWorkspaceHash(location.hash));
   const syncHash = useCallback(() => {
-    setHashState(parseWorkspaceHash(location.hash));
+    const rawHash = location.hash;
+    setHashState((prev) => (prev.rawHash === rawHash ? prev : parseWorkspaceHash(rawHash)));
   }, []);
   useEffect(() => {
     window.addEventListener("hashchange", syncHash);

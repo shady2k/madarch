@@ -22,6 +22,7 @@ export type {
 } from "./runtime.ts";
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
+export { showToast, subscribeToToasts, type UiToast } from "./toast.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
 import type { ExtensionDeclaration, Plugin } from "@madarch/plugin-api";
 
@@ -41,6 +42,7 @@ export {
   type UiFacet,
 } from "./helpers.ts";
 export { colorTheme, installColorTheme, type ColorTheme, type UiColorTheme } from "./theme.ts";
+export { isNavPageVisible, navLinkProps, SIDEBAR_CLASSES } from "./nav.ts";
 export type {
   UiCollectionBinding,
   UiComponentNode,
@@ -60,6 +62,7 @@ export type {
   UiChoiceMenuOption,
   UiChoiceMenuProps,
   UiFieldLabelProps,
+  UiFormActionsProps,
   UiFormProps,
   UiTabItem,
   UiTabsProps,
@@ -73,6 +76,7 @@ export type {
   UiSkeletonProps,
   UiEventsProps,
   UiDiagramFrameProps,
+  UiDisclosureProps,
   UiReadingContentProps,
   UiButtonSize,
   UiButtonVariant,
@@ -81,6 +85,7 @@ export type {
   UiInputChangeEvent,
   UiInputProps,
   UiInputType,
+  UiDialogProps,
   UiPageHeaderProps,
   UiRef,
   UiSheetProps,
@@ -190,6 +195,7 @@ export type {
   JsonValue,
   LayoutNode,
   ObjectRef,
+  RelationScope,
   QueryFilter,
   QuerySort,
   RowFieldMeta,
@@ -198,16 +204,26 @@ export type {
   ViewDisplayMode,
   ViewSpec,
 } from "@madarch/contract-object";
+export { staticCollection } from "./collection-view.ts";
 export type {
+  UiCollectionRowControls,
   UiCollectionViewProps,
   UiIntent,
   UiIntentKind,
+  UiRowAction,
+  UiRowToggle,
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,
   UiViewToolsProps,
 } from "./collection-view.ts";
-export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export {
+  catalogTypeLocation,
+  DEFAULT_COLLECTION_VIEW,
+  navigationViewHref,
+  navigationViewLabel,
+  readNavigationViews,
+} from "./navigation.ts";
 export type {
   UiNavigationPinScope,
   UiNavigationStorage,
@@ -233,3 +249,4 @@ export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";
 export type { LayoutAvailable } from "./layout.ts";
+export type { UiDependencyNode, UiDependencyViewProps } from "./dependency-view.ts";

@@ -50,9 +50,13 @@ interface CollectionPresentation {
   readonly label: string;
   readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
+  readonly enumFields?: readonly string[];
   readonly schemaOperation?: string;
+  readonly requiredOwner?: string;
   readonly titleField?: string;
   readonly idPrefix?: string;
+  readonly keyField?: string;
+  readonly badgeColumns?: readonly string[];
   readonly summaryField?: string;
   readonly detail?: Record<"operation" | "idField" | "inputField", string> &
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
@@ -151,3 +155,35 @@ export const operationRegistry: ServiceToken<OperationRegistry> = {
   version: "1.0.0",
   contract: { requiredMethods: ["register"], controls: { register: { 0: "operation-provider" } } },
 };
+
+const publicErrorCodes = [
+  "validation",
+  "source_absolute_path_required",
+  "source_git_url_invalid",
+  "access_denied",
+  "source_root_not_allowed",
+  "source_location_unavailable",
+  "source_git_root_required",
+  "source_git_host_not_allowed",
+] as const;
+
+export type OperationErrorCode = (typeof publicErrorCodes)[number];
+
+export function isOperationErrorCode(value: unknown): value is OperationErrorCode {
+  return publicErrorCodes.some((code) => code === value);
+}
+
+export function readOperationErrorCode(error: unknown): OperationErrorCode | undefined {
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  return isOperationErrorCode(code) ? code : undefined;
+}
+
+/** Only a fixed code crosses the public operation boundary. */
+export class PublicOperationError extends Error {
+  constructor(
+    readonly code: OperationErrorCode,
+    message: string = code,
+  ) {
+    super(message);
+  }
+}

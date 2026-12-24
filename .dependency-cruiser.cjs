@@ -107,9 +107,11 @@ module.exports = {
     ),
     pb("plugin-api-self-contained", "packages/plugin-api"),
     err(
-      "kernel-only-plugin-api",
+      "kernel-only-sdk-and-queue-contract",
       { path: K },
-      { pathNot: `^(${own("packages/kernel")}|${API}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$)` },
+      {
+        pathNot: `^(${own("packages/kernel")}|${API}|${C("queue")}|${NM}@deepseek-ai/cordis($|/)|(?:node:)?async_hooks$)`,
+      },
     ),
     ...CONTRACTS.map(([n, x]) =>
       pb(
@@ -120,7 +122,7 @@ module.exports = {
           .join("|"),
       ),
     ),
-    pb("entity-runtime-boundary", "packages/entity-runtime", `${API}|${GR}|${OP}`),
+    pb("entity-runtime-boundary", "packages/entity-runtime", `${API}|${GR}|${OP}|${C("i18n")}`),
     b("graph-query-boundary", "^packages/graph-query/", `^(${own("packages/graph-query")}|${GR}|${OP}|${API})`),
     pb("ai-run-support-boundary", "packages/ai-run-support", AI),
     pb("fill-plan-boundary", "packages/fill-plan", C("fill")),

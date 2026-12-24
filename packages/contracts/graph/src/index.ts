@@ -1,5 +1,6 @@
 import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+export { GRAPH_EVENTS } from "./events.ts";
 
 /** graphId is the isolation boundary. */
 export interface Scope {
@@ -48,6 +49,12 @@ interface GraphEventQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
+  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly outcome?: "success" | "error" | "in-progress" | undefined;
+  readonly runId?: string | undefined;
+  readonly actor?: string | undefined;
+  readonly via?: string | undefined;
+  readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
@@ -126,6 +133,18 @@ export interface GraphStorage {
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
+/** Owner prepares a batch from current facts under the graph's write lock. */
+interface GraphBatch {
+  readonly ids: readonly string[];
+  readonly intent: unknown;
+  readonly progress: {
+    readonly runId: string;
+    readonly producerId: string;
+    readonly processed: number;
+    readonly total: number;
+  };
+  prepare(rows: readonly Justification[]): { changes: readonly Change[]; items: readonly unknown[] };
+}
 interface OverlayCondition {
   readonly id: string;
   readonly entityType: string;
@@ -147,6 +166,7 @@ export interface Graph {
           | { readonly observedVersion: number | undefined; readonly patch: unknown }
           | { readonly entityType: string }
         )),
+    batch?: GraphBatch,
   ): Promise<ApplyOutcome>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
@@ -180,7 +200,7 @@ export const graph: ServiceToken<Graph> = {
   contract: {
     requiredMethods: ["apply", "read"],
     controls: {
-      apply: { 3: "signal" },
+      apply: { 3: "signal", 5: ["prepare"] },
       read: { 2: "signal" },
       countNodes: { 3: "signal" },
       listEvents: { 2: "signal" },

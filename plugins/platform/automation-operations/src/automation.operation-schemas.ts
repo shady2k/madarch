@@ -42,10 +42,19 @@ export const ruleSchema = {
   },
   definitions,
 } as const;
-export const updateSchema = {
-  ...ruleSchema,
+const updateFullSchema = {
+  ...emptySchema,
   required: [...revisionSchema.required, ...ruleSchema.required],
   properties: { ...revisionSchema.properties, ...ruleSchema.properties },
+} as const;
+const updateToggleSchema = {
+  ...revisionSchema,
+  required: [...revisionSchema.required, "enabled"],
+  properties: { ...revisionSchema.properties, enabled: { type: "boolean" } },
+} as const;
+export const updateSchema = {
+  anyOf: [updateToggleSchema, updateFullSchema],
+  definitions,
 } as const;
 export const dispatchSchema = {
   ...revisionSchema,

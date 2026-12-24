@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import { test } from "node:test";
 import {
   flush,
@@ -17,7 +18,7 @@ const wait = async (ms: number) => {
   });
 };
 
-void test("list rows localize operations, show manual state, and link typed workflows to the run form", async () => {
+void test("list rows localize operations, show manual state, and filter rules by trigger label", async () => {
   const manual = makeRule({ manual: true }, "Manual workflow", "manual");
   const invoke = repliesInvoke({
     "automation.rule.list": { items: [manual, makeRule({ topic: "source.changed" })] },
@@ -27,18 +28,14 @@ void test("list rows localize operations, show manual state, and link typed work
   try {
     assert.doesNotMatch(host.textContent, /fill\.run/);
     assert.match(host.textContent, /Manual → Run fill/);
-    assert.match(host.textContent, /source\.changed/);
+    assert.match(host.textContent, /On event → Run fill/);
     assert.match(host.textContent, /Run fill|Запуск заполнения/);
-    const links = [...host.querySelectorAll<HTMLAnchorElement>('a[href$="/run"]')];
-    assert.equal(links.length, 2);
-    assert.ok(links.some((link) => link.getAttribute("href") === "#automations/manual/run"));
-    assert.ok(links.some((link) => link.getAttribute("href") === "#automations/fill-from-sources/run"));
-    for (const link of links) assert.match(link.textContent, /Run|Запустить/);
+    assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     assert.ok(search);
-    await setInputValue(search, "Run fill");
+    await setInputValue(search, "On event");
     await flush();
-    assert.equal(host.querySelectorAll('a[href$="/run"]').length, 2);
+    assert.equal(host.querySelectorAll('[role="switch"]').length, 1);
   } finally {
     host.remove();
   }
@@ -128,5 +125,112 @@ void test("typed run form disables the type catalog when the rule is paused", as
     assert.equal(selectAll?.disabled, true);
   } finally {
     host.remove();
+  }
+});
+
+const makeLocale = (lang: "en" | "ru"): Localization => ({
+  language: () => lang,
+  languages: () => ["en", "ru"],
+  select: () => undefined,
+  subscribe: () => () => undefined,
+  translate: (_ns, dictionaries, key, values) => {
+    let text = dictionaries[lang]?.[key] ?? dictionaries.en?.[key] ?? key;
+    for (const [name, value] of Object.entries(values ?? {})) text = text.replaceAll(`{{${name}}}`, String(value));
+    return text;
+  },
+});
+const localizedRule = (trigger: unknown = { manual: true }) => ({
+  ...makeRule(trigger),
+  titles: { en: "Fill from sources", ru: "Заполнение из источников" },
+});
+const localizedRun = {
+  runId: "run-1",
+  ruleId: "fill-from-sources",
+  name: "Fill from sources",
+  status: "completed",
+  startedAt: "2026-12-21T11:18:00Z",
+};
+void test("run rows, history filters, and search use the localized workflow title", async () => {
+  const previous = localization();
+  installLocalization(makeLocale("ru"));
+  const invoke = repliesInvoke({
+    "automation.rule.list": { items: [localizedRule()] },
+    "automation.run.list": { items: [localizedRun] },
+  });
+  const host = await mountAutomations(makeContext(["automations"], invoke));
+  try {
+    await flush();
+    assert.match(host.textContent, /Заполнение из источников/);
+    assert.doesNotMatch(host.textContent, /Fill from sources/);
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]');
+    assert.ok(search);
+    await setInputValue(search, "Заполнение из источников");
+    await flush();
+    assert.match(host.textContent, /1 из 1/);
+    const runsTab = host.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+    assert.ok(runsTab);
+    await SharedReact.act(async () => {
+      runsTab.click();
+      await Promise.resolve();
+    });
+    await flush();
+    assert.match(host.textContent, /Заполнение из источников/);
+    assert.doesNotMatch(host.textContent, /Fill from sources/);
+    const runSearch = host.querySelector<HTMLInputElement>('input[type="search"]');
+    assert.ok(runSearch);
+    await setInputValue(runSearch, "Заполнение из источников");
+    await flush();
+    assert.match(host.textContent, /1 из 1/);
+  } finally {
+    host.remove();
+    installLocalization(previous);
+  }
+});
+void test("workflow route publishes a localized human-readable tab title", async () => {
+  const previous = localization();
+  installLocalization(makeLocale("ru"));
+  const titles: Record<string, string> = {};
+  const invoke = repliesInvoke({
+    "workspace.current": { workspace: { timeZone: "Europe/Moscow" } },
+    "connections.list": { items: [] },
+    "automation.rule.list": { items: [localizedRule()] },
+    "automation.run.list": { items: [localizedRun] },
+  });
+  const ctx = {
+    ...makeContext(["automations", "fill-from-sources", "run"], invoke),
+    setPageTitle: (key: string, title: string) => {
+      titles[key] = title;
+    },
+    clearPageTitle: (key: string) => {
+      Reflect.deleteProperty(titles, key);
+    },
+  };
+  const host = await mountAutomations(ctx);
+  try {
+    await flush();
+    assert.equal(titles["#automations/fill-from-sources/run"], "Заполнение из источников · Параметры запуска");
+    host.remove();
+    assert.equal(titles["#automations/fill-from-sources/run"], "Заполнение из источников · Параметры запуска");
+  } finally {
+    host.remove();
+    installLocalization(previous);
+  }
+});
+void test("workflow history shows the localized rule title for runs", async () => {
+  const previous = localization();
+  installLocalization(makeLocale("ru"));
+  const invoke = repliesInvoke({
+    "automation.rule.list": { items: [localizedRule()] },
+    "automation.run.list": { items: [localizedRun] },
+  });
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources"], invoke));
+  try {
+    await flush();
+    assert.match(host.textContent, /История запусков/);
+    assert.match(host.textContent, /Заполнение из источников/);
+    assert.doesNotMatch(host.textContent, /Fill from sources/);
+  } finally {
+    host.remove();
+    installLocalization(previous);
   }
 });

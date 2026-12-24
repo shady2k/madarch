@@ -46,9 +46,12 @@
         "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-source": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
         "@madarch/kernel": "workspace:*",
         "@madarch/plugin-acceptance-criterion": "workspace:*",
+        "@madarch/plugin-account": "workspace:*",
         "@madarch/plugin-adr": "workspace:*",
         "@madarch/plugin-ai": "workspace:*",
         "@madarch/plugin-ai-acp": "workspace:*",
@@ -187,6 +190,7 @@
         "@madarch/plugin-ui-statement-link": "workspace:*",
         "@madarch/plugin-ui-table": "workspace:*",
         "@madarch/plugin-ui-textarea": "workspace:*",
+        "@madarch/plugin-ui-toast": "workspace:*",
         "@madarch/plugin-ui-view-inspector": "workspace:*",
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
@@ -351,6 +355,7 @@
       "name": "@madarch/entity-runtime",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -373,6 +378,7 @@
       "name": "@madarch/kernel",
       "dependencies": {
         "@deepseek-ai/cordis": "4.2.1",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -435,6 +441,16 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/account": {
+      "name": "@madarch/plugin-account",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/entity/adr": {
@@ -963,6 +979,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -981,6 +998,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1177,6 +1195,7 @@
     "plugins/source/git": {
       "name": "@madarch/plugin-source-git",
       "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1184,6 +1203,7 @@
     "plugins/source/worktree": {
       "name": "@madarch/plugin-source-worktree",
       "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1209,6 +1229,7 @@
       "name": "@madarch/plugin-automation-storage",
       "dependencies": {
         "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1589,6 +1610,15 @@
         "@madarch/contract-ui": "workspace:*",
       },
     },
+    "plugins/ui/toast": {
+      "name": "@madarch/plugin-ui-toast",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/view-inspector": {
       "name": "@madarch/plugin-ui-view-inspector",
       "version": "0.1.0",
@@ -1825,6 +1855,8 @@
     "@madarch/operation-spec": ["@madarch/operation-spec@workspace:packages/operation-spec"],
 
     "@madarch/plugin-acceptance-criterion": ["@madarch/plugin-acceptance-criterion@workspace:plugins/entity/acceptance-criterion"],
+
+    "@madarch/plugin-account": ["@madarch/plugin-account@workspace:plugins/entity/account"],
 
     "@madarch/plugin-adr": ["@madarch/plugin-adr@workspace:plugins/entity/adr"],
 
@@ -2103,6 +2135,8 @@
     "@madarch/plugin-ui-table": ["@madarch/plugin-ui-table@workspace:plugins/ui/table"],
 
     "@madarch/plugin-ui-textarea": ["@madarch/plugin-ui-textarea@workspace:plugins/ui/textarea"],
+
+    "@madarch/plugin-ui-toast": ["@madarch/plugin-ui-toast@workspace:plugins/ui/toast"],
 
     "@madarch/plugin-ui-view-inspector": ["@madarch/plugin-ui-view-inspector@workspace:plugins/ui/view-inspector"],
 

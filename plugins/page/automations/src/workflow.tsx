@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   hashHref,
   type OperationDispatch,
@@ -7,7 +8,17 @@ import {
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { available, EmptyState, fText, isRuleEnabled, labelOf, RunRow, workflowTitle, type Row } from "./rows.tsx";
+import {
+  available,
+  cancelRunError,
+  EmptyState,
+  fText,
+  isRuleEnabled,
+  labelOf,
+  RunRow,
+  workflowTitle,
+  type Row,
+} from "./rows.tsx";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
 type Mode = "overview" | "run" | "settings";
@@ -17,7 +28,7 @@ const modeOf = (route?: readonly string[]): Mode => {
 };
 const fromOnboarding = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("onboarding") === "1";
 
-function History({ ctx, b, page, id }: ViewProps) {
+function History({ ctx, b, page, id, rule }: ViewProps & { readonly rule: Row }) {
   const Card = ctx.component("ui.card");
   const runs = page.data?.runs.filter((run) => fText(run, b.runFields?.ruleId) === id) ?? [];
   const rows = runs.map((row) => ({
@@ -25,11 +36,13 @@ function History({ ctx, b, page, id }: ViewProps) {
     content: (
       <RunRow
         row={row}
+        rule={rule}
         ctx={ctx}
         b={b}
         pending={page.pending}
         cancel={() => {
-          void page.invoke(b.operations?.run?.cancel, { id: fText(row, b.runFields?.id) });
+          const runId = fText(row, b.runFields?.id);
+          void page.invoke(b.operations?.run?.cancel, { id: runId }, true, cancelRunError(b, runId));
         }}
       />
     ),
@@ -89,9 +102,17 @@ const doneFor = (props: ViewProps, mode: Mode) => {
     location.hash = fromOnboarding() ? hashHref() : hashHref(prefix, props.id);
   };
 };
-function FailureAlert({ ctx, failed }: { readonly ctx: ViewProps["ctx"]; readonly failed: boolean }) {
+function FailureAlert({
+  ctx,
+  failed,
+  reason,
+}: {
+  readonly ctx: ViewProps["ctx"];
+  readonly failed: boolean;
+  readonly reason?: string | undefined;
+}) {
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  return failed ? <Alert variant="problem">{t("write-error")}</Alert> : null;
+  return failed ? <Alert variant="problem">{reason ?? t("write-error")}</Alert> : null;
 }
 type LoadedProps = {
   readonly props: ViewProps;
@@ -105,14 +126,14 @@ function LoadedWorkflow({ props, rule, schema, operation, mode }: LoadedProps) {
   if (mode === "overview") {
     return (
       <>
-        <FailureAlert ctx={ctx} failed={page.failed} />
+        <FailureAlert ctx={ctx} failed={page.failed} reason={page.errorReason} />
         <Overview {...props} rule={rule} />
       </>
     );
   }
   return (
     <>
-      <FailureAlert ctx={ctx} failed={page.failed} />
+      <FailureAlert ctx={ctx} failed={page.failed} reason={page.errorReason} />
       <WorkflowForm
         key={`${id}:${fText(rule, props.b.ruleFields?.revision)}:${mode}`}
         {...props}
@@ -158,12 +179,15 @@ export function WorkflowPage(props: ViewProps) {
   const mode = modeOf(ctx.route);
   const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
   const title = rule ? workflowTitle(rule, b) : t("title");
+  const heading = headerTitle(title, mode);
+  const tabKey = ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
+  const hasRule = Boolean(rule);
+  useEffect(() => {
+    if (hasRule) ctx.setPageTitle?.(tabKey, heading);
+  }, [ctx.setPageTitle, tabKey, heading, hasRule]);
   return (
     <>
-      <Header
-        title={headerTitle(title, mode)}
-        actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />}
-      />
+      <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
       <WorkflowContent props={props} rule={rule} mode={mode} />
     </>
   );

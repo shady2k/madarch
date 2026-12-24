@@ -1,4 +1,4 @@
-import { graph, type Graph, type Scope } from "@madarch/contract-graph";
+import { graph, type Scope } from "@madarch/contract-graph";
 import {
   parseQueryFilter,
   parseQuerySort,
@@ -9,11 +9,10 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readSnapshot, type Node } from "@madarch/entity-runtime";
+import { readListRows, readRelatedIds, readSnapshot, rowSetHints, type Node } from "@madarch/entity-runtime";
 import {
   buildFields,
   compareRows,
-  isRec,
   matchFilter,
   matchSearch,
   nonEmpty,
@@ -23,57 +22,16 @@ import {
   type QueryRowsInput,
 } from "./eval.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
+import { isDefaultQuery } from "./defaults.ts";
 import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
-
-const unwrapDetail = (res: unknown, entityField?: string) => {
-  if (!isRec(res)) return undefined;
-  const inner = entityField ? res[entityField] : res;
-  return isRec(inner) ? inner : undefined;
-};
-
-async function verifyParentAccess(
-  ref: ObjectRef,
-  reads: readonly OperationDescriptor[],
-  invoke: NonNullable<OperationContext["invoke"]>,
-  signal: AbortSignal,
-): Promise<void> {
-  const detail = reads.find((d) => d.entityKind === ref.entityKind && d.collection?.detail)?.collection?.detail;
-  if (!detail || !reads.some((d) => d.name === detail.operation)) throw new Error("Parent context unavailable");
-  const inner = unwrapDetail(
-    await invoke(detail.operation, { [detail.inputField]: ref.id }, signal),
-    detail.entityField,
-  );
-  if (!inner || inner[detail.idField] !== ref.id) throw new Error("Parent context not found");
-}
 
 function requireParentRef(node: Node, contextRef: ObjectRef | undefined): ObjectRef {
   if (!contextRef) throw new Error("Parent context required");
   const reqKind = nonEmpty(node["requiredParentKind"]);
   if (reqKind && contextRef.entityKind !== reqKind) throw new Error("Invalid parent context kind");
   return contextRef;
-}
-
-async function resolveParentIds(
-  backend: Graph,
-  scope: Scope,
-  node: Node,
-  contextRef: ObjectRef | undefined,
-  reads: readonly OperationDescriptor[],
-  invoke: NonNullable<OperationContext["invoke"]>,
-  signal: AbortSignal,
-): Promise<ReadonlySet<string> | undefined> {
-  const rel = nonEmpty(node["requiredParentRelation"]);
-  if (!rel) return undefined;
-  const ref = requireParentRef(node, contextRef);
-  await verifyParentAccess(ref, reads, invoke, signal);
-  const snap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: ref.id, limit: 500 });
-  const ids = new Set<string>();
-  for (const edge of snap.edges.values()) {
-    if (edge.active && edge.relationType === rel && edge.toId === ref.id) ids.add(edge.fromId);
-  }
-  return ids;
 }
 
 const combineFilters = (a?: QueryFilter, b?: QueryFilter): QueryFilter | undefined =>
@@ -95,15 +53,23 @@ function filterAndOrder(
   return { ordered: sort ? [...matched].sort((a, b) => compareRows(a, b, sort)) : matched, sort };
 }
 
-function buildView(node: Node, sort: ViewSpec["sort"], settings?: ViewSpec): ViewSpec {
-  const cols = Array.isArray(node["defaultColumns"]) ? (node["defaultColumns"] as string[]) : undefined;
-  return { ...(cols ? { columns: cols } : {}), ...(sort ? { sort } : {}), ...settings };
+function buildView(
+  node: Node,
+  sourceColumns: readonly string[] | undefined,
+  system: boolean,
+  sort: ViewSpec["sort"],
+  settings?: ViewSpec,
+): ViewSpec {
+  const stored = Array.isArray(node["defaultColumns"]) ? (node["defaultColumns"] as string[]) : undefined;
+  const columns = system ? sourceColumns : (stored ?? sourceColumns);
+  return { ...(columns ? { columns } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
 function assembleResult(
   node: Node,
   desc: OperationDescriptor,
   rawRows: unknown,
+  system: boolean,
   parentIds: ReadonlySet<string> | undefined,
   input: QueryRowsInput,
 ): RowsResult {
@@ -121,9 +87,10 @@ function assembleResult(
     source: { entityKind: schema.kind, id: input.id },
     ...(desc.entityKind ? { entityKind: desc.entityKind } : {}),
     idField,
-    titleField: col?.titleField ?? "title",
+    ...rowSetHints(col),
+    operation: desc.name,
     fields: buildFields(desc, allRows),
-    view: buildView(node, sort, input.settings),
+    view: buildView(node, col?.columns, system, sort, input.settings),
   };
 }
 
@@ -135,14 +102,19 @@ function resolveSource(node: Node, context: OperationContext) {
   return { reads, desc, invoke };
 }
 
+function requireGraph(ctx: PluginContext) {
+  const backend = ctx.get(graph);
+  if (!backend) throw new Error("Missing graph");
+  return backend;
+}
+
 async function runQueryRows(
   ctx: PluginContext,
   resolveScope: ResolveScope,
   raw: unknown,
   context: OperationContext,
 ): Promise<RowsResult> {
-  const backend = ctx.get(graph);
-  if (!backend) throw new Error("Missing graph");
+  const backend = requireGraph(ctx);
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
   const input = normalizeRowsInput(raw);
@@ -150,8 +122,28 @@ async function runQueryRows(
   const node = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${input.id}`] })).nodes.get(input.id);
   if (node?.entityType !== "data-query") throw new Error("Query not found");
   const { reads, desc, invoke } = resolveSource(node, context);
-  const parentIds = await resolveParentIds(backend, scope, node, input.contextRef, reads, invoke, signal);
-  return assembleResult(node, desc, await invoke(desc.name, { limit: 200 }, signal), parentIds, input);
+  const parentKey = nonEmpty(node["requiredParentRelation"]);
+  const parent = parentKey
+    ? await readRelatedIds(
+        backend,
+        scope,
+        {
+          origin: requireParentRef(node, input.contextRef),
+          key: parentKey,
+          direction: "in",
+        },
+        reads,
+        invoke,
+        signal,
+      )
+    : undefined;
+  const related = input.relationScope
+    ? await readRelatedIds(backend, scope, input.relationScope, reads, invoke, signal)
+    : undefined;
+  const parentIds = parent && related ? new Set([...related].filter((id) => parent.has(id))) : (related ?? parent);
+  const system = await isDefaultQuery(node, desc);
+  const rawRows = await readListRows(invoke, desc.name, signal);
+  return assembleResult(node, desc, rawRows, system, parentIds, input);
 }
 
 export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

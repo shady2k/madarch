@@ -1,13 +1,15 @@
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -27,6 +29,8 @@ import {
   moduleFolderRelation,
   moduleKind,
 } from "../plugins/entity/module/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
@@ -48,45 +52,53 @@ const RK = {
   file: fileKind,
   module: moduleKind,
   symbol: symbolKind,
-  person: personKind,
+  account: accountKind,
+  commit: commitKind,
 };
 const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
-  ["repository", entityRepository, createEntityRepository],
-  ["directory", entityDirectory, createEntityDirectory],
-  ["file", entityFile, createEntityFile],
-  ["module", entityModule, createEntityModule],
-  ["symbol", entitySymbol, createEntitySymbol],
-  ["person", entityPerson, createEntityPerson],
-  ["document", entityDocument, createEntityDocument],
-  ["adr", entityAdr, createEntityAdr],
-  ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
-  ["database", entityDatabase, createEntityDatabase],
-  ["table", entityTable, createEntityTable],
+  ["repository", repositoryKind, entityRepository, createEntityRepository],
+  ["directory", directoryKind, entityDirectory, createEntityDirectory],
+  ["file", fileKind, entityFile, createEntityFile],
+  ["module", moduleKind, entityModule, createEntityModule],
+  ["symbol", symbolKind, entitySymbol, createEntitySymbol],
+  ["account", accountKind, entityAccount, createEntityAccount],
+  ["commit", commitKind, entityCommit, createEntityCommit],
+  ["person", personKind, entityPerson, createEntityPerson],
+  ["document", documentKind, entityDocument, createEntityDocument],
+  ["adr", adrKind, entityAdr, createEntityAdr],
+  ["glossary-term", glossaryTermKind, entityGlossaryTerm, createEntityGlossaryTerm],
+  ["database", databaseKind, entityDatabase, createEntityDatabase],
+  ["table", tableKind, entityTable, createEntityTable],
 ] as const;
 const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: c.workspaceId,
   subject: c.principal.id,
   revision: c.revision,
 });
+const activeOwner = new AsyncLocalStorage<string>();
 function spyStorage() {
-  const stats = { tx: 0, reads: 0 };
+  const stats = { tx: 0, reads: 0, byOwner: new Map<string, number>() };
   const inner = createMemoryGraphStorage();
   const plugin: Plugin = {
     manifest: inner.manifest,
     setup(ctx) {
       const cap = Object.create(ctx) as typeof ctx;
       cap.provide = ((t: unknown, s: GraphStorage) => {
+        const listEvents = s.listEvents?.bind(s);
         ctx.provide(t as typeof graphStorage, {
           transaction: (sc, sg, w) => {
             stats.tx += 1;
+            const owner = activeOwner.getStore() ?? "other";
+            stats.byOwner.set(owner, (stats.byOwner.get(owner) ?? 0) + 1);
             return s.transaction(sc, sg, w);
           },
           read: (sc, sg) => {
             stats.reads += 1;
             return s.read(sc, sg);
           },
+          ...(listEvents && { listEvents }),
           getByIds: (sc, ids, sg) => (s.getByIds ? s.getByIds(sc, ids, sg) : s.read(sc, sg)),
         });
       }) as typeof ctx.provide;
@@ -94,6 +106,31 @@ function spyStorage() {
     },
   };
   return { plugin, stats };
+}
+function trackOwner(owner: string, inner: Plugin): Plugin {
+  return {
+    manifest: inner.manifest,
+    setup(ctx) {
+      const cap = Object.create(ctx) as typeof ctx;
+      cap.provide = ((token: unknown, service: unknown) => {
+        if (service && typeof service === "object" && "operations" in service) {
+          const prov = service as { operations: ReadonlyArray<{ handler: (...a: unknown[]) => unknown }> };
+          const operations = Object.freeze(
+            prov.operations.map((op) =>
+              Object.freeze({
+                ...op,
+                handler: (...args: unknown[]) => activeOwner.run(owner, () => op.handler(...args)),
+              }),
+            ),
+          );
+          ctx.provide(token as typeof graphStorage, Object.freeze({ ...prov, operations }) as never);
+          return;
+        }
+        ctx.provide(token as typeof graphStorage, service as never);
+      }) as typeof ctx.provide;
+      return inner.setup(cap);
+    },
+  };
 }
 function makeFixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-fill-r-"));
@@ -128,8 +165,13 @@ function makeFixture() {
 }
 const grants = {
   "graph-storage-memory": { read: [], provide: [graphStorage] },
-  "system.graph": { read: [graphStorage], provide: [graph] },
-  ...Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+  ...Object.fromEntries(
+    ENT.map(([p, kind, t]) => [
+      `system.entity.${p}`,
+      { read: [graph], provide: [{ ...t, extensions: [{ slot: "entity", id: kind }] }] },
+    ]),
+  ),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },
   "fill.db-schema": { read: [], provide: [fillDbSchema] },
@@ -137,7 +179,7 @@ const grants = {
     read: [operations, operationRegistry, fillRepo, fillMarkdown, fillDbSchema],
     provide: [{ name: "fill", version: "1.0.0" }],
   },
-  operations: { read: ENT.map(([, t]) => t), provide: [operations, operationRegistry] },
+  operations: { read: ENT.map(([, , t]) => t), provide: [operations, operationRegistry] },
 };
 function makeK(now: () => string) {
   const perms = ["graph.read", "fill.read", "fill.write", ...ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
@@ -156,11 +198,11 @@ function makeK(now: () => string) {
   const plugins = [
     spy.plugin,
     createGraph(),
-    ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+    ...ENT.map(([p, , , cr]) => trackOwner(p, cr({ resolveScope: scopeOf, now }))),
     createOperations({
-        validator: createContractValidator(),
+      validator: createContractValidator(),
       host,
-      providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      providers: ENT.map(([p, , token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,
     }),
     createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
@@ -168,7 +210,14 @@ function makeK(now: () => string) {
     createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
   ];
-  return { kernel: createKernel({ plugins, grants }), stats: spy.stats };
+  return {
+    kernel: createKernel({
+      plugins,
+      grants,
+      inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    }),
+    stats: spy.stats,
+  };
 }
 const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === "string" ? o[k] : "");
 const readAll = (k: ReturnType<typeof createKernel>) =>
@@ -184,26 +233,70 @@ const readAll = (k: ReturnType<typeof createKernel>) =>
     ).map((r) => r.fact),
   );
 const vers = (items: Row[]) => new Map(items.map((i) => [`${i.kind}:${str(i.value, "id")}`, i.value.version]));
-void test("fill.run writes via entity ops and rerun issues zero writes and zero version bumps", async () => {
+async function assertChunkHistory(k: ReturnType<typeof createKernel>, items1: Row[]) {
+  const scope = { graphId: "g-fill", subject: "alice", revision: "1" };
+  const page = await k.use(graph, (g) =>
+    g.listEvents?.(scope, { topic: "fill.chunk.completed", limit: 200 }, new AbortController().signal),
+  );
+  const events = page?.items.filter((event) => (event.payload as { runId: string }).runId === "r2") ?? [];
+  assert.ok(events.length > 0 && events.length < 20);
+  assert.equal(new Set(events.map((event) => event.id)).size, events.length);
+  const dirs = items1.filter((row) => row.value["entityType"] === "directory");
+  assert.ok(dirs.length > 0);
+  const ids = new Set(items1.filter((row) => row.kind === "node").map((row) => row.value["id"]));
+  assert.ok(
+    items1
+      .filter((row) => row.kind === "edge")
+      .every(({ value }) => ids.has(value["fromId"]) && ids.has(value["toId"])),
+  );
+  assert.equal(items1.filter(({ value }) => value["relationType"] === "code.directory-repository").length, dirs.length);
+  assert.deepEqual(vers(await readAll(k)), vers(items1));
+}
+void test("fill.run writes via entity ops and rerun has zero fact writes and version bumps", async () => {
   const fx = makeFixture();
   let tick = 0;
   const { kernel: k, stats } = makeK(() => `2026-12-20T00:00:${String(tick++).padStart(2, "0")}.000Z`);
   await k.start();
   try {
     const src = { kind: "git-repo", path: fx.dir };
+    const snapshotOwners = () => new Map(stats.byOwner);
+    const prevOwnersTx = (snap: Map<string, number>) => {
+      let sum = 0;
+      for (const [owner, count] of snap) {
+        if (owner !== "account" && owner !== "commit") sum += count;
+      }
+      return sum;
+    };
     const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r1" }))) as Env;
     assert.deepEqual(
       [r1.outcome, r1.value.status, r1.value.commitSha, stats.reads],
       ["committed", "completed", fx.sha, 0],
     );
+    const r1Owners = snapshotOwners();
+    const r1Prev = prevOwnersTx(r1Owners);
+    const r1Account = r1Owners.get("account") ?? 0;
+    const r1Commit = r1Owners.get("commit") ?? 0;
+    assert.ok(r1Prev < 20, `expected previous owner chunks < 20, got ${String(r1Prev)}`);
+    assert.ok(r1Account > 0 && r1Account <= 2, `expected account chunks 1..2, got ${String(r1Account)}`);
+    assert.ok(r1Commit > 0 && r1Commit <= 2, `expected commit chunks 1..2, got ${String(r1Commit)}`);
     const items1 = await readAll(k);
-    const [txBefore, readsBefore] = [stats.tx, stats.reads];
+    const readsBefore = stats.reads;
     const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
     assert.deepEqual(
-      [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.tx, stats.reads],
-      ["committed", 0, 0, txBefore, readsBefore],
+      [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.reads],
+      ["committed", 0, 0, readsBefore],
     );
+    const r2Owners = snapshotOwners();
+    const r2Prev = prevOwnersTx(r2Owners) - r1Prev;
+    const r2Account = (r2Owners.get("account") ?? 0) - r1Account;
+    const r2Commit = (r2Owners.get("commit") ?? 0) - r1Commit;
+    assert.ok(r2Prev < 20, `expected rerun previous owner chunks < 20, got ${String(r2Prev)}`);
+    assert.ok(r2Account > 0 && r2Account <= 2, `expected rerun account chunks 1..2, got ${String(r2Account)}`);
+    assert.ok(r2Commit > 0 && r2Commit <= 2, `expected rerun commit chunks 1..2, got ${String(r2Commit)}`);
+    const r3 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
+    assert.deepEqual([r3.outcome, r3.value.nodesWritten, r3.value.edgesWritten], ["committed", 0, 0]);
     assert.deepEqual(vers(await readAll(k)), vers(items1));
+    await assertChunkHistory(k, items1);
   } finally {
     await k.stop();
     fx.cleanup();

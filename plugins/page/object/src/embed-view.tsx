@@ -1,14 +1,14 @@
 import { messages } from "@madarch/contract-i18n";
-import { useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import {
   resolveObjectBinding,
+  catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   readNavigationViews,
   navigationViewLabel,
   type ViewSpec,
   targetHref,
   type ObjectRef,
-  type RowFieldMeta,
   type RowsResult,
   type UiAlertProps,
   type UiBodyItem,
@@ -54,30 +54,14 @@ function resolveRowSetView(context: UiComponentContext) {
   );
 }
 
-function AboutBanner(p: {
-  readonly context: UiComponentContext;
-  readonly source: ObjectRef;
-  readonly fields: readonly RowFieldMeta[];
-  readonly show: boolean;
-}): ReactElement | null {
-  if (!p.show) return null;
-  const Card = p.context.component("ui.card");
-  const DefinitionList = p.context.component("ui.definition-list");
-  const items = p.fields.map((f) => ({ id: f.key, label: f.label, value: f.format }));
-  return (
-    <div data-testid="embed-about">
-      <Card
-        title={`${t("about-type")} · ${p.source.entityKind}/${p.source.id}`}
-        content={
-          items.length ? (
-            <DefinitionList items={items} />
-          ) : (
-            <p className="m-0 text-meta text-muted">{p.source.entityKind}</p>
-          )
-        }
-      />
-    </div>
-  );
+function aboutTypeHref(
+  context: UiComponentContext,
+  item: Extract<UiBodyItem, { kind: "embed" }>,
+  data: RowsResult,
+): string | undefined {
+  const kind = data.entityKind ?? item.ref.source.entityKind;
+  const operation = item.navigationOperation ?? resolveObjectBinding(context.operations, kind)?.listOperation;
+  return operation ? catalogTypeLocation(context.pages, operation)?.typeHref : undefined;
 }
 
 function LoadedRowsBody(p: {
@@ -85,37 +69,33 @@ function LoadedRowsBody(p: {
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly data: RowsResult;
   readonly state: ReturnType<typeof useEmbedData>;
-  readonly viewsOpName?: string;
-  readonly saveOpName?: string;
+  readonly list?: boolean | undefined;
+  readonly viewsOpName?: string | undefined;
+  readonly saveOpName?: string | undefined;
 }): ReactElement {
-  const [showAbout, setShowAbout] = useState(false);
   const View = resolveRowSetView(p.context);
   const { query, views, busy, limit } = p.state;
-  const toggleAbout = () => {
-    setShowAbout((v) => !v);
-  };
+  const aboutHref = aboutTypeHref(p.context, p.item, p.data);
   const intentCtx = {
     context: p.context,
     source: p.item.ref.source,
     ...(p.saveOpName ? { saveOpName: p.saveOpName } : {}),
+    ...(aboutHref ? { aboutHref } : {}),
     embed: p.state,
-    toggleAbout,
   };
   const viewProps: UiCollectionViewProps = {
     data: p.data,
     views: views.map((v) => ({ ref: v.ref, title: v.title })),
     ...(query.active ? { active: query.active } : {}),
     fields: p.data.fields ?? [],
+    listPage: p.list === true,
     state: { search: query.search, offset: query.offset, limit, busy },
-    allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName)),
-    onIntent: (event) => {
-      dispatchIntent(event, intentCtx);
-    },
+    allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName), Boolean(aboutHref)),
+    onIntent: dispatchIntent.bind(undefined, intentCtx),
   };
   return (
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
       <View {...viewProps} />
-      <AboutBanner context={p.context} source={p.item.ref.source} fields={p.data.fields ?? []} show={showAbout} />
     </div>
   );
 }
@@ -126,17 +106,22 @@ function EmbedRowsView(p: {
   readonly parentRef?: ObjectRef;
   readonly rowsOpName: string;
   readonly initialSettings?: ViewSpec | undefined;
-  readonly viewsOpName?: string;
-  readonly saveOpName?: string;
+  readonly list?: boolean | undefined;
+  readonly viewsOpName?: string | undefined;
+  readonly saveOpName?: string | undefined;
 }): ReactElement {
+  const target = p.context.activeTarget;
+  const scope = target?.kind === "object" ? target.relationScope : undefined;
   const state = useEmbedData({
     context: p.context,
     source: p.item.ref.source,
-    ...(p.parentRef ? { contextRef: p.parentRef } : {}),
-    ...(p.item.ref.view ? { initialView: p.item.ref.view } : {}),
+    list: p.list,
+    relationScope: p.item.id === "self-embed" ? scope : undefined,
+    contextRef: p.parentRef,
+    initialView: p.item.ref.view,
     rowsOpName: p.rowsOpName,
     initialSettings: p.initialSettings,
-    ...(p.viewsOpName ? { viewsOpName: p.viewsOpName } : {}),
+    viewsOpName: p.viewsOpName,
   });
   if (state.error) {
     const Alert = p.context.component<UiAlertProps>("ui.alert");
@@ -149,13 +134,15 @@ function EmbedRowsView(p: {
       item={p.item}
       data={state.data}
       state={state}
-      {...(p.viewsOpName ? { viewsOpName: p.viewsOpName } : {})}
-      {...(p.saveOpName ? { saveOpName: p.saveOpName } : {})}
+      list={p.list}
+      viewsOpName={p.viewsOpName}
+      saveOpName={p.saveOpName}
     />
   );
 }
 
 type EmbedItemProps = {
+  readonly list?: boolean | undefined;
   readonly context: UiComponentContext;
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly parentRef?: ObjectRef;
@@ -186,7 +173,7 @@ function NamedViewPin({
   return <Pin operation={operation} view={view.key} label={label} />;
 }
 
-export function EmbedItemView({ context, item, parentRef }: EmbedItemProps): ReactElement {
+export function EmbedItemView({ context, item, parentRef, list }: EmbedItemProps): ReactElement {
   const { rowsOp, viewsOp, saveOp } = findRoleOps(context, item.ref.source.entityKind);
   if (!rowsOp) return <EmbedFallbackLink context={context} item={item} />;
   const view = namedView(context, item.navigationOperation);
@@ -197,6 +184,7 @@ export function EmbedItemView({ context, item, parentRef }: EmbedItemProps): Rea
         context={context}
         item={item}
         rowsOpName={rowsOp.name}
+        {...(list ? { list: true } : {})}
         initialSettings={view?.settings}
         {...(viewsOp ? { viewsOpName: viewsOp.name } : {})}
         {...(saveOp ? { saveOpName: saveOp.name } : {})}

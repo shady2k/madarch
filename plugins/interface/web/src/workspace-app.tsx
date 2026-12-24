@@ -131,7 +131,6 @@ function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersio
   const extra = useWorkspaceExtra({
     route: c.hashState.route,
     activeTarget: c.activeTarget,
-    activeTab,
     tabState,
     setTabState,
     pages: c.pages,
@@ -155,9 +154,9 @@ interface WorkspaceAppProps {
 
 export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {
   const s = useWorkspaceBundle(slots, access);
-  const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed);
+  const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed, s.activeTab);
   const activePage = useActivePage(pageState, s.language);
-  const rootCtx = buildRootContext(slots, rootComponentId, s.opsState, invoke, s.extra);
+  const rootCtx = buildRootContext(slots, rootComponentId, s.opsState, invoke, { ...s.extra, activeTab: s.activeTab });
   const Root = slots.component<UiShellProps>(rootComponentId);
   const rootProps: UiShellProps = {
     route: s.hashState.route,

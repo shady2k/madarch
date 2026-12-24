@@ -8,7 +8,7 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
     [
       CQ,
       "@madarch/contract-queue",
-      "queue,platformEvents,Queue,Delivery,DeliveryChannel,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue",
+      "queue,platformEvents,Queue,Delivery,DeliveryChannel,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue,ManifestEvent,manifestEvents,visibleEvents,scopedService,bindEventConsumer,parseCapabilityVersions",
       `${API},${CA}`,
       {},
       TO,
@@ -20,7 +20,7 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
       `${API},${CQ},${CS}`,
       { "pg-boss": "12.38.0" },
     ],
-    [EV, "@madarch/plugin-events", "createEventService,createEvents", `${API},${CQ}`, {}],
+    [EV, "@madarch/plugin-events", "createEvents", `${API},${CQ}`, {}],
     ...automationStorageSpecs(API, CS, CO, TO),
     [
       "plugins/storage/graph",
@@ -41,7 +41,14 @@ const storageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }
       {},
       TO,
     ],
-    ["packages/contracts/event-log", "@madarch/contract-event-log", "eventLog,EventLogEntry", `${API},${CA}`, {}, TO],
+    [
+      "packages/contracts/event-log",
+      "@madarch/contract-event-log",
+      "eventLog,EventLogEntry,localizedEvent",
+      `${API},${CA}`,
+      {},
+      TO,
+    ],
     [
       "plugins/storage/postgres",
       "@madarch/plugin-postgres",
@@ -86,7 +93,7 @@ const automationStorageSpecs = (API: string, CS: string, CO: string, TO: { typeO
       "plugins/storage/automation",
       "@madarch/plugin-automation-storage",
       "createPostgresAutomationStorage",
-      `${API},${CS},packages/contracts/automation`,
+      `${API},${CS},packages/contracts/automation,packages/contracts/event-log`,
       {},
     ],
   ] as const;

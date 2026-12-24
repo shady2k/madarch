@@ -81,7 +81,7 @@ void test("withNodeProps recomputes provides[].extensions from updated page defi
 });
 
 void test("defineEntity declares entity slot and entityExtensions inspects actual provider", () => {
-  const entity = defineEntity({
+  const schema = {
     prefix: "widget",
     catalogId: "widget",
     kind: "Widget",
@@ -89,8 +89,18 @@ void test("defineEntity declares entity slot and entityExtensions inspects actua
     menu: "Widgets",
     titleField: "name",
     fields: { name: { type: "text" } },
+    locales: { en: { "field-name": "Name" }, ru: { "field-name": "Имя" } },
     key: ["name"],
-    relations: { out: [], in: [] },
+    relations: { out: ["authoredBy"], in: [] },
+  } as const;
+  assert.throws(() => defineEntity(schema), /system.entity.widget: missing labels.*ru\/rel-authoredBy:inverse/);
+  const labels = { "rel-authoredBy:forward": "Authored by", "rel-authoredBy:inverse": "Author of" };
+  const entity = defineEntity({
+    ...schema,
+    locales: {
+      en: { ...schema.locales.en, ...labels },
+      ru: { ...schema.locales.ru, "rel-authoredBy:forward": "Автор", "rel-authoredBy:inverse": "Автор работ" },
+    },
   });
   const plugin = entity.create({
     resolveScope: () => ({ workspaceId: "ws", graphId: "g", revision: "1", subject: "u" }),

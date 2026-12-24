@@ -3,6 +3,9 @@ import { localization } from "@madarch/contract-i18n";
 import { useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   record,
+  staticCollection,
+  text,
+  type UiCollectionViewProps,
   type UiButtonProps,
   type UiChoiceMenuOption,
   type UiChoiceMenuProps,
@@ -229,41 +232,35 @@ export function TemplateWorkspaceCard(props: TemplateProps): ReactElement {
   return <Card title={t("from-template")} content={content} />;
 }
 
-function WorkspaceButton({ ws, busy, onRun, context }: CardBase & { readonly ws: WorkspaceSummary }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const open = () => {
-    onRun(async () => {
-      await context.invoke("workspace.open", { workspaceId: ws.id }, context.signal);
-      context.reload?.();
-    });
-  };
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="default"
-      fit
-      disabled={busy}
-      disabledReason={t("working")}
-      onClick={open}
-    >
-      {t("open-name", { name: ws.name })}
-    </Button>
-  );
-}
-
 export function ExistingWorkspacesCard(
   props: CardBase & { readonly workspaces: readonly WorkspaceSummary[] },
 ): ReactElement {
-  const content = !props.workspaces.length ? (
-    <p className="m-0 text-small text-muted">{t("no-saved-workspaces-yet")}</p>
-  ) : (
-    <div className="flex flex-col gap-1">
-      {props.workspaces.map((ws) => (
-        <WorkspaceButton key={ws.id} ws={ws} busy={props.busy} onRun={props.onRun} context={props.context} />
-      ))}
-    </div>
+  const { context, workspaces, onRun, busy } = props;
+  const Card = context.component("ui.card");
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
+  const rows = workspaces.map(({ id, name }) => ({ id, name }));
+  const content = (
+    <Collection
+      {...staticCollection({ entityKind: "page", id: "onboarding-workspaces" }, rows, [
+        { key: "name", label: t("open-existing-workspace") },
+      ])}
+      empty={{ title: t("no-saved-workspaces-yet") }}
+      rowControls={(row) => ({
+        actions: [
+          {
+            id: "open",
+            label: t("open-name", { name: text(row.name) }),
+            disabled: busy,
+            onClick: () => {
+              onRun(async () => {
+                await context.invoke("workspace.open", { workspaceId: row.id }, context.signal);
+                context.reload?.();
+              });
+            },
+          },
+        ],
+      })}
+    />
   );
-  const Card = props.context.component("ui.card");
   return <Card title={t("open-existing-workspace")} content={content} />;
 }
