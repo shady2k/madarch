@@ -1,4 +1,4 @@
-import { messages, type Dictionaries } from "@madarch/contract-i18n";
+import { lookupLabel, messages, missingLabel, type Dictionaries } from "@madarch/contract-i18n";
 import {
   resolveRelationLabel,
   type UiPresentation,
@@ -13,15 +13,19 @@ export const pageLocales = { en: { title: en.object }, ru: { title: ru.object } 
 
 export function fieldLabel(name: string, owner: string, locales?: Dictionaries): string {
   const key = `field-${encodeURIComponent(name)}`;
-  const label = locales && messages(`entity.${owner}`, locales)(key);
-  return label && label !== key ? label : name;
+  const plugin = `entity.${owner}`;
+  return lookupLabel(plugin, locales, key) ?? missingLabel(plugin, key, "field");
 }
 
 function lookup(source: UiPresentation, key: string): string | undefined {
-  const label = messages(source.namespace, source.locales)(key);
-  return label === key ? undefined : label;
+  return lookupLabel(source.namespace, source.locales, key);
 }
 
-export function relationLabel(type: string, direction: UiRelationDirection, sources: UiRelationSourceMap): string {
-  return resolveRelationLabel(type, lookup, { direction, sources });
+export function relationLabel(
+  type: string,
+  direction: UiRelationDirection,
+  sources: UiRelationSourceMap,
+  owner?: string,
+): string {
+  return resolveRelationLabel(type, lookup, { direction, sources, missing: missingLabel, ...(owner ? { owner } : {}) });
 }

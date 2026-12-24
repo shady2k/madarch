@@ -97,14 +97,14 @@ function toEntry(
     enabled: true,
     listOp: op.name,
     prefix,
-    label: translate(presentation, "menu", op.collection?.label ?? prefix),
+    label: translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix)),
     about: translate(presentation, "description", op.description),
     ...placement(op, config),
     ...navigation(op, config),
     ...(queryHref ? { queryHref } : {}),
     ...(count !== undefined ? { count } : {}),
     fields: schema ? parseFields(schema, op) : [],
-    relations: schema ? parseRelations(schema, sources, config.presentation) : [],
+    relations: schema ? parseRelations(schema, sources, config.presentation, op.owner) : [],
   };
 }
 

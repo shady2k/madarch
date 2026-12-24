@@ -72,6 +72,7 @@ function EditFields(p: {
           <FieldInput
             context={p.context}
             field={field}
+            binding={p.loaded.binding}
             value={p.draft[field.name] ?? ""}
             onChange={(next) => {
               p.onField(field.name, next);

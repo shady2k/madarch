@@ -7,10 +7,11 @@ import { runI18n } from "../gates/i18n.ts";
 function scan(
   source: string,
   dictionaries: Record<string, Record<string, string>> = { en: { title: "Title" }, ru: { title: "Заголовок" } },
+  category = "preset",
 ) {
   const root = mkdtempSync(join(tmpdir(), "madarch-i18n-"));
   try {
-    const dir = join(root, "plugins/preset/example");
+    const dir = join(root, "plugins", category, "example");
     mkdirSync(join(dir, "src"), { recursive: true });
     mkdirSync(join(dir, "locales"));
     writeFileSync(join(dir, "src/browser.tsx"), source);
@@ -103,4 +104,34 @@ test("requires en/ru title locales in operation metadata (negative fixture)", ()
   expect(scan(valid)).toEqual([]);
   expect(scan(missing)).toEqual(["i18n/missing-operation-locales"]);
   expect(scan(partial)).toEqual(["i18n/missing-operation-locales"]);
+});
+
+test("requires every entity label in both owner dictionaries, including keys missing from both", () => {
+  const source = `export const schema = {
+    fields: { authoredBy: { type: "text" }, status: { enum: ["proposed"] } },
+    relations: { out: ["authoredBy"], in: [] },
+  } as const;`;
+  const en: Record<string, string> = {
+    "field-authoredBy": "Author",
+    "field-status": "Status",
+    "value-proposed": "Proposed",
+    "rel-authoredBy:forward": "Authored by",
+    "rel-authoredBy:inverse": "Author of",
+  };
+  const ru = {
+    "field-authoredBy": "Автор",
+    "field-status": "Состояние",
+    "value-proposed": "Предложено",
+    "rel-authoredBy:forward": "Автор",
+    "rel-authoredBy:inverse": "Автор работ",
+  };
+  expect(scan(source, { en, ru }, "entity")).toEqual([]);
+  for (const key of Object.keys(en)) {
+    const without = (dictionary: Record<string, string>) =>
+      Object.fromEntries(Object.entries(dictionary).filter(([name]) => name !== key));
+    expect(scan(source, { en: without(en), ru: without(ru) }, "entity")).toEqual([
+      "i18n/missing-entity-label",
+      "i18n/missing-entity-label",
+    ]);
+  }
 });

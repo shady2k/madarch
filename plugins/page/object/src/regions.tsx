@@ -1,3 +1,4 @@
+import { declaredValueLabel } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
 import {
   provenanceProps,
@@ -86,7 +87,10 @@ export function PropertiesRegion({
     .map(([key, value]) => ({
       id: key,
       label: fieldLabel(key, binding.owner, binding.collection.locales),
-      value: safeText(value),
+      value:
+        typeof value === "string" && value && binding.collection.enumFields?.includes(key)
+          ? declaredValueLabel(binding.owner, binding.collection.locales, value)
+          : safeText(value),
     }));
   const editPanel = <ObjectEditPanel context={context} {...(actions ? { actions } : {})} />;
   if (!items.length) return <section data-region="properties">{editPanel}</section>;
@@ -138,7 +142,7 @@ function ReadOnlyRelations({
         <ul className="m-0 list-none space-y-1 p-0">
           {model.relations.map((rel, idx) => {
             const dir = rel.direction === "out" ? "forward" : "inverse";
-            const relTitle = relationLabel(rel.key, dir, sources);
+            const relTitle = relationLabel(rel.key, dir, sources, model.owner);
             const href = targetHref({ kind: "object", ref: rel.target });
             return (
               <li key={`${rel.direction}:${rel.key}:${rel.target.id}:${String(idx)}`} className="text-small">

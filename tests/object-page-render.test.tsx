@@ -43,6 +43,15 @@ function makeStubComponents(missing = new Set<string>()) {
   };
 }
 
+const widgetLocales = {
+  en: {
+    "field-name": "Name",
+    "field-status": "Status",
+    "value-active": "Active",
+    "rel-rel:forward": "Related to",
+  },
+};
+
 function makeOps(kind = "milestone", owner = "milestone"): OperationDescriptor[] {
   return [
     {
@@ -54,6 +63,8 @@ function makeOps(kind = "milestone", owner = "milestone"): OperationDescriptor[]
         space: "work",
         label: "Items",
         columns: ["name"],
+        enumFields: ["status"],
+        locales: widgetLocales,
         schemaOperation: `${owner}.schema`,
         detail: {
           operation: `${owner}.get`,
@@ -154,7 +165,8 @@ test("plugins/page/object renders base layout with ordered blocks and #object/ r
   await flush();
   expect(host.querySelector("[data-layout-mode]")?.getAttribute("data-layout-mode")).toBe("base");
   expect(host.textContent).toContain("Widget Alpha");
-  expect(host.textContent).toContain("status:active");
+  expect(host.textContent).toContain("Related to: Widget Beta");
+  expect(host.textContent).toContain("Status:Active");
   expect(host.textContent).toContain("First block");
   expect(host.textContent).toContain("Second block");
   expect(host.querySelector("a[href='#object/custom.widget/w-2']")).not.toBeNull();

@@ -354,6 +354,7 @@
       "name": "@madarch/entity-runtime",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

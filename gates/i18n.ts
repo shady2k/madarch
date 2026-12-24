@@ -1,4 +1,5 @@
 import path from "node:path";
+import { runEntityLocales } from "./entity-locales.ts";
 import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import { runOperationLocales } from "./operation-locales.ts";
 import ts from "typescript";
@@ -171,5 +172,6 @@ export function runI18n(root: string): Violation[] {
     scanFile(parseTs(root, file), dictionaries, out);
   }
   out.push(...runOperationLocales(root));
+  out.push(...runEntityLocales(root, files, plugins));
   return out;
 }
