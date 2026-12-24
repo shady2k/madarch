@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { platformEvents, type PlatformEvents, type PlatformEvent } from "../../packages/contracts/queue/src/index.ts";
+import { type PlatformEvents, type PlatformEvent } from "../../packages/contracts/queue/src/index.ts";
 import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { NO_ABORT, gate } from "./pg-helpers.ts";
-import { fixture, kernelFor } from "./queue-fixtures.ts";
+import { fixture, kernelFor, publisher } from "./queue-fixtures.ts";
 const patterns = [
   "INSERT INTO madarch_outbox (key, payload)",
   "UPDATE madarch_outbox SET payload",
@@ -22,16 +22,14 @@ async function snapshot(store: Storage): Promise<number[]> {
       .reduce((sum, { calls }) => sum + Number(calls), 0),
   );
 }
-async function countFanout(store: Storage, events: PlatformEvents, event: PlatformEvent): Promise<void> {
+async function countFanout(
+  store: Storage,
+  events: Pick<PlatformEvents, "emit">,
+  event: PlatformEvent,
+  entered: ReturnType<typeof gate>,
+  release: ReturnType<typeof gate>,
+): Promise<void> {
   const before = await snapshot(store);
-  const entered = gate(),
-    release = gate();
-  const removers = Array.from({ length: 100 }, (_, i) =>
-    events.subscribe({ workspaceId: event.workspaceId, topic: event.topic, id: String(i) }, async () => {
-      entered.resolve();
-      await release.promise;
-    }),
-  );
   try {
     await events.emit(event);
     await entered.promise;
@@ -48,7 +46,6 @@ async function countFanout(store: Storage, events: PlatformEvents, event: Platfo
     );
   } finally {
     release.resolve();
-    for (const off of removers) off();
   }
 }
 void test(
@@ -59,11 +56,21 @@ void test(
       t.skip("Run with pg_stat_statements enabled and MADARCH_TEST_PG_STATS=1");
       return;
     }
-    const kernel = kernelFor(true, true);
+    const event = fixture().event;
+    const entered = gate(),
+      release = gate();
+    const kernel = kernelFor(true, (events) => {
+      for (let i = 0; i < 100; i++) {
+        events.subscribe({ workspaceId: event.workspaceId, topic: event.topic, id: String(i) }, async () => {
+          entered.resolve();
+          await release.promise;
+        });
+      }
+    });
     await kernel.start();
     try {
       await kernel.use(storage, (store) =>
-        kernel.use(platformEvents, (events) => countFanout(store, events, fixture().event)),
+        kernel.use(publisher, (events) => countFanout(store, events, event, entered, release)),
       );
     } finally {
       await kernel.stop();

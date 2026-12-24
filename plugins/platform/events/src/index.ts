@@ -1,155 +1,125 @@
 import {
   platformEvents,
   queue,
-  type EventDefinition,
-  type EventRegistration,
+  type PlatformEvent,
   type PlatformEvents,
   type Queue,
   type Subscription,
 } from "@madarch/contract-queue";
-import {
-  manifestEvents,
-  type Disposable,
-  type ManifestEvent,
-  type Plugin,
-  type PluginManifest,
-} from "@madarch/plugin-api";
+import type { ManifestEvent, Plugin, ServiceConsumer } from "@madarch/plugin-api";
 
 const channel = "events" as const;
-const key = (workspaceId: string, id: string): string => JSON.stringify([workspaceId, id]);
-type Listener = { subscription: Subscription; handler: Parameters<PlatformEvents["subscribe"]>[1] };
+const key = ({ workspaceId, id }: Pick<Subscription, "workspaceId" | "id">): string =>
+  JSON.stringify([workspaceId, id]);
+type Listener = {
+  binding: ServiceConsumer;
+  subscription: Subscription;
+  handler: Parameters<PlatformEvents["subscribe"]>[1];
+};
+type Listeners = Map<string, Set<Listener>>;
 
-const trimmed = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
-function freezeLocales(locales: EventDefinition["locales"]): EventRegistration["locales"] {
-  const entries = Object.entries(locales).map(([lang, entry]) => [
-    lang,
-    Object.freeze({
-      title: entry.title.trim(),
-      ...(entry.description !== undefined ? { description: entry.description } : {}),
-    }),
-  ]);
-  return Object.freeze(Object.fromEntries(entries)) as EventRegistration["locales"];
+function requireTopic(topic: string, entry?: ManifestEvent): ManifestEvent {
+  if (!entry) throw new Error(`Unregistered event topic: ${topic}`);
+  return entry;
 }
-function normalizeEventDefinition(def: EventDefinition): EventRegistration {
-  const topic = trimmed(def.topic);
-  const owner = trimmed(def.owner);
-  const enTitle = trimmed(def.locales.en.title);
-  if (!topic || !owner || !enTitle) throw new Error("Incomplete event registration");
-  return Object.freeze({
-    topic,
-    owner,
-    locales: freezeLocales(def.locales),
-    ...(def.description !== undefined ? { description: def.description } : {}),
-    triggerable: def.triggerable === true,
-  });
-}
-
-/** @public */
-export function eventsFromManifest(manifest: PluginManifest): readonly EventDefinition[] {
-  return manifestEvents([manifest]) as readonly EventDefinition[];
-}
-
-function eventRegistrar(
-  registered: Map<string, EventRegistration>,
-  eventRegistry?: () => EventInputList,
-): PlatformEvents["registerEvent"] {
-  return (definition) => {
-    const entry = normalizeEventDefinition(definition);
-    if (registered.has(entry.topic) || eventRegistry?.().some((item) => item.topic === entry.topic))
-      throw new Error(`Duplicate event topic: ${entry.topic}`);
-    registered.set(entry.topic, entry);
-    return () => {
-      if (registered.get(entry.topic) === entry) registered.delete(entry.topic);
-    };
-  };
-}
-
-type EventInputList = readonly (EventDefinition | ManifestEvent)[];
-interface EventsOptions {
-  readonly eventRegistry?: () => EventInputList;
-}
-function asEventDefinition(def: EventDefinition | ManifestEvent): EventDefinition {
-  return def as EventDefinition;
-}
-
-function eventCatalogLookup(registered: Map<string, EventRegistration>, eventRegistry?: () => EventInputList) {
-  const listEvents = (): readonly EventRegistration[] => {
-    const byTopic = new Map<string, EventRegistration>();
-    for (const def of eventRegistry?.() ?? []) byTopic.set(def.topic, normalizeEventDefinition(asEventDefinition(def)));
-    for (const [topic, entry] of registered) if (!byTopic.has(topic)) byTopic.set(topic, entry);
-    return Object.freeze([...byTopic.values()].sort((a, b) => a.topic.localeCompare(b.topic)));
-  };
-  const assertRegistered = (topic: string): void => {
-    const ok = registered.has(topic) || Boolean(eventRegistry?.().some((def) => def.topic === topic));
-    if (!ok) throw new Error(`Unregistered event topic: ${topic}`);
-  };
-  return { listEvents, assertRegistered };
-}
-
-function deliveriesForEvent(
-  listeners: Map<string, Listener>,
-  assertRegistered: (topic: string) => void,
-  event: Parameters<PlatformEvents["emit"]>[0],
-) {
+const active = (entry: Listener) => entry.binding.state() === "published";
+function ownedDeliveries(listeners: Listeners, binding: ServiceConsumer, event: PlatformEvent) {
   if (!event.id || !event.workspaceId || !event.topic) throw new Error("Incomplete event identity");
-  assertRegistered(event.topic);
-  return [...listeners.values()]
-    .filter(({ subscription }) => subscription.workspaceId === event.workspaceId && subscription.topic === event.topic)
-    .map(({ subscription }) => ({ channel, event, subscriptionId: subscription.id }));
+  if (binding.state() !== "published") throw new Error("Event publisher is not active");
+  const { owner } = requireTopic(event.topic, binding.event(event.topic));
+  if (owner !== binding.callerId) throw new Error(`Event publication not declared: ${event.topic}`);
+  return [...listeners.values()].flatMap((group) => {
+    const entry = [...group].find(active);
+    if (!entry || entry.subscription.workspaceId !== event.workspaceId || entry.subscription.topic !== event.topic)
+      return [];
+    return [{ channel, event, subscriptionId: entry.subscription.id }];
+  });
+}
+function checkSubscription({ id, workspaceId, topic }: Subscription, binding: ServiceConsumer) {
+  if (!id || !workspaceId || !topic) throw new Error("Incomplete subscription identity");
+  const state = binding.state();
+  if (state === "revoked") throw new Error("Event subscriber is not active");
+  requireTopic(topic, binding.event(topic));
+  if (!binding.extensions.some((ext) => ext.slot === "event.subscription" && ext.id === topic))
+    throw new Error(`Event subscription not declared: ${topic}`);
+  return state;
+}
+function listen(listeners: Listeners, entry: Listener): () => void {
+  const { subscription, binding } = entry;
+  const state = checkSubscription(subscription, binding);
+  const slot = key(subscription);
+  const group = listeners.get(slot) ?? new Set<Listener>();
+  for (const existing of group) {
+    const prior = existing.binding.state();
+    if (prior === "revoked") continue;
+    if (existing.binding.callerId !== binding.callerId || prior === state)
+      throw new Error("Duplicate event subscription");
+  }
+  group.add(entry);
+  listeners.set(slot, group);
+  const off = () => {
+    binding.signal.removeEventListener("abort", off);
+    group.delete(entry);
+    if (!group.size && listeners.get(slot) === group) listeners.delete(slot);
+  };
+  binding.signal.addEventListener("abort", off, { once: true });
+  return off;
+}
+function forPlugin(
+  broker: Queue,
+  listeners: Listeners,
+  listEvents: PlatformEvents["listEvents"],
+  binding: ServiceConsumer,
+): PlatformEvents {
+  return {
+    listEvents,
+    async emit(event, signal) {
+      const live = signal ? AbortSignal.any([binding.signal, signal]) : binding.signal;
+      await broker.enqueue(ownedDeliveries(listeners, binding, event), live);
+    },
+    async stage(transaction, event) {
+      await broker.stage(transaction, ownedDeliveries(listeners, binding, event));
+    },
+    subscribe: ({ id, workspaceId, topic }, handler) =>
+      listen(listeners, { subscription: { id, workspaceId, topic }, handler, binding }),
+  };
+}
+function requirePlugin(): never {
+  throw new Error("Event operation requires a declared plugin caller");
 }
 
 /** @public */
-export function createEventService(
-  broker: Queue,
-  onStop?: (stop: Disposable) => void,
-  eventRegistry?: () => EventInputList,
-): PlatformEvents {
-  const listeners = new Map<string, Listener>();
-  const registered = new Map<string, EventRegistration>();
-  const { listEvents, assertRegistered } = eventCatalogLookup(registered, eventRegistry);
-  const stop = broker.consume(channel, async ({ event, subscriptionId }, signal) => {
-    assertRegistered(event.topic);
-    const entry = listeners.get(key(event.workspaceId, subscriptionId));
-    if (entry?.subscription.topic !== event.topic) throw new Error("Event subscription not available");
-    await entry.handler(event, signal);
-  });
-  onStop?.(stop);
-  const deliveriesFor = (event: Parameters<PlatformEvents["emit"]>[0]) =>
-    deliveriesForEvent(listeners, assertRegistered, event);
+export function createEvents({ eventRegistry }: { eventRegistry: PlatformEvents["listEvents"] }): Plugin {
   return {
-    registerEvent: eventRegistrar(registered, eventRegistry),
-    listEvents,
-    emit: (event, signal) => broker.enqueue(deliveriesFor(event), signal),
-    stage: (transaction, event) => broker.stage(transaction, deliveriesFor(event)),
-    subscribe({ id, workspaceId, topic }, handler) {
-      if (!id || !workspaceId || !topic) throw new Error("Incomplete subscription identity");
-      assertRegistered(topic);
-      const binding = key(workspaceId, id);
-      if (listeners.has(binding)) throw new Error("Duplicate event subscription");
-      const entry = { subscription: { id, workspaceId, topic }, handler };
-      listeners.set(binding, entry);
-      return () => {
-        if (listeners.get(binding) === entry) listeners.delete(binding);
-      };
+    manifest: { version: "0.1.0", id: "events", requires: [queue], provides: [platformEvents] },
+    setup(ctx) {
+      const broker = ctx.get(queue);
+      if (!broker) throw new Error("Missing queue service");
+      const listeners: Listeners = new Map();
+      ctx.effect(() =>
+        broker.consume(channel, async ({ event, subscriptionId }, signal) => {
+          requireTopic(
+            event.topic,
+            eventRegistry().find((item) => item.topic === event.topic),
+          );
+          const group = listeners.get(key({ workspaceId: event.workspaceId, id: subscriptionId }));
+          const entry = group && [...group].find(active);
+          if (entry?.subscription.topic !== event.topic) throw new Error("Event subscription not available");
+          const live = AbortSignal.any([entry.binding.signal, signal]);
+          live.throwIfAborted();
+          await entry.handler(event, live);
+        }),
+      );
+      ctx.provide(
+        platformEvents,
+        {
+          listEvents: eventRegistry,
+          emit: () => Promise.reject(new Error("Event operation requires a declared plugin caller")),
+          stage: () => Promise.reject(new Error("Event operation requires a declared plugin caller")),
+          subscribe: requirePlugin,
+        },
+        (binding) => forPlugin(broker, listeners, eventRegistry, binding),
+      );
     },
   };
 }
-
-/** @public */
-export const createEvents = (options: EventsOptions = {}): Plugin => ({
-  manifest: { version: "0.1.0", id: "events", requires: [queue], provides: [platformEvents] },
-  setup(ctx) {
-    const broker = ctx.get(queue);
-    if (!broker) throw new Error("Missing queue service");
-    ctx.provide(
-      platformEvents,
-      createEventService(
-        broker,
-        (stop) => {
-          ctx.effect(() => stop);
-        },
-        options.eventRegistry,
-      ),
-    );
-  },
-});

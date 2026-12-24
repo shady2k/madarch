@@ -1,4 +1,4 @@
-import type { Migration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import type { ManifestEvent, Migration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
 import { Composition } from "./composition.ts";
@@ -77,12 +77,17 @@ export class Lifecycle {
   fork(ids: ReadonlySet<string>): Lifecycle {
     return new Lifecycle(this.composition.tracer, undefined, this.composition.fork(ids), ids);
   }
-  publish(previous?: Lifecycle): void {
+  publish(events: () => readonly ManifestEvent[], previous?: Lifecycle): void {
     if (previous) previous.stoppingIds = this.stoppingIds;
-    this.composition.publish(this.stoppingIds, previous?.composition);
+    this.composition.publish(events, this.stoppingIds, previous?.composition);
     this.stoppingIds = undefined;
   }
-  start(plugins: readonly AdmittedPlugin[], applied: AppliedStore = new Map()): Promise<void> {
+  start(
+    plugins: readonly AdmittedPlugin[],
+    applied: AppliedStore = new Map(),
+    events: readonly ManifestEvent[] = [],
+  ): Promise<void> {
+    this.composition.stagedEvents = () => events;
     return (this.starting ??= this.load(plugins, applied));
   }
   private async load(plugins: readonly AdmittedPlugin[], applied: AppliedStore): Promise<void> {
@@ -99,6 +104,7 @@ export class Lifecycle {
       throw error;
     }
   }
+  visibleEvents = (events: readonly ManifestEvent[]) => this.composition.visibleEvents(events);
   has(name: Capability): boolean {
     return this.composition.has(name);
   }

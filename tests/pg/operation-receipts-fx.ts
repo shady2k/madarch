@@ -65,9 +65,7 @@ export const authFor = (
   };
   return { ruleId, workspaceId: ws, principalId: "pg-auto-actor", runId, runPrincipal: rp };
 };
-export function prodKernel(ws: string, docRef: () => string, omitAdapter = false) {
-  const host = hostFor(ws);
-  const { g, start, ops } = buildRuntimeWiring(host, "postgres", false, { worker: true });
+function wireAi(ws: string, host: ReturnType<typeof hostFor>, docRef: () => string) {
   const profile = { id: "p-acp", command: "mock-acp", graceMs: 40, termMs: 40, killMs: 40 };
   const ai = buildAiWiring(host, PG_URL, {
     MADARCH_AI_PROFILES: JSON.stringify([profile]),
@@ -77,11 +75,21 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
   const aiPlugins = ai.plugins.map((p) =>
     p.manifest.id === "ai.acp" ? createAcpProvider({ profiles: [profile], spawn: mock.spawn }) : p,
   );
+  return { plugins: aiPlugins, grants: ai.grants };
+}
+export function prodKernel(ws: string, docRef: () => string, omitAdapter = false) {
+  const host = hostFor(ws);
+  const registry: { kernel?: ReturnType<typeof createKernel> } = {};
+  const { g, start, ops } = buildRuntimeWiring(host, "postgres", false, {
+    worker: true,
+    eventRegistry: () => registry.kernel?.events() ?? [],
+  });
+  const ai = wireAi(ws, host, docRef);
   const gPlugins = omitAdapter ? g.plugins.filter((p) => p.manifest.id !== "operation-receipts-postgres") : g.plugins;
   const k = createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL, eventLog: true }),
-      ...aiPlugins,
+      ...ai.plugins,
       ...gPlugins,
       ...start.plugins,
       ops,
@@ -100,6 +108,7 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
       },
     },
   });
+  registry.kernel = k;
   return { k, host };
 }
 export const invokeSc = (

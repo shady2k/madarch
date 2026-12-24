@@ -2,7 +2,7 @@ import { storageGrant } from "@madarch/plugin-postgres";
 import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
 import { queue } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
-import { manifestEvents, type ManifestEvent, type Plugin, type ServiceToken } from "@madarch/plugin-api";
+import type { ManifestEvent, ServiceToken } from "@madarch/plugin-api";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { type RuleAuthority, operationRegistry, operations, scopedOperations } from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";
@@ -210,27 +210,18 @@ function operationVisibility(
   };
 }
 const EMPTY_OWNERS: ReadonlySet<string> = new Set();
-function allRegisteredEvents(
-  catalogRef: { plugins: readonly Plugin[] },
-  eventRegistry?: () => readonly ManifestEvent[],
-) {
-  return eventRegistry ? eventRegistry() : manifestEvents(catalogRef.plugins.map((p) => p.manifest));
-}
+const EMPTY_EVENTS: readonly ManifestEvent[] = Object.freeze([]);
 function enabledEventCatalog(
   host: Host,
-  catalogRef: { plugins: readonly Plugin[] },
   pluginEnabled: (ws: string, id: string) => boolean,
-  eventRegistry?: () => readonly ManifestEvent[],
+  events: readonly ManifestEvent[],
   workspaceId?: string,
 ) {
   const ws = workspaceId ?? host.current().workspaceId;
-  return allRegisteredEvents(catalogRef, eventRegistry).filter(
-    (item) => !ws || pluginEnabled(ws, item.owner === "system.graph" ? "graph" : item.owner),
-  );
+  return events.filter((item) => !ws || pluginEnabled(ws, item.owner === "system.graph" ? "graph" : item.owner));
 }
 function makeEventAccessors(
   host: Host,
-  catalogRef: { plugins: readonly Plugin[] },
   getEnabled: () => (ws: string, id: string) => boolean,
   eventRegistry?: () => readonly ManifestEvent[],
 ) {
@@ -243,9 +234,9 @@ function makeEventAccessors(
     }
     return set;
   };
-  const catalog = (workspaceId?: string) =>
-    enabledEventCatalog(host, catalogRef, getEnabled(), eventRegistry, workspaceId);
-  const isRegistered = (topic: string) => topicSetFor(allRegisteredEvents(catalogRef, eventRegistry)).has(topic);
+  const events = eventRegistry ?? (() => EMPTY_EVENTS);
+  const catalog = (workspaceId?: string) => enabledEventCatalog(host, getEnabled(), events(), workspaceId);
+  const isRegistered = (topic: string) => topicSetFor(events()).has(topic);
   return { catalog, isRegistered };
 }
 function createRuntimeOps(
@@ -286,7 +277,6 @@ function finalizeWiring(
   options: WiringOptions,
   policy: RuntimePolicy,
   composed: ReturnType<typeof composeWorkspace>,
-  catalogRef: { plugins: readonly Plugin[] },
   eventCatalog: (workspaceId?: string) => readonly ManifestEvent[],
 ) {
   const { start, graph, pluginEnabled } = composed;
@@ -304,7 +294,6 @@ function finalizeWiring(
   );
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
   const g = mergeAutomation(graph, auto);
-  catalogRef.plugins = g.plugins;
   const p = [...g.providers, ...start.providers, ...auto.providers];
   return {
     g,
@@ -319,11 +308,10 @@ export function buildRuntimeWiring(
   serve: boolean,
   options: WiringOptions = {},
 ) {
-  const catalogRef: { plugins: readonly Plugin[] } = { plugins: [] };
   const policy = runtimePluginPolicy(graphMode, serve);
   const enabledRef: { fn?: (ws: string, id: string) => boolean } = {};
-  const ev = makeEventAccessors(host, catalogRef, () => enabledRef.fn ?? (() => false), options.eventRegistry);
+  const ev = makeEventAccessors(host, () => enabledRef.fn ?? (() => false), options.eventRegistry);
   const composed = composeWorkspace(host, graphMode, policy, options, ev.catalog, ev.isRegistered);
   enabledRef.fn = composed.pluginEnabled;
-  return finalizeWiring(host, graphMode, serve, options, policy, composed, catalogRef, ev.catalog);
+  return finalizeWiring(host, graphMode, serve, options, policy, composed, ev.catalog);
 }

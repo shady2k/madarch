@@ -32,7 +32,11 @@ function validateUpdate(raw: unknown): boolean {
   if (!("name" in rule) && typeof rule.enabled === "boolean") return true;
   return validateRule(raw);
 }
-function updateRule(store: A.AutomationStore, resolvePermissions: ResolvePermissions, eventCatalog?: ResolveEventCatalog): O.OperationSpec {
+function updateRule(
+  store: A.AutomationStore,
+  resolvePermissions: ResolvePermissions,
+  eventCatalog?: ResolveEventCatalog,
+): O.OperationSpec {
   return operation(
     "automation.rule.update",
     "Update an automation rule",

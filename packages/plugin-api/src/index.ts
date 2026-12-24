@@ -21,7 +21,7 @@ export {
   jsonValueDefinitions,
   jsonValueRef,
 } from "./json-schema.ts";
-import { parseRefExtensions, type ExtensionDeclaration } from "./extensions.ts";
+import { parseRefExtensions, type ExtensionDeclaration, type ManifestEvent } from "./extensions.ts";
 export type Disposable = () => void | Promise<void>;
 type ControlArgument = "signal" | "callback" | "handle" | "operation-provider" | "client-grant" | readonly string[];
 
@@ -67,9 +67,17 @@ export interface PluginManifest {
   /** Exact versions published by the plugin. */
   provides: readonly Capability[];
 }
+/** Identity and lifetime supplied by the kernel, not by the service caller. */
+export interface ServiceConsumer {
+  readonly callerId: string;
+  readonly extensions: readonly ExtensionDeclaration[];
+  readonly signal: AbortSignal;
+  state(): "staging" | "published" | "revoked";
+  event(topic: string): ManifestEvent | undefined;
+}
 export interface PluginContext {
   get: <T>(token: ServiceToken<T>) => T | undefined;
-  provide<T>(token: ServiceToken<T>, value: T): Disposable;
+  provide<T>(token: ServiceToken<T>, value: T, forConsumer?: (binding: ServiceConsumer) => T): Disposable;
   effect(setup: () => Disposable | Promise<Disposable>): Disposable;
   log: Logger;
   logs?: ExtensionPoint<

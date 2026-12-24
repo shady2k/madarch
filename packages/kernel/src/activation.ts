@@ -51,7 +51,7 @@ export class Activation {
   private pending: Promise<void> = Promise.resolve();
   private readonly applied = new Map<string, Map<string, Promise<void>>>();
   private closed = false;
-  private logReady: boolean | undefined;
+  private logReady = false;
   private stopping: Promise<void> | undefined;
   private starting: Promise<void> | undefined;
   constructor(
@@ -67,24 +67,24 @@ export class Activation {
     if (this.closed) throw new Error("Kernel is stopped");
     const admitted = admitPlugins(plugins, this.grants);
     const logs: Observability["subscribeWhen"] = (l, active) =>
-      this.subscribeWhen(l, () => !this.closed && this.logReady === true && active());
+      this.subscribeWhen(l, () => !this.closed && this.logReady && active());
     const lifecycle = new Lifecycle(this.tracing, logs);
-    const generation = createGen(lifecycle, admitted);
-    this.current = generation;
-    await generation.lifecycle.start(admitted, this.applied);
-    lifecycle.publish();
+    const generation = (this.current = createGen(lifecycle, admitted));
+    await lifecycle.start(admitted, this.applied, generation.events);
+    lifecycle.publish(this.events);
     [generation.published, this.logReady] = [true, lifecycle.ready()];
   }
   ready(): boolean {
     const ready = !this.closed && (this.current?.lifecycle.ready() ?? false);
-    if (ready && this.logReady !== undefined) this.logReady = true;
+    if (ready && this.current?.published) this.logReady = true;
     return ready;
   }
   plugins(view?: "candidate") {
     return (view === "candidate" ? this.candidate : this.current)?.lifecycle.plugins() ?? [];
   }
   manifests = () => (this.current?.published && !this.closed ? this.current.plugins.map((p) => p.manifest) : []);
-  events = () => (this.current?.published && !this.closed ? this.current.events : []);
+  events = () =>
+    this.current?.published && !this.closed ? this.current.lifecycle.visibleEvents(this.current.events) : [];
   hasService(name: Capability): boolean {
     return !this.closed && Boolean(this.current?.lifecycle.has(name));
   }
@@ -134,6 +134,7 @@ export class Activation {
       await candidate.lifecycle.start(
         plugins.filter(({ caps }) => affected.has(caps.id)),
         this.applied,
+        candidate.events,
       );
       if (!candidate.lifecycle.ready() || this.closed) throw new Error("Candidate is not ready");
     } catch (error) {
@@ -142,7 +143,7 @@ export class Activation {
     } finally {
       this.candidate = undefined;
     }
-    candidate.lifecycle.publish(old.lifecycle);
+    candidate.lifecycle.publish(this.events, old.lifecycle);
     [candidate.published, this.current, this.logReady, this.retiring] = [true, candidate, true, old];
     try {
       await this.drain(old).catch(this.cleanupFailed);

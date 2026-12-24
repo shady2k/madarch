@@ -8,7 +8,7 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
     [
       CQ,
       "@madarch/contract-queue",
-      "queue,platformEvents,Queue,Delivery,DeliveryChannel,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue,EventLocale,EventDefinition,EventRegistration",
+      "queue,platformEvents,Queue,Delivery,DeliveryChannel,DeliveryHandler,PlatformEvents,PlatformEvent,Subscription,JsonValue",
       `${API},${CA}`,
       {},
       TO,
@@ -20,7 +20,7 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
       `${API},${CQ},${CS}`,
       { "pg-boss": "12.38.0" },
     ],
-    [EV, "@madarch/plugin-events", "createEventService,createEvents,eventsFromManifest", `${API},${CQ}`, {}],
+    [EV, "@madarch/plugin-events", "createEvents", `${API},${CQ}`, {}],
     ...automationStorageSpecs(API, CS, CO, TO),
     [
       "plugins/storage/graph",
