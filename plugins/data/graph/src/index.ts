@@ -71,6 +71,8 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
       return Object.isFrozen(items) ? structuredClone(page) : page;
     },
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
+    countNodesWithRevision: (sc, types, at, sig) =>
+      runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
     apply: write(st, allows),
   };

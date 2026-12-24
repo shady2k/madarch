@@ -110,12 +110,21 @@ async function query(svc: Storage, sig: AbortSignal, sql: string, params: unknow
   return res.value;
 }
 const createCounter =
-  (svc: Storage): NonNullable<GraphStorage["countNodes"]> =>
+  (svc: Storage): NonNullable<GraphStorage["countNodesWithRevision"]> =>
   async ({ graphId }, types, at, signal) => {
     const rows = await query(svc, signal, SQL.COUNT_NODES, [graphId, [...types], new Date(at).toISOString(), SQL_DATE]);
     if (rows.some((row) => row.fallback === true)) return undefined;
-    return new Map(rows.map(({ type, count }) => [String(type), Number(count)]));
+    const revision = rows[0]?.revision;
+    if (typeof revision !== "string") return undefined;
+    const counts = new Map(
+      rows.filter(({ type }) => typeof type === "string").map(({ type, count }) => [String(type), Number(count)]),
+    );
+    return { revision, counts };
   };
+function countMethods(svc: Storage): Pick<GraphStorage, "countNodes" | "countNodesWithRevision"> {
+  const count = createCounter(svc);
+  return { countNodesWithRevision: count, countNodes: async (...args) => (await count(...args))?.counts };
+}
 function createPgGraphStorage(
   svc: Storage,
   broker?: Queue,
@@ -134,7 +143,7 @@ function createPgGraphStorage(
       return { outcome: res.outcome };
     },
     read: createSnapshotReader(svc),
-    countNodes: createCounter(svc),
+    ...countMethods(svc),
     readNodes({ graphId }, nodeType, signal, nodeFields) {
       const nf = nodeFields?.map((p) => ({
         f: p.field,
