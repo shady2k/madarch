@@ -21,4 +21,5 @@ export const GRAPH_EVENTS: readonly ExtensionDeclaration[] = Object.freeze([
   ev("relation.deleted", "Relation removed", "Связь удалена", "A graph relation edge was retracted"),
   ev("graph.supported", "Fact recorded", "Факт записан", "A supporting graph fact was recorded"),
   ev("graph.revoked", "Fact retracted", "Факт отозван", "A supporting graph fact was retracted"),
+  ev("fill.chunk.completed", "Fill batch completed", "Пакет заполнения обработан", "A fill batch was committed", false),
 ]);
