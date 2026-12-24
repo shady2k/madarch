@@ -28,14 +28,19 @@ import {
   type SettingsSectionMeta,
 } from "./sections.ts";
 
+interface InFlightEntry<T> {
+  readonly signal: AbortSignal;
+  readonly promise: Promise<T>;
+}
+
 interface SettingsSliceCache {
   revision: number;
   space?: SpaceData;
-  spacePromise?: Promise<SpaceData>;
+  spacePromise?: InFlightEntry<SpaceData>;
   counts?: ReadonlyMap<string, number>;
-  countsPromise?: Promise<ReadonlyMap<string, number>>;
+  countsPromise?: InFlightEntry<ReadonlyMap<string, number>>;
   catalogs?: CatalogSourcesResult;
-  catalogsPromise?: Promise<CatalogSourcesResult>;
+  catalogsPromise?: InFlightEntry<CatalogSourcesResult>;
 }
 
 interface SettingsSlices {
@@ -43,7 +48,9 @@ interface SettingsSlices {
   readonly counts: ReadonlyMap<string, number> | undefined;
   readonly catalogs: CatalogSourcesResult | undefined;
   readonly plugins: readonly PluginEntry[] | null | undefined;
+  readonly setPlugins: (next: readonly PluginEntry[] | null) => void;
   readonly retryCatalogs: () => void;
+  readonly invalidateCaches: () => void;
 }
 
 function needSpace(section: SettingsSectionId): boolean {
@@ -65,15 +72,24 @@ function useCachedSpace(context: UiComponentContext, cache: SettingsSliceCache, 
       return;
     }
     let mounted = true;
-    const promise = (cache.spacePromise ??= loadSpaceData(context).then((next) => {
-      if (cache.spacePromise === promise) {
-        delete cache.spacePromise;
-        cache.space = next;
-      }
-      return next;
-    }));
-    void promise.then((next) => {
-      if (mounted && !context.signal.aborted) setSpace(next);
+    const current = cache.spacePromise;
+    const entry =
+      current && !current.signal.aborted
+        ? current
+        : (() => {
+            const promise = loadSpaceData(context).then((next) => {
+              if (cache.spacePromise?.promise === promise) {
+                delete cache.spacePromise;
+                if (!context.signal.aborted) cache.space = next;
+              }
+              return next;
+            });
+            const nextEntry: InFlightEntry<SpaceData> = { signal: context.signal, promise };
+            cache.spacePromise = nextEntry;
+            return nextEntry;
+          })();
+    void entry.promise.then((next) => {
+      if (mounted && !context.signal.aborted && !entry.signal.aborted) setSpace(next);
     });
     return () => {
       mounted = false;
@@ -91,15 +107,24 @@ function useCachedCounts(context: UiComponentContext, cache: SettingsSliceCache,
       return;
     }
     let mounted = true;
-    const promise = (cache.countsPromise ??= loadNavigationCounts(context).then((next) => {
-      if (cache.countsPromise === promise) {
-        delete cache.countsPromise;
-        cache.counts = next;
-      }
-      return next;
-    }));
-    void promise.then((next) => {
-      if (mounted && !context.signal.aborted) setCounts(next);
+    const current = cache.countsPromise;
+    const entry =
+      current && !current.signal.aborted
+        ? current
+        : (() => {
+            const promise = loadNavigationCounts(context).then((next) => {
+              if (cache.countsPromise?.promise === promise) {
+                delete cache.countsPromise;
+                if (!context.signal.aborted) cache.counts = next;
+              }
+              return next;
+            });
+            const nextEntry: InFlightEntry<ReadonlyMap<string, number>> = { signal: context.signal, promise };
+            cache.countsPromise = nextEntry;
+            return nextEntry;
+          })();
+    void entry.promise.then((next) => {
+      if (mounted && !context.signal.aborted && !entry.signal.aborted) setCounts(next);
     });
     return () => {
       mounted = false;
@@ -123,15 +148,24 @@ function useCachedCatalogs(
       return;
     }
     let mounted = true;
-    const promise = (cache.catalogsPromise ??= loadCatalogSources(context).then((next) => {
-      if (cache.catalogsPromise === promise) {
-        delete cache.catalogsPromise;
-        if (next.ok) cache.catalogs = next;
-      }
-      return next;
-    }));
-    void promise.then((next) => {
-      if (mounted && !context.signal.aborted) setCatalogs(next);
+    const current = cache.catalogsPromise;
+    const entry =
+      current && !current.signal.aborted
+        ? current
+        : (() => {
+            const promise = loadCatalogSources(context).then((next) => {
+              if (cache.catalogsPromise?.promise === promise) {
+                delete cache.catalogsPromise;
+                if (next.ok && !context.signal.aborted) cache.catalogs = next;
+              }
+              return next;
+            });
+            const nextEntry: InFlightEntry<CatalogSourcesResult> = { signal: context.signal, promise };
+            cache.catalogsPromise = nextEntry;
+            return nextEntry;
+          })();
+    void entry.promise.then((next) => {
+      if (mounted && !context.signal.aborted && !entry.signal.aborted) setCatalogs(next);
     });
     return () => {
       mounted = false;
@@ -140,39 +174,63 @@ function useCachedCatalogs(
   return catalogs;
 }
 
-function usePluginsSlice(context: UiComponentContext, active: boolean, revision: number) {
+interface PluginsInFlight {
+  context: UiComponentContext;
+  workspaceId: string | undefined;
+  promise: Promise<readonly PluginEntry[] | null>;
+}
+
+function resolvePluginsPromise(
+  ref: { current: PluginsInFlight | undefined },
+  context: UiComponentContext,
+  workspaceId: string | undefined,
+): Promise<readonly PluginEntry[] | null> {
+  const current = ref.current;
+  if (
+    current &&
+    current.context === context &&
+    current.workspaceId === workspaceId &&
+    !current.context.signal.aborted
+  ) {
+    return current.promise;
+  }
+  const next = readWorkspacePlugins(context);
+  ref.current = { context, workspaceId, promise: next };
+  return next;
+}
+
+function usePluginsSlice(context: UiComponentContext, active: boolean) {
+  const workspaceId = context.navigation?.workspaceId;
   const [state, setState] = useState<{
     readonly context: UiComponentContext;
-    readonly revision: number;
+    readonly workspaceId: string | undefined;
     readonly plugins: readonly PluginEntry[] | null;
   }>();
-  const inFlightRef = useRef<{
-    context: UiComponentContext;
-    revision: number;
-    promise: Promise<readonly PluginEntry[] | null>;
-  }>(undefined);
+  const inFlightRef = useRef<PluginsInFlight>(undefined);
   useEffect(() => {
     if (!active) return;
-    if (state?.context === context && state.revision === revision) return;
+    if (state?.context === context && state.workspaceId === workspaceId) return;
     let mounted = true;
-    const current = inFlightRef.current;
-    const promise =
-      current && current.context === context && current.revision === revision
-        ? current.promise
-        : (() => {
-            const next = readWorkspacePlugins(context);
-            inFlightRef.current = { context, revision, promise: next };
-            return next;
-          })();
+    const promise = resolvePluginsPromise(inFlightRef, context, workspaceId);
     void promise.then((plugins) => {
       if (inFlightRef.current?.promise === promise) inFlightRef.current = undefined;
-      if (mounted && !context.signal.aborted) setState({ context, revision, plugins });
+      if (mounted && !context.signal.aborted) setState({ context, workspaceId, plugins });
     });
     return () => {
       mounted = false;
     };
-  }, [active, context, revision, state]);
-  return state?.context === context && state.revision === revision ? state.plugins : undefined;
+  }, [active, context, workspaceId, state]);
+  const setPlugins = useCallback(
+    (plugins: readonly PluginEntry[] | null) => {
+      inFlightRef.current = undefined;
+      setState({ context, workspaceId, plugins });
+    },
+    [context, workspaceId],
+  );
+  return {
+    plugins: state && state.workspaceId === workspaceId ? state.plugins : undefined,
+    setPlugins,
+  };
 }
 
 function useSettingsSlices(context: UiComponentContext, section: SettingsSectionId, revision: number): SettingsSlices {
@@ -181,13 +239,21 @@ function useSettingsSlices(context: UiComponentContext, section: SettingsSection
   const space = useCachedSpace(context, cache, needSpace(section), revision);
   const counts = useCachedCounts(context, cache, section === "navigation", revision);
   const catalogs = useCachedCatalogs(context, cache, section === "catalogs", revision, catalogAttempt);
-  const plugins = usePluginsSlice(context, section === "plugins", revision);
+  const { plugins, setPlugins } = usePluginsSlice(context, section === "plugins");
   const retryCatalogs = useCallback(() => {
     delete cache.catalogs;
     delete cache.catalogsPromise;
     setCatalogAttempt((n) => n + 1);
   }, [cache]);
-  return { space, counts, catalogs, plugins, retryCatalogs };
+  const invalidateCaches = useCallback(() => {
+    delete cache.space;
+    delete cache.spacePromise;
+    delete cache.counts;
+    delete cache.countsPromise;
+    delete cache.catalogs;
+    delete cache.catalogsPromise;
+  }, [cache]);
+  return { space, counts, catalogs, plugins, setPlugins, retryCatalogs, invalidateCaches };
 }
 
 function MobileSectionGroup({
@@ -211,7 +277,7 @@ function MobileSectionGroup({
           id: item.id,
           icon: item.icon,
           label: item.label(),
-          desc: item.description(),
+          description: item.description(),
           href: sectionHref(item.id),
         }))}
       />
@@ -241,7 +307,7 @@ function MobileSectionsIndex({
 function MobileBackLink({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="mb-3 min-[901px]:hidden">
+    <div className="mb-3 md:hidden">
       <Button
         href="#settings"
         variant="ghost"
@@ -296,12 +362,12 @@ function PluginsOrCatalogsView({
   context,
   section,
   slices,
-  onSaved,
+  onPluginsSaved,
 }: {
   readonly context: UiComponentContext;
   readonly section: "plugins" | "catalogs";
   readonly slices: SettingsSlices;
-  readonly onSaved: () => void;
+  readonly onPluginsSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
 }): ReactElement {
   const Skeleton = context.component("ui.skeleton");
   if (section === "plugins") {
@@ -311,7 +377,7 @@ function PluginsOrCatalogsView({
         key={context.navigation?.workspaceId}
         context={context}
         plugins={slices.plugins}
-        onSaved={onSaved}
+        onSaved={onPluginsSaved}
       />
     );
   }
@@ -331,34 +397,35 @@ function SectionContent({
   section,
   slices,
   onSaved,
+  onPluginsSaved,
 }: {
   readonly context: UiComponentContext;
   readonly section: SettingsSectionId;
   readonly slices: SettingsSlices;
   readonly onSaved: () => void;
+  readonly onPluginsSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
 }): ReactElement {
   if (section === "interface") return <PersonalSettings context={context} />;
   if (section === "pairing") return <PairingForm context={context} />;
   if (section === "space") return <SpaceSectionView context={context} space={slices.space} onSaved={onSaved} />;
   if (section === "navigation") return <NavigationSectionView context={context} slices={slices} onSaved={onSaved} />;
-  return <PluginsOrCatalogsView context={context} section={section} slices={slices} onSaved={onSaved} />;
+  return <PluginsOrCatalogsView context={context} section={section} slices={slices} onPluginsSaved={onPluginsSaved} />;
 }
 
-export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
+function SettingsLayout({
+  context,
+  headingId,
+  explicit,
+  adminAllowed,
+  sectionBody,
+}: {
+  readonly context: UiComponentContext;
+  readonly headingId: string;
+  readonly explicit: string | undefined;
+  readonly adminAllowed: boolean;
+  readonly sectionBody: ReactElement;
+}): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const headingId = useId();
-  const { explicit, active, adminAllowed } = useSettingsSection(context.operations);
-  const [revision, setRevision] = useState(0);
-  const slices = useSettingsSlices(context, active, revision);
-  const onSaved = useCallback(() => {
-    setRevision((n) => n + 1);
-    context.reload?.();
-  }, [context]);
-  const sectionBody = (
-    <section aria-labelledby={headingId} data-settings-section={active} className="pref-wrap min-w-0">
-      <SectionContent context={context} section={active} slices={slices} onSaved={onSaved} />
-    </section>
-  );
   return (
     <article className="pref-page min-w-0">
       <div className="mb-3" id={headingId}>
@@ -371,12 +438,51 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
         </>
       ) : (
         <>
-          <div className="min-[901px]:hidden">
+          <div className="md:hidden">
             <MobileSectionsIndex context={context} adminAllowed={adminAllowed} />
           </div>
-          <div className="hidden min-[901px]:block">{sectionBody}</div>
+          <div className="hidden md:block">{sectionBody}</div>
         </>
       )}
     </article>
+  );
+}
+
+export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
+  const headingId = useId();
+  const { explicit, active, adminAllowed } = useSettingsSection(context.operations);
+  const [revision, setRevision] = useState(0);
+  const slices = useSettingsSlices(context, active, revision);
+  const onSaved = useCallback(() => {
+    setRevision((n) => n + 1);
+    context.reload?.();
+  }, [context]);
+  const onPluginsSaved = useCallback(
+    (nextPlugins: readonly PluginEntry[] | null) => {
+      slices.setPlugins(nextPlugins);
+      slices.invalidateCaches();
+      context.reload?.();
+    },
+    [context, slices],
+  );
+  const sectionBody = (
+    <section aria-labelledby={headingId} data-settings-section={active} className="pref-wrap min-w-0">
+      <SectionContent
+        context={context}
+        section={active}
+        slices={slices}
+        onSaved={onSaved}
+        onPluginsSaved={onPluginsSaved}
+      />
+    </section>
+  );
+  return (
+    <SettingsLayout
+      context={context}
+      headingId={headingId}
+      explicit={explicit}
+      adminAllowed={adminAllowed}
+      sectionBody={sectionBody}
+    />
   );
 }

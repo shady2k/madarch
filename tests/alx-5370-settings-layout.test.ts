@@ -14,10 +14,13 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
+import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import PluginDirectoryPlugin from "../plugins/ui/plugin-directory/src/browser.tsx";
+import PluginSwitchPlugin from "../plugins/ui/plugin-switch/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
@@ -69,10 +72,13 @@ const WIDGETS = Object.entries({
   "ui.collection-view": CollectionViewPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
+  "ui.filter-bar": FilterBarPlugin,
   "ui.form": FormPlugin,
   "ui.icon": IconPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
+  "ui.plugin-directory": PluginDirectoryPlugin,
+  "ui.plugin-switch": PluginSwitchPlugin,
   "ui.skeleton": SkeletonPlugin,
   "ui.table": TablePlugin,
   "ui.textarea": TextareaPlugin,
@@ -328,6 +334,158 @@ void test("madarch connect CLI link opens the pairing approval form", async () =
   try {
     assert.ok(view.host.querySelector(`[data-settings-section="pairing"]`), "pairing section should be active");
     assert.ok(view.host.querySelector("form"), "pairing approval form should be rendered");
+  } finally {
+    await view.dispose();
+  }
+});
+
+function makeContext(
+  view: Awaited<ReturnType<typeof mountComponent>>,
+  ops: readonly OperationDescriptor[],
+  signal: AbortSignal,
+  invoke: (name: string, input: unknown) => Promise<unknown>,
+) {
+  return buildRootContext(view.slots, "page.settings", { operations: ops, signal }, invoke, {
+    route: ["settings"],
+    pages: [],
+    reload: () => undefined,
+  });
+}
+
+void test("aborted space request is neither cached nor reused after returning", async () => {
+  let spaceCalls = 0;
+  let rejectFirst!: (err: unknown) => void;
+  const invoke = (name: string) => {
+    if (name !== "workspace.current") return Promise.resolve(DATA[name] ?? {});
+    spaceCalls += 1;
+    return spaceCalls === 1
+      ? new Promise((_, reject) => {
+          rejectFirst = reject;
+        })
+      : Promise.resolve(DATA["workspace.current"]);
+  };
+  location.hash = "#settings?section=interface";
+  const firstController = new AbortController();
+  const view = await mountComponent("page.settings", ADMIN_OPS, invoke);
+  try {
+    await view.renderWith(makeContext(view, ADMIN_OPS, firstController.signal, invoke));
+    await SharedReact.act(() => {
+      location.hash = "#settings?section=space";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await flush();
+    assert.equal(spaceCalls, 1, "initial space read should start");
+    firstController.abort();
+    rejectFirst(new DOMException("Aborted", "AbortError"));
+    await flush();
+    await view.renderWith(makeContext(view, ADMIN_OPS, new AbortController().signal, invoke));
+    assert.equal(spaceCalls, 2, "fresh context should re-read space after aborted request");
+    assert.ok(view.text().includes("madarch"), "recovered space data should be rendered");
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("mobile settings index shows descriptions and uses shell md breakpoint", async () => {
+  location.hash = "#settings";
+  const view = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    const index = view.host.querySelector(`[data-testid="settings-mobile-index"]`);
+    assert.ok(index, "mobile index should render");
+    const wrapper = index.parentElement;
+    assert.ok(wrapper?.className.includes("md:hidden"), "mobile index should use md:hidden to match ui.shell");
+    assert.ok(!wrapper?.className.includes("min-[901px]:hidden"), "old 901px breakpoint should not be used");
+    assert.ok(
+      view.text().includes("Язык интерфейса") || view.text().includes("Interface language"),
+      "mobile section cards should render description text",
+    );
+  } finally {
+    await view.dispose();
+  }
+});
+
+async function typeSearch(input: HTMLInputElement, value: string) {
+  await SharedReact.act(() => {
+    input.value = value;
+    const propsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+    const props = propsKey ? (Reflect.get(input, propsKey) as Record<string, unknown> | undefined) : undefined;
+    const onChange = props?.onChange as
+      | ((event: { target: HTMLInputElement; currentTarget: HTMLInputElement }) => void)
+      | undefined;
+    if (onChange) onChange({ target: input, currentTarget: input });
+    else input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await flush();
+}
+
+const PLUGIN_FIXTURE = {
+  plugins: [
+    {
+      id: "alpha",
+      title: "Alpha Plugin",
+      description: "First test plugin",
+      category: "entities",
+      available: true,
+      enabled: true,
+      required: false,
+      enables: [],
+      dependents: [],
+    },
+    {
+      id: "beta",
+      title: "Beta Plugin",
+      description: "Second test plugin",
+      category: "entities",
+      available: true,
+      enabled: false,
+      required: false,
+      enables: [],
+      dependents: [],
+    },
+  ],
+};
+
+async function clickPluginDisable(host: HTMLElement) {
+  const toggle = host.querySelector<HTMLButtonElement>(`[data-settings-section="plugins"] button[role="switch"]`);
+  assert.ok(toggle, "plugin switch should exist");
+  await SharedReact.act(() => {
+    toggle.click();
+  });
+  await flush();
+  const confirm = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent.trim() === "Выключить",
+  );
+  if (confirm) {
+    await SharedReact.act(() => {
+      confirm.click();
+    });
+    await flush();
+  }
+}
+
+void test("plugin toggle failure preserves search filter, error alert, and avoids duplicate read", async () => {
+  let pluginReads = 0;
+  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace"), op("workspace.update-plugins", "workspace")];
+  const invoke = (name: string) => {
+    if (name === "workspace.plugins") {
+      pluginReads += 1;
+      return Promise.resolve(PLUGIN_FIXTURE);
+    }
+    return name === "workspace.update-plugins"
+      ? Promise.reject(new Error("write failed"))
+      : Promise.resolve(DATA[name] ?? {});
+  };
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings", ops, invoke);
+  try {
+    const input = view.host.querySelector("input");
+    assert.ok(input, "search input should exist");
+    await typeSearch(input, "Alpha");
+    assert.equal(view.host.querySelectorAll(`button[role="switch"]`).length, 1, "search should filter plugin list");
+    await clickPluginDisable(view.host);
+    assert.equal(pluginReads, 2, "toggle should re-read plugins once, not twice");
+    assert.equal(view.host.querySelector("input")?.value, "Alpha", "search query should be preserved after toggle");
+    assert.ok(view.host.querySelector(`[role="alert"]`), "error alert should stay visible after failed toggle");
   } finally {
     await view.dispose();
   }
