@@ -9,6 +9,8 @@
   "field-steps": "Шаги",
   "menu": "Сценарии использования",
   "participants": "Участники (JSON)",
+  "rel-doc.use-case-system:forward": "Принадлежит программной системе",
+  "rel-doc.use-case-system:inverse": "Содержит сценарий использования",
   "rel-documents:forward": "Документирует",
   "rel-documents:inverse": "Документируется",
   "rel-hasPart:forward": "Содержит часть",

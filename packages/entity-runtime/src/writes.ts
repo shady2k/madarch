@@ -1,7 +1,7 @@
 import type { OperationContext } from "@madarch/contract-operations";
 import { apply, readByIds, type Access, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
-import { edgeId, keyId, keyOwner, keyRelationAtId } from "./identity.ts";
+import { edgeId, entityId, keyId, keyOwner, keyRelationAtId } from "./identity.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
 import { planRequired, requiredChanges } from "./required-relations.ts";
 import * as S from "./schema.ts";
@@ -22,12 +22,10 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const fields = S.validateFields(s, raw, false);
   const ro = S.parseOwner(s, ownerId);
   if (!ro && s.keyEdge?.requiredForFill && prov["fillMode"] !== undefined) throw new Error("Fill requires an owner");
-  const id = await keyId(
-    s,
-    s.key.map((k) => fields[k]),
-    ro,
-  );
-  return { ro, ownerEvidence, required, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
+  const keys = s.key.map((k) => fields[k]);
+  const id = await keyId(s, keys, ro);
+  const legacyId = s.legacyUnscopedId ? await entityId(s.prefix, [...keys, null]) : undefined;
+  return { legacyId, ro, ownerEvidence, required, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
 }
 type PW = Awaited<ReturnType<typeof parseWrite>>;
 function ownerLink(s: S.EntitySchema, p: PW, owner: string | undefined, meta: Meta) {
@@ -62,16 +60,23 @@ const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Me
   createdAt: cur?.["createdAt"] ?? meta.updatedAt,
   version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
 });
-const idsOf = ({ id, ro, keyEdgeId }: PW) => [
+const idsOf = ({ id, ro, keyEdgeId, legacyId }: PW) => [
   `node:${id}`,
+  ...(legacyId ? [`node:${legacyId}`] : []),
   ...(ro ? [`node:${ro}`] : []),
   ...(keyEdgeId ? [`edge:${keyEdgeId}`] : []),
 ];
 const det = (c: Node | undefined, v: unknown) => (c?.["fillMode"] === "deterministic" && v === "agent" ? c : undefined);
 const sameNode = (s: S.EntitySchema, p: PW, cur: Node | undefined, cand: RecordData): cur is Node =>
   cur !== undefined && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]);
-const resolveOwner = (s: S.EntitySchema, snap: Snapshot, p: PW) =>
-  s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined;
+function checkedOwner(s: S.EntitySchema, p: PW, snap: Snapshot, cur?: Node) {
+  if (p.legacyId && snap.nodes.has(p.legacyId))
+    throw new Error(`Unscoped entity requires owner reconciliation: ${p.legacyId}`);
+  if (cur && cur.entityType !== s.prefix) checkCur(s, cur, p.id, true);
+  return s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined;
+}
+const retained = (upsert: boolean, cur: Node | undefined, mode: unknown) => (upsert ? det(cur, mode) : undefined);
+const allowsUnchanged = (s: S.EntitySchema, upsert: boolean) => upsert || s.idempotentCreate === true;
 const writeIds = (p: PW, plan?: Awaited<ReturnType<typeof planRequired>>) => [...idsOf(p), ...(plan?.ids ?? [])];
 const relationPlan = (rt: Runtime, a: Access, s: S.EntitySchema, p: PW, id = p.id) =>
   p.required && planRequired(rt, a, s, p.required, id, p.ro);
@@ -85,15 +90,15 @@ function prepare(
   cur = snap.nodes.get(id),
   plan?: Awaited<ReturnType<typeof planRequired>>,
 ): Prepared {
-  const owner = resolveOwner(s, snap, p);
-  checkCur(s, cur, id, upsert);
+  const owner = checkedOwner(s, p, snap, cur);
+  const kept = retained(upsert, cur, p.prov["fillMode"]);
   const required = requiredChanges(plan, snap, id, owner, meta, p.prov);
-  const kept = det(cur, p.prov["fillMode"]);
   if (kept) return { changes: [], item: { id, changed: false }, value: { entity: kept, unchanged: true } };
   const [links, cand] = [ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
-  const ok = sameEdge(upsert, snap, links[0], p.prov);
+  const ok = sameEdge(allowsUnchanged(s, upsert), snap, links[0], p.prov);
   if (ok && !required.length && sameNode(s, p, cur, cand))
     return { changes: [], item: { id, changed: false }, value: { entity: cur, unchanged: true } };
+  checkCur(s, cur, id, upsert);
   const entity = mkNode(s, p, id, cand, meta, cur);
   const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links), ...required];
   return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };

@@ -26,6 +26,7 @@ const NON_COMPONENT_BROWSER = new Set(
 );
 const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "ui.language-switcher": "returns null when @madarch/contract-i18n localization() is not installed",
+  "ui.component-inspector": "closed until explicitly opened by keyboard or workspace search",
   "ui.sheet": "closed Radix DialogPrimitive.Portal renders nothing in host until opened",
   "entity.task.move-stage": "returns null when move/stage operations are absent or stages have not loaded",
   "nav.sidebar.pin": "returns null when pin target props are absent",

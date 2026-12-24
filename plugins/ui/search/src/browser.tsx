@@ -1,7 +1,9 @@
 import { t } from "./messages.ts";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
+  searchCommands,
+  type UiButtonProps,
   objectHrefForOperation,
   type UiComponentContext,
   type UiInputProps,
@@ -138,6 +140,29 @@ function useSearchHits(
   return hits;
 }
 
+function Commands({ context, query, onSelect }: { context: UiComponentContext; query: string; onSelect: () => void }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const commands = useSyncExternalStore(searchCommands.subscribe, searchCommands.read);
+  const matches = commands.filter((command) => command.label().toLowerCase().includes(query.trim().toLowerCase()));
+  if (!matches.length) return null;
+  return (
+    <div className="ui-search-commands grid bg-page p-2">
+      {matches.map((command) => (
+        <Button
+          key={command.id}
+          variant="ghost"
+          onClick={() => {
+            onSelect();
+            command.run();
+          }}
+        >
+          {command.label()}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export default function SearchComponent({ context, props }: UiReactComponentProps<UiSearchProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSearchProps;
   const shellSearch = raw.shellSearch ?? true;
@@ -149,7 +174,6 @@ export default function SearchComponent({ context, props }: UiReactComponentProp
     setQuery("");
     raw.onNavigate?.();
   };
-
   return (
     <div className="ui-search relative w-full min-w-0">
       <Input
@@ -164,14 +188,17 @@ export default function SearchComponent({ context, props }: UiReactComponentProp
           setQuery(event.target.value);
         }}
       />
-      <div className="ui-search-results" aria-live="polite">
-        <ResultsPanel
-          query={query}
-          matches={matches}
-          operations={context.operations}
-          floating={shellSearch}
-          onSelect={handleSelect}
-        />
+      <div className={raw.commandsOpen ? "absolute inset-x-0 top-full z-50" : ""}>
+        {raw.commandsOpen ? <Commands context={context} query={query} onSelect={handleSelect} /> : null}
+        <div className="ui-search-results" aria-live="polite">
+          <ResultsPanel
+            query={query}
+            matches={matches}
+            operations={context.operations}
+            floating={shellSearch}
+            onSelect={handleSelect}
+          />
+        </div>
       </div>
     </div>
   );

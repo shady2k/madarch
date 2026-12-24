@@ -9,6 +9,8 @@
   "field-steps": "Steps",
   "menu": "Use cases",
   "participants": "Participants (JSON)",
+  "rel-doc.use-case-system:forward": "Belongs to software system",
+  "rel-doc.use-case-system:inverse": "Has use case",
   "rel-documents:forward": "Documents",
   "rel-documents:inverse": "Documented by",
   "rel-hasPart:forward": "Has part",

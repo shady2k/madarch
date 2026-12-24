@@ -103,6 +103,8 @@ export type OrderedEdge = {
 /** A serializable transaction for a single graph with addressable batch I/O. */
 export interface GraphTransaction {
   /** Check live incident edges under the same graph lock as upsert. */
+  liveEdges?(id: string, at: string): Promise<readonly Justification[]>;
+  /** Compatibility check for stores that cannot enumerate edges; insufficient for revoking a key edge. */
   hasLiveEdges?(id: string, at: string): Promise<boolean>;
   orderedEdges?(id: string, relationType: string, incoming: boolean): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
@@ -170,7 +172,10 @@ export interface Graph {
       | OverlayCondition
       | ({ readonly id: string; readonly expectedVersion: number } & (
           | { readonly observedVersion: number | undefined; readonly patch: unknown }
-          | { readonly entityType: string }
+          | {
+              readonly entityType: string;
+              readonly ownedEdge?: { readonly relationType: string; readonly side: "from" | "to" };
+            }
         )),
     batch?: GraphBatch,
   ): Promise<ApplyOutcome>;
