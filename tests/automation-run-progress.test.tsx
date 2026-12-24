@@ -29,7 +29,14 @@ const plan = {
 
 const running = {
   ...plan,
-  run: { runId: "run-42", status: "running", ruleRevision: "r7", initiator: "Operator", trigger: "manual" },
+  run: {
+    runId: "run-42",
+    status: "running",
+    ruleRevision: "r7",
+    initiator: "Operator",
+    trigger: "manual",
+    queuedAt: "2026-12-24T20:00:00Z",
+  },
   usage: [
     {
       provider: "Example provider",
@@ -80,6 +87,7 @@ test("shows active metadata, all usage columns, missing and zero values, and exp
   ]) {
     expect(html).toContain(value);
   }
+  expect(html).toContain(new Date(running.run.queuedAt).toLocaleString("en", { timeZone: "Europe/Moscow" }));
   expect(html).not.toContain("Token limit");
   expect(html).not.toContain("<details");
 });

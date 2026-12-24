@@ -207,7 +207,6 @@ export type {
 export { staticCollection } from "./collection-view.ts";
 export type {
   UiCollectionRowControls,
-  UiCollectionLogProps,
   UiCollectionViewProps,
   UiIntent,
   UiIntentKind,

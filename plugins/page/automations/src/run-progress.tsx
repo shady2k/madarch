@@ -1,10 +1,10 @@
+import { localization } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
 import {
   staticCollection,
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
-  type UiCollectionLogProps,
   type UiCollectionViewProps,
   type UiDependencyViewProps,
   type UiPageHeaderProps,
@@ -78,8 +78,11 @@ function runMetadata({ run, selectedTypes, sources }: RunProgressSnapshot) {
 }
 
 function runDates(run: RunProgressSnapshot["run"]) {
+  const locale = localization()?.language() ?? "en";
   const date = (at: string | undefined) =>
-    at && Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleString() : undefined;
+    at && Number.isFinite(Date.parse(at))
+      ? new Date(at).toLocaleString(locale, { timeZone: "Europe/Moscow" })
+      : undefined;
   return [
     ["queued-at", t("queued-at"), date(run?.queuedAt)],
     ["started", t("started"), date(run?.startedAt)],
@@ -100,10 +103,10 @@ function RunFacts({ context, snapshot }: RunProgressProps): ReactElement {
           id: "run-id",
           label: t("run-id"),
           value: (
-            <>
+            <span className="inline-flex flex-wrap items-center gap-1">
               {run.runId}
               <Button variant="ghost" size="icon-sm" copyValue={run.runId} aria-label={t("copy-run-id")} />
-            </>
+            </span>
           ),
         },
       ]
@@ -196,7 +199,9 @@ export function RunProgress(props: RunProgressProps): ReactElement {
   const { context, snapshot } = props;
   const Alert = context.component("ui.alert");
   const Card = context.component("ui.card");
-  const LogCollection = context.component<UiCollectionLogProps>("ui.collection-view");
+  const LogCollection = context.component<UiCollectionViewProps>("ui.collection-view");
+  const logRows = snapshot.logs?.map((entry) => ({ ...entry })) ?? [];
+  const journal = staticCollection({ entityKind: "page", id: "run-log" }, logRows, []);
   return (
     <>
       <RunProgressHeader {...props} />
@@ -205,7 +210,7 @@ export function RunProgress(props: RunProgressProps): ReactElement {
       <TokenUsage {...props} />
       <RunPlan {...props} />
       <RunCounters {...props} />
-      <Card title={t("run-log")} content={<LogCollection logEntries={snapshot.logs ?? []} />} />
+      <Card title={t("run-log")} content={<LogCollection {...journal} presentation="log" />} />
     </>
   );
 }

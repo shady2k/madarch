@@ -3,7 +3,6 @@ import {
   type QuerySort,
   type UiButtonProps,
   type UiCollectionViewProps,
-  type UiCollectionLogProps,
   type UiComponentContext,
   type UiDialogProps,
   type UiReactComponentProps,
@@ -213,7 +212,11 @@ function ListSettingsDialog({
   );
 }
 
-function RowCollection({ context, raw }: Pick<BodyProps, "context" | "raw">): ReactElement {
+export default function CollectionViewComponent({
+  context,
+  props,
+}: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
+  const raw = (props ?? context.props) as UiCollectionViewProps;
   const s = useCollectionUiState(raw);
   const showInspector = !raw.listPage && (s.panel === "columns" || s.panel === "view");
   return (
@@ -246,16 +249,4 @@ function RowCollection({ context, raw }: Pick<BodyProps, "context" | "raw">): Re
       />
     </div>
   );
-}
-
-export default function CollectionViewComponent({
-  context,
-  props,
-}: UiReactComponentProps<UiCollectionViewProps | UiCollectionLogProps>): ReactElement {
-  const raw = (props ?? context.props) as UiCollectionViewProps | UiCollectionLogProps;
-  if ("logEntries" in raw) {
-    const LogViewer = context.component("ui.log-viewer");
-    return <LogViewer entries={raw.logEntries} />;
-  }
-  return <RowCollection context={context} raw={raw} />;
 }

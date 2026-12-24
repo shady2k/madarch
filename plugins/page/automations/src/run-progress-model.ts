@@ -1,4 +1,4 @@
-import type { UiCollectionLogProps, UiDependencyNode } from "@madarch/contract-ui";
+import type { UiDependencyNode } from "@madarch/contract-ui";
 
 export interface TokenUsageRow {
   readonly provider: string;
@@ -8,6 +8,15 @@ export interface TokenUsageRow {
   readonly cacheReadTokens: number | null;
   readonly cacheWriteTokens: number | null;
   readonly totalTokens: number | null;
+}
+
+interface RunLogEntry {
+  readonly id: string;
+  readonly at: string;
+  readonly level: "debug" | "info" | "warn" | "error";
+  readonly source: string;
+  readonly message: string;
+  readonly detail?: string;
 }
 
 export interface RunProgressSnapshot {
@@ -46,5 +55,5 @@ export interface RunProgressSnapshot {
     readonly skipped: number;
     readonly failed: number;
   };
-  readonly logs?: UiCollectionLogProps["logEntries"];
+  readonly logs?: readonly RunLogEntry[];
 }
