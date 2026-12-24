@@ -3,6 +3,8 @@
   "field-description": "Description",
   "field-name": "Name",
   "menu": "Software systems",
+  "rel-doc.use-case-system:forward": "Belongs to software system",
+  "rel-doc.use-case-system:inverse": "Has use case",
   "rel-architecture.serves-domain:forward": "Serves domain",
   "rel-architecture.serves-domain:inverse": "Served by system",
   "rel-describes:forward": "Describes",
