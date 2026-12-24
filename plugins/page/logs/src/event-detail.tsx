@@ -3,63 +3,18 @@ import { useRef, useState, type ReactElement } from "react";
 import {
   record,
   type UiBadgeProps,
-  type UiBadgeVariant,
   type UiButtonProps,
   type UiComponentContext,
   type UiSheetProps,
 } from "@madarch/contract-ui";
+import type { FeedItem } from "./event-row.tsx";
 import { t } from "./messages.ts";
-
-export interface FeedBadge {
-  readonly label: string;
-  readonly variant: UiBadgeVariant;
-  readonly status?: boolean;
-}
-
-export interface FeedItem {
-  readonly id: string;
-  readonly title: string;
-  readonly href?: string;
-  readonly occurredAt: string;
-  readonly badge?: FeedBadge;
-  readonly tag?: string;
-  readonly actor?: string;
-  readonly raw?: string;
-  readonly meta?: string;
-  readonly payload?: unknown;
-}
-
-interface DayGroup {
-  readonly key: string;
-  readonly iso: string;
-  readonly items: FeedItem[];
-}
 
 const fmtDate = (iso: string, opts: Intl.DateTimeFormatOptions): string => {
   const ms = Date.parse(iso);
   const lang = localization()?.language() || undefined;
   return Number.isFinite(ms) ? new Intl.DateTimeFormat(lang, opts).format(new Date(ms)) : iso;
 };
-
-const pad = (n: number): string => String(n).padStart(2, "0");
-
-function dayKey(iso: string): string {
-  const d = new Date(Date.parse(iso));
-  return Number.isFinite(d.getTime()) ? `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : iso;
-}
-
-export const formatDay = (iso: string): string => fmtDate(iso, { dateStyle: "long" });
-
-export function groupByDay(items: readonly FeedItem[]): DayGroup[] {
-  const groups = new Map<string, DayGroup>();
-  for (const item of items) {
-    const key = dayKey(item.occurredAt);
-    const group = groups.get(key) ?? { key, iso: item.occurredAt, items: [] };
-    group.items.push(item);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
-}
 
 function hasPayload(value: unknown): boolean {
   const rec = record(value);
@@ -75,26 +30,14 @@ function PayloadBlock({ value }: { readonly value: unknown }): ReactElement {
   );
 }
 
-export function FeedMeta({
-  context,
-  item,
-  full,
-}: {
-  readonly context: UiComponentContext;
-  readonly item: FeedItem;
-  readonly full?: boolean;
-}): ReactElement {
+function FeedMeta({ context, item }: { readonly context: UiComponentContext; readonly item: FeedItem }): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  const timeText = full
-    ? fmtDate(item.occurredAt, { dateStyle: "medium", timeStyle: "short" })
-    : fmtDate(item.occurredAt, { timeStyle: "short" });
+  const timeText = fmtDate(item.occurredAt, { dateStyle: "medium", timeStyle: "short" });
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 break-words [overflow-wrap:anywhere] text-meta text-secondary">
-      {item.badge ? (
-        <Badge variant={item.badge.variant} status={Boolean(item.badge.status)}>
-          {item.badge.label}
-        </Badge>
-      ) : null}
+      <Badge variant={item.badge.variant} status>
+        {item.badge.label}
+      </Badge>
       {item.tag ? <Badge variant="outline">{item.tag}</Badge> : null}
       {item.actor ? <span className="min-w-0 [overflow-wrap:anywhere]">{item.actor}</span> : null}
       <time dateTime={item.occurredAt} className="tabular-nums text-muted">
@@ -108,9 +51,8 @@ export function FeedMeta({
 export function useFeedInspect() {
   const [selected, setSelected] = useState<FeedItem>();
   const triggerRef = useRef<HTMLElement | null>(null);
-  const inspect = (item: FeedItem, event?: unknown) => {
-    const target = (event as { currentTarget?: unknown } | null)?.currentTarget;
-    triggerRef.current = target instanceof HTMLElement ? target : null;
+  const inspect = (item: FeedItem, target: HTMLElement | null) => {
+    triggerRef.current = target;
     setSelected(item);
   };
   const close = () => {
@@ -152,7 +94,7 @@ export function FeedDetailSheet({ context, item, onClose, onCloseAutoFocus }: Fe
     >
       {item ? (
         <div className="flex min-w-0 flex-col gap-3">
-          <FeedMeta context={context} item={item} full />
+          <FeedMeta context={context} item={item} />
           {item.meta ? <p className="m-0 break-all font-mono text-meta text-muted tabular-nums">{item.meta}</p> : null}
           {item.href ? (
             <Button variant="outline" size="sm" className="w-fit" href={item.href} onClick={onClose}>

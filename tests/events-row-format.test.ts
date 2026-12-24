@@ -10,7 +10,8 @@ import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
-import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
@@ -32,7 +33,8 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
-    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: TableView, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputRow, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
@@ -220,7 +222,7 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
     await flush();
   });
-  assert.equal(el.querySelectorAll("li").length, 1);
+  assert.equal(el.querySelectorAll('[data-testid="event-row"]').length, 1);
   assert.ok(el.textContent.includes("depends on: Task Entity → Graph Core"));
   assert.ok(calls.some(([n, i]) => n === "events.list" && field(i, "search") === "cmp-entity-task"));
 }
@@ -234,23 +236,21 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
     await bootLocalization({});
     const ruEl = await mountEvents(makeInvoke(calls, { fail: false }));
     assert.equal(ruEl.querySelectorAll("section.ui-card, details").length, 0);
-    assert.equal(ruEl.querySelector("h2")?.textContent, fmtDay("ru"));
-    const [r0, r1] = ruEl.querySelectorAll("li > div > :first-child");
+    assert.equal(ruEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("ru"));
+    const [r0, r1] = ruEl.querySelectorAll('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child');
     assert.ok(r0 && r1);
     assert.equal(r0.textContent, "depends on: Task Entity → Graph Core");
     assert.equal(r1.textContent, "api:v1:beta");
-    assert.match(r0.className, /\[overflow-wrap:anywhere\]/);
-    assert.match(r0.className, /\bmin-w-0\b/);
     assert.ok(ruEl.textContent.includes("Компонент") && !ruEl.textContent.includes("[component]"));
     assert.ok(ruEl.textContent.includes(RAW_REL));
-    assert.equal(ruEl.querySelector("time")?.textContent, fmtTime("ru"));
+    assert.equal(ruEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("ru"));
     await checkSheetAndFilters(ruEl);
     await checkSearch(ruEl, calls);
     localStorage.setItem("madarch.language", "en");
     await bootLocalization({});
     const enEl = await mountEvents(makeInvoke([], { fail: false }));
-    assert.equal(enEl.querySelector("h2")?.textContent, fmtDay("en"));
-    assert.equal(enEl.querySelector("time")?.textContent, fmtTime("en"));
+    assert.equal(enEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("en"));
+    assert.equal(enEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("en"));
     assert.ok(enEl.textContent.includes("Component"));
   } finally {
     document.body.style.pointerEvents = priorPointer;
@@ -265,7 +265,10 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, open
 void test("EventsView does not cache lookup failure and retries on Refresh", async () => {
   const [failRef, calls] = [{ fail: true }, [] as Array<[string, unknown]>];
   const el = await mountEvents(makeInvoke(calls, failRef));
-  assert.equal(el.querySelector("li > div > :first-child")?.textContent, "depends on: cmp-entity-task → Graph Core");
+  assert.equal(
+    el.querySelector('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child')?.textContent,
+    "depends on: cmp-entity-task → Graph Core",
+  );
   failRef.fail = false;
   const refresh = [...el.querySelectorAll("button")].find((b) => /Refresh|Обновить/.test(b.textContent));
   assert.ok(refresh);
@@ -273,7 +276,10 @@ void test("EventsView does not cache lookup failure and retries on Refresh", asy
     refresh.click();
     await flush();
   });
-  assert.equal(el.querySelector("li > div > :first-child")?.textContent, "depends on: Task Entity → Graph Core");
+  assert.equal(
+    el.querySelector('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child')?.textContent,
+    "depends on: Task Entity → Graph Core",
+  );
   assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
   el.remove();
 });

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   record,
+  staticCollection,
+  text,
+  type UiCollectionViewProps,
   type UiAlertProps,
   type UiBadgeProps,
   type UiComponentContext,
@@ -74,8 +77,43 @@ function ProjectMap(props: Props) {
     </div>
   );
 }
+function ActivityCollection({
+  context,
+  title,
+  items,
+}: {
+  context: UiComponentContext;
+  title: string;
+  items: readonly GroupItem[];
+}) {
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
+  const Header = context.component("ui.page-header");
+  const rows = items.map(({ label, href, description }, index) => ({
+    id: `${href}:${String(index)}`,
+    label,
+    href,
+    description: description ?? "",
+  }));
+  return (
+    <>
+      <Header variant="section" title={title} />
+      <Collection
+        {...staticCollection({ entityKind: "page", id: "home" }, rows, [{ key: "label", label: title }])}
+        empty={{ title: t("empty-section") }}
+        rowControls={(row) => ({ href: text(row.href), subtitle: text(row.description) })}
+      />
+    </>
+  );
+}
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
-  if (!changes) return group(context, t("work"), data.sections.filter((s) => s.hasLinks).flatMap(combinedItems));
+  if (!changes)
+    return (
+      <ActivityCollection
+        context={context}
+        title={t("work")}
+        items={data.sections.filter((s) => s.hasLinks).flatMap(combinedItems)}
+      />
+    );
   const items = bodySections(data.sections)
     .flatMap((s) => s.cards.flatMap((c) => c.items))
     .filter((i) => i.date)
@@ -85,7 +123,7 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
     const Events = context.component<UiEventsProps>("page.events");
     return <Events embedded limit={num(config.evn.displayLimit, 20)} operation={evOp} />;
   }
-  return group(context, t("changes"), items, { emptyMessage: t("empty-section") });
+  return <ActivityCollection context={context} title={t("changes")} items={items} />;
 }
 function FillProgress({ context }: { readonly context: UiComponentContext }) {
   const Alert = context.component<UiAlertProps>("ui.alert");

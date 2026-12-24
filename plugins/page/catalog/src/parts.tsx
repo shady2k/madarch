@@ -1,29 +1,34 @@
 import type { ReactElement } from "react";
-import type {
-  UiBadgeProps,
-  UiButtonProps,
-  UiComponentContext,
-  UiIconProps,
-  UiPageHeaderProps,
-  UiSheetProps,
+import {
+  staticCollection,
+  type UiCollectionViewProps,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiIconProps,
+  type UiPageHeaderProps,
+  type UiSheetProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
-function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
-  if (!fields.length) return <p className="m-0 text-small text-muted">{t("no-fields")}</p>;
+function FieldsList({
+  context,
+  fields,
+}: {
+  readonly context: UiComponentContext;
+  readonly fields: CatalogEntry["fields"];
+}): ReactElement {
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
+  const rows = fields.map(({ name, label, kind }) => ({ id: name, label, kind }));
   return (
-    <div className="flex flex-col">
-      {fields.map((field) => (
-        <div
-          key={field.name}
-          className="grid grid-cols-2 gap-2.5 border-b border-[var(--border-subtle)] py-2 [overflow-wrap:anywhere]"
-        >
-          <span className="text-body text-ink">{field.label}</span>
-          <span className="text-small text-secondary">{field.kind}</span>
-        </div>
-      ))}
-    </div>
+    <Collection
+      {...staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, [
+        { key: "label", label: t("fields") },
+        { key: "kind", label: t("schema-column-format") },
+      ])}
+      empty={{ title: t("no-fields") }}
+    />
   );
 }
 
@@ -57,7 +62,7 @@ function DetailBody({ context, entry }: { readonly context: UiComponentContext; 
         </div>
       ) : null}
       <Header variant="section" titleStyle="sans" title={t("fields")} className="mt-5 mb-1.5" />
-      <FieldsList fields={entry.fields} />
+      <FieldsList context={context} fields={entry.fields} />
       <Header variant="section" titleStyle="sans" title={t("relations")} className="mt-5 mb-2" />
       <RelationsBadges context={context} relations={entry.relations} />
     </section>

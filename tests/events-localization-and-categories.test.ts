@@ -12,7 +12,8 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
-import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
@@ -29,7 +30,8 @@ const lookup = createComponentLookup(
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
-    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
     ["ui.sheet", { render: SheetPlugin, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
@@ -191,8 +193,9 @@ async function assertRussianFeed() {
   await bootLocalization({});
   const ru = await mount();
   assert.ok(ru.textContent.includes("Visible Task"));
-  assert.ok(ru.textContent.includes("Запуск перевода (ошибка)"));
-  assert.ok(ru.textContent.includes("Запуск заполнения (отклонено)"));
+  assert.ok(ru.textContent.includes("Запуск перевода"));
+  assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /ошибка/i);
+  assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
   assert.ok(ru.textContent.includes("Операция"));
   assert.ok(ru.textContent.includes("Запуск автоматизации"));
   assert.ok(ru.textContent.includes("Локально"));
@@ -204,7 +207,8 @@ async function assertRussianFeed() {
   assert.doesNotMatch(ru.textContent, /revoked fact/);
   await clickByText(ru, /Фильтры/);
   await clickByText(ru, /^Служебные и фоновые$/);
-  assert.ok(ru.textContent.includes("Запуск перевода (выполнено)"));
+  assert.match(ru.textContent, /Запуск перевода.*выполнено/is);
+  assert.ok([...ru.querySelectorAll("button")].some((button) => button.textContent === "Все категории"));
   assert.ok(ru.textContent.includes("supported fact"));
   assert.ok(ru.textContent.includes("revoked fact"));
   await clickByText(ru, /^Сущности$/);
@@ -215,8 +219,8 @@ async function assertEnglishFeed() {
   localStorage.setItem("madarch.language", "en");
   await bootLocalization({});
   const en = await mount();
-  assert.ok(en.textContent.includes("Run translation (failed)"));
-  assert.ok(en.textContent.includes("Run fill (denied)"));
+  assert.match(en.textContent, /Run translation.*failed/is);
+  assert.match(en.textContent, /Run fill.*denied/is);
   assert.ok(en.textContent.includes("Operation"));
   assert.ok(en.textContent.includes("Automation run"));
   assert.ok(en.textContent.includes("Local"));

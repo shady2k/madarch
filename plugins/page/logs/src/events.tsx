@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { hashHref, record, type UiAlertProps, type UiButtonProps } from "@madarch/contract-ui";
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  hashHref,
+  staticCollection,
+  text,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiCollectionViewProps,
+} from "@madarch/contract-ui";
 import type {
   UiComponentContext,
   UiEventsProps,
@@ -9,94 +16,20 @@ import type {
 } from "@madarch/contract-ui";
 import { categoryFacet, classifyEvent, DEFAULT_CATEGORY_VALUE, parseEnabledCategories } from "./categories.ts";
 import {
-  isEventItem,
   parseEventCatalog,
+  type EventCatalog,
+  resultTone,
   toFeedItem,
   topicFacets,
-  type EventCatalog,
-  type EventItem,
+  type FeedItem,
 } from "./event-row.tsx";
+import { FeedDetailSheet, useFeedInspect } from "./event-detail.tsx";
 import { t } from "./messages.ts";
-import { matchIds, searchGraphIds, useEntityNames } from "./names.ts";
+import { useEventFeed, type Names } from "./feed-data.ts";
+import { useEntityNames } from "./names.ts";
 
-type FeedSpec = { op: string; limit: number; topic: string; q: string; cur: string | undefined };
-type FeedCfg = { enabled: boolean; op: string; limit: number };
-type Names = ReadonlyMap<string, string>;
-type State = { items: readonly EventItem[]; cursor?: string; hasEvents?: boolean; status: string };
 const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
-const asRows = (raw: unknown): EventItem[] => {
-  const rows = record(raw)?.items;
-  return Array.isArray(rows) ? rows.map(record).filter(isEventItem) : [];
-};
-function mergePage(prev: State, raw: unknown, updatePresence: boolean, cursor?: string): State {
-  const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
-  const seen = cursor ? new Set(prev.items.map((i) => BigInt(i.seq))) : undefined;
-  return {
-    items: seen ? [...prev.items, ...next.filter((i) => !seen.has(BigInt(i.seq)))] : next,
-    ...(typeof nextCursor === "string" ? { cursor: nextCursor } : {}),
-    status: "ready",
-    hasEvents: updatePresence ? next.length > 0 : Boolean(prev.hasEvents),
-  };
-}
-const feedInput = (limit: number, topic: string, search: string, cursor?: string) =>
-  Object.assign({ limit }, topic ? { topic } : {}, search ? { search } : {}, cursor ? { cursor } : {});
-function mergeFeeds(pages: readonly unknown[], limit: number) {
-  const bySeq = new Map<bigint, EventItem>();
-  for (const r of pages) asRows(r).forEach((i) => void bySeq.set(BigInt(i.seq), i));
-  return { items: [...bySeq.values()].sort((a, b) => Number(BigInt(b.seq) - BigInt(a.seq))).slice(0, limit) };
-}
-const graphIdsFor = (ctx: UiComponentContext, search: string, cur?: string) =>
-  search && !cur && ctx.operations.some((o) => o.name === "graph.search")
-    ? searchGraphIds(ctx, search, ctx.signal)
-    : undefined;
-async function fetchFeed(ctx: UiComponentContext, names: Names, { op, limit, topic, q, cur }: FeedSpec) {
-  const search = q.trim();
-  const gIds = (await graphIdsFor(ctx, search, cur)) ?? [];
-  if (ctx.signal.aborted) return null;
-  const call = (s: string, c?: string) => ctx.invoke(op, feedInput(limit, topic, s, c), ctx.signal).catch(() => null);
-  const raw = await call(search, cur);
-  const extra = raw && search && !cur ? matchIds(names, gIds, search) : [];
-  return extra.length ? mergeFeeds([raw, ...(await Promise.all(extra.map((id) => call(id))))], limit) : raw;
-}
-function useEventFeed(ctx: UiComponentContext, { enabled, op, limit }: FeedCfg, namesRef: { current: Names }) {
-  const [[query, setQuery], [topic, setTopic]] = [useState(""), useState("")];
-  const [[categories, setCategories], [tick, setTick]] = [useState(DEFAULT_CATEGORY_VALUE), useState(0)];
-  const [state, setState] = useState<State>({ items: [], status: "loading" });
-  const [reqId, ctrl, busy] = [useRef(0), useRef<AbortController | null>(null), useRef(false)];
-  const filtered = Boolean(topic || query.trim() || categories !== DEFAULT_CATEGORY_VALUE);
-  const load = useCallback(
-    async (cursor?: string) => {
-      if (!enabled || (cursor && busy.current)) return;
-      const [id, nextCtrl] = [++reqId.current, new AbortController()];
-      if (!cursor) ctrl.current?.abort();
-      [ctrl.current, busy.current] = [nextCtrl, true];
-      setState((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
-      const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
-      const raw = await fetchFeed({ ...ctx, signal }, namesRef.current, { op, limit, topic, q: query, cur: cursor });
-      if (reqId.current !== id || signal.aborted) return;
-      busy.current = false;
-      setState((p) => (raw ? mergePage(p, raw, !filtered && !cursor, cursor) : { ...p, items: [], status: "error" }));
-    },
-    [ctx, enabled, filtered, limit, namesRef, op, query, topic],
-  );
-  useEffect(() => {
-    void load();
-    return () => {
-      ctrl.current?.abort();
-      busy.current = false;
-    };
-  }, [load]);
-  const reset = () => {
-    setQuery("");
-    setTopic("");
-    setCategories(DEFAULT_CATEGORY_VALUE);
-  };
-  const refresh = () => {
-    setTick((n) => n + 1);
-    void load();
-  };
-  return { query, topic, categories, setQuery, setTopic, setCategories, state, load, refresh, reset, tick, filtered };
-}
+
 function EventHeader({
   ctx,
   embedded,
@@ -149,37 +82,91 @@ type BodyProps = {
   names: Names;
   catalog: EventCatalog;
 };
-function EventFeedBody({
-  ctx,
-  enabled,
-  feed: { state, filtered, categories, load, reset },
-  names,
-  catalog,
-}: BodyProps) {
+const fields = () =>
+  (
+    [
+      ["time", t("column-time")],
+      ["event", t("column-event")],
+      ["result", t("column-result")],
+      ["author", t("column-author")],
+      ["via", t("column-via")],
+    ] as const
+  ).map(([key, label]) => ({ key, label }));
+
+function eventControls(item: FeedItem | undefined, inspect: ReturnType<typeof useFeedInspect>["inspect"]) {
+  if (!item) return undefined;
+  return {
+    testId: "event-row",
+    ...(item.href ? { href: item.href } : {}),
+    subtitle: [item.badge.label, item.tag, item.raw].filter(Boolean).join(" · "),
+    actions: [
+      {
+        id: "details",
+        label: t("details"),
+        variant: "ghost" as const,
+        onClick: (trigger: HTMLElement | null) => {
+          inspect(item, trigger);
+        },
+      },
+    ],
+  };
+}
+function eventCollection(
+  { ctx, feed: { state, filtered, categories, load, reset }, names, catalog }: BodyProps,
+  inspect: ReturnType<typeof useFeedInspect>["inspect"],
+): UiCollectionViewProps {
+  const allowed = parseEnabledCategories(categories);
+  const entries = state.items
+    .filter((item) => allowed.has(classifyEvent(item)))
+    .map((item) => toFeedItem(ctx, item, names, catalog));
+  const byId = new Map(entries.map((item) => [item.id, item]));
+  const rows = entries.map((item) => ({
+    id: item.id,
+    occurredAt: item.occurredAt,
+    time: item.time,
+    event: item.title,
+    result: item.result,
+    author: item.author,
+    via: item.via,
+  }));
+  const collection = staticCollection({ entityKind: "page", id: "events" }, rows, fields(), "event");
+  return {
+    ...collection,
+    groupByDay: "occurredAt",
+    allowed: ["load-more"],
+    state: { ...collection.state, busy: state.status === "loadingMore" },
+    pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
+    mobileColumns: ["time", "result", "author", "via"],
+    badgeColumns: ["result"],
+    statusVariants: resultTone(),
+    empty: filtered
+      ? { title: t("events-no-matches"), reset }
+      : { title: t("events-empty-title"), description: t("events-empty") },
+    onIntent: (intent) => {
+      if (intent.kind === "load-more") void load(intent.cursor);
+    },
+    rowControls: (row) => eventControls(byId.get(text(row.id)), inspect),
+  };
+}
+
+function EventFeedBody(p: BodyProps) {
+  const {
+    ctx,
+    enabled,
+    feed: { state },
+  } = p;
   const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  const LogViewer = ctx.component("ui.log-viewer");
+  const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
+  const sheet = useFeedInspect();
   if (!enabled || state.status === "error") return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
   if (state.status === "loading") return <Skeleton label={t("loading")} />;
-  const allowed = parseEnabledCategories(categories);
-  const visible = state.items.filter((item) => allowed.has(classifyEvent(item)));
-  const more = state.cursor
-    ? {
-        loadMoreLabel: t("load-more"),
-        loadingMore: state.status === "loadingMore",
-        onLoadMore: () => void load(state.cursor),
-      }
-    : {};
   return (
-    <LogViewer
-      feed={visible.map((item) => toFeedItem(ctx, item, names, catalog))}
-      filtered={filtered}
-      emptyTitle={t("events-empty-title")}
-      emptyDescription={t("events-empty")}
-      noMatchesTitle={t("events-no-matches")}
-      onReset={reset}
-      {...more}
-    />
+    <>
+      <Collection {...eventCollection(p, sheet.inspect)} />
+      {state.status === "moreError" ? <Alert>{t("events-more-error")}</Alert> : null}
+      <FeedDetailSheet context={ctx} item={sheet.selected} onClose={sheet.close} onCloseAutoFocus={sheet.restore} />
+    </>
   );
 }
 export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {

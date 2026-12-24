@@ -108,8 +108,7 @@ function receiptTitle(ctx: UiComponentContext, item: EventItem, catalog?: EventC
   const receipt = parseReceipt(item);
   if (!receipt) return undefined;
   const opLabel = receipt.operation ? operationTitle(ctx, receipt.operation) : (catalog?.[item.topic] ?? item.topic);
-  const outLabel = outcomeLabel(receipt.outcome);
-  return outLabel ? `${opLabel} (${outLabel})` : opLabel;
+  return opLabel;
 }
 function resolvedEntityTitle(i: EventItem, names?: Names): string | undefined {
   const id = i.entityId;
@@ -131,35 +130,53 @@ function badgeFor(
     receipt?.outcome && ERROR_OUTCOMES.has(receipt.outcome) ? "attention" : badgeVariant(item.topic);
   return { label: catalog?.[item.topic] ?? item.topic, variant, status: true };
 }
+export function resultTone() {
+  return Object.fromEntries(
+    Object.entries(OUTCOMES).map(([key, label]) => [label(), ERROR_OUTCOMES.has(key) ? "attention" : "neutral"]),
+  );
+}
 function eventActor(item: EventItem) {
   const audit = item.audit;
-  if (typeof audit?.actor.name !== "string" || typeof audit.via !== "string") return actorLabel(item.actor);
-  return `${audit.actor.id === "local" ? t("actor-local-owner") : audit.actor.name} · ${audit.via}`;
+  if (typeof audit?.actor.name !== "string") return actorLabel(item.actor);
+  return audit.actor.id === "local" ? t("actor-local-owner") : audit.actor.name;
 }
 function eventMeta(item: EventItem) {
   const cause = item.audit?.causedBy?.eventId;
   const id = `${t("event-id")}: ${item.id} (#${String(item.seq)})`;
   return typeof cause === "string" ? `${id} · ${t("cause-event")}: ${cause}` : id;
 }
+function formatTime(iso: string) {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms)
+    ? new Intl.DateTimeFormat(localization()?.language() || undefined, { timeStyle: "short" }).format(ms)
+    : iso;
+}
+function eventResult(item: EventItem) {
+  return outcomeLabel(parseReceipt(item)?.outcome) ?? "";
+}
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names, catalog?: EventCatalog) {
-  const href = entityHref(ctx, item);
   const title = entityTitle(ctx, item, names, catalog);
+  const author = eventActor(item) ?? "";
+  const via = item.audit?.via ?? "";
   const raw = item.topic === "operation.receipt" ? title : rawLabel(item);
-  const actor = eventActor(item);
-  const meta = eventMeta(item);
   return {
     id: `${item.id}-${String(item.seq)}`,
     title,
     occurredAt: item.occurredAt,
+    time: formatTime(item.occurredAt),
+    author,
+    via,
+    result: eventResult(item),
     badge: badgeFor(item, catalog),
-    meta,
-    ...(href ? { href } : {}),
-    ...(item.entityType ? { tag: entityTypeLabel(ctx, item.entityType) } : {}),
-    ...(actor ? { actor } : {}),
-    ...(raw !== title ? { raw } : {}),
-    ...(item.payload !== undefined ? { payload: item.payload } : {}),
+    meta: eventMeta(item),
+    href: entityHref(ctx, item),
+    tag: item.entityType ? entityTypeLabel(ctx, item.entityType) : undefined,
+    actor: [author, via].filter(Boolean).join(" · "),
+    raw: raw === title ? undefined : raw,
+    payload: item.payload,
   };
 }
+export type FeedItem = ReturnType<typeof toFeedItem>;
 const opt = (value: string, label: string) => ({ value, label });
 export const topicFacets = (catalog?: EventCatalog) => {
   const options = catalog ? Object.entries(catalog).map(([value, label]) => opt(value, label)) : [];

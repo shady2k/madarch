@@ -19,7 +19,8 @@ import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
-import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
@@ -90,7 +91,8 @@ const lookup = createComponentLookup(
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
-    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
     ["ui.sheet", { render: SheetPlugin, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
@@ -168,6 +170,27 @@ async function seedGraphChanges(kernel: ReturnType<typeof makeKernel>) {
   });
 }
 
+async function checkEventCollection(invoke: InvokeFn) {
+  const el = await mountView(EventsView, "events", invoke, { limit: 2 });
+  assert.ok(el.textContent.includes("Ship events v2"));
+  assert.deepEqual(
+    [...el.querySelectorAll("thead th")].slice(0, 5).map((header) => header.textContent.trim()),
+    ["Time", "Event", "Result", "Author", "Run via"],
+  );
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  await actClick(el, "Load more");
+  await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
+  assert.ok(el.textContent.includes("Ship 100% events"));
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.ok(![...el.querySelectorAll("button")].some((button) => button.textContent === "Load more"));
+  location.hash = "#?tab=changes";
+  const homeEl = await mountView(HomeView, "home", invoke);
+  assert.ok(homeEl.textContent.includes("Ship events v2"));
+  assert.ok(homeEl.querySelector('[data-testid="collection-view"]'));
+  assert.ok(homeEl.querySelector('a[href="#events"]'));
+  location.hash = "";
+}
+
 void test("events.list classifies created/updated, filters, paginates, isolates, and wires EventsView + HomeView", async () => {
   const host = makeHost("ws-ev-1");
   const kernel = makeKernel(host);
@@ -187,16 +210,7 @@ void test("events.list classifies created/updated, filters, paginates, isolates,
     );
     assert.equal(((await invoke("events.list", { search: "100%" })) as { items: unknown[] }).items.length, 1);
     await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
-    const el = await mountView(EventsView, "events", invoke, { limit: 2 });
-    assert.ok(el.textContent.includes("Ship events v2"));
-    await actClick(el, "Load more");
-    await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
-    assert.ok(el.textContent.includes("Ship 100% events"));
-    location.hash = "#?tab=changes";
-    const homeEl = await mountView(HomeView, "home", invoke);
-    assert.ok(homeEl.textContent.includes("Ship events v2"));
-    assert.ok(homeEl.querySelector('a[href="#events"]'));
-    location.hash = "";
+    await checkEventCollection(invoke);
     host.setWorkspace("ws-ev-2");
     assert.equal(((await invoke("events.list", {})) as { items: unknown[] }).items.length, 0);
   } finally {
@@ -255,6 +269,24 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   await actResolve(freshReq, { items: [evItem(10, "Fresh match")] });
   await actResolve(staleReq, { items: [evItem(9, "Stale match")] });
   assert.ok(el.textContent.includes("Fresh match") && !el.textContent.includes("Stale match"));
+});
+void test("category filters allow loading past a hidden page and retrying the same cursor", async () => {
+  const cursors: unknown[] = [];
+  const el = await mountView(EventsView, "events", (name, input) => {
+    if (name === "events.catalog") return Promise.resolve({ items: [] });
+    const cursor = (input as { cursor?: unknown }).cursor;
+    cursors.push(cursor);
+    if (!cursor) return Promise.resolve({ items: [{ ...evItem(3, "Hidden"), topic: "graph.supported" }], cursor: "3" });
+    if (cursors.length === 2) return Promise.reject(new Error("temporary failure"));
+    return Promise.resolve({ items: [{ ...evItem(2, "Older visible"), occurredAt: "2026-12-19T10:00:00Z" }] });
+  });
+  assert.doesNotMatch(el.textContent, /Hidden/);
+  await actClick(el, "Load more");
+  assert.match(el.textContent, /Could not load more events/);
+  await actClick(el, "Load more");
+  assert.match(el.textContent, /Older visible/);
+  assert.deepEqual(cursors, [undefined, "3", "3"]);
+  assert.ok(![...el.querySelectorAll("button")].some((button) => button.textContent === "Load more"));
 });
 void test("HomeView falls back to legacy summary when event log is empty on upgraded graph", async () => {
   location.hash = "#?tab=changes";
