@@ -103,10 +103,26 @@ const PROVENANCE_FIELDS = {
 export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
   const nested = record(entity.provenance);
   const fields = Object.values(PROVENANCE_FIELDS);
-  if (![...fields, "origin"].some((key) => typeof entity[key] === "string" || typeof nested?.[key] === "string"))
-    return undefined;
-  const merged = { ...nested, ...entity };
-  return Object.fromEntries(fields.map((key) => [key, merged[key]]));
+  const hasNonEmpty = (key: string): boolean => {
+    const top = entity[key];
+    if (typeof top === "string" && top.trim().length > 0) return true;
+    const inner = nested?.[key];
+    return typeof inner === "string" && inner.trim().length > 0;
+  };
+  if (![...fields, "origin"].some(hasNonEmpty)) return undefined;
+  const merged: Record<string, unknown> = {};
+  for (const key of fields) {
+    const top = entity[key];
+    const inner = nested?.[key];
+    const val =
+      typeof top === "string" && top.trim().length > 0
+        ? top.trim()
+        : typeof inner === "string" && inner.trim().length > 0
+          ? inner.trim()
+          : undefined;
+    if (val !== undefined) merged[key] = val;
+  }
+  return merged;
 }
 
 function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys: readonly string[]): string {

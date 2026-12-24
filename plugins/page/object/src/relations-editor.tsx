@@ -68,7 +68,7 @@ export function RelationsEditor(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
   readonly onChanged: () => void;
-}): ReactElement {
+}): ReactElement | null {
   const { context, loaded, onChanged } = p;
   const outEdges = useMemo(() => parseEdges(loaded.outgoing, "toId"), [loaded.outgoing]);
   const inEdges = useMemo(() => parseEdges(loaded.incoming, "fromId"), [loaded.incoming]);
@@ -77,6 +77,7 @@ export function RelationsEditor(p: {
   const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
   const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
   const [Relations, Alert] = [context.component("ui.relations"), context.component<UiAlertProps>("ui.alert")];
+  if (!outEdges.length && !inEdges.length && !canLink) return null;
   return (
     <div className="flex flex-col gap-3">
       {error ? <Alert variant="problem">{error}</Alert> : null}
@@ -84,12 +85,13 @@ export function RelationsEditor(p: {
         owner={loaded.binding.owner}
         outgoingEdges={outEdges}
         incomingEdges={inEdges}
-        hideEmpty={false}
+        hideEmpty={true}
         outgoingTitle={t("outgoing")}
         incomingTitle={t("incoming")}
         canUnlink={canUnlink}
         onUnlink={(edge: EdgeRow) => void unlink(edge)}
         unlinkLabel={t("delete")}
+        presentation={context.props?.presentation}
       />
       {canLink ? (
         <AddRelationControls context={context} loaded={loaded} types={schema.relationsOut} onChanged={onChanged} />
