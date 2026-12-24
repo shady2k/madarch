@@ -5,6 +5,7 @@ import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
@@ -26,6 +27,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 const lookup = createComponentLookup(
   new Map<string, { render: typeof Home; framework: "react" }>([
     ["ui.alert", { render: Alert as typeof Home, framework: "react" }],
+    ["ui.badge", { render: Badge as typeof Home, framework: "react" }],
     ["ui.button", { render: Button as typeof Home, framework: "react" }],
     ["ui.card", { render: Card as typeof Home, framework: "react" }],
     ["ui.icon", { render: Icon as typeof Home, framework: "react" }],
@@ -50,6 +52,7 @@ async function mountHome(
   operations: UiComponentContext["operations"],
   invoke: UiComponentContext["invoke"],
   props: Readonly<Record<string, unknown>> = PRODUCT_MANAGEMENT_PRESET.views.home,
+  pages?: UiComponentContext["pages"],
 ) {
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -63,6 +66,7 @@ async function mountHome(
       renderComponent: () => Promise.resolve(document.createElement("div")),
       component: lookup,
       props,
+      ...(pages ? { pages } : {}),
     });
     await new Promise((r) => setTimeout(r, 20));
   });
@@ -144,6 +148,72 @@ void test("ProjectMap skips empty collections and updates first-run guidance as 
       calls.filter((name) => name.endsWith(".list")),
       ["sample.list"],
     );
+  } finally {
+    location.hash = prev;
+  }
+});
+
+const connectedPages: NonNullable<UiComponentContext["pages"]> = [
+  { pageId: "catalog", href: "#catalog", page: { id: "catalog", title: "Catalog", nodes: [] } },
+  { pageId: "sources", href: "#sources", page: { id: "sources", title: "Sources", nodes: [] } },
+  {
+    pageId: "automations",
+    href: "#automations",
+    page: {
+      id: "automations",
+      title: "Automations",
+      nodes: [
+        {
+          componentId: "page.automations",
+          instanceId: "automations-main",
+          props: {
+            automations: {
+              defaultWorkflow: { id: "fill-from-sources", operation: "fill.run" },
+              operations: { run: { start: "automation.run.start" } },
+            },
+          },
+        },
+      ],
+    },
+  },
+];
+
+void test("FirstRun offers fill first when a source is connected and fill is available", async () => {
+  const prev = location.hash;
+  location.hash = "#page/home";
+  try {
+    const ops = [
+      op("graph.counts"),
+      op("connections.list"),
+      op("connections.connect"),
+      op("fill.status"),
+      op("fill.run"),
+      op("automation.run.start"),
+    ];
+    const calls: string[] = [];
+    const invoke: UiComponentContext["invoke"] = (name) => {
+      calls.push(name);
+      if (name === "graph.counts") return Promise.resolve({});
+      if (name === "connections.list") return Promise.resolve({ items: [{ id: "src-1" }] });
+      if (name === "fill.status") return Promise.resolve({ running: false });
+      return Promise.resolve({ items: [] });
+    };
+    const el = await mountHome(ops, invoke, starterProps, connectedPages);
+    assert.ok(calls.includes("connections.list"));
+    assert.ok(el.textContent.includes("Source connected."));
+    assert.ok(el.textContent.includes("Done"));
+    const links = [...el.querySelectorAll("a")];
+    const fill = links.find((link) => link.textContent.trim() === "Fill…");
+    assert.ok(fill);
+    assert.equal(fill.getAttribute("href"), "#automations/fill-from-sources/run");
+    assert.equal(fill.getAttribute("data-variant"), "default");
+    const catalog = links.find((link) => link.textContent.trim() === "Create a record");
+    assert.ok(catalog);
+    assert.equal(catalog.getAttribute("href"), "#catalog");
+    assert.equal(catalog.getAttribute("data-variant"), "outline");
+    const another = links.find((link) => link.textContent.trim() === "Connect another source");
+    assert.ok(another);
+    assert.equal(another.getAttribute("href"), "#sources/connect");
   } finally {
     location.hash = prev;
   }
