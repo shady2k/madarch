@@ -43,6 +43,9 @@ function buildSchema(
     kind: ref.entityKind,
     titleField,
     fieldRules,
+    ...(Array.isArray(schemaRaw.key)
+      ? { keyFields: schemaRaw.key.filter((key): key is string => typeof key === "string") }
+      : {}),
     bodyFields,
     acceptsBlocks,
     ...presentationExtras(id.presentation),
@@ -124,6 +127,17 @@ function selfEmbed(
   ];
 }
 
+function resolveDisplayTitle(
+  context: UiComponentContext,
+  sourceOperation: unknown,
+  entity: Readonly<Record<string, unknown>>,
+  titleField: string,
+  fallback: string,
+): string {
+  const source = context.operations.find((op) => op.name === sourceOperation);
+  return source?.collection?.label ?? extractTitle(entity, titleField, fallback);
+}
+
 function assembleModel(
   context: UiComponentContext,
   binding: UiObjectBinding,
@@ -153,7 +167,7 @@ function assembleModel(
       owner: binding.owner,
       revision,
       schema,
-      title: extractTitle(tr.displayEntity, schema.titleField, ref.id),
+      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
       body: [...fieldBodyItems(tr.displayEntity, schema), ...blockItems, ...selfEmbed(context, ref, schema, entity)],
       relations: parseRelations(dObj, binding.detail, context.operations),

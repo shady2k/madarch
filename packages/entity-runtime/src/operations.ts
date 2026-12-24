@@ -4,9 +4,9 @@ import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-input
 import { relationInputs } from "./relation-inputs.ts";
 import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
-import { relationOpHandler, touching } from "./relations.ts";
+import { relationBatch, relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
-import { writeHandler } from "./writes.ts";
+import { writeBatch, writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
 type Owner = Pick<S.EntitySchema, "prefix" | "kind">;
@@ -20,6 +20,8 @@ const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   upsert: ["Save", "Сохранение"],
   update: ["Update", "Изменение"],
   delete: ["Delete", "Удаление"],
+  "upsert-batch": ["Save batch", "Сохранение пакета"],
+  "relation.link-batch": ["Link batch", "Добавление пакета связей"],
   "relation.link": ["Link relation", "Добавление связи"],
   "relation.unlink": ["Unlink relation", "Удаление связи"],
 };
@@ -97,19 +99,28 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
-const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu }: S.EntitySchema) => ({
-  space: locales?.en?.space ?? "Entities",
-  label: menu,
-  idPrefix,
-  columns: [titleField],
-  schemaOperation: `${prefix}.schema`,
-  titleField,
-  summaryField,
-  detail: { ...top, operation: `${prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
-  locales,
+function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema): readonly string[] {
+  const primary = new Set(summaryField ? [titleField, summaryField] : [titleField]);
+  const extra = Object.entries(fields)
+    .filter(([name, field]) => !primary.has(name) && !field.technical)
+    .slice(0, 3)
+    .map(([name]) => name);
+  return [...primary, ...extra];
+}
+const collection = (s: S.EntitySchema) => ({
+  space: s.locales?.en?.space ?? "Entities",
+  label: s.menu,
+  idPrefix: s.idPrefix,
+  columns: s.listColumns ?? defaultListColumns(s),
+  schemaOperation: `${s.prefix}.schema`,
+  ...(s.keyEdge && !s.keyEdge.optional ? { requiredOwner: s.keyEdge.target } : {}),
+  titleField: s.titleField,
+  summaryField: s.summaryField,
+  detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
+  locales: s.locales,
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
-export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true) {
+export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
   const inputs = entityInputs(s);
   const relations = relationInputs(s);
   const describe = () => Promise.resolve(S.schemaView(s));
@@ -129,6 +140,12 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     ...(deletable ? [createDeleteOp(rt, s)] : []),
     rel(true),
     rel(false),
+    ...(batching
+      ? [
+          ...(!s.legacyKey ? [op(rt, s, "upsert-batch", "write", inputs.upsertBatch, writeBatch(rt, s))] : []),
+          op(rt, s, "relation.link-batch", "write", relations.linkBatch, (i, _a, c) => relationBatch(rt, s)(i, c)),
+        ]
+      : []),
     ...Object.entries(qs).map(([n, q]) => full(rt, s, n, entityReadInput, (i, sn) => q(sn, S.string(i["id"])))),
   ];
 }

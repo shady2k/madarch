@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   record,
   type ObjectRef,
+  type RelationScope,
   type RowsResult,
   type UiComponentContext,
   type UiIntentKind,
@@ -70,11 +71,12 @@ export const buildAllowed = (hasViews: boolean, hasSave: boolean): readonly UiIn
 interface EmbedDataArgs {
   readonly context: UiComponentContext;
   readonly source: ObjectRef;
-  readonly contextRef?: ObjectRef;
-  readonly initialView?: ObjectRef;
+  readonly contextRef?: ObjectRef | undefined;
+  readonly initialView?: ObjectRef | undefined;
+  readonly relationScope?: RelationScope | undefined;
   readonly initialSettings?: ViewSpec | undefined;
   readonly rowsOpName: string;
-  readonly viewsOpName?: string;
+  readonly viewsOpName?: string | undefined;
 }
 
 interface LoadResult {
@@ -99,6 +101,7 @@ function fetchEmbedCycle(
     limit,
     ...(q.settings ? { settings: q.settings } : {}),
     ...(p.contextRef ? { contextRef: p.contextRef } : {}),
+    ...(p.relationScope ? { relationScope: p.relationScope } : {}),
   };
   return Promise.all([loadViews, p.context.invoke(p.rowsOpName, rowsInput, signal)]).then(
     ([views, raw]) => ({
@@ -135,7 +138,7 @@ export function useEmbedData(p: EmbedDataArgs) {
     return () => {
       ctrl.abort();
     };
-  }, [p.context, p.source.entityKind, p.source.id, p.contextRef?.id, p.rowsOpName, p.viewsOpName, query]);
+  }, [p.context, p.source.id, p.contextRef?.id, p.relationScope, p.rowsOpName, p.viewsOpName, query]);
 
   const patch = useCallback((next: Partial<EmbedQueryState>) => {
     setQuery((prev) => ({ ...prev, ...next }));

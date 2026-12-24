@@ -44,7 +44,8 @@ async function verifyPersisted(ws: string, docRef: () => string) {
     };
     const svcRec = ev.items.find((i) => i.payload.runId === "pg-run-secret");
     assert.ok(
-      svcRec && ev.items.some((i) => i.payload.runId === "pg-run-fill" && i.payload.operation === "service.upsert"),
+      svcRec &&
+        ev.items.some((i) => i.payload.runId === "pg-run-fill" && i.payload.operation === "service.upsert-batch"),
     );
     assert.deepEqual(
       [svcRec.audit?.actor.id, svcRec.payload.operation, svcRec.payload.outcome, svcRec.payload.automationId],

@@ -35,6 +35,9 @@ function makeStubComponents(missing = new Set<string>()) {
     "ui.diagram-frame": (p: Record<string, unknown>) =>
       createElement("div", { "data-diagram": str(p.format) }, str(p.source)),
     "ui.sequence-view": (p: Record<string, unknown>) => createElement("div", { "data-sequence": "1" }, str(p.source)),
+    "ui.disclosure": (p: Record<string, unknown>) => createElement("details", null, p.children as ReactElement),
+    "ui.button": () => createElement("button"),
+    "ui.badge": () => createElement("span"),
     "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
   };
   return {

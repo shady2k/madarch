@@ -1,9 +1,9 @@
+import { parseCapabilityVersions } from "@madarch/contract-queue";
 import {
   checkExtensionGrant,
   contractReference,
   extensionMap,
   extensionsChecksum,
-  parseCapabilityVersions,
   snapshotManifest,
   verifyProvidedExtensions,
   type ExtensionMap,
@@ -29,6 +29,7 @@ export type FrozenGrants = ReadonlyMap<string, FrozenGrant>;
 export interface FrozenCaps extends FrozenGrant {
   readonly id: string;
   readonly requires: readonly string[];
+  readonly consumed: ExtensionMap;
   readonly checksum: string;
 }
 export type AdmittedPlugin = { readonly plugin: Plugin; readonly manifest: PluginManifest; readonly caps: FrozenCaps };
@@ -78,7 +79,8 @@ export function admitPlugin(plugin: Plugin, grants?: FrozenGrants): AdmittedPlug
   checkAllowed(provide, grant.provide, "provide");
   checkExtensionGrant(provides, extensions, grant.extensions, keyOf, capability, grant.inspectExtensions);
   if (grant.checksum !== undefined && digest !== grant.checksum) throw new Error(`Manifest checksum mismatch: ${id}`);
-  const caps = { ...grant, id, requires: requires.map(keyOf), read, provide, extensions, checksum: digest };
+  const consumed = extensionMap([...optional, ...requires], keyOf);
+  const caps = { ...grant, id, requires: requires.map(keyOf), read, provide, extensions, consumed, checksum: digest };
   return { plugin, manifest, caps };
 }
 export const admitPlugins = (plugins: readonly Plugin[], grants?: FrozenGrants): AdmittedPlugin[] =>

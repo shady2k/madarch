@@ -1,7 +1,7 @@
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import type { Justification, Query, Scope } from "../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -121,7 +121,7 @@ async function boot() {
     ],
     grants: {
       s: { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       ...g,
       operations: { read: ENT.map(([, t]) => t), provide: [operations] },
     },

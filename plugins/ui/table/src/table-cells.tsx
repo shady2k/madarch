@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { type ReactElement } from "react";
 import { cn, type UiButtonProps, type UiComponentContext, type UiIconProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { cellVisibility, headerLabel, type TableSort } from "./table-config.ts";
@@ -103,23 +103,9 @@ export function CopyableKeyCell(p: {
   readonly value: string;
   readonly children?: ReactElement | undefined;
 }): ReactElement {
-  const [copied, setCopied] = useState(false);
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const Icon = p.context.component<UiIconProps>("ui.icon");
-  const handleCopy = () => {
-    const clip = (globalThis.navigator as { readonly clipboard?: { writeText(v: string): Promise<void> } } | undefined)
-      ?.clipboard;
-    if (clip) void clip.writeText(p.value);
-    setCopied(true);
-    setTimeout(() => {
-      setCopied(false);
-    }, 1200);
-  };
   return (
-    <span
-      className="inline-flex items-center gap-1 font-mono text-meta text-muted"
-      data-copied={copied ? "true" : undefined}
-    >
+    <span className="inline-flex items-center gap-1 font-mono text-meta text-muted">
       {p.children ?? <span className="whitespace-nowrap">{p.value}</span>}
       <Button
         type="button"
@@ -128,10 +114,8 @@ export function CopyableKeyCell(p: {
         aria-label={t("copy-key")}
         title={t("copy-key")}
         data-testid={`copy-key-${p.value}`}
-        onClick={handleCopy}
-      >
-        <Icon name={copied ? "check" : "copy"} size={12} />
-      </Button>
+        copyValue={p.value}
+      />
     </span>
   );
 }

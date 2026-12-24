@@ -44,6 +44,12 @@ const OPS = [
     locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
   },
   {
+    name: "events.catalog",
+    owner: "events-operations",
+    description: "Event catalog",
+    locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
+  },
+  {
     name: "automation.run.list",
     owner: "automation-run-operations",
     description: "List automation runs",
@@ -124,9 +130,36 @@ const ITEMS = [
   },
 ];
 
+const CATALOG = [
+  {
+    topic: "operation.receipt",
+    owner: "operation-receipts",
+    triggerable: false,
+    locales: { en: { title: "Operation" }, ru: { title: "Операция" } },
+  },
+  {
+    topic: "graph.supported",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Fact recorded" }, ru: { title: "Факт записан" } },
+  },
+  {
+    topic: "graph.revoked",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Fact retracted" }, ru: { title: "Факт отозван" } },
+  },
+  {
+    topic: "entity.created",
+    owner: "system.graph",
+    triggerable: true,
+    locales: { en: { title: "Created" }, ru: { title: "Создано" } },
+  },
+];
 const flush = () => new Promise((r) => setTimeout(r, 20));
 async function mount(): Promise<HTMLElement> {
-  const invoke: UiComponentContext["invoke"] = () => Promise.resolve({ items: ITEMS });
+  const invoke: UiComponentContext["invoke"] = (name) =>
+    Promise.resolve({ items: name === "events.catalog" ? CATALOG : ITEMS });
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = mountReactComponent(EventsView, {

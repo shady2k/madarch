@@ -3,6 +3,7 @@ type FieldType = keyof typeof types;
 interface Field {
   readonly type: FieldType;
   readonly translatable?: true;
+  readonly technical?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
 }
@@ -12,6 +13,7 @@ export interface KeyEdge {
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;
+  readonly requiredForFill?: true;
 }
 export interface RelationRules {
   readonly out: readonly string[];
@@ -28,6 +30,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly title: string;
   readonly menu: string;
   readonly titleField: string;
+  readonly listColumns?: Collection["columns"];
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyKey?: readonly string[];
@@ -142,7 +145,7 @@ export function validateSchema(s: EntitySchema): EntitySchema {
     throw new Error("Invalid entity");
   checkKeyFields(s);
   const keys = [...s.key, ...(s.legacyKey ?? [])];
-  for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField])
+  for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
   checkRelations(s.relations);

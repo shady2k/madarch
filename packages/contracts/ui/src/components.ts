@@ -52,9 +52,14 @@ interface UiButtonCommonProps extends UiHtmlProps {
 }
 export type UiButtonProps = UiButtonCommonProps &
   (
-    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement> }
-    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement> }
+    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement>; readonly copyValue?: never }
+    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement>; readonly copyValue?: string }
   );
+
+export interface UiDisclosureProps {
+  readonly label: string;
+  readonly children?: unknown;
+}
 
 export interface UiSkeletonProps {
   readonly label: string;

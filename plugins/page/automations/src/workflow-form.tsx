@@ -6,9 +6,9 @@ import {
   type UiComponentContext,
   type UiFormProps,
 } from "@madarch/contract-ui";
-import { DispatchFields, fieldValue, menu, setField, textField } from "./dispatch.tsx";
+import { DispatchFields, fieldValue, menu, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
 import { t, tKey } from "./messages.ts";
-import { useWorkspaceTimeZone, type Page } from "./model.ts";
+import { useEventCatalog, useWorkspaceTimeZone, type EventOption, type Page } from "./model.ts";
 import { available, fText, isRuleEnabled, type Bindings, type Row } from "./rows.tsx";
 import { ScheduleHelper } from "./schedule.tsx";
 import { SourceControl, useSourceField } from "./source.tsx";
@@ -25,8 +25,8 @@ const modes = ["manual", "event", "schedule"] as const;
 const defaultTrigger = (trigger: Row) => (trigger.topic ? "event" : trigger.cron ? "schedule" : "manual");
 const ruleInput = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.input ?? ""]) ?? {};
 const ruleTrigger = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.trigger ?? ""]) ?? {};
-function initialInput(b: Bindings, rule: Row, schema: OperationDispatch, settings: boolean) {
-  const base = ruleInput(b, rule);
+function initialInput(ctx: UiComponentContext, b: Bindings, rule: Row, schema: OperationDispatch, settings: boolean) {
+  const base = normalizeDispatchInput(ctx.operations, schema, ruleInput(b, rule));
   const selection = schema.sourceSelection;
   const source = settings ? undefined : new URLSearchParams(location.hash.split("?")[1] ?? "").get("source");
   if (!selection || !source || fieldValue(base, selection.path)) return base;
@@ -38,6 +38,7 @@ const validTrigger = (mode: string, fields: ReturnType<typeof triggerFields>) =>
   mode === "manual" || (mode === "event" ? hasText(fields.topic) : hasText(fields.cron));
 
 function useWorkflowForm({
+  ctx,
   b,
   rule,
   page,
@@ -47,7 +48,7 @@ function useWorkflowForm({
   settings,
   timeZone,
 }: FormProps & { timeZone: string }) {
-  const [input, change] = useState(() => initialInput(b, rule, schema, settings));
+  const [input, change] = useState(() => initialInput(ctx, b, rule, schema, settings));
   const trigger = ruleTrigger(b, rule);
   const [mode, setMode] = useState(() => defaultTrigger(trigger));
   const [fields, setFields] = useState(() => triggerFields(trigger));
@@ -55,7 +56,8 @@ function useWorkflowForm({
   const valid = !settings || validTrigger(mode, fields);
   function submit() {
     const revision = fText(rule, b.ruleFields?.revision);
-    const base = { id, revision, input };
+    const normalized = normalizeDispatchInput(ctx.operations, schema, input);
+    const base = { id, revision, input: normalized };
     if (!settings) return page.invoke(op, base);
     const { topic, cron } = fields;
     return page.invoke(op, {
@@ -73,10 +75,16 @@ type TriggerProps = {
   ctx: UiComponentContext;
   state: ReturnType<typeof useWorkflowForm>;
   timeZone: string;
+  eventOptions: readonly EventOption[];
   preview?: string | undefined;
   disabled: boolean;
 };
-function Trigger({ ctx, state, timeZone, preview, disabled }: TriggerProps) {
+function topicOptions(eventOptions: readonly EventOption[], current: string): readonly EventOption[] {
+  const value = current.trim();
+  if (!value || eventOptions.some((option) => option.value === value)) return eventOptions;
+  return [{ value, label: value }, ...eventOptions];
+}
+function Trigger({ ctx, state, timeZone, eventOptions, preview, disabled }: TriggerProps) {
   const changeTopic = (value: unknown) => {
     if (typeof value === "string") state.setFields((fields) => ({ ...fields, topic: value }));
   };
@@ -87,6 +95,8 @@ function Trigger({ ctx, state, timeZone, preview, disabled }: TriggerProps) {
     const mode = modes.find((item) => item === value);
     if (mode) state.setMode(mode);
   };
+  const hasCatalog = available(ctx, "events.catalog");
+  const options = topicOptions(eventOptions, state.fields.topic);
   return (
     <>
       {menu(
@@ -98,7 +108,9 @@ function Trigger({ ctx, state, timeZone, preview, disabled }: TriggerProps) {
         disabled,
       )}
       {state.mode === "event" &&
-        textField({ ctx, label: t("topic"), value: state.fields.topic, change: changeTopic, disabled })}
+        (hasCatalog
+          ? menu(ctx, t("topic"), state.fields.topic, options, changeTopic, disabled)
+          : textField({ ctx, label: t("topic"), value: state.fields.topic, change: changeTopic, disabled }))}
       {state.mode === "schedule" && (
         <ScheduleHelper
           ctx={ctx}
@@ -151,6 +163,7 @@ function submitForm(
 export function WorkflowForm(props: FormProps) {
   const { ctx, schema, page, settings, b, rule } = props;
   const timeZone = useWorkspaceTimeZone(ctx);
+  const eventOptions = useEventCatalog(ctx);
   const state = useWorkflowForm({ ...props, timeZone });
   const Form = ctx.component<UiFormProps>("ui.form");
   const Button = ctx.component<UiButtonProps>("ui.button");
@@ -176,6 +189,7 @@ export function WorkflowForm(props: FormProps) {
         ctx={ctx}
         state={state}
         timeZone={timeZone}
+        eventOptions={eventOptions}
         preview={b.operations?.schedule?.preview}
         disabled={disabled}
       />
