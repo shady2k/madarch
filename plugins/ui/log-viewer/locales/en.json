@@ -1,11 +1,12 @@
 {
   "all-levels": "All levels",
-  "debug": "debug",
+  "debug": "Debug",
   "detail": "Detail",
-  "error": "error",
-  "filter-logs": "Filter logs…",
-  "info": "info",
+  "error": "Error",
+  "info": "Info",
   "level": "Level",
   "no-log-entries": "No log entries.",
-  "warn": "warn"
+  "warn": "Warning",
+  "copy-entry": "Copy log entry",
+  "search": "Search"
 }
