@@ -1,3 +1,4 @@
+import { PublicOperationError } from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
 import { awaitWithSignal } from "@madarch/operation-scope";
 import type { OperationScope, Operations, Principal } from "@madarch/contract-operations";
@@ -81,7 +82,7 @@ export async function parseInput(
     return await awaitWithSignal(parse(input), sig);
   } catch {
     check();
-    throw new Error(ERR_INVALID_INPUT);
+    throw new PublicOperationError("validation", ERR_INVALID_INPUT);
   }
 }
 export const bindInvoke =

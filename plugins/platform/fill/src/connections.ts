@@ -1,4 +1,10 @@
-import type { OperationContext, OperationProvider, OperationSchema, OperationSpec } from "@madarch/contract-operations";
+import {
+  PublicOperationError,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSchema,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { connectSchema, disconnectSchema, emptySchema } from "./fill.operation-schemas.ts";
 import type { SourceConnection, SourceConnector, SourceSelection } from "@madarch/contract-source";
 
@@ -47,13 +53,13 @@ function op(
 }
 function direct(ctx: OperationContext) {
   ctx.signal.throwIfAborted();
-  if (ctx.runPrincipal) throw new Error("Managing sources requires direct workspace access");
+  if (ctx.runPrincipal) throw new PublicOperationError("access_denied");
 }
 
 export function createConnections(options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>) {
   const available = (workspace: string, type: string) => {
     const connector = options.enabled(workspace, type) && connectors.get(type);
-    if (!connector) throw new Error("Source type unavailable");
+    if (!connector) throw new PublicOperationError("access_denied");
     return connector;
   };
   function find(workspace: string, id: string) {
@@ -92,6 +98,7 @@ function connectWith(
     const id = crypto.randomUUID();
     const cache = options.cachePath(workspace, id);
     const location = input.location.trim();
+    if (!location) throw new PublicOperationError("validation");
     let type = input.type;
     let connector = available(workspace, type);
     try {
@@ -106,10 +113,10 @@ function connectWith(
       const source = { id, type, location, inspection };
       options.store.update(workspace, (items) => [...items, source]);
       return { outcome: "committed", value: publicItem(source, connectors) };
-    } catch {
-      await connector.remove(cache);
+    } catch (error) {
+      await connector.remove(cache).catch(() => undefined);
       signal.throwIfAborted();
-      throw new Error("Cannot access source");
+      throw error;
     }
   }
   return connect;
