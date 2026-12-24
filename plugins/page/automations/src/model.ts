@@ -23,18 +23,37 @@ async function fetchLists(ctx: UiComponentContext, b: Bindings | undefined, sign
 function useLists(context: UiComponentContext, bindings?: Bindings) {
   const [result, set] = useState<{ context: UiComponentContext; data: { rules: Row[]; runs: Row[] } | null }>();
   const [version, refresh] = useState(0);
+  const seqRef = useRef(0);
   useEffect(() => {
+    const seq = ++seqRef.current;
     const controller = new AbortController();
     const signal = AbortSignal.any([context.signal, controller.signal]);
     void fetchLists(context, bindings, signal).then((data) => {
-      if (!signal.aborted) set({ context, data });
+      if (!signal.aborted && seq === seqRef.current) set({ context, data });
     });
     return () => {
       controller.abort();
     };
   }, [context, bindings, version]);
+  const patchRule = (updated: Row) => {
+    const idKey = bindings?.ruleFields?.id;
+    const nextId = idKey ? updated[idKey] : undefined;
+    if (!idKey || typeof nextId !== "string" || !nextId) return;
+    seqRef.current += 1;
+    set((prev) => {
+      if (!prev || prev.context !== context || !prev.data) return prev;
+      return {
+        context,
+        data: {
+          ...prev.data,
+          rules: prev.data.rules.map((row) => (row[idKey] === nextId ? updated : row)),
+        },
+      };
+    });
+  };
   return {
     data: result?.context === context ? result.data : undefined,
+    patchRule,
     refresh: () => {
       refresh((v) => v + 1);
     },
@@ -45,6 +64,47 @@ function checkWrite(value: unknown) {
   const outcome = record(value)?.outcome;
   if (outcome !== undefined && outcome !== "committed") throw new Error("Automation write failed");
 }
+
+function committedRule(response: unknown): Row | undefined {
+  const res = record(response);
+  return res?.outcome === "committed" ? record(res.value) : undefined;
+}
+
+function readErrorReason(err: unknown): string | undefined {
+  const message = err instanceof Error ? err.message.trim() : "";
+  return message || undefined;
+}
+
+type InvokeParams = {
+  readonly context: UiComponentContext;
+  readonly bindings: Bindings | undefined;
+  readonly lists: ReturnType<typeof useLists>;
+  readonly action: string;
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly refreshOnError: boolean;
+  readonly onError: (reason: string | undefined) => void;
+};
+
+function applyCommittedUpdate(p: InvokeParams, response: unknown) {
+  checkWrite(response);
+  const updated = p.action === p.bindings?.operations?.rule?.update ? committedRule(response) : undefined;
+  if (updated) p.lists.patchRule(updated);
+  p.lists.refresh();
+}
+
+async function runInvoke(p: InvokeParams): Promise<boolean> {
+  try {
+    const response = await p.context.invoke(p.action, p.input, p.context.signal);
+    if (!p.context.signal.aborted) applyCommittedUpdate(p, response);
+    return true;
+  } catch (err) {
+    if (p.context.signal.aborted) return false;
+    p.onError(readErrorReason(err));
+    if (p.refreshOnError) p.lists.refresh();
+    return false;
+  }
+}
+
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function useWorkspaceTimeZone(context: UiComponentContext) {
   const [zone, setZone] = useState<string>();
@@ -66,37 +126,54 @@ export function useWorkspaceTimeZone(context: UiComponentContext) {
   }, [context]);
   return zone ?? browserTimeZone();
 }
-export function usePage(context: UiComponentContext, bindings?: Bindings) {
-  const lists = useLists(context, bindings);
+
+function usePageFilters() {
   const [tab, setTab] = useState<Tab>("rules");
   const [query, setQuery] = useState("");
-  const [editor, edit] = useState<Row>();
   const [filter, setFilter] = useState(false);
-  const writing = useRef(false);
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
   const select = (id: string) => {
     setTab(id === "runs" ? "runs" : "rules");
     setQuery("");
     setFilter(false);
   };
-  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>) {
+  return { tab, select, query, setQuery, filter, setFilter };
+}
+
+export function usePage(context: UiComponentContext, bindings?: Bindings) {
+  const lists = useLists(context, bindings);
+  const filters = usePageFilters();
+  const [editor, edit] = useState<Row>();
+  const writing = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<{ failed: boolean; reason?: string }>({ failed: false });
+  const dismissError = () => {
+    setError({ failed: false });
+  };
+  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) {
     if (writing.current || !available(context, action)) return false;
-    [writing.current] = [true];
+    writing.current = true;
     setPending(true);
-    setFailed(false);
+    dismissError();
+    const onError = (reason: string | undefined) => {
+      setError({ failed: true, ...(reason ? { reason } : {}) });
+    };
     try {
-      checkWrite(await context.invoke(action, input, context.signal));
-      if (!context.signal.aborted) lists.refresh();
-      return true;
-    } catch {
-      if (!context.signal.aborted) setFailed(true);
-      return false;
+      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError });
     } finally {
       writing.current = false;
       setPending(false);
     }
   }
-  return { ...lists, tab, select, query, setQuery, editor, edit, filter, setFilter, pending, failed, invoke };
+  return {
+    ...lists,
+    ...filters,
+    editor,
+    edit,
+    pending,
+    failed: error.failed,
+    errorReason: error.reason,
+    dismissError,
+    invoke,
+  };
 }
 export type Page = ReturnType<typeof usePage>;

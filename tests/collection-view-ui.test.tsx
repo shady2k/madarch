@@ -228,3 +228,63 @@ test("collection-view renders selector, tools, inspector, sortable table, and is
   );
   assert.equal(intentsB.length, 0);
 });
+
+function toggleRowProps(toggled: boolean[], opened: string[]): UiCollectionViewProps {
+  return {
+    ...BASE_PROPS,
+    allowed: [],
+    onIntent: () => {},
+    hideChrome: true,
+    compact: true,
+    rowControls: (row) => {
+      const id = typeof row.id === "string" ? row.id : "";
+      const title = typeof row.title === "string" ? row.title : "";
+      return {
+        testId: `row-${id}`,
+        toggle: {
+          checked: false,
+          label: title,
+          onChange: (next) => {
+            toggled.push(next);
+          },
+        },
+        onOpen: () => {
+          opened.push(id);
+        },
+        actions: [{ id: "run", label: "Run", disabled: true, title: "Enable first", onClick: () => {} }],
+      };
+    },
+  };
+}
+
+test("collection-view supports rowControls toggle, disabled action tooltip, hideChrome, and compact width", () => {
+  const [toggled, opened]: [boolean[], string[]] = [[], []];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(<CollectionViewComponent context={ctx} props={toggleRowProps(toggled, opened)} />);
+  });
+  assert.equal(host.querySelector('[data-testid="view-save-as"]'), null);
+  const row = host.querySelector('[data-testid="row-t-1"]');
+  assert.ok(row);
+  const sw = row.querySelector<HTMLButtonElement>('button[role="switch"]');
+  assert.ok(sw);
+  assert.equal(sw.getAttribute("aria-checked"), "false");
+  act(() => {
+    sw.click();
+  });
+  assert.deepEqual(toggled, [true]);
+  const runBtn = [...row.querySelectorAll("button")].find((b) => b.textContent === "Run");
+  assert.ok(runBtn);
+  assert.equal(runBtn.disabled, true);
+  const describedBy = runBtn.getAttribute("aria-describedby");
+  assert.ok(describedBy);
+  const reasonEl = row.querySelector<HTMLElement>(`#${CSS.escape(describedBy)}`);
+  assert.ok(reasonEl);
+  assert.equal(reasonEl.textContent, "Enable first");
+  assert.equal(reasonEl.tabIndex, 0);
+  assert.ok(host.querySelector(".ui-table-wrap")?.className.includes("max-w-[760px]"));
+});
