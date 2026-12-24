@@ -141,7 +141,7 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
     createGraph(),
     ...ENT.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
     createOperations({
-        validator: createContractValidator(),
+      validator: createContractValidator(),
       host,
       providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,

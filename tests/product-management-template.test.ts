@@ -79,7 +79,11 @@ export function createProductManagementRuntime(
       storage,
       createGraph(),
       ...wiring.plugins,
-      createOperations({ host: hostOf(permissions), providers: wiring.providers, validator: createContractValidator() }),
+      createOperations({
+        host: hostOf(permissions),
+        providers: wiring.providers,
+        validator: createContractValidator(),
+      }),
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage] },

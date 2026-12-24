@@ -8,7 +8,9 @@ import {
   type GraphStorage,
   type GraphTransaction,
   type Justification,
-  type Scope, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+  type Scope,
+  GRAPH_EVENTS,
+} from "../packages/contracts/graph/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
