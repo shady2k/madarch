@@ -5,6 +5,8 @@ import {
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiReactComponentProps,
+  type UiPageHeaderProps,
+  type UiSheetProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
@@ -176,13 +178,49 @@ function useCollectionUiState(raw: UiCollectionViewProps) {
   return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
 }
 
+function ListSettingsSheet({
+  context,
+  raw,
+  state: s,
+}: Pick<BodyProps, "context" | "raw"> & {
+  readonly state: ReturnType<typeof useCollectionUiState>;
+}) {
+  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <Sheet
+      open
+      side="right"
+      variant="detail"
+      title={t("view-settings")}
+      closeLabel={t("close")}
+      onOpenChange={(open) => {
+        if (!open) s.closePanel();
+      }}
+    >
+      <Header variant="section" title={t("filters")} />
+      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel="filters" onReplace={s.replace} />
+      <Header variant="section" title={t("sort")} />
+      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel="sort" onReplace={s.replace} />
+      <InspectorSlot
+        context={context}
+        raw={raw}
+        settings={s.settings}
+        columns={s.columns}
+        onPreview={s.emit}
+        onClose={s.closePanel}
+      />
+    </Sheet>
+  );
+}
+
 export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
   const raw = (props ?? context.props) as UiCollectionViewProps;
   const s = useCollectionUiState(raw);
-  const showInspector = s.panel === "columns" || s.panel === "view";
+  const showInspector = !raw.listPage && (s.panel === "columns" || s.panel === "view");
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
       {!raw.hideChrome ? (
@@ -200,6 +238,7 @@ export default function CollectionViewComponent({
           <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
         </>
       ) : null}
+      {raw.listPage && s.panel === "view" ? <ListSettingsSheet context={context} raw={raw} state={s} /> : null}
       <CollectionBody
         context={context}
         raw={raw}

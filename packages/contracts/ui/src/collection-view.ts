@@ -90,6 +90,7 @@ export interface UiCollectionViewProps {
     readonly reset?: () => void;
   };
   readonly compact?: boolean;
+  readonly listPage?: boolean;
   readonly hideChrome?: boolean;
 }
 
@@ -109,6 +110,7 @@ export interface UiViewToolsProps {
   readonly shownCount: number;
   readonly totalCount: number;
   readonly activePanel?: "filters" | "sort" | "columns" | "view" | null;
+  readonly hideCommands?: boolean;
   readonly hasFilters?: boolean;
   readonly hasSort?: boolean;
   readonly onSearch: (text: string) => void;
