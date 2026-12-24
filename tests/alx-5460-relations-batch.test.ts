@@ -9,7 +9,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 import { GROUP_PAGE_SIZE, groupEdgesByType } from "../plugins/ui/relations/src/edge-card.tsx";
-import { resolveRelatedLinks } from "../plugins/ui/relations/src/resolve-links.ts";
+import { resolveRelatedLinks, resolveRelatedLinksDetailed } from "../plugins/ui/relations/src/resolve-links.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -69,7 +69,7 @@ void test("resolveRelatedLinks uses single graph.nodes batch request instead of 
     );
   });
   const ids = Array.from({ length: 50 }, (_, i) => (i % 2 === 0 ? `file-${i}` : `person-${i}`));
-  const links = await resolveRelatedLinks(ctx, ids);
+  const links = await resolveRelatedLinks(ctx, ids, ctx.signal, { batchOperation: "graph.nodes" });
   assert.deepEqual(calls, ["graph.nodes"]);
   assert.equal(links.size, 50);
   assert.equal(links.get("file-0")?.title, "Title file-0");
@@ -153,7 +153,7 @@ void test("ui.relations paginates groups and only resolves visible edge targets 
         Object.fromEntries(ids.map((id) => [id, { id, entityType: "file", title: `File ${id}` }])),
       );
     },
-    { outgoingEdges, incomingEdges: [] },
+    { outgoingEdges, incomingEdges: [], bindings: { operations: { nodes: "graph.nodes" } } },
   );
   let host: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -177,4 +177,126 @@ void test("ui.relations paginates groups and only resolves visible edge targets 
   assert.equal(requestedIds[1]?.length, GROUP_PAGE_SIZE);
   assert.equal(host.querySelectorAll("li").length, GROUP_PAGE_SIZE * 2);
   assert.equal(host.querySelectorAll("a").length, GROUP_PAGE_SIZE * 2);
+});
+
+void test("resolveRelatedLinksDetailed keeps failed batch ids unsettled so they can be retried", async () => {
+  const ops = [nodesOp, detailOp("file", "file-")];
+  let fail = true;
+  const ctx = makeCtx(ops, (op, input) => {
+    assert.equal(op, "graph.nodes");
+    if (fail) return Promise.reject(new TypeError("Failed to fetch"));
+    const ids = (input as { ids: string[] }).ids;
+    return Promise.resolve(Object.fromEntries(ids.map((id) => [id, { id, entityType: "file", title: `File ${id}` }])));
+  });
+  const first = await resolveRelatedLinksDetailed(ctx, ["file-1", "file-2"], ctx.signal, {
+    batchOperation: "graph.nodes",
+  });
+  assert.equal(first.links.size, 0);
+  assert.equal(first.settled.size, 0);
+  fail = false;
+  const second = await resolveRelatedLinksDetailed(ctx, ["file-1", "file-2"], ctx.signal, {
+    batchOperation: "graph.nodes",
+  });
+  assert.equal(second.links.size, 2);
+  assert.deepEqual([...second.settled].sort(), ["file-1", "file-2"]);
+});
+
+void test("ui.relations retries previously failed ids when Show more expands the group", async () => {
+  const requestedIds: string[][] = [];
+  let fail = true;
+  const ops = [nodesOp, detailOp("file", "file-")];
+  const outgoingEdges = Array.from({ length: 45 }, (_, i) => ({
+    id: `e-${i}`,
+    relationType: "contains",
+    targetId: `file-${i}`,
+  }));
+  const ctx = makeCtx(
+    ops,
+    (op, input) => {
+      assert.equal(op, "graph.nodes");
+      const ids = (input as { ids: string[] }).ids;
+      requestedIds.push(ids);
+      if (fail) return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve(
+        Object.fromEntries(ids.map((id) => [id, { id, entityType: "file", title: `File ${id}` }])),
+      );
+    },
+    {
+      outgoingEdges,
+      incomingEdges: [],
+      bindings: { operations: { nodes: "graph.nodes" } },
+    },
+  );
+  let host: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    host = mountReactComponent(RelationsView, ctx);
+    await Promise.resolve();
+  });
+  assert.ok(host);
+  assert.equal(requestedIds.length, 1);
+  assert.equal(host.querySelectorAll("a").length, 0);
+
+  fail = false;
+  const showMore = host.querySelector<HTMLButtonElement>("button");
+  assert.ok(showMore);
+  await SharedReact.act(async () => {
+    showMore.click();
+    await Promise.resolve();
+  });
+  assert.equal(requestedIds.length, 2);
+  const retried = requestedIds[1] ?? [];
+  assert.equal(retried.length, 40);
+  assert.ok(retried.includes("file-0"));
+  assert.ok(retried.includes("file-39"));
+  assert.equal(host.querySelectorAll("a").length, 40);
+});
+
+void test("ui.relations keeps the first batch when Show more is clicked before it resolves", async () => {
+  const requestedIds: string[][] = [];
+  const resolvers: (() => void)[] = [];
+  const ops = [nodesOp, detailOp("file", "file-")];
+  const outgoingEdges = Array.from({ length: 45 }, (_, i) => ({
+    id: `e-${i}`,
+    relationType: "contains",
+    targetId: `file-${i}`,
+  }));
+  const ctx = makeCtx(
+    ops,
+    (op, input) => {
+      assert.equal(op, "graph.nodes");
+      const ids = (input as { ids: string[] }).ids;
+      requestedIds.push(ids);
+      return new Promise((resolve) => {
+        resolvers.push(() =>
+          resolve(Object.fromEntries(ids.map((id) => [id, { id, entityType: "file", title: `File ${id}` }]))),
+        );
+      });
+    },
+    {
+      outgoingEdges,
+      incomingEdges: [],
+      bindings: { operations: { nodes: "graph.nodes" } },
+    },
+  );
+  let host: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    host = mountReactComponent(RelationsView, ctx);
+    await Promise.resolve();
+  });
+  assert.ok(host);
+  assert.equal(requestedIds.length, 1);
+  const showMore = host.querySelector<HTMLButtonElement>("button");
+  assert.ok(showMore);
+  await SharedReact.act(async () => {
+    showMore.click();
+    await Promise.resolve();
+  });
+  assert.equal(requestedIds.length, 2);
+  assert.equal(requestedIds[1]?.length, 20);
+  await SharedReact.act(async () => {
+    for (const resolve of resolvers) resolve();
+    await Promise.resolve();
+  });
+  assert.equal(host.querySelectorAll("li").length, 40);
+  assert.equal(host.querySelectorAll("a").length, 40);
 });

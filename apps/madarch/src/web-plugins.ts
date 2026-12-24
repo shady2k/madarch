@@ -124,7 +124,7 @@ const UI_ENTRIES = [
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
-  [pageObjectUi, createPageObject],
+  [pageObjectUi, () => createPageObject().withNodeProps(pageObjectUi.name, { relations: views.relations })],
   [relationsUi, createRelations],
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],

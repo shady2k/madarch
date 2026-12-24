@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
 import { EdgeListCard, GROUP_PAGE_SIZE, groupEdgesByType, type EdgeGroup, type EdgeRecord } from "./edge-card.tsx";
-import { readPresentation, relationSources, t, type RelationSourceMap } from "./messages.ts";
-import { resolveRelatedLinks, type RelatedLinkMap, type ResolvedLink } from "./resolve-links.ts";
+import { readPresentation, relationSources, t, type RelationSourceMap, type RelationsBindings } from "./messages.ts";
+import { resolveRelatedLinksDetailed, type RelatedLinkMap, type ResolvedLink } from "./resolve-links.ts";
 
 export type { EdgeRecord };
 
@@ -18,22 +18,7 @@ interface EdgeListsProps {
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
   readonly presentation?: unknown;
-}
-
-function linkAbortController(parent: AbortSignal) {
-  const controller = new AbortController();
-  const onAbort = () => {
-    controller.abort(parent.reason);
-  };
-  if (parent.aborted) controller.abort(parent.reason);
-  else parent.addEventListener("abort", onAbort, { once: true });
-  return {
-    controller,
-    cleanup: () => {
-      parent.removeEventListener("abort", onAbort);
-      controller.abort();
-    },
-  };
+  readonly bindings?: RelationsBindings;
 }
 
 function visibleUnresolvedIds(
@@ -50,15 +35,35 @@ function visibleUnresolvedIds(
   return ids;
 }
 
-function useResolvedLinks(context: UiComponentContext, ids: readonly string[]) {
-  const cacheRef = useRef<Map<string, ResolvedLink>>(new Map());
-  const requestedRef = useRef<Set<string>>(new Set());
-  const opsRef = useRef(context.operations);
-  if (opsRef.current !== context.operations) {
-    opsRef.current = context.operations;
-    cacheRef.current = new Map();
-    requestedRef.current = new Set();
+interface ResolveStore {
+  readonly operations: UiComponentContext["operations"];
+  generation: number;
+  readonly settled: Set<string>;
+  readonly links: Map<string, ResolvedLink>;
+  readonly inFlight: Set<string>;
+  readonly controllers: Set<AbortController>;
+}
+
+function createStore(operations: UiComponentContext["operations"]): ResolveStore {
+  return {
+    operations,
+    generation: 0,
+    settled: new Set(),
+    links: new Map(),
+    inFlight: new Set(),
+    controllers: new Set(),
+  };
+}
+
+function useResolvedLinks(context: UiComponentContext, ids: readonly string[], bindings?: RelationsBindings) {
+  const storeRef = useRef<ResolveStore>(createStore(context.operations));
+  if (storeRef.current.operations !== context.operations) {
+    for (const controller of storeRef.current.controllers) controller.abort();
+    const next = createStore(context.operations);
+    next.generation = storeRef.current.generation + 1;
+    storeRef.current = next;
   }
+  const store = storeRef.current;
   const [state, setState] = useState<{ readonly links: RelatedLinkMap; readonly loading: boolean }>(() => ({
     links: new Map(),
     loading: ids.length > 0,
@@ -66,29 +71,59 @@ function useResolvedLinks(context: UiComponentContext, ids: readonly string[]) {
   const missing = useMemo(() => {
     const uniq = new Set<string>();
     for (const id of ids) {
-      if (!cacheRef.current.has(id) && !requestedRef.current.has(id)) uniq.add(id);
+      if (!store.settled.has(id) && !store.inFlight.has(id)) uniq.add(id);
     }
     return [...uniq];
-  }, [ids]);
+  }, [ids, store]);
   const key = missing.join("\0");
+  const batchOperation = bindings?.operations?.nodes;
   useEffect(() => {
+    const current = storeRef.current;
+    if (current !== store) return;
     if (!missing.length) {
-      setState((prev) => (prev.loading ? { links: new Map(cacheRef.current), loading: false } : prev));
+      setState((prev) =>
+        prev.loading || prev.links.size !== current.links.size
+          ? { links: new Map(current.links), loading: current.inFlight.size > 0 }
+          : prev,
+      );
       return;
     }
-    for (const id of missing) requestedRef.current.add(id);
-    const { controller, cleanup } = linkAbortController(context.signal);
-    setState({ links: new Map(cacheRef.current), loading: true });
-    void resolveRelatedLinks(context, missing, controller.signal).then((fetched) => {
-      if (controller.signal.aborted) {
-        for (const id of missing) requestedRef.current.delete(id);
-        return;
-      }
-      for (const [id, link] of fetched) cacheRef.current.set(id, link);
-      setState({ links: new Map(cacheRef.current), loading: false });
-    });
-    return cleanup;
-  }, [context, key]);
+    for (const id of missing) current.inFlight.add(id);
+    const generation = current.generation;
+    const controller = new AbortController();
+    current.controllers.add(controller);
+    setState({ links: new Map(current.links), loading: true });
+    const signal = AbortSignal.any([context.signal, controller.signal]);
+    const options = batchOperation ? { batchOperation } : {};
+    void resolveRelatedLinksDetailed(context, missing, signal, options).then(
+      (result) => {
+        current.controllers.delete(controller);
+        if (current.generation !== generation) return;
+        for (const id of missing) current.inFlight.delete(id);
+        for (const id of result.settled) {
+          current.settled.add(id);
+          const link = result.links.get(id);
+          if (link) current.links.set(id, link);
+        }
+        setState({ links: new Map(current.links), loading: current.inFlight.size > 0 });
+      },
+      () => {
+        current.controllers.delete(controller);
+        if (current.generation !== generation) return;
+        for (const id of missing) current.inFlight.delete(id);
+        setState({ links: new Map(current.links), loading: current.inFlight.size > 0 });
+      },
+    );
+  }, [context, store, key, batchOperation]);
+  useEffect(
+    () => () => {
+      const current = storeRef.current;
+      current.generation++;
+      for (const controller of current.controllers) controller.abort();
+      current.controllers.clear();
+    },
+    [],
+  );
   return state;
 }
 
@@ -124,7 +159,7 @@ export function EdgeRelationLists(p: EdgeListsProps): ReactElement | null {
     [outGroups, outLimits, inGroups, inLimits],
   );
   const sources = useMemo(() => relationSources(p.context.operations), [p.context.operations]);
-  const { links, loading } = useResolvedLinks(p.context, unresolved);
+  const { links, loading } = useResolvedLinks(p.context, unresolved, p.bindings ?? p.context.props?.relations);
   if (p.hideEmpty && !outgoing.length && !incoming.length) return null;
   const shared = sharedCardProps(p, links, loading, sources);
   return (

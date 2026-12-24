@@ -90,6 +90,7 @@ export function RelationsEditor(p: {
         canUnlink={canUnlink}
         onUnlink={(edge: EdgeRow) => void unlink(edge)}
         unlinkLabel={t("delete")}
+        {...(context.props?.relations ? { bindings: context.props.relations } : {})}
       />
       {canLink ? (
         <AddRelationControls context={context} loaded={loaded} types={schema.relationsOut} onChanged={onChanged} />
