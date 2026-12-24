@@ -56,13 +56,26 @@ const makeDiag = (getKernel: () => ReturnType<typeof createKernel>) => ({
 
 function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"], bindings: readonly Binding[]) {
   const grants: Record<string, HostGrants[string]> = {
-    operations: { read: bindings.map((b) => b.token.name), provide: [operations.name] },
+    operations: { read: bindings.map((b) => b.token), provide: [operations] },
   };
   for (const p of plugins) {
     grants[p.manifest.id] = { read: [...p.manifest.requires], provide: [...p.manifest.provides] };
   }
   const kernel = createKernel({
-    plugins: [...plugins, createOperations({ host, providers: bindings })],
+    plugins: [
+      ...plugins,
+      createOperations({
+        host,
+        validator: {
+          compile: () => (input: unknown) => {
+            const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
+            if (typeof text !== "string") throw new Error("Invalid text");
+          },
+          assertInput: () => {},
+        },
+        providers: bindings,
+      }),
+    ],
     grants,
   });
   return kernel;
@@ -79,18 +92,17 @@ function echoPlugin(): Plugin {
         permission: "echo.read",
         mode: "read",
         inputSchema: {
-          parse(input: unknown) {
-            const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
-            if (typeof text !== "string") throw new Error("Invalid text");
-            return { text };
-          },
+          type: "object",
+          additionalProperties: false,
+          required: ["text"],
+          properties: { text: { type: "string" } },
         },
         handler: async (input) => Promise.resolve({ echoed: (input as { text: string }).text }),
       },
     ],
   };
   return {
-    manifest: { id: "echo", requires: [], provides: [echoToken.name] },
+    manifest: { version: "0.1.0", id: "echo", requires: [], provides: [echoToken] },
     setup: (ctx) => void ctx.provide(echoToken, provider),
   };
 }

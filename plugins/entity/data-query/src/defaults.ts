@@ -3,11 +3,23 @@ import type { OperationContext, OperationDescriptor, OperationSpec } from "@mada
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
 import { isRec, nonEmpty } from "./eval.ts";
+import { defaultsInput } from "./defaults.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
 
 const SKIP_OWNERS = new Set(["data-collection", "data-query", "saved-view", "block"]);
+
+export async function isDefaultQuery(node: Readonly<Record<string, unknown>>, desc: OperationDescriptor) {
+  const key = nonEmpty(node["slug"]);
+  return Boolean(
+    key &&
+    desc.collection?.detail &&
+    !SKIP_OWNERS.has(desc.owner) &&
+    key.endsWith(`:${desc.owner}`) &&
+    node["id"] === (await entityId(schema.prefix, [key, null])),
+  );
+}
 
 function parseDefaultsInput(raw: unknown) {
   const obj = isRec(raw) ? raw : {};
@@ -31,7 +43,6 @@ function buildDefaultQueryNode(
     title,
     sourceOperation: desc.name,
     sourceKind: desc.entityKind ?? desc.owner,
-    defaultColumns: desc.collection?.columns ?? [],
     version: 1,
     createdAt: now,
     updatedAt: now,
@@ -94,11 +105,12 @@ export function createEnsureDefaultsOp(
   return {
     name: "data-query.ensure-defaults",
     description: "Idempotently create default queries and saved views for active entity sources",
+    locales: { en: { title: "Ensure default queries" }, ru: { title: "Создание запросов по умолчанию" } },
     permission: "data-query.write",
     entityKind: schema.kind,
     mode: "write",
     scope: "workspace",
-    inputSchema: { parse: parseDefaultsInput },
+    inputSchema: defaultsInput,
     async handler(raw, context) {
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();

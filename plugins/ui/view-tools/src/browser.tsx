@@ -77,6 +77,6 @@ export default function ViewToolsComponent({ context, props }: UiReactComponentP
         {t("count", { shown: raw.shownCount, total: raw.totalCount })}
       </span>
     </div>,
-    <ToolButtons context={context} raw={raw} />,
+    raw.hideCommands ? null : <ToolButtons context={context} raw={raw} />,
   );
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -7,6 +7,7 @@ import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/inde
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -70,15 +71,13 @@ function buildKernel(withPeers: boolean) {
       createMemoryGraphStorage(),
       createGraph(),
       ...specs.map(([, , c]) => c({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-      operations: { read: providers.map((p) => p.token.name), provide: [operations.name] },
-      ...Object.fromEntries(
-        providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph.name], provide: [p.token.name] }]),
-      ),
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      operations: { read: providers.map((p) => p.token), provide: [operations] },
+      ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
     },
   });
 }

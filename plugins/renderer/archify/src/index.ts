@@ -99,10 +99,10 @@ async function renderOne(
 export function createArchify(): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "archify",
       requires: [],
-      provides: [archifyRenderer.name],
-      description: "Archify diagram renderer (category: renderer)",
+      provides: [archifyRenderer],
     },
     setup(ctx) {
       let stopped = false;

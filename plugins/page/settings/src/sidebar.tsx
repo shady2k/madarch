@@ -5,7 +5,6 @@ import {
   SIDEBAR_CLASSES,
   type UiButtonProps,
   type UiComponentContext,
-  type UiIconProps,
   type UiReactComponentProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
@@ -26,14 +25,14 @@ function BackToWorkspaceLink({
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <Button
       {...navLinkProps("#", false, "sm", SIDEBAR_CLASSES.itemIdle, onNavigate)}
+      icon="arrow-left"
+      iconTone="muted"
       data-testid="settings-back-to-space"
     >
-      <Icon name="arrow-left" size={16} className="shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate">{t("back-to-workspace")}</span>
+      {t("back-to-workspace")}
     </Button>
   );
 }
@@ -50,7 +49,6 @@ function SidebarSectionRow({
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <li>
       <Button
@@ -61,10 +59,11 @@ function SidebarSectionRow({
           current ? SIDEBAR_CLASSES.itemActive : SIDEBAR_CLASSES.itemIdle,
           onNavigate,
         )}
+        icon={item.icon}
+        iconTone="muted"
         data-settings-nav={item.id}
       >
-        <Icon name={item.icon} size={16} className="shrink-0 text-muted" />
-        <span className="min-w-0 flex-1 truncate">{item.label()}</span>
+        {item.label()}
       </Button>
     </li>
   );

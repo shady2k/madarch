@@ -7,6 +7,7 @@ import {
   type UiComponentContext,
   type UiFieldLabelProps,
   type UiFormProps,
+  type UiObjectBinding,
 } from "@madarch/contract-ui";
 import { FieldInput } from "./edit-field.tsx";
 import { fieldLabel, t } from "./messages.ts";
@@ -51,9 +52,10 @@ function useEditState(
   return { draft, setDraft, busy, error, submit };
 }
 
-function EditFields(p: {
+export function EditFields(p: {
   readonly context: UiComponentContext;
-  readonly loaded: LoadedObjectModel;
+  readonly binding: UiObjectBinding;
+  readonly submitLabel?: string;
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
   readonly busy: boolean;
@@ -68,7 +70,7 @@ function EditFields(p: {
     <div className="flex flex-col gap-3">
       {p.fields.map((field) => (
         <FieldLabel key={field.name} stacked small emphasis>
-          {fieldLabel(field.name, p.loaded.binding.owner, p.loaded.binding.collection.locales)}
+          {fieldLabel(field.name, p.binding.owner, p.binding.collection.locales)}
           <FieldInput
             context={p.context}
             field={field}
@@ -81,7 +83,7 @@ function EditFields(p: {
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" variant="default" size="default" disabled={p.busy}>
-          {p.busy ? t("saving") : t("save-changes")}
+          {p.busy ? t("saving") : (p.submitLabel ?? t("save-changes"))}
         </Button>
         <Button type="button" variant="outline" size="default" onClick={p.onCancel}>
           {t("cancel")}
@@ -115,7 +117,7 @@ function EditFormInner(p: {
       >
         <EditFields
           context={p.context}
-          loaded={p.loaded}
+          binding={p.loaded.binding}
           fields={editable}
           draft={s.draft}
           busy={s.busy}

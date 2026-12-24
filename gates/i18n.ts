@@ -1,5 +1,6 @@
 import path from "node:path";
 import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
+import { runOperationLocales } from "./operation-locales.ts";
 import ts from "typescript";
 import { add, CODE_EXTS, lineOf, parseTs, readJson, walkFiles, type Violation } from "./scan.ts";
 
@@ -103,17 +104,30 @@ function operationDescription(node: ts.Node): boolean {
   return ts.isPropertyAssignment(parent) && parent.name.getText() === "description";
 }
 
+function insideOperationLocales(node: ts.Node): boolean {
+  let cur = node.parent as ts.Node | undefined;
+  while (cur) {
+    if (ts.isPropertyAssignment(cur) && cur.name.getText().replace(/^["']|["']$/g, "") === "locales") return true;
+    cur = cur.parent as ts.Node | undefined;
+  }
+  return false;
+}
+
+function isHardcodedPresentation(node: ts.Node, source: ts.SourceFile): boolean {
+  const value = literalText(node);
+  if (!value || !/\p{L}/u.test(value) || samples.has(source.fileName)) return false;
+  if (!isPresentation(node) || insideOperationLocales(node)) return false;
+  return !source.fileName.startsWith("plugins/entity/") || !operationDescription(node);
+}
+
 function scanFile(source: ts.SourceFile, dictionaries: Dictionaries, out: Violation[]): void {
   const report = (node: ts.Node, rule: string, message: string) => {
     add(out, `i18n/${rule}`, source.fileName, lineOf(source, node.getStart(source)), message);
   };
   function visit(node: ts.Node): void {
     if (isTranslation(node)) checkCall(node, dictionaries, report);
-    const value = literalText(node);
-    if (value && /\p{L}/u.test(value) && !samples.has(source.fileName) && isPresentation(node)) {
-      if (!source.fileName.startsWith("plugins/entity/") || !operationDescription(node))
-        report(node, "hardcoded", "Move presentation text into the plugin locale dictionaries");
-    }
+    if (isHardcodedPresentation(node, source))
+      report(node, "hardcoded", "Move presentation text into the plugin locale dictionaries");
     ts.forEachChild(node, visit);
   }
   visit(source);
@@ -156,5 +170,6 @@ export function runI18n(root: string): Violation[] {
     const dictionaries = plugins.get(dir) ?? new Map<string, Readonly<Record<string, unknown>>>();
     scanFile(parseTs(root, file), dictionaries, out);
   }
+  out.push(...runOperationLocales(root));
   return out;
 }

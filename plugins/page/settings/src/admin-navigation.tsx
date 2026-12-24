@@ -1,45 +1,249 @@
-import type { ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
-  isNavPageVisible,
-  type UiBadgeProps,
+  DEFAULT_COLLECTION_VIEW,
+  NAVIGATION_PINS_EVENT,
+  defaultWorkspaceNavigation,
+  invokeFormWrite,
+  navigationViewKey,
+  parseNavigationPins,
+  readNavigationPins,
   type UiComponentContext,
+  type UiNavigationPinScope,
+  type UiNavigationSnapshot,
+  type UiNavigationStorage,
   type UiPageHeaderProps,
+  type UiWorkspaceNavigationStatus,
+  type UiWorkspaceNavigationProps,
+  type UiWorkspaceNavigationViewOption,
+  type WorkspaceNavigation,
 } from "@madarch/contract-ui";
+import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
+import { buildNavigationOptions } from "./navigation-options.ts";
 
-export function NavigationSection({ context }: { readonly context: UiComponentContext }): ReactElement {
+type Feedback = NonNullable<UiWorkspaceNavigationProps["status"]>;
+
+const SAVED_FLASH_PREFIX = "madarch.settings.navigation.saved:";
+
+function flashKey(workspaceId: string): string {
+  return `${SAVED_FLASH_PREFIX}${workspaceId}`;
+}
+
+function takeSavedNotice(workspaceId: string): Feedback | undefined {
+  if (typeof sessionStorage === "undefined") return undefined;
+  try {
+    if (sessionStorage.getItem(flashKey(workspaceId)) !== "1") return undefined;
+    sessionStorage.removeItem(flashKey(workspaceId));
+    return { tone: "success", message: t("navigation-saved") };
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberSavedNotice(workspaceId: string): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.setItem(flashKey(workspaceId), "1");
+  } catch {
+    /* Restricted storage does not block saving. */
+  }
+}
+
+function browserStorage(): UiNavigationStorage | undefined {
+  try {
+    return typeof localStorage === "undefined" ? undefined : localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+function usePinnedRaw(scope: UiNavigationPinScope): string {
+  const [raw, setRaw] = useState(() => readNavigationPins(browserStorage(), scope));
+  useEffect(() => {
+    const sync = (): void => {
+      setRaw(readNavigationPins(browserStorage(), scope));
+    };
+    sync();
+    window.addEventListener("storage", sync);
+    window.addEventListener(NAVIGATION_PINS_EVENT, sync);
+    return () => {
+      window.removeEventListener("storage", sync);
+      window.removeEventListener(NAVIGATION_PINS_EVENT, sync);
+    };
+  }, [scope]);
+  return raw;
+}
+
+function NavigationUnavailable({ context }: { readonly context: UiComponentContext }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const pages = (context.pages ?? []).filter((entry) => isNavPageVisible(entry.page.nav, context.operations));
   return (
-    <section className="min-w-0">
-      <PageHeader
-        variant="section"
-        title={t("section-navigation")}
-        description={t("navigation-desc")}
-        className="mb-3"
-      />
-      {!pages.length ? (
-        <p className="m-0 py-3 text-small text-muted">{t("navigation-empty")}</p>
-      ) : (
-        <div className="flex flex-col">
-          {pages.map((entry) => {
-            const slot = entry.page.nav?.section === "bottom" ? t("navigation-slot-bottom") : t("navigation-slot-top");
-            return (
-              <div
-                key={entry.pageId}
-                className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-2.5 py-3"
-              >
-                <span className="min-w-0 truncate text-body font-medium text-ink">
-                  {entry.page.title ?? entry.pageId}
-                </span>
-                <Badge variant="outline">{slot}</Badge>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      <p className="mb-0 mt-3 text-small text-secondary">{t("navigation-readonly-note")}</p>
+    <section className={SECTION_CLS}>
+      <PageHeader variant="section" title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
+      <p className="text-small text-muted">{t("navigation-unavailable")}</p>
     </section>
+  );
+}
+
+function useNavigationSave({
+  context,
+  draft,
+  saved,
+  workspaceId,
+  onSaved,
+}: {
+  readonly context: UiComponentContext;
+  readonly draft: WorkspaceNavigation;
+  readonly saved: WorkspaceNavigation;
+  readonly workspaceId: string;
+  readonly onSaved: (next: WorkspaceNavigation) => void;
+}) {
+  const [feedback, setFeedback] = useState<Feedback | undefined>(() => takeSavedNotice(workspaceId));
+  const [saving, setSaving] = useState(false);
+  const canEdit = context.operations.some(({ name }) => name === "workspace.update-navigation");
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const save = async (): Promise<void> => {
+    if (!canEdit || saving || !dirty) return;
+    setSaving(true);
+    const submitted = draft;
+    const outcome = await invokeFormWrite(() =>
+      context.invoke("workspace.update-navigation", submitted, context.signal),
+    );
+    setSaving(false);
+    if (outcome !== "committed") {
+      setFeedback({ tone: "error", message: t("navigation-save-failed") });
+      return;
+    }
+    rememberSavedNotice(workspaceId);
+    setFeedback({ tone: "success", message: t("navigation-saved") });
+    onSaved(submitted);
+  };
+  const clearFeedback = (): void => {
+    setFeedback(undefined);
+  };
+  return { canEdit, dirty, saving, feedback, save, clearFeedback };
+}
+
+type EditorProps = {
+  readonly context: UiComponentContext;
+  readonly snapshot: UiNavigationSnapshot;
+  readonly workspaceId: string;
+  readonly counts?: ReadonlyMap<string, number>;
+  readonly onSaved: () => void;
+};
+
+function pinnedViewOptions(
+  pinsRaw: string,
+  views: readonly UiWorkspaceNavigationViewOption[],
+): readonly UiWorkspaceNavigationViewOption[] {
+  const entries = parseNavigationPins(pinsRaw);
+  if (!entries.length) return [];
+  const byKey = new Map(views.map((view) => [navigationViewKey(view), view]));
+  return entries.map((pin): UiWorkspaceNavigationViewOption => {
+    const found = byKey.get(navigationViewKey(pin));
+    if (found) return found;
+    return {
+      ...pin,
+      label: pin.view === DEFAULT_COLLECTION_VIEW ? pin.operation : `${pin.operation} · ${pin.view}`,
+      group: pin.operation,
+    };
+  });
+}
+
+function useNavigationEditorState({
+  context,
+  snapshot,
+  workspaceId,
+  onSaved,
+}: {
+  readonly context: UiComponentContext;
+  readonly snapshot: UiNavigationSnapshot;
+  readonly workspaceId: string;
+  readonly onSaved: () => void;
+}) {
+  const options = useMemo(() => buildNavigationOptions(context, snapshot.navigation), [context, snapshot.navigation]);
+  const initial = useMemo(
+    () => snapshot.navigation ?? defaultWorkspaceNavigation(options.pages, options.views, context.operations),
+    [snapshot.navigation, options, context.operations],
+  );
+  const scope = useMemo<UiNavigationPinScope>(
+    () => ({ workspaceId, principalId: snapshot.principalId }),
+    [workspaceId, snapshot.principalId],
+  );
+  const pinsRaw = usePinnedRaw(scope);
+  const pinned = useMemo(() => pinnedViewOptions(pinsRaw, options.views), [pinsRaw, options.views]);
+  const [saved, setSaved] = useState<WorkspaceNavigation>(initial);
+  const [draft, setDraft] = useState<WorkspaceNavigation>(initial);
+  useEffect(() => {
+    setSaved(initial);
+    setDraft(initial);
+  }, [initial]);
+  const commit = (next: WorkspaceNavigation): void => {
+    setSaved(next);
+    onSaved();
+  };
+  const state = useNavigationSave({ context, draft, saved, workspaceId, onSaved: commit });
+  return { saved, draft, setDraft, options, pinned, state };
+}
+
+function NavigationEditor(props: EditorProps): ReactElement {
+  const PageHeader = props.context.component<UiPageHeaderProps>("ui.page-header");
+  const Navigation = props.context.component<UiWorkspaceNavigationProps>("ui.workspace-navigation");
+  const editor = useNavigationEditorState({
+    context: props.context,
+    snapshot: props.snapshot,
+    workspaceId: props.workspaceId,
+    onSaved: props.onSaved,
+  });
+  const status: UiWorkspaceNavigationStatus | undefined = editor.state.feedback;
+  return (
+    <section className={SECTION_CLS}>
+      <PageHeader variant="section" title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
+      <Navigation
+        pages={editor.options.pages}
+        views={editor.options.views}
+        value={editor.draft}
+        pinnedViews={editor.pinned}
+        disabled={!editor.state.canEdit}
+        dirty={editor.state.dirty}
+        saving={editor.state.saving}
+        onChange={editor.setDraft}
+        onSave={() => {
+          void editor.state.save();
+        }}
+        onReset={() => {
+          editor.setDraft(editor.saved);
+          editor.state.clearFeedback();
+        }}
+        {...(props.counts ? { counts: props.counts } : {})}
+        {...(status ? { status } : {})}
+      />
+    </section>
+  );
+}
+
+const EMPTY_COUNTS: ReadonlyMap<string, number> = new Map();
+
+export function WorkspaceNavigationSection({
+  context,
+  workspaceId,
+  counts,
+  onSaved,
+}: {
+  readonly context: UiComponentContext;
+  readonly workspaceId?: string;
+  readonly counts?: ReadonlyMap<string, number>;
+  readonly onSaved: () => void;
+}): ReactElement {
+  const snapshot = context.navigation;
+  const resolvedWorkspaceId = snapshot?.workspaceId || workspaceId;
+  if (!snapshot || !resolvedWorkspaceId) return <NavigationUnavailable context={context} />;
+  return (
+    <NavigationEditor
+      context={context}
+      snapshot={snapshot}
+      workspaceId={resolvedWorkspaceId}
+      counts={counts ?? EMPTY_COUNTS}
+      onSaved={onSaved}
+    />
   );
 }

@@ -106,15 +106,18 @@ export function CardItems({
   items,
   emptyMessage,
   variant,
+  ordered,
 }: {
   readonly context: UiComponentContext;
   readonly items: readonly CardListItem[];
   readonly emptyMessage?: string;
+  readonly ordered: boolean;
   readonly variant?: CardVariant;
 }): ReactElement {
   if (!items.length) return <p className="m-0 text-small text-muted">{emptyMessage ?? t("no-records")}</p>;
+  const List = ordered ? "ol" : "ul";
   return (
-    <ul className="m-0 list-none divide-y divide-line p-0">
+    <List className={ordered ? "m-0 list-decimal pl-5" : "m-0 list-none divide-y divide-line p-0"}>
       {items.map((item, idx) => (
         <CardItemRow
           key={`${item.href ?? item.label}-${String(idx)}`}
@@ -123,6 +126,6 @@ export function CardItems({
           variant={variant}
         />
       ))}
-    </ul>
+    </List>
   );
 }

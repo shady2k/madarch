@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -33,16 +34,13 @@ async function boot() {
     plugins: [
       createMemoryGraph().plugin,
       ...entities.map(({ create }) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ validator: createContractValidator(), host, providers }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
       ...Object.fromEntries(
-        providers.map(({ prefix, token }) => [
-          `system.entity.${prefix}`,
-          { read: [graph.name], provide: [token.name] },
-        ]),
+        providers.map(({ prefix, token }) => [`system.entity.${prefix}`, { read: [graph], provide: [token] }]),
       ),
     },
   });

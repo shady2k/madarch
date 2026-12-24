@@ -1,8 +1,17 @@
+import type { WorkspaceNavigation } from "@madarch/contract-workspace-state";
+import type { ViewSpec } from "@madarch/contract-object";
 import type { UiProfileNodeProps } from "./profile-bindings.ts";
+
+export interface UiNavigationView {
+  readonly key: string;
+  readonly labelKey: string;
+  readonly settings: ViewSpec;
+}
 
 export interface UiCollectionBinding {
   readonly navigation?: {
     readonly pageId?: string;
+    readonly views?: readonly UiNavigationView[];
     readonly searchGroup?: { readonly key: string; readonly labelKey: string };
   };
 }
@@ -72,4 +81,16 @@ export interface UiObjectCardContext {
   readonly revision?: number;
   readonly availableOperations: readonly string[];
   readonly reload: () => void;
+}
+
+export interface UiNavPage {
+  readonly pageId: string;
+  readonly href: string;
+  readonly page: UiPageDefinition;
+}
+
+export interface UiNavigationSnapshot {
+  readonly workspaceId: string;
+  readonly principalId: string;
+  readonly navigation: WorkspaceNavigation | null;
 }
