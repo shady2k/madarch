@@ -66,7 +66,7 @@ test("ADR list collection exposes number, title, status and date columns", () =>
   expect(list?.collection?.columns).toEqual(["identifier", "title", "status", "date"]);
   expect(list?.collection?.keyField).toBe("identifier");
   expect(list?.collection?.badgeColumns).toEqual(["status"]);
-  expect(ru["field-identifier"]).toBe("Номер");
+  expect(ru["field-identifier"]).toBe("Идентификатор");
 });
 
 test("markdown body field renders localized section title above reading content", () => {
@@ -112,5 +112,5 @@ test("card header exposes compact copy control for a non-title key field", () =>
   expect(html).toContain("ADR-0008");
   expect(html).toContain('data-copy="ADR-0008"');
   expect(html).toContain('data-testid="copy-key-ADR-0008"');
-  expect(html).toContain("Скопировать: Номер");
+  expect(html).toContain("Copy Identifier");
 });
