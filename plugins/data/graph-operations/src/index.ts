@@ -4,8 +4,14 @@ import type { OperationContext, OperationProvider, OperationSpec } from "@madarc
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
-import { DEFAULT_KINDS, makeApplySchema, readSchema } from "./schemas.ts";
-import { createEventsOperationsPlugin, type TranslationHost } from "./events.ts";
+import { countsSchema, makeApplySchema, readSchema } from "./graph-operations.operation-schemas.ts";
+import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
+const isoOffset = z.iso.datetime({ offset: true });
+type ReadInput = { cursor?: string; limit?: number; asOf?: string };
+const validateRead = (raw: unknown): boolean => {
+  const { asOf } = raw as ReadInput;
+  return asOf === undefined || isoOffset.safeParse(asOf).success;
+};
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations", version: "1.0.0" };
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
@@ -15,6 +21,7 @@ interface GraphOperationsOptions {
   readonly mode?: "graph" | "events";
   readonly translation?: ServiceToken<TranslationHost>;
   readonly ownerPrefixes?: readonly string[];
+  readonly eventCatalog?: () => readonly EventCatalogItem[];
 }
 interface OpRuntime {
   readonly backend: Graph;
@@ -47,10 +54,28 @@ function countVisible(page: Awaited<ReturnType<Graph["read"]>>, types: readonly 
   }
   return new Map([...ids].map(([t, m]) => [t, m.size]));
 }
-const countsSchema = z.object({ collections: z.array(z.string().regex(/^[a-z][a-z0-9-]*\.list$/)).max(256) }).strict();
+async function countSnapshot(
+  backend: Graph,
+  scope: Scope,
+  types: readonly string[],
+  at: number,
+  signal: AbortSignal,
+  withRevision?: boolean,
+) {
+  if (withRevision) {
+    const snapshot = await backend.countNodesWithRevision?.(scope, types, at, signal);
+    if (!snapshot) throw new Error("Versioned graph counts unavailable");
+    return { totals: snapshot.counts, revision: snapshot.revision };
+  }
+  const totals =
+    (await backend.countNodes?.(scope, types, at, signal)) ??
+    countVisible(await backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+  return { totals };
+}
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   name: "graph.counts",
   description: "Count visible graph nodes for readable collections",
+  locales: { en: { title: "Count records" }, ru: { title: "Подсчёт записей" } },
   permission: "graph.read",
   mode: "read",
   inputSchema: countsSchema,
@@ -61,26 +86,28 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const readable = (ns: readonly string[]) =>
       (context.describeWorkspaceReads?.(ns) ?? []).filter((op) => op.collection).map((op) => op.name);
-    const names = readable([...new Set((raw as z.infer<typeof countsSchema>).collections)]);
-    if (!names.length) return {};
+    const { collections, withRevision } = raw as { collections: string[]; withRevision?: boolean };
+    const names = readable([...new Set(collections)]);
+    if (!names.length && !withRevision) return {};
     const [types, at] = [names.map((n) => n.slice(0, -5)), Date.now()];
-    const totals =
-      (await rt.backend.countNodes?.(scope, types, at, signal)) ??
-      countVisible(await rt.backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+    const { totals, revision } = await countSnapshot(rt.backend, scope, types, at, signal, withRevision);
     signal.throwIfAborted();
-    return Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+    const counts = Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+    return revision === undefined ? counts : { revision, counts };
   },
 });
 const buildReadOp = (rt: OpRuntime): OperationSpec =>
   Object.freeze({
     name: "graph.read",
     description: "Read a scoped page from the bound graph",
+    locales: { en: { title: "Read graph" }, ru: { title: "Чтение графа" } },
     permission: "graph.read",
     inputSchema: readSchema,
+    validate: validateRead,
     mode: "read" as const,
     handler: async (raw: unknown, context: OperationContext) => {
       const { scope, signal } = readAccess(rt, context);
-      const { cursor, limit, asOf } = raw as z.infer<typeof readSchema>;
+      const { cursor, limit, asOf } = raw as ReadInput;
       const rawQ = { ...(cursor && { cursor }), ...(limit && { limit }), ...(asOf && { asOf }) };
       const q = rt.cursors.resolve(rawQ, scope);
       signal.throwIfAborted();
@@ -89,16 +116,29 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
       return rt.cursors.save(page, scope, signal);
     },
   });
+type ApplyInput = {
+  requestId: string;
+  changes: readonly (
+    | { kind: "support"; value: { id: string; fact: unknown; validFrom: string } }
+    | { kind: "revoke"; value: { id: string; revokedAt: string } }
+  )[];
+};
 const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySchema>): OperationSpec =>
   Object.freeze({
     name: "graph.apply",
     description: "Apply an idempotent batch of changes to the bound graph",
+    locales: { en: { title: "Apply graph changes" }, ru: { title: "Применение изменений графа" } },
     permission: "graph.apply",
     inputSchema: applySchema,
+    validate: (raw: unknown) =>
+      (raw as ApplyInput).changes.every(
+        (change) =>
+          isoOffset.safeParse(change.kind === "support" ? change.value.validFrom : change.value.revokedAt).success,
+      ),
     mode: "write" as const,
     handler: async (raw: unknown, context: OperationContext): Promise<ApplyOutcome> => {
       const { scope, signal } = readAccess(rt, context);
-      const parsed = raw as z.infer<typeof applySchema>;
+      const parsed = raw as ApplyInput;
       signal.throwIfAborted();
       const changes: readonly Change[] = parsed.changes.map(({ kind, value }) => ({ kind, value }));
       return rt.backend.apply(scope, parsed.requestId, changes, signal).then(extractOutcome, extractOutcome);
@@ -122,12 +162,17 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
 }
 export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   if (options.mode === "events")
-    return createEventsOperationsPlugin(options.resolveScope, options.translation, options.ownerPrefixes);
+    return createEventsOperationsPlugin(
+      options.resolveScope,
+      options.translation,
+      options.ownerPrefixes,
+      options.eventCatalog,
+    );
   if (typeof options.onAccessChange !== "function") throw new Error("Missing onAccessChange subscription");
-  const applySchema = makeApplySchema(options.allowedKinds ?? DEFAULT_KINDS);
+  const applySchema = makeApplySchema(options.allowedKinds);
   const maxCursors = options.maxCursors ?? 1024;
   return {
-    manifest: { id: "graph-operations", requires: [graph.name], provides: [graphOperations.name] },
+    manifest: { version: "0.1.0", id: "graph-operations", requires: [graph], provides: [graphOperations] },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
