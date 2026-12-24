@@ -291,6 +291,9 @@ function finalizeWiring(
     wf,
     pluginEnabled,
     eventCatalog,
+    options.eventRegistry
+      ? { eventRegistry: options.eventRegistry, compile: createContractValidator().compile }
+      : undefined,
   );
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
   const g = mergeAutomation(graph, auto);

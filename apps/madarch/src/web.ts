@@ -1,3 +1,4 @@
+import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import { mcp } from "@madarch/contract-mcp";
 import { auth } from "@madarch/contract-auth";
@@ -19,6 +20,15 @@ type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 
 const COMPILED_BUILD_SHA = buildShaOption();
 
+function browserSubscriptions(plugins: ReturnType<typeof workspaceUiPlugins>["plugins"]) {
+  return plugins.flatMap(({ manifest }) =>
+    [...manifest.requires, ...(manifest.optional ?? [])]
+      .filter(({ name }) => name === platformEvents.name)
+      .flatMap(({ extensions }) => extensions ?? [])
+      .map((extension) => ({ owner: manifest.id, extension })),
+  );
+}
+
 function workspaceWeb(
   host: Pick<
     Host,
@@ -33,6 +43,8 @@ function workspaceWeb(
     | "pairingApproval"
     | "mcpScope"
     | "isMcpEnabled"
+    | "eventWorkspace"
+    | "eventSubscriptions"
   >,
   mcp: boolean,
 ) {
@@ -41,6 +53,7 @@ function workspaceWeb(
     {
       ...COMPILED_BUILD_SHA,
       ...host,
+      eventSubscriptions: browserSubscriptions(plugins),
       ...(host.prebuilt ? {} : { uiInputStamp }),
       ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
@@ -60,7 +73,7 @@ function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grant
   return {
     ...grants,
     i18n: { provide: [localizationAssets] },
-    web: { ...grants.web, read: [...grants.web.read, localizationAssets, ...mcpTokens] },
+    web: { ...grants.web, read: [...grants.web.read, localizationAssets, platformEvents, ...mcpTokens] },
   };
 }
 
@@ -112,6 +125,7 @@ export const webForServe = (
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
+    ...(access ? { eventWorkspace: () => workspaceScope(access)?.workspaceId } : {}),
     subscribePlugins: (listener: () => void) =>
       getKernel().observability?.logs.subscribe(({ message, fields }) => {
         if (message === "kernel.plugins-published" && fields.plugin === "kernel") listener();

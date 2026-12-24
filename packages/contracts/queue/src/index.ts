@@ -17,6 +17,7 @@ export interface PlatformEvent {
   readonly workspaceId: string;
   readonly topic: string;
   readonly sourceTopic?: string;
+  readonly version?: string;
   readonly payload: JsonValue;
   readonly cause?: NonNullable<Audit["causedBy"]>;
 }

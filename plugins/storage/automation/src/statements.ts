@@ -42,17 +42,17 @@ export const listRuns = `SELECT record FROM automation_runs WHERE workspace_id =
   ORDER BY started_at DESC, run_id DESC LIMIT 1000`;
 export const getRun = `SELECT record FROM automation_runs WHERE workspace_id = $1 AND run_id = $2`;
 export const createRun = `INSERT INTO automation_runs (workspace_id, run_id, started_at, record)
-  VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING run_id`;
+  VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING record`;
 export const lockRuleRevision = `SELECT rule_id FROM automation_rules
   WHERE workspace_id = $1 AND rule_id = $2 AND revision = $3 AND record->>'enabled' = 'true' AND ($4::timestamptz IS NULL OR saved_at <= $4) FOR SHARE`;
 export const claimRun = `UPDATE automation_runs SET record = record || jsonb_build_object('status', 'running', 'startedAt', clock_timestamp())
   WHERE workspace_id = $1 AND run_id = $2 AND record->>'status' = 'queued' RETURNING record`;
 export const cancelQueuedRun = `UPDATE automation_runs SET finished_at = $3::text::timestamptz,
   record = record || jsonb_build_object('finishedAt', $3::text, 'status', 'cancelled')
-  WHERE workspace_id = $1 AND run_id = $2 AND record->>'status' = 'queued' RETURNING run_id`;
+  WHERE workspace_id = $1 AND run_id = $2 AND record->>'status' = 'queued' RETURNING record`;
 export const finishRun = `UPDATE automation_runs SET finished_at = $3::text::timestamptz,
   record = record || jsonb_build_object('finishedAt', $3::text, 'status', CASE WHEN record ? 'cancelRequested' AND $4::text <> 'revoked' AND $4::text <> 'unknown' THEN 'cancelled' ELSE $4::text END)
-  WHERE workspace_id = $1 AND run_id = $2 AND finished_at IS NULL RETURNING run_id`;
+  WHERE workspace_id = $1 AND run_id = $2 AND finished_at IS NULL RETURNING record`;
 export const appendProgress = `INSERT INTO automation_progress (workspace_id, run_id, sequence, record)
   SELECT workspace_id, run_id, $3, $4 FROM automation_runs
   WHERE workspace_id = $1 AND run_id = $2 AND finished_at IS NULL

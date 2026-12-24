@@ -13,11 +13,12 @@ import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
 
 async function withAutomation(fn: (store: AutomationStore) => Promise<void>) {
+  const plugin = createPostgresAutomationStorage();
   const kernel = createKernel({
-    plugins: [createPostgres({ connectionString: PG_URL }), createPostgresAutomationStorage()],
+    plugins: [createPostgres({ connectionString: PG_URL }), plugin],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "automation-storage-postgres": { read: [storage], provide: plugin.manifest.provides },
     },
   });
   try {

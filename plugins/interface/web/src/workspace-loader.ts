@@ -140,12 +140,13 @@ export function createUiEventsResponse(
   ui: UiEventsSource,
   baseHeaders: Readonly<Record<string, string>>,
   server?: { timeout(request: Request, seconds: number): void },
+  domain?: Parameters<typeof createSseResponse>[4],
 ): Response {
   // Keep the HTTP idle timeout for everything except this event stream.
   server?.timeout(request, 0);
   const protocol = new URL(request.url).searchParams.get("host");
   const legacy = request.headers.get("accept") === "text/event-stream" && protocol !== UI_HOST_PROTOCOL;
-  return createSseResponse(request, ui, baseHeaders, legacy);
+  return createSseResponse(request, ui, baseHeaders, legacy, domain);
 }
 
 function bootBuildShaArg(raw: string | undefined): string {

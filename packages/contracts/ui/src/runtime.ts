@@ -34,6 +34,12 @@ export interface UiComponentContext {
   readonly operations: readonly OperationDescriptor[];
   readonly invoke: Invoke;
   readonly signal: AbortSignal;
+  readonly subscribeEvent?: (
+    topic: string,
+    version: string,
+    listener: (payload: unknown) => void,
+    onReady?: () => void,
+  ) => () => void;
   readonly renderBlock: Renderer;
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
   readonly component: <P extends object = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;

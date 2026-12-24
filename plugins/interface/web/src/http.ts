@@ -10,12 +10,12 @@ import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
 import type { McpRoute } from "./mcp-route.ts";
 import { routeGateway, type OAuthRoute } from "./oauth-route.ts";
+import { subscribeDomain, type DomainHost } from "./domain-events.ts";
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
-export interface WebHost {
+export interface WebHost extends DomainHost {
   readonly pairingIdentity?: Parameters<typeof pairingStore>[0];
   readonly pairingApproval?: string;
   readonly subscribePlugins?: (listener: () => void) => () => void;
-  readonly subscribeAccess?: (listener: () => void) => () => void;
   readonly isUiSlotEnabled?: (owner: string) => boolean;
   readonly health: () => Health;
   readonly plugins: () => readonly PluginManifest[];
@@ -86,6 +86,25 @@ function publicPlugins(host: WebHost) {
     status: health.ready ? "active" : "configured",
   }));
 }
+function webGateway(
+  host: WebHost,
+  request: Request,
+  url: URL,
+  mcpRoute: McpRoute | undefined,
+  oauthRoute: OAuthRoute | undefined,
+  hasLocalization: () => boolean,
+) {
+  const enabled = host.isMcpEnabled?.() ?? true;
+  return routeGateway(
+    request,
+    url,
+    enabled ? oauthRoute : undefined,
+    enabled ? mcpRoute : undefined,
+    headers,
+    hasLocalization,
+  );
+}
+const isUiEvents = (url: URL) => url.pathname === "/api/ui/events";
 export function handler(
   host: WebHost,
   assets: Assets,
@@ -101,30 +120,29 @@ export function handler(
   const file = (path: string) =>
     path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
   const pairing = host.pairingIdentity && pairingStore(host.pairingIdentity);
-  const gateway = (request: Request, url: URL) => {
-    const enabled = host.isMcpEnabled?.() ?? true;
-    return routeGateway(
-      request,
-      url,
-      enabled ? oauthRoute : undefined,
-      enabled ? mcpRoute : undefined,
-      headers,
-      hasLocalization,
-    );
-  };
   return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
-    const routed = await gateway(request, url);
+    const routed = await webGateway(host, request, url, mcpRoute, oauthRoute, hasLocalization);
     if (routed) return routed;
     const api = await routeOperations(request, url, ops, host, origin, pairing, oauthRoute);
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
     const login = operatorLogin(request, url.pathname, host.pairingApproval, headers);
     if (login) return login;
-    if (url.pathname === "/api/ui/events") return createUiEventsResponse(request, ui, headers, server);
-    return read(url, host, api ?? ops, file, ui, hasLocalization);
+    return isUiEvents(url)
+      ? streamEvents(request, ui, host, api, server)
+      : read(url, host, api ?? ops, file, ui, hasLocalization);
   };
+}
+function streamEvents(
+  request: Request,
+  ui: ReturnType<typeof uiAssets>,
+  host: WebHost,
+  ops: Operations | undefined,
+  server: Parameters<typeof createUiEventsResponse>[3],
+) {
+  return createUiEventsResponse(request, ui, headers, server, ops && subscribeDomain(host, ops));
 }
 function routeOperations(
   request: Request,

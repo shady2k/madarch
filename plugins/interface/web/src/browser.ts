@@ -1,3 +1,4 @@
+import { bindEvents } from "./event-client.ts";
 import { t } from "./messages.ts";
 import { createElement } from "react";
 import { alert, element, mount } from "./dom-host.ts";
@@ -16,6 +17,7 @@ function renderUnavailable(host: Element, diagnostic: string): void {
 }
 
 export interface BootHandle {
+  readonly bindEvents: typeof bindEvents;
   readonly applyUpdate: (changed: readonly BrowserContribution[], removed?: SlotUpdate["removed"]) => void;
   readonly invalidateAccess: () => void;
 }
@@ -86,6 +88,7 @@ export function boot(
 
 function liveHandle(slots: ReturnType<typeof loadSlots>, invalidateAccess: () => void): BootHandle {
   return {
+    bindEvents,
     invalidateAccess,
     applyUpdate(changed, removed = []) {
       try {

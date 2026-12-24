@@ -85,6 +85,7 @@
         "@madarch/plugin-entity-query": "workspace:*",
         "@madarch/plugin-entity-saved-view": "workspace:*",
         "@madarch/plugin-environment": "workspace:*",
+        "@madarch/plugin-events": "workspace:*",
         "@madarch/plugin-external-system": "workspace:*",
         "@madarch/plugin-file": "workspace:*",
         "@madarch/plugin-fill": "workspace:*",
@@ -891,6 +892,7 @@
         "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-mcp": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -923,6 +925,7 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
         "react": "19.3.0",
       },
     },
@@ -1217,6 +1220,7 @@
       "name": "@madarch/plugin-automation-storage",
       "dependencies": {
         "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

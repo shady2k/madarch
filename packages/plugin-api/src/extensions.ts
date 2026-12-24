@@ -5,22 +5,30 @@ export interface ExtensionDeclaration {
   readonly locales?: Readonly<Record<string, Readonly<{ title: string; description?: string }>>>;
   readonly description?: string;
   readonly triggerable?: boolean;
+  readonly eventVersion?: string;
+  readonly accessOperation?: string;
+  readonly payloadSchema?: Readonly<Record<string, unknown>>;
 }
 export type ExtensionInspector = (value: unknown) => readonly ExtensionDeclaration[];
-type Svc = { readonly name: string; readonly version: string; readonly key: string };
+type Ref = { readonly name: string; readonly version: string; readonly extensions?: readonly ExtensionDeclaration[] };
+type Svc = Pick<Ref, "name" | "version"> & { readonly key: string };
 export type ExtensionResolver = (service: Svc) => ExtensionInspector | undefined;
 export type ExtensionMap = ReadonlyMap<string, readonly ExtensionDeclaration[]>;
-type Ref = { readonly name: string; readonly version: string; readonly extensions?: readonly ExtensionDeclaration[] };
-
-const isEventSlot = (slot: string) => slot === "event" || slot === "event.subscription";
 const checkFormats = (slot: string, f: readonly string[]) => {
   if (!f.length || f.some((x) => !x.trim())) throw new Error(`Invalid extension formats for slot: ${slot}`);
   return Object.freeze([...f]);
 };
+function freezeSchema<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) freezeSchema(child);
+  }
+  return Object.freeze(value);
+}
 function normalizeOne(ext: ExtensionDeclaration): ExtensionDeclaration {
   const { slot, id, formats, locales } = ext;
   if (!slot.trim() || !(id ?? slot).trim()) throw new Error(`Invalid extension slot or id: ${slot}`);
   const copy = { ...ext };
+  if (ext.payloadSchema) copy.payloadSchema = freezeSchema(structuredClone(ext.payloadSchema));
   if (formats) copy.formats = checkFormats(slot, formats);
   if (locales) {
     copy.locales = Object.freeze(structuredClone(locales));
@@ -68,7 +76,8 @@ function checkExtensionSets(serviceKey: string, declaredKeys: Set<string>, actua
   for (const k of actualKeys) if (!declaredKeys.has(k)) throw new Error(`Undeclared extension: ${k} for ${serviceKey}`);
   for (const k of declaredKeys) if (!actualKeys.has(k)) throw new Error(`Missing extension: ${k} for ${serviceKey}`);
 }
-const runtimeOnly = (declared?: readonly ExtensionDeclaration[]) => declared?.filter((ext) => !isEventSlot(ext.slot));
+const runtimeOnly = (declared?: readonly ExtensionDeclaration[]) =>
+  declared?.filter((ext) => ext.slot !== "event" && ext.slot !== "event.subscription");
 export function verifyProvidedExtensions(
   serviceKey: string,
   declared: readonly ExtensionDeclaration[] | undefined,
