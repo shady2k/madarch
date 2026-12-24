@@ -112,6 +112,7 @@ const collection = (s: S.EntitySchema) => ({
   label: s.menu,
   idPrefix: s.idPrefix,
   columns: s.listColumns ?? defaultListColumns(s),
+  ...(s.key.length === 1 && s.key[0] ? { keyField: s.key[0] } : {}),
   schemaOperation: `${s.prefix}.schema`,
   ...(s.keyEdge && !s.keyEdge.optional ? { requiredOwner: s.keyEdge.target } : {}),
   titleField: s.titleField,

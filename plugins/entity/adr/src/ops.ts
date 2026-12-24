@@ -67,7 +67,9 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     locales,
     space: t("space"),
     label: t("label"),
-    columns: ["title", "status", "date"],
+    keyField: "identifier",
+    badgeColumns: ["status"],
+    columns: ["identifier", "title", "status", "date"],
     detail: {
       operation: "adr.get",
       idField: "id",

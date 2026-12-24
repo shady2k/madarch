@@ -130,13 +130,13 @@ const linkAdr = (ctx: BuildCtx, a: SourceAnchor | undefined, adrRef: string, ev:
   if (a) addRelation(ctx, a.adrRelation, a, adrRef, ctx.kinds.adr, ev);
 };
 function addAdr(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, anchor?: SourceAnchor): void {
-  const identifier = parsed.frontmatter.identifier ?? file.path.replace(/\.(md|mdx)$/i, "");
+  const identifier = parsed.identifier ?? parsed.frontmatter.identifier ?? file.path.replace(/\.(md|mdx)$/i, "");
   const [adrRef, ev] = [refFor(ctx.kinds.adr, identifier), evFor(ctx, file)];
   const fallback = parsed.body.split(/\n\s*\n/)[0]?.trim() || parsed.title;
   const vals = {
     identifier,
     title: parsed.title,
-    status: adrStatusOf(parsed.frontmatter.status),
+    status: adrStatusOf(parsed.status ?? parsed.frontmatter.status),
     context: sectionBody(parsed.sections, /^(context|контекст|problem|проблема)/i) ?? fallback,
     decision: sectionBody(parsed.sections, /^(decision|решение)/i) ?? fallback,
     consequences: sectionBody(parsed.sections, /^(consequences|последствия|trade-?offs)/i) ?? "",

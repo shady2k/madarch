@@ -15,6 +15,8 @@ export interface ParsedGlossaryTerm {
 
 export interface ParsedMarkdown {
   readonly frontmatter: Readonly<Record<string, string>>;
+  readonly identifier?: string;
+  readonly status?: string;
   readonly title: string;
   readonly sections: readonly ParsedSection[];
   readonly body: string;
@@ -24,6 +26,20 @@ export interface ParsedMarkdown {
 }
 
 const ADR_PATH_RE = /(^|\/)(adrs?|decisions)\/|\badr-\d+/i;
+const ADR_ID_RE = /(?:^|\/)adr[-_ ]?(\d+)\.(?:md|mdx)$/i;
+const STATUS_LINE_RE = /^\s*\*\*\s*(?:статус|status)\s*:?\s*(?:\*\*)?\s*:?\s*([\p{L}-]+)/iu;
+const STATUS_WORDS: Readonly<Record<string, string>> = {
+  accepted: "accepted",
+  принято: "accepted",
+  proposed: "proposed",
+  предложено: "proposed",
+  superseded: "superseded",
+  заменено: "superseded",
+  deprecated: "deprecated",
+  устарело: "deprecated",
+  rejected: "rejected",
+  отклонено: "rejected",
+};
 const GLOSSARY_PATH_RE = /(^|\/)glossary([./-]|$)/i;
 const GLOSSARY_HEAD_RE = /^(glossary|глоссарий|термины)\b/i;
 const BULLET_TERM_RE = /^[-*]\s+\*\*([^*]+)\*\*\s*(?:[:—–-]\s+)(.+)$/;
@@ -135,6 +151,20 @@ function baseTitle(relPath: string): string {
   return (relPath.split("/").pop() ?? relPath).replace(/\.(md|mdx)$/i, "");
 }
 
+function adrIdentifier(relPath: string): string | undefined {
+  const hit = ADR_ID_RE.exec(relPath);
+  return hit?.[1] ? `ADR-${hit[1].padStart(4, "0")}` : undefined;
+}
+
+function parseStatusLine(lines: readonly string[]): string | undefined {
+  for (const line of lines) {
+    const hit = STATUS_LINE_RE.exec(line);
+    const word = hit?.[1]?.toLowerCase();
+    if (word && Object.hasOwn(STATUS_WORDS, word)) return STATUS_WORDS[word];
+  }
+  return undefined;
+}
+
 export function parseMarkdown(relPath: string, content: string): ParsedMarkdown {
   const lines = content.split("\n");
   const { data: frontmatter, bodyStart } = parseFrontmatter(lines);
@@ -143,6 +173,18 @@ export function parseMarkdown(relPath: string, content: string): ParsedMarkdown 
   const body = lines.slice(bodyStart).join("\n").trim();
   const isAdr =
     frontmatter.kind === "adr" || frontmatter.type === "adr" || ADR_PATH_RE.test(relPath) || /^ADR[- ]\d+/i.test(title);
+  const identifier = frontmatter.identifier ?? (isAdr ? adrIdentifier(relPath) : undefined);
+  const status = frontmatter.status ?? parseStatusLine(lines);
   const glossaryTerms = extractGlossaryTerms(relPath, frontmatter, lines, bodyStart, sections);
-  return { frontmatter, title, sections, body, bodyStartLine: bodyStart + 1, isAdr, glossaryTerms };
+  return {
+    frontmatter,
+    ...(identifier ? { identifier } : {}),
+    ...(status ? { status } : {}),
+    title,
+    sections,
+    body,
+    bodyStartLine: bodyStart + 1,
+    isAdr,
+    glossaryTerms,
+  };
 }

@@ -14,6 +14,7 @@ import { AroundRelations } from "./around.tsx";
 import { EmbeddedRelationsEditor, ObjectEditPanel, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
+import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import { fieldLabel, t } from "./messages.ts";
 
 export { FormatValue };
@@ -59,6 +60,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const badge = renderHeaderBadge(context, actions);
+  const titleControl = HeaderKeyControl({ context, model, binding });
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
     <div data-region="title">
@@ -67,6 +69,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         title={model.title}
         breadcrumbs={<Breadcrumb items={crumbs} />}
         {...(badge ? { badge } : {})}
+        {...(titleControl ? { titleControl } : {})}
         actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
       />
     </div>
@@ -76,19 +79,12 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
 type PropertyItem = { id: string; label: string; value: ReactNode };
 type PropertiesProps = RegionBaseProps & { readonly excludedFields?: ReadonlySet<string> };
 
-function technicalValue(p: PropertiesProps, item: PropertyItem, value: JsonValue): ReactNode {
+function valueWithKeyCopy(p: PropertiesProps, item: PropertyItem, value: JsonValue): ReactNode {
   if (typeof value !== "string" || !value || !p.model.schema.keyFields?.includes(item.id)) return item.value;
-  const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <>
       {item.value}{" "}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        copyValue={value}
-        aria-label={t("copy-key", { field: item.label })}
-      />
+      <KeyCopyButton context={p.context} value={value} label={item.label} />
     </>
   );
 }
@@ -103,8 +99,9 @@ function propertyItems(p: PropertiesProps) {
       label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
       value: safeText(value),
     };
-    if (p.model.schema.fieldRules[key]?.technical) technical.push({ ...item, value: technicalValue(p, item, value) });
-    else primary.push(item);
+    const wrapped = { ...item, value: valueWithKeyCopy(p, item, value) };
+    if (p.model.schema.fieldRules[key]?.technical) technical.push(wrapped);
+    else primary.push(wrapped);
   }
   return { primary, technical };
 }

@@ -186,6 +186,8 @@ function TableSlot(p: ContentProps): ReactElement {
       columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
       idField={raw.data.idField ?? "id"}
       keyColumn={raw.data.keyField}
+      {...(raw.data.operation ? { operation: raw.data.operation } : {})}
+      {...(raw.data.badgeColumns?.length ? { badgeColumns: raw.data.badgeColumns } : {})}
       density={settings.density ?? "normal"}
       sort={settings.sort}
       sortableColumns={raw.fields.filter((f) => f.sortable).map((f) => f.key)}
