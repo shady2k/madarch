@@ -1,6 +1,12 @@
 import type { Audit } from "@madarch/contract-audit";
 import { catalogTitle, localization, metadataTitle, missingLabel, recordTitle } from "@madarch/contract-i18n";
-import { objectHrefForOperation, record, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  hashHref,
+  objectHrefForOperation,
+  record,
+  type UiBadgeVariant,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
 import { parseReceipt } from "./receipt.ts";
 import { actorKindLabel, outcomeLabel, viaLabel, t } from "./messages.ts";
 import { edgeOf } from "./names.ts";
@@ -91,9 +97,16 @@ function entityTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catal
   if (i.entityId) return eventRecordTitle(i.entityId, i.summary, names);
   return topicTitle(i.topic, catalog);
 }
+function runEventHref(item: EventItem): string | undefined {
+  if (item.entityType !== "automation.run" || !item.entityId) return undefined;
+  const ruleId = record(item.payload)?.ruleId;
+  return typeof ruleId === "string" && ruleId ? hashHref("automations", ruleId, "runs", item.entityId) : undefined;
+}
 function entityHref(ctx: UiComponentContext, item: EventItem) {
   const op = item.entityType ? `${item.entityType}.list` : "";
-  return item.entityId && op ? objectHrefForOperation(ctx.operations, op, item.entityId) : undefined;
+  return (
+    runEventHref(item) ?? (item.entityId && op ? objectHrefForOperation(ctx.operations, op, item.entityId) : undefined)
+  );
 }
 function badgeFor(
   item: EventItem,
@@ -172,6 +185,7 @@ export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Nam
     result: eventResult(item),
     badge: badgeFor(item, catalog),
     href: entityHref(ctx, item),
+    runHref: runEventHref(item),
     tag: item.entityType ? entityTypeLabel(ctx, item.entityType) : undefined,
   };
 }

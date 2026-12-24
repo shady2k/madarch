@@ -4,6 +4,7 @@ import {
   type OperationDispatch,
   type UiAlertProps,
   type UiButtonProps,
+  type UiCollectionViewProps,
   type UiPageHeaderProps,
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
@@ -15,45 +16,39 @@ import {
   fText,
   isRuleEnabled,
   labelOf,
-  RunRow,
   workflowTitle,
   type Row,
 } from "./rows.tsx";
+import { RunDetails } from "./run-details.tsx";
+import { buildRunsView } from "./table-view.ts";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
-type Mode = "overview" | "run" | "settings";
+type Mode = "overview" | "run" | "settings" | "details";
 const modeOf = (route?: readonly string[]): Mode => {
   const part = route?.[2];
+  if (part === "runs" && route?.[3]) return "details";
   return part === "run" || part === "settings" ? part : "overview";
 };
 const fromOnboarding = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("onboarding") === "1";
 
-function History({ ctx, b, page, id, rule }: ViewProps & { readonly rule: Row }) {
+function History({ ctx, b, page, id }: ViewProps) {
   const Card = ctx.component("ui.card");
+  const CollectionView = ctx.component<UiCollectionViewProps>("ui.collection-view");
   const runs = page.data?.runs.filter((run) => fText(run, b.runFields?.ruleId) === id) ?? [];
-  const rows = runs.map((row) => ({
-    key: fText(row, b.runFields?.id),
-    content: (
-      <RunRow
-        row={row}
-        rule={rule}
-        ctx={ctx}
-        b={b}
-        pending={page.pending}
-        cancel={() => {
-          const runId = fText(row, b.runFields?.id);
-          void page.invoke(b.operations?.run?.cancel, { id: runId }, true, cancelRunError(b, runId));
-        }}
-      />
-    ),
-  }));
+  const cancel = (row: Row) => {
+    const runId = fText(row, b.runFields?.id);
+    void page.invoke(b.operations?.run?.cancel, { id: runId }, true, cancelRunError(b, runId));
+  };
   return (
     <Card
       title={t("history")}
       variant="reading"
-      rows={rows}
       content={
-        !rows.length ? <EmptyState context={ctx} tab="runs" filtered={false} reset={() => undefined} /> : undefined
+        !runs.length ? (
+          <EmptyState context={ctx} tab="runs" filtered={false} reset={() => undefined} />
+        ) : (
+          <CollectionView {...buildRunsView(ctx, b, page, runs, cancel)} />
+        )
       }
     />
   );
@@ -98,7 +93,12 @@ const doneFor = (props: ViewProps, mode: Mode) => {
   if (mode !== "run") return undefined;
   const prefix = props.ctx.route?.[0];
   if (!prefix) return undefined;
-  return () => {
+  return (run?: Row) => {
+    const runId = fText(run, props.b.runFields?.id ?? "runId");
+    if (runId) {
+      location.hash = hashHref(prefix, props.id, "runs", runId);
+      return;
+    }
     location.hash = fromOnboarding() ? hashHref() : hashHref(prefix, props.id);
   };
 };
@@ -160,6 +160,7 @@ function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | 
 const headerTitle = (title: string, mode: Mode) => {
   if (mode === "settings") return `${title} · ${t("settings")}`;
   if (mode === "run") return `${title} · ${t("parameters")}`;
+  if (mode === "details") return `${title} · ${t("run-details")}`;
   return title;
 };
 function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined; id: string; mode: Mode }) {
@@ -173,6 +174,7 @@ function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined;
     </Button>
   );
 }
+const workflowTabKey = (ctx: ViewProps["ctx"]) => ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
 export function WorkflowPage(props: ViewProps) {
   const { ctx, b, page, id } = props;
   const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
@@ -180,15 +182,20 @@ export function WorkflowPage(props: ViewProps) {
   const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
   const title = rule ? workflowTitle(rule, b) : t("title");
   const heading = headerTitle(title, mode);
-  const tabKey = ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
+  const tabKey = workflowTabKey(ctx);
   const hasRule = Boolean(rule);
   useEffect(() => {
     if (hasRule) ctx.setPageTitle?.(tabKey, heading);
   }, [ctx.setPageTitle, tabKey, heading, hasRule]);
+  const runId = ctx.route?.[3];
   return (
     <>
       <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
-      <WorkflowContent props={props} rule={rule} mode={mode} />
+      {mode === "details" && runId ? (
+        <RunDetails key={runId} ctx={ctx} b={b} page={page} id={id} rule={rule} runId={runId} />
+      ) : (
+        <WorkflowContent props={props} rule={rule} mode={mode} />
+      )}
     </>
   );
 }

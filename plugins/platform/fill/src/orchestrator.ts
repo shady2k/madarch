@@ -190,7 +190,32 @@ async function executeRun(
   const status = fillReportStatus(reports, outcome);
   return FP.buildRunReport(runId, acc, status, startedAt, rt.now(), reports, problems, usage);
 }
+const REPORT_CACHE_LIMIT = 100;
+const reportKey = (graphId: string, runId: string) => JSON.stringify([graphId, runId]);
+function rememberReport(
+  reports: Map<string, F.FillRunReport>,
+  graphId: string,
+  runId: string,
+  report: F.FillRunReport,
+) {
+  const key = reportKey(graphId, runId);
+  reports.delete(key);
+  reports.set(key, report);
+  if (reports.size <= REPORT_CACHE_LIMIT) return;
+  const oldest = reports.keys().next().value;
+  if (oldest !== undefined) reports.delete(oldest);
+}
+function fillStatus(
+  state: { running: number; runs: number; lastRun?: F.FillRunReport } | undefined,
+  report: F.FillRunReport | undefined,
+  runId: string | undefined,
+): F.FillStatus {
+  const counters = { running: Boolean(state?.running), runs: state?.runs ?? 0 };
+  if (runId !== undefined) return Object.freeze(report ? { ...counters, report } : counters);
+  return Object.freeze(state?.lastRun ? { ...counters, lastRun: state.lastRun } : counters);
+}
 export function createFillService(rt: FillRt) {
+  const reports = new Map<string, F.FillRunReport>();
   const states = new Map<string, { running: number; runs: number; lastRun?: F.FillRunReport }>();
   const ordered = (workspaceId?: string) => FP.sortProducers(workspaceProducers(rt, workspaceId));
   const active = () => new Set(discoverKinds(rt.ops).writable.keys());
@@ -203,6 +228,7 @@ export function createFillService(rt: FillRt) {
       const id = rp?.runId ?? input.requestId ?? `fill-${crypto.randomUUID()}`;
       const rep = await executeRun(rt, input, id, AbortSignal.any([rt.lifecycle, signal]), rp, inv);
       [st.runs, st.lastRun] = [st.runs + 1, rep];
+      rememberReport(reports, input.scope.graphId, id, rep);
       return rep;
     } finally {
       st.running -= 1;
@@ -215,11 +241,7 @@ export function createFillService(rt: FillRt) {
     plan: (ids?: readonly string[], workspaceId?: string) => FP.buildPlan(ordered(workspaceId), active(), ids),
     run: (i: F.FillRunInput, s: AbortSignal) => runP(i, s),
     runWithPrincipal: runP,
-    status: (gid: string) =>
-      Object.freeze({
-        ...states.get(gid),
-        running: Boolean(states.get(gid)?.running),
-        runs: states.get(gid)?.runs ?? 0,
-      }),
+    status: (gid: string, runId?: string): F.FillStatus =>
+      fillStatus(states.get(gid), runId === undefined ? undefined : reports.get(reportKey(gid, runId)), runId),
   };
 }

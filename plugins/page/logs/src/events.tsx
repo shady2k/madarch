@@ -62,7 +62,7 @@ function eventControls(item?: FeedItem) {
   if (!item) return undefined;
   return {
     testId: "event-row",
-    href: hashHref("events", item.eventId),
+    href: item.runHref ?? hashHref("events", item.eventId),
     subtitle: [item.progress ?? item.badge.label, item.tag].filter(Boolean).join(" · "),
   };
 }

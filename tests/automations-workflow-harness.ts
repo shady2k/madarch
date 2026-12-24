@@ -112,6 +112,7 @@ const kindOp: OperationDescriptor = {
 const ops: OperationDescriptor[] = [
   { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
   { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+  { name: "automation.run.get", owner: "automation-operations", description: "Read run" },
   { name: "automation.run.start", owner: "automation-operations", description: "Start" },
   { name: "automation.rule.update", owner: "automation-operations", description: "Update" },
   { name: "automation.schedule.preview", owner: "automation-operations", description: "Preview" },
