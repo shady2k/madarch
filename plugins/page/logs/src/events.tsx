@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
   staticCollection,
@@ -15,7 +15,14 @@ import type {
   UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { categoryFacet, classifyEvent, DEFAULT_CATEGORY_VALUE, parseEnabledCategories } from "./categories.ts";
-import { resultTone, toFeedItem, topicFacets, type FeedItem } from "./event-row.tsx";
+import {
+  parseEventCatalog,
+  type EventCatalog,
+  resultTone,
+  toFeedItem,
+  topicFacets,
+  type FeedItem,
+} from "./event-row.tsx";
 import { FeedDetailSheet, useFeedInspect } from "./event-detail.tsx";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
@@ -50,7 +57,31 @@ function EventHeader({
     </div>
   );
 }
-type BodyProps = { ctx: UiComponentContext; enabled: boolean; feed: ReturnType<typeof useEventFeed>; names: Names };
+function useEventCatalog(ctx: UiComponentContext, tick: number): EventCatalog {
+  const [catalog, setCatalog] = useState<EventCatalog>({});
+  useEffect(() => {
+    if (!ctx.operations.some(({ name }) => name === "events.catalog")) return;
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([ctx.signal, ctrl.signal]);
+    void ctx.invoke("events.catalog", {}, signal).then(
+      (raw) => {
+        if (!signal.aborted) setCatalog(parseEventCatalog(raw));
+      },
+      () => undefined,
+    );
+    return () => {
+      ctrl.abort();
+    };
+  }, [ctx, tick]);
+  return catalog;
+}
+type BodyProps = {
+  ctx: UiComponentContext;
+  enabled: boolean;
+  feed: ReturnType<typeof useEventFeed>;
+  names: Names;
+  catalog: EventCatalog;
+};
 const fields = () =>
   (
     [
@@ -81,13 +112,13 @@ function eventControls(item: FeedItem | undefined, inspect: ReturnType<typeof us
   };
 }
 function eventCollection(
-  { ctx, feed: { state, filtered, categories, load, reset }, names }: BodyProps,
+  { ctx, feed: { state, filtered, categories, load, reset }, names, catalog }: BodyProps,
   inspect: ReturnType<typeof useFeedInspect>["inspect"],
 ): UiCollectionViewProps {
   const allowed = parseEnabledCategories(categories);
   const entries = state.items
     .filter((item) => allowed.has(classifyEvent(item)))
-    .map((item) => toFeedItem(ctx, item, names));
+    .map((item) => toFeedItem(ctx, item, names, catalog));
   const byId = new Map(entries.map((item) => [item.id, item]));
   const rows = entries.map((item) => ({
     id: item.id,
@@ -144,6 +175,7 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef);
+  const catalog = useEventCatalog(context, feed.tick);
   const names = useEntityNames(context, feed.state.items, feed.tick);
   useEffect(() => {
     namesRef.current = names;
@@ -156,7 +188,7 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
         <FilterBar
           collapsible
           placeholder={t("search-placeholder")}
-          facets={[categoryFacet(), ...topicFacets()]}
+          facets={[categoryFacet(), ...topicFacets(catalog)]}
           query={feed.query}
           selected={{ category: feed.categories, topic: feed.topic }}
           onChange={({ query, facets }: { query: string; facets: Readonly<Record<string, string>> }) => {
@@ -166,7 +198,7 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
           }}
         />
       ) : null}
-      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} />
+      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} catalog={catalog} />
     </section>
   );
 }

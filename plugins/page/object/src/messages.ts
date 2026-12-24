@@ -22,6 +22,11 @@ function lookup(source: UiPresentation, key: string): string | undefined {
   return label === key ? undefined : label;
 }
 
-export function relationLabel(type: string, direction: UiRelationDirection, sources: UiRelationSourceMap): string {
-  return resolveRelationLabel(type, lookup, { direction, sources });
+export function relationLabel(
+  type: string,
+  direction: UiRelationDirection,
+  sources: UiRelationSourceMap,
+  preset?: UiPresentation,
+): string {
+  return resolveRelationLabel(type, lookup, { direction, sources, ...(preset ? { preset } : {}) });
 }

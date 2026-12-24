@@ -76,5 +76,7 @@
   "next-runs": "Ближайшие запуски",
   "next-runs-empty": "Ближайших запусков нет",
   "preview-error": "Не удалось проверить расписание",
-  "types-group": "Типы"
+  "types-group": "Типы",
+  "required-added": "Также выбраны обязательные типы: {{names}}",
+  "dependents-removed": "Также сняты зависимые типы: {{names}}"
 }

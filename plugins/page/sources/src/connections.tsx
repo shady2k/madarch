@@ -300,12 +300,12 @@ function Location({
   const Label = context.component<UiFieldLabelProps>("ui.field-label");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Label stacked {...(error && { error: { id: errorId, message: error } })}>
+    <Label stacked {...(error ? { error: { id: errorId, message: error } } : {})}>
       {field}
       <Input
         value={value}
         disabled={busy}
-        {...(error && { "aria-invalid": true, "aria-describedby": errorId })}
+        {...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
         onChange={(e) => {
           change(e.target.value);
         }}

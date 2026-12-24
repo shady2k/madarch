@@ -4,7 +4,6 @@ export {
   extensionMap,
   extensionsChecksum,
   normalizeExtensions,
-  parseCapabilityVersions,
   verifyProvidedExtensions,
   type ExtensionDeclaration,
   type ExtensionInspector,
@@ -64,9 +63,17 @@ export interface PluginManifest {
   /** Exact versions published by the plugin. */
   provides: readonly Capability[];
 }
+/** Identity and lifetime supplied by the kernel, not by the service caller. */
+export interface ServiceConsumer {
+  readonly callerId: string;
+  readonly extensions: readonly ExtensionDeclaration[];
+  readonly signal: AbortSignal;
+  state(): "staging" | "published" | "revoked";
+  event(topic: string): Readonly<{ owner: string }> | undefined;
+}
 export interface PluginContext {
   get: <T>(token: ServiceToken<T>) => T | undefined;
-  provide<T>(token: ServiceToken<T>, value: T): Disposable;
+  provide<T>(token: ServiceToken<T>, value: T, forConsumer?: (binding: ServiceConsumer) => T): Disposable;
   effect(setup: () => Disposable | Promise<Disposable>): Disposable;
   log: Logger;
   logs?: ExtensionPoint<

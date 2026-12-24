@@ -2,7 +2,7 @@ import { createContractValidator } from "../../plugins/platform/contract-validat
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -26,7 +26,7 @@ const grants = {
   },
   "system.graph": {
     read: [graphStorage],
-    provide: [graph],
+    provide: [{ ...graph, extensions: GRAPH_EVENTS }],
   },
   "graph-operations": { read: [graph], provide: [graphOperations] },
   "events-operations": {

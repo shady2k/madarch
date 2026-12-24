@@ -14,6 +14,7 @@ export interface UiObjectSchema {
   readonly entityType: string;
   readonly kind: string;
   readonly titleField: string;
+  readonly keyFields?: readonly string[];
   readonly fieldRules: Readonly<Record<string, FieldRule>>;
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;

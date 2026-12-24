@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -49,7 +49,7 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [graph] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       operations: { read: providers.map(({ token }) => token), provide: [operations] },
       "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
       "system.entity.block": { read: [graph], provide: [entityBlock] },

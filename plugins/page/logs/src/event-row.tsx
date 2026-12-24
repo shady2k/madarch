@@ -1,6 +1,6 @@
 import type { Audit } from "@madarch/contract-audit";
 import { localization, messages } from "@madarch/contract-i18n";
-import { objectHrefForOperation, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
+import { objectHrefForOperation, record, type UiBadgeVariant, type UiComponentContext } from "@madarch/contract-ui";
 import { parseReceipt } from "./categories.ts";
 import { t } from "./messages.ts";
 import { edgeOf, isRelation } from "./names.ts";
@@ -25,16 +25,31 @@ export function isEventItem(row: Record<string, unknown> | undefined): row is Re
   );
 }
 type Names = ReadonlyMap<string, string>;
-const TOPICS: Readonly<Record<string, readonly [() => string, UiBadgeVariant]>> = {
-  "entity.created": [() => t("topic-created"), "code"],
-  "entity.updated": [() => t("topic-updated"), "arch"],
-  "entity.deleted": [() => t("topic-deleted"), "attention"],
-  "relation.created": [() => t("topic-relation-created"), "code"],
-  "relation.deleted": [() => t("topic-relation-deleted"), "attention"],
-  "graph.supported": [() => t("topic-supported"), "proc"],
-  "graph.revoked": [() => t("topic-revoked"), "attention"],
-  "automation.queued": [() => t("topic-automation-queued"), "neutral"],
-  "operation.receipt": [() => t("topic-operation-receipt"), "neutral"],
+export type EventCatalog = Readonly<Record<string, string>>;
+const nonEmpty = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
+const localeTitleOf = (locales: Record<string, unknown> | undefined, lang: string) =>
+  nonEmpty(record(locales?.[lang])?.title);
+const localizedEventTitle = (topic: string, rawLocales: unknown): string => {
+  const locales = record(rawLocales);
+  const lang = localization()?.language().split("-")[0] ?? "en";
+  return localeTitleOf(locales, lang) ?? localeTitleOf(locales, "en") ?? topic;
+};
+export function parseEventCatalog(raw: unknown): EventCatalog {
+  const items = record(raw)?.items;
+  if (!Array.isArray(items)) return {};
+  const entries = (items as unknown[]).flatMap((entry) => {
+    const row = record(entry);
+    const topic = typeof row?.topic === "string" ? row.topic.trim() : "";
+    return topic ? ([[topic, localizedEventTitle(topic, row?.locales)]] as const) : [];
+  });
+  return Object.fromEntries(entries);
+}
+const badgeVariant = (topic: string): UiBadgeVariant => {
+  if (topic.endsWith(".deleted") || topic.endsWith(".revoked")) return "attention";
+  if (topic.endsWith(".created")) return "code";
+  if (topic.endsWith(".updated")) return "arch";
+  if (topic.endsWith(".supported")) return "proc";
+  return "neutral";
 };
 const OUTCOMES: Readonly<Record<string, () => string>> = {
   committed: () => t("outcome-committed"),
@@ -88,29 +103,32 @@ function edgeTitle(i: EventItem, names?: Names) {
     ? `${e.rel.replaceAll("_", " ")}: ${names?.get(e.fromId) ?? e.fromId} → ${names?.get(e.toId) ?? e.toId}`
     : "";
 }
-function receiptTitle(ctx: UiComponentContext, item: EventItem): string | undefined {
+const outcomeLabel = (outcome?: string) => (outcome ? (OUTCOMES[outcome]?.() ?? outcome) : undefined);
+function receiptTitle(ctx: UiComponentContext, item: EventItem, catalog?: EventCatalog): string | undefined {
   const receipt = parseReceipt(item);
   if (!receipt) return undefined;
-  const opLabel = receipt.operation ? operationTitle(ctx, receipt.operation) : t("topic-operation-receipt");
+  const opLabel = receipt.operation ? operationTitle(ctx, receipt.operation) : (catalog?.[item.topic] ?? item.topic);
   return opLabel;
 }
 function resolvedEntityTitle(i: EventItem, names?: Names): string | undefined {
   const id = i.entityId;
   return !isRelation(i.topic) && id && (!i.summary || i.summary === id) ? names?.get(id) : undefined;
 }
-function entityTitle(ctx: UiComponentContext, i: EventItem, names?: Names) {
-  return receiptTitle(ctx, i) ?? (edgeTitle(i, names) || resolvedEntityTitle(i, names) || rawLabel(i));
+function entityTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catalog?: EventCatalog) {
+  return receiptTitle(ctx, i, catalog) ?? (edgeTitle(i, names) || resolvedEntityTitle(i, names) || rawLabel(i));
 }
 function entityHref(ctx: UiComponentContext, item: EventItem) {
   const op = item.entityType ? `${item.entityType}.list` : "";
   return item.entityId && op ? objectHrefForOperation(ctx.operations, op, item.entityId) : undefined;
 }
-function badgeFor(item: EventItem): { label: string; variant: UiBadgeVariant; status: boolean } {
-  const entry = TOPICS[item.topic];
+function badgeFor(
+  item: EventItem,
+  catalog?: EventCatalog,
+): { label: string; variant: UiBadgeVariant; status: boolean } {
   const receipt = parseReceipt(item);
   const variant: UiBadgeVariant =
-    receipt?.outcome && ERROR_OUTCOMES.has(receipt.outcome) ? "attention" : entry ? entry[1] : "neutral";
-  return { label: entry ? entry[0]() : item.topic, variant, status: true };
+    receipt?.outcome && ERROR_OUTCOMES.has(receipt.outcome) ? "attention" : badgeVariant(item.topic);
+  return { label: catalog?.[item.topic] ?? item.topic, variant, status: true };
 }
 export function resultTone() {
   return Object.fromEntries(
@@ -134,11 +152,10 @@ function formatTime(iso: string) {
     : iso;
 }
 function eventResult(item: EventItem) {
-  const outcome = parseReceipt(item)?.outcome;
-  return outcome ? (OUTCOMES[outcome]?.() ?? outcome) : "";
+  return outcomeLabel(parseReceipt(item)?.outcome) ?? "";
 }
-export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names) {
-  const title = entityTitle(ctx, item, names);
+export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names, catalog?: EventCatalog) {
+  const title = entityTitle(ctx, item, names, catalog);
   const author = eventActor(item) ?? "";
   const via = item.audit?.via ?? "";
   const raw = item.topic === "operation.receipt" ? title : rawLabel(item);
@@ -150,7 +167,7 @@ export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Nam
     author,
     via,
     result: eventResult(item),
-    badge: badgeFor(item),
+    badge: badgeFor(item, catalog),
     meta: eventMeta(item),
     href: entityHref(ctx, item),
     tag: item.entityType ? entityTypeLabel(ctx, item.entityType) : undefined,
@@ -161,17 +178,14 @@ export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Nam
 }
 export type FeedItem = ReturnType<typeof toFeedItem>;
 const opt = (value: string, label: string) => ({ value, label });
-export const topicFacets = () => [
-  {
-    id: "topic",
-    label: t("filter-topic"),
-    options: [
-      opt("entity.created", t("topic-created")),
-      opt("entity.updated", t("topic-updated")),
-      opt("entity.deleted", t("topic-deleted")),
-      opt("relation.created", t("topic-relation-created")),
-      opt("relation.deleted", t("topic-relation-deleted")),
-      opt("operation.receipt", t("topic-operation-receipt")),
-    ],
-  },
-];
+export const topicFacets = (catalog?: EventCatalog) => {
+  const options = catalog ? Object.entries(catalog).map(([value, label]) => opt(value, label)) : [];
+  if (!options.length) return [];
+  return [
+    {
+      id: "topic",
+      label: t("filter-topic"),
+      options,
+    },
+  ];
+};

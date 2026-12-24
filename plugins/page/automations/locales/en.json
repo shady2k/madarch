@@ -76,5 +76,7 @@
   "next-runs": "Next runs",
   "next-runs-empty": "No upcoming runs",
   "preview-error": "Could not preview the schedule",
-  "types-group": "Types"
+  "types-group": "Types",
+  "required-added": "Also selected required types: {{names}}",
+  "dependents-removed": "Also cleared dependent types: {{names}}"
 }

@@ -146,7 +146,7 @@ function ControlTitle(p: {
   const { context, label, controls } = p;
   return (
     <div className="flex min-w-0 items-center gap-3">
-      {controls.toggle ? <RowSwitch toggle={controls.toggle} /> : null}
+      {controls.toggle ? <RowSwitch context={context} toggle={controls.toggle} /> : null}
       <div className="min-w-0 flex-1">
         {renderControlTitleEl(context, label, controls)}
         {controls.subtitle ? <div className="break-words text-meta text-secondary">{controls.subtitle}</div> : null}
