@@ -13,7 +13,7 @@ import { pluginGroups, readWorkspacePlugins, pluginWriteOperation, type PluginEn
 type Props = {
   readonly context: UiComponentContext;
   readonly plugins: readonly PluginEntry[] | null;
-  readonly onSaved: () => void;
+  readonly onSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
 };
 type FilterState = { readonly query: string; readonly facets: Readonly<Record<string, string>> };
 
@@ -39,7 +39,7 @@ function usePluginUpdate({ context, onSaved, plugins }: Props) {
       if (!isAborted(context.signal)) {
         setInventory({ previous: plugins, current });
         setError(outcome !== "committed");
-        onSaved();
+        onSaved(current);
       }
     }
     saving.current = false;

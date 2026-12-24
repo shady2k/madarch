@@ -3,6 +3,8 @@ import { messages } from "@madarch/contract-i18n";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
+  navLinkProps,
+  SIDEBAR_CLASSES,
   DEFAULT_COLLECTION_VIEW,
   navigationViewHref,
   navigationViewKey,
@@ -15,21 +17,16 @@ import {
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
-  type UiIconProps,
   type UiReactComponentProps,
   type UiSidebarProps,
   type UiWorkspaceNavigationViewOption,
   type WorkspaceNavigation,
 } from "@madarch/contract-ui";
-import { GroupToggle, navLinkProps, PageLinks } from "./nav-controls.tsx";
+import { GroupToggle, PageLinks } from "./nav-controls.tsx";
 import { readSidebarConfig } from "./areas.ts";
 import { groupBySpace, useQueryHrefs, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
-const NAV_ACTIVE = "nav-link nav-current my-px";
-const NAV_IDLE = "nav-link my-px";
-const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line pb-2";
-const SCROLL_CLASS =
-  "nav-scroll-groups flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pb-2 pt-1 [scrollbar-gutter:stable]";
+const { itemActive: NAV_ACTIVE, itemIdle: NAV_IDLE } = SIDEBAR_CLASSES;
 
 function SpaceSectionRow(p: {
   readonly context: UiComponentContext;
@@ -40,21 +37,25 @@ function SpaceSectionRow(p: {
   readonly current: boolean;
   readonly onNavigate?: () => void;
 }): ReactElement {
-  const [Badge, Button, Icon] = [
+  const [Badge, Button] = [
     p.context.component<UiBadgeProps>("ui.badge"),
     p.context.component<UiButtonProps>("ui.button"),
-    p.context.component<UiIconProps>("ui.icon"),
   ];
+  const trailing =
+    p.total !== undefined ? (
+      <Badge variant={p.facet ?? "outline"} className="nav-count">
+        {String(p.total)}
+      </Badge>
+    ) : undefined;
   return (
     <li>
-      <Button {...navLinkProps(p.href, p.current, "sm", p.current ? NAV_ACTIVE : NAV_IDLE, p.onNavigate)}>
-        <Icon name="file-text" size={16} className="shrink-0 text-muted" />
-        <span className="min-w-0 flex-1 truncate">{p.item.label}</span>
-        {p.total !== undefined ? (
-          <Badge variant={p.facet ?? "outline"} className="nav-count">
-            {String(p.total)}
-          </Badge>
-        ) : null}
+      <Button
+        {...navLinkProps(p.href, p.current, "sm", p.current ? NAV_ACTIVE : NAV_IDLE, p.onNavigate)}
+        icon="file-text"
+        iconTone="muted"
+        {...(trailing ? { trailing } : {})}
+      >
+        {p.item.label}
       </Button>
     </li>
   );
@@ -226,8 +227,8 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const { route, isHome, activeHref, pageCountOps, counts, visible } = useSidebarModel(context, raw);
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
   return (
-    <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1 overflow-hidden">
-      <div className={TOP_CLASS} data-section="top">
+    <div className={SIDEBAR_CLASSES.root}>
+      <div className={SIDEBAR_CLASSES.top} data-section="top">
         <PageLinks
           context={context}
           section="top"
@@ -239,7 +240,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
           {...pageLinksExtra}
         />
       </div>
-      <div className={SCROLL_CLASS} data-section="groups">
+      <div className={SIDEBAR_CLASSES.scroll} data-section="groups">
         {visible.map((g) => (
           <SpaceSection key={g.key} context={context} group={g} counts={counts} {...navExtra} />
         ))}

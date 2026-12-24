@@ -36,6 +36,9 @@
   "saving": "Saving…",
   "show-more": "Show more ({{count}})",
   "target-id": "Target ID",
+  "target-search": "Search by name or ID",
+  "page-prev": "Prev",
+  "page-next": "Next",
   "technical-properties": "Technical properties",
   "translation-active": "Translated: {{lang}}",
   "translation-conflict": "Translation was modified by another request. Reload and try again.",
@@ -47,5 +50,10 @@
   "translation-stale": "Outdated translation — original ({{lang}})",
   "unavailable": "Unavailable",
   "update-conflict": "Object was modified by another request. Reload and try again.",
-  "update-failed": "Failed to save changes."
+  "update-failed": "Failed to save changes.",
+  "create": "Create",
+  "query-settings": "Query settings",
+  "create-failed": "Could not create the record. Check the fields and try again.",
+  "about-view": "About view",
+  "close": "Close"
 }

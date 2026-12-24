@@ -122,7 +122,7 @@ module.exports = {
           .join("|"),
       ),
     ),
-    pb("entity-runtime-boundary", "packages/entity-runtime", `${API}|${GR}|${OP}`),
+    pb("entity-runtime-boundary", "packages/entity-runtime", `${API}|${GR}|${OP}|${C("i18n")}`),
     b("graph-query-boundary", "^packages/graph-query/", `^(${own("packages/graph-query")}|${GR}|${OP}|${API})`),
     pb("ai-run-support-boundary", "packages/ai-run-support", AI),
     pb("fill-plan-boundary", "packages/fill-plan", C("fill")),

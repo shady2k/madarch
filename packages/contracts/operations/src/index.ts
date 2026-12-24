@@ -50,10 +50,13 @@ interface CollectionPresentation {
   readonly label: string;
   readonly locales?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly columns: readonly string[];
+  readonly enumFields?: readonly string[];
   readonly schemaOperation?: string;
   readonly requiredOwner?: string;
   readonly titleField?: string;
   readonly idPrefix?: string;
+  readonly keyField?: string;
+  readonly badgeColumns?: readonly string[];
   readonly summaryField?: string;
   readonly detail?: Record<"operation" | "idField" | "inputField", string> &
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;

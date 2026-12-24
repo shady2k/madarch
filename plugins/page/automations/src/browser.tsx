@@ -24,6 +24,7 @@ import {
   labelOf,
   ruleDescription,
   runStatusOf,
+  runTitle,
   statusText,
   workflowTitle,
   type Bindings,
@@ -209,9 +210,10 @@ function runRowControls(
 }
 function buildRunsView(ctx: UiComponentContext, b: Bindings, page: Page, shown: readonly Row[]): UiCollectionViewProps {
   const byId = new Map(shown.map((r) => [fText(r, b.runFields?.id), r]));
+  const rulesById = new Map((page.data?.rules ?? []).map((r) => [fText(r, b.ruleFields?.id), r]));
   const rows = shown.map((row) => ({
     id: fText(row, b.runFields?.id),
-    name: fText(row, b.runFields?.name),
+    name: runTitle(row, rulesById.get(fText(row, b.runFields?.ruleId)), b),
     status: statusText(b, runStatusOf(b, row)),
     startedAt: formatDate(fText(row, b.runFields?.startedAt)),
   }));

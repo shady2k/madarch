@@ -1,15 +1,19 @@
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import {
   type QuerySort,
+  type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiReactComponentProps,
+  type UiPageHeaderProps,
+  type UiSheetProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
 import { FilterPanel, SortPanel } from "./panels.tsx";
 import { PaginationBar } from "./save-bar.tsx";
 import { ContentView } from "./views.tsx";
+import { t } from "./messages.ts";
 
 function resolveColumns(raw: UiCollectionViewProps, settings: ViewSpec): readonly string[] {
   if (settings.columns?.length) return settings.columns;
@@ -79,6 +83,46 @@ interface BodyProps {
   readonly onClose: () => void;
 }
 
+function CollectionEmpty({
+  context,
+  empty,
+}: {
+  context: UiComponentContext;
+  empty: NonNullable<UiCollectionViewProps["empty"]>;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div role="status" className="flex flex-col items-start gap-1.5 py-8">
+      <p className="m-0 text-body font-medium text-ink">{empty.title}</p>
+      {empty.description ? <p className="m-0 text-small text-secondary">{empty.description}</p> : null}
+      {empty.reset ? (
+        <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
+          {t("reset-filters")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function CursorMore({ context, raw }: Pick<BodyProps, "context" | "raw">) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const cursor = raw.pagination?.nextCursor;
+  if (!cursor || !raw.allowed.includes("load-more")) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      className="mt-3 self-start"
+      disabled={raw.state.busy}
+      onClick={() => {
+        raw.onIntent({ kind: "load-more", cursor });
+      }}
+    >
+      {t("load-more")}
+    </Button>
+  );
+}
+
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
   const onSort = (f: string) => {
@@ -99,8 +143,12 @@ function CollectionBody(p: BodyProps): ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
       <div className="min-w-0 flex-1">
-        <ContentView context={p.context} raw={raw} settings={settings} columns={p.columns} onSort={onSort} />
-        <PaginationBar {...pageProps} />
+        {raw.empty && !raw.data.rows.length ? (
+          <CollectionEmpty context={p.context} empty={raw.empty} />
+        ) : (
+          <ContentView context={p.context} raw={raw} settings={settings} columns={p.columns} onSort={onSort} />
+        )}
+        {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
       </div>
       {p.showInspector ? <InspectorSlot {...inspProps} /> : null}
     </div>
@@ -130,13 +178,49 @@ function useCollectionUiState(raw: UiCollectionViewProps) {
   return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
 }
 
+function ListSettingsSheet({
+  context,
+  raw,
+  state: s,
+}: Pick<BodyProps, "context" | "raw"> & {
+  readonly state: ReturnType<typeof useCollectionUiState>;
+}) {
+  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <Sheet
+      open
+      side="right"
+      variant="detail"
+      title={t("view-settings")}
+      closeLabel={t("close")}
+      onOpenChange={(open) => {
+        if (!open) s.closePanel();
+      }}
+    >
+      <Header variant="section" title={t("filters")} />
+      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel="filters" onReplace={s.replace} />
+      <Header variant="section" title={t("sort")} />
+      <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel="sort" onReplace={s.replace} />
+      <InspectorSlot
+        context={context}
+        raw={raw}
+        settings={s.settings}
+        columns={s.columns}
+        onPreview={s.emit}
+        onClose={s.closePanel}
+      />
+    </Sheet>
+  );
+}
+
 export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
   const raw = (props ?? context.props) as UiCollectionViewProps;
   const s = useCollectionUiState(raw);
-  const showInspector = s.panel === "columns" || s.panel === "view";
+  const showInspector = !raw.listPage && (s.panel === "columns" || s.panel === "view");
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3" data-testid="collection-view">
       {!raw.hideChrome ? (
@@ -154,6 +238,8 @@ export default function CollectionViewComponent({
           <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
         </>
       ) : null}
+      {raw.listPage && s.panel === "view" ? <ListSettingsSheet context={context} raw={raw} state={s} /> : null}
+      {raw.filterPanel as ReactNode}
       <CollectionBody
         context={context}
         raw={raw}

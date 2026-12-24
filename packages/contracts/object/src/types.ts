@@ -19,8 +19,23 @@ export type LayoutNode =
   | { readonly kind: "field"; readonly instanceId: string; readonly field: string; readonly format: string }
   | { readonly kind: "extension"; readonly instanceId: string; readonly extensionId: string };
 
+export const OBJECT_LIST_LAYOUT = {
+  version: "1.0.0",
+  mode: "list",
+  root: {
+    kind: "group",
+    instanceId: "list",
+    axis: "column",
+    children: [
+      { kind: "region", instanceId: "list-title", region: "title" },
+      { kind: "region", instanceId: "list-body", region: "body" },
+    ],
+  },
+} as const;
+
 export interface ObjectLayout {
   readonly version: "1.0.0";
+  readonly mode?: "card" | "list";
   readonly root: LayoutNode;
 }
 

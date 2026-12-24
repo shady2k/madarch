@@ -9,7 +9,7 @@ import { mcp as mcpToken } from "@madarch/contract-mcp";
 import type { McpRoute } from "./mcp-route.ts";
 import type { OAuthRoute } from "./oauth-route.ts";
 import { handler, type Assets, type WebHost } from "./http.ts";
-import { FACET_CLASSES } from "@madarch/contract-ui";
+import { FACET_CLASSES, SIDEBAR_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { jsBlob } from "./prebuilt-assets.ts";
@@ -169,7 +169,7 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
   const available = () => slotValues().filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true);
   return uiAssets(
     available,
-    Object.values(FACET_CLASSES),
+    [...Object.values(FACET_CLASSES), ...Object.values(SIDEBAR_CLASSES)],
     host.prebuilt,
     host.uiInputStamp,
     host.subscribeAccess,

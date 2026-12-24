@@ -18,6 +18,23 @@ function renderReading(context: UiComponentContext, format: string, source: stri
   return <p className="m-0 whitespace-pre-wrap text-body text-ink">{source}</p>;
 }
 
+function renderMarkdown(
+  context: UiComponentContext,
+  format: string,
+  source: string,
+  title: string | undefined,
+): ReactElement {
+  const reading = renderReading(context, format, source);
+  if (!title || (context.hasReactComponent && !context.hasReactComponent("ui.page-header"))) return reading;
+  const PageHeader = context.component("ui.page-header");
+  return (
+    <section className="flex flex-col gap-1.5">
+      <PageHeader variant="section" title={title} />
+      {reading}
+    </section>
+  );
+}
+
 function checkComponent(
   context: UiComponentContext,
   id: string,
@@ -59,5 +76,6 @@ export function FormatValue({
     const SequenceView = context.component("ui.sequence-view");
     return <SequenceView source={source} />;
   }
+  if (format === "markdown") return renderMarkdown(context, format, source, title);
   return renderReading(context, format, source);
 }

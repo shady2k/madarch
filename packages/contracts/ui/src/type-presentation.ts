@@ -74,6 +74,7 @@ function addRelationSources(source: UiPresentation, out: Map<string, UiPresentat
     if (!/^rel-[^:]+:(forward|inverse)(:[^:]+:[^:]+)?$/.test(key)) continue;
     if (!out.has(key)) out.set(key, source);
     else if (out.get(key)?.namespace !== source.namespace) out.set(key, undefined);
+    out.set(`${source.namespace}/${key}`, source);
   }
 }
 
@@ -98,14 +99,37 @@ export function resolveRelationLabel(
   type: string,
   lookup: (source: UiPresentation, key: string) => string | undefined,
   opts: {
+    readonly missing: (plugin: string, key: string, direction: UiRelationDirection) => string;
     readonly direction?: UiRelationDirection;
+    readonly owner?: string;
     readonly endpoints?: readonly [string, string];
     readonly sources?: UiRelationSourceMap;
     readonly preset?: UiPresentation | undefined;
-  } = {},
+  },
 ): string {
-  const key = `rel-${encodeURIComponent(type)}:${opts.direction ?? "forward"}`;
-  const keys = opts.endpoints ? [[key, ...opts.endpoints.map(encodeURIComponent)].join(":"), key] : [key];
-  const owner = keys.map((k) => lookupSource(opts.sources?.get(k), k, lookup)).find((v) => v !== undefined);
-  return owner ?? lookupSource(opts.preset, key, lookup) ?? lookup(schemaPresentation, key) ?? type;
+  const direction = opts.direction ?? "forward";
+  const key = `rel-${encodeURIComponent(type)}:${direction}`;
+  const preferred = relationCandidates(key, opts);
+  for (const [source, candidate] of preferred) {
+    const label = lookupSource(source, candidate, lookup);
+    if (label) return label;
+  }
+  return opts.missing(relationOwner(key, opts), key, direction);
+}
+
+function relationOwner(key: string, opts: Parameters<typeof resolveRelationLabel>[2]): string {
+  return opts.owner ? `entity.${opts.owner}` : (opts.sources?.get(key)?.namespace ?? "ui.relations");
+}
+
+function relationCandidates(
+  key: string,
+  { owner, endpoints, sources, preset }: Parameters<typeof resolveRelationLabel>[2],
+): readonly (readonly [UiPresentation | undefined, string])[] {
+  const specific = endpoints && [key, ...endpoints.map(encodeURIComponent)].join(":");
+  return [
+    ...(specific ? [[sources?.get(specific), specific] as const] : []),
+    [sources?.get(`entity.${owner ?? ""}/${key}`), key],
+    [sources?.get(key), key],
+    [preset, key],
+  ];
 }

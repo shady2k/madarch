@@ -51,6 +51,7 @@
         "@madarch/entity-runtime": "workspace:*",
         "@madarch/kernel": "workspace:*",
         "@madarch/plugin-acceptance-criterion": "workspace:*",
+        "@madarch/plugin-account": "workspace:*",
         "@madarch/plugin-adr": "workspace:*",
         "@madarch/plugin-ai": "workspace:*",
         "@madarch/plugin-ai-acp": "workspace:*",
@@ -355,6 +356,7 @@
       "name": "@madarch/entity-runtime",
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -440,6 +442,16 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/account": {
+      "name": "@madarch/plugin-account",
+      "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
       },
     },
     "plugins/entity/adr": {
@@ -1846,6 +1858,8 @@
     "@madarch/operation-spec": ["@madarch/operation-spec@workspace:packages/operation-spec"],
 
     "@madarch/plugin-acceptance-criterion": ["@madarch/plugin-acceptance-criterion@workspace:plugins/entity/acceptance-criterion"],
+
+    "@madarch/plugin-account": ["@madarch/plugin-account@workspace:plugins/entity/account"],
 
     "@madarch/plugin-adr": ["@madarch/plugin-adr@workspace:plugins/entity/adr"],
 

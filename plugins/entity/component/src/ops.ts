@@ -91,6 +91,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
     inputSchema: listComponentsSchema,
     mode: "read",
     collection: {
+      enumFields: ["status", "componentKind"],
       schemaOperation: "component.schema",
       titleField: "title",
       idPrefix: COMPONENT_ID_PREFIX,

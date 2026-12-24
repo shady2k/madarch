@@ -114,7 +114,7 @@ async function openAdmin(page: CdpPage, server: Server, language: Language): Pro
   await page.evalJs(`localStorage.setItem("madarch.language", ${JSON.stringify(language)})`);
   await page.navigate(`${server.url}/?ui=${language}#settings`);
   await page.waitFor(`location.origin === ${origin} && Boolean(document.body)`);
-  await page.evalJs(`location.hash = "#settings?tab=admin"; void 0`);
+  await page.evalJs(`location.hash = "#settings?section=navigation"; void 0`);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="workspace-navigation"]'))`, 15_000);
 }
 
@@ -170,26 +170,42 @@ async function clickSave(page: CdpPage, language: Language): Promise<void> {
   );
 }
 
-async function readSidebar(page: CdpPage, server: Server, language: Language): Promise<SidebarMenu> {
+async function readSidebar(
+  page: CdpPage,
+  server: Server,
+  language: Language,
+  isReady?: (menu: SidebarMenu) => boolean,
+): Promise<SidebarMenu> {
   await page.navigate(`${server.url}/?ui=${language}`);
   await page.waitFor(
     `location.origin === ${JSON.stringify(server.url)} && Boolean(document.querySelector(".ui-sidebar"))`,
     15_000,
   );
-  await page.evalJs(`new Promise((resolve) => setTimeout(resolve, 350))`);
-  return page.evalJs<SidebarMenu>(`(() => {
-    const sidebar = document.querySelector(".ui-sidebar");
-    if (!sidebar) throw new Error("sidebar missing");
-    const labels = (section) => [...sidebar.querySelectorAll(section + " a")].map((link) => {
-      const truncate = link.querySelector("span.truncate");
-      return (truncate ? truncate.textContent : link.textContent || "").trim();
-    });
-    return {
-      top: labels('[data-section="top"]'),
-      bottom: labels('[data-section="bottom"]'),
-      groups: labels('[data-section="groups"]'),
-    };
-  })()`);
+  const read = () =>
+    page.evalJs<SidebarMenu>(`(() => {
+      const sidebar = document.querySelector(".ui-sidebar");
+      if (!sidebar) throw new Error("sidebar missing");
+      const labels = (section) => [...sidebar.querySelectorAll(section + " a")].map((link) => {
+        const truncate = link.querySelector("span.truncate");
+        return (truncate ? truncate.textContent : link.textContent || "").trim();
+      });
+      return {
+        top: labels('[data-section="top"]'),
+        bottom: labels('[data-section="bottom"]'),
+        groups: labels('[data-section="groups"]'),
+      };
+    })()`);
+  if (!isReady) {
+    await page.evalJs(`new Promise((resolve) => setTimeout(resolve, 350))`);
+    return read();
+  }
+  const deadline = Date.now() + 15_000;
+  let menu = await read();
+  while (!isReady(menu) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    menu = await read();
+  }
+  return menu;
 }
 
 async function moveHomeDownAndSave(page: CdpPage, server: Server, language: Language): Promise<void> {
@@ -247,7 +263,17 @@ async function verifyPinStorageSync(page: CdpPage, pinKey: string): Promise<void
 
 async function assertParticipantMenu(page: CdpPage, server: Server, pinKey: string): Promise<void> {
   await moveHomeDownAndSave(page, server, "en");
-  const withPin = await readSidebar(page, server, "en");
+  const hasCatalogBeforeHome = (menu: SidebarMenu) => {
+    const catalog = menu.top.indexOf(COPY.en.pageToToggle);
+    const home = menu.top.indexOf(COPY.en.tasks[2]);
+    return catalog >= 0 && home >= 0 && catalog < home;
+  };
+  const withPin = await readSidebar(
+    page,
+    server,
+    "en",
+    (menu) => hasCatalogBeforeHome(menu) && menu.groups.includes(COPY.en.tasks[1]),
+  );
   assert.ok(withPin.top.includes(COPY.en.pageToToggle), "participant sees catalog page");
   assert.ok(withPin.top.includes(COPY.en.tasks[2]), "participant sees home page");
   assert.ok(
@@ -258,7 +284,12 @@ async function assertParticipantMenu(page: CdpPage, server: Server, pinKey: stri
   assert.ok(!withPin.groups.includes(COPY.en.tasks[0]), "unpinned empty default view stays hidden");
 
   await setPins(page, pinKey, []);
-  const withoutPin = await readSidebar(page, server, "en");
+  const withoutPin = await readSidebar(
+    page,
+    server,
+    "en",
+    (menu) => hasCatalogBeforeHome(menu) && !menu.groups.includes(COPY.en.tasks[1]),
+  );
   assert.ok(!withoutPin.groups.includes(COPY.en.tasks[1]), "participant without pin sees no board");
   assert.ok(!withoutPin.groups.includes(COPY.en.tasks[0]), "participant without pin sees no empty default view");
   assert.ok(

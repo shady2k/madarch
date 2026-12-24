@@ -3,11 +3,90 @@ import type { Storage, StorageTransaction } from "@madarch/contract-storage";
 type EventLog = NonNullable<Storage["eventLog"]>;
 const INS =
   "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit) ON CONFLICT (workspace_id,id) DO NOTHING";
-const SEL =
-  "SELECT seq::text AS seq,id,workspace_id AS \"workspaceId\",topic,entity_type AS \"entityType\",entity_id AS \"entityId\",actor,summary,payload,audit,occurred_at AS \"occurredAt\" FROM madarch_events WHERE workspace_id=$1 AND ($2::text IS NULL OR topic=$2) AND ($3::text IS NULL OR entity_type=$3) AND ($4::text IS NULL OR entity_id=$4) AND ($5::text IS NULL OR topic ILIKE $5 ESCAPE '\\' OR COALESCE(summary,'') ILIKE $5 ESCAPE '\\' OR COALESCE(entity_type,'') ILIKE $5 ESCAPE '\\' OR COALESCE(entity_id,'') ILIKE $5 ESCAPE '\\') AND ($6::timestamptz IS NULL OR occurred_at>=$6) AND ($7::bigint IS NULL OR seq<$7) AND ($8::text IS NULL OR id=$8) ORDER BY madarch_events.seq DESC LIMIT $9";
+const SEL = `
+  SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
+         e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
+         e.payload, e.audit, progress.value AS progress, e.occurred_at AS "occurredAt"
+  FROM madarch_events e
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(NULLIF(e.payload->>'outcome', ''),
+      CASE WHEN e.topic = 'operation.receipt' THEN substring(lower(e.summary) FROM '[(]([a-z_]+)[)]$') END,
+      CASE WHEN e.topic = 'fill.chunk.completed' OR e.topic ~ '[.](queued|started)$'
+        THEN 'running' ELSE 'committed' END) AS outcome,
+      (e.topic = 'operation.receipt' AND COALESCE(e.payload->>'mode', '') = 'read') AS reading
+  ) state
+  CROSS JOIN LATERAL (
+    SELECT CASE
+      WHEN state.outcome IN ('failed', 'denied', 'rolled_back', 'error') THEN 'error'
+      WHEN state.outcome IN ('committed', 'success', 'succeeded', 'completed') THEN 'success'
+      ELSE 'in-progress'
+    END AS result
+  ) status
+  LEFT JOIN LATERAL (
+    SELECT jsonb_build_object(
+      'runId', max(latest.entity_id),
+      'processed', sum((latest.payload->>'processed')::numeric),
+      'total', sum((latest.payload->>'total')::numeric)
+    ) AS value
+    FROM (
+      SELECT DISTINCT ON (NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id) chunk.entity_id, chunk.payload
+      FROM madarch_events chunk
+      WHERE chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
+        AND jsonb_typeof(chunk.payload->'processed') = 'number'
+        AND jsonb_typeof(chunk.payload->'total') = 'number'
+        AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
+        AND (
+          (e.topic = 'operation.receipt' AND e.payload->>'operation' = 'fill.run'
+            AND chunk.audit#>>'{causedBy,eventId}' = e.id)
+          OR ($14 = 'changes' AND e.topic = 'fill.chunk.completed'
+            AND chunk.entity_id = e.entity_id AND chunk.seq <= e.seq)
+        )
+      ORDER BY NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id, chunk.seq DESC
+    ) latest
+    HAVING count(*) > 0
+  ) progress ON TRUE
+  WHERE e.workspace_id = $1
+    AND ($2::text IS NULL OR e.topic = $2)
+    AND ($3::text IS NULL OR e.entity_type = $3)
+    AND ($4::text IS NULL OR e.entity_id = $4)
+    AND ($5::text IS NULL OR concat_ws(' ', e.topic, e.summary, e.entity_type, e.entity_id,
+          e.id, e.actor, e.audit#>>'{actor,name}', e.audit#>>'{actor,id}', e.audit->>'via') ILIKE $5 ESCAPE '\\')
+    AND ($6::timestamptz IS NULL OR e.occurred_at >= $6)
+    AND ($7::bigint IS NULL OR e.seq < $7)
+    AND ($8::text IS NULL OR e.id = $8)
+    AND ($10::timestamptz IS NULL OR e.occurred_at <= $10)
+    AND ($11::text IS NULL OR $11 IN (e.actor, e.audit#>>'{actor,id}', e.audit#>>'{actor,name}'))
+    AND ($12::text IS NULL OR e.audit->>'via' = $12)
+    AND ($13::text IS NULL OR status.result = $13)
+    AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId', progress.value->>'runId'))
+    AND CASE $14::text
+      WHEN 'errors' THEN status.result = 'error'
+      WHEN 'technical' THEN state.reading OR e.topic = 'fill.chunk.completed'
+      WHEN 'changes' THEN
+        (NOT state.reading OR status.result = 'error')
+        AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
+          SELECT 1 FROM madarch_events receipt
+          WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
+            AND receipt.topic = 'operation.receipt' AND receipt.payload->>'operation' = 'fill.run'
+            AND ($10::timestamptz IS NULL OR receipt.occurred_at <= $10)
+        ) AND NOT EXISTS (
+          SELECT 1 FROM madarch_events newer
+          WHERE newer.workspace_id = e.workspace_id AND newer.topic = 'fill.chunk.completed'
+            AND newer.entity_id = e.entity_id AND newer.seq > e.seq
+            AND ($10::timestamptz IS NULL OR newer.occurred_at <= $10)
+        )))
+      ELSE TRUE
+    END
+  ORDER BY e.seq DESC LIMIT $9`;
 export const eventLogSchema =
   "CREATE TABLE IF NOT EXISTS madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), UNIQUE (workspace_id, id)); CREATE INDEX IF NOT EXISTS madarch_events_ws_seq ON madarch_events (workspace_id, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_topic ON madarch_events (workspace_id, topic, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_entity ON madarch_events (workspace_id, entity_type, entity_id, seq DESC)";
 export const eventAuditMigration = "ALTER TABLE madarch_events ADD COLUMN audit jsonb";
+export const fillProgressIndexes = `
+  CREATE INDEX IF NOT EXISTS madarch_events_fill_run
+    ON madarch_events (workspace_id, entity_id, seq DESC) WHERE topic = 'fill.chunk.completed';
+  CREATE INDEX IF NOT EXISTS madarch_events_fill_cause
+    ON madarch_events (workspace_id, (audit#>>'{causedBy,eventId}')) WHERE topic = 'fill.chunk.completed'
+`;
 type EvIn = Parameters<EventLog["append"]>[1][number];
 type EvOut = Awaited<ReturnType<EventLog["list"]>>["items"][number];
 const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt,audit".split(
@@ -41,6 +120,7 @@ const toRow = (r: Readonly<Record<string, unknown>>): EvOut => {
     workspaceId,
     topic,
     payload,
+    ...(r.progress && typeof r.progress === "object" ? { progress: r.progress } : {}),
     ...(audit && typeof audit === "object" ? { audit: audit as Audit } : {}),
     seq: Number(r.seq),
     occurredAt: asTimestamp(occurredAt),
@@ -62,6 +142,12 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
     s(q.cursor),
     s(q.id),
     lim + 1,
+    s(q.until),
+    s(q.actor),
+    s(q.via),
+    s(q.outcome),
+    s(q.category),
+    s(q.runId),
   ];
 }
 type TxSvc = Pick<Storage, "transaction">;

@@ -23,6 +23,7 @@ const EXPECTED_GRAPH_TOPICS = [
   "relation.deleted",
   "graph.supported",
   "graph.revoked",
+  "fill.chunk.completed",
 ];
 
 function assertLocalizedEvent(event: (typeof GRAPH_EVENTS)[number]) {
@@ -31,7 +32,7 @@ function assertLocalizedEvent(event: (typeof GRAPH_EVENTS)[number]) {
   assert.ok(event.locales.ru?.title, `missing ru title for ${event.id ?? "?"}`);
 }
 
-void test("system.graph declares all 8 graph events with en/ru locales including relation.updated", () => {
+void test("system.graph declares localized domain and technical events; fill progress is not triggerable", () => {
   const plugin = createGraph();
   const declared = plugin.manifest.provides.flatMap((cap) => cap.extensions ?? []);
   assert.deepEqual(declared.map((e) => e.id).sort(), [...EXPECTED_GRAPH_TOPICS].sort());
@@ -39,6 +40,8 @@ void test("system.graph declares all 8 graph events with en/ru locales including
   for (const event of declared) assertLocalizedEvent(event);
   const relationUpdated = declared.find((e) => e.id === "relation.updated");
   assert.equal(relationUpdated?.locales?.ru?.title, "Порядок связей изменён");
+  const fillProgress = declared.find((e) => e.id === "fill.chunk.completed");
+  assert.equal(fillProgress?.triggerable, false);
 });
 
 void test("storage and webhooks plugins declare their emitted events in manifests", () => {

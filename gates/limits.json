@@ -202,6 +202,7 @@
     "plugins/entity/diagram": [],
     "plugins/entity/task": ["react@19.3.0"],
     "plugins/entity/milestone": ["react@19.3.0"],
+    "plugins/entity/account": ["react@19.3.0"],
     "plugins/entity/person": ["react@19.3.0"],
     "plugins/entity/statement": [],
     "plugins/interface/mcp": ["@modelcontextprotocol/server@2.6.0"],

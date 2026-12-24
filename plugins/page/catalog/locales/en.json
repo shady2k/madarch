@@ -1,4 +1,5 @@
 {
+  "schema-column-format": "Field type",
   "all-areas": "All areas",
   "area-other": "Other",
   "area-summary": "{{types}} · {{records}}",
@@ -27,5 +28,6 @@
   "title": "Entity catalog",
   "type-count_one": "{{count}} type",
   "type-count_other": "{{count}} types",
-  "update-failed": "Could not update the type. Refresh the catalog and try again."
+  "update-failed": "Could not update the type. Refresh the catalog and try again.",
+  "schema-diagram": "Type schema"
 }

@@ -1,9 +1,11 @@
+import { entityLabelKeys, missingEntityLabels } from "@madarch/contract-i18n";
+import { relationTypes } from "./relation-inputs.ts";
 import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
-export { readListRows } from "./list-rows.ts";
+export { readListRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
 export { readSnapshot, safeApply, type Edge, type Node, type Snapshot } from "./graph.ts";
 export { countActiveRelations, createRelationOps, filterRelations } from "./relation-ops.ts";
@@ -23,12 +25,27 @@ export function entityExtensions(value: unknown): readonly ExtensionDeclaration[
   }
   return Object.freeze([...kinds].sort().map((id) => Object.freeze({ slot: "entity", id })));
 }
+function validateLabels(def: EntitySchema): void {
+  const keys = entityLabelKeys(
+    Object.keys(def.fields),
+    Object.values(def.fields).flatMap((field) => field.values ?? []),
+    relationTypes(def),
+  );
+  const missing = missingEntityLabels(keys, def.locales);
+  if (missing.length) {
+    throw new Error(
+      `system.entity.${def.prefix}: missing labels ${missing.map(({ language, key }) => `${language}/${key}`).join(", ")}`,
+    );
+  }
+}
+
 export function defineEntity(
   schema: EntitySchema & { readonly deletable?: true; readonly batching?: false },
   queries: Readonly<Record<string, EntityQuery>> = {},
 ) {
   const { deletable, batching, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
+  validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
   const token: ServiceToken<OperationProvider> = {
     name: `entity.${prefix}`,

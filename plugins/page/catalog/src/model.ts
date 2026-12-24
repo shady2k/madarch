@@ -1,5 +1,6 @@
 import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 import { catalogFieldLabel } from "./field-labels.ts";
+import { buildSchemaDiagram, type FieldEntry } from "./schema-diagram.ts";
 import { t } from "./messages.ts";
 import { navigation, placement, type CatalogBindings } from "./bindings.ts";
 
@@ -14,11 +15,7 @@ import {
   type CatalogRelation,
 } from "./presentation.ts";
 
-export interface FieldEntry {
-  readonly name: string;
-  readonly label: string;
-  readonly kind: string;
-}
+export type { FieldEntry };
 
 export interface CatalogEntry {
   readonly pluginId: string;
@@ -37,6 +34,7 @@ export interface CatalogEntry {
   readonly count?: number;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
+  readonly schemaDiagram: string;
 }
 
 export interface CatalogArea {
@@ -92,19 +90,23 @@ function toEntry(
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
+  const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
+  const fields = schema ? parseFields(schema, op) : [];
+  const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner) : [];
   return {
     pluginId: op.owner,
     enabled: true,
     listOp: op.name,
     prefix,
-    label: translate(presentation, "menu", op.collection?.label ?? prefix),
+    label,
     about: translate(presentation, "description", op.description),
     ...placement(op, config),
     ...navigation(op, config),
     ...(queryHref ? { queryHref } : {}),
     ...(count !== undefined ? { count } : {}),
-    fields: schema ? parseFields(schema, op) : [],
-    relations: schema ? parseRelations(schema, sources, config.presentation) : [],
+    fields,
+    relations,
+    schemaDiagram: schema ? buildSchemaDiagram({ prefix, schema, fields, relations }) : "",
   };
 }
 
@@ -164,9 +166,4 @@ export function formatAreaCounts(items: readonly CatalogEntry[]): string {
 
 export function entryHref(entry: CatalogEntry): string | undefined {
   return entry.pageId ? hashHref(entry.pageId) : entry.queryHref;
-}
-
-export function openEntryLabel(entry: CatalogEntry): string {
-  if (entry.count !== undefined) return t("open-count-records", { count: entry.count });
-  return entry.openLabel;
 }
