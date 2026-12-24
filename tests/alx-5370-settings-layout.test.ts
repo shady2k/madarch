@@ -1,6 +1,7 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
@@ -312,6 +313,21 @@ void test("plugins section re-reads plugins when context changes (e.g. locale sw
     );
     await view.renderWith(nextCtx);
     assert.equal(pluginReads, 2, "plugins should be re-read when context changes");
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("madarch connect CLI link opens the pairing approval form", async () => {
+  const clientSrc = readFileSync(new URL("../apps/madarch/src/client.ts", import.meta.url), "utf8");
+  const match = /Open \$\{origin\}\/(#settings\?[^ ]+) and approve this pairing code/.exec(clientSrc);
+  assert.ok(match?.[1], "CLI pairing prompt should print a settings hash link");
+  assert.equal(match[1], "#settings?section=pairing");
+  location.hash = match[1];
+  const view = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    assert.ok(view.host.querySelector(`[data-settings-section="pairing"]`), "pairing section should be active");
+    assert.ok(view.host.querySelector("form"), "pairing approval form should be rendered");
   } finally {
     await view.dispose();
   }
