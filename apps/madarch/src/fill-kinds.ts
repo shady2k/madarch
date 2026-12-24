@@ -1,7 +1,7 @@
 import { accountKind } from "@madarch/plugin-account";
 import { ADR_MATCH_RULES, adrKind } from "@madarch/plugin-adr";
 import { authoredByRelation, commitKind, commitRelation } from "@madarch/plugin-commit";
-import { databaseContainsRelation, databaseKind } from "@madarch/plugin-database";
+import { databaseContainsRelation, databaseFieldKeys, databaseKind } from "@madarch/plugin-database";
 import { directoryKind } from "@madarch/plugin-directory";
 import { describesRelation, documentKind, documentKindRules, documentsRelation } from "@madarch/plugin-document";
 import { containsRelation, fileKind, importsRelation } from "@madarch/plugin-file";
@@ -41,6 +41,7 @@ export const DB_SCHEMA_RELATIONS = {
   writesTable: writesTableRelation,
   contains: databaseContainsRelation,
 };
+export const DB_SCHEMA_DATABASE_FIELDS = databaseFieldKeys;
 export const DB_SCHEMA_TABLE_FIELDS = tableFieldKeys;
 
 export { ADR_MATCH_RULES, documentKindRules, moduleFolderRelation, writesTableRelation };

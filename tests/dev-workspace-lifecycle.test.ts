@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-workspace/src/index.ts";
-import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
-import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
-import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityAdr, decidesRelation } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent, dependsOnRelation } from "../plugins/entity/component/src/index.ts";
+import { createEntityDiagram, describesRelation } from "../plugins/entity/diagram/src/index.ts";
 import { createEntityService } from "../plugins/entity/service/src/index.ts";
-import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -35,7 +35,16 @@ async function setup() {
       createEntityAdr({ resolveScope }),
       createEntityDiagram({ resolveScope }),
       createEntityComponent({ resolveScope }),
-      createDevWorkspace({ resolveScope }),
+      createDevWorkspace({
+        resolveScope,
+        relations: {
+          implements: implementsRelation,
+          blocks: blocksRelation,
+          decides: decidesRelation,
+          describes: describesRelation,
+          depends_on: dependsOnRelation,
+        },
+      }),
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {

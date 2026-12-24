@@ -33,7 +33,7 @@ function isRawFact(checker: ts.TypeChecker, name: string | undefined, value: ts.
 
 const isNonEntityPluginPath = (file: string): boolean => /^plugins\/(?!entity\/)[^/]+\/[^/]+\//.test(file);
 
-const DOMAIN_ENTITY_FIELD_KEYS = new Set(["context", "decision", "consequences", "constraint", "schema"]);
+const DOMAIN_ENTITY_FIELD_KEYS = new Set(["name", "context", "decision", "consequences", "constraint", "schema"]);
 const DOMAIN_RULE_PROPERTIES = new Set([
   "statusAliases",
   "sectionPatterns",

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
   ADR_MATCH_RULES,
+  DB_SCHEMA_DATABASE_FIELDS,
   DB_SCHEMA_KINDS,
   DB_SCHEMA_RELATIONS,
   DB_SCHEMA_TABLE_FIELDS,
@@ -49,6 +50,7 @@ const FILL_EXTRACTORS = [
       createFillDbSchema({
         kinds: DB_SCHEMA_KINDS,
         relations: DB_SCHEMA_RELATIONS,
+        databaseFields: DB_SCHEMA_DATABASE_FIELDS,
         tableFields: DB_SCHEMA_TABLE_FIELDS,
       }),
   },
@@ -128,7 +130,7 @@ function sourceWiring(
     plugins: [
       createGitSource(sourceRoot, { localPath, hosts, transport }),
       createWorktreeSource(undefined, localPath),
-      createSourceExcerpt(),
+      createSourceExcerpt({ entityKind: REPO_KINDS.file }),
     ],
   };
 }

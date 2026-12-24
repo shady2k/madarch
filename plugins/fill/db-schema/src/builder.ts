@@ -12,6 +12,9 @@ export interface DbSchemaRelations {
   readonly writesTable: string;
   readonly contains: string;
 }
+export interface DbSchemaDatabaseFields {
+  readonly name: string;
+}
 export interface DbSchemaTableFields {
   readonly name: string;
   readonly schema: string;
@@ -21,6 +24,7 @@ const MIGRATION_PATH_RE = /(migration|schema|statements)/i;
 interface BuildCtx {
   readonly kinds: DbSchemaKinds;
   readonly relations: DbSchemaRelations;
+  readonly databaseFields: DbSchemaDatabaseFields;
   readonly tableFields: DbSchemaTableFields;
   readonly repo: SchemaRepo;
   readonly repoRef: string;
@@ -156,7 +160,7 @@ function addDatabase(
     ref: ctx.dbRef,
     entityKind: ctx.kinds.database,
     fields: {
-      name: ctx.repo.sourceName,
+      [ctx.databaseFields.name]: ctx.repo.sourceName,
       migrations: migrationPaths.join(", ") || "not-described",
       dbms: chooseDbms(tables),
       path: firstPath,
@@ -177,6 +181,7 @@ export function buildSchemaBatch(
   tableFields: DbSchemaTableFields,
   validFrom: string,
   verifiedAt: string,
+  databaseFields: DbSchemaDatabaseFields = tableFields,
 ): FillBatch {
   const { tables, digests, migrationPaths } = collectFindings(repo);
   const firstTable = tables[0];
@@ -185,6 +190,7 @@ export function buildSchemaBatch(
   const ctx: BuildCtx = {
     kinds,
     relations,
+    databaseFields,
     tableFields,
     repo,
     repoRef,

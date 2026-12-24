@@ -106,7 +106,12 @@ const negative = {
     [
       [1, "entity fields.tags must not hardcode values: adr"],
       [1, "entity fields.status must not hardcode values: proposed"],
+      [1, "entity fields.name must use public entity field metadata"],
     ],
+  ],
+  "plugins/fill/db-schema/src/db-name-hardcode.ts": [
+    'export const item = { intent: "entity", fields: { name: "mydb" } };',
+    [[1, "entity fields.name must use public entity field metadata"]],
   ],
   [`${repo}/entity-fields-alias-spread.ts`]: [
     `const extra = { status: "proposed", context: "ctx" };
@@ -205,8 +210,8 @@ const positive = {
     declare const ctx: { get(token: typeof operations): { invoke(): void } };
     export const plugin = { manifest: { requires: [operations.name] }, setup: () => ctx.get(operations).invoke() };`,
   [`${repo}/positive-fields.ts`]: `export const plain = { name: "ordinary", context: "ok", status: "ready" };
-    export function build(fields: { readonly context: string; readonly schema: string }) {
-      return { intent: "entity", fields: { [fields.context]: "x", [fields.schema]: "y" } };
+    export function build(fields: { readonly name: string; readonly context: string; readonly schema: string }) {
+      return { intent: "entity", fields: { [fields.name]: "ok", [fields.context]: "x", [fields.schema]: "y" } };
     }`,
 };
 
