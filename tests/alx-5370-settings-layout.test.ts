@@ -87,6 +87,16 @@ const TEST_EXTRA = {
   route: ["settings"],
   pages: [
     { pageId: "home", href: "#", page: { id: "home", title: "Главная", nav: { section: "top" as const }, nodes: [] } },
+    {
+      pageId: "events",
+      href: "#events",
+      page: {
+        id: "events",
+        title: "События",
+        nav: { section: "bottom" as const, anyOperation: ["events.list"] },
+        nodes: [],
+      },
+    },
   ],
   reload: () => undefined,
 };
@@ -95,13 +105,14 @@ async function mountComponent(
   componentId: string,
   operations: readonly OperationDescriptor[] = ADMIN_OPS,
   lang: "ru" | "en" = "ru",
+  calls?: string[],
 ) {
   installLocalization(makeI18n(lang));
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
     WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
   );
-  const invoke = (name: string) => Promise.resolve(DATA[name] ?? {});
+  const invoke = (name: string) => (calls?.push(name), Promise.resolve(DATA[name] ?? {}));
   const ctx = buildRootContext(
     slots,
     componentId,
@@ -112,13 +123,8 @@ async function mountComponent(
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   await SharedReact.act(async () => {
-    root.render(
-      SharedReact.createElement(
-        UiRuntimeContext.Provider,
-        { value: ctx },
-        SharedReact.createElement(slots.component(componentId), { context: ctx }),
-      ),
-    );
+    const body = SharedReact.createElement(slots.component(componentId), { context: ctx });
+    root.render(SharedReact.createElement(UiRuntimeContext.Provider, { value: ctx }, body));
     await new Promise((r) => setTimeout(r, 15));
   });
   const stop = async () => {
@@ -181,10 +187,10 @@ void test("settings root shows mobile card list and removes entity catalog butto
     assert.equal(view.host.querySelector(`[role="tablist"]`), null);
     const mobileList = view.host.querySelector(`[data-testid="settings-mobile-list"]`);
     assert.ok(mobileList);
-    const cards = [...mobileList.querySelectorAll("[data-settings-card]")].map((el) =>
-      el.getAttribute("data-settings-card"),
-    );
+    const links = [...mobileList.querySelectorAll<HTMLAnchorElement>(`a[href^="#settings?section="]`)];
+    const cards = links.map((el) => new URLSearchParams(el.getAttribute("href")?.split("?")[1] ?? "").get("section"));
     assert.deepEqual(cards, ["interface", "space", "navigation", "pairing", "plugins", "catalogs"]);
+    assert.ok(links.every((el) => el.className.includes("focus-visible:ring-2")));
   } finally {
     location.hash = "";
     await view.stop();
@@ -263,5 +269,47 @@ void test("language hints are plain text and save/cancel appear only for a dirty
   } finally {
     location.hash = "";
     await view.stop();
+  }
+});
+
+void test("settings loads only needed section operations and caches across tab switches", async () => {
+  const calls: string[] = [];
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings", ADMIN_OPS, "ru", calls);
+  try {
+    assert.deepEqual(calls, ["marketplace.list"]);
+    const navigate = async (hash: string) => {
+      await SharedReact.act(async () => {
+        location.hash = hash;
+        window.dispatchEvent(new Event("hashchange"));
+        await new Promise((r) => setTimeout(r, 15));
+      });
+    };
+    await navigate("#settings?section=navigation");
+    await navigate("#settings?section=plugins");
+    await navigate("#settings?section=catalogs");
+    assert.deepEqual(calls, ["marketplace.list"]);
+    await navigate("#settings?section=space");
+    assert.deepEqual(calls, ["marketplace.list", "workspace.current", "template.state"]);
+  } finally {
+    location.hash = "";
+    await view.stop();
+  }
+});
+
+void test("navigation settings respects nav.anyOperation visibility rules", async () => {
+  location.hash = "#settings?section=navigation";
+  const withoutEvents = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    assert.equal(withoutEvents.host.textContent.includes("События"), false);
+  } finally {
+    await withoutEvents.stop();
+  }
+  const withEvents = await mountComponent("page.settings", [...ADMIN_OPS, op("events.list", "events")]);
+  try {
+    assert.equal(withEvents.host.textContent.includes("События"), true);
+  } finally {
+    location.hash = "";
+    await withEvents.stop();
   }
 });

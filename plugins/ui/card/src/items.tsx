@@ -57,6 +57,12 @@ function itemLiClass(reading: boolean, structured: boolean): string {
   return structured ? "py-2 first:pt-0 last:pb-0" : "py-1.5 first:pt-0 last:pb-0";
 }
 
+function itemLeadingIcon(context: UiComponentContext, name: string | undefined): ReactElement | null {
+  if (!name) return null;
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return <Icon name={name} size={18} className="shrink-0 text-muted" decorative />;
+}
+
 function CardItemRow({
   context,
   item,
@@ -69,12 +75,14 @@ function CardItemRow({
   const reading = variant === "reading";
   const structured = reading || variant === "map";
   const marker = structured && item.href ? (reading ? "arrow-right" : "chevron-right") : undefined;
+  const iconEl = itemLeadingIcon(context, item.icon);
   const extras = itemExtras(context, item, marker);
   const liCls = itemLiClass(reading, structured);
-  if (reading && item.href) {
+  if (structured && item.href) {
     return (
       <li className={liCls}>
         <a href={item.href} className={READING_LINK_CLS}>
+          {iconEl}
           <ItemContent item={item} structured linkLabel={false} />
           {extras}
         </a>
@@ -85,6 +93,7 @@ function CardItemRow({
   return (
     <li className={liCls}>
       <div className={rowCls}>
+        {iconEl}
         <ItemContent item={item} structured={structured} linkLabel />
         {extras}
       </div>

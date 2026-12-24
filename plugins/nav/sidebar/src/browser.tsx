@@ -3,6 +3,8 @@ import { useMemo, useState, type ReactElement } from "react";
 import {
   hashHref,
   facetForGroup,
+  navLinkProps,
+  SIDEBAR_CLASSES,
   type UiFacet,
   type UiBadgeProps,
   type UiButtonProps,
@@ -11,15 +13,11 @@ import {
   type UiReactComponentProps,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
-import { GroupToggle, navLinkProps, PageLinks } from "./nav-controls.tsx";
+import { GroupToggle, PageLinks } from "./nav-controls.tsx";
 import { readSidebarConfig } from "./areas.ts";
 import { groupBySpace, useQueryHrefs, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
-const NAV_ACTIVE = "nav-link nav-current my-px";
-const NAV_IDLE = "nav-link my-px";
-const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line pb-2";
-const SCROLL_CLASS =
-  "nav-scroll-groups flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pb-2 pt-1 [scrollbar-gutter:stable]";
+const { itemActive: NAV_ACTIVE, itemIdle: NAV_IDLE } = SIDEBAR_CLASSES;
 
 function SpaceSectionRow(p: {
   readonly context: UiComponentContext;
@@ -149,8 +147,8 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
   const navProp = raw.onNavigate ? { onNavigate: raw.onNavigate } : {};
   return (
-    <div className="ui-sidebar flex h-full min-h-0 flex-col gap-1 overflow-hidden">
-      <div className={TOP_CLASS} data-section="top">
+    <div className={SIDEBAR_CLASSES.root}>
+      <div className={SIDEBAR_CLASSES.top} data-section="top">
         <HomeLink context={context} isHome={isHome} {...navProp} />
         <PageLinks
           context={context}
@@ -162,7 +160,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
           {...pageLinksExtra}
         />
       </div>
-      <div className={SCROLL_CLASS} data-section="groups">
+      <div className={SIDEBAR_CLASSES.scroll} data-section="groups">
         {visible.map((g) => (
           <SpaceSection key={g.key} context={context} group={g} counts={counts} queryHrefs={queryHrefs} {...navExtra} />
         ))}

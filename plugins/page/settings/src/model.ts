@@ -24,9 +24,11 @@ export interface CatalogSource {
   readonly label: string;
   readonly url: string;
 }
-export interface SettingsData {
+export interface SpaceData {
   readonly workspace: WorkspaceInfo | null;
   readonly template: TemplateInfo | null;
+}
+export interface MarketplaceData {
   readonly plugins: readonly PluginEntry[];
   readonly sources: readonly CatalogSource[];
 }
@@ -95,15 +97,19 @@ async function readOp(context: UiComponentContext, op: string, input: object): P
   if (!hasOp(context, op)) return null;
   return context.invoke(op, input, context.signal).catch(() => null);
 }
-export async function loadSettingsData(context: UiComponentContext): Promise<SettingsData> {
-  const [wsRaw, tplRaw, catRaw] = await Promise.all([
+export async function loadSpaceData(context: UiComponentContext): Promise<SpaceData> {
+  const [wsRaw, tplRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
     readOp(context, "template.state", {}),
-    readOp(context, "marketplace.list", { kind: "plugins" }),
   ]);
   return {
     workspace: parseWorkspace(wsRaw),
     template: parseTemplate(tplRaw),
+  };
+}
+export async function loadMarketplaceData(context: UiComponentContext): Promise<MarketplaceData> {
+  const catRaw = await readOp(context, "marketplace.list", { kind: "plugins" });
+  return {
     plugins: parsePlugins(context, catRaw),
     sources: parseSources(catRaw),
   };

@@ -1,10 +1,13 @@
 import type { ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiComponentContext,
-  UiIconProps,
-  UiReactComponentProps,
-  UiSidebarProps,
+import {
+  cn,
+  navLinkProps,
+  SIDEBAR_CLASSES,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiIconProps,
+  type UiReactComponentProps,
+  type UiSidebarProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
@@ -14,12 +17,6 @@ import {
   type SettingsSectionId,
   type SettingsSectionMeta,
 } from "./sections.ts";
-
-const NAV_ACTIVE = "nav-link nav-current my-px";
-const NAV_IDLE = "nav-link my-px";
-const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line pb-2";
-const SCROLL_CLASS =
-  "nav-scroll-groups flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pb-2 pt-2 [scrollbar-gutter:stable]";
 
 function BackToWorkspaceLink({
   context,
@@ -32,12 +29,8 @@ function BackToWorkspaceLink({
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <Button
-      variant="nav"
-      size="sm"
-      href="#"
-      className={NAV_IDLE}
+      {...navLinkProps("#", false, "sm", SIDEBAR_CLASSES.itemIdle, onNavigate)}
       data-testid="settings-back-to-space"
-      {...(onNavigate ? { onClick: onNavigate } : {})}
     >
       <Icon name="arrow-left" size={16} className="shrink-0 text-muted" />
       <span className="min-w-0 flex-1 truncate">{t("back-to-workspace")}</span>
@@ -61,13 +54,14 @@ function SidebarSectionRow({
   return (
     <li>
       <Button
-        variant="nav"
-        size="sm"
-        href={sectionHref(item.id)}
-        className={current ? NAV_ACTIVE : NAV_IDLE}
+        {...navLinkProps(
+          sectionHref(item.id),
+          current,
+          "sm",
+          current ? SIDEBAR_CLASSES.itemActive : SIDEBAR_CLASSES.itemIdle,
+          onNavigate,
+        )}
         data-settings-nav={item.id}
-        {...(current ? { "aria-current": "page" as const } : {})}
-        {...(onNavigate ? { onClick: onNavigate } : {})}
       >
         <Icon name={item.icon} size={16} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">{item.label()}</span>
@@ -115,14 +109,11 @@ export default function SettingsSidebar({ context, props }: UiReactComponentProp
   const personal = SETTINGS_SECTIONS.filter((s) => s.group === "personal");
   const admin = SETTINGS_SECTIONS.filter((s) => s.group === "admin");
   return (
-    <div
-      className="ui-sidebar settings-sidebar flex h-full min-h-0 flex-col gap-1 overflow-hidden"
-      data-testid="settings-sidebar"
-    >
-      <div className={TOP_CLASS} data-section="top">
+    <div className={cn(SIDEBAR_CLASSES.root, "settings-sidebar")} data-testid="settings-sidebar">
+      <div className={SIDEBAR_CLASSES.top} data-section="top">
         <BackToWorkspaceLink context={context} onNavigate={raw.onNavigate} />
       </div>
-      <div className={SCROLL_CLASS} data-section="groups">
+      <div className={cn(SIDEBAR_CLASSES.scroll, "gap-4 pt-2")} data-section="groups">
         <SidebarSectionGroup
           context={context}
           groupId="personal"

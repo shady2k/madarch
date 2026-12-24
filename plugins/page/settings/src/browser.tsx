@@ -10,31 +10,52 @@ import { NavigationSection } from "./admin-navigation.tsx";
 import { CatalogsSection, EntityPluginsSection } from "./admin-plugins.tsx";
 import { WorkspaceSection } from "./admin-space.tsx";
 import { t } from "./messages.ts";
-import { loadSettingsData, type SettingsData } from "./model.ts";
+import { loadMarketplaceData, loadSpaceData, type MarketplaceData, type SpaceData } from "./model.ts";
 import { PairingForm } from "./pairing.tsx";
 import { PersonalSettings } from "./personal.tsx";
 import {
   SETTINGS_SECTIONS,
-  isAdminSection,
   sectionHref,
   useSettingsSection,
   type SettingsSectionId,
   type SettingsSectionMeta,
 } from "./sections.ts";
 
-function useSettingsData(context: UiComponentContext, revision: number, needed: boolean) {
-  const [data, setData] = useState<SettingsData>();
+type SettingsSlice = "space" | "marketplace";
+
+interface SettingsCache {
+  readonly revision: number;
+  readonly space?: SpaceData;
+  readonly marketplace?: MarketplaceData;
+}
+
+function sliceForSection(section: SettingsSectionId): SettingsSlice | undefined {
+  if (section === "space") return "space";
+  if (section === "plugins" || section === "catalogs") return "marketplace";
+  return undefined;
+}
+
+function useSettingsCache(context: UiComponentContext, section: SettingsSectionId, revision: number): SettingsCache {
+  const [cache, setCache] = useState<SettingsCache>({ revision });
+  const slice = sliceForSection(section);
+  const current = cache.revision === revision ? cache : { revision };
+  const hasSlice = slice !== undefined && current[slice] !== undefined;
   useEffect(() => {
-    if (!needed) return;
+    if (!slice || hasSlice) return;
     let active = true;
-    void loadSettingsData(context).then((next) => {
-      if (active && !context.signal.aborted) setData(next);
+    const load =
+      slice === "space"
+        ? loadSpaceData(context).then((space) => ({ space }))
+        : loadMarketplaceData(context).then((marketplace) => ({ marketplace }));
+    void load.then((patch) => {
+      if (!active || context.signal.aborted) return;
+      setCache((prev) => ({ ...(prev.revision === revision ? prev : { revision }), ...patch }));
     });
     return () => {
       active = false;
     };
-  }, [context, revision, needed]);
-  return data;
+  }, [context, slice, hasSlice, revision]);
+  return current;
 }
 
 function MobileSectionGroup({
@@ -49,28 +70,18 @@ function MobileSectionGroup({
   readonly groupId: string;
 }): ReactElement {
   const Card = context.component("ui.card");
-  const Icon = context.component<UiIconProps>("ui.icon");
-  const rows = items.map((item) => ({
-    key: item.id,
-    content: (
-      <a
-        href={sectionHref(item.id)}
-        data-settings-card={item.id}
-        className="flex min-h-12 items-center gap-3 px-3.5 py-3 text-ink no-underline hover:bg-[var(--surface-hover)]"
-      >
-        <Icon name={item.icon} size={18} className="shrink-0 text-muted" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-medium text-ink">{item.label()}</span>
-          <span className="block truncate text-small text-secondary">{item.description()}</span>
-        </span>
-        <Icon name="chevron-right" size={16} className="shrink-0 text-muted" />
-      </a>
-    ),
-  }));
   return (
     <div className="flex flex-col gap-2" data-settings-mobile-group={groupId}>
       <h2 className="m-0 px-1 text-micro font-semibold uppercase tracking-[0.04em] text-muted">{title}</h2>
-      <Card rows={rows} className="overflow-hidden [&>div]:p-0" />
+      <Card
+        variant="map"
+        items={items.map((item) => ({
+          label: item.label(),
+          description: item.description(),
+          href: sectionHref(item.id),
+          icon: item.icon,
+        }))}
+      />
     </div>
   );
 }
@@ -113,22 +124,41 @@ function MobileBackButton({ context }: { readonly context: UiComponentContext })
   );
 }
 
+function renderMarketplaceSection(
+  section: "plugins" | "catalogs",
+  context: UiComponentContext,
+  data: MarketplaceData | undefined,
+): ReactElement {
+  if (!data) {
+    const Skeleton = context.component("ui.skeleton");
+    return <Skeleton label={t("loading")} />;
+  }
+  if (section === "plugins") return <EntityPluginsSection context={context} plugins={data.plugins} />;
+  return <CatalogsSection context={context} sources={data.sources} />;
+}
+
 function renderSection(
   section: SettingsSectionId,
   context: UiComponentContext,
-  data: SettingsData | undefined,
+  cache: SettingsCache,
   onSaved: () => void,
 ): ReactElement {
   if (section === "interface") return <PersonalSettings context={context} />;
   if (section === "navigation") return <NavigationSection context={context} />;
   if (section === "pairing") return <PairingForm context={context} />;
+  if (section === "plugins" || section === "catalogs") {
+    return renderMarketplaceSection(section, context, cache.marketplace);
+  }
   const Skeleton = context.component("ui.skeleton");
-  if (!data) return <Skeleton label={t("loading")} />;
-  if (section === "plugins") return <EntityPluginsSection context={context} plugins={data.plugins} />;
-  if (section === "catalogs") return <CatalogsSection context={context} sources={data.sources} />;
+  if (!cache.space) return <Skeleton label={t("loading")} />;
   return (
     <div className="flex min-w-0 flex-col gap-0">
-      <WorkspaceSection context={context} workspace={data.workspace} template={data.template} onSaved={onSaved} />
+      <WorkspaceSection
+        context={context}
+        workspace={cache.space.workspace}
+        template={cache.space.template}
+        onSaved={onSaved}
+      />
     </div>
   );
 }
@@ -137,8 +167,7 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const { explicit, active, adminAllowed } = useSettingsSection(context.operations);
   const [revision, setRevision] = useState(0);
-  const needsData = isAdminSection(active) && active !== "navigation" && active !== "pairing";
-  const data = useSettingsData(context, revision, needsData);
+  const cache = useSettingsCache(context, active, revision);
   const onSaved = useCallback(() => {
     setRevision((n) => n + 1);
     context.reload?.();
@@ -154,7 +183,7 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
         className={showMobileList ? "hidden min-w-0 md:block" : "min-w-0"}
         data-testid="settings-section-panel"
       >
-        {renderSection(active, context, data, onSaved)}
+        {renderSection(active, context, cache, onSaved)}
       </div>
     </article>
   );

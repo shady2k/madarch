@@ -1,11 +1,16 @@
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiComponentContext, UiPageHeaderProps } from "@madarch/contract-ui";
+import {
+  isNavPageVisible,
+  type UiBadgeProps,
+  type UiComponentContext,
+  type UiPageHeaderProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export function NavigationSection({ context }: { readonly context: UiComponentContext }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  const pages = (context.pages ?? []).filter((entry) => entry.page.nav && !entry.page.nav.hidden);
+  const pages = (context.pages ?? []).filter((entry) => isNavPageVisible(entry.page.nav, context.operations));
   return (
     <section className="min-w-0">
       <PageHeader

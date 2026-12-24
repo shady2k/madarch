@@ -1,6 +1,9 @@
 import type { ReactElement } from "react";
 import {
   hashHref,
+  isNavPageVisible,
+  navLinkProps,
+  SIDEBAR_CLASSES,
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -16,25 +19,7 @@ const BOTTOM_ORDER: Readonly<Record<string, number>> = {
   settings: 2,
 };
 
-const LINK_ACTIVE = "nav-link nav-current";
-const LINK_IDLE = "nav-link";
-
-export function navLinkProps(
-  href: string,
-  active: boolean,
-  size: UiButtonProps["size"],
-  className: string,
-  onNavigate?: () => void,
-): UiButtonProps {
-  return {
-    variant: "nav",
-    ...(size !== undefined ? { size } : {}),
-    href,
-    className,
-    ...(active ? { "aria-current": "page" as const } : {}),
-    ...(onNavigate ? { onClick: onNavigate } : {}),
-  };
-}
+const { linkActive: LINK_ACTIVE, linkIdle: LINK_IDLE } = SIDEBAR_CLASSES;
 
 export function GroupToggle({
   context,
@@ -66,13 +51,6 @@ export function GroupToggle({
   );
 }
 
-function isPageVisible(item: NavPage, operations: UiComponentContext["operations"]): boolean {
-  const nav = item.page.nav;
-  if (!nav || nav.hidden) return false;
-  const required = nav.anyOperation;
-  return !required?.length || required.some((op) => operations.some(({ name }) => name === op));
-}
-
 function isLinkActive(item: NavPage, route: readonly string[], activePage?: UiSidebarProps["activePage"]): boolean {
   return Boolean(
     activePage && hashHref(...activePage.route) === hashHref(...route) && activePage.pageId === item.pageId,
@@ -85,7 +63,7 @@ function selectSectionPages(
   section: "top" | "bottom",
 ): readonly NavPage[] {
   const matched = (pages ?? []).filter(
-    (item) => isPageVisible(item, operations) && (item.page.nav?.section ?? "top") === section,
+    (item) => isNavPageVisible(item.page.nav, operations) && (item.page.nav?.section ?? "top") === section,
   );
   if (section !== "bottom") return matched;
   return [...matched].sort((a, b) => (BOTTOM_ORDER[a.pageId] ?? 99) - (BOTTOM_ORDER[b.pageId] ?? 99));
@@ -127,10 +105,7 @@ function PageLinkRow({
 
 function BottomLinks({ links }: { readonly links: readonly ReactElement[] }): ReactElement {
   return (
-    <div
-      className="nav-bottom-group mt-auto flex shrink-0 flex-col gap-0.5 border-t border-line pt-2"
-      data-section="bottom"
-    >
+    <div className={SIDEBAR_CLASSES.bottom} data-section="bottom">
       {links}
     </div>
   );

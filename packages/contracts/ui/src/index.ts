@@ -32,6 +32,7 @@ export {
   type UiFacet,
 } from "./helpers.ts";
 export { colorTheme, installColorTheme, type ColorTheme, type UiColorTheme } from "./theme.ts";
+export { isNavPageVisible, navLinkProps, SIDEBAR_CLASSES } from "./nav.ts";
 export type {
   UiCollectionBinding,
   UiComponentNode,

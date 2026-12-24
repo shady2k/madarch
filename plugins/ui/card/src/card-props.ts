@@ -13,6 +13,7 @@ export interface CardListItem {
   readonly meta?: string;
   readonly description?: string;
   readonly badge?: string;
+  readonly icon?: string;
 }
 
 export interface CardRowItem {
@@ -58,18 +59,21 @@ function parseBadge(raw: unknown): CardBadgeItem | undefined {
   return { label, ...(variant ? { variant } : {}), ...(href ? { href } : {}) };
 }
 
+function pickItemOptionals(row: Readonly<Record<string, unknown>>): Omit<CardListItem, "label"> {
+  const href = resolvePathHref(row);
+  const out: Record<string, string> = href ? { href } : {};
+  for (const key of ["meta", "description", "badge", "icon"] as const) {
+    const val = str(row[key]);
+    if (val) out[key] = val;
+  }
+  return out;
+}
+
 function parseItem(raw: unknown): CardListItem | undefined {
   const row = record(raw);
   const label = str(row?.label);
   if (!row || !label) return undefined;
-  const [href, meta, description, badge] = [resolvePathHref(row), str(row.meta), str(row.description), str(row.badge)];
-  const opt = {
-    ...(href ? { href } : {}),
-    ...(meta ? { meta } : {}),
-    ...(description ? { description } : {}),
-    ...(badge ? { badge } : {}),
-  };
-  return { label, ...opt };
+  return { label, ...pickItemOptionals(row) };
 }
 
 function parseRow(raw: unknown): CardRowItem | undefined {
