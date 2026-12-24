@@ -1,4 +1,10 @@
-import { targetHref, type ObjectRef, type UiComponentContext, type UiIntent } from "@madarch/contract-ui";
+import {
+  targetHref,
+  type ObjectRef,
+  type UiComponentContext,
+  type UiIntent,
+  type ViewSpec,
+} from "@madarch/contract-ui";
 import type { useEmbedData } from "./embed-view-data.ts";
 
 interface IntentCtx {
@@ -6,20 +12,28 @@ interface IntentCtx {
   readonly source: ObjectRef;
   readonly saveOpName?: string;
   readonly embed: ReturnType<typeof useEmbedData>;
-  readonly toggleAbout: () => void;
+  readonly aboutHref?: string | undefined;
+}
+
+function selectView(ref: ObjectRef, p: IntentCtx): void {
+  const found = p.embed.views.find((v) => v.ref.id === ref.id);
+  p.embed.patch({ active: ref, settings: found?.settings ?? {}, offset: 0 });
+}
+
+function saveAs(title: string, settings: ViewSpec, p: IntentCtx): void {
+  if (!p.saveOpName) return;
+  void p.context.invoke(p.saveOpName, { source: p.source, title, settings }, p.context.signal).then(p.embed.reload);
+}
+
+function openAbout(p: IntentCtx): void {
+  if (!p.aboutHref || typeof window === "undefined") return;
+  window.location.hash = p.aboutHref;
 }
 
 function handleViewIntent(event: UiIntent, p: IntentCtx): void {
-  if (event.kind === "select-view") {
-    const found = p.embed.views.find((v) => v.ref.id === event.ref.id);
-    p.embed.patch({ active: event.ref, settings: found?.settings ?? {}, offset: 0 });
-  } else if (event.kind === "save-as" && p.saveOpName) {
-    void p.context
-      .invoke(p.saveOpName, { source: p.source, title: event.title, settings: event.settings }, p.context.signal)
-      .then(p.embed.reload);
-  } else if (event.kind === "about") {
-    p.toggleAbout();
-  }
+  if (event.kind === "select-view") selectView(event.ref, p);
+  else if (event.kind === "save-as") saveAs(event.title, event.settings, p);
+  else if (event.kind === "about") openAbout(p);
 }
 
 function openRow(ref: ObjectRef): void {

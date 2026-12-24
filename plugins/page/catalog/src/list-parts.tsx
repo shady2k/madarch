@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import {
+  catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
   type UiChoiceMenuProps,
@@ -18,7 +19,7 @@ interface DirectoryProps {
   readonly entries: readonly CatalogEntry[];
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
   readonly admin: boolean;
-  readonly onInspect: (entry: CatalogEntry, trigger: HTMLElement) => void;
+  readonly onInspect: (entry: CatalogEntry) => void;
   readonly update: ReturnType<typeof usePluginUpdate>;
 }
 
@@ -50,6 +51,24 @@ function entryPin(context: UiComponentContext, entry: CatalogEntry): ReactElemen
   ) : null;
 }
 
+function entryAbout(p: DirectoryProps, entry: CatalogEntry, aboutHref: string | undefined) {
+  if (aboutHref) return { aboutHref };
+  return {
+    onAbout: () => {
+      p.onInspect(entry);
+    },
+  };
+}
+
+function enabledItem(p: DirectoryProps, entry: CatalogEntry, aboutHref: string | undefined) {
+  const pin = entryPin(p.context, entry);
+  return {
+    ...entryAbout(p, entry, aboutHref),
+    meta: entryCount(p.context, entry),
+    ...(pin ? { pin } : {}),
+  };
+}
+
 function directoryItem(
   p: DirectoryProps,
   entry: CatalogEntry,
@@ -57,21 +76,15 @@ function directoryItem(
 ): UiPluginDirectoryItem {
   const plugin = p.plugins.get(entry.pluginId);
   const href = entryHref(entry);
+  const aboutHref = catalogTypeLocation(p.context.pages, entry.listOp)?.typeHref;
+  const enabled = entry.enabled ? enabledItem(p, entry, aboutHref) : {};
   return {
     id: entry.listOp,
     label: entry.label,
     description: entry.about,
     testId: `catalog-row-${entry.prefix}`,
     ...(href ? { href } : {}),
-    ...(entry.enabled
-      ? {
-          onAbout: (trigger: HTMLButtonElement) => {
-            p.onInspect(entry, trigger);
-          },
-          meta: entryCount(p.context, entry),
-        }
-      : {}),
-    ...(entry.enabled ? { pin: entryPin(p.context, entry) } : {}),
+    ...enabled,
     ...(p.admin && plugin?.entity ? switchProps(plugin, entry.enabled, p.update.pending !== "", labels) : {}),
   };
 }
