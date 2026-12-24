@@ -43,6 +43,9 @@ function buildSchema(
     kind: ref.entityKind,
     titleField,
     fieldRules,
+    ...(Array.isArray(schemaRaw.key)
+      ? { keyFields: schemaRaw.key.filter((key): key is string => typeof key === "string") }
+      : {}),
     bodyFields,
     acceptsBlocks,
     ...presentationExtras(id.presentation),

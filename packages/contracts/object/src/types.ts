@@ -50,3 +50,9 @@ export interface ObjectPresentation {
   readonly navigationSourceField?: string;
   readonly layout?: ObjectLayout;
 }
+
+export interface RelationScope {
+  readonly origin: ObjectRef;
+  readonly key: string;
+  readonly direction: "in" | "out";
+}

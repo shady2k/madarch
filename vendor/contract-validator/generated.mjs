@@ -177378,7 +177378,7 @@ function validate568(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator365 = validate569;
-var schema432 = { additionalProperties: false, properties: { id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/70" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
+var schema432 = { additionalProperties: false, properties: { id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, relationScope: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, origin: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" } }, required: ["origin", "key", "direction"], type: "object" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/70" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
 var schema433 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/61" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/69" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
 var schema434 = { additionalProperties: false, properties: { field: { pattern: "\\S", type: "string" }, op: { enum: ["eq", "neq", "in", "contains", "is-empty", "not-empty"], type: "string" }, value: { $ref: "https://madarch.invalid/contract-definition/16" } }, required: ["op", "field"], type: "object" };
 function validate571(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -178720,7 +178720,7 @@ function validate569(data, { instancePath = "", parentData, parentDataProperty, 
       } else {
         const _errs1 = errors;
         for (const key0 of Object.keys(data)) {
-          if (!(key0 === "id" || key0 === "limit" || key0 === "offset" || key0 === "search" || key0 === "settings")) {
+          if (!(key0 === "id" || key0 === "limit" || key0 === "offset" || key0 === "relationScope" || key0 === "search" || key0 === "settings")) {
             validate569.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
             return false;
             break;
@@ -178770,229 +178770,366 @@ function validate569(data, { instancePath = "", parentData, parentDataProperty, 
                 var valid0 = true;
               }
               if (valid0) {
-                if (data.search !== undefined && func0.call(data, "search")) {
+                if (data.relationScope !== undefined && func0.call(data, "relationScope")) {
+                  let data3 = data.relationScope;
                   const _errs8 = errors;
-                  if (typeof data.search !== "string") {
-                    validate569.errors = [{ instancePath: instancePath + "/search", schemaPath: "#/properties/search/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                    return false;
+                  if (errors === _errs8) {
+                    if (data3 && typeof data3 == "object" && !Array.isArray(data3)) {
+                      let missing1;
+                      if ((data3.origin === undefined || !func0.call(data3, "origin")) && (missing1 = "origin") || (data3.key === undefined || !func0.call(data3, "key")) && (missing1 = "key") || (data3.direction === undefined || !func0.call(data3, "direction")) && (missing1 = "direction")) {
+                        validate569.errors = [{ instancePath: instancePath + "/relationScope", schemaPath: "#/properties/relationScope/required", keyword: "required", params: { missingProperty: missing1 }, message: "must have required property '" + missing1 + "'" }];
+                        return false;
+                      } else {
+                        const _errs10 = errors;
+                        for (const key1 of Object.keys(data3)) {
+                          if (!(key1 === "direction" || key1 === "key" || key1 === "origin")) {
+                            validate569.errors = [{ instancePath: instancePath + "/relationScope", schemaPath: "#/properties/relationScope/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" }];
+                            return false;
+                            break;
+                          }
+                        }
+                        if (_errs10 === errors) {
+                          if (data3.direction !== undefined && func0.call(data3, "direction")) {
+                            let data4 = data3.direction;
+                            const _errs11 = errors;
+                            if (typeof data4 !== "string") {
+                              validate569.errors = [{ instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                              return false;
+                            }
+                            if (!(data4 === "in" || data4 === "out")) {
+                              validate569.errors = [{ instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/enum", keyword: "enum", params: { allowedValues: schema432.properties.relationScope.properties.direction.enum }, message: "must be equal to one of the allowed values" }];
+                              return false;
+                            }
+                            var valid1 = _errs11 === errors;
+                          } else {
+                            var valid1 = true;
+                          }
+                          if (valid1) {
+                            if (data3.key !== undefined && func0.call(data3, "key")) {
+                              let data5 = data3.key;
+                              const _errs13 = errors;
+                              if (errors === _errs13) {
+                                if (typeof data5 === "string") {
+                                  if (!pattern0.test(data5)) {
+                                    validate569.errors = [{ instancePath: instancePath + "/relationScope/key", schemaPath: "#/properties/relationScope/properties/key/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                    return false;
+                                  }
+                                } else {
+                                  validate569.errors = [{ instancePath: instancePath + "/relationScope/key", schemaPath: "#/properties/relationScope/properties/key/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                  return false;
+                                }
+                              }
+                              var valid1 = _errs13 === errors;
+                            } else {
+                              var valid1 = true;
+                            }
+                            if (valid1) {
+                              if (data3.origin !== undefined && func0.call(data3, "origin")) {
+                                let data6 = data3.origin;
+                                const _errs15 = errors;
+                                if (errors === _errs15) {
+                                  if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
+                                    let missing2;
+                                    if ((data6.entityKind === undefined || !func0.call(data6, "entityKind")) && (missing2 = "entityKind") || (data6.id === undefined || !func0.call(data6, "id")) && (missing2 = "id")) {
+                                      validate569.errors = [{ instancePath: instancePath + "/relationScope/origin", schemaPath: "#/properties/relationScope/properties/origin/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
+                                      return false;
+                                    } else {
+                                      const _errs17 = errors;
+                                      for (const key2 of Object.keys(data6)) {
+                                        if (!(key2 === "entityKind" || key2 === "id")) {
+                                          validate569.errors = [{ instancePath: instancePath + "/relationScope/origin", schemaPath: "#/properties/relationScope/properties/origin/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
+                                          return false;
+                                          break;
+                                        }
+                                      }
+                                      if (_errs17 === errors) {
+                                        if (data6.entityKind !== undefined && func0.call(data6, "entityKind")) {
+                                          let data7 = data6.entityKind;
+                                          const _errs18 = errors;
+                                          if (errors === _errs18) {
+                                            if (typeof data7 === "string") {
+                                              if (!pattern0.test(data7)) {
+                                                validate569.errors = [{ instancePath: instancePath + "/relationScope/origin/entityKind", schemaPath: "#/properties/relationScope/properties/origin/properties/entityKind/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                return false;
+                                              }
+                                            } else {
+                                              validate569.errors = [{ instancePath: instancePath + "/relationScope/origin/entityKind", schemaPath: "#/properties/relationScope/properties/origin/properties/entityKind/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                              return false;
+                                            }
+                                          }
+                                          var valid2 = _errs18 === errors;
+                                        } else {
+                                          var valid2 = true;
+                                        }
+                                        if (valid2) {
+                                          if (data6.id !== undefined && func0.call(data6, "id")) {
+                                            let data8 = data6.id;
+                                            const _errs20 = errors;
+                                            if (errors === _errs20) {
+                                              if (typeof data8 === "string") {
+                                                if (!pattern0.test(data8)) {
+                                                  validate569.errors = [{ instancePath: instancePath + "/relationScope/origin/id", schemaPath: "#/properties/relationScope/properties/origin/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                  return false;
+                                                }
+                                              } else {
+                                                validate569.errors = [{ instancePath: instancePath + "/relationScope/origin/id", schemaPath: "#/properties/relationScope/properties/origin/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                return false;
+                                              }
+                                            }
+                                            var valid2 = _errs20 === errors;
+                                          } else {
+                                            var valid2 = true;
+                                          }
+                                        }
+                                      }
+                                    }
+                                  } else {
+                                    validate569.errors = [{ instancePath: instancePath + "/relationScope/origin", schemaPath: "#/properties/relationScope/properties/origin/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                    return false;
+                                  }
+                                }
+                                var valid1 = _errs15 === errors;
+                              } else {
+                                var valid1 = true;
+                              }
+                            }
+                          }
+                        }
+                      }
+                    } else {
+                      validate569.errors = [{ instancePath: instancePath + "/relationScope", schemaPath: "#/properties/relationScope/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                      return false;
+                    }
                   }
                   var valid0 = _errs8 === errors;
                 } else {
                   var valid0 = true;
                 }
                 if (valid0) {
-                  if (data.settings !== undefined && func0.call(data, "settings")) {
-                    let data4 = data.settings;
-                    const _errs10 = errors;
-                    if (errors === _errs10) {
-                      if (data4 && typeof data4 == "object" && !Array.isArray(data4)) {
-                        const _errs12 = errors;
-                        for (const key1 of Object.keys(data4)) {
-                          if (!(key1 === "columns" || key1 === "density" || key1 === "display" || key1 === "filter" || key1 === "groupBy" || key1 === "hiddenColumns" || key1 === "sort")) {
-                            validate569.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" }];
-                            return false;
-                            break;
-                          }
-                        }
-                        if (_errs12 === errors) {
-                          if (data4.columns !== undefined && func0.call(data4, "columns")) {
-                            let data5 = data4.columns;
-                            const _errs13 = errors;
-                            if (errors === _errs13) {
-                              if (Array.isArray(data5)) {
-                                var valid2 = true;
-                                const len0 = data5.length;
-                                for (let i0 = 0;i0 < len0; i0++) {
-                                  let data6 = data5[i0];
-                                  const _errs15 = errors;
-                                  if (errors === _errs15) {
-                                    if (typeof data6 === "string") {
-                                      if (!pattern0.test(data6)) {
-                                        validate569.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
-                                        return false;
-                                      }
-                                    } else {
-                                      validate569.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                      return false;
-                                    }
-                                  }
-                                  var valid2 = _errs15 === errors;
-                                  if (!valid2) {
-                                    break;
-                                  }
-                                }
-                              } else {
-                                validate569.errors = [{ instancePath: instancePath + "/settings/columns", schemaPath: "#/properties/settings/properties/columns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
-                                return false;
-                              }
+                  if (data.search !== undefined && func0.call(data, "search")) {
+                    const _errs22 = errors;
+                    if (typeof data.search !== "string") {
+                      validate569.errors = [{ instancePath: instancePath + "/search", schemaPath: "#/properties/search/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                      return false;
+                    }
+                    var valid0 = _errs22 === errors;
+                  } else {
+                    var valid0 = true;
+                  }
+                  if (valid0) {
+                    if (data.settings !== undefined && func0.call(data, "settings")) {
+                      let data10 = data.settings;
+                      const _errs24 = errors;
+                      if (errors === _errs24) {
+                        if (data10 && typeof data10 == "object" && !Array.isArray(data10)) {
+                          const _errs26 = errors;
+                          for (const key3 of Object.keys(data10)) {
+                            if (!(key3 === "columns" || key3 === "density" || key3 === "display" || key3 === "filter" || key3 === "groupBy" || key3 === "hiddenColumns" || key3 === "sort")) {
+                              validate569.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" }];
+                              return false;
+                              break;
                             }
-                            var valid1 = _errs13 === errors;
-                          } else {
-                            var valid1 = true;
                           }
-                          if (valid1) {
-                            if (data4.density !== undefined && func0.call(data4, "density")) {
-                              let data7 = data4.density;
-                              const _errs17 = errors;
-                              if (typeof data7 !== "string") {
-                                validate569.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                return false;
-                              }
-                              if (!(data7 === "normal" || data7 === "compact")) {
-                                validate569.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema432.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" }];
-                                return false;
-                              }
-                              var valid1 = _errs17 === errors;
-                            } else {
-                              var valid1 = true;
-                            }
-                            if (valid1) {
-                              if (data4.display !== undefined && func0.call(data4, "display")) {
-                                let data8 = data4.display;
-                                const _errs19 = errors;
-                                if (typeof data8 !== "string") {
-                                  validate569.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                  return false;
-                                }
-                                if (!(data8 === "table" || data8 === "board" || data8 === "tree")) {
-                                  validate569.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema432.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" }];
-                                  return false;
-                                }
-                                var valid1 = _errs19 === errors;
-                              } else {
-                                var valid1 = true;
-                              }
-                              if (valid1) {
-                                if (data4.filter !== undefined && func0.call(data4, "filter")) {
-                                  const _errs21 = errors;
-                                  if (!validate570(data4.filter, { instancePath: instancePath + "/settings/filter", parentData: data4, parentDataProperty: "filter", rootData })) {
-                                    vErrors = vErrors === null ? validate570.errors : vErrors.concat(validate570.errors);
-                                    errors = vErrors.length;
-                                  }
-                                  var valid1 = _errs21 === errors;
-                                } else {
-                                  var valid1 = true;
-                                }
-                                if (valid1) {
-                                  if (data4.groupBy !== undefined && func0.call(data4, "groupBy")) {
-                                    let data10 = data4.groupBy;
-                                    const _errs22 = errors;
-                                    if (errors === _errs22) {
-                                      if (typeof data10 === "string") {
-                                        if (!pattern0.test(data10)) {
-                                          validate569.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                          if (_errs26 === errors) {
+                            if (data10.columns !== undefined && func0.call(data10, "columns")) {
+                              let data11 = data10.columns;
+                              const _errs27 = errors;
+                              if (errors === _errs27) {
+                                if (Array.isArray(data11)) {
+                                  var valid4 = true;
+                                  const len0 = data11.length;
+                                  for (let i0 = 0;i0 < len0; i0++) {
+                                    let data12 = data11[i0];
+                                    const _errs29 = errors;
+                                    if (errors === _errs29) {
+                                      if (typeof data12 === "string") {
+                                        if (!pattern0.test(data12)) {
+                                          validate569.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                                           return false;
                                         }
                                       } else {
-                                        validate569.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                        validate569.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                         return false;
                                       }
                                     }
-                                    var valid1 = _errs22 === errors;
-                                  } else {
-                                    var valid1 = true;
+                                    var valid4 = _errs29 === errors;
+                                    if (!valid4) {
+                                      break;
+                                    }
                                   }
-                                  if (valid1) {
-                                    if (data4.hiddenColumns !== undefined && func0.call(data4, "hiddenColumns")) {
-                                      let data11 = data4.hiddenColumns;
-                                      const _errs24 = errors;
-                                      if (errors === _errs24) {
-                                        if (Array.isArray(data11)) {
-                                          var valid3 = true;
-                                          const len1 = data11.length;
-                                          for (let i1 = 0;i1 < len1; i1++) {
-                                            let data12 = data11[i1];
-                                            const _errs26 = errors;
-                                            if (errors === _errs26) {
-                                              if (typeof data12 === "string") {
-                                                if (!pattern0.test(data12)) {
-                                                  validate569.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
-                                                  return false;
-                                                }
-                                              } else {
-                                                validate569.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                return false;
-                                              }
-                                            }
-                                            var valid3 = _errs26 === errors;
-                                            if (!valid3) {
-                                              break;
-                                            }
+                                } else {
+                                  validate569.errors = [{ instancePath: instancePath + "/settings/columns", schemaPath: "#/properties/settings/properties/columns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
+                                  return false;
+                                }
+                              }
+                              var valid3 = _errs27 === errors;
+                            } else {
+                              var valid3 = true;
+                            }
+                            if (valid3) {
+                              if (data10.density !== undefined && func0.call(data10, "density")) {
+                                let data13 = data10.density;
+                                const _errs31 = errors;
+                                if (typeof data13 !== "string") {
+                                  validate569.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                  return false;
+                                }
+                                if (!(data13 === "normal" || data13 === "compact")) {
+                                  validate569.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema432.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" }];
+                                  return false;
+                                }
+                                var valid3 = _errs31 === errors;
+                              } else {
+                                var valid3 = true;
+                              }
+                              if (valid3) {
+                                if (data10.display !== undefined && func0.call(data10, "display")) {
+                                  let data14 = data10.display;
+                                  const _errs33 = errors;
+                                  if (typeof data14 !== "string") {
+                                    validate569.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                    return false;
+                                  }
+                                  if (!(data14 === "table" || data14 === "board" || data14 === "tree")) {
+                                    validate569.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema432.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" }];
+                                    return false;
+                                  }
+                                  var valid3 = _errs33 === errors;
+                                } else {
+                                  var valid3 = true;
+                                }
+                                if (valid3) {
+                                  if (data10.filter !== undefined && func0.call(data10, "filter")) {
+                                    const _errs35 = errors;
+                                    if (!validate570(data10.filter, { instancePath: instancePath + "/settings/filter", parentData: data10, parentDataProperty: "filter", rootData })) {
+                                      vErrors = vErrors === null ? validate570.errors : vErrors.concat(validate570.errors);
+                                      errors = vErrors.length;
+                                    }
+                                    var valid3 = _errs35 === errors;
+                                  } else {
+                                    var valid3 = true;
+                                  }
+                                  if (valid3) {
+                                    if (data10.groupBy !== undefined && func0.call(data10, "groupBy")) {
+                                      let data16 = data10.groupBy;
+                                      const _errs36 = errors;
+                                      if (errors === _errs36) {
+                                        if (typeof data16 === "string") {
+                                          if (!pattern0.test(data16)) {
+                                            validate569.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                            return false;
                                           }
                                         } else {
-                                          validate569.errors = [{ instancePath: instancePath + "/settings/hiddenColumns", schemaPath: "#/properties/settings/properties/hiddenColumns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
+                                          validate569.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                           return false;
                                         }
                                       }
-                                      var valid1 = _errs24 === errors;
+                                      var valid3 = _errs36 === errors;
                                     } else {
-                                      var valid1 = true;
+                                      var valid3 = true;
                                     }
-                                    if (valid1) {
-                                      if (data4.sort !== undefined && func0.call(data4, "sort")) {
-                                        let data13 = data4.sort;
-                                        const _errs28 = errors;
-                                        if (errors === _errs28) {
-                                          if (data13 && typeof data13 == "object" && !Array.isArray(data13)) {
-                                            let missing1;
-                                            if ((data13.field === undefined || !func0.call(data13, "field")) && (missing1 = "field") || (data13.direction === undefined || !func0.call(data13, "direction")) && (missing1 = "direction")) {
-                                              validate569.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/required", keyword: "required", params: { missingProperty: missing1 }, message: "must have required property '" + missing1 + "'" }];
-                                              return false;
-                                            } else {
-                                              const _errs30 = errors;
-                                              for (const key2 of Object.keys(data13)) {
-                                                if (!(key2 === "direction" || key2 === "field")) {
-                                                  validate569.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
+                                    if (valid3) {
+                                      if (data10.hiddenColumns !== undefined && func0.call(data10, "hiddenColumns")) {
+                                        let data17 = data10.hiddenColumns;
+                                        const _errs38 = errors;
+                                        if (errors === _errs38) {
+                                          if (Array.isArray(data17)) {
+                                            var valid5 = true;
+                                            const len1 = data17.length;
+                                            for (let i1 = 0;i1 < len1; i1++) {
+                                              let data18 = data17[i1];
+                                              const _errs40 = errors;
+                                              if (errors === _errs40) {
+                                                if (typeof data18 === "string") {
+                                                  if (!pattern0.test(data18)) {
+                                                    validate569.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                    return false;
+                                                  }
+                                                } else {
+                                                  validate569.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                   return false;
-                                                  break;
                                                 }
                                               }
-                                              if (_errs30 === errors) {
-                                                if (data13.direction !== undefined && func0.call(data13, "direction")) {
-                                                  let data14 = data13.direction;
-                                                  const _errs31 = errors;
-                                                  if (typeof data14 !== "string") {
-                                                    validate569.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                    return false;
-                                                  }
-                                                  if (!(data14 === "asc" || data14 === "desc")) {
-                                                    validate569.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema432.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" }];
-                                                    return false;
-                                                  }
-                                                  var valid4 = _errs31 === errors;
-                                                } else {
-                                                  var valid4 = true;
-                                                }
-                                                if (valid4) {
-                                                  if (data13.field !== undefined && func0.call(data13, "field")) {
-                                                    let data15 = data13.field;
-                                                    const _errs33 = errors;
-                                                    if (errors === _errs33) {
-                                                      if (typeof data15 === "string") {
-                                                        if (!pattern0.test(data15)) {
-                                                          validate569.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
-                                                          return false;
-                                                        }
-                                                      } else {
-                                                        validate569.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                        return false;
-                                                      }
-                                                    }
-                                                    var valid4 = _errs33 === errors;
-                                                  } else {
-                                                    var valid4 = true;
-                                                  }
-                                                }
+                                              var valid5 = _errs40 === errors;
+                                              if (!valid5) {
+                                                break;
                                               }
                                             }
                                           } else {
-                                            validate569.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                            validate569.errors = [{ instancePath: instancePath + "/settings/hiddenColumns", schemaPath: "#/properties/settings/properties/hiddenColumns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
                                             return false;
                                           }
                                         }
-                                        var valid1 = _errs28 === errors;
+                                        var valid3 = _errs38 === errors;
                                       } else {
-                                        var valid1 = true;
+                                        var valid3 = true;
+                                      }
+                                      if (valid3) {
+                                        if (data10.sort !== undefined && func0.call(data10, "sort")) {
+                                          let data19 = data10.sort;
+                                          const _errs42 = errors;
+                                          if (errors === _errs42) {
+                                            if (data19 && typeof data19 == "object" && !Array.isArray(data19)) {
+                                              let missing3;
+                                              if ((data19.field === undefined || !func0.call(data19, "field")) && (missing3 = "field") || (data19.direction === undefined || !func0.call(data19, "direction")) && (missing3 = "direction")) {
+                                                validate569.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/required", keyword: "required", params: { missingProperty: missing3 }, message: "must have required property '" + missing3 + "'" }];
+                                                return false;
+                                              } else {
+                                                const _errs44 = errors;
+                                                for (const key4 of Object.keys(data19)) {
+                                                  if (!(key4 === "direction" || key4 === "field")) {
+                                                    validate569.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" }];
+                                                    return false;
+                                                    break;
+                                                  }
+                                                }
+                                                if (_errs44 === errors) {
+                                                  if (data19.direction !== undefined && func0.call(data19, "direction")) {
+                                                    let data20 = data19.direction;
+                                                    const _errs45 = errors;
+                                                    if (typeof data20 !== "string") {
+                                                      validate569.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                      return false;
+                                                    }
+                                                    if (!(data20 === "asc" || data20 === "desc")) {
+                                                      validate569.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema432.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" }];
+                                                      return false;
+                                                    }
+                                                    var valid6 = _errs45 === errors;
+                                                  } else {
+                                                    var valid6 = true;
+                                                  }
+                                                  if (valid6) {
+                                                    if (data19.field !== undefined && func0.call(data19, "field")) {
+                                                      let data21 = data19.field;
+                                                      const _errs47 = errors;
+                                                      if (errors === _errs47) {
+                                                        if (typeof data21 === "string") {
+                                                          if (!pattern0.test(data21)) {
+                                                            validate569.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                            return false;
+                                                          }
+                                                        } else {
+                                                          validate569.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                          return false;
+                                                        }
+                                                      }
+                                                      var valid6 = _errs47 === errors;
+                                                    } else {
+                                                      var valid6 = true;
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            } else {
+                                              validate569.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                              return false;
+                                            }
+                                          }
+                                          var valid3 = _errs42 === errors;
+                                        } else {
+                                          var valid3 = true;
+                                        }
                                       }
                                     }
                                   }
@@ -179000,15 +179137,15 @@ function validate569(data, { instancePath = "", parentData, parentDataProperty, 
                               }
                             }
                           }
+                        } else {
+                          validate569.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                          return false;
                         }
-                      } else {
-                        validate569.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                        return false;
                       }
+                      var valid0 = _errs24 === errors;
+                    } else {
+                      var valid0 = true;
                     }
-                    var valid0 = _errs10 === errors;
-                  } else {
-                    var valid0 = true;
                   }
                 }
               }
@@ -179071,7 +179208,7 @@ function validate600(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator367 = validate601;
-var schema444 = { additionalProperties: false, properties: { contextRef: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" }, id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/70" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
+var schema444 = { additionalProperties: false, properties: { contextRef: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" }, id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, relationScope: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, origin: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" } }, required: ["origin", "key", "direction"], type: "object" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/70" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
 function validate601(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -179084,7 +179221,7 @@ function validate601(data, { instancePath = "", parentData, parentDataProperty, 
       } else {
         const _errs1 = errors;
         for (const key0 of Object.keys(data)) {
-          if (!(key0 === "contextRef" || key0 === "id" || key0 === "limit" || key0 === "offset" || key0 === "search" || key0 === "settings")) {
+          if (!(key0 === "contextRef" || key0 === "id" || key0 === "limit" || key0 === "offset" || key0 === "relationScope" || key0 === "search" || key0 === "settings")) {
             validate601.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
             return false;
             break;
@@ -179203,229 +179340,366 @@ function validate601(data, { instancePath = "", parentData, parentDataProperty, 
                   var valid0 = true;
                 }
                 if (valid0) {
-                  if (data.search !== undefined && func0.call(data, "search")) {
+                  if (data.relationScope !== undefined && func0.call(data, "relationScope")) {
+                    let data6 = data.relationScope;
                     const _errs15 = errors;
-                    if (typeof data.search !== "string") {
-                      validate601.errors = [{ instancePath: instancePath + "/search", schemaPath: "#/properties/search/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                      return false;
+                    if (errors === _errs15) {
+                      if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
+                        let missing2;
+                        if ((data6.origin === undefined || !func0.call(data6, "origin")) && (missing2 = "origin") || (data6.key === undefined || !func0.call(data6, "key")) && (missing2 = "key") || (data6.direction === undefined || !func0.call(data6, "direction")) && (missing2 = "direction")) {
+                          validate601.errors = [{ instancePath: instancePath + "/relationScope", schemaPath: "#/properties/relationScope/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
+                          return false;
+                        } else {
+                          const _errs17 = errors;
+                          for (const key2 of Object.keys(data6)) {
+                            if (!(key2 === "direction" || key2 === "key" || key2 === "origin")) {
+                              validate601.errors = [{ instancePath: instancePath + "/relationScope", schemaPath: "#/properties/relationScope/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
+                              return false;
+                              break;
+                            }
+                          }
+                          if (_errs17 === errors) {
+                            if (data6.direction !== undefined && func0.call(data6, "direction")) {
+                              let data7 = data6.direction;
+                              const _errs18 = errors;
+                              if (typeof data7 !== "string") {
+                                validate601.errors = [{ instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                return false;
+                              }
+                              if (!(data7 === "in" || data7 === "out")) {
+                                validate601.errors = [{ instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/enum", keyword: "enum", params: { allowedValues: schema444.properties.relationScope.properties.direction.enum }, message: "must be equal to one of the allowed values" }];
+                                return false;
+                              }
+                              var valid2 = _errs18 === errors;
+                            } else {
+                              var valid2 = true;
+                            }
+                            if (valid2) {
+                              if (data6.key !== undefined && func0.call(data6, "key")) {
+                                let data8 = data6.key;
+                                const _errs20 = errors;
+                                if (errors === _errs20) {
+                                  if (typeof data8 === "string") {
+                                    if (!pattern0.test(data8)) {
+                                      validate601.errors = [{ instancePath: instancePath + "/relationScope/key", schemaPath: "#/properties/relationScope/properties/key/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                      return false;
+                                    }
+                                  } else {
+                                    validate601.errors = [{ instancePath: instancePath + "/relationScope/key", schemaPath: "#/properties/relationScope/properties/key/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                    return false;
+                                  }
+                                }
+                                var valid2 = _errs20 === errors;
+                              } else {
+                                var valid2 = true;
+                              }
+                              if (valid2) {
+                                if (data6.origin !== undefined && func0.call(data6, "origin")) {
+                                  let data9 = data6.origin;
+                                  const _errs22 = errors;
+                                  if (errors === _errs22) {
+                                    if (data9 && typeof data9 == "object" && !Array.isArray(data9)) {
+                                      let missing3;
+                                      if ((data9.entityKind === undefined || !func0.call(data9, "entityKind")) && (missing3 = "entityKind") || (data9.id === undefined || !func0.call(data9, "id")) && (missing3 = "id")) {
+                                        validate601.errors = [{ instancePath: instancePath + "/relationScope/origin", schemaPath: "#/properties/relationScope/properties/origin/required", keyword: "required", params: { missingProperty: missing3 }, message: "must have required property '" + missing3 + "'" }];
+                                        return false;
+                                      } else {
+                                        const _errs24 = errors;
+                                        for (const key3 of Object.keys(data9)) {
+                                          if (!(key3 === "entityKind" || key3 === "id")) {
+                                            validate601.errors = [{ instancePath: instancePath + "/relationScope/origin", schemaPath: "#/properties/relationScope/properties/origin/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" }];
+                                            return false;
+                                            break;
+                                          }
+                                        }
+                                        if (_errs24 === errors) {
+                                          if (data9.entityKind !== undefined && func0.call(data9, "entityKind")) {
+                                            let data10 = data9.entityKind;
+                                            const _errs25 = errors;
+                                            if (errors === _errs25) {
+                                              if (typeof data10 === "string") {
+                                                if (!pattern0.test(data10)) {
+                                                  validate601.errors = [{ instancePath: instancePath + "/relationScope/origin/entityKind", schemaPath: "#/properties/relationScope/properties/origin/properties/entityKind/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                  return false;
+                                                }
+                                              } else {
+                                                validate601.errors = [{ instancePath: instancePath + "/relationScope/origin/entityKind", schemaPath: "#/properties/relationScope/properties/origin/properties/entityKind/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                return false;
+                                              }
+                                            }
+                                            var valid3 = _errs25 === errors;
+                                          } else {
+                                            var valid3 = true;
+                                          }
+                                          if (valid3) {
+                                            if (data9.id !== undefined && func0.call(data9, "id")) {
+                                              let data11 = data9.id;
+                                              const _errs27 = errors;
+                                              if (errors === _errs27) {
+                                                if (typeof data11 === "string") {
+                                                  if (!pattern0.test(data11)) {
+                                                    validate601.errors = [{ instancePath: instancePath + "/relationScope/origin/id", schemaPath: "#/properties/relationScope/properties/origin/properties/id/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                    return false;
+                                                  }
+                                                } else {
+                                                  validate601.errors = [{ instancePath: instancePath + "/relationScope/origin/id", schemaPath: "#/properties/relationScope/properties/origin/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                  return false;
+                                                }
+                                              }
+                                              var valid3 = _errs27 === errors;
+                                            } else {
+                                              var valid3 = true;
+                                            }
+                                          }
+                                        }
+                                      }
+                                    } else {
+                                      validate601.errors = [{ instancePath: instancePath + "/relationScope/origin", schemaPath: "#/properties/relationScope/properties/origin/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                      return false;
+                                    }
+                                  }
+                                  var valid2 = _errs22 === errors;
+                                } else {
+                                  var valid2 = true;
+                                }
+                              }
+                            }
+                          }
+                        }
+                      } else {
+                        validate601.errors = [{ instancePath: instancePath + "/relationScope", schemaPath: "#/properties/relationScope/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                        return false;
+                      }
                     }
                     var valid0 = _errs15 === errors;
                   } else {
                     var valid0 = true;
                   }
                   if (valid0) {
-                    if (data.settings !== undefined && func0.call(data, "settings")) {
-                      let data7 = data.settings;
-                      const _errs17 = errors;
-                      if (errors === _errs17) {
-                        if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
-                          const _errs19 = errors;
-                          for (const key2 of Object.keys(data7)) {
-                            if (!(key2 === "columns" || key2 === "density" || key2 === "display" || key2 === "filter" || key2 === "groupBy" || key2 === "hiddenColumns" || key2 === "sort")) {
-                              validate601.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
-                              return false;
-                              break;
-                            }
-                          }
-                          if (_errs19 === errors) {
-                            if (data7.columns !== undefined && func0.call(data7, "columns")) {
-                              let data8 = data7.columns;
-                              const _errs20 = errors;
-                              if (errors === _errs20) {
-                                if (Array.isArray(data8)) {
-                                  var valid3 = true;
-                                  const len0 = data8.length;
-                                  for (let i0 = 0;i0 < len0; i0++) {
-                                    let data9 = data8[i0];
-                                    const _errs22 = errors;
-                                    if (errors === _errs22) {
-                                      if (typeof data9 === "string") {
-                                        if (!pattern0.test(data9)) {
-                                          validate601.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
-                                          return false;
-                                        }
-                                      } else {
-                                        validate601.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                        return false;
-                                      }
-                                    }
-                                    var valid3 = _errs22 === errors;
-                                    if (!valid3) {
-                                      break;
-                                    }
-                                  }
-                                } else {
-                                  validate601.errors = [{ instancePath: instancePath + "/settings/columns", schemaPath: "#/properties/settings/properties/columns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
-                                  return false;
-                                }
+                    if (data.search !== undefined && func0.call(data, "search")) {
+                      const _errs29 = errors;
+                      if (typeof data.search !== "string") {
+                        validate601.errors = [{ instancePath: instancePath + "/search", schemaPath: "#/properties/search/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                        return false;
+                      }
+                      var valid0 = _errs29 === errors;
+                    } else {
+                      var valid0 = true;
+                    }
+                    if (valid0) {
+                      if (data.settings !== undefined && func0.call(data, "settings")) {
+                        let data13 = data.settings;
+                        const _errs31 = errors;
+                        if (errors === _errs31) {
+                          if (data13 && typeof data13 == "object" && !Array.isArray(data13)) {
+                            const _errs33 = errors;
+                            for (const key4 of Object.keys(data13)) {
+                              if (!(key4 === "columns" || key4 === "density" || key4 === "display" || key4 === "filter" || key4 === "groupBy" || key4 === "hiddenColumns" || key4 === "sort")) {
+                                validate601.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" }];
+                                return false;
+                                break;
                               }
-                              var valid2 = _errs20 === errors;
-                            } else {
-                              var valid2 = true;
                             }
-                            if (valid2) {
-                              if (data7.density !== undefined && func0.call(data7, "density")) {
-                                let data10 = data7.density;
-                                const _errs24 = errors;
-                                if (typeof data10 !== "string") {
-                                  validate601.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                  return false;
-                                }
-                                if (!(data10 === "normal" || data10 === "compact")) {
-                                  validate601.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema444.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" }];
-                                  return false;
-                                }
-                                var valid2 = _errs24 === errors;
-                              } else {
-                                var valid2 = true;
-                              }
-                              if (valid2) {
-                                if (data7.display !== undefined && func0.call(data7, "display")) {
-                                  let data11 = data7.display;
-                                  const _errs26 = errors;
-                                  if (typeof data11 !== "string") {
-                                    validate601.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                    return false;
-                                  }
-                                  if (!(data11 === "table" || data11 === "board" || data11 === "tree")) {
-                                    validate601.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema444.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" }];
-                                    return false;
-                                  }
-                                  var valid2 = _errs26 === errors;
-                                } else {
-                                  var valid2 = true;
-                                }
-                                if (valid2) {
-                                  if (data7.filter !== undefined && func0.call(data7, "filter")) {
-                                    const _errs28 = errors;
-                                    if (!validate570(data7.filter, { instancePath: instancePath + "/settings/filter", parentData: data7, parentDataProperty: "filter", rootData })) {
-                                      vErrors = vErrors === null ? validate570.errors : vErrors.concat(validate570.errors);
-                                      errors = vErrors.length;
-                                    }
-                                    var valid2 = _errs28 === errors;
-                                  } else {
-                                    var valid2 = true;
-                                  }
-                                  if (valid2) {
-                                    if (data7.groupBy !== undefined && func0.call(data7, "groupBy")) {
-                                      let data13 = data7.groupBy;
-                                      const _errs29 = errors;
-                                      if (errors === _errs29) {
-                                        if (typeof data13 === "string") {
-                                          if (!pattern0.test(data13)) {
-                                            validate601.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                            if (_errs33 === errors) {
+                              if (data13.columns !== undefined && func0.call(data13, "columns")) {
+                                let data14 = data13.columns;
+                                const _errs34 = errors;
+                                if (errors === _errs34) {
+                                  if (Array.isArray(data14)) {
+                                    var valid5 = true;
+                                    const len0 = data14.length;
+                                    for (let i0 = 0;i0 < len0; i0++) {
+                                      let data15 = data14[i0];
+                                      const _errs36 = errors;
+                                      if (errors === _errs36) {
+                                        if (typeof data15 === "string") {
+                                          if (!pattern0.test(data15)) {
+                                            validate601.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
                                             return false;
                                           }
                                         } else {
-                                          validate601.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                          validate601.errors = [{ instancePath: instancePath + "/settings/columns/" + i0, schemaPath: "#/properties/settings/properties/columns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                           return false;
                                         }
                                       }
-                                      var valid2 = _errs29 === errors;
-                                    } else {
-                                      var valid2 = true;
+                                      var valid5 = _errs36 === errors;
+                                      if (!valid5) {
+                                        break;
+                                      }
                                     }
-                                    if (valid2) {
-                                      if (data7.hiddenColumns !== undefined && func0.call(data7, "hiddenColumns")) {
-                                        let data14 = data7.hiddenColumns;
-                                        const _errs31 = errors;
-                                        if (errors === _errs31) {
-                                          if (Array.isArray(data14)) {
-                                            var valid4 = true;
-                                            const len1 = data14.length;
-                                            for (let i1 = 0;i1 < len1; i1++) {
-                                              let data15 = data14[i1];
-                                              const _errs33 = errors;
-                                              if (errors === _errs33) {
-                                                if (typeof data15 === "string") {
-                                                  if (!pattern0.test(data15)) {
-                                                    validate601.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
-                                                    return false;
-                                                  }
-                                                } else {
-                                                  validate601.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                  return false;
-                                                }
-                                              }
-                                              var valid4 = _errs33 === errors;
-                                              if (!valid4) {
-                                                break;
-                                              }
+                                  } else {
+                                    validate601.errors = [{ instancePath: instancePath + "/settings/columns", schemaPath: "#/properties/settings/properties/columns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
+                                    return false;
+                                  }
+                                }
+                                var valid4 = _errs34 === errors;
+                              } else {
+                                var valid4 = true;
+                              }
+                              if (valid4) {
+                                if (data13.density !== undefined && func0.call(data13, "density")) {
+                                  let data16 = data13.density;
+                                  const _errs38 = errors;
+                                  if (typeof data16 !== "string") {
+                                    validate601.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                    return false;
+                                  }
+                                  if (!(data16 === "normal" || data16 === "compact")) {
+                                    validate601.errors = [{ instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema444.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" }];
+                                    return false;
+                                  }
+                                  var valid4 = _errs38 === errors;
+                                } else {
+                                  var valid4 = true;
+                                }
+                                if (valid4) {
+                                  if (data13.display !== undefined && func0.call(data13, "display")) {
+                                    let data17 = data13.display;
+                                    const _errs40 = errors;
+                                    if (typeof data17 !== "string") {
+                                      validate601.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                      return false;
+                                    }
+                                    if (!(data17 === "table" || data17 === "board" || data17 === "tree")) {
+                                      validate601.errors = [{ instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema444.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" }];
+                                      return false;
+                                    }
+                                    var valid4 = _errs40 === errors;
+                                  } else {
+                                    var valid4 = true;
+                                  }
+                                  if (valid4) {
+                                    if (data13.filter !== undefined && func0.call(data13, "filter")) {
+                                      const _errs42 = errors;
+                                      if (!validate570(data13.filter, { instancePath: instancePath + "/settings/filter", parentData: data13, parentDataProperty: "filter", rootData })) {
+                                        vErrors = vErrors === null ? validate570.errors : vErrors.concat(validate570.errors);
+                                        errors = vErrors.length;
+                                      }
+                                      var valid4 = _errs42 === errors;
+                                    } else {
+                                      var valid4 = true;
+                                    }
+                                    if (valid4) {
+                                      if (data13.groupBy !== undefined && func0.call(data13, "groupBy")) {
+                                        let data19 = data13.groupBy;
+                                        const _errs43 = errors;
+                                        if (errors === _errs43) {
+                                          if (typeof data19 === "string") {
+                                            if (!pattern0.test(data19)) {
+                                              validate601.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                              return false;
                                             }
                                           } else {
-                                            validate601.errors = [{ instancePath: instancePath + "/settings/hiddenColumns", schemaPath: "#/properties/settings/properties/hiddenColumns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
+                                            validate601.errors = [{ instancePath: instancePath + "/settings/groupBy", schemaPath: "#/properties/settings/properties/groupBy/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                             return false;
                                           }
                                         }
-                                        var valid2 = _errs31 === errors;
+                                        var valid4 = _errs43 === errors;
                                       } else {
-                                        var valid2 = true;
+                                        var valid4 = true;
                                       }
-                                      if (valid2) {
-                                        if (data7.sort !== undefined && func0.call(data7, "sort")) {
-                                          let data16 = data7.sort;
-                                          const _errs35 = errors;
-                                          if (errors === _errs35) {
-                                            if (data16 && typeof data16 == "object" && !Array.isArray(data16)) {
-                                              let missing2;
-                                              if ((data16.field === undefined || !func0.call(data16, "field")) && (missing2 = "field") || (data16.direction === undefined || !func0.call(data16, "direction")) && (missing2 = "direction")) {
-                                                validate601.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/required", keyword: "required", params: { missingProperty: missing2 }, message: "must have required property '" + missing2 + "'" }];
-                                                return false;
-                                              } else {
-                                                const _errs37 = errors;
-                                                for (const key3 of Object.keys(data16)) {
-                                                  if (!(key3 === "direction" || key3 === "field")) {
-                                                    validate601.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" }];
+                                      if (valid4) {
+                                        if (data13.hiddenColumns !== undefined && func0.call(data13, "hiddenColumns")) {
+                                          let data20 = data13.hiddenColumns;
+                                          const _errs45 = errors;
+                                          if (errors === _errs45) {
+                                            if (Array.isArray(data20)) {
+                                              var valid6 = true;
+                                              const len1 = data20.length;
+                                              for (let i1 = 0;i1 < len1; i1++) {
+                                                let data21 = data20[i1];
+                                                const _errs47 = errors;
+                                                if (errors === _errs47) {
+                                                  if (typeof data21 === "string") {
+                                                    if (!pattern0.test(data21)) {
+                                                      validate601.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                      return false;
+                                                    }
+                                                  } else {
+                                                    validate601.errors = [{ instancePath: instancePath + "/settings/hiddenColumns/" + i1, schemaPath: "#/properties/settings/properties/hiddenColumns/items/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                     return false;
-                                                    break;
                                                   }
                                                 }
-                                                if (_errs37 === errors) {
-                                                  if (data16.direction !== undefined && func0.call(data16, "direction")) {
-                                                    let data17 = data16.direction;
-                                                    const _errs38 = errors;
-                                                    if (typeof data17 !== "string") {
-                                                      validate601.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                      return false;
-                                                    }
-                                                    if (!(data17 === "asc" || data17 === "desc")) {
-                                                      validate601.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema444.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" }];
-                                                      return false;
-                                                    }
-                                                    var valid5 = _errs38 === errors;
-                                                  } else {
-                                                    var valid5 = true;
-                                                  }
-                                                  if (valid5) {
-                                                    if (data16.field !== undefined && func0.call(data16, "field")) {
-                                                      let data18 = data16.field;
-                                                      const _errs40 = errors;
-                                                      if (errors === _errs40) {
-                                                        if (typeof data18 === "string") {
-                                                          if (!pattern0.test(data18)) {
-                                                            validate601.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
-                                                            return false;
-                                                          }
-                                                        } else {
-                                                          validate601.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                          return false;
-                                                        }
-                                                      }
-                                                      var valid5 = _errs40 === errors;
-                                                    } else {
-                                                      var valid5 = true;
-                                                    }
-                                                  }
+                                                var valid6 = _errs47 === errors;
+                                                if (!valid6) {
+                                                  break;
                                                 }
                                               }
                                             } else {
-                                              validate601.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                              validate601.errors = [{ instancePath: instancePath + "/settings/hiddenColumns", schemaPath: "#/properties/settings/properties/hiddenColumns/type", keyword: "type", params: { type: "array" }, message: "must be array" }];
                                               return false;
                                             }
                                           }
-                                          var valid2 = _errs35 === errors;
+                                          var valid4 = _errs45 === errors;
                                         } else {
-                                          var valid2 = true;
+                                          var valid4 = true;
+                                        }
+                                        if (valid4) {
+                                          if (data13.sort !== undefined && func0.call(data13, "sort")) {
+                                            let data22 = data13.sort;
+                                            const _errs49 = errors;
+                                            if (errors === _errs49) {
+                                              if (data22 && typeof data22 == "object" && !Array.isArray(data22)) {
+                                                let missing4;
+                                                if ((data22.field === undefined || !func0.call(data22, "field")) && (missing4 = "field") || (data22.direction === undefined || !func0.call(data22, "direction")) && (missing4 = "direction")) {
+                                                  validate601.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/required", keyword: "required", params: { missingProperty: missing4 }, message: "must have required property '" + missing4 + "'" }];
+                                                  return false;
+                                                } else {
+                                                  const _errs51 = errors;
+                                                  for (const key5 of Object.keys(data22)) {
+                                                    if (!(key5 === "direction" || key5 === "field")) {
+                                                      validate601.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key5 }, message: "must NOT have additional properties" }];
+                                                      return false;
+                                                      break;
+                                                    }
+                                                  }
+                                                  if (_errs51 === errors) {
+                                                    if (data22.direction !== undefined && func0.call(data22, "direction")) {
+                                                      let data23 = data22.direction;
+                                                      const _errs52 = errors;
+                                                      if (typeof data23 !== "string") {
+                                                        validate601.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                        return false;
+                                                      }
+                                                      if (!(data23 === "asc" || data23 === "desc")) {
+                                                        validate601.errors = [{ instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema444.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" }];
+                                                        return false;
+                                                      }
+                                                      var valid7 = _errs52 === errors;
+                                                    } else {
+                                                      var valid7 = true;
+                                                    }
+                                                    if (valid7) {
+                                                      if (data22.field !== undefined && func0.call(data22, "field")) {
+                                                        let data24 = data22.field;
+                                                        const _errs54 = errors;
+                                                        if (errors === _errs54) {
+                                                          if (typeof data24 === "string") {
+                                                            if (!pattern0.test(data24)) {
+                                                              validate601.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' }];
+                                                              return false;
+                                                            }
+                                                          } else {
+                                                            validate601.errors = [{ instancePath: instancePath + "/settings/sort/field", schemaPath: "#/properties/settings/properties/sort/properties/field/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                            return false;
+                                                          }
+                                                        }
+                                                        var valid7 = _errs54 === errors;
+                                                      } else {
+                                                        var valid7 = true;
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              } else {
+                                                validate601.errors = [{ instancePath: instancePath + "/settings/sort", schemaPath: "#/properties/settings/properties/sort/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                                                return false;
+                                              }
+                                            }
+                                            var valid4 = _errs49 === errors;
+                                          } else {
+                                            var valid4 = true;
+                                          }
                                         }
                                       }
                                     }
@@ -179433,15 +179707,15 @@ function validate601(data, { instancePath = "", parentData, parentDataProperty, 
                                 }
                               }
                             }
+                          } else {
+                            validate601.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
+                            return false;
                           }
-                        } else {
-                          validate601.errors = [{ instancePath: instancePath + "/settings", schemaPath: "#/properties/settings/type", keyword: "type", params: { type: "object" }, message: "must be object" }];
-                          return false;
                         }
+                        var valid0 = _errs31 === errors;
+                      } else {
+                        var valid0 = true;
                       }
-                      var valid0 = _errs17 === errors;
-                    } else {
-                      var valid0 = true;
                     }
                   }
                 }
@@ -190413,7 +190687,7 @@ function validate649(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator402 = validate650;
-var pattern3555 = new RegExp("^[0-9a-fA-F]{7,40}$", "u");
+var pattern3561 = new RegExp("^[0-9a-fA-F]{7,40}$", "u");
 function validate650(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -190438,7 +190712,7 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
             const _errs2 = errors;
             if (errors === _errs2) {
               if (typeof data0 === "string") {
-                if (!pattern3555.test(data0)) {
+                if (!pattern3561.test(data0)) {
                   validate650.errors = [{ instancePath: instancePath + "/commitSha", schemaPath: "#/properties/commitSha/pattern", keyword: "pattern", params: { pattern: "^[0-9a-fA-F]{7,40}$" }, message: 'must match pattern "' + "^[0-9a-fA-F]{7,40}$" + '"' }];
                   return false;
                 }
@@ -190700,7 +190974,7 @@ function validate651(data, { instancePath = "", parentData, parentDataProperty, 
 }
 var validator404 = validate652;
 var schema484 = { additionalProperties: false, properties: { deleted: { type: "boolean" }, entityId: { pattern: "\\S", type: "string" }, entityType: { pattern: "^[a-z][a-z0-9-]*$", type: "string" }, id: { pattern: "\\S", type: "string" }, kind: { type: "string" }, revokedAt: { type: ["string", "null"] }, version: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["entityType"], type: "object" };
-var pattern3560 = new RegExp("^[a-z][a-z0-9-]*$", "u");
+var pattern3566 = new RegExp("^[a-z][a-z0-9-]*$", "u");
 function validate652(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -190755,7 +191029,7 @@ function validate652(data, { instancePath = "", parentData, parentDataProperty, 
                 const _errs6 = errors;
                 if (errors === _errs6) {
                   if (typeof data2 === "string") {
-                    if (!pattern3560.test(data2)) {
+                    if (!pattern3566.test(data2)) {
                       validate652.errors = [{ instancePath: instancePath + "/entityType", schemaPath: "#/properties/entityType/pattern", keyword: "pattern", params: { pattern: "^[a-z][a-z0-9-]*$" }, message: 'must match pattern "' + "^[a-z][a-z0-9-]*$" + '"' }];
                       return false;
                     }
@@ -190853,7 +191127,7 @@ function validate652(data, { instancePath = "", parentData, parentDataProperty, 
 }
 var validator405 = validate653;
 var schema485 = { additionalProperties: false, properties: { expectedOverlayRevision: { maximum: 9007199254740991, minimum: 0, type: "integer" }, expectedSourceVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, fields: { additionalProperties: false, patternProperties: { "^(?!(?:__proto__|constructor|prototype)(?![\\s\\S]))[\\s\\S]*$": { additionalProperties: false, properties: { lang: { pattern: "\\S", type: "string" }, sourceDigest: { maxLength: 64, minLength: 64, pattern: "^[a-f0-9]{64}$", type: "string" }, sourceLang: { pattern: "\\S", type: "string" }, sourceVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, status: { enum: ["fresh", "stale"], type: "string" }, value: { type: "string" } }, required: ["value", "sourceVersion", "sourceDigest", "status"], type: "object" } }, type: "object" }, id: { pattern: "\\S", type: "string" }, lang: { pattern: "\\S", type: "string" }, locale: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "expectedSourceVersion", "expectedOverlayRevision", "fields"], type: "object" };
-var pattern3565 = new RegExp("^[a-f0-9]{64}$", "u");
+var pattern3571 = new RegExp("^[a-f0-9]{64}$", "u");
 function validate653(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -190990,7 +191264,7 @@ function validate653(data, { instancePath = "", parentData, parentDataProperty, 
                                               validate653.errors = [{ instancePath: instancePath + "/fields/" + key2.replace(/~/g, "~0").replace(/\//g, "~1") + "/sourceDigest", schemaPath: "#/properties/fields/patternProperties/%5E(%3F!(%3F%3A__proto__%7Cconstructor%7Cprototype)(%3F!%5B%5Cs%5CS%5D))%5B%5Cs%5CS%5D*%24/properties/sourceDigest/minLength", keyword: "minLength", params: { limit: 64 }, message: "must NOT have fewer than 64 characters" }];
                                               return false;
                                             } else {
-                                              if (!pattern3565.test(data5)) {
+                                              if (!pattern3571.test(data5)) {
                                                 validate653.errors = [{ instancePath: instancePath + "/fields/" + key2.replace(/~/g, "~0").replace(/\//g, "~1") + "/sourceDigest", schemaPath: "#/properties/fields/patternProperties/%5E(%3F!(%3F%3A__proto__%7Cconstructor%7Cprototype)(%3F!%5B%5Cs%5CS%5D))%5B%5Cs%5CS%5D*%24/properties/sourceDigest/pattern", keyword: "pattern", params: { pattern: "^[a-f0-9]{64}$" }, message: 'must match pattern "' + "^[a-f0-9]{64}$" + '"' }];
                                                 return false;
                                               }
@@ -191603,7 +191877,7 @@ function validate657(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator410 = validate658;
-var pattern3578 = new RegExp("^\\S([\\s\\S]*\\S)?$", "u");
+var pattern3584 = new RegExp("^\\S([\\s\\S]*\\S)?$", "u");
 function validate658(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -191639,7 +191913,7 @@ function validate658(data, { instancePath = "", parentData, parentDataProperty, 
                         validate658.errors = [{ instancePath: instancePath + "/pages/" + i0, schemaPath: "#/properties/pages/items/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
                         return false;
                       } else {
-                        if (!pattern3578.test(data1)) {
+                        if (!pattern3584.test(data1)) {
                           validate658.errors = [{ instancePath: instancePath + "/pages/" + i0, schemaPath: "#/properties/pages/items/pattern", keyword: "pattern", params: { pattern: "^\\S([\\s\\S]*\\S)?$" }, message: 'must match pattern "' + "^\\S([\\s\\S]*\\S)?$" + '"' }];
                           return false;
                         }
@@ -191699,7 +191973,7 @@ function validate658(data, { instancePath = "", parentData, parentDataProperty, 
                                     validate658.errors = [{ instancePath: instancePath + "/views/" + i1 + "/operation", schemaPath: "#/properties/views/items/properties/operation/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
                                     return false;
                                   } else {
-                                    if (!pattern3578.test(data4)) {
+                                    if (!pattern3584.test(data4)) {
                                       validate658.errors = [{ instancePath: instancePath + "/views/" + i1 + "/operation", schemaPath: "#/properties/views/items/properties/operation/pattern", keyword: "pattern", params: { pattern: "^\\S([\\s\\S]*\\S)?$" }, message: 'must match pattern "' + "^\\S([\\s\\S]*\\S)?$" + '"' }];
                                       return false;
                                     }
@@ -191723,7 +191997,7 @@ function validate658(data, { instancePath = "", parentData, parentDataProperty, 
                                       validate658.errors = [{ instancePath: instancePath + "/views/" + i1 + "/view", schemaPath: "#/properties/views/items/properties/view/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
                                       return false;
                                     } else {
-                                      if (!pattern3578.test(data5)) {
+                                      if (!pattern3584.test(data5)) {
                                         validate658.errors = [{ instancePath: instancePath + "/views/" + i1 + "/view", schemaPath: "#/properties/views/items/properties/view/pattern", keyword: "pattern", params: { pattern: "^\\S([\\s\\S]*\\S)?$" }, message: 'must match pattern "' + "^\\S([\\s\\S]*\\S)?$" + '"' }];
                                         return false;
                                       }
@@ -192475,9 +192749,9 @@ var validators = new Map([
   ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"contracts":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator362],
   ['{"additionalProperties":false,"properties":{"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":100000,"minimum":0,"type":"integer"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"tag":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator363],
   ['{"additionalProperties":false,"properties":{"name":{"pattern":"\\\\S","type":"string"},"ownerId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["name","ownerId"],"type":"object"}', validator364],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator365],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"relationScope":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"origin":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["origin","key","direction"],"type":"object"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator365],
   ['{"additionalProperties":false,"properties":{"requestId":{"type":"string"},"space":{"type":"string"}},"type":"object"}', validator366],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"contextRef":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"},"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator367],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"contextRef":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"},"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"relationScope":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"origin":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["origin","key","direction"],"type":"object"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator367],
   ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"}},"required":[],"type":"object"}', validator368],
   ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator369],
   ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator370],

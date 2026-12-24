@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { createRoot } from "react-dom/client";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { extractFieldRules } from "../packages/contracts/object/src/index.ts";
 import {
+  parseTarget,
   provenanceProps,
   readProvenance,
   type UiComponentContext,
   type UiObjectModel,
 } from "../packages/contracts/ui/src/index.ts";
+import Relations from "../plugins/ui/relations/src/browser.tsx";
+import Button from "../plugins/ui/button/src/browser.tsx";
 import { formatVerifiedAt } from "../plugins/ui/provenance-badge/src/provenance.ts";
 import { AroundRelations, groupListHref } from "../plugins/page/object/src/around.tsx";
-import { initialSearchFromHash } from "../plugins/page/object/src/embed-view-data.ts";
+import { parseRelations } from "../plugins/page/object/src/relations.ts";
 import { relationLabel } from "../plugins/page/object/src/messages.ts";
 import { PropertiesRegion, RelationsRegion } from "../plugins/page/object/src/regions.tsx";
 import type { ObjectEditActions } from "../plugins/page/object/src/edit-actions.tsx";
@@ -19,55 +24,63 @@ import { schema as personSchema } from "../plugins/entity/person/src/schema.ts";
 import presetEn from "../plugins/preset/product-management/locales/en.json";
 import presetRu from "../plugins/preset/product-management/locales/ru.json";
 
-function makeContext(overrides: Partial<UiComponentContext> = {}): UiComponentContext {
-  const components = new Map<string, (props: Record<string, unknown>) => ReactNode>([
-    [
-      "ui.definition-list",
-      (p) =>
-        createElement(
-          "dl",
-          null,
-          ((p.items as { id: string; label: string; value: string }[]) ?? []).map((it) =>
-            createElement("div", { key: it.id, "data-field": it.id }, `${it.label}:${it.value}`),
-          ),
-        ),
-    ],
-    [
-      "ui.disclosure",
-      (p) =>
-        createElement(
-          "details",
-          { "data-disclosure": String(p.label ?? "") },
-          createElement("summary", null, String(p.label ?? "")),
-          p.children as ReactNode,
-        ),
-    ],
-    ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode)],
-    [
-      "ui.button",
-      (p) =>
-        createElement(
-          p.href ? "a" : "button",
-          {
-            ...(p.href ? { href: String(p.href) } : { type: "button" }),
-            "data-button": "1",
-            ...(p["data-around-list-link"] ? { "data-around-list-link": String(p["data-around-list-link"]) } : {}),
-            ...(p["aria-expanded"] !== undefined ? { "aria-expanded": String(p["aria-expanded"]) } : {}),
-          },
-          p.children as ReactNode,
-        ),
-    ],
-    ["ui.relations", () => createElement("div", { "data-ui-relations": "mounted" })],
-    [
-      "ui.diagram-frame",
-      (p) =>
-        createElement("div", {
-          "data-diagram-frame": String(p.format ?? ""),
-          "data-source": String(p.source ?? ""),
-        }),
-    ],
-  ]);
+const label = (value: unknown) => (typeof value === "string" ? value : "");
 
+const components = new Map<string, (props: Record<string, unknown>) => ReactNode>([
+  [
+    "ui.definition-list",
+    (p) =>
+      createElement(
+        "dl",
+        null,
+        (p.items as { id: string; label: string; value: ReactNode }[]).map((it) =>
+          createElement("div", { key: it.id, "data-field": it.id }, it.label, ":", it.value),
+        ),
+      ),
+  ],
+  [
+    "ui.disclosure",
+    (p) =>
+      createElement(
+        "details",
+        { "data-disclosure": label(p.label) },
+        createElement("summary", null, label(p.label)),
+        p.children as ReactNode,
+      ),
+  ],
+  ["ui.input", (p) => createElement("input", p)],
+  ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode)],
+  [
+    "ui.button",
+    (p) =>
+      createElement(
+        p.href ? "a" : "button",
+        {
+          ...(p.href ? { href: label(p.href) } : { type: "button" }),
+          "data-button": "1",
+          "data-copy-value": p.copyValue,
+          onClick: p.onClick,
+          disabled: p.disabled,
+          "data-testid": p["data-testid"],
+          ...(p["aria-expanded"] !== undefined
+            ? { "aria-expanded": p["aria-expanded"] === true ? "true" : "false" }
+            : {}),
+        },
+        p.children as ReactNode,
+      ),
+  ],
+  ["ui.relations", () => createElement("div", { "data-ui-relations": "mounted" })],
+  [
+    "ui.diagram-frame",
+    (p) =>
+      createElement("div", {
+        "data-diagram-frame": label(p.format),
+        "data-source": label(p.source),
+      }),
+  ],
+]);
+
+function makeContext(overrides: Partial<UiComponentContext> = {}): UiComponentContext {
   return {
     instanceId: "test-object",
     componentId: "page.object",
@@ -95,7 +108,7 @@ function makeContext(overrides: Partial<UiComponentContext> = {}): UiComponentCo
   };
 }
 
-void test("provenanceProps hides empty/system objects and reads nested provenance", () => {
+test("provenanceProps hides empty/system objects and reads nested provenance", () => {
   assert.equal(provenanceProps({ id: "repo-1", name: "madarch" }), undefined);
   assert.equal(provenanceProps({ source: "", commit: "   ", verifiedAt: "" }), undefined);
   assert.equal(provenanceProps({ provenance: { source: "", commit: null } }), undefined);
@@ -118,7 +131,7 @@ void test("provenanceProps hides empty/system objects and reads nested provenanc
   );
 });
 
-void test("readProvenance reads evidence.source and commitSha", () => {
+test("readProvenance reads evidence.source and commitSha", () => {
   assert.deepEqual(
     readProvenance([
       {
@@ -138,7 +151,7 @@ void test("readProvenance reads evidence.source and commitSha", () => {
   );
 });
 
-void test("formatVerifiedAt formats ISO timestamps into human-readable text", () => {
+test("formatVerifiedAt formats ISO timestamps into human-readable text", () => {
   assert.equal(formatVerifiedAt(""), "");
   const formatted = formatVerifiedAt("2026-12-20T00:00:00Z");
   assert.ok(formatted.includes("2026"));
@@ -146,14 +159,15 @@ void test("formatVerifiedAt formats ISO timestamps into human-readable text", ()
   assert.equal(formatVerifiedAt("not-a-date"), "not-a-date");
 });
 
-void test("PropertiesRegion collapses technical fields behind ui.disclosure", () => {
+function technicalModel(): UiObjectModel {
   const rules = extractFieldRules({
     fieldRules: {
       name: { type: "text" },
       internal_hash: { type: "text", technical: true },
+      uid: { type: "text", technical: true },
     },
   });
-  const model: UiObjectModel = {
+  return {
     ref: { entityKind: "code.repository", id: "repo-1" },
     owner: "repository",
     revision: 1,
@@ -162,14 +176,19 @@ void test("PropertiesRegion collapses technical fields behind ui.disclosure", ()
       kind: "code.repository",
       titleField: "title",
       fieldRules: rules,
+      keyFields: ["uid"],
       bodyFields: [],
       acceptsBlocks: false,
     },
     title: "madarch",
-    properties: { name: "madarch", internal_hash: "sha256:abc" },
+    properties: { name: "madarch", internal_hash: "sha256:abc", uid: "team-user-42" },
     body: [],
     relations: [],
   };
+}
+
+test("PropertiesRegion collapses technical fields behind ui.disclosure", () => {
+  const model = technicalModel();
   const ctx = makeContext();
   const binding = {
     owner: "repository",
@@ -186,11 +205,12 @@ void test("PropertiesRegion collapses technical fields behind ui.disclosure", ()
   assert.match(html, /<details[^>]*data-disclosure=/);
   assert.doesNotMatch(html, /<details[^>]*\bopen\b/);
   assert.match(html, /data-field="internal_hash"/);
+  assert.match(html, /data-field="uid"[^>]*>.*data-copy-value="team-user-42"/);
+  assert.doesNotMatch(html, /data-copy-value="sha256:abc"/);
 });
 
-void test("AroundRelations groups relations with counts, paginates, renders diagram, and hides empty", () => {
-  const ctx = makeContext();
-  const emptyModel: UiObjectModel = {
+function emptyRepository(): UiObjectModel {
+  return {
     ref: { entityKind: "code.repository", id: "repo-1" },
     owner: "repository",
     revision: 1,
@@ -207,6 +227,11 @@ void test("AroundRelations groups relations with counts, paginates, renders diag
     body: [],
     relations: [],
   };
+}
+
+test("AroundRelations groups relations with counts, paginates, renders diagram, and hides empty", () => {
+  const ctx = makeContext();
+  const emptyModel = emptyRepository();
   assert.equal(renderToStaticMarkup(createElement(RelationsRegion, { context: ctx, model: emptyModel })), "");
 
   const relations = Array.from({ length: 45 }, (_, i) => ({
@@ -216,9 +241,7 @@ void test("AroundRelations groups relations with counts, paginates, renders diag
     label: `src/file-${String(i)}.ts`,
   }));
   const fullModel: UiObjectModel = { ...emptyModel, relations };
-  const html = renderToStaticMarkup(
-    createElement(AroundRelations, { context: ctx, model: fullModel, headingClass: "h2" }),
-  );
+  const html = renderToStaticMarkup(createElement(AroundRelations, { context: ctx, model: fullModel }));
   assert.match(html, /data-around="1"/);
   assert.match(html, /data-around-count="45"/);
   assert.match(html, /Files · 45/);
@@ -230,56 +253,19 @@ void test("AroundRelations groups relations with counts, paginates, renders diag
   assert.match(html, /25/);
 
   const queryHrefs = new Map([["file.list", "#object/core.query/q-files"]]);
-  const withLink = renderToStaticMarkup(
-    createElement(AroundRelations, { context: ctx, model: fullModel, headingClass: "h2", queryHrefs }),
-  );
-  assert.match(withLink, /data-around-list-link="code\.file"/);
-  assert.match(withLink, /href="#object\/core\.query\/q-files\?q=madarch"/);
-  assert.equal(groupListHref(ctx, queryHrefs, "code.file", "madarch"), "#object/core.query/q-files?q=madarch");
-  assert.equal(initialSearchFromHash("#object/core.query/q-files?q=madarch"), "madarch");
-  assert.equal(initialSearchFromHash("#object/core.query/q-files"), "");
+  const withLink = renderToStaticMarkup(createElement(AroundRelations, { context: ctx, model: fullModel, queryHrefs }));
+  assert.match(withLink, /data-testid="around-list-link"/);
+  assert.match(withLink, /related-id=repo-1/);
+  const group = { entityKind: "code.file", relationKey: "contains", direction: "out" } as const;
+  assert.deepEqual(parseTarget(groupListHref(ctx, queryHrefs, fullModel.ref, group) ?? ""), {
+    kind: "object",
+    ref: { entityKind: "core.query", id: "q-files" },
+    relationScope: { origin: fullModel.ref, key: "contains", direction: "out" },
+  });
 });
 
-void test("RelationsRegion does not eagerly mount ui.relations on first open", () => {
-  let mounted = 0;
-  const ctx = makeContext();
-  const origComponent = ctx.component;
-  const trackedCtx = makeContext({
-    component: ((id: string) => {
-      if (id === "ui.relations") {
-        return () => {
-          mounted += 1;
-          return createElement("div", { "data-ui-relations": "mounted" });
-        };
-      }
-      return origComponent(id);
-    }) as UiComponentContext["component"],
-  });
-  const model: UiObjectModel = {
-    ref: { entityKind: "code.repository", id: "repo-1" },
-    owner: "repository",
-    revision: 1,
-    schema: {
-      entityType: "repository",
-      kind: "code.repository",
-      titleField: "name",
-      fieldRules: {},
-      bodyFields: [],
-      acceptsBlocks: false,
-    },
-    title: "madarch",
-    properties: {},
-    body: [],
-    relations: [
-      {
-        direction: "out",
-        key: "contains",
-        target: { entityKind: "code.file", id: "file-0" },
-        label: "src/index.ts",
-      },
-    ],
-  };
-  const actions = {
+function editorActions(model: UiObjectModel): ObjectEditActions {
+  return {
     loaded: {
       model,
       binding: {
@@ -305,6 +291,31 @@ void test("RelationsRegion does not eagerly mount ui.relations on first open", (
     onCloseEdit: () => undefined,
     onChanged: () => undefined,
   } as unknown as ObjectEditActions;
+}
+
+test("RelationsRegion does not eagerly mount ui.relations on first open", () => {
+  let mounted = 0;
+  const ctx = makeContext();
+  const origComponent = ctx.component;
+  const trackedCtx = makeContext({
+    operations: [...ctx.operations, { name: "repository.relation.unlink", owner: "repository", description: "Unlink" }],
+    component: ((id: string) => {
+      if (id === "ui.relations") {
+        return () => {
+          mounted += 1;
+          return createElement("div", { "data-ui-relations": "mounted" });
+        };
+      }
+      return origComponent(id);
+    }) as UiComponentContext["component"],
+  });
+  const model: UiObjectModel = {
+    ...emptyRepository(),
+    relations: [
+      { direction: "out", key: "contains", target: { entityKind: "code.file", id: "file-0" }, label: "src/index.ts" },
+    ],
+  };
+  const actions = editorActions(model);
   const html = renderToStaticMarkup(createElement(RelationsRegion, { context: trackedCtx, model, actions }));
   assert.equal(mounted, 0);
   assert.doesNotMatch(html, /data-ui-relations="mounted"/);
@@ -312,7 +323,7 @@ void test("RelationsRegion does not eagerly mount ui.relations on first open", (
   assert.match(html, /aria-expanded="false"/);
 });
 
-void test("authoredBy inverse label resolves from preset dictionary and person.uid is technical", () => {
+test("authoredBy inverse label resolves from preset dictionary and person.uid is technical", () => {
   const preset = {
     namespace: "preset.product-management",
     locales: { en: presetEn, ru: presetRu },
@@ -320,4 +331,165 @@ void test("authoredBy inverse label resolves from preset dictionary and person.u
   const label = relationLabel("authoredBy", "inverse", new Map(), preset);
   assert.notEqual(label, "authoredBy");
   assert.equal(personSchema.fields.uid.technical, true);
+});
+
+test("Around derives targets from real edge endpoint IDs without per-record lookups", () => {
+  const ctx = makeContext();
+  const detail = { operation: "file.get", idField: "id", inputField: "id", incomingField: "incoming" };
+  const operations = [
+    {
+      name: "file.list",
+      owner: "file",
+      entityKind: "code.file",
+      description: "List",
+      collection: { space: "Code", label: "Files", columns: [], detail },
+    },
+    { name: "file.get", owner: "file", entityKind: "code.file", description: "Get" },
+    { name: "file.schema", owner: "file", entityKind: "code.file", description: "Schema" },
+  ];
+  const response = {
+    incoming: [{ id: "edge-1", relationType: "contains", active: true, fromId: "file-123", toId: "repo-1" }],
+  };
+  assert.deepEqual(parseRelations(response, detail, operations), [
+    { direction: "in", key: "contains", target: { entityKind: "code.file", id: "file-123" }, label: "file-123" },
+  ]);
+  assert.deepEqual(parseRelations(response, detail, ctx.operations), []);
+});
+
+const waitForEffects = () => new Promise((resolve) => setTimeout(resolve, 65));
+
+function relationTestContext(requests: string[]): UiComponentContext {
+  const base = makeContext();
+  return makeContext({
+    component: ((id: string) =>
+      id === "ui.card"
+        ? (p: { content: ReactNode }) => createElement("article", null, p.content)
+        : id === "ui.choice-menu"
+          ? (p: { onChange: (value: string) => void }) =>
+              createElement(
+                "button",
+                {
+                  onClick: () => {
+                    p.onChange("unlink");
+                  },
+                },
+                "⋯",
+              )
+          : base.component(id)) as UiComponentContext["component"],
+    operations: [
+      {
+        name: "file.list",
+        owner: "file",
+        description: "List",
+        entityKind: "code.file",
+        collection: {
+          space: "Code",
+          label: "Files",
+          columns: ["title"],
+          detail: { operation: "file.get", inputField: "id", idField: "id" },
+        },
+      },
+    ],
+    hasReactComponent: (id) => id === "ui.choice-menu" || base.hasReactComponent?.(id) === true,
+    invoke: (_op, input) => {
+      const { id } = input as { id: string };
+      requests.push(id);
+      return Promise.resolve({ id, title: id });
+    },
+  });
+}
+
+function mountLargeEditor(context: UiComponentContext) {
+  const edges = Array.from({ length: 2753 }, (_, index) => ({
+    id: `edge-${String(index)}`,
+    targetId: `file-${String(index)}`,
+    relationType: "contains",
+  }));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function render() {
+    root.render(
+      createElement(Relations, {
+        context,
+        props: {
+          outgoingEdges: [...edges],
+          canUnlink: true,
+          hideEmpty: true,
+          onUnlink: (edge: (typeof edges)[number]) => {
+            const index = edges.findIndex(({ id }) => id === edge.id);
+            edges.splice(index, 1);
+            render();
+          },
+        },
+      }),
+    );
+  }
+  return { edges, host, root, render };
+}
+
+test("editor resolves only the visible page on opening, pagination and after unlink", async () => {
+  if (typeof document === "undefined") GlobalRegistrator.register();
+  const requests: string[] = [];
+  const context = relationTestContext(requests);
+  const { edges, host, root, render } = mountLargeEditor(context);
+  try {
+    render();
+    await waitForEffects();
+    assert.deepEqual(new Set(requests), new Set(edges.slice(0, 20).map(({ targetId }) => targetId)));
+    const next = [...host.querySelectorAll("button")].find((node) => node.textContent === "Next page");
+    assert.ok(next instanceof HTMLElement);
+    next.click();
+    await waitForEffects();
+    assert.deepEqual(
+      requests.slice(20),
+      edges.slice(20, 40).map(({ targetId }) => targetId),
+    );
+    const unlink = [...host.querySelectorAll("button")].find((node) => node.textContent === "⋯");
+    assert.ok(unlink instanceof HTMLElement);
+    unlink.click();
+    await waitForEffects();
+    assert.equal(edges.length, 2752);
+    assert.deepEqual(
+      requests.slice(40),
+      edges.slice(20, 40).map(({ targetId }) => targetId),
+    );
+    assert.equal(host.querySelectorAll("li").length, 20);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+});
+
+test("shared UI button writes the technical identifier to the clipboard", async () => {
+  if (typeof document === "undefined") GlobalRegistrator.register();
+  const writes: string[] = [];
+  const prior = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: (value: string) => {
+        writes.push(value);
+        return Promise.resolve();
+      },
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    root.render(
+      createElement(Button, { context: makeContext(), props: { copyValue: "team-user-42", "aria-label": "Copy uid" } }),
+    );
+    await waitForEffects();
+    const button = host.querySelector("button");
+    assert.ok(button);
+    button.click();
+    assert.deepEqual(writes, ["team-user-42"]);
+  } finally {
+    root.unmount();
+    host.remove();
+    if (prior) Object.defineProperty(navigator, "clipboard", prior);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
 });
