@@ -24,7 +24,6 @@ export function setField(input: unknown, path: readonly string[], value: unknown
     return Object.fromEntries(Object.entries(row ?? {}).filter(([name]) => name !== key));
   return { ...row, [key]: rest.length ? setField(own(row, key), rest, value) : value };
 }
-
 function menu(
   ctx: UiComponentContext,
   label: string,
