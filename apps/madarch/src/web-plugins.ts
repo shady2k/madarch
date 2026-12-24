@@ -18,6 +18,7 @@ import { createDialog, dialogUi } from "@madarch/plugin-ui-dialog";
 import { createDisclosure, disclosureUi } from "@madarch/plugin-ui-disclosure";
 import { createViewSelector, viewSelectorUi } from "@madarch/plugin-ui-view-selector";
 import { createViewTools, viewToolsUi } from "@madarch/plugin-ui-view-tools";
+import { createComponentInspector, componentInspectorUi } from "@madarch/plugin-ui-component-inspector";
 import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
@@ -160,6 +161,7 @@ const UI_ENTRIES = [
   [viewSelectorUi, createViewSelector],
   [viewToolsUi, createViewTools],
   [viewInspectorUi, createViewInspector],
+  [componentInspectorUi, createComponentInspector],
   [viewOptionsUi, createViewOptions],
   [collectionViewUi, createCollectionView],
 ] as const;

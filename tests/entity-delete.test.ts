@@ -1,3 +1,4 @@
+import { entityExtensions, entityId } from "../packages/entity-runtime/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -6,8 +7,75 @@ import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { write } from "../plugins/data/graph/src/write.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
+
+const useCases = [
+  ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
+  ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
+] as const;
+const fields = { goal: "Complete check-in", participants: JSON.stringify([{ id: "guest", label: "Guest" }]) };
+type Created = { value: { entity: { id: string } } };
+
+void test("use-case.create rejects an unscoped scenario", () =>
+  withOperations(useCases, async (invoke) => {
+    const {
+      value: {
+        entity: { id: ownerId },
+      },
+    } = await invoke<Created>("software-system.create", { name: "Booking", requestId: "system" });
+    const data = { identifier: "UC-1", name: "Check in", requestId: "create", ...fields, ownerId };
+    for (const patch of [
+      { ownerId: undefined },
+      { goal: undefined },
+      { goal: "  " },
+      { participants: undefined },
+      { participants: "[]" },
+    ]) {
+      await assert.rejects(() => invoke("use-case.create", { ...data, ...patch }), /Invalid input/);
+    }
+    const first = await invoke<Created>("use-case.create", data);
+    const again = await invoke<Created>("use-case.create", data);
+    assert.deepEqual(again.value.entity, first.value.entity);
+    const other = await invoke<Created>("software-system.create", { name: "Travel", requestId: "other-system" });
+    const scoped = await invoke<Created>("use-case.create", {
+      ...data,
+      requestId: "other-case",
+      ownerId: other.value.entity.id,
+    });
+    assert.notEqual(scoped.value.entity.id, first.value.entity.id);
+  }));
+
+void test("legacy use-case IDs and links are preserved; scoped writes cannot fork them", async () => {
+  const id = await entityId("use-case", ["UC-old", null]);
+  const validFrom = "1970-01-01T00:00:00Z";
+  const old = { id, entityType: "use-case", identifier: "UC-old", name: "Old", version: 1 };
+  const edge = { id: "legacy-link", relationType: "refines", fromId: "before", toId: id, active: true };
+  await withOperations(
+    useCases,
+    async (invoke) => {
+      const { value } = await invoke<Created>("software-system.create", { name: "Booking", requestId: "system" });
+      const input = {
+        ...fields,
+        ownerId: value.entity.id,
+        identifier: old.identifier,
+        name: old.name,
+        requestId: "write",
+      };
+      for (const operation of ["use-case.create", "use-case.upsert"])
+        await assert.rejects(() => invoke(operation, input), /Operation failed/);
+      const record = await invoke<{ entity: typeof old; incoming: unknown[] }>("use-case.get", { id });
+      assert.deepEqual(record.entity, old);
+      assert.deepEqual(record.incoming, [edge]);
+      assert.equal((await invoke<{ total: number }>("use-case.list", {})).total, 1);
+    },
+    [
+      { id: `node:${id}`, fact: { kind: "node", value: old }, validFrom },
+      { id: `edge:${edge.id}`, fact: { kind: "edge", value: edge }, validFrom },
+    ],
+  );
+});
 
 function exampleContext() {
   return {
@@ -19,8 +87,12 @@ function exampleContext() {
   };
 }
 void test("use-case.delete is versioned, idempotent and hides the revoked record", () =>
-  withOperations([["use-case", entityUseCase, createEntityUseCase({ resolveScope })]], async (invoke) => {
-    const { value } = await invoke<{ value: { entity: { id: string } } }>("use-case.create", {
+  withOperations(useCases, async (invoke) => {
+    const { value: system } = await invoke<Created>("software-system.create", { name: "Booking", requestId: "system" });
+    const ownerId = system.entity.id;
+    const { value } = await invoke<Created>("use-case.create", {
+      ...fields,
+      ownerId,
       identifier: "UC-1",
       name: "Check in",
       requestId: "create",
@@ -34,14 +106,19 @@ void test("use-case.delete is versioned, idempotent and hides the revoked record
       conflict: "version",
     });
     assert.equal(await invoke("use-case.get", { id }), null);
+    assert.deepEqual((await invoke<{ incoming: unknown[] }>("software-system.get", { id: ownerId })).incoming, []);
     assert.deepEqual(await invoke("use-case.list", {}), { items: [], total: 0 });
   }));
 
 void test("delete rejects auxiliary fields, stale versions and both directions of live links", () =>
-  withOperations([["use-case", entityUseCase, createEntityUseCase({ resolveScope })]], async (invoke) => {
+  withOperations(useCases, async (invoke) => {
+    const { value: system } = await invoke<Created>("software-system.create", { name: "Booking", requestId: "system" });
+    const ownerId = system.entity.id;
     const create = async (identifier: string) =>
       (
         await invoke<{ value: { entity: { id: string } } }>("use-case.create", {
+          ...fields,
+          ownerId,
           identifier,
           name: identifier,
           requestId: identifier,
@@ -62,6 +139,7 @@ void test("delete rejects auxiliary fields, stale versions and both directions o
         outcome: "rolled_back",
         conflict: "relations",
       });
+    assert.equal((await invoke<{ incoming: unknown[] }>("software-system.get", { id: ownerId })).incoming.length, 2);
     await invoke("use-case.relation.unlink", { ...relation, requestId: "unlink" });
     assert.deepEqual(await invoke("use-case.delete", input), { outcome: "committed" });
   }));
@@ -134,7 +212,11 @@ void test("use-case.delete publishes a writable example and ignores edge facts w
   const grants = Object.fromEntries(
     plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
   );
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({
+    plugins,
+    grants,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+  });
   await kernel.start();
   try {
     await kernel.use(entityUseCase, async (provider) => {

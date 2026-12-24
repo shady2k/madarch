@@ -3,6 +3,7 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
 import { COMPONENT_TYPE_RULE } from "./spec.ts";
+export const dependsOnRelation = "depends_on" satisfies (typeof COMPONENT_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
 export const entityComponent: ServiceToken<OperationProvider> = { name: "entity.component", version: "1.0.0" };
 interface EntityPluginOptions {

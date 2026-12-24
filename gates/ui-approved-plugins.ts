@@ -40,6 +40,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/tabs": ["ui.tabs"],
   "plugins/ui/textarea": ["ui.textarea"],
   "plugins/ui/theme-default": [],
+  "plugins/ui/component-inspector": ["ui.component-inspector"],
   "plugins/ui/view-inspector": ["ui.view-inspector"],
   "plugins/ui/view-options": ["ui.view-options"],
   "plugins/ui/view-selector": ["ui.view-selector"],

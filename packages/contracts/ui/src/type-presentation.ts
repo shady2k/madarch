@@ -69,9 +69,11 @@ export function ownerPresentation(op: Pick<OperationDescriptor, "owner" | "colle
   return op.collection?.locales ? { namespace: `entity.${op.owner}`, locales: op.collection.locales } : undefined;
 }
 
+export const RELATION_LABEL_KEY_RE = /^rel-([^:]+):(forward|inverse)(?::([^:]+):([^:]+))?$/;
+
 function addRelationSources(source: UiPresentation, out: Map<string, UiPresentation | undefined>): void {
   for (const key of Object.keys(source.locales.en ?? {})) {
-    if (!/^rel-[^:]+:(forward|inverse)(:[^:]+:[^:]+)?$/.test(key)) continue;
+    if (!RELATION_LABEL_KEY_RE.test(key)) continue;
     if (!out.has(key)) out.set(key, source);
     else if (out.get(key)?.namespace !== source.namespace) out.set(key, undefined);
     out.set(`${source.namespace}/${key}`, source);

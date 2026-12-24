@@ -2,9 +2,10 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
-import { ADR_TYPE_RULE } from "./spec.ts";
-export { ADR_TYPE_RULE };
+import { ADR_FIELD_KEYS, ADR_MATCH_RULES, ADR_STATUSES, ADR_TYPE_RULE } from "./spec.ts";
+export { ADR_FIELD_KEYS, ADR_MATCH_RULES, ADR_STATUSES, ADR_TYPE_RULE };
 export const adrKind = ADR_TYPE_RULE.kind;
+export const decidesRelation = "decides" satisfies (typeof ADR_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
 export const entityAdr: ServiceToken<OperationProvider> = { name: "entity.adr", version: "1.0.0" };
 interface EntityPluginOptions {

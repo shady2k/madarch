@@ -13,15 +13,11 @@ import { accountKind, createEntityAccount, entityAccount } from "../plugins/enti
 import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
 import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
+import { REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
 import { buildRepoBatch } from "../plugins/fill/repo/src/builder.ts";
 import type { RepoKinds } from "../plugins/fill/repo/src/code.ts";
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
@@ -120,7 +116,7 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
         ],
       },
       KINDS,
-      { moduleFolder: moduleFolderRelation },
+      REPO_RELATIONS,
       "2026-12-24T12:00:00Z",
       "2026-12-24T12:00:00Z",
       new AbortController().signal,
@@ -176,7 +172,7 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
         ],
       },
       KINDS,
-      { moduleFolder: moduleFolderRelation },
+      REPO_RELATIONS,
       "2026-12-24T12:00:00Z",
       "2026-12-24T12:00:00Z",
       new AbortController().signal,
@@ -321,7 +317,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
             account: accountKind,
             commit: commitKind,
           },
-          relations: { moduleFolder: moduleFolderRelation },
+          relations: REPO_RELATIONS,
         }),
         createFill({
           resolveSource: resolveFixtureSource,

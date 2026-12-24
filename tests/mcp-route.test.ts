@@ -6,7 +6,8 @@ import { operations, type OperationProvider, type OperationSpec } from "../packa
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
-import { operationSchemas } from "../plugins/entity/use-case/src/update.operation-schemas.ts";
+import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
+import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -77,7 +78,7 @@ const task = [
       reads += 1;
       return Promise.resolve({ items: ["task-1"] });
     }),
-    inputSchema: operationSchemas[0],
+    inputSchema: entityInputs(useCaseSchema).update,
   } satisfies OperationSpec,
   spec("task.create", "write", "task.write", () => {
     writes += 1;

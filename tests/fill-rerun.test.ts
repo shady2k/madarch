@@ -23,18 +23,13 @@ import {
   entityGlossaryTerm,
   glossaryTermKind,
 } from "../plugins/entity/glossary-term/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
 import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
 import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
-import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
 import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
@@ -55,7 +50,15 @@ const RK = {
   account: accountKind,
   commit: commitKind,
 };
-const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+import {
+  ADR_MATCH_RULES,
+  DB_SCHEMA_TABLE_FIELDS,
+  DB_SCHEMA_RELATIONS,
+  MARKDOWN_RELATIONS,
+  REPO_RELATIONS,
+  documentKindRules,
+} from "../apps/madarch/src/fill-kinds.ts";
+const MK = { document: documentKind, adr: adrKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
   ["repository", repositoryKind, entityRepository, createEntityRepository],
@@ -205,9 +208,14 @@ function makeK(now: () => string) {
       providers: ENT.map(([p, , token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,
     }),
-    createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
-    createFillMarkdown({ kinds: MK }),
-    createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+    createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
+    createFillMarkdown({
+      kinds: MK,
+      relations: MARKDOWN_RELATIONS,
+      adrRules: ADR_MATCH_RULES,
+      docKindRules: documentKindRules,
+    }),
+    createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
   ];
   return {

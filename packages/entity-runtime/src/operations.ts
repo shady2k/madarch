@@ -9,7 +9,7 @@ import * as S from "./schema.ts";
 import { writeBatch, writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
-type Owner = Pick<S.EntitySchema, "prefix" | "kind">;
+type Owner = Pick<S.EntitySchema, "prefix" | "kind" | "keyEdge">;
 const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   schema: ["Schema", "Схема"],
   resolve: ["Resolve", "Поиск по ключу"],
@@ -47,7 +47,7 @@ const op = (
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
 });
 export const createDeleteOp = (rt: G.Runtime, s: Owner): OperationSpec => ({
-  ...op(rt, s, "delete", "write", entityDeleteInput, deleteEntity(rt, s.prefix)),
+  ...op(rt, s, "delete", "write", entityDeleteInput, deleteEntity(rt, s)),
   inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
   inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
 });
