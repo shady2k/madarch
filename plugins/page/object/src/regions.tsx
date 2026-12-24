@@ -93,24 +93,38 @@ function valueWithKeyCopy(p: PropertiesProps, item: PropertyItem, value: JsonVal
   );
 }
 
+function propertyDisplay(
+  binding: PropertiesProps["binding"],
+  value: JsonValue,
+  values: readonly string[] | undefined,
+): string {
+  if (typeof value === "string" && values?.includes(value)) {
+    return enumLabel(binding.owner, binding.collection.locales, value);
+  }
+  return safeText(value);
+}
+
+function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item: PropertyItem; technical: boolean } {
+  const rule = p.model.schema.fieldRules[key];
+  const base = {
+    id: key,
+    label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
+    value: propertyDisplay(p.binding, value, rule?.values),
+  };
+  return {
+    item: { ...base, value: valueWithKeyCopy(p, base, value) },
+    technical: Boolean(rule?.technical),
+  };
+}
+
 function propertyItems(p: PropertiesProps) {
   const primary: PropertyItem[] = [];
   const technical: PropertyItem[] = [];
   for (const [key, value] of Object.entries(p.model.properties)) {
     if (p.excludedFields?.has(key)) continue;
-    const rule = p.model.schema.fieldRules[key];
-    const displayValue =
-      typeof value === "string" && rule?.values?.includes(value)
-        ? enumLabel(p.binding.owner, p.binding.collection.locales, value)
-        : safeText(value);
-    const item = {
-      id: key,
-      label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
-      value: displayValue,
-    };
-    const wrapped = { ...item, value: valueWithKeyCopy(p, item, value) };
-    if (rule?.technical) technical.push(wrapped);
-    else primary.push(wrapped);
+    const { item, technical: isTechnical } = propertyItem(p, key, value);
+    if (isTechnical) technical.push(item);
+    else primary.push(item);
   }
   return { primary, technical };
 }

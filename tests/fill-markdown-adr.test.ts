@@ -60,16 +60,7 @@ test("markdown batch emits separate number, heading, and localized status", () =
 });
 
 test("markdown status ignores fenced examples and non-ADR files", () => {
-  const fenced = [
-    "# Заголовок",
-    "",
-    "```md",
-    "**Статус:** отклонено",
-    "```",
-    "",
-    "**Статус:** принято",
-    "",
-  ].join("\n");
+  const fenced = ["# Заголовок", "", "```md", "**Статус:** отклонено", "```", "", "**Статус:** принято", ""].join("\n");
   expect(parseMarkdown("docs/adr/adr-0010.md", fenced).status).toBe("accepted");
   const exampleOnly = ["# Заголовок", "", "```", "**Статус:** отклонено", "```"].join("\n");
   expect(parseMarkdown("docs/adr/adr-0011.md", exampleOnly).status).toBeUndefined();

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createElement, type ReactElement } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UiComponentContext, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
 import en from "../plugins/entity/adr/locales/en.json";
@@ -22,36 +22,44 @@ const runtime = {
   now: () => "2026-12-24T00:00:00.000Z",
 } as unknown as EntityRuntime;
 
+const stubComponents: Record<string, (p: Record<string, unknown>) => ReactElement> = {
+  "ui.button": (p) =>
+    createElement("button", {
+      type: "button",
+      "aria-label": p["aria-label"],
+      "data-testid": p["data-testid"],
+      "data-copy": p.copyValue,
+    }),
+  "ui.page-header": (p) =>
+    createElement("header", { "data-testid": "header", "data-variant": p.variant }, String(p.title)),
+  "ui.definition-list": (p) =>
+    createElement(
+      "dl",
+      { "data-definition-list": "" },
+      ((p.items ?? []) as Array<{ id: string; label: string; value: ReactNode }>).map((item) =>
+        createElement("div", { key: item.id, "data-field": item.id }, item.label, ": ", item.value),
+      ),
+    ),
+  "ui.disclosure": (p) => createElement("details", { "data-disclosure": String(p.label) }),
+  "ui.reading-content": (p) => createElement("div", { "data-reading": String(p.format) }, String(p.source)),
+  "ui.table": (p) =>
+    createElement("div", {
+      "data-table": "",
+      "data-key-column": p.keyColumn,
+      "data-operation": p.operation,
+      "data-badge-columns": Array.isArray(p.badgeColumns) ? p.badgeColumns.join(",") : "",
+    }),
+};
+
 function stubContext(): UiComponentContext {
-  const map: Record<string, (p: Record<string, unknown>) => ReactElement> = {
-    "ui.button": (p) =>
-      createElement("button", {
-        type: "button",
-        "aria-label": p["aria-label"],
-        "data-testid": p["data-testid"],
-        "data-copy": p.copyValue,
-      }),
-    "ui.page-header": (p) =>
-      createElement("header", { "data-testid": "header", "data-variant": p.variant }, String(p.title)),
-    "ui.definition-list": () => createElement("dl", { "data-definition-list": "" }),
-    "ui.disclosure": (p) => createElement("details", { "data-disclosure": String(p.label) }),
-    "ui.reading-content": (p) => createElement("div", { "data-reading": String(p.format) }, String(p.source)),
-    "ui.table": (p) =>
-      createElement("div", {
-        "data-table": "",
-        "data-key-column": p.keyColumn,
-        "data-operation": p.operation,
-        "data-badge-columns": Array.isArray(p.badgeColumns) ? p.badgeColumns.join(",") : "",
-      }),
-  };
   return {
     instanceId: "adr-ui",
     componentId: "page.object",
     operations: [],
     signal: new AbortController().signal,
-    hasReactComponent: (id: string) => Object.hasOwn(map, id),
+    hasReactComponent: (id: string) => Object.hasOwn(stubComponents, id),
     component: (id: string) => {
-      const component = map[id];
+      const component = stubComponents[id];
       if (!component) throw new Error(`missing stub ${id}`);
       return component;
     },

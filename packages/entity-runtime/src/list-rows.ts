@@ -25,7 +25,7 @@ export async function readListRows(
   }
 }
 
-export type RowSetHints = {
+type RowSetHints = {
   readonly titleField: string;
   readonly keyField?: string;
   readonly badgeColumns?: readonly string[];
