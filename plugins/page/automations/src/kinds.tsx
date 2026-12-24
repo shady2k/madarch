@@ -70,14 +70,11 @@ function areaTitle(areaId: string, areaOrder: number, config: UiCatalogConfig): 
   if (label) return label;
   return areaId === "other" ? t("types-group") : areaId;
 }
-function kindGroups(
-  entries: readonly KindEntry[],
-  config: UiCatalogConfig,
-): readonly UiPluginDirectoryProps["groups"][number][] {
-  const groups = new Map<
-    string,
-    { order: number; group: { id: string; title: string; items: UiPluginDirectoryItem[] } }
-  >();
+type DirectoryGroup = UiPluginDirectoryProps["groups"][number];
+type GroupBucket = { order: number; group: { id: string; title: string; items: UiPluginDirectoryItem[] } };
+type ShowAbout = (name: string, description: string) => void;
+function kindGroups(entries: readonly KindEntry[], config: UiCatalogConfig): readonly DirectoryGroup[] {
+  const groups = new Map<string, GroupBucket>();
   for (const entry of entries) {
     let current = groups.get(entry.areaId);
     if (!current) {
@@ -96,12 +93,7 @@ function kindGroups(
   }
   return [...groups.values()].sort((left, right) => left.order - right.order).map(({ group }) => group);
 }
-function withAbout(
-  entries: readonly KindEntry[],
-  config: UiCatalogConfig,
-  disabled: boolean,
-  show: (name: string, description: string) => void,
-) {
+function withAbout(entries: readonly KindEntry[], config: UiCatalogConfig, disabled: boolean, show: ShowAbout) {
   const open = (label: string, description: string | undefined) => {
     show(label, description ?? "");
   };
