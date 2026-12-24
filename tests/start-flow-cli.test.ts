@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
+import type { CatalogSnapshot } from "../packages/contracts/marketplace/src/index.ts";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { CLI_PROCESS_TIMEOUT_MS, serveTest, waitForServerUrl } from "./cli-timeout.ts";
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -115,6 +117,55 @@ async function verifyProductEntities(url: string) {
   assert.ok(!active.includes("document.list") && !active.includes("architecture-description.list"));
 }
 
+async function verifyProductComposition(url: string, stateDir: string) {
+  const preset = PRODUCT_MANAGEMENT_PRESET;
+  const catalog = (await call(url, "marketplace.list", {})) as CatalogSnapshot;
+  const template = catalog.templates.find(({ id }) => id === preset.id);
+  assert.deepEqual(template?.plugins, preset.pluginIds);
+  const state = JSON.parse(fs.readFileSync(path.join(stateDir, "workspaces.json"), "utf8")) as {
+    workspaces: { id: string; plugins: string[] }[];
+  };
+  const product = state.workspaces.find(({ id }) => id === "product");
+  assert.ok(product);
+  assert.deepEqual(new Set(product.plugins), new Set([preset.id, ...preset.pluginIds]));
+  for (const { owner } of preset.plugins) assert.ok(product.plugins.includes(owner), `Missing preset plugin: ${owner}`);
+
+  const [sources] = preset.views.sources.sections;
+  await call(url, "repository.create", { requestId: "product-repo", name: "Product repository" });
+  const listed = (await call(url, sources.operation, {})) as { items: Record<string, unknown>[] };
+  assert.deepEqual(
+    listed.items.map((item) => item[sources.titleField]),
+    ["Product repository"],
+  );
+}
+
+async function verifyGraphRetention(url: string) {
+  await call(url, "task.create", { requestId: "task-1", id: "task-one", title: "Keep this task" });
+  await call(url, "task.create", { requestId: "task-2", id: "task-two", title: "Keep this dependency" });
+  await call(url, "task.relation.link", {
+    requestId: "link",
+    fromId: "task-one",
+    toId: "task-two",
+    relationType: "depends_on",
+  });
+  await Promise.all([
+    call(url, "workspace.update-plugins", { disable: ["task"] }),
+    call(url, "workspace.update-plugins", { disable: ["adr"] }),
+  ]);
+  const disabled = await names(url);
+  assert.ok(!disabled.includes("task.list") && !disabled.includes("adr.list"));
+  await call(url, "workspace.update-plugins", { enable: ["task"] });
+  const tasks = (await call(url, "task.list", {})) as { items: { title: string }[] };
+  assert.deepEqual(tasks.items.map(({ title }) => title).sort(), ["Keep this dependency", "Keep this task"]);
+  const relations = (await call(url, "task.relation.list", { entityId: "task-one" })) as {
+    items: { relationType: string }[];
+  };
+  assert.deepEqual(
+    relations.items.map(({ relationType }) => relationType),
+    ["depends_on"],
+  );
+}
+
 serveTest("serve changes and restores workspace operation availability without discarding graph data", async () => {
   const dir = makeTempDir("madarch-composition-");
   try {
@@ -125,20 +176,9 @@ serveTest("serve changes and restores workspace operation availability without d
       await call(url, "workspace.create", { name: "Product", template: "product-management" });
       assert.ok((await names(url)).includes("task.list"));
       assert.ok((await names(url)).includes("requirement.list"));
+      await verifyProductComposition(url, dir);
       await verifyProductEntities(url);
-      await call(url, "task.create", { requestId: "task-1", title: "Keep this task" });
-      await Promise.all([
-        call(url, "workspace.update-plugins", { disable: ["task"] }),
-        call(url, "workspace.update-plugins", { disable: ["adr"] }),
-      ]);
-      const disabled = await names(url);
-      assert.ok(!disabled.includes("task.list") && !disabled.includes("adr.list"));
-      await call(url, "workspace.update-plugins", { enable: ["task"] });
-      const tasks = (await call(url, "task.list", {})) as { items: { title: string }[] };
-      assert.deepEqual(
-        tasks.items.map(({ title }) => title),
-        ["Keep this task"],
-      );
+      await verifyGraphRetention(url);
       await call(url, "workspace.open", { workspaceId: "blank" });
       assert.ok(!(await names(url)).includes("task.list"));
       await call(url, "workspace.open", { workspaceId: "product" });
@@ -174,6 +214,113 @@ serveTest("serve restores legacy marketplace template members and persists expli
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+async function workspacePlugins(url: string) {
+  const result = (await call(url, "workspace.plugins", {})) as {
+    plugins: {
+      id: string;
+      category: string;
+      enabled: boolean;
+      required: boolean;
+      requiredReason?: { en: string; ru: string };
+      enables: string[];
+      dependents: string[];
+    }[];
+  };
+  return result.plugins;
+}
+
+async function verifyRequiredPlugins(url: string, initial: Awaited<ReturnType<typeof workspacePlugins>>) {
+  for (const id of ["operations", "workspace", "marketplace", "web", "page.settings", "graph-memory"]) {
+    const plugin = initial.find((p) => p.id === id);
+    assert.ok(plugin?.required && plugin.enabled, id);
+    assert.ok(plugin.requiredReason?.en && plugin.requiredReason.ru, id);
+    await call(url, "workspace.update-plugins", { disable: [id] }, 422);
+  }
+}
+
+async function verifyPluginMetadata(url: string) {
+  const initial = await workspacePlugins(url);
+  await verifyRequiredPlugins(url, initial);
+  const byId = new Map(initial.map((plugin) => [plugin.id, plugin]));
+  assert.equal(byId.get("task")?.category, "entities");
+  assert.equal(byId.get("repo")?.category, "fill-and-sources");
+  assert.equal(byId.get("theme-default")?.category, "interface-and-pages");
+  assert.equal(byId.get("graph")?.category, "platform-and-storage");
+  assert.ok(byId.get("task")?.enables.includes("graph"));
+}
+
+async function verifyOptionalToggles(url: string) {
+  const producers = async () => (await call(url, "fill.producers", {})) as { items: { id: string }[] };
+  const ui = async () => (await (await fetch(`${url}/api/ui`)).json()) as { slot: string }[];
+  assert.ok((await producers()).items.some((p) => p.id === "repo"));
+  assert.ok((await ui()).some((p) => p.slot === "theme"));
+  assert.ok((await names(url)).includes("translation.run"));
+  await call(url, "workspace.update-plugins", { disable: ["repo", "theme-default", "translation"] });
+  assert.ok(!(await producers()).items.some((p) => p.id === "repo"));
+  assert.ok(!(await ui()).some((p) => p.slot === "theme"));
+  assert.ok(!(await names(url)).includes("task.translation.read"));
+  await call(url, "workspace.update-plugins", { enable: ["repo", "theme-default"] });
+  assert.ok((await producers()).items.some((p) => p.id === "repo"));
+  assert.ok((await ui()).some((p) => p.slot === "theme"));
+  const disabled = await workspacePlugins(url);
+  assert.equal(disabled.find((p) => p.id === "translation")?.enabled, false);
+}
+
+serveTest("serve manages optional plugins and protects the live workspace runtime", async () => {
+  const dir = makeTempDir("madarch-plugin-controls-");
+  try {
+    await withServer(dir, 17937, async (url) => {
+      await call(url, "workspace.create", { name: "Managed" });
+      await verifyPluginMetadata(url);
+      await call(url, "workspace.update-plugins", { enable: ["task"] });
+      assert.ok((await names(url)).includes("task.list"));
+      assert.ok((await workspacePlugins(url)).find((p) => p.id === "graph")?.dependents.includes("task"));
+      await call(url, "workspace.update-plugins", { disable: ["graph"] }, 422);
+      assert.ok((await names(url)).includes("task.list"));
+      await verifyOptionalToggles(url);
+      assert.ok(!(await names(url)).includes("translation.run"));
+    });
+    await withServer(dir, 17937, async (url) => {
+      assert.ok((await names(url)).includes("task.list"));
+      assert.ok(!(await names(url)).includes("translation.run"));
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+if (process.env.MADARCH_TEST_PG_URL) {
+  serveTest("PostgreSQL workspace protects storage and toggles automation and MCP", async () => {
+    const dir = makeTempDir("madarch-pg-plugin-controls-");
+    try {
+      await withServer(
+        dir,
+        17938,
+        async (url) => {
+          await call(url, "workspace.create", { name: path.basename(dir).toLowerCase() });
+          const metadata = () => fetch(`${url}/.well-known/oauth-protected-resource`);
+          assert.equal((await metadata()).status, 200);
+          assert.ok((await names(url)).includes("automation.run.start"));
+          for (const id of ["postgres", "graph-storage-postgres", "automation-runtime"])
+            await call(url, "workspace.update-plugins", { disable: [id] }, 422);
+          await call(url, "workspace.update-plugins", {
+            disable: ["automation-runtime", "automation-operations", "mcp"],
+          });
+          assert.equal((await metadata()).status, 404);
+          assert.ok(!(await names(url)).includes("automation.run.start"));
+          await call(url, "workspace.update-plugins", { enable: ["automation-operations", "mcp"] });
+          assert.equal((await metadata()).status, 200);
+          assert.ok((await names(url)).includes("automation.run.start"));
+        },
+        "",
+        process.env.MADARCH_TEST_PG_URL,
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 async function createEntity(url: string, name: string, input: unknown): Promise<string> {
   const receipt = (await call(url, name, input)) as { outcome: string; value: { entity: { id: string } } };

@@ -11,38 +11,43 @@ function text(value: unknown): string {
 export function parseId(value: unknown) {
   return { id: text(object(value).id) };
 }
+export function parseDispatch(value: unknown) {
+  const input = object(value).input;
+  return { ...parseRevision(value), ...(input === undefined ? {} : { dispatch: { input } }) };
+}
 export function parseRevision(value: unknown) {
   return { ...parseId(value), revision: text(object(value).revision) };
 }
-function parseTrigger(value: unknown): AutomationRule["trigger"] {
-  const trigger = object(value);
-  if (trigger.topic !== undefined) {
-    if (trigger.cron !== undefined || trigger.timeZone !== undefined) throw new Error("Expected one trigger");
-    return { topic: text(trigger.topic) };
-  }
-  const cron = text(trigger.cron);
-  const timeZone = text(trigger.timeZone);
-  CronExpressionParser.parse(cron, { tz: timeZone }).next();
-  return { cron, timeZone };
+type RuleInput = Pick<AutomationRule, "name" | "enabled" | "trigger" | "operation" | "input">;
+function normalizeTrigger(trigger: AutomationRule["trigger"]): AutomationRule["trigger"] {
+  if ("manual" in trigger) return trigger;
+  if ("topic" in trigger) return { topic: trigger.topic.trim() };
+  return { cron: trigger.cron.trim(), timeZone: trigger.timeZone.trim() };
 }
-function target(value: unknown) {
-  const name = text(value);
-  if (name.startsWith("automation.")) throw new Error("Automation cannot manage automation");
-  return name;
+export function validateRule(raw: unknown): boolean {
+  const rule = raw as RuleInput;
+  const trigger = normalizeTrigger(rule.trigger);
+  if ("cron" in trigger) CronExpressionParser.parse(trigger.cron, { tz: trigger.timeZone }).next();
+  return !rule.operation.trim().startsWith("automation.");
 }
-export function parseRule(value: unknown) {
-  const rule = object(value);
-  if (typeof rule.enabled !== "boolean") throw new Error("Expected enabled flag");
+export function parseRule(value: unknown): RuleInput {
+  const { name, enabled, trigger, operation, input } = value as RuleInput;
   return {
-    name: text(rule.name),
-    enabled: rule.enabled,
-    trigger: parseTrigger(rule.trigger),
-    operation: target(rule.operation),
-    ...(rule.input !== undefined ? { input: rule.input } : {}),
+    name: name.trim(),
+    enabled,
+    trigger: normalizeTrigger(trigger),
+    operation: operation.trim(),
+    ...(input === undefined ? {} : { input }),
   };
 }
 export function parseUpdate(value: unknown) {
   return { ...parseRevision(value), ...parseRule(value) };
+}
+export function parseSchedulePreview(value: unknown) {
+  const raw = object(value);
+  const count = raw.count === undefined ? 5 : typeof raw.count === "number" ? raw.count : Number.NaN;
+  if (!Number.isInteger(count) || count < 1 || count > 10) throw new Error("Expected count between 1 and 10");
+  return { cron: text(raw.cron), timeZone: text(raw.timeZone), count };
 }
 export function parseEmpty(value: unknown) {
   if (value !== undefined && Object.keys(object(value)).length !== 0) throw new Error("Expected no arguments");

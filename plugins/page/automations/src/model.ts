@@ -41,6 +41,31 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
   };
 }
 
+function checkWrite(value: unknown) {
+  const outcome = record(value)?.outcome;
+  if (outcome !== undefined && outcome !== "committed") throw new Error("Automation write failed");
+}
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export function useWorkspaceTimeZone(context: UiComponentContext) {
+  const [zone, setZone] = useState<string>();
+  useEffect(() => {
+    if (!available(context, "workspace.current")) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([context.signal, controller.signal]);
+    void context.invoke("workspace.current", {}, signal).then(
+      (reply) => {
+        const workspace = record(record(reply)?.workspace ?? reply);
+        const value = workspace?.timeZone;
+        if (!signal.aborted && typeof value === "string" && value.trim()) setZone(value);
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [context]);
+  return zone ?? browserTimeZone();
+}
 export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const lists = useLists(context, bindings);
   const [tab, setTab] = useState<Tab>("rules");
@@ -56,15 +81,17 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
     setFilter(false);
   };
   async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>) {
-    if (writing.current || !available(context, action)) return;
+    if (writing.current || !available(context, action)) return false;
     [writing.current] = [true];
     setPending(true);
     setFailed(false);
     try {
-      await context.invoke(action, input, context.signal);
+      checkWrite(await context.invoke(action, input, context.signal));
       if (!context.signal.aborted) lists.refresh();
+      return true;
     } catch {
       if (!context.signal.aborted) setFailed(true);
+      return false;
     } finally {
       writing.current = false;
       setPending(false);

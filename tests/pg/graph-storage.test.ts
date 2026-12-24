@@ -10,9 +10,9 @@ import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/inde
 import { NO_ABORT, PG_URL, startCommitProxy, withStorage } from "./pg-helpers.ts";
 
 const GRANTS = {
-  postgres: { read: [], provide: [storage.name] },
-  "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+  postgres: { read: [], provide: [storage] },
+  "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [graph] },
 } as const;
 
 async function withGraph<T>(appName: string, max: number, fn: (g: Graph) => Promise<T>, url = PG_URL): Promise<T> {

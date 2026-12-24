@@ -12,5 +12,14 @@
   "questions": "Open questions",
   "board": "Task board",
   "empty-section": "No records yet.",
-  "unavailable-section": "Couldn't load records."
+  "unavailable-section": "Couldn't load records.",
+  "start-title": "What to do next",
+  "start-description": "Add records manually or connect a source to fill the workspace from it.",
+  "start-step-types": "Check the types you need in the entity catalog.",
+  "start-step-method": "Create your first record or connect a source.",
+  "start-step-first": "Start a fill from the connected source.",
+  "start-catalog": "Create a record",
+  "start-fill": "Connect source",
+  "fill-progress-title": "Fill in progress",
+  "fill-progress-description": "Reading the source and adding records. This page updates automatically."
 }

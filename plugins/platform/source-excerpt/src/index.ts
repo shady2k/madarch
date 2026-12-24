@@ -1,3 +1,4 @@
+import { excerptSchema } from "./excerpt.operation-schemas.ts";
 import { excerptInput } from "./input.ts";
 import type { Plugin } from "@madarch/plugin-api";
 import { evidenceLines, gitSource, type SourceProvider } from "@madarch/contract-source";
@@ -74,24 +75,29 @@ function excerptProvider(git: SourceProvider, ops: Operations): OperationProvide
   const operation = {
     name: "source.excerpt",
     description: "Read exact Git lines of a visible statement source",
+    locales: { en: { title: "Read source excerpt" }, ru: { title: "Чтение фрагмента исходного кода" } },
     permission: "file.read",
     entityKind: "code.file",
     mode: "read" as const,
-    inputSchema: { parse: excerptInput },
+    inputSchema: excerptSchema,
+    validate: (input: unknown) => {
+      excerptInput(input);
+      return true;
+    },
     async handler(input: unknown, context: OperationContext) {
       const names = ["file.get", "statement.get"];
       const readable = context.describeWorkspaceReads?.(names);
       if (!names.every((name) => readable?.some((entry) => entry.name === name))) throw new Error("Forbidden");
-      const request = input as Request;
+      const request = excerptInput(input);
       return read(git, request, await authorizedRead(ops, request, context.signal), context.signal);
     },
   };
   return { ...binding, operations: [operation] };
 }
 export function createSourceExcerpt(): Plugin {
-  const requires = [gitSource.name, operations.name, operationRegistry.name];
+  const requires = [gitSource, operations, operationRegistry];
   return {
-    manifest: { id: "source-excerpt", requires, provides: [] },
+    manifest: { version: "0.1.0", id: "source-excerpt", requires, provides: [] },
     setup(ctx) {
       const git = ctx.get(gitSource);
       const ops = ctx.get(operations);

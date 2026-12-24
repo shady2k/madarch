@@ -15,8 +15,8 @@ void test("createGraph swaps seamlessly between graph-storage-memory and graph-s
       createKernel({
         plugins: [createMemoryGraphStorage(), createGraph()],
         grants: {
-          "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-          "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+          "graph-storage-memory": { read: [], provide: [graphStorage] },
+          "system.graph": { read: [graphStorage], provide: [graph] },
         },
       }),
     "swap_mem",
@@ -30,9 +30,9 @@ void test("createGraph swaps seamlessly between graph-storage-memory and graph-s
           createGraph(),
         ],
         grants: {
-          postgres: { read: [], provide: [storage.name] },
-          "graph-storage-postgres": { read: [storage.name], provide: [graphStorage.name] },
-          "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+          postgres: { read: [], provide: [storage] },
+          "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
+          "system.graph": { read: [graphStorage], provide: [graph] },
         },
       }),
     "swap_pg",
