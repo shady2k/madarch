@@ -1,5 +1,7 @@
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
 import { operationReceipts, type OperationReceipt } from "@madarch/contract-operation-receipt";
-import { eventLog } from "@madarch/contract-event-log";
+import { localizedEvent, eventLog } from "@madarch/contract-event-log";
 import type { Plugin } from "@madarch/plugin-api";
 
 const toEvent = (r: OperationReceipt) => ({
@@ -22,18 +24,7 @@ const toEvent = (r: OperationReceipt) => ({
   occurredAt: r.occurredAt,
 });
 
-const RECEIPT_EVENTS = [
-  {
-    slot: "event",
-    id: "operation.receipt",
-    description: "An operation execution receipt was recorded",
-    triggerable: false,
-    locales: {
-      en: { title: "Operation", description: "An operation execution receipt was recorded" },
-      ru: { title: "Операция" },
-    },
-  },
-] as const;
+const RECEIPT_EVENTS = [localizedEvent("operation.receipt", { en, ru }, false)] as const;
 
 export function createPostgresOperationReceipts(): Plugin {
   return {

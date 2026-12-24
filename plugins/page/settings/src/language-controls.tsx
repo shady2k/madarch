@@ -38,8 +38,8 @@ const placeholderKey = (mode: Props["mode"]) =>
 
 const canSave = (canEdit: boolean, saving: boolean, dirty: boolean) => canEdit && !saving && dirty;
 const saveStatus = (mode: Props["mode"], outcome: string) => {
-  const prefix = mode === "zone" ? "time-zone" : "lang";
-  return outcome === "committed" ? t(`${prefix}-saved`) : t(`${prefix}-save-failed`);
+  if (mode === "zone") return outcome === "committed" ? t("time-zone-saved") : t("time-zone-save-failed");
+  return outcome === "committed" ? t("lang-saved") : t("lang-save-failed");
 };
 function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   const input = useRef<HTMLInputElement>(null);

@@ -1,4 +1,4 @@
-import { localization } from "@madarch/contract-i18n";
+import { localization, recordTitle } from "@madarch/contract-i18n";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
@@ -11,7 +11,7 @@ import {
   type UiPageHeaderProps,
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
-import { toFeedItem, type EventItem, type FeedItem } from "./event-row.tsx";
+import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-data.ts";
 import { t } from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
@@ -93,20 +93,17 @@ function EventSummary({ item }: { item: FeedItem }) {
   );
 }
 
-function EventLinks({
-  context,
-  event,
-  item,
-  names,
-}: {
-  context: UiComponentContext;
-  event: EventItem;
-  item: FeedItem;
-  names: ReadonlyMap<string, string>;
-}) {
-  const Button = context.component<UiButtonProps>("ui.button");
+const endpointTitle = (names: ReadonlyMap<string, string>, id: string) => recordTitle("page.logs", names.get(id), id);
+
+function edgeEndpoints(event: EventItem): readonly string[] {
   const edge = edgeOf(event);
-  const endpoints = edge ? [edge.fromId, edge.toId] : [];
+  return edge ? [edge.fromId, edge.toId] : [];
+}
+
+type EventLinksProps = Pick<Parameters<typeof EventCard>[0], "context" | "event" | "names"> & { item: FeedItem };
+function EventLinks({ context, event, item, names }: EventLinksProps) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const endpoints = edgeEndpoints(event);
   return (
     <div className="flex flex-wrap gap-2">
       {item.href ? (
@@ -115,7 +112,7 @@ function EventLinks({
         </Button>
       ) : null}
       {endpoints.map((endpoint) => (
-        <RelatedRecord key={endpoint} context={context} id={endpoint} label={names.get(endpoint) ?? endpoint} />
+        <RelatedRecord key={endpoint} context={context} id={endpoint} label={endpointTitle(names, endpoint)} />
       ))}
       {item.causeId ? (
         <Button variant="outline" href={hashHref("events", item.causeId)}>
@@ -136,15 +133,17 @@ function EventCard({
   event,
   names,
   back,
+  catalog,
 }: {
   context: UiComponentContext;
   event: EventItem;
   names: ReadonlyMap<string, string>;
   back: ReactElement;
+  catalog: EventCatalog;
 }) {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
-  const item = toFeedItem(context, event, names);
+  const item = toFeedItem(context, event, names, catalog);
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <PageHeader title={item.title} description={item.progress ?? item.badge.label} actions={back} />
@@ -161,10 +160,12 @@ export function EventDetail({
   context,
   id,
   operation,
+  catalog,
 }: {
   context: UiComponentContext;
   id: string;
   operation: string;
+  catalog: EventCatalog;
 }) {
   const items = useEvent(context, operation, id);
   const names = useEntityNames(context, items ?? EMPTY, 0);
@@ -186,5 +187,5 @@ export function EventDetail({
         <Alert>{t("event-unavailable")}</Alert>
       </>
     );
-  return <EventCard context={context} event={event} names={names} back={back} />;
+  return <EventCard context={context} event={event} names={names} back={back} catalog={catalog} />;
 }

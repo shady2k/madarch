@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { type ReactElement } from "react";
 import {
@@ -39,7 +40,7 @@ function reference(value: unknown): RelationReference | undefined {
 function toCardItem(entry: unknown, operations: UiComponentContext["operations"]) {
   const target = reference(entry);
   if (!target) return { label: text(entry) };
-  const label = target.label ?? target.id;
+  const label = recordTitle("ui.relations", target.label, target.id);
   const href = target.collection ? objectHrefForOperation(operations, target.collection, target.id) : undefined;
   const meta = target.relation ? `(${target.relation})` : undefined;
   return { label, ...(href ? { href } : {}), ...(meta ? { meta } : {}) };

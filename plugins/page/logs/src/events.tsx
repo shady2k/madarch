@@ -60,7 +60,7 @@ function eventControls(item?: FeedItem) {
   return {
     testId: "event-row",
     href: hashHref("events", item.eventId),
-    subtitle: [item.progress ?? item.badge.label, item.tag, item.raw].filter(Boolean).join(" · "),
+    subtitle: [item.progress ?? item.badge.label, item.tag].filter(Boolean).join(" · "),
   };
 }
 function eventCollection({
@@ -124,16 +124,17 @@ function EventFeed({
   context,
   opts,
   runId,
+  catalog,
 }: {
   context: UiComponentContext;
   opts: UiEventsProps;
   runId: string | undefined;
+  catalog: EventCatalog;
 }): ReactElement {
   const op = eventOperation(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef, runId);
-  const catalog = useEventCatalog(context);
   const names = useEntityNames(context, feed.state.items, 0);
   useEffect(() => {
     namesRef.current = names;
@@ -151,9 +152,12 @@ function eventRoute(context: UiComponentContext, opts: UiEventsProps): readonly 
 }
 export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
   const opts = (props ?? context.props ?? {}) as UiEventsProps;
+  const catalog = useEventCatalog(context);
   const [page, id, runId] = eventRoute(context, opts);
   if (page === "events" && id && !runId) {
-    return <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} />;
+    return (
+      <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />
+    );
   }
-  return <EventFeed key={runId ?? ""} context={context} opts={opts} runId={runId} />;
+  return <EventFeed key={runId ?? ""} context={context} opts={opts} runId={runId} catalog={catalog} />;
 }

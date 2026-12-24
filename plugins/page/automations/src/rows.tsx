@@ -1,4 +1,4 @@
-import { localization } from "@madarch/contract-i18n";
+import { localization, missingLabel } from "@madarch/contract-i18n";
 import { record, type UiBadgeProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
 import { operationTitle } from "./description.ts";
 import { t, tKey } from "./messages.ts";
@@ -12,7 +12,8 @@ export const available = (ctx: UiComponentContext, op?: string): op is string =>
 export const labelOf = (b: Bindings, key: string) => tKey(b.labels?.[key], key);
 export const statusText = (b: Bindings, raw: string) => {
   const keys = b.runStatus?.labelKeys;
-  return tKey(keys && Object.hasOwn(keys, raw) ? keys[raw] : keys?.unknown, raw);
+  const key = keys && Object.hasOwn(keys, raw) ? keys[raw] : keys?.unknown;
+  return tKey(key, "") || missingLabel("page.automations", key ?? raw);
 };
 export const isCancellable = (b: Bindings, st: string) => Boolean(b.runStatus?.cancellable.includes(st));
 export const isRuleEnabled = (b: Bindings, r: Row) => Boolean(b.ruleFields && r[b.ruleFields.enabled] === true);
@@ -21,7 +22,8 @@ export function ruleDescription(r: Row, b: Bindings, ctx?: UiComponentContext): 
   const [rf, tf] = [b.ruleFields, b.triggerFields];
   const trig = rf ? record(r[rf.trigger]) : undefined;
   const sched = [fText(trig, tf?.cron), fText(trig, tf?.timeZone)].filter(Boolean).join(" · ");
-  const triggerText = fText(trig, tf?.topic) || sched || t("row-manual");
+  const topic = fText(trig, tf?.topic);
+  const triggerText = topic ? t("event-trigger") : sched || t("row-manual");
   return [triggerText, operationTitle(ctx, fText(r, rf?.operation))].filter(Boolean).join(" → ");
 }
 type EmptyProps = {
