@@ -28,6 +28,9 @@ const COMPONENTS = {
   "ui.button": Button,
   "ui.collection-view": CollectionView,
   "ui.field-label": Form,
+  "ui.form-actions": Form,
+  "ui.form-layout": Form,
+  "ui.form-field": Form,
   "ui.filter-bar": FilterBar,
   "ui.form": Form,
   "ui.input": (wp: Parameters<typeof Input>[0]) => {
@@ -108,6 +111,9 @@ void test("automation rule editor catches invalid JSON, shows save error, and re
     });
     const { form, jsonInput, saveBtn } = await openCreateForm(root);
     await setInput(jsonInput, "{");
+    assert.equal(document.activeElement, jsonInput);
+    assert.equal(jsonInput.getAttribute("aria-invalid"), "true");
+    assert.match(document.body.textContent, /valid JSON|корректным JSON/);
     await submitForm(form);
     assert.equal(calls.filter((c) => c.op === "automation.rule.create").length, 0);
     assert.equal(saveBtn.disabled, false);

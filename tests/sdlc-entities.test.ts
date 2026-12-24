@@ -1,3 +1,4 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -14,6 +15,7 @@ import * as incident from "../plugins/entity/incident/src/index.ts";
 import * as ki from "../plugins/entity/known-issue/src/index.ts";
 import * as release from "../plugins/entity/release/src/index.ts";
 import * as repo from "../plugins/entity/repository/src/index.ts";
+import * as requirement from "../plugins/entity/requirement/src/index.ts";
 import * as tc from "../plugins/entity/test-case/src/index.ts";
 import * as tr from "../plugins/entity/test-result/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -74,6 +76,10 @@ const OWNERS: readonly Entry[] = [
   ["repository", repo.entityRepository, repo.createEntityRepository, { name: "madarch" }],
   ["file", file.entityFile, file.createEntityFile, { path: "tests/sample.test.ts" }, true],
 ];
+const requirementTarget = { identifier: "REQ-1", statement: "Acceptable work product" };
+const REQUIRED_TARGETS: readonly Entry[] = [
+  ["requirement", requirement.entityRequirement, requirement.createEntityRequirement, requirementTarget],
+];
 
 const scope = (ctx: OperationContext) => ({
   graphId: ctx.workspaceId,
@@ -84,20 +90,24 @@ const scope = (ctx: OperationContext) => ({
 async function bootSubset(entries: readonly Entry[]) {
   const harness = createMemoryGraph();
   const providers = entries.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
+  const entityPlugins = entries.map(([, , fn]) => fn({ resolveScope: scope }));
   const perms = entries.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
   const host = createTestHost("owner:sdlc-entities", "sdlc-entities", perms);
   const grants = {
     "memory-graph": { read: [], provide: [graph] },
     operations: { read: providers.map((p) => p.token), provide: [operations] },
-    ...Object.fromEntries(providers.map((p) => [`system.entity.${p.prefix}`, { read: [graph], provide: [p.token] }])),
+    ...Object.fromEntries(
+      entityPlugins.map(({ manifest }) => [manifest.id, { read: [graph], provide: manifest.provides }]),
+    ),
   };
   const kernel = createKernel({
     plugins: [
       harness.plugin,
-      ...entries.map(([, , fn]) => fn({ resolveScope: scope })),
+      ...entityPlugins,
       createOperations({ validator: createContractValidator(), host, providers }),
     ],
     grants,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
   const call: Call = (name, input) => kernel.use(operations, (api) => api.invoke(name, input)) as Promise<never>;
@@ -115,16 +125,22 @@ async function createEntity(call: Call, prefix: string, fields: Rec, requestId: 
 
 async function verifyIsolated(entry: Entry): Promise<void> {
   const [prefix, , , sample, needsOwner] = entry;
-  const env = await bootSubset([entry]);
+  const dependencies = prefix === "acceptance-criterion" ? REQUIRED_TARGETS : [];
+  const env = await bootSubset([...dependencies, entry]);
   try {
     const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
     assert.equal(schema.entityType, prefix);
     assert.ok(schema.idPrefix.endsWith("-") && schema.idPrefix !== "rel-");
     assert.deepEqual(Object.keys(schema.locales.en).sort(), Object.keys(schema.locales.ru).sort());
     assert.equal((await env.call<{ total: number }>(`${prefix}.list`, {})).total, 0);
-    if (needsOwner) await assert.rejects(() => env.call(`${prefix}.create`, { requestId: `iso-${prefix}`, ...sample }));
+    const targetId =
+      prefix === "acceptance-criterion"
+        ? await createEntity(env.call, "requirement", requirementTarget, `iso-target-${prefix}`)
+        : undefined;
+    const fields = targetId ? { ...sample, requiredRelations: { verifies: [targetId] } } : sample;
+    if (needsOwner) await assert.rejects(() => env.call(`${prefix}.create`, { requestId: `iso-${prefix}`, ...fields }));
     else {
-      assert.ok((await createEntity(env.call, prefix, sample, `iso-${prefix}`)).startsWith(`${prefix}-`));
+      assert.ok((await createEntity(env.call, prefix, fields, `iso-${prefix}`)).startsWith(`${prefix}-`));
       assert.equal((await env.call<{ total: number }>(`${prefix}.list`, {})).total, 1);
     }
   } finally {
@@ -161,15 +177,52 @@ async function verifyOwnedLinks({ call, mk, ln }: Ctx): Promise<void> {
   assert.deepEqual(await out("ci-job", jobId), [["code.ci-job-workflow", wfId]]);
 }
 
+async function verifyAcceptanceCriterion({ call, mk }: Ctx): Promise<void> {
+  const reqId = await mk("requirement", { identifier: "REQ-AC-1", statement: "Fast list" });
+  const defId = await mk("defect", { name: "Slow list", severity: "high" });
+  await assert.rejects(() => mk("acceptance-criterion", { identifier: "AC-missing", statement: "No verifies target" }));
+  await assert.rejects(() =>
+    mk("acceptance-criterion", {
+      identifier: "AC-wrong",
+      statement: "Wrong target",
+      requiredRelations: { verifies: [defId] },
+    }),
+  );
+  const acId = await mk("acceptance-criterion", {
+    identifier: "AC-1",
+    statement: "Fast",
+    requiredRelations: { verifies: [reqId] },
+  });
+  const reqB = await mk("requirement", { identifier: "REQ-AC-2", statement: "Another requirement" });
+  const acB = await mk("acceptance-criterion", {
+    identifier: "AC-2",
+    statement: "Another criterion",
+    requiredRelations: { verifies: [reqB] },
+  });
+  await assert.rejects(
+    () =>
+      call("acceptance-criterion.relation.unlink", {
+        requestId: "unlink-last-verifies",
+        relationType: "verifies",
+        fromId: acB,
+        toId: reqB,
+      }),
+    /must be set through create\/upsert/,
+  );
+  const out = (await call<EdgeList>("acceptance-criterion.get", { id: acId })).outgoing.map((e) => [
+    e.relationType,
+    e.toId,
+  ]);
+  assert.deepEqual(out, [["verifies", reqId]]);
+}
+
 async function verifyPeerLinks({ call, mk, ln }: Ctx): Promise<void> {
-  const acId = await mk("acceptance-criterion", { identifier: "AC-1", statement: "Fast" });
   const defId = await mk("defect", { name: "Slow list", severity: "high" });
   const defB = await mk("defect", { name: "Missing index", severity: "high" });
   const relId = await mk("release", { name: "v1.0.0", notes: "First" });
   const commitId = await mk("commit", { hash: "deadbeef01", commitSubject: "Fix index" });
   const incId = await mk("incident", { name: "Latency", severity: "sev2" });
   const kiId = await mk("known-issue", { name: "Cold start", symptom: "Slow", issueCommand: "clear" });
-  await ln("acceptance-criterion", "verifies", acId, defId);
   await ln("defect", "work.depends-on", defId, defB);
   await ln("release", "contains", relId, commitId);
   await ln("incident", "affects", incId, relId);
@@ -178,6 +231,17 @@ async function verifyPeerLinks({ call, mk, ln }: Ctx): Promise<void> {
     (await call<EdgeList>(`${p}.get`, { id })).outgoing.map((e) => [e.relationType, e.toId]);
   assert.deepEqual(await out("release", relId), [["contains", commitId]]);
   assert.deepEqual(await out("defect", defId), [["work.depends-on", defB]]);
+}
+
+function makeCtx(call: Call): Ctx {
+  let seq = 0;
+  const rid = (tag: string) => `${tag}-${String(++seq)}`;
+  return {
+    call,
+    mk: (p, f) => createEntity(call, p, f, rid(p)),
+    ln: (p, relationType, fromId, toId) =>
+      call(`${p}.relation.link`, { requestId: rid("l"), relationType, fromId, toId, evidence: "test" }),
+  };
 }
 
 void it("boots each of the 10 SDLC entity plugins in isolation", async () => {
@@ -193,18 +257,20 @@ void it("boots each of the 10 SDLC entity plugins in isolation", async () => {
 });
 
 void it("links test cases, test results, CI workflows, CI jobs, and SDLC records", async () => {
-  const env = await bootSubset([...OWNERS, ...PLUGINS]);
-  let seq = 0;
-  const rid = (tag: string) => `${tag}-${String(++seq)}`;
-  const ctx: Ctx = {
-    call: env.call,
-    mk: (p, f) => createEntity(env.call, p, f, rid(p)),
-    ln: (p, relationType, fromId, toId) =>
-      env.call(`${p}.relation.link`, { requestId: rid("l"), relationType, fromId, toId, evidence: "test" }),
-  };
+  const env = await bootSubset([...OWNERS, ...REQUIRED_TARGETS, ...PLUGINS]);
   try {
+    const ctx = makeCtx(env.call);
     await verifyOwnedLinks(ctx);
     await verifyPeerLinks(ctx);
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("requires an allowed verifies target and rejects removing the last link", async () => {
+  const env = await bootSubset([...REQUIRED_TARGETS, ...PLUGINS]);
+  try {
+    await verifyAcceptanceCriterion(makeCtx(env.call));
   } finally {
     await env.kernel.stop();
   }

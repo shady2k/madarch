@@ -41,6 +41,10 @@ export const automations = {
   },
 } as const;
 
+export const relations = {
+  operations: { nodes: "graph.nodes" },
+} as const;
+
 export const evidencePanel = {
   operations: { ...operations("statement", "page", "dependents", "get"), excerpt: "source.excerpt" },
   relation: { id: "grounded-in", direction: "forward" },

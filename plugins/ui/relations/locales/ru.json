@@ -8,5 +8,7 @@
   "outgoing-links": "Исходящие связи",
   "related-loading": "Загрузка связанной записи…",
   "related-unavailable": "Связанная запись недоступна",
-  "relations": "Связи"
+  "relations": "Связи",
+  "retry-links": "Повторить загрузку связанных записей",
+  "show-more": "Показать ещё"
 }

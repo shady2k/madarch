@@ -60,7 +60,13 @@ void test("repo fill links workspace exports and relative imports without invent
   const batch = buildRepoBatch(
     { name: "example", commitSha: "example-sha", defaultBranch: null, url: null, files, commits: [] },
     kinds,
-    { moduleFolder: "module-folder" },
+    {
+      moduleFolder: "module-folder",
+      contains: "contains",
+      imports: "imports",
+      authoredBy: "authoredBy",
+      commit: "commit",
+    },
     now,
     now,
     new AbortController().signal,

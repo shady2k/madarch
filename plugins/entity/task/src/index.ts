@@ -5,6 +5,8 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { locales, t } from "./messages.ts";
 import { buildProvider } from "./ops.ts";
 import { TASK_TYPE_RULE } from "./spec.ts";
+export const implementsRelation = "implements" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
+export const blocksRelation = "blocks" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
 
 export const entityTask: ServiceToken<OperationProvider> = { name: "entity.task", version: "1.0.0" };

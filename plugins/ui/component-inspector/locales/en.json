@@ -1,0 +1,22 @@
+{
+  "title": "Component inspector",
+  "tree": "Tree",
+  "properties": "Properties",
+  "description": "Description",
+  "discussion": "For discussion",
+  "search": "Search UI Kit components",
+  "outlines": "All outlines",
+  "collapse": "Collapse",
+  "expand": "Expand",
+  "exit": "Exit",
+  "copy": "Copy for discussion",
+  "select": "Select a component",
+  "path": "Path",
+  "size": "Size",
+  "padding": "Padding",
+  "gap": "Parent gap",
+  "props": "Props",
+  "unknown-build": "Unknown build",
+  "light": "Light",
+  "dark": "Dark"
+}
