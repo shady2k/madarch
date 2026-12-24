@@ -491,6 +491,16 @@ async function executeRun(
   const hasReadyCrossRelation = (depKinds?: ReadonlySet<string>, notDoneKinds?: ReadonlySet<string>): boolean => {
     if (pendingByPair.size === 0 || s.signal.aborted || emitter.failed()) return false;
     const pendingKinds = notDoneKinds ?? getNotDoneKinds();
+    if (depKinds && !depKinds.has("*") && depKinds.size * depKinds.size <= pendingByPair.size) {
+      for (const fromKind of depKinds) {
+        if (pendingKinds.has(fromKind)) continue;
+        for (const toKind of depKinds) {
+          if (pendingKinds.has(toKind)) continue;
+          if (pendingByPair.has(pairKey(fromKind, toKind))) return true;
+        }
+      }
+      return false;
+    }
     for (const bucket of pendingByPair.values()) {
       if (pendingKinds.has(bucket.fromKind) || pendingKinds.has(bucket.toKind)) continue;
       if (!depKinds || depKinds.has("*") || (depKinds.has(bucket.fromKind) && depKinds.has(bucket.toKind))) {

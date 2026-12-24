@@ -1757,6 +1757,12 @@ void test("Scheduler flushes ready cross-kind relations for unblocked dependent 
     new AbortController().signal,
   );
   assert.equal(rep.status, "completed", JSON.stringify({ status: rep.status, problems: rep.problems }));
-  assert.ok(events.indexOf("write:rel.ab") < events.indexOf("run:prod-c"), JSON.stringify(events));
-  assert.ok(events.indexOf("run:prod-c") < events.indexOf("done:prod-x"), JSON.stringify(events));
+  const relWriteIdx = events.indexOf("write:rel.ab");
+  const runCIdx = events.indexOf("run:prod-c");
+  const doneXIdx = events.indexOf("done:prod-x");
+  assert.ok(relWriteIdx >= 0, `Expected write:rel.ab in ${JSON.stringify(events)}`);
+  assert.ok(runCIdx >= 0, `Expected run:prod-c in ${JSON.stringify(events)}`);
+  assert.ok(doneXIdx >= 0, `Expected done:prod-x in ${JSON.stringify(events)}`);
+  assert.ok(relWriteIdx < runCIdx, JSON.stringify(events));
+  assert.ok(runCIdx < doneXIdx, JSON.stringify(events));
 });
