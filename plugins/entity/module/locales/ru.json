@@ -7,6 +7,18 @@
   "rel-code.module-folder:inverse": "Входящая: Каталог модуля",
   "rel-code.module.contains:forward": "Модуль содержит",
   "rel-code.module.contains:inverse": "Входящая: Модуль содержит",
+  "rel-component.implemented-by:forward": "Реализуется модулем",
+  "rel-component.implemented-by:inverse": "Реализует компонент",
+  "rel-consumesApi:forward": "Потребляет API",
+  "rel-consumesApi:inverse": "Используется в",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в",
+  "rel-dependsOn:forward": "Зависит от",
+  "rel-dependsOn:inverse": "Требуется для",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-providesApi:forward": "Предоставляет API",
+  "rel-providesApi:inverse": "Предоставляется",
   "space": "Сущности",
   "title": "Модуль"
 }

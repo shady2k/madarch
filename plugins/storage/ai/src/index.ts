@@ -116,7 +116,7 @@ function createPgAiStore(svc: Storage): AiStore {
 
 export function createPostgresAiStorage(policies: readonly AiPolicy[] = []): Plugin {
   return {
-    manifest: { id: "ai-storage-postgres", requires: [storage.name], provides: [aiStore.name] },
+    manifest: { version: "1.0.0", id: "ai-storage-postgres", requires: [storage], provides: [aiStore] },
     async setup(ctx) {
       const svc = ctx.get(storage);
       if (!svc) throw new Error("Storage service unavailable");

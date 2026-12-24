@@ -3,6 +3,7 @@ import { canonicalLocale, isObj, isStr } from "./owner-codec.ts";
 import { parseTranslationSettings } from "./owner-settings.ts";
 import type { Ctx, OwnerOpSpec } from "./owner-record.ts";
 import { sourceLanguage } from "./digest.ts";
+import { translationRunSchema } from "./translation.operation-schemas.ts";
 import type { MarkStaleOutcome, TranslateRecordOutcome } from "./types.ts";
 
 const RUN_KEYS = new Set(["id", "entityId", "entityType", "kind", "version", "revokedAt", "deleted"]);
@@ -106,10 +107,15 @@ export function createTranslationRunOp(svc: RunService): OwnerOpSpec {
   return {
     name: "translation.run",
     description: "Translate an entity record for all configured target languages after a change event",
+    locales: { en: { title: "Run translation" }, ru: { title: "Запуск перевода" } },
     permission: "translation.write",
     entityKind: "translation",
     mode: "write",
-    inputSchema: { parse: parseRun },
+    inputSchema: translationRunSchema,
+    validate: (raw) => {
+      parseRun(raw);
+      return true;
+    },
     inputDescription: "Event target with entityType and id (or entityId); scoped run authority required",
     inputExample: { entityType: "document", id: "node:doc-1", kind: "entity.updated", version: 2 },
     handler: async (raw, context) => {

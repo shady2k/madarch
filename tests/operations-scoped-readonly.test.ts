@@ -8,7 +8,9 @@ import {
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 
 const token: ServiceToken<OperationProvider> = { name: "fixture.ops", version: "1.0.0" };
 const noop = () => Promise.resolve("ok");
@@ -17,12 +19,13 @@ const spec = (name: string, mode: "read" | "write") => ({
   description: name,
   permission: name,
   mode,
-  inputSchema: { parse: (i: unknown) => i },
+  inputSchema: emptySchema,
+  optionalInput: true as const,
   handler: noop,
 });
 const ops = [spec("fixture.read", "read"), spec("fixture.write", "write")];
 const plugin: Plugin = {
-  manifest: { id: "fixture", requires: [], provides: [token.name] },
+  manifest: { version: "0.1.0", id: "fixture", requires: [], provides: [token] },
   setup: (ctx) => void ctx.provide(token, { owner: "fixture", prefix: "fixture", operations: ops }),
 };
 const id = "worker-1",
@@ -50,11 +53,16 @@ void test("read-only scoped invoke accepts an empty writeOperations list", async
   const kernel = createKernel({
     plugins: [
       plugin,
-      createOperations({ host, ruleHost: () => host, providers: [{ token, owner: "fixture", prefix: "fixture" }] }),
+      createOperations({
+        host,
+        validator: createContractValidator(),
+        ruleHost: () => host,
+        providers: [{ token, owner: "fixture", prefix: "fixture" }],
+      }),
     ],
     grants: {
-      fixture: { provide: [token.name] },
-      operations: { read: [token.name], provide: [operations.name, scopedOperations.name] },
+      fixture: { provide: [token] },
+      operations: { read: [token], provide: [operations, scopedOperations] },
     },
   });
   await kernel.start();
