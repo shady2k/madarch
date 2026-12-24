@@ -15,7 +15,7 @@ import {
   type UiCollectionViewProps,
   type UiComponentContext,
 } from "@madarch/contract-ui";
-import { buildAllowed, findRoleOps, useEmbedData } from "./embed-view-data.ts";
+import { buildAllowed, findRoleOps, initialSearchFromHash, useEmbedData } from "./embed-view-data.ts";
 import { dispatchIntent } from "./embed-view-intent.ts";
 import { t } from "./messages.ts";
 
@@ -132,6 +132,7 @@ function EmbedRowsView(p: {
   const state = useEmbedData({
     context: p.context,
     source: p.item.ref.source,
+    ...(p.item.id === "self-embed" ? { initialSearch: initialSearchFromHash() } : {}),
     ...(p.parentRef ? { contextRef: p.parentRef } : {}),
     ...(p.item.ref.view ? { initialView: p.item.ref.view } : {}),
     rowsOpName: p.rowsOpName,

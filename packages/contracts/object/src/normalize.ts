@@ -13,6 +13,7 @@ function parseFieldRule(raw: unknown): FieldRule | undefined {
     ...(typeof raw.nullable === "boolean" ? { nullable: raw.nullable } : {}),
     ...(values ? { values } : {}),
     ...(typeof raw.format === "string" ? { format: raw.format } : {}),
+    ...(typeof raw.technical === "boolean" ? { technical: raw.technical } : {}),
   };
 }
 
