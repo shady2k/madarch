@@ -1,7 +1,7 @@
 import { requiresAiProducer } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
 export type ExecResult = { report: F.FillProducerReport; commitSha: string; outcome: F.FillOutcome };
-export type AnyProducer = F.FillProducer | F.FillAgentProducer;
+export type AnyProducer = F.FillProducer;
 export type DagPlanOptions = {
   readonly producerIds?: readonly string[];
   readonly kinds?: readonly string[];

@@ -1,6 +1,6 @@
 import { platformEvents } from "@madarch/contract-queue";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
-import { fill, type FillAgentProducer, type FillProducer, type FillSource } from "@madarch/contract-fill";
+import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
 import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
 import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
@@ -32,7 +32,7 @@ type Opts = {
   resolveSource?: ResolveSrc;
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
-  agentToken?: ServiceToken<FillAgentProducer>;
+  agentToken?: ServiceToken<FillProducer>;
   producers?: readonly AnyProducer[];
   now?: () => string;
   producerEnabled?: (workspaceId: string, producerId: string) => boolean;

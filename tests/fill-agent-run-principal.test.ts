@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Ai, AiOpenInput } from "../packages/contracts/ai/src/index.ts";
-import type { FillAgentProducer } from "../packages/contracts/fill/src/index.ts";
+import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import type { OperationContext, Operations, RunPrincipal } from "../packages/contracts/operations/src/index.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
@@ -24,18 +24,22 @@ const makeAi = (capture: (i: AiOpenInput) => void): Ai => ({
     });
   },
 });
-const agentProducer: FillAgentProducer = {
+const agentProducer: FillProducer = {
   id: "agent",
   name: "Agent",
   requiresAi: true,
   coverage: "gaps",
   produces: "*",
-  createSession: () =>
-    Promise.resolve({
-      task: { instructions: "g", initialMessage: "{}" },
-      handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
-      finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
-    }),
+  run: (_input, ctx) => {
+    if (!ctx.runAgentSession) return Promise.reject(new Error("missing runAgentSession"));
+    return ctx.runAgentSession(() =>
+      Promise.resolve({
+        task: { instructions: "g", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
+        finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
+      }),
+    );
+  },
 };
 const fakeOps: Operations = {
   list: () => ["graph.search"],
@@ -129,16 +133,23 @@ const kindOps: Operations = {
 };
 type CapturedKinds = { inputKinds: readonly string[]; allowed: string[]; schemas: string[] };
 const makeKindRunOp = (onSession: (c: CapturedKinds) => void) => {
-  const producer: FillAgentProducer = {
+  const producer: FillProducer = {
     ...agentProducer,
-    createSession: (args) => {
-      const inputKinds = (args.input as { readonly kinds?: readonly string[] }).kinds ?? [];
-      onSession({
-        inputKinds,
-        allowed: [...args.allowedKinds].sort(),
-        schemas: args.schemas.map(([kind]) => kind).sort(),
+    run: (_input, ctx) => {
+      if (!ctx.runAgentSession) return Promise.reject(new Error("missing runAgentSession"));
+      return ctx.runAgentSession((args) => {
+        const inputKinds = (args.input as { readonly kinds?: readonly string[] }).kinds ?? [];
+        onSession({
+          inputKinds,
+          allowed: [...args.allowedKinds].sort(),
+          schemas: args.schemas.map(([kind]) => kind).sort(),
+        });
+        return Promise.resolve({
+          task: { instructions: "g", initialMessage: "{}" },
+          handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
+          finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
+        });
       });
-      return agentProducer.createSession(args);
     },
   };
   const svc = createFillService({

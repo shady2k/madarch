@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import type { FillAgentProducer } from "../packages/contracts/fill/src/index.ts";
+import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import type { AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -158,17 +158,24 @@ const wrapAgent = (plugin: Plugin, after: (sig: AbortSignal, n: number) => void)
       ...ctx,
       provide(tok, val) {
         if (tok !== fillAgent) return ctx.provide(tok, val);
-        const prod = val as FillAgentProducer;
-        const createSession: FillAgentProducer["createSession"] = async (input) => {
-          const sess = await prod.createSession(input);
-          const onText = async (text: string, sig: AbortSignal) => {
-            const reply = await sess.handlers.onText(text, sig);
-            after(sig, sess.finish().intents.length);
-            return reply;
-          };
-          return { ...sess, handlers: { ...sess.handlers, onText } };
+        const prod = val as FillProducer;
+        const run: FillProducer["run"] = (input, pctx) => {
+          if (!pctx.runAgentSession) return prod.run(input, pctx);
+          return prod.run(input, {
+            ...pctx,
+            runAgentSession: (create) =>
+              pctx.runAgentSession!(async (sIn) => {
+                const sess = await create(sIn);
+                const onText = async (text: string, sig: AbortSignal) => {
+                  const reply = await sess.handlers.onText(text, sig);
+                  after(sig, sess.finish().intents.length);
+                  return reply;
+                };
+                return { ...sess, handlers: { ...sess.handlers, onText } };
+              }),
+          });
         };
-        return ctx.provide(tok, { ...prod, createSession } as typeof val);
+        return ctx.provide(tok, { ...prod, run } as typeof val);
       },
     }),
 });

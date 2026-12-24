@@ -4,7 +4,7 @@ import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { SourceSnapshot } from "@madarch/contract-source";
 import * as FP from "@madarch/fill-plan";
-import { runAgentFill, type AgentRt } from "./agent.ts";
+import { runAgentSession, type AgentRt } from "./agent.ts";
 import { executeIntents, loadSchema, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import { discoverKinds } from "./plan.ts";
 type ResolveSrc = (
@@ -191,32 +191,36 @@ async function runProducer(
   if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
   try {
     const st = onUsage ? { ...s, signal: sig, usage: onUsage } : { ...s, signal: sig };
-    if ("createSession" in p)
-      return await runAgentFill(
-        rt,
-        requiresAiProducer(p) ? { ...st, refToId: new Map() } : st,
-        p,
-        withKinds(input, effectiveKinds, req),
-        (b, cs) => {
-          const split = splitBatchForKinds(b, effectiveKinds);
-          if (split.crossRelations.length > 0) onCrossRelations(p, b.commitSha, split.crossRelations);
-          return serializeWrite(() => execBatch({ ...s, signal: cs }, runId, req, p, split.batch));
-        },
-        req,
-      );
-    const { scope, producers, kinds, ...detIn } = input;
-    void [scope, producers, kinds];
-    let pending = batchCache.get(p.id);
-    if (!pending) {
-      const allKinds =
-        p.produces === "*"
-          ? new Set(st.catalog.writable.keys())
-          : new Set(p.produces.filter((k) => st.catalog.writable.has(k)));
-      pending = p.run(
-        { ...detIn, requestId: `${runId}:${p.id}` },
-        { signal: sig, now: rt.now, availableKinds: allKinds, ...(snap ? { snapshot: snap } : {}) },
-      );
-      batchCache.set(p.id, pending);
+    const isAi = requiresAiProducer(p);
+    let pending: Promise<F.FillBatch>;
+    if (isAi) {
+      const agentInput = withKinds(input, effectiveKinds, req);
+      const agentSt = { ...st, refToId: new Map<string, string>() };
+      const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
+      pending = p.run(agentInput, {
+        signal: sig,
+        now: rt.now,
+        availableKinds,
+        ...(snap ? { snapshot: snap } : {}),
+        runAgentSession: (create) => runAgentSession(rt, agentSt, agentInput, create, req),
+      });
+    } else {
+      const { scope, producers, kinds, ...detIn } = input;
+      void [scope, producers, kinds];
+      const cached = batchCache.get(p.id);
+      if (cached) {
+        pending = cached;
+      } else {
+        const allKinds =
+          p.produces === "*"
+            ? new Set(st.catalog.writable.keys())
+            : new Set(p.produces.filter((k) => st.catalog.writable.has(k)));
+        pending = p.run(
+          { ...detIn, requestId: `${runId}:${p.id}` },
+          { signal: sig, now: rt.now, availableKinds: allKinds, ...(snap ? { snapshot: snap } : {}) },
+        );
+        batchCache.set(p.id, pending);
+      }
     }
     const batch = await pending;
     if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
@@ -332,14 +336,16 @@ async function executeRun(
   };
   const writeLock = createWriteLock();
   const batchCache = new Map<string, Promise<F.FillBatch>>();
-  const crossRelationMap = new Map<
-    string,
-    { producer: FP.AnyProducer; commitSha: string; rel: F.FillRelationIntent; flushed: boolean }
-  >();
+  type PendingCrossRelation = { producer: FP.AnyProducer; commitSha: string; rel: F.FillRelationIntent };
+  const seenCrossRelations = new Set<string>();
+  const pendingCrossRelations = new Map<string, PendingCrossRelation>();
   const onCrossRelations = (p: FP.AnyProducer, commitSha: string, rels: readonly F.FillRelationIntent[]) => {
     for (const rel of rels) {
       const key = `${p.id}:${rel.relationType}:${rel.fromRef}:${rel.toRef}`;
-      if (!crossRelationMap.has(key)) crossRelationMap.set(key, { producer: p, commitSha, rel, flushed: false });
+      if (!seenCrossRelations.has(key)) {
+        seenCrossRelations.add(key);
+        pendingCrossRelations.set(key, { producer: p, commitSha, rel });
+      }
     }
   };
   const producerById = new Map(runProducers.map((p) => [p.id, p]));
@@ -457,35 +463,31 @@ async function executeRun(
         releaseBudget(reservation, nodeTokens);
       });
   };
-  const isKindReadyForRelations = (kind: string) => {
-    const matching = [...nodeMap.values()].filter((n) => n.kind === kind);
-    return matching.length === 0 || matching.every((n) => n.status === "done");
-  };
   const flushReadyCrossRelations = async () => {
-    if (s.signal.aborted || emitter.failed()) return;
-    const ready: Array<{
-      key: string;
-      entry: { producer: FP.AnyProducer; commitSha: string; rel: F.FillRelationIntent; flushed: boolean };
-    }> = [];
-    for (const [key, entry] of crossRelationMap) {
-      if (entry.flushed) continue;
-      if (isKindReadyForRelations(entry.rel.fromKind) && isKindReadyForRelations(entry.rel.toKind)) {
-        entry.flushed = true;
-        ready.push({ key, entry });
+    if (pendingCrossRelations.size === 0 || s.signal.aborted || emitter.failed()) return;
+    const notDoneKinds = new Set<string>();
+    for (const n of nodeMap.values()) {
+      if (n.status !== "done") notDoneKinds.add(n.kind);
+    }
+    const byProducer = new Map<
+      string,
+      { producer: FP.AnyProducer; commitSha: string; intents: F.FillRelationIntent[] }
+    >();
+    for (const [key, entry] of pendingCrossRelations) {
+      if (notDoneKinds.has(entry.rel.fromKind) || notDoneKinds.has(entry.rel.toKind)) continue;
+      pendingCrossRelations.delete(key);
+      const pid = entry.producer.id;
+      let group = byProducer.get(pid);
+      if (!group) {
+        group = { producer: entry.producer, commitSha: entry.commitSha, intents: [] };
+        byProducer.set(pid, group);
       }
+      group.intents.push(entry.rel);
     }
-    if (ready.length === 0) return;
-    const byProducer = new Map<string, typeof ready>();
-    for (const item of ready) {
-      const pid = item.entry.producer.id;
-      byProducer.set(pid, [...(byProducer.get(pid) ?? []), item]);
-    }
-    for (const [pid, items] of byProducer) {
+    for (const [pid, group] of byProducer) {
       if (s.signal.aborted || emitter.failed()) break;
-      const producer = items[0]!.entry.producer;
-      const commitSha = items[0]!.entry.commitSha;
-      const batch: F.FillBatch = { producerId: pid, commitSha, intents: items.map((i) => i.entry.rel) };
-      const res = await writeLock(() => execBatch(s, runId, `${runId}:${pid}:relations`, producer, batch));
+      const batch: F.FillBatch = { producerId: pid, commitSha: group.commitSha, intents: group.intents };
+      const res = await writeLock(() => execBatch(s, runId, `${runId}:${pid}:relations`, group.producer, batch));
       FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
     }
   };
@@ -527,6 +529,7 @@ async function executeRun(
       runAc.abort(new Error("Progress log write failed"));
       break;
     }
+    await flushReadyCrossRelations();
     let progressed = false;
     for (const n of nodeMap.values()) {
       if (done(n.status) || n.status === "running") continue;

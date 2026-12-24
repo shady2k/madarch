@@ -109,11 +109,38 @@ export interface FillProducerInput {
   readonly verifiedAt?: string;
   readonly contentLanguage?: string;
 }
+export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
+export type FillAgentFact = Omit<FillEntityIntent, keyof Ev> | Omit<FillRelationIntent, keyof Ev>;
+export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
+export type FillAgentTask = { readonly instructions: string; readonly initialMessage: string };
+export type FillAgentParseResult =
+  | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
+  | { readonly ok: false; readonly error: string };
+export type FillAgentSessionInput = {
+  readonly schemas: readonly (readonly [string, string, unknown])[];
+  readonly contentLanguage: string;
+  readonly input: FillProducerInput;
+  readonly allowedKinds: ReadonlySet<string>;
+  readonly now: () => string;
+  readonly readTool: (name: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
+  readonly signal: AbortSignal;
+};
+export type FillAgentSession = {
+  readonly task: FillAgentTask;
+  readonly handlers: {
+    onText(text: string, signal: AbortSignal): Promise<string | undefined>;
+    onStop(reason: string): void;
+  };
+  finish(): FillBatch;
+};
 export type FillProducerContext = {
   readonly signal: AbortSignal;
   readonly snapshot?: SourceSnapshot;
   readonly availableKinds?: ReadonlySet<string>;
   readonly now: () => string;
+  readonly runAgentSession?: (
+    create: (input: FillAgentSessionInput) => Promise<FillAgentSession>,
+  ) => Promise<FillBatch>;
 };
 type ProducerBase = {
   readonly id: string;
@@ -127,33 +154,6 @@ type ProducerBase = {
 };
 export interface FillProducer extends ProducerBase {
   run(input: FillProducerInput, ctx: FillProducerContext): Promise<FillBatch>;
-}
-export type FillAgentCitation = { readonly id: string; readonly lineStart: number; readonly lineEnd: number };
-export type FillAgentFact = Omit<FillEntityIntent, keyof Ev> | Omit<FillRelationIntent, keyof Ev>;
-export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
-export type FillAgentTask = { readonly instructions: string; readonly initialMessage: string };
-export type FillAgentParseResult =
-  | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
-  | { readonly ok: false; readonly error: string };
-type AgentSessionIn = {
-  readonly schemas: readonly (readonly [string, string, unknown])[];
-  readonly contentLanguage: string;
-  readonly input: FillProducerInput;
-  readonly allowedKinds: ReadonlySet<string>;
-  readonly now: () => string;
-  readonly readTool: (name: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
-  readonly signal: AbortSignal;
-};
-type AgentSessionOut = {
-  readonly task: FillAgentTask;
-  readonly handlers: {
-    onText(text: string, signal: AbortSignal): Promise<string | undefined>;
-    onStop(reason: string): void;
-  };
-  finish(): FillBatch;
-};
-export interface FillAgentProducer extends ProducerBase {
-  createSession(input: AgentSessionIn): Promise<AgentSessionOut>;
 }
 export type FillProducerDescriptor = ProducerBase & Ks;
 export type FillPlanNode = {
@@ -264,10 +264,8 @@ export interface FillService {
   status(graphId: string): FillStatus;
 }
 export const fill: ServiceToken<FillService> = { name: "fill", version: "1.0.0" };
-export function requiresAiProducer(
-  p: Pick<ProducerBase, "requiresAi" | "capabilities"> & { createSession?: unknown },
-): boolean {
-  return p.requiresAi === true || p.capabilities?.includes("ai") === true || typeof p.createSession === "function";
+export function requiresAiProducer(p: Pick<ProducerBase, "requiresAi" | "capabilities">): boolean {
+  return p.requiresAi === true || p.capabilities?.includes("ai") === true;
 }
 export function fillReportStatus(ps: readonly FillProducerReport[], o: FillOutcome): Status {
   if (o === "rolled_back") return "cancelled";

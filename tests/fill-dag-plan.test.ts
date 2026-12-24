@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import type { Ai } from "../packages/contracts/ai/src/index.ts";
-import type { FillAgentProducer, FillPlanEvent, FillProducer } from "../packages/contracts/fill/src/index.ts";
+import type { FillPlanEvent, FillProducer } from "../packages/contracts/fill/src/index.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import { buildDagPlan, zeroCounters } from "../packages/fill-plan/src/index.ts";
 import { persistedProgress } from "../plugins/storage/automation/src/run-events.ts";
@@ -460,19 +460,21 @@ void test("Concurrent AI nodes reserve disjoint token budgets before opening AI 
   const barrier = new Promise<void>((resolve) => {
     releaseBoth = resolve;
   });
-  const mkAiProd = (id: string, kind: string): FillAgentProducer => ({
+  const mkAiProd = (id: string, kind: string): FillProducer => ({
     id,
     name: id,
     coverage: "full",
     produces: [kind],
     capabilities: ["ai"],
     requiresAi: true,
-    createSession: () =>
-      Promise.resolve({
-        task: { instructions: "test", initialMessage: "hi" },
-        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
-        finish: () => ({ producerId: id, commitSha: "sha1", intents: [] }),
-      }),
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(() =>
+        Promise.resolve({
+          task: { instructions: "test", initialMessage: "hi" },
+          handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+          finish: () => ({ producerId: id, commitSha: "sha1", intents: [] }),
+        }),
+      ),
   });
   const ai: Ai = {
     open: (req) => {
@@ -639,14 +641,14 @@ void test("AI-first rejects mixed plan when rt.ai exists but isAvailable returns
       return Promise.resolve({ producerId: "det", commitSha: "sha1", intents: [] });
     },
   };
-  const aiProd: FillAgentProducer = {
+  const aiProd: FillProducer = {
     id: "ai-p",
     name: "AI",
     coverage: "full",
     produces: ["kind.b"],
     requiresAi: true,
     capabilities: ["ai"],
-    createSession: () => {
+    run: () => {
       throw new Error("should not be called");
     },
   };
@@ -771,19 +773,21 @@ void test("Single producer covering two kinds extracts once and writes cross-kin
 
 void test("Sequential AI nodes receive full remaining budget and distinct sessionId", async () => {
   const opened: Array<{ runId: string; sessionId?: string; maxTokens?: number }> = [];
-  const mkAiProd = (id: string, kind: string): FillAgentProducer => ({
+  const mkAiProd = (id: string, kind: string): FillProducer => ({
     id,
     name: id,
     coverage: "full",
     produces: [kind],
     requiresAi: true,
     capabilities: ["ai"],
-    createSession: () =>
-      Promise.resolve({
-        task: { instructions: "do", initialMessage: "go" },
-        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
-        finish: () => ({ producerId: id, commitSha: "sha1", intents: [] }),
-      }),
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(() =>
+        Promise.resolve({
+          task: { instructions: "do", initialMessage: "go" },
+          handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+          finish: () => ({ producerId: id, commitSha: "sha1", intents: [] }),
+        }),
+      ),
   });
   let idx = 0;
   const spends = [700, 200];
@@ -856,14 +860,14 @@ void test("Sequential AI nodes receive full remaining budget and distinct sessio
 });
 
 void test("Mismatched explicit producer is skipped instead of executing as wildcard", () => {
-  const aiB: FillAgentProducer = {
+  const aiB: FillProducer = {
     id: "ai-b",
     name: "AI B",
     coverage: "full",
     produces: ["kind.b"],
     requiresAi: true,
     capabilities: ["ai"],
-    createSession: () => {
+    run: () => {
       throw new Error("should not run");
     },
   };
@@ -898,4 +902,145 @@ void test("Run with only unsupported kind returns partial status and retry enabl
   assert.equal(rep.status, "partial");
   assert.equal(rep.actions?.retry, true);
   assert.equal(rep.nodes?.[0]?.status, "skipped");
+});
+
+void test("Cross-kind relation is written before dependent node C runs and reads graph", async () => {
+  const base = mockOps({
+    "kind.a": { relations: { out: ["rel.ab"] } },
+    "kind.b": { relations: { in: ["rel.ab"] } },
+    "kind.c": {},
+  });
+  const events: string[] = [];
+  let relationPresentWhenCRan = false;
+  let relationWritten = false;
+  const ops: Operations = {
+    list: () => [...base.list(), "kind.a.relation.link"],
+    describe: (name) =>
+      name === "kind.a.relation.link"
+        ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
+        : base.describe(name),
+    invoke: (name, input, signal) => {
+      if (name === "kind.a.upsert") {
+        events.push("write:kind.a");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
+      }
+      if (name === "kind.b.upsert") {
+        events.push("write:kind.b");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } });
+      }
+      if (name === "kind.a.relation.link") {
+        relationWritten = true;
+        events.push("write:rel.ab");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "edge-ab" }, unchanged: false } });
+      }
+      if (name === "kind.c.upsert") {
+        events.push("write:kind.c");
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-c" }, unchanged: false } });
+      }
+      return base.invoke(name, input, signal);
+    },
+  };
+  const ev = {
+    source: "repo",
+    path: "a.ts",
+    lineStart: 1,
+    lineEnd: 2,
+    commitSha: "sha1",
+    digest: "d1",
+    verifiedAt: "2026-12-25T00:00:00.000Z",
+  };
+  const prodAB: FillProducer = {
+    id: "combo-ab",
+    name: "Combo AB",
+    coverage: "full",
+    produces: ["kind.a", "kind.b"],
+    run: () =>
+      Promise.resolve({
+        producerId: "combo-ab",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-a",
+            entityKind: "kind.a",
+            fields: { name: "A" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "entity",
+            ref: "ref-b",
+            entityKind: "kind.b",
+            fields: { name: "B" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+          {
+            intent: "relation",
+            relationType: "rel.ab",
+            fromRef: "ref-a",
+            fromKind: "kind.a",
+            toRef: "ref-b",
+            toKind: "kind.b",
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      }),
+  };
+  const prodC: FillProducer = {
+    id: "prod-c",
+    name: "Producer C",
+    coverage: "full",
+    produces: ["kind.c"],
+    reads: ["kind.a", "kind.b"],
+    run: () => {
+      relationPresentWhenCRan = relationWritten;
+      events.push("run:prod-c");
+      return Promise.resolve({
+        producerId: "prod-c",
+        commitSha: "sha1",
+        intents: [
+          {
+            intent: "entity",
+            ref: "ref-c",
+            entityKind: "kind.c",
+            fields: { name: "C" },
+            evidence: ev,
+            validFrom: ev.verifiedAt,
+          },
+        ],
+      });
+    },
+  };
+  const svc = createFillService({
+    ops,
+    producers: [prodAB, prodC],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const rep = await svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+    },
+    new AbortController().signal,
+  );
+  assert.equal(
+    rep.status,
+    "completed",
+    JSON.stringify({ status: rep.status, problems: rep.problems, nodes: rep.nodes, events }),
+  );
+  assert.equal(relationPresentWhenCRan, true);
+  assert.ok(events.indexOf("write:rel.ab") < events.indexOf("run:prod-c"));
+});
+
+void test("Structural gate: single unified FillProducer contract without FillAgentProducer", () => {
+  const contractSrc = fs.readFileSync(path.resolve("packages/contracts/fill/src/index.ts"), "utf8");
+  const orchSrc = fs.readFileSync(path.resolve("plugins/platform/fill/src/orchestrator.ts"), "utf8");
+  assert.equal(contractSrc.includes("FillAgentProducer"), false);
+  assert.equal(contractSrc.includes("createSession"), false);
+  assert.equal(orchSrc.includes("createSession"), false);
+  assert.equal(orchSrc.includes("runAgentFill"), false);
 });
