@@ -99,7 +99,9 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
   const refreshNow = async () => {
     const seq = ++seqRef.current;
     const data = await fetchLists(context, bindings, context.signal);
-    if (!context.signal.aborted && seq === seqRef.current) set({ context, data });
+    if (!context.signal.aborted && seq === seqRef.current) {
+      set((prev) => (data === null && prev?.context === context && prev.data ? prev : { context, data }));
+    }
     return data;
   };
   return {

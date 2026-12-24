@@ -235,12 +235,73 @@ void test("Cancel run does not claim finished when refreshed run is still active
   }
 });
 
-void test("real fill.run validation failure with empty input records missing source reason", async () => {
+function cancel422RefreshErrorContext() {
+  let failRunList = false;
+  const rule = {
+    ruleId: "r-1",
+    revision: "rev-1",
+    name: "Fill from sources",
+    enabled: true,
+    trigger: { manual: true },
+    operation: "fill.run",
+  };
+  const run = {
+    ruleId: "r-1",
+    runId: "run-refresh-fail",
+    name: "Fill from sources",
+    status: "queued",
+    startedAt: "2026-12-24T19:08:55Z",
+  };
+  return makeContext({
+    route: ["automations", "r-1"],
+    invoke: (name) => {
+      if (name === "automation.rule.list") return Promise.resolve({ items: [rule] });
+      if (name === "automation.run.list")
+        return failRunList ? Promise.reject(new Error("Temporary read failure")) : Promise.resolve({ items: [run] });
+      if (name === "automation.run.cancel") {
+        failRunList = true;
+        return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
+      }
+      return Promise.resolve({ items: [] });
+    },
+  });
+}
+
+void test("Cancel run keeps history and shows cancel error when refresh fails after 422", async () => {
+  const root = document.createElement("main");
+  document.body.append(root);
+  try {
+    await SharedReact.act(async () => {
+      root.append(mountReactComponent(Automations, cancel422RefreshErrorContext()));
+      await Promise.resolve();
+    });
+    const cancelBtn = [...root.querySelectorAll("button")].find((b) =>
+      /Cancel run|Отменить запуск/.test(b.textContent),
+    );
+    assert.ok(cancelBtn);
+    await SharedReact.act(async () => {
+      cancelBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const alert = root.querySelector('[role="alert"]');
+    assert.ok(alert);
+    assert.match(alert.textContent, /Could not cancel|Не удалось отменить запуск/);
+    assert.doesNotMatch(alert.textContent, /Request failed \(422\)/);
+    assert.match(root.textContent, /Fill from sources/);
+    assert.doesNotMatch(root.textContent, /Could not load|Не удалось загрузить/);
+  } finally {
+    root.remove();
+  }
+});
+
+function realFillScoped(): ScopedOperations {
   const provider = buildFillProvider({} as ReturnType<typeof createFillService>, undefined, true);
   const fillRun = provider.operations.find((op) => op.name === "fill.run");
   assert.ok(fillRun?.validate);
   const validate = fillRun.validate.bind(fillRun);
-  const scoped = {
+  return {
     invoke: (_auth, _perms, _op, input, signal) =>
       parseInput(
         (raw) => {
@@ -252,18 +313,41 @@ void test("real fill.run validation failure with empty input records missing sou
         () => {},
       ),
   } as ScopedOperations;
-  const result = await invokeRule(
+}
+
+void test("real fill.run validation failure with empty or revision-only input records missing source reason", async () => {
+  const scoped = realFillScoped();
+  const emptyResult = await invokeRule(
     scoped,
     {} as RuleAuthority,
     { ...WORKER_RULE, input: {} },
     new AbortController().signal,
     () => Promise.resolve(),
+    { connected: true, sourceRootConfigured: false },
   );
-  assert.deepEqual(result, { status: "failed", error: "Invalid input: missing source" });
+  assert.deepEqual(emptyResult, { status: "failed", error: "Invalid input: missing source" });
+  const revisionOnly = await invokeRule(
+    scoped,
+    {} as RuleAuthority,
+    { ...WORKER_RULE, input: { source: { revision: "main" } } },
+    new AbortController().signal,
+    () => Promise.resolve(),
+    { connected: true, sourceRootConfigured: false },
+  );
+  assert.deepEqual(revisionOnly, { status: "failed", error: "Invalid input: missing source" });
+  assert.deepEqual(
+    failureOutcome(new Error("Invalid input"), false, false, {
+      operation: "fill.run",
+      input: { source: { revision: "main" }, mode: "invalid" },
+      fillSource: { connected: true, sourceRootConfigured: true },
+    }),
+    { status: "failed", error: "Invalid input" },
+  );
   assert.deepEqual(
     failureOutcome(new Error("Invalid input"), false, false, {
       operation: "fill.run",
       input: { source: { id: "conn-1" }, mode: "invalid" },
+      fillSource: { connected: true, sourceRootConfigured: false },
     }),
     { status: "failed", error: "Invalid input" },
   );
