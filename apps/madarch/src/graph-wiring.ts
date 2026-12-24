@@ -90,7 +90,6 @@ function manifestEventCatalog(plugins: readonly Plugin[]) {
 }
 function buildGraphOps(
   host: Host,
-  start: ReturnType<typeof buildStartWiring>,
   owners: readonly string[],
   eventCatalog?: () => ReturnType<typeof manifestEventCatalog>,
 ) {
@@ -127,7 +126,7 @@ function buildGraphWiring(
     enabled,
   );
   const sw = storageWiring(mode === "postgres");
-  const [gOps, evOps] = buildGraphOps(host, start, fillPrefixes(entities.providers), eventCatalog);
+  const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],

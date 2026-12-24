@@ -21,7 +21,7 @@ const EXPECTED_GRAPH_TOPICS = [
 
 function assertLocalizedEvent(event: (typeof GRAPH_EVENTS)[number]) {
   assert.equal(event.slot, "event");
-  assert.ok(event.locales?.en.title, `missing en title for ${event.id ?? "?"}`);
+  assert.ok(event.locales?.en?.title, `missing en title for ${event.id ?? "?"}`);
   assert.ok(event.locales.ru?.title, `missing ru title for ${event.id ?? "?"}`);
 }
 
