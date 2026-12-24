@@ -1,3 +1,4 @@
+import { operations } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
@@ -33,7 +34,11 @@ import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
 import { createInput, inputUi } from "@madarch/plugin-ui-input";
 import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
 import { createForm, formUi } from "@madarch/plugin-ui-form";
+import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plugin-directory";
+import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
+import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugin-ui-workspace-navigation";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
+import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
@@ -54,12 +59,16 @@ import { createOnboarding, onboardingUi } from "@madarch/plugin-page-onboarding"
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
 
+import type { Plugin } from "@madarch/plugin-api";
 type Slot = (typeof UI_SLOTS)[number];
 
-function webGrants(slots: readonly Slot[]) {
+function webGrants(plugins: readonly Plugin[], slots: readonly Slot[]) {
+  const providesById = new Map(plugins.map((plugin) => [plugin.manifest.id, plugin.manifest.provides]));
   return {
-    ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
-    web: { read: ["operations", ...slots], provide: [] },
+    ...Object.fromEntries(
+      slots.map((slot) => [slot.name, { read: [], provide: providesById.get(slot.name) ?? [slot] }]),
+    ),
+    web: { read: [operations, ...slots], provide: [] },
   };
 }
 
@@ -96,7 +105,11 @@ const UI_ENTRIES = [
   [textareaUi, createTextarea],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
+  [pluginDirectoryUi, createPluginDirectory],
+  [pluginSwitchUi, createPluginSwitch],
+  [workspaceNavigationUi, createWorkspaceNavigation],
   [alertUi, createAlert],
+  [toastUi, createToast],
   [pageHeaderUi, createPageHeader],
   [iconUi, createIcon],
   [sheetUi, createSheet],
@@ -116,7 +129,7 @@ const UI_ENTRIES = [
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
   [mermaidUi, createMermaidUi],
-  [sourcesUi, () => createSources().withNodeProps(sourcesUi.name, views.sources)],
+  [sourcesUi, createSources],
   [logsUi, createLogs],
   [
     automationsUi,
@@ -143,8 +156,79 @@ const UI_ENTRIES = [
 ] as const;
 
 const UI_SLOTS = UI_ENTRIES.map(([slot]) => slot);
-export const OPTIONAL_UI_SLOTS: ReadonlySet<string> = new Set([milestoneUi.name, taskUi.name, personUi.name]);
+// Most UI slot names and catalog IDs differ only by the UI prefix. Keep the
+// exceptions at the composition root, where the slots are already wired.
+const UI_IDS = new Map<string, string>([
+  [milestoneUi.name, "milestone"],
+  [taskUi.name, "task"],
+  [personUi.name, "person"],
+  [markdownUi.name, "renderer-markdown"],
+  [mermaidUi.name, "mermaid"],
+  ...[
+    buttonUi,
+    badgeUi,
+    inputUi,
+    textareaUi,
+    formUi,
+    choiceMenuUi,
+    alertUi,
+    toastUi,
+    pageHeaderUi,
+    iconUi,
+    sheetUi,
+    shellUi,
+    tableUi,
+  ].map(({ name }): [string, string] => [name, name.replace("ui.", "ui-")]),
+]);
+const uiCatalogId = (slot: Slot): string =>
+  UI_IDS.get(slot.name) ??
+  (slot.name.startsWith("ui.") && !DOTTED_UI_IDS.has(slot.name) ? slot.name.slice(3) : slot.name);
+const DOTTED_UI_IDS = new Set(
+  [
+    languageSwitcherUi,
+    pluginDirectoryUi,
+    pluginSwitchUi,
+    workspaceNavigationUi,
+    diagramFrameUi,
+    sequenceViewUi,
+    evidencePanelUi,
+    statementLinkUi,
+    definitionListUi,
+    skeletonUi,
+    dialogUi,
+    disclosureUi,
+    relationsUi,
+  ].map(({ name }) => name),
+);
+export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));
+export const entityUiSlots: ReadonlySet<string> = new Set([milestoneUi.name, taskUi.name, personUi.name]);
+export const essentialUiIds = [
+  settingsUi,
+  shellUi,
+  sidebarUi,
+  buttonUi,
+  iconUi,
+  sheetUi,
+  languageSwitcherUi,
+  spaceSwitcherUi,
+  searchUi,
+  tabsUi,
+  pageHeaderUi,
+  skeletonUi,
+  badgeUi,
+  inputUi,
+  textareaUi,
+  formUi,
+  disclosureUi,
+  pluginDirectoryUi,
+  pluginSwitchUi,
+  cardUi,
+  filterBarUi,
+  alertUi,
+  toastUi,
+].map(uiCatalogId);
 
 export function workspaceUiPlugins() {
-  return { plugins: UI_ENTRIES.map(([, create]) => create()), slots: UI_SLOTS, grants: webGrants(UI_SLOTS) };
+  const plugins = UI_ENTRIES.map(([, create]) => create());
+  return { plugins, slots: UI_SLOTS, grants: webGrants(plugins, UI_SLOTS) };
 }

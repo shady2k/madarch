@@ -1,12 +1,7 @@
 import { useId, type ReactElement, type ReactNode } from "react";
-import type { UiReactComponentProps } from "@madarch/contract-ui";
+import type { UiDisclosureProps, UiReactComponentProps } from "@madarch/contract-ui";
 
-interface DisclosureProps {
-  readonly label: string;
-  readonly children?: ReactNode;
-}
-
-export default function Disclosure({ props }: UiReactComponentProps<DisclosureProps>): ReactElement | null {
+export default function Disclosure({ props }: UiReactComponentProps<UiDisclosureProps>): ReactElement | null {
   const bodyId = useId();
   if (!props) return null;
   return (
@@ -18,7 +13,7 @@ export default function Disclosure({ props }: UiReactComponentProps<DisclosurePr
         {props.label}
       </summary>
       <div id={bodyId} className="disclosure-body mt-2 min-w-0 text-small text-secondary">
-        {props.children}
+        {props.children as ReactNode}
       </div>
     </details>
   );

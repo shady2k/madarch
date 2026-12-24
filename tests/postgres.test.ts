@@ -29,12 +29,33 @@ serveTest("app entrypoint keeps empty start without MADARCH_PG_URL and ignores D
   });
 });
 
+serveTest("compiled app reports release and contract versions separately", async () => {
+  await withAppServer(
+    {},
+    async ({ origin }) => {
+      const response = await fetch(`${origin}/api/plugins`);
+      assert.equal(response.status, 200);
+      const plugins = (await response.json()) as { id: string; version: string; provides: unknown[]; status: string }[];
+      const workspace = plugins.find(({ id }) => id === "workspace-storage");
+      assert.deepEqual(workspace, {
+        id: "workspace-storage",
+        version: "0.1.0",
+        requires: [],
+        provides: [{ name: "workspace.state", version: "1.0.0" }],
+        status: "active",
+      });
+    },
+    { compiled: true },
+  );
+});
+
 void test("postgres plugin declares exact manifest without optional dependencies", () => {
   const plugin = createPostgres({ connectionString: "postgres://invalid:invalid@127.0.0.1:1/none" });
   assert.deepEqual(plugin.manifest, {
     id: "postgres",
+    version: "0.1.0",
     requires: [],
-    provides: ["storage"],
+    provides: [storage],
   });
   assert.equal("optional" in plugin.manifest, false);
 });

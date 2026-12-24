@@ -17,16 +17,14 @@ export function keyOwner(snapshot: Snapshot, rule: KeyEdge, input: string | unde
     throw new Error(`Expected a ${rule.target} owner for ${rule.relationType}`);
   return input;
 }
-export async function keyRelation(
-  rule: KeyEdge,
-  id: string,
-  owner: string,
-  meta: { readonly updatedBy: string; readonly updatedAt: string },
-): Promise<Edge> {
-  const [fromId, toId] = rule.side === "from" ? [id, owner] : [owner, id];
+type Meta = { readonly updatedBy: string; readonly updatedAt: string };
+const keyEndpoints = (rule: KeyEdge, id: string, owner: string) =>
+  rule.side === "from" ? ([id, owner] as const) : ([owner, id] as const);
+export function keyRelationAtId(rule: KeyEdge, id: string, owner: string, edge: string, meta: Meta): Edge {
+  const [fromId, toId] = keyEndpoints(rule, id, owner);
   return {
     ...meta,
-    id: await edgeId(rule.relationType, fromId, toId),
+    id: edge,
     relationType: rule.relationType,
     fromId,
     toId,
@@ -34,4 +32,7 @@ export async function keyRelation(
     version: 1,
     createdAt: meta.updatedAt,
   };
+}
+export async function keyRelation(rule: KeyEdge, id: string, owner: string, meta: Meta): Promise<Edge> {
+  return keyRelationAtId(rule, id, owner, await edgeId(rule.relationType, ...keyEndpoints(rule, id, owner)), meta);
 }

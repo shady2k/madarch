@@ -1,22 +1,34 @@
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiIconProps, UiSheetProps } from "@madarch/contract-ui";
+import {
+  staticCollection,
+  type UiCollectionViewProps,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiIconProps,
+  type UiPageHeaderProps,
+  type UiSheetProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, openEntryLabel, type CatalogArea, type CatalogEntry } from "./model.ts";
 
-function FieldsList({ fields }: { readonly fields: CatalogEntry["fields"] }): ReactElement {
-  if (!fields.length) return <p className="m-0 text-small text-muted">{t("no-fields")}</p>;
+function FieldsList({
+  context,
+  fields,
+}: {
+  readonly context: UiComponentContext;
+  readonly fields: CatalogEntry["fields"];
+}): ReactElement {
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
+  const rows = fields.map(({ name, label, kind }) => ({ id: name, label, kind }));
   return (
-    <div className="flex flex-col">
-      {fields.map((field) => (
-        <div
-          key={field.name}
-          className="grid grid-cols-2 gap-2.5 border-b border-[var(--border-subtle)] py-2 [overflow-wrap:anywhere]"
-        >
-          <span className="text-body text-ink">{field.label}</span>
-          <span className="text-small text-secondary">{field.kind}</span>
-        </div>
-      ))}
-    </div>
+    <Collection
+      {...staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, [
+        { key: "label", label: t("fields") },
+        { key: "kind", label: t("schema-column-format") },
+      ])}
+      empty={{ title: t("no-fields") }}
+    />
   );
 }
 
@@ -35,20 +47,23 @@ function RelationsBadges({ context, relations }: RelationsProps): ReactElement {
   );
 }
 
-const DETAIL_H3 = "mt-5 text-h2 font-semibold text-ink";
 function DetailBody({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const href = entryHref(entry);
   return (
     <section className="cat-preview min-w-0">
       <p className="m-0 text-body text-secondary">{entry.about}</p>
-      <div className="mt-3">
-        <Button href={entryHref(entry)} className="shrink-0">
-          {openEntryLabel(entry)}
-        </Button>
-      </div>
-      <h3 className={`mb-1.5 ${DETAIL_H3}`}>{t("fields")}</h3>
-      <FieldsList fields={entry.fields} />
-      <h3 className={`mb-2 ${DETAIL_H3}`}>{t("relations")}</h3>
+      {href ? (
+        <div className="mt-3">
+          <Button href={href} className="shrink-0">
+            {openEntryLabel(entry)}
+          </Button>
+        </div>
+      ) : null}
+      <Header variant="section" titleStyle="sans" title={t("fields")} className="mt-5 mb-1.5" />
+      <FieldsList context={context} fields={entry.fields} />
+      <Header variant="section" titleStyle="sans" title={t("relations")} className="mt-5 mb-2" />
       <RelationsBadges context={context} relations={entry.relations} />
     </section>
   );
@@ -160,7 +175,7 @@ export function AreaMenu(p: MenuProps): ReactElement {
         aria-expanded={p.open}
         aria-controls="catalog-area-menu"
         data-testid="catalog-area-toggle"
-        className="max-w-full min-[1180px]:hidden"
+        className="h-[var(--control-page)] max-w-full min-[1180px]:hidden"
         onClick={p.onToggle}
       >
         <span className="truncate">{p.selectedLabel}</span>

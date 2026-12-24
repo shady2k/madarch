@@ -10,16 +10,39 @@ function collectDirection(
   rawList: unknown,
   direction: "in" | "out",
   kindByType: ReadonlyMap<string, string>,
-  operations: UiComponentContext["operations"],
+  kindById: (id: string) => string | undefined,
+  accessibleKinds: ReadonlySet<string>,
 ): UiRelation[] {
   if (!Array.isArray(rawList)) return [];
   const out: UiRelation[] = [];
   for (const item of rawList) {
-    const meta = extractRelationMeta(item, direction, kindByType);
-    if (!meta || !resolveObjectBinding(operations, meta.entityKind)) continue;
+    const meta = extractRelationMeta(item, direction, kindByType, kindById);
+    if (!meta || !accessibleKinds.has(meta.entityKind)) continue;
     out.push({ direction, key: meta.key, target: { entityKind: meta.entityKind, id: meta.id }, label: meta.label });
   }
   return out;
+}
+
+function relationKinds(operations: UiComponentContext["operations"]) {
+  const kindByType = new Map<string, string>();
+  const byPrefix = new Map<string, Set<string>>();
+  for (const op of operations) {
+    if (!op.entityKind || !op.collection?.detail) continue;
+    kindByType.set(op.owner, op.entityKind);
+    for (const prefix of [op.collection.idPrefix, `${op.owner}-`]) {
+      if (!prefix) continue;
+      const kinds = byPrefix.get(prefix) ?? new Set<string>();
+      kinds.add(op.entityKind);
+      byPrefix.set(prefix, kinds);
+    }
+  }
+  const prefixes = [...byPrefix].sort(([a], [b]) => b.length - a.length);
+  const accessibleKinds = new Set([...kindByType.values()].filter((kind) => resolveObjectBinding(operations, kind)));
+  const kindById = (id: string) => {
+    const hit = prefixes.find(([prefix]) => id.startsWith(prefix))?.[1];
+    return hit?.size === 1 ? [...hit][0] : undefined;
+  };
+  return { kindByType, kindById, accessibleKinds };
 }
 
 export function parseRelations(
@@ -27,15 +50,12 @@ export function parseRelations(
   detail: UiObjectBinding["detail"],
   operations: UiComponentContext["operations"],
 ): readonly UiRelation[] {
-  const kindByType = new Map<string, string>();
-  for (const op of operations) {
-    if (op.entityKind && op.owner) kindByType.set(op.owner, op.entityKind);
-  }
+  const { kindByType, kindById, accessibleKinds } = relationKinds(operations);
   const outgoing = detail.outgoingField
-    ? collectDirection(response[detail.outgoingField], "out", kindByType, operations)
+    ? collectDirection(response[detail.outgoingField], "out", kindByType, kindById, accessibleKinds)
     : [];
   const incoming = detail.incomingField
-    ? collectDirection(response[detail.incomingField], "in", kindByType, operations)
+    ? collectDirection(response[detail.incomingField], "in", kindByType, kindById, accessibleKinds)
     : [];
   return [...outgoing, ...incoming];
 }
