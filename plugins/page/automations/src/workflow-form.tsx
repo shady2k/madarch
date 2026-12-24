@@ -6,7 +6,7 @@ import {
   type UiComponentContext,
   type UiFormProps,
 } from "@madarch/contract-ui";
-import { DispatchFields, fieldValue, menu, textField } from "./dispatch.tsx";
+import { DispatchFields, fieldValue, menu, setField, textField } from "./dispatch.tsx";
 import { t, tKey } from "./messages.ts";
 import { useWorkspaceTimeZone, type Page } from "./model.ts";
 import { available, fText, isRuleEnabled, type Bindings, type Row } from "./rows.tsx";
@@ -25,13 +25,29 @@ const modes = ["manual", "event", "schedule"] as const;
 const defaultTrigger = (trigger: Row) => (trigger.topic ? "event" : trigger.cron ? "schedule" : "manual");
 const ruleInput = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.input ?? ""]) ?? {};
 const ruleTrigger = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.trigger ?? ""]) ?? {};
+function initialInput(b: Bindings, rule: Row, schema: OperationDispatch, settings: boolean) {
+  const base = ruleInput(b, rule);
+  const selection = schema.sourceSelection;
+  const source = settings ? undefined : new URLSearchParams(location.hash.split("?")[1] ?? "").get("source");
+  if (!selection || !source || fieldValue(base, selection.path)) return base;
+  return setField(base, selection.path, source);
+}
 const triggerFields = (trigger: Row) => ({ topic: fText(trigger, "topic"), cron: fText(trigger, "cron") });
 const hasText = (value: unknown) => typeof value === "string" && value.trim() !== "";
 const validTrigger = (mode: string, fields: ReturnType<typeof triggerFields>) =>
   mode === "manual" || (mode === "event" ? hasText(fields.topic) : hasText(fields.cron));
 
-function useWorkflowForm({ b, rule, page, id, operation, settings, timeZone }: FormProps & { timeZone: string }) {
-  const [input, change] = useState(() => ruleInput(b, rule));
+function useWorkflowForm({
+  b,
+  rule,
+  page,
+  id,
+  operation,
+  schema,
+  settings,
+  timeZone,
+}: FormProps & { timeZone: string }) {
+  const [input, change] = useState(() => initialInput(b, rule, schema, settings));
   const trigger = ruleTrigger(b, rule);
   const [mode, setMode] = useState(() => defaultTrigger(trigger));
   const [fields, setFields] = useState(() => triggerFields(trigger));

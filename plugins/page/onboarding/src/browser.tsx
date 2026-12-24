@@ -1,12 +1,6 @@
 import { t } from "./messages.ts";
-import { useEffect, useState, type ReactElement } from "react";
-import {
-  record,
-  type UiAlertProps,
-  type UiComponentContext,
-  type UiPageHeaderProps,
-  type UiReactComponentProps,
-} from "@madarch/contract-ui";
+import { useState, type ReactElement } from "react";
+import type { UiAlertProps, UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
 import {
   BlankWorkspaceCard,
   ExistingWorkspacesCard,
@@ -14,56 +8,11 @@ import {
   type TemplateSummary,
   type WorkspaceSummary,
 } from "./cards.tsx";
+import { hasTemplateSources, useOnboardingData, type OnboardingData } from "./data.ts";
+import { goHash } from "./hash.ts";
+import { SourceStep } from "./source-step.tsx";
 
-function asRecords(value: unknown, key: string): readonly Record<string, unknown>[] {
-  const list = record(value)?.[key];
-  return Array.isArray(list) ? list.map((item) => record(item)).filter((item) => item !== undefined) : [];
-}
-
-function toWorkspaces(value: unknown): readonly WorkspaceSummary[] {
-  const items: readonly Partial<Record<keyof WorkspaceSummary, unknown>>[] = asRecords(value, "workspaces");
-  return items.flatMap((item) =>
-    typeof item.id === "string" && typeof item.name === "string" ? [{ id: item.id, name: item.name }] : [],
-  );
-}
-
-function toTemplates(value: unknown): readonly TemplateSummary[] {
-  const items: readonly Partial<Record<keyof TemplateSummary, unknown>>[] = asRecords(value, "templates");
-  return items.flatMap((item) =>
-    typeof item.id === "string"
-      ? [
-          {
-            id: item.id,
-            title: typeof item.title === "string" ? item.title : item.id,
-            description: typeof item.description === "string" ? item.description : "",
-          },
-        ]
-      : [],
-  );
-}
-
-function useOnboardingData(context: UiComponentContext) {
-  const [workspaces, setWorkspaces] = useState<readonly WorkspaceSummary[] | null>(null);
-  const [templates, setTemplates] = useState<readonly TemplateSummary[]>([]);
-  useEffect(() => {
-    let active = true;
-    void Promise.all([
-      context.invoke("workspace.list", {}, context.signal).catch(() => ({ workspaces: [] })),
-      context.invoke("marketplace.list", { kind: "templates" }, context.signal).catch(() => ({ templates: [] })),
-    ]).then(([wsRes, catRes]) => {
-      if (!active) return;
-      setWorkspaces(toWorkspaces(wsRes));
-      setTemplates(toTemplates(catRes));
-    });
-    return () => {
-      active = false;
-    };
-  }, [context]);
-  return { workspaces, templates };
-}
-
-export default function OnboardingView({ context }: UiReactComponentProps): ReactElement {
-  const { workspaces, templates } = useOnboardingData(context);
+function useRunAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const runAction = (fn: () => Promise<void>) => {
@@ -77,7 +26,28 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
         setBusy(false);
       });
   };
-  if (workspaces === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  return { busy, error, runAction };
+}
+
+function createdHandler(context: UiComponentContext, data: OnboardingData) {
+  return (workspace: Record<string, unknown>) => {
+    const template = typeof workspace.template === "string" ? workspace.template : undefined;
+    if (hasTemplateSources(data, template)) goHash("#onboarding");
+    context.reload?.();
+  };
+}
+
+type CreationProps = {
+  readonly context: UiComponentContext;
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly runAction: (fn: () => Promise<void>) => void;
+  readonly created: (workspace: Record<string, unknown>) => void;
+  readonly templates: readonly TemplateSummary[];
+  readonly workspaces: readonly WorkspaceSummary[];
+};
+
+function CreationView({ context, busy, error, runAction, created, templates, workspaces }: CreationProps) {
   const Alert = context.component<UiAlertProps>("ui.alert");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
@@ -86,10 +56,40 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <div className="flex flex-col gap-3">
         <PageHeader variant="section" title={t("create-a-workspace")} />
-        <BlankWorkspaceCard busy={busy} onRun={runAction} context={context} />
-        <TemplateWorkspaceCard templates={templates} busy={busy} onRun={runAction} context={context} />
+        <BlankWorkspaceCard busy={busy} onRun={runAction} onCreated={created} context={context} />
+        <TemplateWorkspaceCard
+          templates={templates}
+          busy={busy}
+          onRun={runAction}
+          onCreated={created}
+          context={context}
+        />
       </div>
       <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
     </div>
+  );
+}
+
+export default function OnboardingView({ context }: UiReactComponentProps): ReactElement {
+  const data = useOnboardingData(context);
+  const { busy, error, runAction } = useRunAction();
+  if (data === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (data.current && context.route?.[0] === "onboarding" && hasTemplateSources(data, data.current.template)) {
+    return (
+      <div className="ui-onboarding-view flex flex-col gap-4">
+        <SourceStep context={context} />
+      </div>
+    );
+  }
+  return (
+    <CreationView
+      context={context}
+      busy={busy}
+      error={error}
+      runAction={runAction}
+      created={createdHandler(context, data)}
+      templates={data.templates}
+      workspaces={data.workspaces}
+    />
   );
 }

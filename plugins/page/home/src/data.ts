@@ -121,10 +121,11 @@ async function readCounts(ctx: UiComponentContext) {
   if (!batches.length) batches.push(read(ctx, "graph.counts", { collections: [] }));
   const results = await Promise.all(batches);
   const counts: Row = Object.fromEntries(results.flatMap((result) => Object.entries(result ?? {})));
-  const empty =
+  const absentGraph = !has(ctx, "graph.counts") && collections.length === 0;
+  const countedEmpty =
     results.every((result) => result !== undefined) &&
     collections.filter((op) => !op.entityKind || !viewKinds.has(op.entityKind)).every((op) => counts[op.name] === 0);
-  return { counts, empty };
+  return { counts, empty: absentGraph || countedEmpty };
 }
 
 export async function loadHome(ctx: UiComponentContext, cfg: HomeConfig) {

@@ -1,37 +1,38 @@
 import { t } from "./messages.ts";
 import { localization } from "@madarch/contract-i18n";
 import { useState, useSyncExternalStore, type ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiChoiceMenuOption,
-  UiChoiceMenuProps,
-  UiComponentContext,
-  UiFieldLabelProps,
-  UiFormProps,
-  UiInputProps,
+import {
+  record,
+  type UiButtonProps,
+  type UiChoiceMenuOption,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiFormProps,
+  type UiInputProps,
 } from "@madarch/contract-ui";
+import type { TemplateSummary, WorkspaceSummary } from "./data.ts";
 
-export interface WorkspaceSummary {
-  readonly id: string;
-  readonly name: string;
-}
-export interface TemplateSummary {
-  readonly id: string;
-  readonly title: string;
-  readonly description: string;
-}
+export type { TemplateSummary, WorkspaceSummary } from "./data.ts";
 interface CardBase {
   readonly busy: boolean;
   readonly onRun: (fn: () => Promise<void>) => void;
+  readonly onCreated?: (workspace: Record<string, unknown>) => void;
   readonly context: UiComponentContext;
 }
 
-function useCreateSubmit(c: UiComponentContext, onRun: CardBase["onRun"], payload: () => Record<string, unknown>) {
+function useCreateSubmit(
+  c: UiComponentContext,
+  base: Pick<CardBase, "onRun" | "onCreated">,
+  payload: () => Record<string, unknown>,
+) {
   return (event: { preventDefault: () => void }) => {
     event.preventDefault();
-    onRun(async () => {
-      await c.invoke("workspace.create", payload(), c.signal);
-      c.reload?.();
+    base.onRun(async () => {
+      const result = await c.invoke("workspace.create", payload(), c.signal);
+      const created = record(record(result)?.value) ?? {};
+      if (base.onCreated) base.onCreated(created);
+      else c.reload?.();
     });
   };
 }
@@ -127,16 +128,38 @@ const toOpts = (list: readonly TemplateSummary[]): UiChoiceMenuOption[] =>
 
 type CreateWorkspaceFormProps = CardBase & { readonly templates?: readonly TemplateSummary[] };
 
-function CreateWorkspaceForm({ templates, busy, onRun, context }: CreateWorkspaceFormProps): ReactElement {
+function TemplateField({
+  templates,
+  templateId,
+  onChange,
+  context,
+}: {
+  readonly templates: readonly TemplateSummary[];
+  readonly templateId: string;
+  readonly onChange: (value: string) => void;
+  readonly context: UiComponentContext;
+}): ReactElement {
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  return (
+    <ChoiceMenu
+      label={t("template")}
+      value={templateId}
+      options={toOpts(templates)}
+      onChange={onChange}
+      testId="onboarding-template"
+    />
+  );
+}
+
+function CreateWorkspaceForm({ templates, busy, onRun, onCreated, context }: CreateWorkspaceFormProps): ReactElement {
   const [templateId, setTemplateId] = useState(() => templates?.[0]?.id);
   const defaultName = templates === undefined ? t("my-workspace") : t("workspace");
   const [name, setName] = useState(() => templates?.[0]?.title ?? defaultName);
   const languages = useLanguages();
   const Form = context.component<UiFormProps>("ui.form");
-  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
   const Input = context.component<UiInputProps>("ui.input");
   const Button = context.component<UiButtonProps>("ui.button");
-  const submit = useCreateSubmit(context, onRun, () => ({
+  const submit = useCreateSubmit(context, { onRun, ...(onCreated ? { onCreated } : {}) }, () => ({
     name: name.trim() || defaultName,
     ...(templateId === undefined ? {} : { template: templateId }),
     contentLanguage: languages.contentLanguage,
@@ -145,7 +168,7 @@ function CreateWorkspaceForm({ templates, busy, onRun, context }: CreateWorkspac
   return (
     <Form stacked onSubmit={submit}>
       {templates && templateId ? (
-        <ChoiceMenu label={t("template")} value={templateId} options={toOpts(templates)} onChange={setTemplateId} />
+        <TemplateField templates={templates} templateId={templateId} onChange={setTemplateId} context={context} />
       ) : null}
       <Input
         aria-label={t("workspace-name")}
