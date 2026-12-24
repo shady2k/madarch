@@ -68,6 +68,17 @@ export function staticCollection(
   };
 }
 
+export interface UiCollectionLogProps {
+  readonly logEntries: readonly {
+    readonly id: string;
+    readonly at: string;
+    readonly level: "debug" | "info" | "warn" | "error";
+    readonly source: string;
+    readonly message: string;
+    readonly detail?: string;
+  }[];
+}
+
 export interface UiCollectionViewProps {
   readonly data: RowsResult;
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];
