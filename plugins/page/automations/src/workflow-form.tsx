@@ -1,0 +1,190 @@
+import { useState } from "react";
+import {
+  record,
+  type OperationDispatch,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiFormProps,
+} from "@madarch/contract-ui";
+import { DispatchFields, fieldValue, menu, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
+import { t, tKey } from "./messages.ts";
+import { useWorkspaceTimeZone, type Page } from "./model.ts";
+import { available, fText, isRuleEnabled, type Bindings, type Row } from "./rows.tsx";
+import { ScheduleHelper } from "./schedule.tsx";
+import { SourceControl, useSourceField } from "./source.tsx";
+
+export type ViewProps = { ctx: UiComponentContext; b: Bindings; page: Page; id: string };
+type FormProps = ViewProps & {
+  rule: Row;
+  schema: OperationDispatch;
+  operation: string;
+  settings: boolean;
+  onDone?: (() => void) | undefined;
+};
+const modes = ["manual", "event", "schedule"] as const;
+const defaultTrigger = (trigger: Row) => (trigger.topic ? "event" : trigger.cron ? "schedule" : "manual");
+const ruleInput = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.input ?? ""]) ?? {};
+const ruleTrigger = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.trigger ?? ""]) ?? {};
+function initialInput(ctx: UiComponentContext, b: Bindings, rule: Row, schema: OperationDispatch, settings: boolean) {
+  const base = normalizeDispatchInput(ctx.operations, schema, ruleInput(b, rule));
+  const selection = schema.sourceSelection;
+  const source = settings ? undefined : new URLSearchParams(location.hash.split("?")[1] ?? "").get("source");
+  if (!selection || !source || fieldValue(base, selection.path)) return base;
+  return setField(base, selection.path, source);
+}
+const triggerFields = (trigger: Row) => ({ topic: fText(trigger, "topic"), cron: fText(trigger, "cron") });
+const hasText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+const validTrigger = (mode: string, fields: ReturnType<typeof triggerFields>) =>
+  mode === "manual" || (mode === "event" ? hasText(fields.topic) : hasText(fields.cron));
+
+function useWorkflowForm({
+  ctx,
+  b,
+  rule,
+  page,
+  id,
+  operation,
+  schema,
+  settings,
+  timeZone,
+}: FormProps & { timeZone: string }) {
+  const [input, change] = useState(() => initialInput(ctx, b, rule, schema, settings));
+  const trigger = ruleTrigger(b, rule);
+  const [mode, setMode] = useState(() => defaultTrigger(trigger));
+  const [fields, setFields] = useState(() => triggerFields(trigger));
+  const op = settings ? b.operations?.rule?.update : b.operations?.run?.start;
+  const valid = !settings || validTrigger(mode, fields);
+  function submit() {
+    const revision = fText(rule, b.ruleFields?.revision);
+    const normalized = normalizeDispatchInput(ctx.operations, schema, input);
+    const base = { id, revision, input: normalized };
+    if (!settings) return page.invoke(op, base);
+    const { topic, cron } = fields;
+    return page.invoke(op, {
+      ...base,
+      operation,
+      name: fText(rule, b.ruleFields?.name),
+      enabled: isRuleEnabled(b, rule),
+      trigger: mode === "event" ? { topic } : mode === "schedule" ? { cron, timeZone } : { manual: true },
+    });
+  }
+  return { input, change, mode, setMode, fields, setFields, op, valid, submit };
+}
+
+type TriggerProps = {
+  ctx: UiComponentContext;
+  state: ReturnType<typeof useWorkflowForm>;
+  timeZone: string;
+  preview?: string | undefined;
+  disabled: boolean;
+};
+function Trigger({ ctx, state, timeZone, preview, disabled }: TriggerProps) {
+  const changeTopic = (value: unknown) => {
+    if (typeof value === "string") state.setFields((fields) => ({ ...fields, topic: value }));
+  };
+  const changeCron = (cron: string) => {
+    state.setFields((fields) => ({ ...fields, cron }));
+  };
+  const pickMode = (value: string) => {
+    const mode = modes.find((item) => item === value);
+    if (mode) state.setMode(mode);
+  };
+  return (
+    <>
+      {menu(
+        ctx,
+        t("trigger"),
+        state.mode,
+        modes.map((value) => ({ value, label: tKey(value, value) })),
+        pickMode,
+        disabled,
+      )}
+      {state.mode === "event" &&
+        textField({ ctx, label: t("topic"), value: state.fields.topic, change: changeTopic, disabled })}
+      {state.mode === "schedule" && (
+        <ScheduleHelper
+          ctx={ctx}
+          cron={state.fields.cron}
+          timeZone={timeZone}
+          preview={preview}
+          disabled={disabled}
+          change={changeCron}
+        />
+      )}
+    </>
+  );
+}
+type TriggerSectionProps = TriggerProps & { readonly settings: boolean };
+function TriggerSection({ settings, ...props }: TriggerSectionProps) {
+  if (!settings) return null;
+  return <Trigger {...props} />;
+}
+type SourceSectionProps = {
+  readonly ctx: UiComponentContext;
+  readonly control: ReturnType<typeof useSourceField>["control"];
+  readonly disabled: boolean;
+};
+function SourceSection({ ctx, control, disabled }: SourceSectionProps) {
+  if (!control) return null;
+  return <SourceControl ctx={ctx} {...control} disabled={disabled} />;
+}
+const missingInput = (schema: OperationDispatch, input: Row) =>
+  schema.fields.some((field) => field.type === "string" && field.required && !hasText(fieldValue(input, field.path)));
+const formLabels = (settings: boolean): readonly [string, string] =>
+  settings ? [t("save"), t("settings")] : [t("start"), t("parameters")];
+const formDisabled = (page: Page, settings: boolean, b: Bindings, rule: Row) =>
+  page.pending || (!settings && !isRuleEnabled(b, rule));
+const formInvalid = (state: ReturnType<typeof useWorkflowForm>, source: ReturnType<typeof useSourceField>) =>
+  !state.valid || !source.ready || missingInput(source.schema, state.input);
+const canSubmit = (disabled: boolean, invalid: boolean) => !disabled && !invalid;
+function submitForm(
+  event: { preventDefault: () => void },
+  ready: boolean,
+  state: ReturnType<typeof useWorkflowForm>,
+  settings: boolean,
+  onDone?: () => void,
+) {
+  event.preventDefault();
+  if (!ready) return;
+  void state.submit().then((ok) => {
+    if (ok && !settings) onDone?.();
+  });
+}
+export function WorkflowForm(props: FormProps) {
+  const { ctx, schema, page, settings, b, rule } = props;
+  const timeZone = useWorkspaceTimeZone(ctx);
+  const state = useWorkflowForm({ ...props, timeZone });
+  const Form = ctx.component<UiFormProps>("ui.form");
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const source = useSourceField(ctx, schema, state, !settings);
+  const disabled = formDisabled(page, settings, b, rule);
+  const ready = canSubmit(disabled, formInvalid(state, source));
+  const [label, formLabel] = formLabels(settings);
+  const action = (
+    <Button type="submit" disabled={!ready}>
+      {label}
+    </Button>
+  );
+  if (!available(ctx, state.op)) return null;
+  return (
+    <Form
+      aria-label={formLabel}
+      onSubmit={(event) => {
+        submitForm(event, ready, state, settings, props.onDone);
+      }}
+    >
+      <TriggerSection
+        settings={settings}
+        ctx={ctx}
+        state={state}
+        timeZone={timeZone}
+        preview={b.operations?.schedule?.preview}
+        disabled={disabled}
+      />
+      <SourceSection ctx={ctx} control={source.control} disabled={disabled} />
+      {!settings && action}
+      <DispatchFields ctx={ctx} schema={source.schema} input={state.input} change={state.change} disabled={disabled} />
+      {settings && action}
+    </Form>
+  );
+}
