@@ -207,7 +207,7 @@ function TableSlot(p: ContentProps): ReactElement {
   );
 }
 
-export function ContentView(p: ContentProps): ReactElement {
+function RowsView(p: ContentProps): ReactElement {
   const display = p.settings.display;
   if (display !== "board" && display !== "tree") return <TableSlot {...p} />;
   const shared = {
@@ -222,4 +222,10 @@ export function ContentView(p: ContentProps): ReactElement {
     },
   };
   return display === "board" ? <BoardView {...shared} /> : <TreeView {...shared} />;
+}
+
+export function ContentView(p: ContentProps): ReactElement {
+  if (p.raw.presentation !== "log") return <RowsView {...p} />;
+  const LogViewer = p.context.component("ui.log-viewer");
+  return <LogViewer entries={p.raw.data.rows} />;
 }

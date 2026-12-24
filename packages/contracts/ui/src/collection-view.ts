@@ -69,6 +69,8 @@ export function staticCollection(
 }
 
 export interface UiCollectionViewProps {
+  /** Log presentation renders the collection rows as timestamped log entries. */
+  readonly presentation?: "log";
   readonly data: RowsResult;
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];
   readonly active?: ObjectRef;
