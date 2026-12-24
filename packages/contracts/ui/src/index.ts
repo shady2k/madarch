@@ -65,6 +65,8 @@ export type {
   UiChoiceMenuProps,
   UiFieldLabelProps,
   UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiTabItem,
   UiTabsProps,

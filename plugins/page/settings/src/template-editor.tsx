@@ -5,6 +5,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiFieldLabelProps,
+  type UiFormActionsProps,
   type UiFormProps,
   type UiInputProps,
   type UiTextareaProps,
@@ -60,6 +61,7 @@ function EditorForm(p: {
   readonly onSubmit: () => Promise<void>;
 }): ReactElement {
   const Form = p.context.component<UiFormProps>("ui.form");
+  const Actions = p.context.component<UiFormActionsProps>("ui.form-actions");
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <Form
@@ -75,9 +77,11 @@ function EditorForm(p: {
         onTitle={p.onTitle}
         onDescription={p.onDescription}
       />
-      <Button type="submit" size="sm">
-        {t("save")}
-      </Button>
+      <Actions>
+        <Button type="submit" size="sm">
+          {t("save")}
+        </Button>
+      </Actions>
       {p.status ? (
         <p role="status" className="m-0 text-small text-secondary">
           {p.status}

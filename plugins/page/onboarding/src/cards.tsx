@@ -11,6 +11,7 @@ import {
   type UiChoiceMenuProps,
   type UiComponentContext,
   type UiFieldLabelProps,
+  type UiFormActionsProps,
   type UiFormProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
@@ -172,12 +173,31 @@ function useTemplateName(templates: readonly TemplateSummary[] | undefined, lang
   return { templateId, setTemplateId, name: customName ?? fallbackName, setCustomName, fallbackName };
 }
 
+function CreateWorkspaceSubmit({
+  context,
+  busy,
+  label,
+}: {
+  readonly context: UiComponentContext;
+  readonly busy: boolean;
+  readonly label: string;
+}): ReactElement {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
+        {label}
+      </Button>
+    </Actions>
+  );
+}
+
 function CreateWorkspaceForm({ templates, busy, onRun, onCreated, context }: CreateWorkspaceFormProps): ReactElement {
   const languages = useLanguages();
   const state = useTemplateName(templates, languages.uiLanguage);
   const Form = context.component<UiFormProps>("ui.form");
   const Input = context.component<UiInputProps>("ui.input");
-  const Button = context.component<UiButtonProps>("ui.button");
   const submit = useCreateSubmit(context, { onRun, ...(onCreated ? { onCreated } : {}) }, () => ({
     name: state.name.trim() || state.fallbackName,
     ...(state.templateId === undefined ? {} : { template: state.templateId }),
@@ -204,9 +224,11 @@ function CreateWorkspaceForm({ templates, busy, onRun, onCreated, context }: Cre
         }}
       />
       <LanguageFields context={context} languages={languages} busy={busy} />
-      <Button type="submit" variant="default" size="default" fit disabled={busy} disabledReason={t("working")}>
-        {t(templates === undefined ? "from-scratch" : "create-from-template")}
-      </Button>
+      <CreateWorkspaceSubmit
+        context={context}
+        busy={busy}
+        label={t(templates === undefined ? "from-scratch" : "create-from-template")}
+      />
     </Form>
   );
 }
