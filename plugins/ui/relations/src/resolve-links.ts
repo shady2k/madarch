@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import { objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
 
 export interface ResolvedLink {
@@ -50,10 +51,10 @@ function extractEntity(raw: unknown, op: DetailOp, id: string): Record<string, u
   return entity[idField] === id ? entity : undefined;
 }
 
-function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp): string {
+function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp, id: string): string {
   const titleField = op.collection.detail.titleField ?? op.collection.titleField ?? op.collection.columns[0];
   const value = titleField ? entity[titleField] : undefined;
-  return typeof value === "string" && value.trim() ? value : op.collection.label;
+  return recordTitle(op.owner, value, id);
 }
 
 async function resolveOne(
@@ -69,7 +70,7 @@ async function resolveOne(
     const entity = extractEntity(raw, op, id);
     if (entity) {
       const href = objectHrefForOperation(context.operations, op.name, id);
-      if (href) return { href, owner: op.owner, title: entityTitle(entity, op) };
+      if (href) return { href, owner: op.owner, title: entityTitle(entity, op, id) };
     }
   }
   return undefined;
@@ -85,11 +86,16 @@ export async function resolveRelatedLinks(
   if (!unique.length || signal.aborted) return links;
   const ops = context.operations.filter(isDetailOp);
   if (!ops.length) return links;
-  const entries = await Promise.all(
-    unique.map(async (id) => [id, await resolveOne(context, ops, id, signal)] as const),
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, unique.length) }, async () => {
+      while (!signal.aborted) {
+        const id = unique[next++];
+        if (id === undefined) return;
+        const link = await resolveOne(context, ops, id, signal);
+        if (link) links.set(id, link);
+      }
+    }),
   );
-  for (const [id, link] of entries) {
-    if (link) links.set(id, link);
-  }
   return links;
 }

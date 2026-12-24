@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import {
+  type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiViewInspectorProps,
@@ -7,6 +8,7 @@ import {
   type UiViewToolsProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 import { SaveAsBar } from "./save-bar.tsx";
 
 export type ToolPanel = "filters" | "sort" | "columns" | "view" | null;
@@ -60,6 +62,7 @@ function ToolsRow(p: {
       shownCount={p.raw.data.rows.length}
       totalCount={p.raw.data.total}
       activePanel={p.panel}
+      hideCommands={p.raw.listPage === true}
       hasFilters={p.settings.filter !== undefined}
       hasSort={p.settings.sort !== undefined}
       onSearch={onSearch}
@@ -68,7 +71,7 @@ function ToolsRow(p: {
   );
 }
 
-export function CollectionHeader(p: {
+interface CollectionHeaderProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
@@ -77,7 +80,9 @@ export function CollectionHeader(p: {
   readonly saving: boolean;
   readonly onToggleSave: () => void;
   readonly onTogglePanel: (next: Exclude<ToolPanel, null>) => void;
-}): ReactElement {
+}
+
+export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const ViewSelector = p.context.component<UiViewSelectorProps>("ui.view-selector");
   const onSave = (title: string) => {
     p.onToggleSave();
@@ -102,7 +107,28 @@ export function CollectionHeader(p: {
         onAbout={onAbout}
       />
       {p.saving ? <SaveAsBar context={p.context} onSave={onSave} onCancel={p.onToggleSave} /> : null}
-      <ToolsRow context={p.context} raw={p.raw} settings={p.settings} panel={p.panel} onTogglePanel={p.onTogglePanel} />
+      <CollectionTools {...p} />
     </>
+  );
+}
+
+function CollectionTools(p: CollectionHeaderProps): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ToolsRow context={p.context} raw={p.raw} settings={p.settings} panel={p.panel} onTogglePanel={p.onTogglePanel} />
+      {p.raw.listPage && p.raw.allowed.includes("preview") ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            p.onTogglePanel("view");
+          }}
+        >
+          {t("view-settings")}
+        </Button>
+      ) : null}
+    </div>
   );
 }

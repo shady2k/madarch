@@ -16,11 +16,16 @@ const isEdge = (r: RecordData): r is Edge =>
   ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
 const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) =>
   Number(v["version"] ?? 0) >= Number(m.get(v.id)?.["version"] ?? 0) && m.set(v.id, v);
-function fold(sn: Snapshot, row: unknown): void {
+export function fold(sn: Snapshot, row: unknown): void {
   if (!isRecord(row) || !isRecord(row["value"])) return;
   const v = row["value"];
   if (isNode(v, row["kind"])) void (sn.nodeIds.add(v.id), setLatest(sn.nodes, v));
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
+}
+export function batchSnapshot(rows: readonly import("@madarch/contract-graph").Justification[]): Snapshot {
+  const sn = emptySnap();
+  for (const row of rows) fold(sn, row.fact);
+  return sn;
 }
 const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
 async function readInto(sn: Snapshot, g: Graph, sc: Scope, query: Query, sig: AbortSignal) {
@@ -67,18 +72,28 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   return { ...a, snapshot };
 };
 const unknown = Object.freeze({ outcome: "unknown" as const });
-function receipt({ outcome, conflict: c, value }: ApplyOutcome, update: boolean): ApplyOutcome {
-  if (outcome === "rolled_back") return Object.freeze({ outcome, ...(/^[vr]/.test(c as string) && { conflict: c }) });
-  if (outcome !== "committed") return unknown;
+type Receipt = Omit<ApplyOutcome, "value"> & { value?: ApplyOutcome["value"] & { changedCount?: number } };
+function chunkReceipt(items: unknown): Receipt {
+  if (!Array.isArray(items)) return unknown;
+  const changedCount = items.filter((item: unknown) => isRecord(item) && item["changed"] === true).length;
+  return { outcome: "committed", value: { entity: items, changedCount } };
+}
+function singleReceipt(value: ApplyOutcome["value"], update: boolean): Receipt {
+  const outcome = "committed" as const;
   if (!update) return Object.freeze({ outcome });
   if (!isRecord(value?.entity)) return unknown;
   const v = { entity: value.entity, ...(value.unchanged === true && { unchanged: true as const }) };
   return Object.freeze({ outcome, value: Object.freeze(v) });
 }
-export const safeApply = (g: Graph, ...a: Parameters<Graph["apply"]>): Promise<ApplyOutcome> =>
+function receipt({ outcome, conflict: c, value }: ApplyOutcome, update: boolean, chunk: boolean): Receipt {
+  if (outcome === "rolled_back") return Object.freeze({ outcome, ...(/^[vr]/.test(c as string) && { conflict: c }) });
+  if (outcome !== "committed") return unknown;
+  return chunk ? chunkReceipt(value?.entity) : singleReceipt(value, update);
+}
+export const safeApply = (g: Graph, ...a: Parameters<Graph["apply"]>): Promise<Receipt> =>
   Promise.resolve()
     .then(() => g.apply(...a))
-    .then((r) => receipt(r, Boolean(a[4] && "patch" in a[4])))
+    .then((r) => receipt(r, Boolean(a[4] && "patch" in a[4]), Boolean(a[5])))
     .catch(() => unknown);
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
   const { outcome } = (a.signal.throwIfAborted(), await safeApply(g, a.scope, req, cs, a.signal));
