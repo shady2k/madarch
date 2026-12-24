@@ -11,6 +11,6 @@ export function networkPluginSpecs(api: string, typeOnly: Readonly<{ typeOnlyInt
   return [
     [CN, "@madarch/contract-network", CN_S, api, {}, typeOnly],
     [PN, "@madarch/plugin-network", PN_S, `${api},${CN}`, PN_BI],
-    [WH, "@madarch/plugin-webhooks", WH_S, `${api},${CN}`, WH_BI],
+    [WH, "@madarch/plugin-webhooks", WH_S, `${api},${CN},packages/contracts/audit,packages/contracts/event-log`, WH_BI],
   ] as const;
 }

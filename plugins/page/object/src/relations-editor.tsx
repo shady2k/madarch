@@ -3,6 +3,8 @@ import {
   createRequestId,
   invokeFormWrite,
   record,
+  targetHref,
+  type UiRelation,
   type UiAlertProps,
   type UiComponentContext,
 } from "@madarch/contract-ui";
@@ -18,6 +20,8 @@ interface EdgeRow {
   readonly fromId: string;
   readonly toId: string;
   readonly note?: string;
+  readonly targetHref?: string;
+  readonly targetTitle?: string;
 }
 
 const strOf = (obj: Readonly<Record<string, unknown>> | undefined, key: string): string =>
@@ -37,11 +41,17 @@ function parseEdge(item: unknown, targetKey: "fromId" | "toId"): EdgeRow | undef
   return { id, relationType, targetId, fromId, toId, ...(note ? { note } : {}) };
 }
 
-function parseEdges(raw: unknown, targetKey: "fromId" | "toId"): readonly EdgeRow[] {
+function parseEdges(raw: unknown, targetKey: "fromId" | "toId", relations: readonly UiRelation[]): readonly EdgeRow[] {
   if (!Array.isArray(raw)) return [];
+  const direction = targetKey === "toId" ? "out" : "in";
+  const targets = new Map(relations.filter((rel) => rel.direction === direction).map((rel) => [rel.target.id, rel]));
   return raw.flatMap((item) => {
     const edge = parseEdge(item, targetKey);
-    return edge ? [edge] : [];
+    if (!edge) return [];
+    const rel = targets.get(edge.targetId);
+    return [
+      rel ? { ...edge, targetHref: targetHref({ kind: "object", ref: rel.target }), targetTitle: rel.label } : edge,
+    ];
   });
 }
 
@@ -68,15 +78,22 @@ export function RelationsEditor(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
   readonly onChanged: () => void;
-}): ReactElement {
+}): ReactElement | null {
   const { context, loaded, onChanged } = p;
-  const outEdges = useMemo(() => parseEdges(loaded.outgoing, "toId"), [loaded.outgoing]);
-  const inEdges = useMemo(() => parseEdges(loaded.incoming, "fromId"), [loaded.incoming]);
+  const outEdges = useMemo(
+    () => parseEdges(loaded.outgoing, "toId", loaded.model.relations),
+    [loaded.outgoing, loaded.model.relations],
+  );
+  const inEdges = useMemo(
+    () => parseEdges(loaded.incoming, "fromId", loaded.model.relations),
+    [loaded.incoming, loaded.model.relations],
+  );
   const schema = useMemo(() => parseEditSchema(loaded.rawSchema), [loaded.rawSchema]);
   const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && schema.relationsOut.length > 0;
   const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
   const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
   const [Relations, Alert] = [context.component("ui.relations"), context.component<UiAlertProps>("ui.alert")];
+  if (!outEdges.length && !inEdges.length && !canLink) return null;
   return (
     <div className="flex flex-col gap-3">
       {error ? <Alert variant="problem">{error}</Alert> : null}
@@ -84,7 +101,7 @@ export function RelationsEditor(p: {
         owner={loaded.binding.owner}
         outgoingEdges={outEdges}
         incomingEdges={inEdges}
-        hideEmpty={false}
+        hideEmpty
         outgoingTitle={t("outgoing")}
         incomingTitle={t("incoming")}
         canUnlink={canUnlink}

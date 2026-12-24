@@ -12,6 +12,18 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "graph-storage-postgres"
+    "id": "graph-storage-postgres",
+    "provides": [
+      {
+        "name": "graph.storage",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "storage",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

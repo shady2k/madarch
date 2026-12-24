@@ -41,7 +41,7 @@ function makeStore(initial: readonly Rec[]) {
 async function withTranslation<T>(options: Opts, fn: (svc: Svc) => Promise<T>) {
   const kernel = createKernel({
     plugins: [createTranslation(options)],
-    grants: { translation: { read: [], provide: [translation.name] } },
+    grants: { translation: { read: [], provide: [translation] } },
   });
   await kernel.start();
   try {

@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -5,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -62,20 +63,27 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   subject: c.principal.id,
   revision: c.revision,
 });
-function fillGrants(tokens: readonly { name: string }[]) {
+function fillGrants(tokens: readonly { name: string; version: string }[]) {
   return {
-    "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-    "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-    ...Object.fromEntries(ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-    "fill.repo": { read: [], provide: [fillRepo.name] },
-    "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+    "graph-storage-memory": { read: [], provide: [graphStorage] },
+    "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+    ...Object.fromEntries(ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+    "fill.repo": { read: [], provide: [fillRepo] },
+    "fill.db-schema": { read: [], provide: [fillDbSchema] },
     "platform.fill": {
-      read: [operations.name, operationRegistry.name, ...tokens.map((t) => t.name)],
-      provide: ["fill"],
+      read: [operations, operationRegistry, ...tokens],
+      provide: [{ name: "fill", version: "1.0.0" }],
     },
-    operations: { read: ENTITIES.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+    operations: { read: ENTITIES.map(([, t]) => t), provide: [operations, operationRegistry] },
   };
 }
+const fillOperations = (host: Parameters<typeof createOperations>[0]["host"]) =>
+  createOperations({
+    validator: createContractValidator(),
+    host,
+    providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
+    allowRegistration: true,
+  });
 function makeKernel() {
   const perms = ["graph.read", "fill.read", "fill.write", ...ENTITIES.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
   const host = {
@@ -104,11 +112,7 @@ function makeKernel() {
       createMemoryGraphStorage(),
       createGraph(),
       ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
-      createOperations({
-        host,
-        providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
-        allowRegistration: true,
-      }),
+      fillOperations(host),
       createFillRepo({ kinds: rk, relations: { moduleFolder: moduleFolderRelation } }),
       createFillDbSchema({ kinds: dk, relations: { writesTable: writesTableRelation } }),
       createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),
