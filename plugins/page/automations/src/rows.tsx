@@ -60,12 +60,22 @@ export function workflowTitle(row: Row, b: Bindings) {
   const locales = record(row.titles);
   return fText(locales, localization()?.language().split("-")[0]) || fText(row, b.ruleFields?.name);
 }
-export function RunRow({ row, b, ctx, cancel, pending }: Base & { readonly cancel: (r: Row) => void }) {
+export function runTitle(run: Row, rule: Row | undefined, b: Bindings) {
+  return (rule ? workflowTitle(rule, b) : "") || fText(run, b.runFields?.name);
+}
+export function RunRow({
+  row,
+  rule,
+  b,
+  ctx,
+  cancel,
+  pending,
+}: Base & { readonly rule?: Row | undefined; readonly cancel: (r: Row) => void }) {
   const Button = ctx.component<UiButtonProps>("ui.button");
   const raw = runStatusOf(b, row);
   return (
     <div className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center">
-      <strong className="flex-1 break-words">{fText(row, b.runFields?.name)}</strong>
+      <strong className="flex-1 break-words">{runTitle(row, rule, b)}</strong>
       <div className="text-small text-secondary tabular-nums">
         <RunTime b={b} run={row} />
       </div>
