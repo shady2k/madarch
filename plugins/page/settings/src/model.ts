@@ -7,6 +7,7 @@ export interface WorkspaceInfo {
   readonly template?: string;
   readonly contentLanguage: string;
   readonly translationLanguages: readonly string[];
+  readonly timeZone: string;
   readonly plugins: readonly string[];
 }
 export interface TemplateInfo {
@@ -41,6 +42,7 @@ function parseWorkspace(raw: unknown): WorkspaceInfo | null {
     name: optStr(ws.name) ?? ws.id,
     contentLanguage: optStr(ws.contentLanguage) ?? "en",
     translationLanguages: strings(ws.translationLanguages),
+    timeZone: optStr(ws.timeZone) ?? "UTC",
     plugins: strings(ws.plugins),
     ...(template ? { template } : {}),
   };

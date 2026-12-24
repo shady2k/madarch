@@ -163,7 +163,7 @@ void test("language hints are plain text and save/cancel appear only for a dirty
   try {
     const lang = sectionByTitle(view.host, "Языки");
     const forms = [...lang.querySelectorAll("form")];
-    assert.equal(forms.length, 2);
+    assert.equal(forms.length, 3);
     for (const form of forms) {
       assert.equal(form.querySelector(".ui-badge"), null);
       assert.equal(form.querySelector("p[id]")?.tagName, "P");
@@ -185,6 +185,7 @@ void test("language hints are plain text and save/cancel appear only for a dirty
     );
     assert.equal(buttons[0]?.parentElement, buttons[1]?.parentElement);
     assert.equal(forms[1]?.querySelectorAll("button").length, 0);
+    assert.equal(forms[2]?.querySelectorAll("button").length, 0);
   } finally {
     location.hash = "";
     await view.stop();

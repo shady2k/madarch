@@ -43,6 +43,12 @@ export function parseRule(value: unknown): RuleInput {
 export function parseUpdate(value: unknown) {
   return { ...parseRevision(value), ...parseRule(value) };
 }
+export function parseSchedulePreview(value: unknown) {
+  const raw = object(value);
+  const count = raw.count === undefined ? 5 : typeof raw.count === "number" ? raw.count : Number.NaN;
+  if (!Number.isInteger(count) || count < 1 || count > 10) throw new Error("Expected count between 1 and 10");
+  return { cron: text(raw.cron), timeZone: text(raw.timeZone), count };
+}
 export function parseEmpty(value: unknown) {
   if (value !== undefined && Object.keys(object(value)).length !== 0) throw new Error("Expected no arguments");
   return {};

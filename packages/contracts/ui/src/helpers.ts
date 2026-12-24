@@ -153,7 +153,7 @@ export function fillTarget(context: UiComponentContext): string | undefined {
   for (const entry of context.pages ?? []) {
     for (const node of entry.page.nodes) {
       const id = workflowId(node, names);
-      if (id) return `${entry.href}/${encodeURIComponent(id)}`;
+      if (id) return `${entry.href}/${encodeURIComponent(id)}/run`;
     }
   }
   return undefined;

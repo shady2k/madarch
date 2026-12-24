@@ -10,6 +10,7 @@ type UiAutomationBindings = Readonly<{
   operations?: Readonly<{
     rule?: Readonly<Partial<Record<"list" | "create" | "update" | "delete", string>>>;
     run?: Readonly<Partial<Record<"list" | "start" | "cancel", string>>>;
+    schedule?: Readonly<{ preview?: string }>;
   }>;
   ruleFields?: Readonly<Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string>>;
   triggerFields?: Readonly<Record<"topic" | "cron" | "timeZone", string>>;

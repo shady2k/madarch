@@ -11,6 +11,7 @@ import type {
   UiTabsProps,
   UiToken,
 } from "../packages/contracts/ui/src/index.ts";
+import { uiExtensions } from "../packages/contracts/ui/src/index.ts";
 import { mountWorkspaceRoot } from "../plugins/interface/web/src/react-mount.tsx";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
@@ -203,7 +204,12 @@ async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDef
   };
   const kernel = createKernel({
     plugins: [plugin, reader],
-    grants: { [token.name]: { read: [], provide: [token] }, reader: { read: [token], provide: [] } },
+    grants: {
+      [token.name]: { read: [], provide: [...plugin.manifest.provides] },
+      reader: { read: [token], provide: [] },
+    },
+    inspectExtensions: ({ name }) =>
+      name === token.name ? (value) => uiExtensions(value as UiModule | readonly UiModule[]) : undefined,
   });
   await kernel.start();
   await kernel.stop();

@@ -8,6 +8,7 @@ import {
   type UiFieldLabelProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
+import { KindsField } from "./kinds.tsx";
 import { t } from "./messages.ts";
 import type { Row } from "./rows.tsx";
 
@@ -45,37 +46,6 @@ export function menu(
   );
 }
 
-function Kinds({ ctx, label, value, change, disabled }: FieldControl) {
-  const Input = ctx.component<UiInputProps>("ui.input");
-  const Label = ctx.component<UiFieldLabelProps>("ui.field-label");
-  const selected = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-  const kinds = new Map<string, string>();
-  for (const { entityKind, collection } of ctx.operations) {
-    if (entityKind && collection) kinds.set(entityKind, collection.label);
-  }
-  for (const kind of selected) if (!kinds.has(kind)) kinds.set(kind, kind);
-  return (
-    <fieldset>
-      <legend>{label}</legend>
-      <p>{t("kind-help")}</p>
-      {[...kinds].map(([kind, name]) => (
-        <Label key={kind} inline>
-          <Input
-            type="checkbox"
-            checked={selected.includes(kind)}
-            disabled={disabled}
-            onChange={({ target }) => {
-              const next = target.checked ? [...selected, kind] : selected.filter((item) => item !== kind);
-              change(next.length ? next : undefined);
-            }}
-          />
-          {name}
-        </Label>
-      ))}
-    </fieldset>
-  );
-}
-
 type FieldControl = {
   ctx: UiComponentContext;
   label: string;
@@ -101,7 +71,7 @@ export function textField({ ctx, label, value, change, disabled }: FieldControl)
 }
 
 function control(field: DispatchField, props: FieldControl, title: (key: string) => string) {
-  if (field.type === "entity-kinds") return <Kinds {...props} />;
+  if (field.type === "entity-kinds") return <KindsField {...props} />;
   if (field.type === "choice")
     return menu(
       props.ctx,

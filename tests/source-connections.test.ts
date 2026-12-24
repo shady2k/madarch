@@ -20,14 +20,18 @@ async function checkConnections(origin: string, root: string, repo: string, sha:
   const folder = await invoke("connections.connect", { type: "source.worktree", location: root });
   assert.equal(folder.status, 0, JSON.stringify(folder.output));
   assert.deepEqual((folder.output as { value: { alternatives: string[] } }).value.alternatives, ["repo"]);
+  assert.equal((folder.output as { value: { supportsRevision: boolean } }).value.supportsRevision, false);
   const connected = await invoke("connections.connect", { type: "source.worktree", location: repo });
   assert.equal(connected.status, 0, JSON.stringify(connected.output));
   const { value: source } = connected.output as {
-    value: { id: string; connectorId: string; branch: string; commit: string };
+    value: { id: string; connectorId: string; branch: string; commit: string; supportsRevision: boolean };
   };
   assert.equal(source.connectorId, "source.git");
   assert.equal(source.branch, "sample");
   assert.equal(source.commit, sha);
+  assert.equal(source.supportsRevision, true);
+  const listed = (await invoke("connections.list")).output as { items: { id: string; supportsRevision: boolean }[] };
+  assert.equal(listed.items.find((item) => item.id === source.id)?.supportsRevision, true);
   const payload = { source: { id: source.id }, mode: "deterministic" };
   const run = await invoke("fill.run", payload);
   assert.equal(run.status, 0, JSON.stringify(run.output));

@@ -11,6 +11,8 @@ import {
   normalizeTranslationLanguagesLenient,
   readContentLanguage,
   readStrictContentLanguage,
+  readStrictTimeZone,
+  readTimeZone,
 } from "./language.ts";
 
 export interface WorkspaceRecord {
@@ -19,6 +21,7 @@ export interface WorkspaceRecord {
   readonly template?: string;
   readonly contentLanguage: string;
   readonly translationLanguages: readonly string[];
+  readonly timeZone: string;
   readonly plugins: readonly string[];
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -33,6 +36,7 @@ export interface CreateWorkspaceInput {
   readonly template?: string;
   readonly contentLanguage?: string;
   readonly translationLanguages?: readonly string[];
+  readonly timeZone?: string;
   readonly navigation?: WorkspaceNavigation;
   readonly plugins?: readonly string[];
 }
@@ -47,6 +51,7 @@ export interface UpdatePluginsInput {
 export interface UpdateSettingsInput {
   readonly contentLanguage?: string;
   readonly translationLanguages?: readonly string[];
+  readonly timeZone?: string;
   readonly navigation?: WorkspaceNavigation;
 }
 
@@ -92,10 +97,12 @@ function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
   const translationLanguages = strict
     ? normalizeTranslationLanguages(rawLanguages, contentLanguage)
     : normalizeTranslationLanguagesLenient(rawLanguages, contentLanguage);
+  const timeZone = strict ? readStrictTimeZone(r.timeZone) : readTimeZone(r.timeZone);
   return Object.freeze({
     ...r,
     contentLanguage,
     translationLanguages,
+    timeZone,
     plugins: Object.freeze([...r.plugins]),
     ...frozenOptOuts(r.disabledPlugins),
     ...(r.navigation !== undefined ? { navigation: parseNavigation(r.navigation) } : {}),
