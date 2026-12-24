@@ -21,16 +21,15 @@ export const viaLabel = (value: string): string =>
     ? viaLabels[value as keyof typeof viaLabels]()
     : missingLabel("page.logs", `via-${value}`);
 
-const actorKindLabels: Readonly<Partial<Record<string, () => string>>> = {
+const actors: Record<Actor["kind"], () => string> = {
   user: () => t("actor-kind-user"),
   agent: () => t("actor-kind-agent"),
   automation: () => t("actor-kind-automation"),
   system: () => t("actor-kind-system"),
-} satisfies Record<Actor["kind"], () => string>;
+};
+const actorKindLabels = new Map(Object.entries(actors));
 export const actorKindLabel = (value: string): string =>
-  Object.hasOwn(actorKindLabels, value)
-    ? (actorKindLabels[value]?.() ?? missingLabel("page.logs", `actor-kind-${value}`))
-    : missingLabel("page.logs", `actor-kind-${value}`);
+  actorKindLabels.get(value)?.() ?? missingLabel("page.logs", `actor-kind-${value}`);
 
 const outcomeLabels = {
   committed: () => t("outcome-committed"),
