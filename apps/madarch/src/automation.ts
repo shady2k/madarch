@@ -105,6 +105,18 @@ function permissionsFor(host: Host): Parameters<typeof createAutomationOperation
     return access.permissions;
   };
 }
+function automationGrants(pgStorage: ReturnType<typeof createPostgresAutomationStorage>, worker: boolean) {
+  return {
+    "automation-storage-postgres": { read: [storageGrant], provide: pgStorage.manifest.provides },
+    "automation-operations": { read: [automationStore], provide: [automationOperations] },
+    "pg-boss": { read: [storageGrant], provide: [queue] },
+    "automation-runtime": {
+      read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+      provide: [automationRuntime],
+    },
+    "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
+  };
+}
 export function automationWiring(
   host: Host,
   enabled: boolean,
@@ -133,19 +145,7 @@ export function automationWiring(
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: {
-      "automation-storage-postgres": { read: [storageGrant], provide: pgStorage.manifest.provides },
-      "automation-operations": { read: [automationStore], provide: [automationOperations] },
-      "pg-boss": { read: [storageGrant], provide: [queue] },
-      "automation-runtime": {
-        read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
-        provide: [automationRuntime],
-      },
-      "automation-run-operations": {
-        read: [operationRegistry, automationStore, automationRuntime],
-        provide: [],
-      },
-    },
+    grants: automationGrants(pgStorage, worker),
     opReads: [automationOperations],
   };
 }

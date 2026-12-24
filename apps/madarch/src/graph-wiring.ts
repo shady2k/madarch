@@ -267,21 +267,9 @@ export function buildRuntimeWiring(
     mode: process.env.MADARCH_CONTRACT_MODE === "strict" ? "strict" : "boundary",
   });
   const ops = createOperations({
-    host,
-    validator,
-    startup,
-    providers: [...g.providers, ...start.providers, ...auto.providers],
-    allowRegistration,
-    ...receiptOpt(graphMode, onReceipt),
-    ...(ruleHost ? { ruleHost } : {}),
+    host, validator, startup, providers: [...g.providers, ...start.providers, ...auto.providers],
+    allowRegistration, ...receiptOpt(graphMode, onReceipt), ...(ruleHost ? { ruleHost } : {}),
     providerAvailability: (id) => operationVisibility(ids, policy.defaults, legacy, start.workspace.enabledPlugins(id)),
   });
-  return {
-    g,
-    start,
-    ops,
-    validator,
-    pluginEnabled,
-    opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)),
-  };
+  return { g, start, ops, validator, pluginEnabled, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
 }

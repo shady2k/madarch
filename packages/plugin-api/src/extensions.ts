@@ -46,19 +46,30 @@ function checkMetadata(slot: string, description: unknown, triggerable: unknown)
   if (triggerable !== undefined && typeof triggerable !== "boolean")
     throw new Error(`Invalid extension triggerable flag for slot: ${slot}`);
 }
-function normalizeOne({ slot, id, formats, locales, description, triggerable }: ExtensionDeclaration): ExtensionDeclaration {
-  if (!slot.trim() || (id !== undefined && !id.trim())) throw new Error(`Invalid extension slot or id: ${slot}`);
-  checkMetadata(slot, description, triggerable);
-  const norm = checkFormats(slot, formats);
-  const normLocales = normalizeLocales(slot, locales);
+function buildDeclaration(
+  base: Pick<ExtensionDeclaration, "slot" | "id" | "formats">,
+  locales: ExtensionDeclaration["locales"],
+  description: ExtensionDeclaration["description"],
+  triggerable: ExtensionDeclaration["triggerable"],
+): ExtensionDeclaration {
+  const normLocales = normalizeLocales(base.slot, locales);
   return Object.freeze({
-    slot,
-    ...(id !== undefined ? { id } : {}),
-    ...(norm ? { formats: norm } : {}),
+    ...base,
     ...(normLocales ? { locales: normLocales } : {}),
     ...(description !== undefined ? { description } : {}),
     ...(triggerable !== undefined ? { triggerable } : {}),
   });
+}
+function normalizeOne({ slot, id, formats, locales, description, triggerable }: ExtensionDeclaration): ExtensionDeclaration {
+  if (!slot.trim() || (id !== undefined && !id.trim())) throw new Error(`Invalid extension slot or id: ${slot}`);
+  checkMetadata(slot, description, triggerable);
+  const norm = checkFormats(slot, formats);
+  return buildDeclaration(
+    { slot, ...(id !== undefined ? { id } : {}), ...(norm ? { formats: norm } : {}) },
+    locales,
+    description,
+    triggerable,
+  );
 }
 export const normalizeExtensions = (exts: readonly ExtensionDeclaration[]) => Object.freeze(exts.map(normalizeOne));
 export const parseRefExtensions = (name: string, version: string, ext: unknown): Ref => {
@@ -96,6 +107,10 @@ export function checkExtensionGrant(
   if (resolver) for (const ref of provides) if (resolver({ ...parseRef(ref), key: keyOf(ref) })) keys.add(keyOf(ref));
   for (const key of keys) checkGrantKey(key, requested, allowed);
 }
+function checkExtensionSets(serviceKey: string, declaredKeys: Set<string>, actualKeys: Set<string>): void {
+  for (const k of actualKeys) if (!declaredKeys.has(k)) throw new Error(`Undeclared extension: ${k} for ${serviceKey}`);
+  for (const k of declaredKeys) if (!actualKeys.has(k)) throw new Error(`Missing extension: ${k} for ${serviceKey}`);
+}
 const runtimeOnly = (declared?: readonly ExtensionDeclaration[]) => declared?.filter((ext) => !isEventSlot(ext.slot));
 export function verifyProvidedExtensions(
   serviceKey: string,
@@ -110,8 +125,7 @@ export function verifyProvidedExtensions(
   }
   const declaredKeys = new Set((runtimeDeclared ?? []).map(extensionKey));
   const actualKeys = new Set(normalizeExtensions(inspector(value)).map(extensionKey));
-  for (const k of actualKeys) if (!declaredKeys.has(k)) throw new Error(`Undeclared extension: ${k} for ${serviceKey}`);
-  for (const k of declaredKeys) if (!actualKeys.has(k)) throw new Error(`Missing extension: ${k} for ${serviceKey}`);
+  checkExtensionSets(serviceKey, declaredKeys, actualKeys);
 }
 export function parseCapabilityVersions(
   refs: readonly Ref[] | undefined,

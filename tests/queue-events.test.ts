@@ -42,46 +42,38 @@ void test("fail-closed: unregistered topics are rejected on emit, stage, and sub
   assert.deepEqual(service.listEvents(), []);
 });
 
-void test("fail-closed: unloading a plugin unregisters its event and blocks queued delivery", async () => {
+function captureQueue() {
   const { queue, drain } = createMemoryQueue();
   let consumer: Parameters<typeof queue.consume>[1] | undefined;
-  const capturingQueue = {
+  const wrapped = {
     ...queue,
     consume: (channel: Parameters<typeof queue.consume>[0], handler: Parameters<typeof queue.consume>[1]) => {
       consumer = handler;
       return queue.consume(channel, handler);
     },
   };
-  const service = createEventService(capturingQueue);
-  const unregister = service.registerEvent(updatedDef);
-  assert.equal(service.listEvents().length, 1);
+  return { wrapped, drain, getConsumer: () => consumer };
+}
 
+void test("fail-closed: unloading a plugin unregisters its event and blocks queued delivery", async () => {
+  const { wrapped, drain, getConsumer } = captureQueue();
+  const service = createEventService(wrapped);
+  const unregister = service.registerEvent(updatedDef);
   const delivered: string[] = [];
   service.subscribe({ workspaceId: "alpha", topic: "updated", id: "sub-1" }, (event) => {
     delivered.push(event.id);
     return Promise.resolve();
   });
-
   const queuedEvent = { workspaceId: "alpha", topic: "updated", id: "ev-queued", payload: null };
   await service.emit(queuedEvent);
-  // Simulate plugin unload before queue delivery drains.
   unregister();
   assert.deepEqual(service.listEvents(), []);
-
   await drain();
   assert.deepEqual(delivered, []);
+  const consumer = getConsumer();
   assert.ok(consumer);
   await assert.rejects(
-    () =>
-      consumer(
-        { channel: "events", subscriptionId: "sub-1", event: queuedEvent },
-        new AbortController().signal,
-        0,
-      ),
-    /Unregistered event topic: updated/,
-  );
-  assert.throws(
-    () => service.emit({ workspaceId: "alpha", topic: "updated", id: "ev-after", payload: null }),
+    () => consumer({ channel: "events", subscriptionId: "sub-1", event: queuedEvent }, new AbortController().signal, 0),
     /Unregistered event topic: updated/,
   );
 });

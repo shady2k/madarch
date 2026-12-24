@@ -10,7 +10,7 @@ import {
   type GraphStorage,
   type GraphTransaction,
   type Justification,
-  type Scope,, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+  type Scope, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";

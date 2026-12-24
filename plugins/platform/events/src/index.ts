@@ -77,14 +77,13 @@ export function createEventService(broker: Queue, onStop?: (stop: Disposable) =>
   const assertRegistered = (topic: string): void => {
     if (!registered.has(topic)) throw new Error(`Unregistered event topic: ${topic}`);
   };
-  onStop?.(
-    broker.consume(channel, async ({ event, subscriptionId }, signal) => {
-      assertRegistered(event.topic);
-      const entry = listeners.get(key(event.workspaceId, subscriptionId));
-      if (entry?.subscription.topic !== event.topic) throw new Error("Event subscription not available");
-      await entry.handler(event, signal);
-    }),
-  );
+  const stop = broker.consume(channel, async ({ event, subscriptionId }, signal) => {
+    assertRegistered(event.topic);
+    const entry = listeners.get(key(event.workspaceId, subscriptionId));
+    if (entry?.subscription.topic !== event.topic) throw new Error("Event subscription not available");
+    await entry.handler(event, signal);
+  });
+  onStop?.(stop);
   const deliveriesFor = (event: Parameters<PlatformEvents["emit"]>[0]) => {
     if (!event.id || !event.workspaceId || !event.topic) throw new Error("Incomplete event identity");
     assertRegistered(event.topic);
