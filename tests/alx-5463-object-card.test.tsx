@@ -3,7 +3,12 @@ import { test } from "bun:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { extractFieldRules } from "../packages/contracts/object/src/index.ts";
-import { provenanceProps, type UiComponentContext, type UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import {
+  provenanceProps,
+  readProvenance,
+  type UiComponentContext,
+  type UiObjectModel,
+} from "../packages/contracts/ui/src/index.ts";
 import { formatVerifiedAt } from "../plugins/ui/provenance-badge/src/provenance.ts";
 import { AroundRelations } from "../plugins/page/object/src/around.tsx";
 import { PropertiesRegion, RelationsRegion } from "../plugins/page/object/src/regions.tsx";
@@ -81,6 +86,35 @@ void test("provenanceProps hides empty/system objects and reads nested provenanc
       provenance: { source: "git", commit: "abc123", verifiedAt: "2026-12-20T00:00:00Z" },
     }),
     { source: "git", commit: "abc123", verifiedAt: "2026-12-20T00:00:00Z" },
+  );
+  assert.deepEqual(
+    provenanceProps({
+      id: "file-1",
+      commitSha: "deadbeef123456",
+      verifiedAt: "2026-12-24T13:11:18.933Z",
+      evidence: { source: "git-repo", commitSha: "53e09a87732d", verifiedAt: "2026-12-24T13:11:18.933Z" },
+    }),
+    { source: "git-repo", commit: "53e09a87732d", verifiedAt: "2026-12-24T13:11:18.933Z" },
+  );
+});
+
+void test("readProvenance reads evidence.source and commitSha", () => {
+  assert.deepEqual(
+    readProvenance([
+      {
+        source: "",
+        commitSha: "fallback123",
+        evidence: { source: "git-repo", commitSha: "53e09a87732d", verifiedAt: "2026-12-24T13:11:18.933Z" },
+      },
+    ]),
+    {
+      source: "git-repo",
+      commit: "53e09a87732d",
+      verifiedAt: "2026-12-24T13:11:18.933Z",
+      freshness: "",
+      term: "",
+      definition: "",
+    },
   );
 });
 

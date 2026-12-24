@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import type { UiBadgeProps, UiButtonProps, UiChoiceMenuProps, UiComponentContext } from "@madarch/contract-ui";
 import { edgeLabel, t, type RelationDirection, type RelationPresentation, type RelationSourceMap } from "./messages.ts";
 import type { RelatedLinkMap, ResolvedLink } from "./resolve-links.ts";
 
@@ -76,9 +76,26 @@ export function EdgeListCard(p: CardProps): ReactElement | null {
             <TargetDisplay link={link} targetId={edge.targetId} loading={p.loading} />
             {detail ? <span className="text-muted">{`— ${detail}`}</span> : null}
             {p.canUnlink && p.onUnlink ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => p.onUnlink?.(edge)}>
-                {p.unlinkLabel}
-              </Button>
+              p.context.hasReactComponent?.("ui.choice-menu") !== false ? (
+                (() => {
+                  const ChoiceMenu = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
+                  return (
+                    <ChoiceMenu
+                      label={p.unlinkLabel}
+                      value=""
+                      compactIcon="more-horizontal"
+                      options={[{ value: "unlink", label: p.unlinkLabel }]}
+                      onChange={(value) => {
+                        if (value === "unlink") p.onUnlink?.(edge);
+                      }}
+                    />
+                  );
+                })()
+              ) : (
+                <Button type="button" variant="ghost" size="sm" onClick={() => p.onUnlink?.(edge)}>
+                  {p.unlinkLabel}
+                </Button>
+              )
             ) : null}
           </li>
         );

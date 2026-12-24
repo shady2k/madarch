@@ -96,33 +96,36 @@ export async function invokeFormWrite(
 const PROVENANCE_FIELDS = {
   source: "source",
   commit: "commit",
+  commitSha: "commitSha",
   verifiedAt: "verifiedAt",
   legacyVerifiedAt: "verified_at",
 } as const;
 
-export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
-  const nested = record(entity.provenance);
-  const fields = Object.values(PROVENANCE_FIELDS);
-  const hasNonEmpty = (key: string): boolean => {
-    const top = entity[key];
-    if (typeof top === "string" && top.trim().length > 0) return true;
-    const inner = nested?.[key];
-    return typeof inner === "string" && inner.trim().length > 0;
-  };
-  if (![...fields, "origin"].some(hasNonEmpty)) return undefined;
-  const merged: Record<string, unknown> = {};
-  for (const key of fields) {
-    const top = entity[key];
-    const inner = nested?.[key];
-    const val =
-      typeof top === "string" && top.trim().length > 0
-        ? top.trim()
-        : typeof inner === "string" && inner.trim().length > 0
-          ? inner.trim()
-          : undefined;
-    if (val !== undefined) merged[key] = val;
+function expandProvenanceSources(
+  sources: readonly (Record<string, unknown> | undefined)[],
+): (Record<string, unknown> | undefined)[] {
+  const expanded: (Record<string, unknown> | undefined)[] = [];
+  for (const src of sources) {
+    if (!src) continue;
+    const ev = record(src.evidence);
+    if (ev) expanded.push(ev);
+    expanded.push(src);
+    const prov = record(src.provenance);
+    if (prov) expanded.push(prov);
   }
-  return merged;
+  return expanded;
+}
+
+export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
+  const info = readProvenance([entity]);
+  const merged: Record<string, unknown> = {};
+  if (info.source) merged.source = info.source;
+  if (info.commit) merged.commit = info.commit;
+  if (info.verifiedAt) merged.verifiedAt = info.verifiedAt;
+  if (Object.keys(merged).length > 0) return merged;
+  const origin = entity.origin;
+  if (typeof origin === "string" && origin.trim().length > 0) return {};
+  return undefined;
 }
 
 function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys: readonly string[]): string {
@@ -137,13 +140,14 @@ function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys
 }
 
 export function readProvenance(sources: readonly (Record<string, unknown> | undefined)[]) {
-  const { source, commit, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
+  const { source, commit, commitSha, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
+  const expanded = expandProvenanceSources(sources);
   return {
-    source: readStr(sources, [source]),
-    commit: readStr(sources, [commit]),
-    verifiedAt: readStr(sources, [verifiedAt, legacyVerifiedAt]),
-    freshness: readStr(sources, ["freshness"]),
-    term: readStr(sources, ["term"]),
-    definition: readStr(sources, ["definition"]),
+    source: readStr(expanded, [source]),
+    commit: readStr(expanded, [commit, commitSha]),
+    verifiedAt: readStr(expanded, [verifiedAt, legacyVerifiedAt]),
+    freshness: readStr(expanded, ["freshness"]),
+    term: readStr(expanded, ["term"]),
+    definition: readStr(expanded, ["definition"]),
   };
 }
