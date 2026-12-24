@@ -1,0 +1,4 @@
+{
+  "webhook.received.title": "Webhook received",
+  "webhook.received.description": "An inbound webhook delivery was received"
+}

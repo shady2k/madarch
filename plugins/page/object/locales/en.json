@@ -34,7 +34,7 @@
   "save-changes": "Save changes",
   "save-translation": "Save translation",
   "saving": "Saving…",
-  "show-more": "Show more ({{count}})",
+  "show-more": "Show more ({{remaining}})",
   "target-id": "Target ID",
   "target-search": "Search by name or ID",
   "page-prev": "Prev",
