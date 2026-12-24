@@ -2,12 +2,14 @@ import { expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UiComponentContext, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import en from "../plugins/entity/adr/locales/en.json";
 import ru from "../plugins/entity/adr/locales/ru.json";
 import { buildProvider } from "../plugins/entity/adr/src/ops.ts";
 import { ADR_TYPE_RULE } from "../plugins/entity/adr/src/spec.ts";
 import type { EntityRuntime } from "../plugins/entity/adr/src/store.ts";
 import { FormatValue } from "../plugins/page/object/src/format-value.tsx";
 import { HeaderKeyControl } from "../plugins/page/object/src/key-copy.tsx";
+import { ContentView } from "../plugins/ui/collection-view/src/views.tsx";
 
 const runtime = {
   backend: null,
@@ -31,6 +33,13 @@ function stubContext(): UiComponentContext {
     "ui.page-header": (p) =>
       createElement("header", { "data-testid": "header", "data-variant": p.variant }, String(p.title)),
     "ui.reading-content": (p) => createElement("div", { "data-reading": String(p.format) }, String(p.source)),
+    "ui.table": (p) =>
+      createElement("div", {
+        "data-table": "",
+        "data-key-column": p.keyColumn,
+        "data-operation": p.operation,
+        "data-badge-columns": Array.isArray(p.badgeColumns) ? p.badgeColumns.join(",") : "",
+      }),
   };
   return {
     instanceId: "adr-ui",
@@ -38,10 +47,10 @@ function stubContext(): UiComponentContext {
     operations: [],
     signal: new AbortController().signal,
     hasReactComponent: (id: string) => Object.hasOwn(map, id),
-    component: <P extends object>(id: string) => {
+    component: (id: string) => {
       const component = map[id];
       if (!component) throw new Error(`missing stub ${id}`);
-      return component as unknown as (props: P) => ReactElement;
+      return component;
     },
     renderBlock: () => createElement("div"),
     renderComponent: () => Promise.resolve(createElement("div")),
@@ -67,6 +76,38 @@ test("ADR list collection exposes number, title, status and date columns", () =>
   expect(list?.collection?.keyField).toBe("identifier");
   expect(list?.collection?.badgeColumns).toEqual(["status"]);
   expect(ru["field-identifier"]).toBe("Идентификатор");
+  expect([ru["value-accepted"], en["value-accepted"]]).toEqual(["Принято", "Accepted"]);
+});
+
+test("collection view forwards key field, operation and status badges to the shared table", () => {
+  const html = renderToStaticMarkup(
+    createElement(ContentView, {
+      context: stubContext(),
+      raw: {
+        data: {
+          format: "row-set",
+          version: "1.0.0",
+          rows: [{ identifier: "ADR-0008", title: "Авторизация CLI", status: "accepted" }],
+          total: 1,
+          offset: 0,
+          limit: 1,
+          source: { entityKind: "doc.adr", id: "x" },
+          keyField: "identifier",
+          operation: "adr.list",
+          badgeColumns: ["status"],
+        },
+        fields: [],
+        allowed: [],
+        onIntent: () => {},
+      },
+      settings: { display: "table" },
+      columns: ["identifier", "title", "status", "date"],
+      onSort: () => {},
+    } as never),
+  );
+  expect(html).toContain('data-key-column="identifier"');
+  expect(html).toContain('data-operation="adr.list"');
+  expect(html).toContain('data-badge-columns="status"');
 });
 
 test("markdown body field renders localized section title above reading content", () => {

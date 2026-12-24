@@ -165,6 +165,17 @@ function parseStatusLine(lines: readonly string[]): string | undefined {
   return undefined;
 }
 
+function adrIdentity(
+  frontmatter: Readonly<Record<string, string>>,
+  relPath: string,
+  isAdr: boolean,
+  lines: readonly string[],
+): Pick<ParsedMarkdown, "identifier" | "status"> {
+  const identifier = frontmatter.identifier ?? (isAdr ? adrIdentifier(relPath) : undefined);
+  const status = frontmatter.status ?? parseStatusLine(lines);
+  return { ...(identifier ? { identifier } : {}), ...(status ? { status } : {}) };
+}
+
 export function parseMarkdown(relPath: string, content: string): ParsedMarkdown {
   const lines = content.split("\n");
   const { data: frontmatter, bodyStart } = parseFrontmatter(lines);
@@ -173,13 +184,10 @@ export function parseMarkdown(relPath: string, content: string): ParsedMarkdown 
   const body = lines.slice(bodyStart).join("\n").trim();
   const isAdr =
     frontmatter.kind === "adr" || frontmatter.type === "adr" || ADR_PATH_RE.test(relPath) || /^ADR[- ]\d+/i.test(title);
-  const identifier = frontmatter.identifier ?? (isAdr ? adrIdentifier(relPath) : undefined);
-  const status = frontmatter.status ?? parseStatusLine(lines);
   const glossaryTerms = extractGlossaryTerms(relPath, frontmatter, lines, bodyStart, sections);
   return {
     frontmatter,
-    ...(identifier ? { identifier } : {}),
-    ...(status ? { status } : {}),
+    ...adrIdentity(frontmatter, relPath, isAdr, lines),
     title,
     sections,
     body,

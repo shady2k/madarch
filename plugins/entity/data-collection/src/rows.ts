@@ -79,6 +79,19 @@ function filterAndOrder(rows: readonly Row[], node: Node, input: ReturnType<type
   return { ordered: sort ? [...matched].sort((a, b) => compareRows(a, b, sort)) : matched, sort };
 }
 
+type RowSetHints = {
+  titleField: string;
+  keyField?: string;
+  badgeColumns?: readonly string[];
+};
+
+function rowSetHints(col: OperationDescriptor["collection"]): RowSetHints {
+  const out: RowSetHints = { titleField: col?.titleField ?? "title" };
+  if (col?.keyField) out.keyField = col.keyField;
+  if (col?.badgeColumns?.length) out.badgeColumns = col.badgeColumns;
+  return out;
+}
+
 function buildRowsResult(
   node: Node,
   desc: OperationDescriptor,
@@ -103,10 +116,8 @@ function buildRowsResult(
     source: { entityKind: schema.kind, id: input.id },
     ...(desc.entityKind ? { entityKind: desc.entityKind } : {}),
     idField,
-    ...(col?.keyField ? { keyField: col.keyField } : {}),
-    ...(col?.badgeColumns?.length ? { badgeColumns: col.badgeColumns } : {}),
+    ...rowSetHints(col),
     operation: desc.name,
-    titleField: col?.titleField ?? "title",
     fields: buildFields(desc, allRows),
     view: buildView(node, desc, sort, input.settings),
   };

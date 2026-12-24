@@ -83,8 +83,7 @@ function valueWithKeyCopy(p: PropertiesProps, item: PropertyItem, value: JsonVal
   if (typeof value !== "string" || !value || !p.model.schema.keyFields?.includes(item.id)) return item.value;
   return (
     <>
-      {item.value}{" "}
-      <KeyCopyButton context={p.context} value={value} label={item.label} />
+      {item.value} <KeyCopyButton context={p.context} value={value} label={item.label} />
     </>
   );
 }

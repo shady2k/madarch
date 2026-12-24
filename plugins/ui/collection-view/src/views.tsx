@@ -153,6 +153,16 @@ function tableTitleField(titleField: string | undefined, columns: readonly strin
   return titleField && columns.includes(titleField) ? titleField : undefined;
 }
 
+function rowSetContractProps(
+  data: RowsResult,
+  raw: UiCollectionViewProps,
+): { operation?: string; badgeColumns?: readonly string[] } {
+  const out: { operation?: string; badgeColumns?: readonly string[] } = {};
+  if (data.operation) out.operation = data.operation;
+  if (data.badgeColumns?.length && !raw.badgeColumns) out.badgeColumns = data.badgeColumns;
+  return out;
+}
+
 function daySeparators(rows: readonly Row[], field: string): readonly (string | null)[] {
   const format = new Intl.DateTimeFormat(localization()?.language() || undefined, { dateStyle: "long" });
   let last: string | undefined;
@@ -186,8 +196,7 @@ function TableSlot(p: ContentProps): ReactElement {
       columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
       idField={raw.data.idField ?? "id"}
       keyColumn={raw.data.keyField}
-      {...(raw.data.operation ? { operation: raw.data.operation } : {})}
-      {...(raw.data.badgeColumns?.length ? { badgeColumns: raw.data.badgeColumns } : {})}
+      {...rowSetContractProps(raw.data, raw)}
       density={settings.density ?? "normal"}
       sort={settings.sort}
       sortableColumns={raw.fields.filter((f) => f.sortable).map((f) => f.key)}

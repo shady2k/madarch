@@ -107,12 +107,16 @@ function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema
     .map(([name]) => name);
   return [...primary, ...extra];
 }
+function keyFieldOf(s: S.EntitySchema): { readonly keyField?: string } {
+  const [key] = s.key;
+  return s.key.length === 1 && key ? { keyField: key } : {};
+}
 const collection = (s: S.EntitySchema) => ({
   space: s.locales?.en?.space ?? "Entities",
   label: s.menu,
   idPrefix: s.idPrefix,
   columns: s.listColumns ?? defaultListColumns(s),
-  ...(s.key.length === 1 && s.key[0] ? { keyField: s.key[0] } : {}),
+  ...keyFieldOf(s),
   schemaOperation: `${s.prefix}.schema`,
   ...(s.keyEdge && !s.keyEdge.optional ? { requiredOwner: s.keyEdge.target } : {}),
   titleField: s.titleField,
