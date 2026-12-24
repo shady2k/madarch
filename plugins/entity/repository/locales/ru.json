@@ -6,6 +6,8 @@
   "field-tree_snapshot": "Снимок дерева",
   "field-url": "URL",
   "menu": "Репозитории",
+  "rel-commit:forward": "Затрагивает",
+  "rel-commit:inverse": "Коммит",
   "rel-product.uses-repository:forward": "Исходящая: Использует репозиторий",
   "rel-product.uses-repository:inverse": "Использует репозиторий",
   "space": "Сущности",

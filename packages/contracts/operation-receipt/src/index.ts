@@ -1,14 +1,14 @@
+import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
-type SafeJson = string | number | boolean | null | readonly SafeJson[] | { readonly [key: string]: SafeJson };
 export interface OperationReceipt {
   readonly id: string;
   readonly workspaceId: string;
-  readonly runId: string;
-  readonly automationId: string;
-  readonly actorId: string;
+  readonly audit?: Audit;
+  readonly runId?: string;
+  readonly automationId?: string;
   readonly operation: string;
-  readonly mode: "write";
-  readonly outcome: "committed" | "rolled_back" | "unknown";
+  readonly mode: "read" | "write";
+  readonly outcome: "committed" | "rolled_back" | "unknown" | "denied" | "failed";
   readonly safeArgs: SafeJson;
   readonly resultDigest: string;
   readonly occurredAt: string;

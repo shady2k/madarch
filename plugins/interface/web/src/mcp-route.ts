@@ -62,6 +62,7 @@ const clientGrant = (grant: AuthGrant & { readonly workspaceId: string }, scope:
   const expiry = Date.parse(grant.expiresAt);
   return {
     grantId: grant.grantId,
+    via: "mcp",
     principalId: grant.principalId,
     workspaceId: grant.workspaceId,
     revision: scope.revision,

@@ -1,5 +1,12 @@
 import { enumLabel, messages } from "@madarch/contract-i18n";
-import { record, type UiBadgeVariant, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  record,
+  type JsonValue,
+  type UiBadgeVariant,
+  type UiCollectionRowControls,
+  type UiComponentContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
@@ -18,6 +25,7 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
+  readonly statusIcons: boolean;
   readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
   readonly titleField?: string;
 }
@@ -42,10 +50,21 @@ export interface TableSort {
   readonly direction: "asc" | "desc";
 }
 
-interface TableConfig {
+export interface TableRowActions {
+  readonly onInspect?: (selection: TableInspectEvent) => void;
+  readonly onOpen?: (id: string) => void;
+}
+
+export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {
+  const id = idField ? row[idField] : undefined;
+  return typeof id === "string" && id ? id : undefined;
+}
+
+interface TableConfig extends TableRowActions {
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
   readonly rows: readonly Record<string, unknown>[];
+  readonly separators: readonly unknown[];
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
@@ -56,7 +75,9 @@ interface TableConfig {
   readonly emptyMessage: string;
   readonly stickyHeader: boolean;
   readonly presentation: TablePresentation;
-  readonly onInspect?: (selection: TableInspectEvent) => void;
+  readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
+  readonly compact: boolean;
+  readonly actionsLabel?: string;
 }
 
 const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -78,6 +99,7 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
     mobileColumns: parseStringSet(props.mobileColumns),
+    statusIcons: props.statusIcons === true,
     statusVariants: parseVariants(props.statusVariants),
     ...(titleField ? { titleField } : {}),
   };
@@ -148,14 +170,28 @@ function parseSortProps(props: Readonly<Record<string, unknown>>) {
   };
 }
 
+function parseControlProps(props: Readonly<Record<string, unknown>>) {
+  const rowControls =
+    typeof props.rowControls === "function" ? (props.rowControls as TableConfig["rowControls"]) : undefined;
+  const actionsLabel = optStr(props.actionsLabel);
+  return {
+    ...(rowControls ? { rowControls } : {}),
+    ...(actionsLabel ? { actionsLabel } : {}),
+    compact: props.compact === true,
+  };
+}
+
 function parseExtraProps(props: Readonly<Record<string, unknown>>) {
   const columnLabels = parseLabels(props.columnLabels);
   const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
+  const onOpen = typeof props.onOpen === "function" ? (props.onOpen as TableConfig["onOpen"]) : undefined;
   const keyColumn = optStr(props.keyColumn);
   return {
+    ...(onOpen ? { onOpen } : {}),
     ...(columnLabels ? { columnLabels } : {}),
     ...(keyColumn ? { keyColumn } : {}),
     ...(onInspect ? { onInspect } : {}),
+    ...parseControlProps(props),
     density: props.density === "compact" ? ("compact" as const) : ("normal" as const),
   };
 }
@@ -166,6 +202,7 @@ export function readConfig(context: UiReactComponentProps["context"]): TableConf
   return {
     columns: parseColumns(props.columns, rows),
     rows,
+    separators: Array.isArray(props.separators) ? props.separators : [],
     ...optField("operation", props.operation),
     ...optField("idField", props.idField),
     ...parseExtraProps(props),
