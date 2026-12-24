@@ -17,12 +17,13 @@ import { createWorkspace, workspaceOperations } from "../plugins/platform/worksp
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -41,13 +42,14 @@ const OPS: readonly OperationDescriptor[] = [
 const WIDGETS = Object.entries({
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
   "ui.form": FormPlugin,
+  "ui.icon": IconPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
-  "ui.tabs": TabsPlugin,
   "ui.textarea": TextareaPlugin,
   "page.settings": SettingsView,
 });
@@ -176,10 +178,10 @@ const makeWsInvoke =
 
 async function saveRussianLanguage(env: WsEnv): Promise<void> {
   const calls: Call[] = [];
-  location.hash = "#settings?tab=admin";
+  location.hash = "#settings?section=space";
   const admin = await mountSettings(makeWsInvoke(env, calls));
   try {
-    assert.ok(admin.text().includes("madarch") && admin.text().includes("ADRs") && admin.text().includes("Выключен"));
+    assert.ok(admin.text().includes("madarch") && admin.text().includes("Пространство"));
     const input = admin.host.querySelector("input[placeholder]");
     assert.ok(input instanceof HTMLInputElement);
     assert.equal(input.value, "en");

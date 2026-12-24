@@ -9,14 +9,16 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
+import SettingsSidebar from "../plugins/page/settings/src/sidebar.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,13 +28,15 @@ const { createRoot } = __modules["react-dom/client"] as {
 };
 
 const op = (name: string, owner: string): OperationDescriptor => ({ name, owner, description: name });
-const OPS = [
+const ADMIN_OPS = [
   op("workspace.current", "workspace"),
   op("workspace.update-settings", "workspace"),
   op("template.state", "product-management"),
   op("marketplace.list", "marketplace"),
   op("pairing.approve", "auth"),
 ];
+const USER_OPS = [op("workspace.current", "workspace")];
+
 const DATA: Readonly<Record<string, unknown>> = {
   "workspace.current": {
     workspace: {
@@ -49,47 +53,61 @@ const DATA: Readonly<Record<string, unknown>> = {
     sources: [{ id: "team", label: "Team", url: "https://catalog.example/team" }],
   },
 };
+
 const WIDGETS = Object.entries({
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
   "ui.form": FormPlugin,
+  "ui.icon": IconPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
-  "ui.tabs": TabsPlugin,
   "ui.textarea": TextareaPlugin,
   "page.settings": SettingsView,
+  "page.settings.sidebar": SettingsSidebar,
 });
 
-function makeI18n(): Localization {
+function makeI18n(lang: "ru" | "en" = "ru"): Localization {
   return {
-    language: () => "ru",
+    language: () => lang,
     languages: () => ["ru", "en"],
     select: () => undefined,
     subscribe: () => () => undefined,
     translate: (_ns, dicts, key, vals) =>
-      (dicts.ru?.[key] ?? dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
+      (dicts[lang]?.[key] ?? dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
         vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
       ),
   };
 }
 
-async function mountAdmin() {
-  installLocalization(makeI18n());
+const TEST_EXTRA = {
+  route: ["settings"],
+  pages: [
+    { pageId: "home", href: "#", page: { id: "home", title: "Главная", nav: { section: "top" as const }, nodes: [] } },
+  ],
+  reload: () => undefined,
+};
+
+async function mountComponent(
+  componentId: string,
+  operations: readonly OperationDescriptor[] = ADMIN_OPS,
+  lang: "ru" | "en" = "ru",
+) {
+  installLocalization(makeI18n(lang));
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
-    WIDGETS.map(([componentId, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId, render })),
+    WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
   );
   const invoke = (name: string) => Promise.resolve(DATA[name] ?? {});
-  const extra = { route: ["settings"], pages: [], reload: () => undefined };
   const ctx = buildRootContext(
     slots,
-    "page.settings",
-    { operations: OPS, signal: new AbortController().signal },
+    componentId,
+    { operations, signal: new AbortController().signal },
     invoke,
-    extra,
+    TEST_EXTRA,
   );
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -98,7 +116,7 @@ async function mountAdmin() {
       SharedReact.createElement(
         UiRuntimeContext.Provider,
         { value: ctx },
-        SharedReact.createElement(slots.component("page.settings"), { context: ctx }),
+        SharedReact.createElement(slots.component(componentId), { context: ctx }),
       ),
     );
     await new Promise((r) => setTimeout(r, 15));
@@ -119,30 +137,88 @@ function sectionByTitle(host: HTMLElement, title: string): HTMLElement {
   return found;
 }
 
-void test("admin settings render in one ordered column", async () => {
-  location.hash = "#settings?tab=admin";
-  const view = await mountAdmin();
+void test("settings sidebar replaces left menu with back link, personal and admin groups", async () => {
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings.sidebar", ADMIN_OPS);
   try {
-    const panel = view.host.querySelector<HTMLElement>('[role="tabpanel"]');
-    assert.ok(panel);
-    assert.ok(!panel.className.includes("grid-cols") && !panel.querySelector(".contents"));
-    const headings = [...view.host.querySelectorAll("h2")].map((h) => h.textContent.trim());
-    assert.deepEqual(headings, [
-      "Пространство",
-      "Языки",
-      "Подключение CLI / MCP",
-      "Плагины сущностей",
-      "Каталоги плагинов",
-    ]);
+    const back = view.host.querySelector<HTMLAnchorElement>(`[data-testid="settings-back-to-space"]`);
+    assert.ok(back);
+    assert.equal(back.getAttribute("href"), "#");
+    assert.equal(back.textContent.trim(), "Назад к пространству");
+    const personal = [...view.host.querySelectorAll(`[data-settings-group="personal"] [data-settings-nav]`)].map((el) =>
+      el.textContent.trim(),
+    );
+    const admin = [...view.host.querySelectorAll(`[data-settings-group="admin"] [data-settings-nav]`)].map((el) =>
+      el.textContent.trim(),
+    );
+    assert.deepEqual(personal, ["Интерфейс"]);
+    assert.deepEqual(admin, ["Пространство", "Навигация", "Подключение", "Плагины", "Каталоги плагинов"]);
+    const active = view.host.querySelector(`[data-settings-nav="plugins"]`);
+    assert.equal(active?.getAttribute("aria-current"), "page");
   } finally {
     location.hash = "";
     await view.stop();
   }
 });
 
+void test("settings sidebar hides admin group for non-admin users", async () => {
+  location.hash = "#settings";
+  const view = await mountComponent("page.settings.sidebar", USER_OPS);
+  try {
+    assert.ok(view.host.querySelector(`[data-settings-group="personal"]`));
+    assert.equal(view.host.querySelector(`[data-settings-group="admin"]`), null);
+  } finally {
+    location.hash = "";
+    await view.stop();
+  }
+});
+
+void test("settings root shows mobile card list and removes entity catalog button and tabs", async () => {
+  location.hash = "#settings";
+  const view = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    assert.equal(view.host.textContent.includes("Каталог сущностей"), false);
+    assert.equal(view.host.querySelector(`[role="tablist"]`), null);
+    const mobileList = view.host.querySelector(`[data-testid="settings-mobile-list"]`);
+    assert.ok(mobileList);
+    const cards = [...mobileList.querySelectorAll("[data-settings-card]")].map((el) =>
+      el.getAttribute("data-settings-card"),
+    );
+    assert.deepEqual(cards, ["interface", "space", "navigation", "pairing", "plugins", "catalogs"]);
+  } finally {
+    location.hash = "";
+    await view.stop();
+  }
+});
+
+void test("each admin section renders individually without vertical wall or duplicate catalogs", async () => {
+  const cases: readonly [string, readonly string[]][] = [
+    ["space", ["Пространство", "Языки"]],
+    ["navigation", ["Навигация"]],
+    ["pairing", ["Подключение CLI / MCP"]],
+    ["plugins", ["Плагины сущностей"]],
+    ["catalogs", ["Каталоги плагинов"]],
+  ];
+  for (const [id, expectedHeadings] of cases) {
+    location.hash = `#settings?section=${id}`;
+    const view = await mountComponent("page.settings", ADMIN_OPS);
+    try {
+      const panel = view.host.querySelector<HTMLElement>(`[data-testid="settings-section-panel"]`);
+      assert.ok(panel);
+      const headings = [...panel.querySelectorAll("h2")].map((h) => h.textContent.trim());
+      assert.deepEqual(headings, expectedHeadings);
+      assert.ok(view.host.querySelector(`[data-testid="settings-mobile-back"]`));
+      assert.equal(view.host.querySelector("aside.pref-side"), null);
+    } finally {
+      await view.stop();
+    }
+  }
+  location.hash = "";
+});
+
 void test("pairing section has a title, a visible field label and a compact button", async () => {
-  location.hash = "#settings?tab=admin";
-  const view = await mountAdmin();
+  location.hash = "#settings?section=pairing";
+  const view = await mountComponent("page.settings", ADMIN_OPS);
   try {
     const section = sectionByTitle(view.host, "Подключение CLI / MCP");
     assert.equal(section.querySelector("h2")?.textContent.trim(), "Подключение CLI / MCP");
@@ -158,7 +234,7 @@ void test("pairing section has a title, a visible field label and a compact butt
 
 void test("language hints are plain text and save/cancel appear only for a dirty field", async () => {
   location.hash = "#settings?tab=admin";
-  const view = await mountAdmin();
+  const view = await mountComponent("page.settings", ADMIN_OPS);
   try {
     const lang = sectionByTitle(view.host, "Языки");
     const forms = [...lang.querySelectorAll("form")];

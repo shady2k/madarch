@@ -40,6 +40,8 @@ export interface UiPageNavigation {
   readonly section?: "top" | "bottom";
   readonly anyOperation?: readonly string[];
   readonly hidden?: boolean;
+  /** Optional component ID that replaces `nav.sidebar` in `ui.shell` while this page is active. */
+  readonly sidebar?: string;
 }
 
 export interface UiPageDefinition {

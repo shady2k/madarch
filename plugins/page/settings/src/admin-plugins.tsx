@@ -84,7 +84,7 @@ export function EntityPluginsSection(p: {
     [p.plugins, query, filter],
   );
   return (
-    <section className="mt-7 min-w-0">
+    <section className="min-w-0">
       <PageHeader
         variant="section"
         title={t("entity-plugins")}
@@ -112,7 +112,7 @@ export function EntityPluginsSection(p: {
     </section>
   );
 }
-export function CatalogsAside({
+export function CatalogsSection({
   context,
   sources,
 }: {
@@ -123,8 +123,8 @@ export function CatalogsAside({
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const addReasonId = useId();
   return (
-    <aside className="pref-side mt-7 min-w-0 [overflow-wrap:anywhere]">
-      <PageHeader variant="section" title={t("catalogs")} />
+    <section className="min-w-0 [overflow-wrap:anywhere]">
+      <PageHeader variant="section" title={t("catalogs")} className="mb-2.5" />
       <div className="border-b border-line py-3.5 max-[900px]:py-2">
         <div className="text-body font-medium text-ink">{t("builtin-catalog")}</div>
         <p className="mb-0 mt-1 text-small text-secondary">{t("builtin-catalog-desc")}</p>
@@ -143,6 +143,6 @@ export function CatalogsAside({
           {t("catalog-add-soon")}
         </p>
       </div>
-    </aside>
+    </section>
   );
 }

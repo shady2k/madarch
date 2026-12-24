@@ -1,39 +1,31 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import {
-  hashHref,
-  type UiButtonProps,
-  type UiComponentContext,
-  type UiPageHeaderProps,
-  type UiReactComponentProps,
-  type UiTabsProps,
+import type {
+  UiButtonProps,
+  UiComponentContext,
+  UiIconProps,
+  UiPageHeaderProps,
+  UiReactComponentProps,
 } from "@madarch/contract-ui";
-import { CatalogsAside, EntityPluginsSection } from "./admin-plugins.tsx";
+import { NavigationSection } from "./admin-navigation.tsx";
+import { CatalogsSection, EntityPluginsSection } from "./admin-plugins.tsx";
 import { WorkspaceSection } from "./admin-space.tsx";
 import { t } from "./messages.ts";
 import { loadSettingsData, type SettingsData } from "./model.ts";
 import { PairingForm } from "./pairing.tsx";
 import { PersonalSettings } from "./personal.tsx";
-function initialTab(): "personal" | "admin" {
-  const [, query] = (typeof location === "undefined" ? "" : location.hash).split("?");
-  return new URLSearchParams(query).get("tab") === "admin" ? "admin" : "personal";
-}
-function useSettingsTab() {
-  const state = useState(initialTab);
-  const [, setTab] = state;
-  useEffect(() => {
-    const syncTab = () => {
-      setTab(initialTab());
-    };
-    window.addEventListener("hashchange", syncTab);
-    return () => {
-      window.removeEventListener("hashchange", syncTab);
-    };
-  }, [setTab]);
-  return state;
-}
-function useSettingsData(context: UiComponentContext, revision: number) {
+import {
+  SETTINGS_SECTIONS,
+  isAdminSection,
+  sectionHref,
+  useSettingsSection,
+  type SettingsSectionId,
+  type SettingsSectionMeta,
+} from "./sections.ts";
+
+function useSettingsData(context: UiComponentContext, revision: number, needed: boolean) {
   const [data, setData] = useState<SettingsData>();
   useEffect(() => {
+    if (!needed) return;
     let active = true;
     void loadSettingsData(context).then((next) => {
       if (active && !context.signal.aborted) setData(next);
@@ -41,75 +33,129 @@ function useSettingsData(context: UiComponentContext, revision: number) {
     return () => {
       active = false;
     };
-  }, [context, revision]);
+  }, [context, revision, needed]);
   return data;
 }
-function AdminPanel({
+
+function MobileSectionGroup({
   context,
-  data,
-  onSaved,
+  title,
+  items,
+  groupId,
 }: {
   readonly context: UiComponentContext;
-  readonly data: SettingsData | undefined;
-  readonly onSaved: () => void;
+  readonly title: string;
+  readonly items: readonly SettingsSectionMeta[];
+  readonly groupId: string;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
-  if (!data) return <Skeleton label={t("loading")} />;
+  const Card = context.component("ui.card");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const rows = items.map((item) => ({
+    key: item.id,
+    content: (
+      <a
+        href={sectionHref(item.id)}
+        data-settings-card={item.id}
+        className="flex min-h-12 items-center gap-3 px-3.5 py-3 text-ink no-underline hover:bg-[var(--surface-hover)]"
+      >
+        <Icon name={item.icon} size={18} className="shrink-0 text-muted" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body font-medium text-ink">{item.label()}</span>
+          <span className="block truncate text-small text-secondary">{item.description()}</span>
+        </span>
+        <Icon name="chevron-right" size={16} className="shrink-0 text-muted" />
+      </a>
+    ),
+  }));
   return (
-    <div role="tabpanel" className="pref-wrap mt-4 flex min-w-0 flex-col gap-0 min-[901px]:mt-5">
-      <WorkspaceSection context={context} workspace={data.workspace} template={data.template} onSaved={onSaved} />
-      <PairingForm context={context} />
-      <EntityPluginsSection context={context} plugins={data.plugins} />
-      <CatalogsAside context={context} sources={data.sources} />
+    <div className="flex flex-col gap-2" data-settings-mobile-group={groupId}>
+      <h2 className="m-0 px-1 text-micro font-semibold uppercase tracking-[0.04em] text-muted">{title}</h2>
+      <Card rows={rows} className="overflow-hidden [&>div]:p-0" />
     </div>
   );
 }
-function switchTab(id: string, setTab: (next: "personal" | "admin") => void): void {
-  const next = id === "admin" ? "admin" : "personal";
-  const [base = "#settings"] = (location.hash || "#settings").split("?");
-  history.replaceState(history.state, "", `${base}?tab=${next}`);
-  setTab(next);
+
+function MobileSectionList({
+  context,
+  adminAllowed,
+}: {
+  readonly context: UiComponentContext;
+  readonly adminAllowed: boolean;
+}): ReactElement {
+  const personal = SETTINGS_SECTIONS.filter((s) => s.group === "personal");
+  const admin = SETTINGS_SECTIONS.filter((s) => s.group === "admin");
+  return (
+    <nav aria-label={t("tabs-label")} className="flex flex-col gap-5 md:hidden" data-testid="settings-mobile-list">
+      <MobileSectionGroup context={context} groupId="personal" title={t("tab-personal")} items={personal} />
+      {adminAllowed ? (
+        <MobileSectionGroup context={context} groupId="admin" title={t("tab-admin")} items={admin} />
+      ) : null}
+    </nav>
+  );
 }
-const settingsTabs = () => [
-  { id: "personal", label: t("tab-personal") },
-  { id: "admin", label: t("tab-admin") },
-];
-export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
+
+function MobileBackButton({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <div className="mb-3 md:hidden">
+      <Button
+        variant="ghost"
+        size="sm"
+        href="#settings"
+        className="-ml-2 text-secondary hover:text-ink"
+        data-testid="settings-mobile-back"
+      >
+        <Icon name="arrow-left" size={16} />
+        <span>{t("back")}</span>
+      </Button>
+    </div>
+  );
+}
+
+function renderSection(
+  section: SettingsSectionId,
+  context: UiComponentContext,
+  data: SettingsData | undefined,
+  onSaved: () => void,
+): ReactElement {
+  if (section === "interface") return <PersonalSettings context={context} />;
+  if (section === "navigation") return <NavigationSection context={context} />;
+  if (section === "pairing") return <PairingForm context={context} />;
+  const Skeleton = context.component("ui.skeleton");
+  if (!data) return <Skeleton label={t("loading")} />;
+  if (section === "plugins") return <EntityPluginsSection context={context} plugins={data.plugins} />;
+  if (section === "catalogs") return <CatalogsSection context={context} sources={data.sources} />;
+  return (
+    <div className="flex min-w-0 flex-col gap-0">
+      <WorkspaceSection context={context} workspace={data.workspace} template={data.template} onSaved={onSaved} />
+    </div>
+  );
+}
+
+export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const [tab, setTab] = useSettingsTab();
+  const { explicit, active, adminAllowed } = useSettingsSection(context.operations);
   const [revision, setRevision] = useState(0);
-  const data = useSettingsData(context, revision);
+  const needsData = isAdminSection(active) && active !== "navigation" && active !== "pairing";
+  const data = useSettingsData(context, revision, needsData);
   const onSaved = useCallback(() => {
     setRevision((n) => n + 1);
     context.reload?.();
   }, [context]);
-  const tabs = settingsTabs();
-  const action = (
-    <Button href={hashHref("catalog")} variant="outline" size="sm" className="shrink-0 px-2.5 font-medium">
-      {t("entity-catalog")}
-    </Button>
-  );
-  const body =
-    tab === "personal" ? (
-      <PersonalSettings context={context} />
-    ) : (
-      <AdminPanel context={context} data={data} onSaved={onSaved} />
-    );
+  const showMobileList = explicit === undefined;
   return (
-    <article className="pref-page min-w-0">
-      <PageHeader title={t("title")} actions={action} className="mb-3" />
-      <Tabs
-        activeId={tab}
-        label={t("tabs-label")}
-        className="w-full"
-        items={tabs}
-        onSelect={(id) => {
-          switchTab(id, setTab);
-        }}
-      />
-      {body}
+    <article className="pref-page min-w-0" data-settings-section={active}>
+      {!showMobileList ? <MobileBackButton context={context} /> : null}
+      <PageHeader title={t("title")} className={showMobileList ? "mb-4" : "mb-4 hidden md:block"} />
+      {showMobileList ? <MobileSectionList context={context} adminAllowed={adminAllowed} /> : null}
+      <div
+        role="tabpanel"
+        className={showMobileList ? "hidden min-w-0 md:block" : "min-w-0"}
+        data-testid="settings-section-panel"
+      >
+        {renderSection(active, context, data, onSaved)}
+      </div>
     </article>
   );
 }
