@@ -1,4 +1,4 @@
-import type { UiRenderOptions } from "./runtime.ts";
+import type { ReactElement, UiRenderOptions } from "./runtime.ts";
 
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
 
@@ -140,21 +140,31 @@ export interface UiIconProps {
   readonly "aria-hidden"?: UiAriaBool;
   readonly "data-testid"?: string;
 }
-export type UiSheetSide = "left" | "right";
+export type UiSheetSide = "left";
 
 export interface UiSheetProps {
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly side?: UiSheetSide;
-  readonly variant?: "nav" | "detail";
   readonly title?: string;
-  readonly titleSize?: "body" | "heading";
   readonly closeLabel?: string;
-  readonly showCloseLabel?: boolean;
-  readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly children?: unknown;
+}
+
+export interface UiDialogProps {
+  readonly title: string;
+  readonly closeLabel?: string;
+  readonly trigger?: ReactElement;
+  readonly children?: unknown;
+  readonly open?: boolean;
+  readonly defaultOpen?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly onCloseAutoFocus?: (event: Event) => void;
+  readonly className?: string;
+  readonly showCloseLabel?: boolean;
+  readonly size?: "default" | "wide";
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {

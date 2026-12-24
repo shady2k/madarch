@@ -11,6 +11,7 @@ import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
@@ -28,6 +29,7 @@ const COMPONENTS = {
   "ui.button": Button,
   "ui.card": Card,
   "ui.collection-view": CollectionView,
+  "ui.dialog": Dialog,
   "ui.filter-bar": FilterBar,
   "ui.input": Input,
   "ui.page-header": Header,
