@@ -37,6 +37,7 @@
   "operation": "Operation",
   "input": "Input (JSON)",
   "write-error": "Could not save the change",
+  "cancel-already-finished": "Run has already finished",
   "start": "Run",
   "enable-first": "Enable the rule first",
   "result": "Result",

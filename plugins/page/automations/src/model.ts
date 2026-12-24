@@ -121,6 +121,7 @@ type InvokeParams = {
   readonly input: Readonly<Record<string, unknown>>;
   readonly refreshOnError: boolean;
   readonly onError: (reason: string | undefined) => void;
+  readonly formatError?: ((err: unknown) => string | undefined) | undefined;
 };
 
 function applyCommittedUpdate(p: InvokeParams, response: unknown) {
@@ -137,7 +138,7 @@ async function runInvoke(p: InvokeParams): Promise<boolean> {
     return true;
   } catch (err) {
     if (p.context.signal.aborted) return false;
-    p.onError(readErrorReason(err));
+    p.onError(p.formatError?.(err) ?? readErrorReason(err));
     if (p.refreshOnError) p.lists.refresh();
     return false;
   }
@@ -177,6 +178,13 @@ function usePageFilters() {
   return { tab, select, query, setQuery, filter, setFilter };
 }
 
+type InvokeFn = (
+  action: string | undefined,
+  input: Readonly<Record<string, unknown>>,
+  refreshOnError?: boolean,
+  formatError?: (err: unknown) => string | undefined,
+) => Promise<boolean>;
+
 export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const lists = useLists(context, bindings);
   const filters = usePageFilters();
@@ -187,7 +195,7 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
   const dismissError = () => {
     setError({ failed: false });
   };
-  async function invoke(action: string | undefined, input: Readonly<Record<string, unknown>>, refreshOnError = false) {
+  const invoke: InvokeFn = async (action, input, refreshOnError = false, formatError) => {
     if (writing.current || !available(context, action)) return false;
     writing.current = true;
     setPending(true);
@@ -196,12 +204,12 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
       setError({ failed: true, ...(reason ? { reason } : {}) });
     };
     try {
-      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError });
+      return await runInvoke({ context, bindings, lists, action, input, refreshOnError, onError, formatError });
     } finally {
       writing.current = false;
       setPending(false);
     }
-  }
+  };
   return {
     ...lists,
     ...filters,

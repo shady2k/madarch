@@ -17,7 +17,7 @@ import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
-import { RUN_TTL_MS, createTranslationTrigger, failureStatus, statusOf } from "./automation-trigger.ts";
+import { RUN_TTL_MS, createTranslationTrigger, failureOutcome, statusOf } from "./automation-trigger.ts";
 
 import {
   scopedOperations,
@@ -95,7 +95,7 @@ async function invokeRule(
     if (rule.operation === "fill.run") await recordUsage(result, report);
     return statusOf(result, revoked.signal.aborted, signal.aborted);
   } catch (error) {
-    return failureStatus(error, revoked.signal.aborted, signal.aborted);
+    return failureOutcome(error, revoked.signal.aborted, signal.aborted);
   }
 }
 function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {

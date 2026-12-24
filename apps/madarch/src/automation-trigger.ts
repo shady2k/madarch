@@ -94,5 +94,14 @@ export function statusOf(result: unknown, revoked: boolean, aborted: boolean): S
 export function failureStatus(error: unknown, revoked: boolean, aborted: boolean): Status {
   if (revoked) return "revoked";
   if (aborted) return "cancelled";
-  return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
+  return error instanceof Error && error.message === "Operation not found" ? "denied" : "failed";
+}
+export function failureOutcome(
+  error: unknown,
+  revoked: boolean,
+  aborted: boolean,
+): { readonly status: Status; readonly error?: string } {
+  const status = failureStatus(error, revoked, aborted);
+  const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  return message ? { status, error: message } : { status };
 }

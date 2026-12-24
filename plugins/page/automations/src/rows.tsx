@@ -15,6 +15,12 @@ export const statusText = (b: Bindings, raw: string) => {
   return tKey(keys && Object.hasOwn(keys, raw) ? keys[raw] : keys?.unknown, raw);
 };
 export const isCancellable = (b: Bindings, st: string) => Boolean(b.runStatus?.cancellable.includes(st));
+export const cancelRunError = (err: unknown): string | undefined => {
+  const status = typeof err === "object" && err !== null && "status" in err ? err.status : undefined;
+  const message = err instanceof Error ? err.message : "";
+  if (status === 422 || message === "Automation run cannot be cancelled") return t("cancel-already-finished");
+  return undefined;
+};
 export const isRuleEnabled = (b: Bindings, r: Row) => Boolean(b.ruleFields && r[b.ruleFields.enabled] === true);
 export const runStatusOf = (b: Bindings, r: Row) => fText(r, b.runFields?.status);
 export function ruleDescription(r: Row, b: Bindings, ctx?: UiComponentContext): string {

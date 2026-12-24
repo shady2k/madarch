@@ -1,15 +1,16 @@
 import { WorkflowPage } from "./workflow.tsx";
-import type {
-  JsonValue,
-  UiAlertProps,
-  UiSkeletonProps,
-  UiButtonProps,
-  UiCollectionRowControls,
-  UiCollectionViewProps,
-  UiComponentContext,
-  UiPageHeaderProps,
-  UiReactComponentProps,
-  UiTabsProps,
+import {
+  hashHref,
+  type JsonValue,
+  type UiAlertProps,
+  type UiSkeletonProps,
+  type UiButtonProps,
+  type UiCollectionRowControls,
+  type UiCollectionViewProps,
+  type UiComponentContext,
+  type UiPageHeaderProps,
+  type UiReactComponentProps,
+  type UiTabsProps,
 } from "@madarch/contract-ui";
 import { RuleEditor } from "./editor.tsx";
 import { usePage, type Page } from "./model.ts";
@@ -17,6 +18,7 @@ import { filterLabelOf, latestRuns, visible } from "./list-model.ts";
 import { t } from "./messages.ts";
 import {
   available,
+  cancelRunError,
   EmptyState,
   fText,
   isCancellable,
@@ -32,7 +34,20 @@ import {
 } from "./rows.tsx";
 
 type ViewProps = { readonly ctx: UiComponentContext; readonly b: Bindings; readonly page: Page };
-const startRun = (b: Bindings, page: Page) => (r: Row) => {
+const hasDispatch = (ctx: UiComponentContext, op: string) =>
+  Boolean(op && ctx.operations.find((item) => item.name === op)?.dispatch);
+const dispatchHref = (ctx: UiComponentContext, b: Bindings, r: Row): string | undefined => {
+  const id = fText(r, b.ruleFields?.id);
+  const prefix = ctx.route?.[0];
+  if (!id || !prefix || !hasDispatch(ctx, fText(r, b.ruleFields?.operation))) return undefined;
+  return hashHref(prefix, id, "run");
+};
+const startRun = (ctx: UiComponentContext, b: Bindings, page: Page) => (r: Row) => {
+  const href = dispatchHref(ctx, b, r);
+  if (href) {
+    location.hash = href;
+    return;
+  }
   const rf = b.ruleFields;
   void page.invoke(b.operations?.run?.start, {
     id: rf ? r[rf.id] : undefined,
@@ -53,7 +68,7 @@ const toggleRule = (b: Bindings, page: Page) => (r: Row, next: boolean) => {
 };
 const cancelRun = (b: Bindings, page: Page) => (r: Row) => {
   const rf = b.runFields;
-  void page.invoke(b.operations?.run?.cancel, { id: rf ? r[rf.id] : undefined });
+  void page.invoke(b.operations?.run?.cancel, { id: rf ? r[rf.id] : undefined }, true, cancelRunError);
 };
 const formatDate = (raw: string) => (Number.isFinite(Date.parse(raw)) ? new Date(raw).toLocaleString() : "");
 const attentionVariants = (b: Bindings) =>
@@ -102,7 +117,7 @@ function ruleRowControls(
   page: Page,
   byId: Map<string, Row>,
 ): (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined {
-  const [toggle, start] = [toggleRule(b, page), startRun(b, page)];
+  const [toggle, start] = [toggleRule(b, page), startRun(ctx, b, page)];
   const canUpdate = available(ctx, b.operations?.rule?.update);
   const canStart = available(ctx, b.operations?.run?.start);
   return (row) => {
