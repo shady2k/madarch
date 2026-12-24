@@ -8,10 +8,11 @@ export function createAiPlatform(opts: Opts): Plugin {
   const dToks = (opts.driverIds ?? []).map((id) => ({ id, token: aiProvider(id) }));
   return {
     manifest: {
+      version: "1.0.0",
       id: "platform.ai",
       requires: [],
-      optional: [aiStore.name, ...dToks.map((d) => d.token.name)],
-      provides: cToks.map((c) => c.token.name),
+      optional: [aiStore, ...dToks.map((d) => d.token)],
+      provides: cToks.map((c) => c.token),
     },
     setup(ctx) {
       const providers = new Map<string, AiProvider>();

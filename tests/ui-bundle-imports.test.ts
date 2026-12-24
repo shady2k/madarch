@@ -27,7 +27,7 @@ function stubOperationsPlugin(): Plugin {
     invoke: () => Promise.reject(new Error("unused")),
   };
   return {
-    manifest: { id: "ops-stub", description: "Stub operations", requires: [], provides: [operations.name] },
+    manifest: { version: "0.1.0", id: "ops-stub", requires: [], provides: [operations] },
     setup(ctx) {
       ctx.provide(operations, service);
     },
@@ -44,9 +44,8 @@ function startFullWeb(port: number, localized = true, testProvider?: Plugin) {
   const web = webForServe(
     true,
     {},
-    () => ({ health: () => ({ live: true, ready: true }) }),
+    () => ({ health: () => ({ live: true, ready: true }), manifests: () => [] }),
     () => () => {},
-    [],
   );
   assert.ok(web);
   const kernel = createKernel({
@@ -55,7 +54,7 @@ function startFullWeb(port: number, localized = true, testProvider?: Plugin) {
       ...(testProvider ? [testProvider] : []),
       ...web.plugins.filter((plugin) => localized || plugin.manifest.id !== "i18n"),
     ],
-    grants: { "ops-stub": { read: [], provide: [operations.name] }, ...web.grants },
+    grants: { "ops-stub": { read: [], provide: [operations] }, ...web.grants },
   });
   return {
     kernel,
@@ -158,7 +157,7 @@ void test("web removes localization from all entry routes after SDK revocation",
   const base = `http://127.0.0.1:${String(port)}`;
   let revoke: (() => void | Promise<void>) | undefined;
   const provider: Plugin = {
-    manifest: { id: "i18n", requires: [], provides: [localizationAssets.name] },
+    manifest: { version: "0.1.0", id: "i18n", requires: [], provides: [localizationAssets] },
     setup(ctx) {
       const entry = new URL("../plugins/platform/i18n/src/browser-entry.ts", import.meta.url).pathname;
       revoke = ctx.provide(localizationAssets, { entry });

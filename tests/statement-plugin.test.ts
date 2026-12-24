@@ -8,6 +8,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -62,14 +63,14 @@ async function boot() {
     prefix: token.name.slice(7),
   }));
   const storage = sourceStorage(workspace);
-  const registry = createOperations({ host, providers });
+  const registry = createOperations({ host, providers, validator: createContractValidator() });
   const plugins = [storage, createGraph(), createEntityStatement(opts), createEntityFile(opts), registry];
   const grants = {
-    "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-    "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-    "system.entity.statement": { read: [graph.name], provide: [entityStatement.name] },
-    "system.entity.file": { read: [graph.name], provide: [entityFile.name] },
-    operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+    "graph-storage-memory": { read: [], provide: [graphStorage] },
+    "system.graph": { read: [graphStorage], provide: [graph] },
+    "system.entity.statement": { read: [graph], provide: [entityStatement] },
+    "system.entity.file": { read: [graph], provide: [entityFile] },
+    operations: { read: providers.map(({ token }) => token), provide: [operations] },
   };
   const kernel = createKernel({ plugins, grants });
   await kernel.start();
@@ -219,6 +220,7 @@ void test("seeds real Git anchors without accepting any proposals; replay does n
   const files = [source, "file-control", "file-gate"] as const;
   const ids = await seedWikiStatements(call, files);
   const read = () => invoke<{ items: Detail[] }>("statement.page", { page: "home", section: "kernel", language: "ru" });
+  await assert.rejects(invoke("statement.page", { page: "home", unexpected: true }), /Invalid input/);
   const before = await read();
   assert.deepEqual(
     before.items.map(({ entity }) => entity.id),

@@ -1,6 +1,7 @@
 {
   "action-failed": "Action failed.",
   "an-empty-workspace-with-no-preset-entities": "An empty workspace with no preset entities.",
+  "content-language": "What language will you write in?",
   "create-a-workspace": "Create a workspace",
   "create-from-template": "Create from template",
   "from-scratch": "From scratch",
@@ -14,7 +15,23 @@
   "open-existing-workspace": "Open existing workspace",
   "open-name": "Open: {{name}}",
   "template": "Template",
+  "translate-into": "Translate into {{language}} (optional)",
   "working": "Working",
   "workspace": "Workspace",
-  "workspace-name": "Workspace name"
+  "workspace-name": "Workspace name",
+  "connect-source": "Connect source",
+  "connect-description": "Optional step: connect a source to fill the workspace from it.",
+  "source-type": "Source type",
+  "source-location": "Path or address",
+  "source-types-empty": "No source types are available.",
+  "load-error": "Could not load sources.",
+  "access-error": "Could not access the source or save the change.",
+  "connect-action": "Connect",
+  "skip": "Skip",
+  "connected-title": "Source connected",
+  "connected-source": "Source: {{name}}",
+  "connected-question": "Start a fill now or return to the workspace later?",
+  "fill-now": "Fill now",
+  "fill-later": "Do it later",
+  "fill-unavailable": "The fill form is unavailable."
 }

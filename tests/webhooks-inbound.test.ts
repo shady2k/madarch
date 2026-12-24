@@ -81,6 +81,15 @@ async function expectFail(
   if (!res.ok) expect(res.code).toBe(code);
 }
 
+test("verified webhook attributes the configured source, not request metadata", async () => {
+  const result = await makeHandler({ authorizer: allowAll }).handle(signedRequest({ ref: "refs/heads/main" }));
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.event.audit.actor.id).toBe("github");
+  expect(result.event.audit.via).toBe("webhook");
+  expect(result.event.audit.causedBy).toBeUndefined();
+});
+
 test("accepts valid signed webhook bound to route source and workspace", async () => {
   const received: VerifiedWebhookEvent[] = [];
   const handler = makeHandler({ authorizer: allowAll, onEvent: (e) => void received.push(e) });
