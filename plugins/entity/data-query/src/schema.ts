@@ -1,3 +1,4 @@
+import { OBJECT_LIST_LAYOUT } from "@madarch/contract-object";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
@@ -28,6 +29,7 @@ export const schema = {
     bodyFields: [],
     acceptsBlocks: false,
     selfEmbed: true,
+    layout: OBJECT_LIST_LAYOUT,
     navigationSourceField: "sourceOperation",
   },
 } as const;

@@ -18,7 +18,15 @@ export function createFillRepo(options: FillRepoOptions): Plugin {
     name: "Repository & Code Extractor",
     mode: "deterministic",
     coverage: "full",
-    produces: Object.freeze([kinds.repository, kinds.directory, kinds.file, kinds.module, kinds.symbol, kinds.person]),
+    produces: Object.freeze([
+      kinds.repository,
+      kinds.directory,
+      kinds.file,
+      kinds.module,
+      kinds.symbol,
+      kinds.account,
+      kinds.commit,
+    ]),
     run(input, ctx) {
       ctx.signal.throwIfAborted();
       const meta = repoMeta(ctx.snapshot, maxCommits);

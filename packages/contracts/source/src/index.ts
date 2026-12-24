@@ -12,6 +12,9 @@ export interface SourceCommit {
   readonly name: string;
   readonly email: string;
   readonly files: readonly string[];
+  readonly deletedFiles?: readonly string[];
+  readonly subject?: string;
+  readonly authorDate?: string;
 }
 export interface SourceSnapshot {
   readonly kind: "git" | "worktree";

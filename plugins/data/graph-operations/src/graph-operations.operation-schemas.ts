@@ -19,6 +19,12 @@ export const eventsListSchema = {
   },
 } as const;
 
+export const eventsCatalogSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {},
+} as const;
+
 export const countsSchema = {
   type: "object",
   additionalProperties: false,
@@ -82,4 +88,12 @@ export function makeApplySchema(allowedKinds: readonly string[] = ["support", "r
   return revokeOnly;
 }
 
-export const operationSchemas = [eventsListSchema, countsSchema, readSchema, supportOnly, revokeOnly, both] as const;
+export const operationSchemas = [
+  eventsListSchema,
+  eventsCatalogSchema,
+  countsSchema,
+  readSchema,
+  supportOnly,
+  revokeOnly,
+  both,
+] as const;

@@ -2,7 +2,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
 import { operationRegistry, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { z } from "zod";
-import { eventsListSchema } from "./graph-operations.operation-schemas.ts";
+import { eventsCatalogSchema, eventsListSchema } from "./graph-operations.operation-schemas.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
 const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
@@ -96,7 +96,6 @@ const EVENTS_CATALOG_META = {
   permission: "graph.read",
   locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
 };
-const CATALOG_SCHEMA = Object.freeze({ type: "object", properties: {}, additionalProperties: false });
 function makeEventsOp(handler: OperationSpec["handler"], catalog?: () => readonly EventCatalogItem[]) {
   const op = Object.freeze({
     ...EVENTS_META,
@@ -111,7 +110,7 @@ function makeEventsOp(handler: OperationSpec["handler"], catalog?: () => readonl
       Object.freeze({
         ...EVENTS_CATALOG_META,
         mode: "read" as const,
-        inputSchema: CATALOG_SCHEMA,
+        inputSchema: eventsCatalogSchema,
         handler: () => Promise.resolve({ items: [...catalog()] }),
       }),
     );

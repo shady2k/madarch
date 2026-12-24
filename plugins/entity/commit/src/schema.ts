@@ -41,7 +41,7 @@ export const schema = {
   },
   key: ["hash"],
   relations: {
-    out: ["contains"],
+    out: ["contains", "authoredBy", "commit"],
     in: ["partOf"],
   },
 } as const;

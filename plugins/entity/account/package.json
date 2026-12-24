@@ -1,0 +1,24 @@
+{
+  "name": "@madarch/plugin-account",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "account",
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

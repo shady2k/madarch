@@ -73,6 +73,98 @@ void test(
   },
 );
 
+async function openRepositoryList(page: CdpPage, url: string) {
+  const groups = await openSidebar(page, url, 1200);
+  const link = `[...document.querySelectorAll('${groups} a')].find(a => a.querySelector('span')?.textContent === 'Repositories')`;
+  await page.waitFor(`Boolean(${link})`);
+  await page.evalJs(`(${link}).click()`);
+  await page.waitFor(`!!document.querySelector('[data-layout-mode="list"] .ui-collection-view')`);
+  assert.equal(await page.evalJs(`document.querySelector('main h1').textContent`), "Repositories");
+  assert.equal(
+    await page.evalJs(`!!document.querySelector('main [data-region="relations"], main [data-region="properties"]')`),
+    false,
+  );
+}
+
+async function checkListPanels(page: CdpPage) {
+  const dialogTitle = `document.querySelector('[role="dialog"]')?.textContent`;
+  const closeDialog = async () => {
+    await page.evalJs(`document.querySelector('[role="dialog"] button[aria-label="Close"]').click()`);
+    await page.waitFor(`!document.querySelector('[role="dialog"]')`);
+  };
+  await page.evalJs(`document.querySelector('[data-testid="view-about"]').click()`);
+  await page.waitFor(`${dialogTitle}?.includes('About view')`);
+  await closeDialog();
+  await page.evalJs(
+    `[...document.querySelectorAll('main button')].find(b => b.textContent === 'View settings').click()`,
+  );
+  await page.waitFor(`!!document.querySelector('[role="dialog"] [data-testid="view-inspector"]')`);
+  await closeDialog();
+  const aboutType = `document.querySelector('main a[href*="type=repository.list"]')`;
+  assert.ok(await page.evalJs(`${aboutType}.textContent.includes('About type')`));
+}
+
+async function checkScrollReturn(page: CdpPage) {
+  const scroll = `document.querySelector('.shell-scroll')`;
+  const row = `document.querySelector('main tbody tr:last-child button')`;
+  const back = `document.querySelector('main a[href*="view.query"]')`;
+  const before = await page.evalJs<number>(`(() => {
+    ${scroll}.scrollTop = ${scroll}.scrollHeight;
+    const top = ${scroll}.scrollTop;
+    ${row}.click();
+    return top;
+  })()`);
+  assert.ok(before > 0);
+  await page.waitFor(`!!${back}`);
+  await page.evalJs(`${back}.click()`);
+  await page.waitFor(`!!${row} && ${scroll}.scrollTop === ${String(before)}`);
+}
+
+async function exerciseRepositoryList(page: CdpPage) {
+  const count = `document.querySelector('[data-testid="view-count"]')?.textContent`;
+  await page.waitFor(`${count}?.includes('205')`);
+  const search = `document.querySelector('[data-testid="view-search-input"]')`;
+  const setSearch = (value: string) =>
+    page.evalJs(`(() => {
+    const input = ${search};
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await setSearch("no-matching-repository");
+  await page.waitFor(`${count} === '0 of 0'`);
+  await setSearch("madarch");
+  const row = `[...document.querySelectorAll('main tbody button')].find(b => b.textContent === 'madarch')`;
+  await page.waitFor(`Boolean(${row}) && ${count} === '1 of 1'`);
+  await page.evalJs(`(${row}).click()`);
+  await page.waitFor(`location.hash.startsWith('#object/code.repository/')`);
+  await page.waitFor(`Boolean(document.querySelector('main a[href*="view.query"]'))`);
+  await page.evalJs(`document.querySelector('main a[href*="view.query"]').click()`);
+  await page.waitFor(`Boolean(${row}) && ${search}?.value === 'madarch'`);
+}
+
+void test("repository query stays a list on empty, single and large results", { timeout: 90_000 }, async () => {
+  const server = await startMemoryWebServer();
+  const page = await launchCdpPage();
+  try {
+    await server.invoke("workspace.create", {
+      name: "List workspace",
+      template: "product-management",
+      plugins: ["repository"],
+    });
+    await server.invoke("repository.create", { name: "madarch", requestId: "repo-madarch" });
+    for (let i = 1; i < 205; i++) {
+      await server.invoke("repository.create", { name: `repo-${String(i)}`, requestId: `repo-${String(i)}` });
+    }
+    await openRepositoryList(page, server.url);
+    await checkListPanels(page);
+    await checkScrollReturn(page);
+    await exerciseRepositoryList(page);
+  } finally {
+    await page.close();
+    await server.stop();
+  }
+});
+
 void test("template task list and board are separate links and separately pinned", { timeout: 60_000 }, async () => {
   const server = await startMemoryWebServer();
   try {
