@@ -15,6 +15,7 @@ export interface CatalogItem {
   readonly packageName: string;
   readonly title: string;
   readonly description: string;
+  readonly locales?: Readonly<Record<string, { readonly title?: string; readonly description?: string }>>;
   readonly kind: "template" | "plugin";
   readonly category: string;
   readonly source: string;

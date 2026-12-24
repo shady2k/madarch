@@ -56,7 +56,6 @@ function CreationView({ context, busy, error, runAction, created, templates, wor
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <div className="flex flex-col gap-3">
         <PageHeader variant="section" title={t("create-a-workspace")} />
-        <BlankWorkspaceCard busy={busy} onRun={runAction} onCreated={created} context={context} />
         <TemplateWorkspaceCard
           templates={templates}
           busy={busy}
@@ -64,6 +63,7 @@ function CreationView({ context, busy, error, runAction, created, templates, wor
           onCreated={created}
           context={context}
         />
+        <BlankWorkspaceCard busy={busy} onRun={runAction} onCreated={created} context={context} />
       </div>
       <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
     </div>
