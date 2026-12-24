@@ -4,39 +4,6 @@ import { diffSnapshot, type UiUpdateEvent } from "./build-prebuilt.ts";
 import { contributionKey } from "./prebuilt-assets.ts";
 import { createSseResponse, runSafe, type UiEventsSource } from "./ui-sse.ts";
 
-function createPoller(onTick: () => void, watchMs: number, refresh?: () => Promise<void>) {
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let polling = false;
-  const poll = () => {
-    if (polling) return;
-    polling = true;
-    let task: Promise<void>;
-    try {
-      task = Promise.resolve(refresh?.());
-    } catch {
-      polling = false;
-      return;
-    }
-    void task
-      .then(() => {
-        runSafe(onTick);
-      })
-      .catch(() => undefined)
-      .finally(() => (polling = false));
-  };
-  return {
-    poll,
-    start: () => {
-      if (watchMs > 0 && !timer) (timer = setInterval(poll, watchMs)).unref();
-    },
-    stop: () => {
-      if (!timer) return;
-      clearInterval(timer);
-      timer = undefined;
-    },
-  };
-}
-
 function toReadyEvent(rev: number, items: readonly UiContribution[]): UiUpdateEvent {
   const theme = items.find((i) => i.slot === "theme");
   const changed = items.filter((i) => i.slot !== "theme");
@@ -64,44 +31,89 @@ function createSyncer(listeners: ReadonlySet<(e: UiUpdateEvent) => void>) {
   };
 }
 
+// Only source-mode bundle files are checked for edits. Never scan the slot registry on this timer.
+function watchDevelopmentBundles(refresh: () => Promise<boolean>, changed: () => void): () => void {
+  let active = true;
+  let timer: ReturnType<typeof setTimeout>;
+  const schedule = () => {
+    timer = setTimeout(() => {
+      void refresh()
+        .then((updated) => { if (active && updated) runSafe(changed); })
+        .catch(() => undefined)
+        .finally(() => { if (active) schedule(); });
+    }, 250).unref();
+  };
+  schedule();
+  return () => {
+    active = false;
+    clearTimeout(timer);
+  };
+}
+
+type Subscribe = (listener: () => void) => () => void;
+
+function createSubscriptions(
+  listeners: Set<(event: UiUpdateEvent) => void>,
+  connect: () => readonly ((() => void) | undefined)[],
+) {
+  let releases: ReturnType<typeof connect> | undefined;
+  const disconnect = () => {
+    for (const release of releases ?? []) release?.();
+    releases = undefined;
+  };
+  return {
+    subscribe: (listener: (event: UiUpdateEvent) => void): (() => void) => {
+      listeners.add(listener);
+      releases ??= connect();
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) disconnect();
+      };
+    },
+    close: () => {
+      disconnect();
+      listeners.clear();
+    },
+  };
+}
+
 export function createUiEventHub(
   listRaw: () => UiContribution[],
-  watchMs: number,
-  refresh?: () => Promise<void>,
-  prepare?: () => Promise<readonly UiContribution[]>,
-  subscribeAccess?: (listener: () => void) => () => void,
+  refresh: () => Promise<boolean>,
+  prepare: () => Promise<readonly UiContribution[]>,
+  subscribeAccess?: Subscribe,
+  subscribePlugins?: Subscribe,
+  refreshBundles?: () => Promise<boolean>,
 ) {
   const listeners = new Set<(event: UiUpdateEvent) => void>();
   const state = createSyncer(listeners);
-  const ticker = createPoller(() => void state.sync(listRaw()), watchMs, refresh);
+  const check = async () => (await refresh(), state.sync(listRaw()));
+  let change = 0;
+  const pluginsChanged = () => {
+    const version = ++change;
+    void prepare().then((items) => { if (version === change) state.sync(items); }).catch(() => undefined);
+  };
+  const accessChanged = () => {
+    const event = { revision: state.rev(), changed: [], removed: [], invalidateAccess: true };
+    for (const listener of listeners) listener(event);
+    pluginsChanged();
+  };
+  const connect = () => [
+    subscribeAccess?.(accessChanged),
+    subscribePlugins?.(pluginsChanged),
+    refreshBundles && watchDevelopmentBundles(refreshBundles, () => { state.sync(listRaw()); }),
+  ];
+  const subscriptions = createSubscriptions(listeners, connect);
   return {
     sync: state.sync,
-    ...(prepare ? { prepare } : {}),
-    check: async () => (await refresh?.(), state.sync(listRaw())),
-    revision: state.rev,
+    prepare,
+    check,
     readyEvent: (items?: readonly UiContribution[] | null) => {
       if (items === null) state.ensure();
       else runSafe(() => void state.sync(items ?? listRaw()));
       return toReadyEvent(state.rev(), state.items());
     },
-    subscribe: (listener: (event: UiUpdateEvent) => void): (() => void) => {
-      listeners.add(listener);
-      const release = subscribeAccess?.(() => {
-        listener({ revision: state.rev(), changed: [], removed: [], invalidateAccess: true });
-        ticker.poll();
-      });
-      ticker.start();
-      ticker.poll();
-      return () => {
-        release?.();
-        listeners.delete(listener);
-        if (listeners.size === 0) ticker.stop();
-      };
-    },
-    close: () => {
-      ticker.stop();
-      listeners.clear();
-    },
+    ...subscriptions,
   };
 }
 

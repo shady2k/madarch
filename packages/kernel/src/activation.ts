@@ -69,9 +69,10 @@ export class Activation {
     const lifecycle = new Lifecycle(this.tracing, logs);
     const generation = { lifecycle, plugins: admitted, plans: plans(admitted), users: 0 };
     this.current = generation;
-    await generation.lifecycle.start(admitted, this.applied);
+    await lifecycle.start(admitted, this.applied);
     lifecycle.publish();
     this.logReady = lifecycle.ready();
+    this.tracing.loggerFor("kernel").log("kernel.plugins-published");
   }
   ready(): boolean {
     const ready = !this.closed && (this.current?.lifecycle.ready() ?? false);
@@ -142,12 +143,9 @@ export class Activation {
     candidate.lifecycle.publish(old.lifecycle);
     this.current = candidate;
     this.logReady = true;
+    this.tracing.loggerFor("kernel").log("kernel.plugins-published");
     this.retiring = old;
-    try {
-      await this.drain(old).catch(this.cleanupFailed);
-    } finally {
-      this.retiring = undefined;
-    }
+    await this.drain(old).catch(this.cleanupFailed).finally(() => (this.retiring = undefined));
   }
   private verifyPlugins(old: Generation, incoming: AdmittedPlugin, plugins: readonly AdmittedPlugin[]): void {
     const previous = old.plugins.find(({ caps }) => caps.id === incoming.caps.id);

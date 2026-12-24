@@ -14,6 +14,7 @@ type Health = { readonly live: boolean; readonly ready: boolean; readonly reason
 export interface WebHost {
   readonly pairingIdentity?: Parameters<typeof pairingStore>[0];
   readonly pairingApproval?: string;
+  readonly subscribePlugins?: (listener: () => void) => () => void;
   readonly subscribeAccess?: (listener: () => void) => () => void;
   readonly isUiSlotEnabled?: (owner: string) => boolean;
   readonly health: () => Health;
@@ -25,7 +26,6 @@ export interface WebHost {
   readonly rootComponentId?: string;
   readonly prebuilt?: PrebuiltUiAssets;
   readonly collectPrebuilt?: (assets: PrebuiltUiAssets) => void;
-  readonly uiWatchIntervalMs?: number;
   readonly uiInputStamp?: InputStamp;
   readonly buildSha?: string;
   readonly isMcpEnabled?: () => boolean;

@@ -79,7 +79,8 @@ function createLifecycle(signal: AbortSignal) {
       })),
     isClosed: () => closed || signal.aborted,
     setUnsub: (fn: () => void) => {
-      unsub = fn;
+      if (closed) fn();
+      else unsub = fn;
     },
     stop,
     close,
@@ -103,6 +104,34 @@ function sendInitial(
   return false;
 }
 
+function startStream(
+  c: ReadableStreamDefaultController<Uint8Array>,
+  enc: TextEncoder,
+  life: ReturnType<typeof createLifecycle>,
+  ui: UiEventsSource,
+  items: readonly UiContribution[] | null | undefined,
+  legacy: boolean,
+) {
+  // The ready snapshot supersedes slot deltas raised synchronously while it is taken.
+  const initial = { sent: false, invalidateAccess: false };
+  if (!legacy) {
+    life.setUnsub(
+      ui.subscribe((update) => {
+        if (!initial.sent) initial.invalidateAccess ||= update.invalidateAccess === true;
+        else if (!sendSse(c, enc, "ui-update", update)) life.close(c);
+      }),
+    );
+  }
+  const snapshot = ui.readyEvent(items);
+  const ready = initial.invalidateAccess ? { ...snapshot, invalidateAccess: true } : snapshot;
+  if (life.isClosed() || !sendInitial(c, enc, ready, legacy)) {
+    life.close(c);
+    return;
+  }
+  initial.sent = true;
+  life.startHeartbeat(c);
+}
+
 export function createSseResponse(
   request: Request,
   ui: UiEventsSource,
@@ -112,16 +141,13 @@ export function createSseResponse(
   const enc = new TextEncoder();
   const life = createLifecycle(request.signal);
   const begin = (c: ReadableStreamDefaultController<Uint8Array>, items?: readonly UiContribution[] | null) => {
-    if (life.isClosed() || !sendInitial(c, enc, ui.readyEvent(items), legacy)) {
-      life.close(c);
-      return;
+    if (life.isClosed()) return;
+    try {
+      startStream(c, enc, life, ui, items, legacy);
+    } catch (error) {
+      life.stop();
+      c.error(error);
     }
-    life.setUnsub(
-      ui.subscribe((u) => {
-        if (!sendSse(c, enc, "ui-update", u)) life.close(c);
-      }),
-    );
-    life.startHeartbeat(c);
   };
   const stream = new ReadableStream<Uint8Array>({
     start(c) {

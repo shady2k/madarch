@@ -152,9 +152,9 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
     available,
     Object.values(FACET_CLASSES),
     host.prebuilt,
-    host.uiWatchIntervalMs,
     host.uiInputStamp,
     host.subscribeAccess,
+    host.subscribePlugins,
   );
 }
 
