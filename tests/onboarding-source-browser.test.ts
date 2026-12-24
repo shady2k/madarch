@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -105,6 +106,13 @@ async function checkInvalidLocation(page: CdpPage, selector: string, value: stri
       && error.textContent === ${JSON.stringify(message)} && document.activeElement === input;
   })()`);
   assert.equal(await page.evalJs(`document.activeElement.value`), value);
+  if (!value) {
+    await page.evalJs(
+      `document.querySelector(${JSON.stringify(selector)}).form.querySelector('[type="submit"]').focus()`,
+    );
+    await submitSource(page, selector);
+    await page.waitFor(`document.activeElement === document.querySelector(${JSON.stringify(selector)})`);
+  }
 }
 
 async function checkPolicyToast(page: CdpPage, selector: string, value: string, message: string): Promise<void> {
@@ -240,6 +248,12 @@ async function checkUnrestrictedConnection(
   input: string,
   folder: string,
 ): Promise<void> {
+  await checkPolicyToast(
+    page,
+    input,
+    path.join(folder, "missing"),
+    "Сервер не смог открыть папку. Проверьте, что она существует и доступна для чтения.",
+  );
   await page.setViewport(390, 900);
   await setInput(page, input, folder);
   await submitSource(page, input);
@@ -250,15 +264,31 @@ async function checkUnrestrictedConnection(
       connectorId,
       displayName,
     })),
-    [{ connectorId: "source.worktree", displayName: path.basename(folder) }],
+    [{ connectorId: "source.git", displayName: path.basename(folder) }],
+  );
+}
+
+function initRepository(folder: string): void {
+  const git = (...args: string[]) => execFileSync("git", ["-C", folder, ...args]);
+  git("init", "-b", "sample");
+  git(
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "fixture",
   );
 }
 
 void test(
-  "Sources connects a readable folder without configured roots and keeps field errors in the form",
+  "Sources connects a readable Git repository without configured roots and keeps field errors in the form",
   { timeout: 60_000 },
   async () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-unrestricted-source-"));
+    initRepository(folder);
     const server = await startMemoryWebServer({ MADARCH_SOURCE_LOCAL_ROOTS: "" });
     try {
       const page = await launchCdpPage();
