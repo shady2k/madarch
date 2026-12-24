@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { localization, messages } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import {
@@ -145,12 +145,35 @@ export function toggleKindWithDependencies(
   const merged = new Set([...selected, id, ...required]);
   return { next: all.filter((item) => merged.has(item)), added: required, removed: [] };
 }
+export function normalizeSelectedKinds(
+  all: readonly string[],
+  initial: readonly string[],
+  deps: KindDependencies,
+): string[] {
+  const expanded = new Set(initial);
+  for (const id of initial) {
+    for (const owner of transitiveOwners(id, deps)) {
+      if (all.includes(owner)) expanded.add(owner);
+    }
+  }
+  return all.filter((id) => expanded.has(id));
+}
+export function normalizeEntityKinds(operations: readonly Op[], value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  const initial = value.filter((id): id is string => typeof id === "string");
+  const all = kindEntries(operations, initial).map((entry) => entry.kind);
+  const normalized = normalizeSelectedKinds(all, initial, buildKindDependencies(operations));
+  return sameSelection(value, normalized) ? value : normalized;
+}
+function sameSelection(left: readonly unknown[], right: readonly string[]): boolean {
+  return left.length === right.length && right.every((id, index) => left[index] === id);
+}
 function kindSelection(ctx: UiComponentContext, value: unknown) {
-  const initial = Array.isArray(value) ? (value as string[]) : [];
+  const initial = Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
   const entries = kindEntries(ctx.operations, initial);
   const all = entries.map((entry) => entry.kind);
-  const selected = Array.isArray(value) ? all.filter((id) => initial.includes(id)) : all;
   const deps = buildKindDependencies(ctx.operations);
+  const selected = Array.isArray(value) ? normalizeSelectedKinds(all, initial, deps) : all;
   return { entries, all, selected, deps };
 }
 function formatLabels(entries: readonly KindEntry[], ids: readonly string[]): string {
@@ -190,6 +213,9 @@ export function KindsField({ ctx, label, value, change, disabled }: Props) {
   const [about, setAbout] = useState("");
   const [notice, setNotice] = useState("");
   const state = kindSelection(ctx, value);
+  useEffect(() => {
+    if (Array.isArray(value) && !sameSelection(value, state.selected)) change(state.selected);
+  }, [value, state.selected, change]);
   const actions = kindActions(state, change, setNotice);
   const groups = withAbout(state.entries, disabled, (name, description) => {
     setAbout(description ? `${name}: ${description}` : name);

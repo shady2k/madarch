@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildKindDependencies,
+  normalizeEntityKinds,
+  normalizeSelectedKinds,
   toggleKindWithDependencies,
   transitiveDependents,
   transitiveOwners,
 } from "../plugins/page/automations/src/kinds.tsx";
+import { normalizeDispatchInput } from "../plugins/page/automations/src/dispatch.tsx";
 
 type Op = Parameters<typeof buildKindDependencies>[0][number];
 
@@ -63,4 +66,23 @@ void test("ALX-5452: unselecting a required owner removes transitive dependents"
   assert.deepEqual(dropFile.next, ["code.repository", "code.directory"]);
   assert.deepEqual(dropFile.added, []);
   assert.deepEqual(dropFile.removed, ["code.symbol"]);
+});
+
+void test("ALX-5452: normalization expands saved subset kinds for display and submit", () => {
+  const deps = buildKindDependencies(OPS);
+  assert.deepEqual(normalizeSelectedKinds(ALL, ["code.file"], deps), ["code.repository", "code.file"]);
+  assert.deepEqual(normalizeSelectedKinds(ALL, ["code.symbol"], deps), ["code.repository", "code.file", "code.symbol"]);
+  assert.deepEqual(normalizeSelectedKinds(ALL, ["code.directory"], deps), ["code.directory"]);
+  assert.deepEqual(normalizeEntityKinds(OPS, ["code.file"]), ["code.repository", "code.file"]);
+
+  const schema = {
+    locales: { en: { kinds: "Types" } },
+    fields: [{ path: ["kinds"] as const, type: "entity-kinds" as const, label: "kinds" }],
+  };
+  assert.deepEqual(normalizeDispatchInput(OPS, schema, { kinds: ["code.file"], producers: ["repo"] }), {
+    kinds: ["code.repository", "code.file"],
+    producers: ["repo"],
+  });
+  const unchanged = { kinds: ["code.directory"] };
+  assert.equal(normalizeDispatchInput(OPS, schema, unchanged), unchanged);
 });

@@ -54,23 +54,13 @@ const finT = (t: WriteTracker, p: FP.AnyProducer, commitSha: string, error?: str
   t.cancelled && t.nodesWritten + t.edgesWritten > 0 && note(t, "Cancelled after partial writes"),
   FP.buildProducerReport(p, { ...t, commitSha, ...(error !== undefined ? { error } : {}) })
 );
-function expandOwnerRefs(intents: readonly F.FillIntent[], selected: ReadonlySet<string>): Set<string> {
-  const byRef = new Map(intents.flatMap((i) => (i.intent === "entity" ? [[i.ref, i] as const] : [])));
-  const keep = new Set([...byRef.values()].filter((i) => selected.has(i.entityKind)).map((i) => i.ref));
-  for (const ref of keep) {
-    const owner = byRef.get(ref)?.ownerRef;
-    if (owner && byRef.has(owner)) keep.add(owner);
-  }
-  return keep;
-}
 function selectedBatch(batch: F.FillBatch, kinds: F.FillRunInput["kinds"]): F.FillBatch {
   if (!kinds) return batch;
   const selected = new Set(kinds);
-  const keep = expandOwnerRefs(batch.intents, selected);
   return {
     ...batch,
     intents: batch.intents.filter((i) =>
-      i.intent === "entity" ? keep.has(i.ref) : selected.has(i.fromKind) && selected.has(i.toKind),
+      i.intent === "entity" ? selected.has(i.entityKind) : selected.has(i.fromKind) && selected.has(i.toKind),
     ),
   };
 }
@@ -110,6 +100,8 @@ async function expandRequiredKinds(
   }
   return [...expanded];
 }
+const withKinds = (input: F.FillRunInput, kinds: F.FillRunInput["kinds"], requestId: string) =>
+  kinds ? { ...input, kinds, requestId } : { ...input, requestId };
 async function runOne(
   s: RunState,
   rt: FillRt,
@@ -124,7 +116,7 @@ async function runOne(
     const st = { ...s, signal: sig };
     const effectiveKinds = await expandRequiredKinds(st, input.kinds);
     if ("createSession" in p)
-      return await runAgentFill(rt, st, p, { ...input, requestId: req }, (b, cs) =>
+      return await runAgentFill(rt, st, p, withKinds(input, effectiveKinds, req), (b, cs) =>
         execBatch({ ...s, signal: cs }, req, p, selectedBatch(b, effectiveKinds)),
       );
     const { scope, producers, kinds, mode, ...detIn } = input;
