@@ -28,6 +28,7 @@ interface RelationGroup {
   readonly relationKey: string;
   readonly entityKind: string;
   readonly label: string;
+  readonly relationTitle: string;
   readonly items: readonly UiObjectRelation[];
 }
 
@@ -40,37 +41,35 @@ function collectionLabel(context: UiComponentContext, entityKind: string): strin
   return op?.collection?.label;
 }
 
-function groupLabel(
-  context: UiComponentContext,
-  rel: UiObjectRelation,
-  sources: UiRelationSourceMap,
-  preset: UiPresentation | undefined,
-): string {
-  const colLabel = collectionLabel(context, rel.target.entityKind);
-  if (colLabel) return colLabel;
-  const dir = rel.direction === "out" ? "forward" : "inverse";
-  return relationLabel(rel.key, dir, sources, preset);
-}
-
 function groupRelations(
   context: UiComponentContext,
-  relations: readonly UiObjectRelation[],
+  model: UiObjectModel,
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
 ): readonly RelationGroup[] {
   const map = new Map<
     string,
-    { direction: "out" | "in"; relationKey: string; entityKind: string; label: string; items: UiObjectRelation[] }
+    {
+      direction: "out" | "in";
+      relationKey: string;
+      entityKind: string;
+      label: string;
+      relationTitle: string;
+      items: UiObjectRelation[];
+    }
   >();
-  for (const rel of relations) {
+  for (const rel of model.relations) {
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
     let group = map.get(id);
     if (!group) {
+      const direction = rel.direction === "out" ? "forward" : "inverse";
+      const relationTitle = relationLabel(rel.key, direction, sources, preset, model.owner);
       group = {
         direction: rel.direction,
         relationKey: rel.key,
         entityKind: rel.target.entityKind,
-        label: groupLabel(context, rel, sources, preset),
+        label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
+        relationTitle,
         items: [],
       };
       map.set(id, group);
@@ -115,18 +114,12 @@ export function groupListHref(
 function AroundGroupRow({
   context,
   group,
-  sources,
-  preset,
   listHref,
 }: {
   readonly context: UiComponentContext;
   readonly group: RelationGroup;
-  readonly sources: UiRelationSourceMap;
-  readonly preset: UiPresentation | undefined;
   readonly listHref?: string;
 }): ReactElement {
-  const dir = group.direction === "out" ? "forward" : "inverse";
-  const relTitle = relationLabel(group.relationKey, dir, sources, preset);
   const heading = `${group.label} · ${new Intl.NumberFormat().format(group.items.length)}`;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
@@ -134,7 +127,7 @@ function AroundGroupRow({
   const content = (
     <div className="flex flex-col gap-2" data-around-group={group.id} data-around-count={String(group.items.length)}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted">
-        <Badge variant="outline">{relTitle}</Badge>
+        <Badge variant="outline">{group.relationTitle}</Badge>
         {listHref ? (
           <Button href={listHref} variant="link" size="sm" data-testid="around-list-link">
             {t("open-list")}
@@ -235,31 +228,18 @@ function AroundGroupRows({
   groups,
   queryHrefs,
   origin,
-  sources,
-  preset,
 }: {
   readonly context: UiComponentContext;
   readonly groups: readonly RelationGroup[];
   readonly queryHrefs: ReadonlyMap<string, string>;
   readonly origin: ObjectRef;
-  readonly sources: UiRelationSourceMap;
-  readonly preset: UiPresentation | undefined;
 }) {
   return (
     <>
       {" "}
       {groups.map((group) => {
         const listHref = groupListHref(context, queryHrefs, origin, group);
-        return (
-          <AroundGroupRow
-            key={group.id}
-            context={context}
-            group={group}
-            sources={sources}
-            preset={preset}
-            {...(listHref ? { listHref } : {})}
-          />
-        );
+        return <AroundGroupRow key={group.id} context={context} group={group} {...(listHref ? { listHref } : {})} />;
       })}
     </>
   );
@@ -276,10 +256,7 @@ export function AroundRelations({
 }): ReactElement | null {
   const sources = useMemo(() => relationSources(context.operations), [context.operations]);
   const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
-  const groups = useMemo(
-    () => groupRelations(context, model.relations, sources, preset),
-    [context, model.relations, sources, preset],
-  );
+  const groups = useMemo(() => groupRelations(context, model, sources, preset), [context, model, sources, preset]);
   const queryHrefs = useAroundQueryHrefs(context, groups.length, initialQueryHrefs);
   if (groups.length === 0) return null;
 
@@ -290,14 +267,7 @@ export function AroundRelations({
       <PageHeader variant="section" title={t("around")} />
       <div className={canDiagram ? "grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2" : "flex flex-col gap-2"}>
         <div className="flex min-w-0 flex-col gap-2">
-          <AroundGroupRows
-            context={context}
-            groups={groups}
-            queryHrefs={queryHrefs}
-            origin={model.ref}
-            sources={sources}
-            preset={preset}
-          />
+          <AroundGroupRows context={context} groups={groups} queryHrefs={queryHrefs} origin={model.ref} />
         </div>
         {canDiagram ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
       </div>

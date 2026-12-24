@@ -90,9 +90,9 @@ function toEntry(
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
-  const label = translate(presentation, "menu", op.collection?.label ?? prefix);
+  const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
   const fields = schema ? parseFields(schema, op) : [];
-  const relations = schema ? parseRelations(schema, sources, config.presentation) : [];
+  const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner) : [];
   return {
     pluginId: op.owner,
     enabled: true,

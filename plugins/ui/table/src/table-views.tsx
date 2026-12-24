@@ -164,7 +164,7 @@ export function renderBadgeOrText(
   if (label && presentation.badgeColumns.has(column.toLowerCase())) {
     const Badge = context.component<UiBadgeProps>("ui.badge");
     const variant = badgeVariant(label, presentation.statusVariants);
-    const value = displayValue(context, operation, label);
+    const value = displayValue(context, operation, column, label);
     const glyph = variant === "attention" ? "!" : variant === "code" ? "✓" : "?";
     return (
       <Badge variant={variant} status>
@@ -179,7 +179,7 @@ export function renderBadgeOrText(
       </Badge>
     );
   }
-  return label;
+  return displayValue(context, operation, column, label);
 }
 
 interface MobileListProps extends TableRowActions {
@@ -266,9 +266,7 @@ function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactE
   const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
   const content =
     typeof badgeOrText === "string" ? (
-      <span className="min-w-0 break-words text-meta text-muted">
-        {displayValue(p.context, p.operation, badgeOrText)}
-      </span>
+      <span className="min-w-0 break-words text-meta text-muted">{badgeOrText}</span>
     ) : (
       badgeOrText
     );

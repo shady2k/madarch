@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { enumLabel } from "@madarch/contract-i18n";
+import { declaredValueLabel } from "@madarch/contract-i18n";
 import {
   provenanceProps,
   type JsonValue,
@@ -95,11 +95,12 @@ function valueWithKeyCopy(p: PropertiesProps, item: PropertyItem, value: JsonVal
 
 function propertyDisplay(
   binding: PropertiesProps["binding"],
+  key: string,
   value: JsonValue,
   values: readonly string[] | undefined,
 ): string {
-  if (typeof value === "string" && values?.includes(value)) {
-    return enumLabel(binding.owner, binding.collection.locales, value);
+  if (typeof value === "string" && value && (binding.collection.enumFields?.includes(key) || values?.includes(value))) {
+    return declaredValueLabel(binding.owner, binding.collection.locales, value);
   }
   return safeText(value);
 }
@@ -109,7 +110,7 @@ function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item
   const base = {
     id: key,
     label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
-    value: propertyDisplay(p.binding, value, rule?.values),
+    value: propertyDisplay(p.binding, key, value, rule?.values),
   };
   return {
     item: { ...base, value: valueWithKeyCopy(p, base, value) },
