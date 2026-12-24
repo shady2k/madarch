@@ -1,6 +1,4 @@
 {
-  "about-type": "О типе",
-  "about-type-label": "О типе: {{name}}",
   "all-areas": "Все области",
   "area-other": "Прочее",
   "area-summary": "{{types}} · {{records}}",
@@ -8,6 +6,7 @@
   "close": "Закрыть",
   "empty": "Типы сущностей по текущему фильтру не найдены.",
   "fields": "Поля",
+  "load-failed": "Не удалось загрузить каталог сущностей.",
   "no-fields": "Описание полей недоступно.",
   "no-relations": "Объявленных связей нет.",
   "open-count-records_few": "Открыть {{count}} записи",
@@ -19,13 +18,20 @@
   "record-count_many": "{{count}} записей",
   "record-count_one": "{{count}} запись",
   "record-count_other": "{{count}} записи",
+  "records": "Записи",
   "relations": "Связи",
+  "required-plugin": "Необходим для работы пространства.",
   "search-placeholder": "Найти тип, поле или связь",
+  "service-types": "Служебные типы",
   "settings": "Настройки",
+  "status-active": "Активные",
+  "status-all": "Все",
+  "status-available": "Доступные",
+  "status-label": "Статус",
   "title": "Каталог сущностей",
   "type-count_few": "{{count}} типа",
   "type-count_many": "{{count}} типов",
   "type-count_one": "{{count}} тип",
   "type-count_other": "{{count}} типа",
-  "unavailable": "В этом пространстве нет доступных коллекций сущностей."
+  "update-failed": "Не удалось изменить тип. Обновите каталог и попробуйте снова."
 }

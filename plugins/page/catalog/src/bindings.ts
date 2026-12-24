@@ -11,7 +11,7 @@ export interface CatalogBindings {
   }[];
 }
 
-export function placement(op: OpDesc, config: CatalogBindings) {
+export function placement(op: Pick<OpDesc, "name" | "collection">, config: CatalogBindings) {
   const areas = config.areas ?? [];
   for (const [areaOrder, area] of areas.entries()) {
     for (const [section, operations] of Object.entries(area.sections)) {
