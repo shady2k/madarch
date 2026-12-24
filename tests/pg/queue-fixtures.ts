@@ -18,8 +18,8 @@ export const kernelFor = (worker: boolean, events = false, url = PG_URL) =>
       ...(events ? [createEvents()] : []),
     ],
     grants: {
-      postgres: { read: [], provide: [storage.name] },
-      events: { read: [queue.name], provide: [platformEvents.name] },
-      "pg-boss": { read: [storage.name], provide: [queue.name] },
+      postgres: { read: [], provide: [storage] },
+      events: { read: [queue], provide: [platformEvents] },
+      "pg-boss": { read: [storage], provide: [queue] },
     },
   });

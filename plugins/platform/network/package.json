@@ -10,6 +10,12 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "network"
+    "id": "network",
+    "provides": [
+      {
+        "name": "network",
+        "version": "1.0.0"
+      }
+    ]
   }
 }
