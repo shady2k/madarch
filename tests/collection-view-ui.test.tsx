@@ -10,6 +10,7 @@ import type {
   UiIntent,
 } from "../packages/contracts/ui/src/index.ts";
 import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
+import CardComponent from "../plugins/ui/card/src/browser.tsx";
 import CollectionViewComponent from "../plugins/ui/collection-view/src/browser.tsx";
 import { createCollectionView } from "../plugins/ui/collection-view/src/index.ts";
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
@@ -36,6 +37,7 @@ afterEach(() => {
 
 const REGISTRY: Record<string, (args: { context: UiComponentContext; props?: unknown }) => unknown> = {
   "ui.button": ButtonComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
+  "ui.card": CardComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.input": InputComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.icon": IconComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.table": TableComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
@@ -287,4 +289,35 @@ test("collection-view supports rowControls toggle, disabled action tooltip, hide
   assert.equal(reasonEl.textContent, "Enable first");
   assert.equal(reasonEl.tabIndex, 0);
   assert.ok(host.querySelector(".ui-table-wrap")?.className.includes("max-w-[760px]"));
+});
+
+test("board view stretches columns and starts equal-height cards at 112px", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(
+      <CollectionViewComponent
+        context={ctx}
+        props={{
+          ...BASE_PROPS,
+          data: { ...SAMPLE_DATA, view: { display: "board", groupBy: "status", density: "normal" } },
+          allowed: ["open"],
+          onIntent: () => {},
+        }}
+      />,
+    );
+  });
+  const board = host.querySelector<HTMLElement>('[data-testid="collection-board"]');
+  assert.ok(board?.className.includes("items-stretch"));
+  if (!board) throw new Error("missing collection board");
+  const column = board.firstElementChild as HTMLElement | null;
+  assert.ok(column?.className.includes("justify-start"));
+  const cards = [...board.querySelectorAll<HTMLElement>(".ui-card")];
+  assert.equal(cards.length, 2);
+  assert.ok(
+    cards.every((card) => card.className.includes("min-h-[112px]") && card.className.includes("justify-start")),
+  );
 });

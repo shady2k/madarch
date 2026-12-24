@@ -39,6 +39,7 @@
   "value-active": "Активно",
   "value-cancelled": "Отменено",
   "value-completed": "Завершено",
+  "value-in_progress": "В работе",
   "value-planned": "Запланировано",
   "work-tab": "Ход работ"
 }

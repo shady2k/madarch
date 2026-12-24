@@ -59,6 +59,7 @@ function SidebarSectionRow({
           current ? SIDEBAR_CLASSES.itemActive : SIDEBAR_CLASSES.itemIdle,
           onNavigate,
         )}
+        variant={current ? "default" : "outline"}
         icon={item.icon}
         iconTone="muted"
         data-settings-nav={item.id}

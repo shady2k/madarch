@@ -33,7 +33,12 @@ async function verifyDesktop(page: CdpPage, url: string, task: string, graph: st
   const needed = `(${toggle(task)}).closest('li').innerText`;
   assert.ok((await page.evalJs<string>(needed)).includes(graph));
   await page.evalJs(`(${toggle(task)}).click()`);
-  await page.waitFor(`Boolean(${button("Enable")})`);
+  const dependencyView = `document.querySelector(${JSON.stringify(`${panel} [data-testid="dependency-view"]`)})`;
+  await page.waitFor(`Boolean(${button("Enable")}) && Boolean(${dependencyView})`);
+  assert.ok(
+    (await page.evalJs<string>(`${dependencyView}.innerText`)).includes("Depends on"),
+    "dependency view lists selected plugin dependencies",
+  );
   await page.evalJs(`(${button("Enable")}).click()`);
   await page.waitFor(`(${toggle(task)})?.getAttribute('aria-checked') === 'true'`);
 }
@@ -48,22 +53,20 @@ async function verifyMobile(page: CdpPage, url: string, task: string, graph: str
   assert.ok((await page.evalJs<string>(`(${toggle(graph)}).closest('li').innerText`)).includes(task));
   assert.equal(await page.evalJs(`(${toggle(settings)}).disabled`), true);
   assert.ok((await page.evalJs<string>(`(${toggle(settings)}).closest('li').innerText`)).includes("Нужен для доступа"));
-  await page.evalJs(`(${button("Фильтры")}).click()`);
-  await page.evalJs(`(${button("Выключен")}).click()`);
-  await page.waitFor(`!(${toggle(task)})`);
-  assert.ok((await page.evalJs<number>(`document.querySelectorAll(${JSON.stringify(rows)}).length`)) > 0);
+  assert.equal(
+    await page.evalJs(`document.body.innerText.includes("Включён") || document.body.innerText.includes("Выключен")`),
+    false,
+  );
   assert.equal(
     await page.evalJs(
-      `Array.from(document.querySelectorAll(${JSON.stringify(rows)})).every(el => el.getAttribute('aria-checked') === 'false')`,
+      `document.querySelectorAll(${JSON.stringify(`${panel} [data-testid="plugin-row-chevron"]`)}).length > 0`,
     ),
     true,
   );
-  await page.evalJs(`(${button("Включён")}).click()`);
-  await page.waitFor(`Boolean(${toggle(task)})`);
   await page.evalJs(`(${toggle(task)}).click()`);
   await page.waitFor(`Boolean(${button("Выключить")})`);
   await page.evalJs(`(${button("Выключить")}).click()`);
-  await page.waitFor(`!(${toggle(task)})`);
+  await page.waitFor(`(${toggle(task)})?.getAttribute('aria-checked') === 'false'`);
 }
 
 void test(

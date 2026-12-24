@@ -1,6 +1,12 @@
 import type { ReactElement } from "react";
 import { messages } from "@madarch/contract-i18n";
-import type { UiPluginDependency, UiPluginSwitchProps } from "@madarch/contract-ui";
+import type {
+  UiComponentContext,
+  UiDependencyNode,
+  UiDependencyViewProps,
+  UiPluginDependency,
+  UiPluginSwitchProps,
+} from "@madarch/contract-ui";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
 
@@ -53,27 +59,121 @@ function switchFlags(props: UiPluginSwitchProps, enabled: boolean, blocked: bool
 
 export type SwitchDetails = ReturnType<typeof readState>;
 
-export function Details({
-  id,
+function dependencyNode(
+  plugin: UiPluginDependency,
+  reason: UiDependencyNode["reason"],
+  dependsOn: readonly string[],
+): UiDependencyNode {
+  return {
+    id: plugin.id,
+    title: plugin.label,
+    kind: "plugin",
+    unit: "plugin",
+    pluginId: plugin.id,
+    pluginName: plugin.label,
+    dependsOn,
+    reason,
+    status: reason === "selected" ? "pending" : reason === "gap" ? "waiting" : "done",
+    counters: {},
+  };
+}
+
+function dependencyPlan(label: string, details: SwitchDetails): readonly UiDependencyNode[] {
+  const requiredIds = details.required.map((plugin) => plugin.id);
+  const selected = dependencyNode({ id: "selected", label }, "selected", requiredIds);
+  return [
+    selected,
+    ...details.required.map((plugin) => dependencyNode(plugin, "dependency", [])),
+    ...details.activeDependents.map((plugin) => dependencyNode(plugin, "gap", [])),
+  ];
+}
+
+function DetailsNotes({
   state,
   details,
-  showRetained = false,
+  showRetained,
 }: {
-  readonly id: string;
   readonly state: UiPluginSwitchProps["state"];
   readonly details: SwitchDetails;
-  readonly showRetained?: boolean;
+  readonly showRetained: boolean;
 }): ReactElement {
+  const retained = showRetained && details.retained && !details.disabled;
   return (
-    <div id={id} className="grid min-w-0 gap-1 text-small text-secondary [overflow-wrap:anywhere]">
+    <>
       {state.status === "locked" ? <span>{state.reason}</span> : null}
       {details.pending ? <span role="status">{t("pending")}</span> : null}
-      {showRetained && details.retained && !details.disabled ? <span>{t("retained-records")}</span> : null}
+      {retained ? <span>{t("retained-records")}</span> : null}
+    </>
+  );
+}
+
+function DependencyFallback({ details }: { readonly details: SwitchDetails }): ReactElement {
+  return (
+    <>
       <Dependencies message={t("enable-dependencies")} plugins={details.required} />
       <Dependencies
         message={details.blocked ? t("disable-blocked") : t("disable-warning")}
         plugins={details.activeDependents}
       />
+    </>
+  );
+}
+
+function hasPlan(context?: UiComponentContext, label?: string, details?: SwitchDetails): boolean {
+  if (!context || !label || !details) return false;
+  if (context.hasReactComponent?.("ui.dependency-view") !== true) return false;
+  return details.required.length > 0 || details.activeDependents.length > 0;
+}
+
+function DetailsContent({
+  context,
+  label,
+  state,
+  details,
+  showRetained,
+}: {
+  readonly context?: UiComponentContext | undefined;
+  readonly label?: string | undefined;
+  readonly state: UiPluginSwitchProps["state"];
+  readonly details: SwitchDetails;
+  readonly showRetained: boolean;
+}): ReactElement {
+  const notes = <DetailsNotes state={state} details={details} showRetained={showRetained} />;
+  if (!hasPlan(context, label, details) || !context || !label) {
+    return (
+      <>
+        {notes}
+        <DependencyFallback details={details} />
+      </>
+    );
+  }
+  const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
+  return (
+    <>
+      {notes}
+      <DependencyView nodes={dependencyPlan(label, details)} defaultView="responsive" />
+    </>
+  );
+}
+
+export function Details({
+  id,
+  state,
+  details,
+  showRetained = false,
+  context,
+  label,
+}: {
+  readonly id: string;
+  readonly state: UiPluginSwitchProps["state"];
+  readonly details: SwitchDetails;
+  readonly showRetained?: boolean;
+  readonly context?: UiComponentContext | undefined;
+  readonly label?: string | undefined;
+}): ReactElement {
+  return (
+    <div id={id} className="grid min-w-0 gap-1 text-small text-secondary [overflow-wrap:anywhere]">
+      <DetailsContent context={context} label={label} state={state} details={details} showRetained={showRetained} />
     </div>
   );
 }

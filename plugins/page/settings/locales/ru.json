@@ -15,8 +15,6 @@
   "translation-languages-example": "ru, pt-BR",
   "content-language-help": "Язык исходных записей в этом пространстве.",
   "entity-catalog": "Каталог сущностей",
-  "filter-disabled": "Выключен",
-  "filter-enabled": "Включён",
   "interface": "Интерфейс",
   "interface-language": "Язык интерфейса",
   "lang-en": "English",

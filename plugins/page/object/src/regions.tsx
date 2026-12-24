@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { declaredValueLabel } from "@madarch/contract-i18n";
+import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
   provenanceProps,
   type JsonValue,
@@ -43,14 +43,60 @@ function renderTranslationBadge(context: UiComponentContext, actions?: ObjectEdi
   return <Badge variant={spec.variant}>{t(spec.key, { lang })}</Badge>;
 }
 
-function renderHeaderBadge(context: UiComponentContext, actions?: ObjectEditActions): ReactElement | undefined {
+const STATUS_VARIANT = {
+  planned: "outline",
+  in_progress: "proc",
+  active: "proc",
+  completed: "key",
+  cancelled: "attention",
+} as const;
+
+function statusValue(
+  model: UiObjectModel,
+  binding: UiObjectBinding,
+): { readonly value: string; readonly label: string } | undefined {
+  const value = model.properties.status;
+  if (typeof value !== "string" || !value) return undefined;
+  const label = lookupLabel(`entity.${binding.owner}`, binding.collection.locales, `value-${value}`);
+  return label ? { value, label } : undefined;
+}
+
+function renderStatusBadge(
+  context: UiComponentContext,
+  model: UiObjectModel,
+  binding: UiObjectBinding,
+): ReactElement | undefined {
+  const status = statusValue(model, binding);
+  if (!status || context.hasReactComponent?.("ui.badge") === false) return undefined;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const variant = (STATUS_VARIANT as Readonly<Record<string, UiBadgeProps["variant"]>>)[status.value] ?? "outline";
+  return <Badge variant={variant}>{status.label}</Badge>;
+}
+
+function renderHeaderBadge(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  model: UiObjectModel,
+  actions?: ObjectEditActions,
+): ReactElement | undefined {
   const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
   const trBadge = renderTranslationBadge(context, actions);
-  if (!prov) return trBadge;
+  const statusBadge = renderStatusBadge(context, model, binding);
+  if (!prov) {
+    if (!statusBadge) return trBadge;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {statusBadge}
+        {trBadge}
+      </div>
+    );
+  }
   const Provenance = context.component("ui.provenance-badge");
-  if (!trBadge) return <Provenance {...prov} />;
+  const extras = [statusBadge, trBadge].filter(Boolean);
+  if (!extras.length) return <Provenance {...prov} />;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {statusBadge}
       <Provenance {...prov} />
       {trBadge}
     </div>
@@ -60,7 +106,7 @@ function renderHeaderBadge(context: UiComponentContext, actions?: ObjectEditActi
 export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
-  const badge = renderHeaderBadge(context, actions);
+  const badge = renderHeaderBadge(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (

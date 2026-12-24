@@ -27,12 +27,41 @@ const HEAD_GRID =
   "hidden min-h-7 grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)_4.5rem_2rem_2.75rem] items-center gap-x-3 " +
   "border-b border-line text-small text-muted md:grid";
 
+function AboutButton({ context, item }: Pick<RowProps, "context" | "item">): ReactElement | null {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const { label, aboutHref, onAbout } = item;
+  const about = t("about", { name: label });
+  if (aboutHref) {
+    return (
+      <Button href={aboutHref} size="icon-sm" variant="ghost" aria-label={about} title={about} className="shrink-0">
+        <Icon name="info" size={16} />
+      </Button>
+    );
+  }
+  if (!onAbout) return null;
+  return (
+    <Button
+      ref={trigger}
+      size="icon-sm"
+      variant="ghost"
+      aria-label={about}
+      title={about}
+      className="shrink-0"
+      onClick={() => {
+        if (trigger.current) onAbout(trigger.current);
+      }}
+    >
+      <Icon name="info" size={16} />
+    </Button>
+  );
+}
+
 function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  const { label, href, aboutHref, onAbout, icon } = item;
-  const trigger = useRef<HTMLButtonElement>(null);
-  const about = t("about", { name: label });
+  const { label, href, icon } = item;
   return (
     <div className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
       {icon ? <Icon name={icon} className="shrink-0 text-muted" /> : null}
@@ -43,25 +72,14 @@ function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactE
       ) : (
         <span className="min-w-0 text-body font-medium text-ink">{label}</span>
       )}
-      {aboutHref ? (
-        <Button href={aboutHref} size="icon-sm" variant="ghost" aria-label={about} title={about} className="shrink-0">
-          <Icon name="info" size={16} />
-        </Button>
-      ) : onAbout ? (
-        <Button
-          ref={trigger}
-          size="icon-sm"
-          variant="ghost"
-          aria-label={about}
-          title={about}
-          className="shrink-0"
-          onClick={() => {
-            if (trigger.current) onAbout(trigger.current);
-          }}
-        >
-          <Icon name="info" size={16} />
-        </Button>
-      ) : null}
+      <AboutButton context={context} item={item} />
+      <Icon
+        name="chevron-right"
+        size={14}
+        className="ml-auto shrink-0 text-muted"
+        decorative
+        data-testid="plugin-row-chevron"
+      />
     </div>
   );
 }

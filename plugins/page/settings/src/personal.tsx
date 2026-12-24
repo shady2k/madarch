@@ -18,8 +18,6 @@ function choiceLabel(code: string): string {
   if (code === "en") return t("lang-en");
   return new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code;
 }
-const pickBtn = (active: boolean) =>
-  active ? "border-[var(--border-strong)] bg-[var(--surface-active)] text-ink" : "text-secondary hover:text-ink";
 function ChoiceRow({
   context,
   label,
@@ -43,11 +41,10 @@ function ChoiceRow({
         {options.map(([code, text]) => (
           <Button
             key={code}
-            variant={value === code ? "outline" : "ghost"}
+            variant={value === code ? "default" : "outline"}
             size="sm"
             disabled={disabled}
             aria-pressed={value === code}
-            className={pickBtn(value === code)}
             onClick={() => {
               onPick(code);
             }}
