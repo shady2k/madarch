@@ -55,6 +55,7 @@ async function checkAiAvailable(rt: FillRt, workspaceId: string | undefined, sig
 function splitBatchForKinds(
   batch: F.FillBatch,
   kinds: readonly string[] | undefined,
+  plannedKinds: ReadonlySet<string> | undefined,
 ): { readonly batch: F.FillBatch; readonly crossRelations: readonly F.FillRelationIntent[] } {
   if (!kinds) return { batch, crossRelations: [] };
   const selected = new Set(kinds);
@@ -66,7 +67,9 @@ function splitBatchForKinds(
     } else if (i.fromKind === i.toKind) {
       if (selected.has(i.fromKind)) intents.push(i);
     } else if (selected.has(i.fromKind) || selected.has(i.toKind)) {
-      crossRelations.push(i);
+      if (!plannedKinds || (plannedKinds.has(i.fromKind) && plannedKinds.has(i.toKind))) {
+        crossRelations.push(i);
+      }
     }
   }
   return { batch: { ...batch, intents }, crossRelations };
@@ -184,6 +187,7 @@ async function runProducer(
   snap: SourceSnapshot | undefined,
   serializeWrite: <T>(fn: () => Promise<T>) => Promise<T>,
   batchCache: Map<string, Promise<F.FillBatch>>,
+  plannedKinds: ReadonlySet<string> | undefined,
   onCrossRelations: (p: FP.AnyProducer, commitSha: string, rels: readonly F.FillRelationIntent[]) => void,
   onUsage?: (u: NonNullable<F.FillRunReport["usage"]>) => void,
 ): Promise<FP.ExecResult> {
@@ -224,7 +228,7 @@ async function runProducer(
     }
     const batch = await pending;
     if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
-    const split = splitBatchForKinds(batch, effectiveKinds);
+    const split = splitBatchForKinds(batch, effectiveKinds, plannedKinds);
     if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
     return await serializeWrite(() => execBatch(st, runId, req, p, split.batch));
   } catch (err) {
@@ -327,6 +331,9 @@ async function executeRun(
   }));
   const acc = FP.createRunAcc(snap?.commitSha ?? input.source.commitSha ?? "");
   const nodeMap = new Map(plan.nodes.map((n) => [n.id, n]));
+  const plannedKinds = plan.nodes.some((n) => n.status !== "skipped" && n.kind === "*")
+    ? undefined
+    : new Set(plan.nodes.filter((n) => n.status !== "skipped").map((n) => n.kind));
   const setNode = (id: string, patch: Partial<F.FillPlanNode>) => {
     const prev = nodeMap.get(id)!;
     const next = Object.freeze({ ...prev, ...patch });
@@ -462,6 +469,7 @@ async function executeRun(
       snap,
       writeLock,
       batchCache,
+      plannedKinds,
       onCrossRelations,
       captureNodeUsage,
     )
@@ -609,8 +617,6 @@ async function executeRun(
       runAc.abort(new Error("Progress log write failed"));
       break;
     }
-    await flushReadyCrossRelations();
-    if (hasReadyCrossRelation()) continue;
     let progressed = false;
     for (const n of nodeMap.values()) {
       if (done(n.status) || n.status === "running") continue;
@@ -662,7 +668,13 @@ async function executeRun(
       await Promise.race(inFlight);
       continue;
     }
-    if (!progressed) break;
+    if (!progressed) {
+      if (hasReadyCrossRelation()) {
+        await flushReadyCrossRelations();
+        continue;
+      }
+      break;
+    }
   }
   if (inFlight.size > 0) await Promise.allSettled([...inFlight]);
   await flushReadyCrossRelations();
