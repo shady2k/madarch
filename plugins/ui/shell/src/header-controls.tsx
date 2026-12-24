@@ -68,9 +68,9 @@ function FillAction({ context }: { readonly context: UiComponentContext }): Reac
   const Icon = context.component<UiIconProps>("ui.icon");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button href={href} size="sm" aria-label={t("fill-action")}>
+    <Button href={href} size="sm" aria-label={t("fill-action")} className="shell-action-compact">
       <Icon name="play" size={14} />
-      {t("fill-action")}
+      <span className="shell-action-label">{t("fill-action")}</span>
     </Button>
   );
 }

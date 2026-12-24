@@ -67,7 +67,7 @@ for (const width of [1440, 390]) {
         assert.equal(await page.evalJs("document.documentElement.scrollWidth <= innerWidth"), true);
         assert.equal(
           await page.evalJs(`getComputedStyle((${records}).closest('li')).gridTemplateColumns.split(' ').length`),
-          width > 700 ? 2 : 1,
+          width > 700 ? 5 : 2,
         );
         await page.evalJs(`(${records}).click()`);
         assert.equal(await page.evalJs("location.hash"), "#records");

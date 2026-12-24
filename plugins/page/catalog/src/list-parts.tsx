@@ -24,28 +24,30 @@ interface DirectoryProps {
 
 function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElement | null {
   if (entry.count === undefined) return null;
-  const count = t("record-count", { count: entry.count });
+  const count = String(entry.count);
   const href = entryHref(entry);
   const Button = context.component<UiButtonProps>("ui.button");
   return href ? (
-    <Button href={href} variant="link" size="content">
+    <Button
+      href={href}
+      variant="link"
+      size="content"
+      aria-label={t("open-count-records", { count: entry.count })}
+      title={t("open-count-records", { count: entry.count })}
+      className="tabular-nums"
+    >
       {count}
     </Button>
   ) : (
-    <span className="text-small text-secondary">{count}</span>
+    <span className="tabular-nums text-secondary">{count}</span>
   );
 }
 
-function entryMeta(context: UiComponentContext, entry: CatalogEntry): ReactElement {
+function entryPin(context: UiComponentContext, entry: CatalogEntry): ReactElement | null {
   const Pin = context.hasReactComponent?.("nav.sidebar.pin") ? context.component("nav.sidebar.pin") : undefined;
-  return (
-    <>
-      {entryCount(context, entry)}
-      {entry.queryHref && !entry.pageId && Pin ? (
-        <Pin operation={entry.listOp} view={DEFAULT_COLLECTION_VIEW} label={entry.label} />
-      ) : null}
-    </>
-  );
+  return entry.queryHref && !entry.pageId && Pin ? (
+    <Pin operation={entry.listOp} view={DEFAULT_COLLECTION_VIEW} label={entry.label} />
+  ) : null;
 }
 
 function directoryItem(
@@ -66,9 +68,10 @@ function directoryItem(
           onAbout: (trigger: HTMLButtonElement) => {
             p.onInspect(entry, trigger);
           },
-          meta: entryMeta(p.context, entry),
+          meta: entryCount(p.context, entry),
         }
       : {}),
+    ...(entry.enabled ? { pin: entryPin(p.context, entry) } : {}),
     ...(p.admin && plugin?.entity ? switchProps(plugin, entry.enabled, p.update.pending !== "", labels) : {}),
   };
 }
@@ -80,6 +83,7 @@ export function CatalogDirectory(p: DirectoryProps): ReactElement {
   return (
     <Directory
       groups={[{ id: "catalog", items: p.entries.map((entry) => directoryItem(p, entry, labels)) }]}
+      metaLabel={t("records")}
       onChange={(op, enabled) => {
         const entry = p.entries.find((item) => item.listOp === op);
         if (entry) p.update.change(entry.pluginId, enabled);

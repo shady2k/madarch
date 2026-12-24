@@ -71,6 +71,7 @@ async function readCatalogLayout(page: CdpPage) {
     toggleOnFilterRow: boolean;
     sideBySide: boolean;
     completeRows: number;
+    firstRowHeight: number;
     overflow: boolean;
     fonts: string[];
   }>(`(() => {
@@ -86,17 +87,43 @@ async function readCatalogLayout(page: CdpPage) {
     const toggleRect = toggle.getBoundingClientRect();
     const search = page.querySelector("input[type=search]").getBoundingClientRect();
     const font = (selector) => getComputedStyle(document.querySelector(selector)).fontFamily;
+    const completeRows = rows.filter((row) => {
+      const bounds = row.getBoundingClientRect();
+      return bounds.top >= top && bounds.bottom <= bottom;
+    }).length;
     return {
       menuVisible: area.height > 0,
       toggleVisible: toggleRect.height > 0,
       toggleOnFilterRow: toggleRect.height === 0 || Math.abs(toggleRect.top - search.top) <= 4,
-      sideBySide: Math.abs(area.top - first.top) < 24 && area.right < first.left,
-      completeRows: rows.filter((row) => {
-        const bounds = row.getBoundingClientRect();
-        return bounds.top >= top && bounds.bottom <= bottom;
-      }).length,
+      sideBySide: Math.abs(area.top - first.top) < 60 && area.right < first.left,
+      completeRows,
+      firstRowHeight: Math.round(first.height),
       overflow: document.documentElement.scrollWidth > innerWidth,
       fonts: [".cat-page h1", ".cat-page li a", ".cat-page input"].map(font),
+    };
+  })()`);
+}
+
+async function readMobileRowLayout(page: CdpPage) {
+  return page.evalJs<{
+    toggleBesideTitle: boolean;
+    descriptionBelowTitle: boolean;
+    metaBelowDescription: boolean;
+    pinBelowDescription: boolean;
+  }>(`(() => {
+    const row = document.querySelector("[data-testid^='catalog-row-']");
+    const box = (el) => (el ? el.getBoundingClientRect() : null);
+    const title = box(row.children[0]);
+    const toggleBtn = box(row.querySelector("[role='switch']"));
+    const description = box(row.querySelector("p"));
+    const meta = box(row.children[2]);
+    const pin = box(row.children[3]);
+    const below = (el, base) => Boolean(el && base && el.top >= base.bottom - 1);
+    return {
+      toggleBesideTitle: Boolean(title && toggleBtn && toggleBtn.left >= title.right && Math.abs(toggleBtn.top - title.top) < 12),
+      descriptionBelowTitle: below(description, title),
+      metaBelowDescription: below(meta, description),
+      pinBelowDescription: below(pin, description),
     };
   })()`);
 }
@@ -113,6 +140,17 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
   assert.match(layout.fonts[0] ?? "", /system-ui/, `${String(width)}px: catalog heading font`);
   assert.equal(new Set(layout.fonts).size, 1, `${String(width)}px: catalog typography ${layout.fonts.join(" / ")}`);
   assert.ok(layout.completeRows > 0, "expected at least one visible catalog row");
+  if (width === 1440 && height === 900) {
+    assert.equal(layout.firstRowHeight, 53, "1440×900: target catalog row height");
+    assert.equal(layout.completeRows, 11, "1440×900: full catalog rows visible");
+  }
+  if (width === 390) {
+    const mobile = await readMobileRowLayout(page);
+    assert.equal(mobile.toggleBesideTitle, true, "390px: switch stays beside the title");
+    assert.equal(mobile.descriptionBelowTitle, true, "390px: description sits below the title");
+    assert.equal(mobile.metaBelowDescription, true, "390px: count sits below the description");
+    assert.equal(mobile.pinBelowDescription, true, "390px: pin sits below the description");
+  }
 }
 
 async function verifyFilterPersistence(page: CdpPage): Promise<void> {
@@ -199,6 +237,27 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   await verifyFilterPersistence(page);
 }
 
+async function assertMobileHeaderLayout(page: CdpPage): Promise<void> {
+  const header = await page.evalJs<{ ok: boolean; boxes: number[][] }>(`(() => {
+    const rect = (selector) => {
+      const el = document.querySelector(selector);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)];
+    };
+    const boxes = [
+      rect(".shell-brand"),
+      rect("[data-testid='phone-menu']"),
+      rect(".ui-space-switcher"),
+      rect("[data-testid='search-toggle']"),
+      rect(".shell-actions"),
+    ];
+    const ok = boxes.every((b, i) => b && b[0] >= 0 && b[1] <= innerWidth && (i === 0 || (boxes[i - 1] && boxes[i - 1][1] <= b[0])));
+    return { ok, boxes };
+  })()`);
+  assert.equal(header.ok, true, `390px: header controls must not overlap: ${JSON.stringify(header.boxes)}`);
+}
+
 async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   await page.navigate("about:blank");
   await page.setViewport(390, 844);
@@ -214,6 +273,7 @@ async function verifyMobileCatalog(page: CdpPage, url: string): Promise<void> {
   );
   assert.equal(overflow, false, "mobile #catalog must not overflow horizontally");
   await assertCatalogLayout(page, 390, 844);
+  await assertMobileHeaderLayout(page);
   const mark = await page.evalJs<string>(`document.querySelector("[data-testid='nav-brand-mark']")?.textContent || ""`);
   assert.equal(mark, "m·");
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-requirement']"))`);
