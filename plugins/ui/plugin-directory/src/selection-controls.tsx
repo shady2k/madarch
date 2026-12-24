@@ -70,35 +70,63 @@ type ResultProps = {
   readonly groups: UiPluginDirectoryProps["groups"];
   readonly selectedSet: ReadonlySet<string>;
   readonly onToggle?: ((id: string) => void) | undefined;
+  readonly onSelectGroup?: ((ids: readonly string[], selected: boolean) => void) | undefined;
   readonly disabled: boolean;
   readonly emptyMessage: string;
 };
+const GROUP_TITLE_CLASS =
+  "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-sans)] text-[length:var(--fs-h3)] leading-[var(--fs-h3-line)]";
 function SelectionGroup({
   context,
   group,
   selectedSet,
   onToggle,
+  onSelectGroup,
   disabled,
 }: Omit<ResultProps, "groups" | "emptyMessage"> & {
   readonly group: UiPluginDirectoryProps["groups"][number];
 }): ReactElement {
   const Card = context.component("ui.card");
+  const Input = context.component<UiInputProps>("ui.input");
+  const ids = group.items.map((item) => item.id);
+  const selectedCount = ids.filter((id) => selectedSet.has(id)).length;
+  const allSelected = ids.length > 0 && selectedCount === ids.length;
+  const partial = selectedCount > 0 && !allSelected;
+  const title = group.title ?? group.id;
   return (
     <Card
-      {...(group.title ? { title: group.title } : {})}
       content={
-        <ul className="m-0 list-none divide-y divide-line p-0">
-          {group.items.map((item) => (
-            <SelectionRow
-              key={item.id}
-              context={context}
-              item={item}
-              checked={selectedSet.has(item.id)}
-              onToggle={onToggle}
-              disabled={disabled}
+        <div className="grid min-w-0 gap-2">
+          <div className="flex min-w-0 items-center gap-2.5 border-b border-line pb-2.5">
+            <Input
+              type="checkbox"
+              className="shrink-0"
+              checked={allSelected}
+              ref={(element) => {
+                if (element) element.indeterminate = partial;
+              }}
+              disabled={disabled || ids.length === 0}
+              aria-label={allSelected ? t("clear-group", { group: title }) : t("select-group", { group: title })}
+              data-testid={`plugin-directory-group-${group.id}`}
+              onChange={() => {
+                onSelectGroup?.(ids, !allSelected);
+              }}
             />
-          ))}
-        </ul>
+            {group.title ? <h3 className={GROUP_TITLE_CLASS}>{group.title}</h3> : null}
+          </div>
+          <ul className="m-0 list-none divide-y divide-line p-0">
+            {group.items.map((item) => (
+              <SelectionRow
+                key={item.id}
+                context={context}
+                item={item}
+                checked={selectedSet.has(item.id)}
+                onToggle={onToggle}
+                disabled={disabled}
+              />
+            ))}
+          </ul>
+        </div>
       }
     />
   );
@@ -120,6 +148,7 @@ export function SelectionResults(props: ResultProps): ReactElement {
           group={group}
           selectedSet={props.selectedSet}
           onToggle={props.onToggle}
+          onSelectGroup={props.onSelectGroup}
           disabled={props.disabled}
         />
       ))}

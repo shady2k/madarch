@@ -3,6 +3,8 @@
   "empty": "Нет плагинов для отображения.",
   "search": "Поиск типов",
   "select-all": "Выбрать все",
+  "select-group": "Выбрать все: {{group}}",
+  "clear-group": "Снять выбор: {{group}}",
   "clear-selection": "Снять выбор",
   "selected-count": "Выбрано {{selected}} из {{total}}",
   "no-match": "Подходящих типов нет."

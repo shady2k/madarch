@@ -70,6 +70,11 @@ function SelectionFixture({ disabled = false, initial = [] }: { disabled?: boole
         onSelectAll: (ids) => {
           setSelected((current) => [...new Set([...current, ...ids])]);
         },
+        onSelectGroup: (ids, select) => {
+          setSelected((current) =>
+            select ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id)),
+          );
+        },
         onClearSelection: () => {
           setSelected([]);
         },
@@ -123,7 +128,9 @@ function checkToggles(host: HTMLElement) {
     alpha?.click();
   });
   expect(host.textContent).toContain("0 of 3 selected");
-  const boxes = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const boxes = [
+    ...host.querySelectorAll<HTMLInputElement>('li[data-testid^="plugin-directory-item-"] input[type="checkbox"]'),
+  ];
   act(() => {
     boxes.forEach((box) => {
       box.click();
@@ -159,15 +166,62 @@ test("selection mode searches, counts, selects all, clears, and toggles without 
     host.remove();
   }
 });
+test("selection mode selects and clears a whole group with an indeterminate state that follows search", () => {
+  const { host, root } = renderSelection();
+  try {
+    const core = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]');
+    const extra = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-extra"]');
+    const alpha = host.querySelector<HTMLInputElement>('input[aria-label="Alpha type"]');
+    expect(core?.checked).toBe(false);
+    expect(core?.indeterminate).toBe(false);
+    act(() => {
+      core?.click();
+    });
+    expect(host.textContent).toContain("2 of 3 selected");
+    expect(core?.checked).toBe(true);
+    expect(core?.indeterminate).toBe(false);
+    expect(extra?.checked).toBe(false);
+    act(() => {
+      alpha?.click();
+    });
+    expect(host.textContent).toContain("1 of 3 selected");
+    expect(core?.checked).toBe(false);
+    expect(core?.indeterminate).toBe(true);
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]');
+    if (search) setValue(search, "beta");
+    expect(host.textContent).not.toContain("Alpha type");
+    const filteredCore = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]');
+    expect(filteredCore?.checked).toBe(false);
+    expect(filteredCore?.indeterminate).toBe(false);
+    act(() => {
+      filteredCore?.click();
+    });
+    expect(host.textContent).toContain("2 of 3 selected");
+    act(() => {
+      filteredCore?.click();
+    });
+    expect(host.textContent).toContain("1 of 3 selected");
+    if (search) setValue(search, "");
+    expect(host.textContent).toContain("Alpha type");
+    expect(host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]')?.indeterminate).toBe(true);
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  }
+});
 test("selection mode passes disabled to search, actions, and type toggles", () => {
   const { host, root } = renderSelection({ disabled: true, initial: ["alpha"] });
   try {
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     const alpha = host.querySelector<HTMLInputElement>('input[aria-label="Alpha type"]');
+    const group = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-core"]');
     const selectAll = findButton(host, "Select all");
     const clear = findButton(host, "Clear selection");
     expect(search?.disabled).toBe(true);
     expect(alpha?.disabled).toBe(true);
+    expect(group?.disabled).toBe(true);
     expect(selectAll?.disabled).toBe(true);
     expect(clear?.disabled).toBe(true);
     act(() => {

@@ -49,6 +49,8 @@ export interface UiPluginDirectoryProps {
   readonly selected?: readonly string[];
   readonly onToggle?: (id: string) => void;
   readonly onSelectAll?: (ids: readonly string[]) => void;
+  /** Select or clear every visible item of one group. */
+  readonly onSelectGroup?: (ids: readonly string[], selected: boolean) => void;
   readonly onClearSelection?: () => void;
   readonly onChange?: (id: string, enabled: boolean) => void;
   readonly controls?: unknown;

@@ -4,6 +4,7 @@ import type { OperationDescriptor } from "../packages/contracts/operations/src/i
 import type {
   UiChoiceMenuProps,
   UiComponentContext,
+  UiNavPage,
   UiReactComponentProps,
 } from "../packages/contracts/ui/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
@@ -96,6 +97,22 @@ const kindOp: OperationDescriptor = {
     },
   },
 };
+const adrOp: OperationDescriptor = {
+  name: "adr.list",
+  owner: "adr",
+  description: "List ADRs",
+  entityKind: "adr",
+  locales: { en: { title: "List ADRs" }, ru: { title: "Список ADR" } },
+  collection: {
+    space: "RAW_SPACE",
+    label: "ADRs",
+    columns: [],
+    locales: {
+      en: { label: "ADRs", description: "Architecture decisions", space: "Entities" },
+      ru: { label: "ADR", description: "Архитектурные решения", space: "Сущности" },
+    },
+  },
+};
 const ops: OperationDescriptor[] = [
   { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
   { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
@@ -106,7 +123,23 @@ const ops: OperationDescriptor[] = [
   { name: "workspace.current", owner: "workspace", description: "Workspace" },
   fillOp,
   kindOp,
+  adrOp,
 ];
+const catalogPage: UiNavPage = {
+  pageId: "catalog",
+  href: "#/catalog",
+  page: {
+    id: "catalog",
+    route: { prefix: "catalog" },
+    nodes: [
+      {
+        componentId: "page.catalog",
+        instanceId: "catalog-main",
+        props: { catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog },
+      },
+    ],
+  },
+};
 export function makeRule(trigger: unknown, name = "Fill from sources", ruleId = "fill-from-sources") {
   return { ruleId, revision: "r1", name, enabled: true, trigger, operation: "fill.run" };
 }
@@ -115,6 +148,7 @@ export function makeContext(route: string[], invoke: UiComponentContext["invoke"
     component: lookup,
     operations: ops,
     props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
+    pages: [catalogPage],
     componentId: "page.automations",
     instanceId: "automations-test",
     renderBlock: () => document.createElement("div"),

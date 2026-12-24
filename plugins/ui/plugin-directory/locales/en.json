@@ -3,6 +3,8 @@
   "empty": "No plugins to show.",
   "search": "Search types",
   "select-all": "Select all",
+  "select-group": "Select all: {{group}}",
+  "clear-group": "Clear: {{group}}",
   "clear-selection": "Clear selection",
   "selected-count": "{{selected}} of {{total}} selected",
   "no-match": "No matching types."

@@ -57,7 +57,9 @@ async function assertRunForm(host: HTMLElement) {
   assert.ok(kindBox);
   const order = [...(submit.closest("form")?.querySelectorAll('button[type="submit"], input[type="checkbox"]') ?? [])];
   assert.equal(order[0], submit);
-  assert.match(host.textContent, /Entities/);
+  assert.match(host.textContent, /Tasks/);
+  assert.match(host.textContent, /R&D/);
+  assert.doesNotMatch(host.textContent, /Entities|Сущности/);
   assert.doesNotMatch(host.textContent, /RAW_SPACE/);
   assert.equal(host.querySelector('input[type="text"]'), null);
 }
@@ -110,6 +112,47 @@ void test("typed workflow route splits the clean run form and workflow settings"
     settings.remove();
   }
 });
+void test("typed run form groups entity types by catalog area and selects a category", async () => {
+  const calls: { op: string; input: unknown }[] = [];
+  const invoke = repliesInvoke(
+    {
+      "connections.list": { items: [] },
+      "automation.rule.list": { items: [makeRule({ manual: true })] },
+      "automation.run.list": { items: [] },
+      "automation.run.start": { outcome: "committed" },
+    },
+    calls,
+  );
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "run"], invoke));
+  try {
+    await flush();
+    const tasksGroup = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-tasks"]');
+    const rndGroup = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-rnd"]');
+    assert.ok(tasksGroup);
+    assert.ok(rndGroup);
+    assert.equal(tasksGroup.checked, true);
+    assert.equal(rndGroup.checked, true);
+    assert.match(host.textContent, /R&D/);
+    await SharedReact.act(async () => {
+      rndGroup.click();
+      await Promise.resolve();
+    });
+    assert.equal(rndGroup.checked, false);
+    const adr = host.querySelector<HTMLInputElement>('input[aria-label="ADRs"]');
+    assert.equal(adr?.checked, false);
+    const task = host.querySelector<HTMLInputElement>('input[aria-label="Tasks"]');
+    assert.equal(task?.checked, true);
+    await SharedReact.act(async () => {
+      rndGroup.click();
+      await Promise.resolve();
+    });
+    assert.equal(rndGroup.checked, true);
+    assert.equal(host.querySelector<HTMLInputElement>('input[aria-label="ADRs"]')?.checked, true);
+  } finally {
+    host.remove();
+  }
+});
+
 void test("typed run form disables the type catalog when the rule is paused", async () => {
   const invoke = repliesInvoke({
     "connections.list": { items: [] },
@@ -122,6 +165,8 @@ void test("typed run form disables the type catalog when the rule is paused", as
     const kindBox = host.querySelector<HTMLInputElement>('input[aria-label="Tasks"]');
     assert.ok(kindBox);
     assert.equal(kindBox.disabled, true);
+    const group = host.querySelector<HTMLInputElement>('[data-testid="plugin-directory-group-tasks"]');
+    assert.equal(group?.disabled, true);
     const selectAll = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent === "Select all",
     );

@@ -212,6 +212,7 @@ export type {
   UiViewToolsProps,
 } from "./collection-view.ts";
 export { DEFAULT_COLLECTION_VIEW, navigationViewHref, navigationViewLabel, readNavigationViews } from "./navigation.ts";
+export { catalogAreaOf, readCatalogConfig, type UiCatalogArea, type UiCatalogConfig, type UiCatalogPlacement } from "./catalog.ts";
 export type {
   UiNavigationPinScope,
   UiNavigationStorage,

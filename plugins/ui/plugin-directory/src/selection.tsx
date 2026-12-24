@@ -22,6 +22,21 @@ function selectionHandlers(
       }
       for (const id of visibleIds) if (!selectedSet.has(id)) input.onToggle?.(id);
     },
+    selectGroup: (ids: readonly string[], select: boolean) => {
+      if (input.onSelectGroup) {
+        input.onSelectGroup(ids, select);
+        return;
+      }
+      if (select) {
+        if (input.onSelectAll) {
+          input.onSelectAll(ids);
+          return;
+        }
+        for (const id of ids) if (!selectedSet.has(id)) input.onToggle?.(id);
+        return;
+      }
+      for (const id of ids) if (selectedSet.has(id)) input.onToggle?.(id);
+    },
     clear: () => {
       if (input.onClearSelection) {
         input.onClearSelection();
@@ -63,6 +78,7 @@ export function SelectionDirectory({
         groups={shown}
         selectedSet={selectedSet}
         onToggle={input.onToggle}
+        onSelectGroup={handlers.selectGroup}
         disabled={disabled}
         emptyMessage={input.emptyMessage ?? t("no-match")}
       />
