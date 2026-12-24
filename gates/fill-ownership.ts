@@ -4,6 +4,7 @@ import { isMutableReference, literalStrings, resolveSymbol, valueParts } from ".
 import { memberOwner } from "./fill-di.ts";
 
 const metadataFile = /^plugins\/entity\/[^/]+\/src\/(schema|spec|index)\.ts$/;
+const relationFile = /^plugins\/entity\/[^/]+\/src\/(schema|spec|index|store)\.ts$/;
 const entityEntry = /^plugins\/entity\/[^/]+\/src\/index\.ts$/;
 const namespaced = /^[\w-]+(?:\.[\w-]+)+$/;
 
@@ -36,7 +37,7 @@ function metadataKinds(checker: ts.TypeChecker, type: ts.Type, name: string): st
 export function collectRelations(program: ts.Program, root: string): Set<string> {
   const relations = new Set<string>();
   for (const sf of program.getSourceFiles()) {
-    if (!metadataFile.test(path.relative(root, sf.fileName))) continue;
+    if (!relationFile.test(path.relative(root, sf.fileName))) continue;
     const visit = (node: ts.Node): void => {
       if (ts.isPropertyAssignment(node) && /^(relationType|in|out|relationTypes)$/.test(node.name.getText()))
         collectRelationValues(node.initializer, relations);
@@ -46,12 +47,25 @@ export function collectRelations(program: ts.Program, root: string): Set<string>
   }
   return relations;
 }
+function unwrapRelationNode(node: ts.Node): ts.Node | undefined {
+  if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) {
+    return node.expression;
+  }
+  if (ts.isCallExpression(node) && node.expression.getText() === "Object.freeze") return node.arguments[0];
+  return undefined;
+}
 function collectRelationValues(node: ts.Node, relations: Set<string>): void {
-  if (ts.isStringLiteralLike(node) && namespaced.test(node.text)) relations.add(node.text);
-  if (ts.isArrayLiteralExpression(node))
-    node.elements.forEach((element) => {
-      collectRelationValues(element, relations);
+  const inner = unwrapRelationNode(node);
+  if (inner) {
+    collectRelationValues(inner, relations);
+    return;
+  }
+  if (ts.isStringLiteralLike(node) && node.text.length > 0) relations.add(node.text);
+  if (ts.isArrayLiteralExpression(node)) {
+    node.elements.forEach((el) => {
+      collectRelationValues(el, relations);
     });
+  }
 }
 function publicOwnerExport(checker: ts.TypeChecker, root: string, candidate: ts.Node): boolean {
   const symbol = resolveSymbol(checker, candidate);

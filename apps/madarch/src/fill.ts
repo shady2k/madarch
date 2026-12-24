@@ -13,11 +13,14 @@ import { type FillProducer, fill } from "@madarch/contract-fill";
 import { join } from "node:path";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
+  ADR_MATCH_RULES,
   DB_SCHEMA_KINDS,
+  DB_SCHEMA_RELATIONS,
   MARKDOWN_KINDS,
+  MARKDOWN_RELATIONS,
   REPO_KINDS,
-  moduleFolderRelation,
-  writesTableRelation,
+  REPO_RELATIONS,
+  documentKindRules,
 } from "./fill-kinds.ts";
 
 const FILL_AGENT_AI = aiFor("fill.agent");
@@ -25,13 +28,23 @@ const FILL_EXTRACTORS = [
   {
     id: "repo",
     token: fillRepo,
-    create: () => createFillRepo({ kinds: REPO_KINDS, relations: { moduleFolder: moduleFolderRelation } }),
+    create: () => createFillRepo({ kinds: REPO_KINDS, relations: REPO_RELATIONS }),
   },
-  { id: "markdown", token: fillMarkdown, create: () => createFillMarkdown({ kinds: MARKDOWN_KINDS }) },
+  {
+    id: "markdown",
+    token: fillMarkdown,
+    create: () =>
+      createFillMarkdown({
+        kinds: MARKDOWN_KINDS,
+        relations: MARKDOWN_RELATIONS,
+        adrRules: ADR_MATCH_RULES,
+        docKindRules: documentKindRules,
+      }),
+  },
   {
     id: "db-schema",
     token: fillDbSchema,
-    create: () => createFillDbSchema({ kinds: DB_SCHEMA_KINDS, relations: { writesTable: writesTableRelation } }),
+    create: () => createFillDbSchema({ kinds: DB_SCHEMA_KINDS, relations: DB_SCHEMA_RELATIONS }),
   },
 ];
 

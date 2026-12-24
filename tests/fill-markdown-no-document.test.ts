@@ -16,12 +16,7 @@ import {
   entityGlossaryTerm,
   glossaryTermKind,
 } from "../plugins/entity/glossary-term/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
 import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
 import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
@@ -47,10 +42,15 @@ const RK = {
   account: accountKind,
   commit: commitKind,
 };
+import {
+  ADR_MATCH_RULES,
+  MARKDOWN_RELATIONS,
+  REPO_RELATIONS,
+  documentKindRules,
+} from "../apps/madarch/src/fill-kinds.ts";
 const MK = {
   document: documentKind,
   adr: adrKind,
-  term: glossaryTermKind,
   file: fileKind,
   repository: repositoryKind,
 };
@@ -110,8 +110,13 @@ function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
         providers: act.map(([p, token]) => ({ token, owner: p, prefix: p })),
         allowRegistration: true,
       }),
-      createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
-      createFillMarkdown({ kinds: MK }),
+      createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
+      createFillMarkdown({
+        kinds: MK,
+        relations: MARKDOWN_RELATIONS,
+        adrRules: ADR_MATCH_RULES,
+        docKindRules: documentKindRules,
+      }),
       createFill({
         resolveSource: resolveFixtureSource,
         producerTokens: [fillRepo, fillMarkdown],
@@ -185,19 +190,18 @@ const brokenProducer = (): FillProducer => ({
     }),
 });
 
-void test("markdown fill without document or file attaches direct source evidence to ADR and terms", async () => {
+void test("markdown fill without document or file attaches direct source evidence to ADR and emits no terms", async () => {
   const { res, items, sha } = await runCase(["adr", "glossary-term"], ["markdown"], "no-doc");
   assert.deepEqual(
     [res.outcome, res.value.status, res.value.skippedKinds, res.value.problems],
     ["committed", "completed", [], []],
   );
   assert.ok(!items.some((i) => i.kind === "node" && i.value.entityType === "document"));
+  assert.ok(!items.some((i) => i.kind === "node" && i.value.entityType === "glossary-term"));
   const adrEv = evOf(items.find((i) => i.kind === "node" && i.value.entityType === "adr"));
-  const termEv = evOf(items.find((i) => i.kind === "node" && i.value.entityType === "glossary-term"));
   assert.deepEqual([adrEv?.path, adrEv?.commitSha, adrEv?.lineStart], ["docs/adr/adr-0001.md", sha, 1]);
-  assert.deepEqual([termEv?.path, termEv?.commitSha, termEv?.lineStart], ["docs/glossary.md", sha, 3]);
 });
-void test("markdown fill without document links ADR and terms directly to file when enabled", async () => {
+void test("markdown fill without document links ADR directly to file when enabled and emits no terms", async () => {
   const only = [
     "repository",
     "directory",
@@ -216,16 +220,13 @@ void test("markdown fill without document links ADR and terms directly to file w
     ["committed", "completed", [], []],
   );
   assert.ok(!items.some((i) => i.kind === "node" && i.value.entityType === "document"));
+  assert.ok(!items.some((i) => i.kind === "node" && i.value.entityType === "glossary-term"));
   assert.equal(
     evOf(items.find((i) => i.kind === "edge" && i.value.relationType === "describes"))?.path,
     "docs/adr/adr-0001.md",
   );
-  assert.equal(
-    evOf(items.find((i) => i.kind === "edge" && i.value.relationType === "defines"))?.path,
-    "docs/glossary.md",
-  );
 });
-void test("markdown fill with document enabled keeps document entities and relations", async () => {
+void test("markdown fill with document enabled keeps document entities and relations without terms", async () => {
   const { res, items } = await runCase(["document", "adr", "glossary-term"], ["markdown"], "with-doc");
   assert.deepEqual(
     [res.outcome, res.value.status, res.value.skippedKinds, res.value.problems],
@@ -233,7 +234,7 @@ void test("markdown fill with document enabled keeps document entities and relat
   );
   assert.ok(items.some((i) => i.kind === "node" && i.value.entityType === "document"));
   assert.ok(items.some((i) => i.kind === "edge" && i.value.relationType === "documents"));
-  assert.ok(items.some((i) => i.kind === "edge" && i.value.relationType === "defines"));
+  assert.ok(!items.some((i) => i.kind === "node" && i.value.entityType === "glossary-term"));
 });
 void test("fill executor explicitly reports skipped entity kinds and broken deterministic relations", async () => {
   const { res } = await runCase(["glossary-term"], ["broken"], "broken-rel", [brokenProducer()]);

@@ -5,6 +5,33 @@ import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type Entit
 import { assertAllowedKeys, checkEntityId, optEnum, optString, reqString, type JsonRecord } from "./validators.ts";
 export const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
 export type AdrStatus = (typeof ADR_STATUSES)[number];
+export const ADR_MATCH_RULES = Object.freeze({
+  statuses: ADR_STATUSES,
+  defaultStatus: "proposed" as AdrStatus,
+  defaultTags: Object.freeze(["adr"] as const),
+  frontmatterKinds: Object.freeze(["adr"] as const),
+  pathPattern: /(^|\/)(adrs?|decisions)\/|\badr-\d+/i,
+  idPattern: /(?:^|\/)adr[-_ ]?(\d+)\.(?:md|mdx)$/i,
+  titlePrefixPattern: /^ADR[- ]\d+/i,
+  statusLinePattern: /^\s*\*\*\s*(?:статус|status)\s*:?\s*(?:\*\*)?\s*:?\s*([\p{L}-]+)/iu,
+  statusAliases: Object.freeze<Readonly<Record<string, AdrStatus>>>({
+    accepted: "accepted",
+    принято: "accepted",
+    proposed: "proposed",
+    предложено: "proposed",
+    superseded: "superseded",
+    заменено: "superseded",
+    deprecated: "deprecated",
+    устарело: "deprecated",
+    rejected: "rejected",
+    отклонено: "rejected",
+  }),
+  sectionPatterns: Object.freeze({
+    context: /^(context|контекст|problem|проблема)/i,
+    decision: /^(decision|решение)/i,
+    consequences: /^(consequences|последствия|trade-?offs)/i,
+  }),
+});
 export interface AdrEntity extends EntityBase {
   readonly entityType: "adr";
   readonly status: AdrStatus;

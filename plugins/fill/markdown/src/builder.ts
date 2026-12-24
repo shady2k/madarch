@@ -1,17 +1,29 @@
 import type * as F from "@madarch/contract-fill";
 import { makeEvidence, type MarkdownFile, type MarkdownRepo } from "./files.ts";
-import { parseMarkdown, type ParsedMarkdown, type ParsedSection } from "./parse.ts";
+import { parseMarkdown, type MarkdownAdrRules, type ParsedMarkdown, type ParsedSection } from "./parse.ts";
+
+export type { MarkdownAdrRules };
 
 const PRODUCER_ID = "markdown";
 export interface MarkdownKinds {
   readonly document?: string;
   readonly adr: string;
-  readonly term: string;
   readonly file?: string;
   readonly repository?: string;
 }
-const DOC_KINDS = new Set(["overview", "guide", "runbook", "note"]);
-const ADR_STATUSES = new Set(["proposed", "accepted", "superseded", "deprecated", "rejected"]);
+export interface MarkdownRelations {
+  readonly documents: string;
+  readonly describes: string;
+}
+export interface MarkdownDocKindRules {
+  readonly kinds: readonly string[];
+  readonly defaultKind: string;
+  readonly patterns: readonly { readonly kind: string; readonly pattern: RegExp }[];
+}
+export interface MarkdownBuildOptions {
+  readonly adrRules?: MarkdownAdrRules | undefined;
+  readonly docKindRules?: MarkdownDocKindRules | undefined;
+}
 const MAX_CONTENT_LEN = 16000;
 interface SourceAnchor {
   readonly ref: string;
@@ -22,6 +34,9 @@ interface SourceAnchor {
 }
 interface BuildCtx {
   readonly kinds: MarkdownKinds;
+  readonly relations: MarkdownRelations;
+  readonly adrRules?: MarkdownAdrRules | undefined;
+  readonly docKindRules?: MarkdownDocKindRules | undefined;
   readonly repo: MarkdownRepo;
   readonly validFrom: string;
   readonly verifiedAt: string;
@@ -30,11 +45,6 @@ interface BuildCtx {
   readonly seenRelations: Set<string>;
 }
 const refFor = (kind: string, ...parts: readonly string[]): string => `${kind}:${parts.join(":")}`;
-const slug = (text: string): string =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9а-яё]+/gi, "-")
-    .replace(/^-+|-+$/g, "") || "item";
 const docAvailable = (ctx: BuildCtx): string | undefined =>
   ctx.kinds.document && (!ctx.availableKinds || ctx.availableKinds.has(ctx.kinds.document))
     ? ctx.kinds.document
@@ -46,22 +56,27 @@ function fileAnchor(ctx: BuildCtx, file: MarkdownFile): SourceAnchor | undefined
   return {
     ref: refFor(fk, ctx.repo.sourceName, file.path),
     kind: fk,
-    adrRelation: "describes",
+    adrRelation: ctx.relations.describes,
     where: { path: file.path },
     owner,
   };
 }
-function docKindOf(relPath: string, frontmatter: Readonly<Record<string, string>>): string {
+function docKindOf(
+  relPath: string,
+  frontmatter: Readonly<Record<string, string>>,
+  rules?: MarkdownDocKindRules,
+): string | undefined {
+  if (!rules) return undefined;
+  const allowed = new Set(rules.kinds);
   const explicit = frontmatter.kind?.toLowerCase();
-  if (explicit && DOC_KINDS.has(explicit)) return explicit;
+  if (explicit && allowed.has(explicit)) return explicit;
   const lower = relPath.toLowerCase();
-  if (/(readme|overview|index)\.(md|mdx)$/.test(lower)) return "overview";
-  if (/(runbook|ops|incident)/.test(lower)) return "runbook";
-  return /(guide|docs\/|contributing)/.test(lower) ? "guide" : "note";
+  return rules.patterns.find((entry) => entry.pattern.test(lower))?.kind ?? rules.defaultKind;
 }
-const adrStatusOf = (raw?: string): string => {
+const adrStatusOf = (rules: MarkdownAdrRules, raw?: string): string => {
+  const allowed = new Set(rules.statuses);
   const v = raw?.trim().toLowerCase() ?? "";
-  return ADR_STATUSES.has(v) ? v : "proposed";
+  return allowed.has(v) ? v : rules.defaultStatus;
 };
 const sectionBody = (sections: readonly ParsedSection[], pattern: RegExp): string | undefined =>
   sections.find((s) => pattern.test(s.heading))?.body.trim() || undefined;
@@ -113,10 +128,11 @@ function addDocument(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, 
   const identifier = parsed.frontmatter.identifier ?? file.path.replace(/\.(md|mdx)$/i, "");
   const ref = refFor(docKind, identifier);
   const content = parsed.body.length > MAX_CONTENT_LEN ? parsed.body.slice(0, MAX_CONTENT_LEN) : parsed.body;
+  const kind = docKindOf(file.path, parsed.frontmatter, ctx.docKindRules);
   const vals = {
     identifier,
     sourceLineStart: sourceLineStartOf(file, parsed),
-    kind: docKindOf(file.path, parsed.frontmatter),
+    ...(kind ? { kind } : {}),
     title: parsed.title,
     content,
     path: file.path,
@@ -124,7 +140,7 @@ function addDocument(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, 
     verifiedAt: ctx.verifiedAt,
   };
   addEntity(ctx, docKind, ref, vals, evFor(ctx, file));
-  return { ref, kind: docKind, adrRelation: "documents" };
+  return { ref, kind: docKind, adrRelation: ctx.relations.documents };
 }
 const linkAdr = (ctx: BuildCtx, a: SourceAnchor | undefined, adrRef: string, ev: F.FillEvidence): void => {
   if (a) addRelation(ctx, a.adrRelation, a, adrRef, ctx.kinds.adr, ev);
@@ -133,50 +149,58 @@ function adrIdentifierOf(parsed: ParsedMarkdown, file: MarkdownFile): string {
   const fallback = file.path.replace(/\.(md|mdx)$/i, "");
   return parsed.identifier ?? parsed.frontmatter.identifier ?? fallback;
 }
-function adrStatusOfParsed(parsed: ParsedMarkdown): string {
-  return adrStatusOf(parsed.status ?? parsed.frontmatter.status);
+function adrStatusOfParsed(parsed: ParsedMarkdown, rules: MarkdownAdrRules): string {
+  return adrStatusOf(rules, parsed.status ?? parsed.frontmatter.status);
 }
-function addAdr(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, anchor?: SourceAnchor): void {
+function addAdr(
+  ctx: BuildCtx,
+  file: MarkdownFile,
+  parsed: ParsedMarkdown,
+  rules: MarkdownAdrRules,
+  anchor?: SourceAnchor,
+): void {
   const identifier = adrIdentifierOf(parsed, file);
   const [adrRef, ev] = [refFor(ctx.kinds.adr, identifier), evFor(ctx, file)];
   const fallback = parsed.body.split(/\n\s*\n/)[0]?.trim() || parsed.title;
   const vals = {
     identifier,
     title: parsed.title,
-    status: adrStatusOfParsed(parsed),
-    context: sectionBody(parsed.sections, /^(context|контекст|problem|проблема)/i) ?? fallback,
-    decision: sectionBody(parsed.sections, /^(decision|решение)/i) ?? fallback,
-    consequences: sectionBody(parsed.sections, /^(consequences|последствия|trade-?offs)/i) ?? "",
+    status: adrStatusOfParsed(parsed, rules),
+    context: sectionBody(parsed.sections, rules.sectionPatterns.context) ?? fallback,
+    decision: sectionBody(parsed.sections, rules.sectionPatterns.decision) ?? fallback,
+    consequences: sectionBody(parsed.sections, rules.sectionPatterns.consequences) ?? "",
     date: parsed.frontmatter.date ?? ctx.verifiedAt.slice(0, 10),
-    tags: ["adr"],
+    tags: [...rules.defaultTags],
   };
   addEntity(ctx, ctx.kinds.adr, adrRef, vals, ev);
   linkAdr(ctx, anchor, adrRef, ev);
 }
-function addGlossary(ctx: BuildCtx, file: MarkdownFile, parsed: ParsedMarkdown, anchor?: SourceAnchor): void {
-  for (const term of parsed.glossaryTerms) {
-    const identifier = slug(term.name);
-    const termRef = refFor(ctx.kinds.term, identifier);
-    const ev = evFor(ctx, file, term.lineStart, term.lineEnd);
-    const vals = { identifier, name: term.name, definition: term.definition, status: "active", context: file.path };
-    addEntity(ctx, ctx.kinds.term, termRef, vals, ev);
-    addRelation(ctx, "defines", anchor, termRef, ctx.kinds.term, ev);
-  }
-}
 export function buildMarkdownBatch(
   repo: MarkdownRepo,
   kinds: MarkdownKinds,
+  relations: MarkdownRelations,
   validFrom: string,
   verifiedAt: string,
   availableKinds?: ReadonlySet<string>,
+  options?: MarkdownBuildOptions,
 ): F.FillBatch {
-  const ctx: BuildCtx = { kinds, repo, validFrom, verifiedAt, availableKinds, intents: [], seenRelations: new Set() };
+  const ctx: BuildCtx = {
+    kinds,
+    relations,
+    adrRules: options?.adrRules,
+    docKindRules: options?.docKindRules,
+    repo,
+    validFrom,
+    verifiedAt,
+    availableKinds,
+    intents: [],
+    seenRelations: new Set(),
+  };
   const docKind = docAvailable(ctx);
   for (const file of repo.files) {
-    const parsed = parseMarkdown(file.path, file.content);
+    const parsed = parseMarkdown(file.path, file.content, ctx.adrRules);
     const anchor = docKind ? addDocument(ctx, file, parsed, docKind) : fileAnchor(ctx, file);
-    if (parsed.isAdr) addAdr(ctx, file, parsed, anchor);
-    addGlossary(ctx, file, parsed, anchor);
+    if (parsed.isAdr && ctx.adrRules) addAdr(ctx, file, parsed, ctx.adrRules, anchor);
   }
   return { producerId: PRODUCER_ID, commitSha: repo.commitSha, intents: ctx.intents };
 }

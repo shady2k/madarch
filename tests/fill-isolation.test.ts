@@ -10,21 +10,17 @@ import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/s
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { DB_SCHEMA_RELATIONS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
 import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
 import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
 import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
-import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
@@ -118,8 +114,8 @@ function makeKernel() {
       createGraph(),
       ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
       fillOperations(host),
-      createFillRepo({ kinds: rk, relations: { moduleFolder: moduleFolderRelation } }),
-      createFillDbSchema({ kinds: dk, relations: { writesTable: writesTableRelation } }),
+      createFillRepo({ kinds: rk, relations: REPO_RELATIONS }),
+      createFillDbSchema({ kinds: dk, relations: DB_SCHEMA_RELATIONS }),
       createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),
     ],
     grants: fillGrants(tokens),

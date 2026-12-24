@@ -1,11 +1,10 @@
 import { accountKind } from "@madarch/plugin-account";
-import { commitKind } from "@madarch/plugin-commit";
-import { adrKind } from "@madarch/plugin-adr";
-import { databaseKind } from "@madarch/plugin-database";
+import { ADR_MATCH_RULES, adrKind } from "@madarch/plugin-adr";
+import { authoredByRelation, commitKind, commitRelation } from "@madarch/plugin-commit";
+import { databaseContainsRelation, databaseKind } from "@madarch/plugin-database";
 import { directoryKind } from "@madarch/plugin-directory";
-import { documentKind } from "@madarch/plugin-document";
-import { fileKind } from "@madarch/plugin-file";
-import { glossaryTermKind } from "@madarch/plugin-glossary-term";
+import { describesRelation, documentKind, documentKindRules, documentsRelation } from "@madarch/plugin-document";
+import { containsRelation, fileKind, importsRelation } from "@madarch/plugin-file";
 import { moduleFolderRelation, moduleKind } from "@madarch/plugin-module";
 import { repositoryKind } from "@madarch/plugin-repository";
 import { symbolKind } from "@madarch/plugin-symbol";
@@ -20,13 +19,27 @@ export const REPO_KINDS = {
   account: accountKind,
   commit: commitKind,
 };
+export const REPO_RELATIONS = {
+  moduleFolder: moduleFolderRelation,
+  contains: containsRelation,
+  imports: importsRelation,
+  authoredBy: authoredByRelation,
+  commit: commitRelation,
+};
 export const MARKDOWN_KINDS = {
   document: documentKind,
   adr: adrKind,
-  term: glossaryTermKind,
   file: fileKind,
   repository: repositoryKind,
 };
+export const MARKDOWN_RELATIONS = {
+  documents: documentsRelation,
+  describes: describesRelation,
+};
 export const DB_SCHEMA_KINDS = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
+export const DB_SCHEMA_RELATIONS = {
+  writesTable: writesTableRelation,
+  contains: databaseContainsRelation,
+};
 
-export { moduleFolderRelation, writesTableRelation };
+export { ADR_MATCH_RULES, documentKindRules, moduleFolderRelation, writesTableRelation };

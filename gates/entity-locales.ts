@@ -95,6 +95,77 @@ function declarations(source: ts.SourceFile | undefined): ts.VariableDeclaration
   );
 }
 
+const REL_LABEL_KEY = /^rel-(.+):(forward|inverse)$/;
+
+function checkOwnedRelationKeys(
+  allowed: ReadonlySet<string>,
+  dictionaries: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  dir: string,
+  out: Violation[],
+): void {
+  for (const [language, dict] of Object.entries(dictionaries)) {
+    for (const key of Object.keys(dict)) {
+      const match = REL_LABEL_KEY.exec(key);
+      if (!match?.[1]) continue;
+      const decoded = safeDecode(match[1]);
+      if (!allowed.has(match[1]) && !allowed.has(decoded)) {
+        add(
+          out,
+          "i18n/foreign-relation-label",
+          `${dir}/locales/${language}.json`,
+          1,
+          `Relation label does not belong to this entity schema: ${key}`,
+        );
+      }
+    }
+  }
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+export function checkForeignRelationLabels(plugins: ReadonlyMap<string, Dictionaries>, out: Violation[]): void {
+  for (const [dir, dictionaries] of plugins) {
+    if (dir.startsWith("plugins/entity/")) continue;
+    for (const [language, dict] of dictionaries) {
+      checkNonEntityDictionary(dir, language, dict, out);
+    }
+  }
+}
+
+function checkNonEntityDictionary(
+  dir: string,
+  language: string,
+  dict: Readonly<Record<string, unknown>>,
+  out: Violation[],
+): void {
+  for (const key of Object.keys(dict)) {
+    if (!REL_LABEL_KEY.test(key)) continue;
+    add(
+      out,
+      "i18n/foreign-relation-label",
+      `${dir}/locales/${language}.json`,
+      1,
+      `Relation label must live in the owning entity plugin: ${key}`,
+    );
+  }
+}
+
+function declaredRelations(schema: ts.Type, node: ts.Node, checker: ts.TypeChecker): Set<string> {
+  const { prop, read } = schemaReader(node, checker);
+  const relations = prop(schema, "relations");
+  if (!relations) return new Set();
+  return new Set([
+    ...["out", "in", "keyOnly"].flatMap((name) => read(relations, name)),
+    ...read(prop(schema, "keyEdge") ?? checker.getNeverType(), "relationType"),
+  ]);
+}
+
 function checkSchema(
   node: ts.VariableDeclaration,
   checker: ts.TypeChecker,
@@ -103,10 +174,12 @@ function checkSchema(
   out: Violation[],
 ): void {
   try {
-    const required = keys(checker.getTypeAtLocation(node.name), node, checker);
+    const type = checker.getTypeAtLocation(node.name);
+    const required = keys(type, node, checker);
     for (const { language, key } of missingEntityLabels(required, dictionaries)) {
       add(out, "i18n/missing-entity-label", `${dir}/locales/${language}.json`, 1, `Missing translation: ${key}`);
     }
+    checkOwnedRelationKeys(declaredRelations(type, node, checker), dictionaries, dir, out);
   } catch (error) {
     const file = `${dir}/src/${path.basename(node.getSourceFile().fileName)}`;
     add(out, "i18n/unreadable-entity-schema", file, 1, String(error));

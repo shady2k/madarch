@@ -37,8 +37,73 @@ function checkProperty(ctx: Context, node: ts.PropertyAssignment | ts.ShorthandP
   if (isRawFact(ctx.checker, name, value)) ctx.report(node, "raw graph fact; submit an entity operation");
   if ((name === "requires" || name === "optional") && refersToGraph(ctx.checker, value))
     ctx.report(node, "manifest cannot request graph");
+  checkSemanticProperty(ctx, node, name, value);
+}
+
+function checkSemanticProperty(ctx: Context, node: ts.Node, name: string | undefined, value: ts.Expression): void {
   if (name === "produces") checkProduces(ctx, node, value);
   if (name === "entityKind") checkEntityKind(ctx, node, value);
+  if (name === "relationType") checkRelationType(ctx, node, value);
+  if (name === "fields" && isEntityIntent(node.parent)) checkEntityFields(ctx, value);
+}
+
+function checkRelationType(ctx: Context, node: ts.Node, value: ts.Expression): void {
+  const values = knownStrings(ctx.checker, value);
+  if (values.length && !hasOwnerKinds(ctx.checker, ctx.root, value, new Set(), ctx.program)) {
+    ctx.report(node, `relationType must use public entity metadata: ${values.join(", ")}`);
+  }
+}
+
+function isEntityIntent(parent: ts.Node): boolean {
+  if (!ts.isObjectLiteralExpression(parent)) return false;
+  return parent.properties.some(
+    (prop) =>
+      ts.isPropertyAssignment(prop) &&
+      prop.name.getText().replace(/^["']|["']$/g, "") === "intent" &&
+      ts.isStringLiteralLike(prop.initializer) &&
+      prop.initializer.text === "entity",
+  );
+}
+
+function unwrapExpr(expr: ts.Expression): ts.Expression {
+  let cur = expr;
+  while (
+    ts.isParenthesizedExpression(cur) ||
+    ts.isAsExpression(cur) ||
+    ts.isSatisfiesExpression(cur) ||
+    ts.isTypeAssertionExpression(cur) ||
+    ts.isNonNullExpression(cur)
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+function checkEntityFields(ctx: Context, fieldsExpr: ts.Expression): void {
+  const obj = unwrapExpr(fieldsExpr);
+  if (!ts.isObjectLiteralExpression(obj)) return;
+  for (const prop of obj.properties) {
+    if (ts.isPropertyAssignment(prop)) checkEntityFieldProp(ctx, prop);
+  }
+}
+
+function checkEntityFieldProp(ctx: Context, prop: ts.PropertyAssignment): void {
+  const key = propertyName(ctx.checker, prop.name);
+  if (key === "tags" && ts.isArrayLiteralExpression(unwrapExpr(prop.initializer))) {
+    const literals = knownStrings(ctx.checker, prop.initializer);
+    if (literals.length) ctx.report(prop, `entity fields.tags must not hardcode values: ${literals.join(", ")}`);
+  }
+  if (key === "status" && !hasOwnerKinds(ctx.checker, ctx.root, prop.initializer, new Set(), ctx.program)) {
+    const literals = knownStrings(ctx.checker, prop.initializer);
+    if (literals.length) ctx.report(prop, `entity fields.status must not hardcode values: ${literals.join(", ")}`);
+  }
+}
+
+function checkAddRelationCall(ctx: Context, node: ts.CallExpression): void {
+  if (!ts.isIdentifier(node.expression) || node.expression.text !== "addRelation") return;
+  const arg = node.arguments[1];
+  if (!arg || ts.isObjectLiteralExpression(unwrapExpr(arg))) return;
+  checkRelationType(ctx, arg, arg);
 }
 
 function checkProduces(ctx: Context, node: ts.Node, value: ts.Expression): void {
@@ -102,8 +167,10 @@ function graphInSource(checker: ts.TypeChecker, node: ts.Node, visited: Set<ts.N
 
 function checkGraphUse(ctx: Context, node: ts.Node): void {
   if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) checkProperty(ctx, node);
-  if (ts.isCallExpression(node) && node.arguments.some((arg) => refersToGraph(ctx.checker, arg)))
-    ctx.report(node, "graph access; use operations");
+  if (ts.isCallExpression(node)) {
+    checkAddRelationCall(ctx, node);
+    if (node.arguments.some((arg) => refersToGraph(ctx.checker, arg))) ctx.report(node, "graph access; use operations");
+  }
   if (isGraphMethod(ctx.checker, node)) ctx.report(node, "direct graph method access; use operations");
 }
 
@@ -129,7 +196,9 @@ function scanFile(ctx: Context, sf: ts.SourceFile, fill: boolean): void {
 
 function checkCopiedMetadata(ctx: Context, node: ts.Node, fill: boolean): void {
   if (!ts.isStringLiteralLike(node)) return;
-  if (ctx.relations.has(node.text)) ctx.report(node, `relation must use public entity metadata: ${node.text}`);
+  const isNamespaced = /^[\w-]+(?:\.[\w-]+)+$/.test(node.text);
+  if (isNamespaced && ctx.relations.has(node.text))
+    ctx.report(node, `relation must use public entity metadata: ${node.text}`);
   if (!fill && ctx.kinds.has(node.text)) ctx.report(node, `kind must use public entity metadata: ${node.text}`);
 }
 

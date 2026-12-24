@@ -12,21 +12,17 @@ import { operationRegistry, operations } from "../packages/contracts/operations/
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { DB_SCHEMA_RELATIONS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
 import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
 import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
 import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
-import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
@@ -154,8 +150,8 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
       providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
       allowRegistration: true,
     }),
-    createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
-    createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+    createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
+    createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS }),
     createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillDbSchema], now }),
   ];
   const kernel = createFixtureKernel(plugins, entityPlugins);

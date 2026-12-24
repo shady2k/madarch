@@ -10,6 +10,7 @@ export interface DbSchemaKinds {
 }
 export interface DbSchemaRelations {
   readonly writesTable: string;
+  readonly contains: string;
 }
 const MIGRATION_PATH_RE = /(migration|schema|statements)/i;
 interface BuildCtx {
@@ -96,7 +97,7 @@ function addTableRelations(
 ): void {
   addRelation(ctx, {
     intent: "relation",
-    relationType: "contains",
+    relationType: ctx.relations.contains,
     fromRef: ctx.dbRef,
     fromKind: ctx.kinds.database,
     toRef: tableRef,

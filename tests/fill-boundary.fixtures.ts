@@ -84,7 +84,29 @@ const negative = {
   [`${repo}/copied.ts`]: ['export const producer = { produces: ["code.file"] };', [[1, "public entity metadata"]]],
   [`${repo}/relations.ts`]: [
     'export const record = { relationType: "code.file-repository" };',
-    [[1, "relation must use public entity metadata: code.file-repository"]],
+    [
+      [1, "relationType must use public entity metadata: code.file-repository"],
+      [1, "relation must use public entity metadata: code.file-repository"],
+    ],
+  ],
+  [`${repo}/non-namespaced-rel.ts`]: [
+    'const rel = "contains"; export const record = { relationType: rel };',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  [`${repo}/cast-rel.ts`]: [
+    'export const record = { relationType: "contains" as string };',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  [`${repo}/add-rel-call.ts`]: [
+    'declare function addRelation(ctx: unknown, rel: string, from: string): void; addRelation({}, "contains", "a");',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  [`${repo}/entity-fields-hardcode.ts`]: [
+    'export const item = { intent: "entity", fields: { tags: ["adr"], status: "proposed", name: "ok" } };',
+    [
+      [1, "entity fields.tags must not hardcode values: adr"],
+      [1, "entity fields.status must not hardcode values: proposed"],
+    ],
   ],
   "plugins/preset/demo/src/index.ts": ["function entityId(key: string) { return key; }", [[1, "owning entity plugin"]]],
   [`${repo}/computed.ts`]: [
@@ -119,13 +141,16 @@ const positive = {
     'export const schema = { kind: "code.file", keyRelation: { relationType: "code.file-repository" } } as const;',
   "apps/madarch/src/local-bun.ts": 'const Bun = (n: string) => n; export const label = `text-${Bun("ordinary")}`;',
   "plugins/fill/repo/src/di.ts": `interface Kinds { readonly repository: string }
-    export function makePlugin(options: { readonly kinds: Kinds }) {
+    interface Relations { readonly contains: string }
+    export function makePlugin(options: { readonly kinds: Kinds; readonly relations: Relations }) {
       const kinds = Object.freeze({ ...options.kinds });
-      return { manifest: { id: "fill.di" }, run() {}, produces: Object.freeze([kinds.repository]) };
+      const relations = Object.freeze({ ...options.relations });
+      const record = { relationType: relations.contains, fields: { name: "ok" } };
+      return { manifest: { id: "fill.di" }, run() {}, produces: Object.freeze([kinds.repository]), record };
     }`,
   "apps/madarch/src/di.ts": `import { repository } from "../../../plugins/entity/repository/src/index.ts";
     import { makePlugin } from "../../../plugins/fill/repo/src/di.ts";
-    export const plugin = makePlugin({ kinds: { repository: repository.kind } });`,
+    export const plugin = makePlugin({ kinds: { repository: repository.kind }, relations: { contains: "contains" } });`,
 
   "apps/madarch/src/seed.ts":
     'export const seed = (value: { id: string }) => ({ id: `node:${value.id}`, fact: { kind: "node", value } });',

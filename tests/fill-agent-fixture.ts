@@ -27,17 +27,8 @@ import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/e
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityDocument, documentKind, entityDocument } from "../plugins/entity/document/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
-import {
-  createEntityGlossaryTerm,
-  entityGlossaryTerm,
-  glossaryTermKind,
-} from "../plugins/entity/glossary-term/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
+import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
 import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
 import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
@@ -45,7 +36,7 @@ import { createEntityRepository, entityRepository, repositoryKind } from "../plu
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
-import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createFillAgent, fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
@@ -74,7 +65,14 @@ const RK = {
   account: accountKind,
   commit: commitKind,
 };
-const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+import {
+  ADR_MATCH_RULES,
+  DB_SCHEMA_RELATIONS,
+  MARKDOWN_RELATIONS,
+  REPO_RELATIONS,
+  documentKindRules,
+} from "../apps/madarch/src/fill-kinds.ts";
+const MK = { document: documentKind, adr: adrKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const act = [
   ["repository", entityRepository, createEntityRepository],
@@ -187,9 +185,14 @@ const makeWs = (file?: string) => {
   return { plugins: [storage.plugin, ws.plugin], providers, has: true, lang: ws.contentLanguage };
 };
 const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plugin: Plugin) => Plugin) => [
-  createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
-  createFillMarkdown({ kinds: MK }),
-  createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+  createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
+  createFillMarkdown({
+    kinds: MK,
+    relations: MARKDOWN_RELATIONS,
+    adrRules: ADR_MATCH_RULES,
+    docKindRules: documentKindRules,
+  }),
+  createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS }),
   wrapAgent ? wrapAgent(createFillAgent()) : createFillAgent(),
   createFill({
     resolveSource: resolveFixtureSource,
