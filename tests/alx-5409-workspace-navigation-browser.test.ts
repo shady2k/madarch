@@ -114,7 +114,7 @@ async function openAdmin(page: CdpPage, server: Server, language: Language): Pro
   await page.evalJs(`localStorage.setItem("madarch.language", ${JSON.stringify(language)})`);
   await page.navigate(`${server.url}/?ui=${language}#settings`);
   await page.waitFor(`location.origin === ${origin} && Boolean(document.body)`);
-  await page.evalJs(`location.hash = "#settings?tab=admin"; void 0`);
+  await page.evalJs(`location.hash = "#settings?section=navigation"; void 0`);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="workspace-navigation"]'))`, 15_000);
 }
 

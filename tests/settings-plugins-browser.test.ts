@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
-const search = 'document.querySelector(\'[role="tabpanel"] input[type="search"]\')';
-const rows = '[role="tabpanel"] [role="switch"]';
+const panel = '[data-settings-section="plugins"]';
+const search = `document.querySelector(${JSON.stringify(`${panel} input[type="search"]`)})`;
+const rows = `${panel} [role="switch"]`;
 const toggle = (label: string) =>
   `[...document.querySelectorAll(${JSON.stringify(rows)})].find(el => el.getAttribute('aria-label') === ${JSON.stringify(label)})`;
 const button = (label: string) =>
-  `[...document.querySelectorAll('[role="tabpanel"] button')].find(el => el.textContent.trim() === ${JSON.stringify(label)})`;
+  `[...document.querySelectorAll(${JSON.stringify(`${panel} button`)})].find(el => el.textContent.trim() === ${JSON.stringify(label)})`;
 
 async function query(page: CdpPage, text: string) {
   await page.evalJs(`(() => {
@@ -19,7 +20,7 @@ async function query(page: CdpPage, text: string) {
 
 async function verifyDesktop(page: CdpPage, url: string, task: string, graph: string) {
   await page.setViewport(1440, 850);
-  await page.navigate(`${url}/#settings?tab=admin`);
+  await page.navigate(`${url}/#settings?section=plugins`);
   await page.waitFor(`Boolean(${toggle(task)})`);
   for (const title of ["Entities", "Fill and sources", "Interface and pages", "Platform and storage"]) {
     assert.equal(await page.evalJs(`document.body.innerText.includes(${JSON.stringify(title)})`), true, title);
@@ -40,7 +41,7 @@ async function verifyDesktop(page: CdpPage, url: string, task: string, graph: st
 async function verifyMobile(page: CdpPage, url: string, task: string, graph: string, settings: string) {
   await page.setViewport(390, 850);
   await page.evalJs('localStorage.setItem("madarch.language", "ru")');
-  await page.navigate(`${url}/?locale-test=ru#settings?tab=admin`);
+  await page.navigate(`${url}/?locale-test=ru#settings?section=plugins`);
   await page.waitFor(`Boolean(${toggle(graph)}) && document.body.innerText.includes('Сущности')`);
   assert.equal(await page.evalJs("document.documentElement.scrollWidth <= innerWidth"), true);
   assert.equal(await page.evalJs(`(${toggle(graph)}).disabled`), true);
