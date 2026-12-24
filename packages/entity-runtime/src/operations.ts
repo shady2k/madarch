@@ -4,9 +4,9 @@ import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-input
 import { relationInputs } from "./relation-inputs.ts";
 import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
-import { relationOpHandler, touching } from "./relations.ts";
+import { relationBatch, relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
-import { writeHandler } from "./writes.ts";
+import { writeBatch, writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
 type Owner = Pick<S.EntitySchema, "prefix" | "kind">;
@@ -20,6 +20,8 @@ const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   upsert: ["Save", "Сохранение"],
   update: ["Update", "Изменение"],
   delete: ["Delete", "Удаление"],
+  "upsert-batch": ["Save batch", "Сохранение пакета"],
+  "relation.link-batch": ["Link batch", "Добавление пакета связей"],
   "relation.link": ["Link relation", "Добавление связи"],
   "relation.unlink": ["Unlink relation", "Удаление связи"],
 };
@@ -110,7 +112,7 @@ const collection = ({ idPrefix, titleField, summaryField, locales, prefix, menu,
   locales,
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
-export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true) {
+export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
   const inputs = entityInputs(s);
   const relations = relationInputs(s);
   const describe = () => Promise.resolve(S.schemaView(s));
@@ -130,6 +132,12 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     ...(deletable ? [createDeleteOp(rt, s)] : []),
     rel(true),
     rel(false),
+    ...(batching
+      ? [
+          ...(!s.legacyKey ? [op(rt, s, "upsert-batch", "write", inputs.upsertBatch, writeBatch(rt, s))] : []),
+          op(rt, s, "relation.link-batch", "write", relations.linkBatch, (i, _a, c) => relationBatch(rt, s)(i, c)),
+        ]
+      : []),
     ...Object.entries(qs).map(([n, q]) => full(rt, s, n, entityReadInput, (i, sn) => q(sn, S.string(i["id"])))),
   ];
 }

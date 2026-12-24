@@ -96,7 +96,7 @@ void test(
           };
           const writes = items.filter(({ payload }) => payload.runId === run.runId).map(({ payload }) => payload);
           assert.ok(writes.some((item) => item.operation === "fill.run" && item.automationId === run.ruleId));
-          assert.ok(writes.some((item) => item.operation === "service.upsert" && item.outcome === "committed"));
+          assert.ok(writes.some((item) => item.operation === "service.upsert-batch" && item.outcome === "committed"));
         });
       } finally {
         await k.stop();
