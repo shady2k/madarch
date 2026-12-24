@@ -18,6 +18,7 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import SettingsSidebar from "../plugins/page/settings/src/sidebar.tsx";
@@ -29,12 +30,7 @@ const { createRoot } = __modules["react-dom/client"] as {
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
 
-const op = (name: string, owner: string, title = name): OperationDescriptor => ({
-  name,
-  owner,
-  description: name,
-  title,
-});
+const op = (name: string, owner: string): OperationDescriptor => ({ name, owner, description: name });
 const ADMIN_OPS: readonly OperationDescriptor[] = [
   op("workspace.current", "workspace"),
   op("workspace.update-settings", "workspace"),
@@ -77,6 +73,7 @@ const WIDGETS = Object.entries({
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.table": TablePlugin,
   "ui.textarea": TextareaPlugin,
   "page.settings": SettingsView,
   "page.settings.sidebar": SettingsSidebar,
@@ -103,7 +100,7 @@ async function flush() {
   }
 }
 
-async function mountComponent(
+function buildMountedContext(
   componentId: string,
   ops: readonly OperationDescriptor[],
   invoke?: (name: string, input: unknown) => Promise<unknown>,
@@ -122,15 +119,24 @@ async function mountComponent(
     runInvoke,
     extra,
   );
+  return { slots, ctx };
+}
+
+async function mountComponent(
+  componentId: string,
+  ops: readonly OperationDescriptor[],
+  invoke?: (name: string, input: unknown) => Promise<unknown>,
+) {
+  const { slots, ctx } = buildMountedContext(componentId, ops, invoke);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const renderWith = async (nextCtx: typeof ctx) => {
     const view = SharedReact.createElement(
       UiRuntimeContext.Provider,
-      { value: slots },
-      SharedReact.createElement(slots.components.get(componentId) ?? (() => null), { context: nextCtx }),
+      { value: nextCtx },
+      SharedReact.createElement(slots.component(componentId), { context: nextCtx }),
     );
-    await SharedReact.act(async () => {
+    await SharedReact.act(() => {
       root.render(view);
     });
     await flush();
@@ -141,9 +147,9 @@ async function mountComponent(
     slots,
     ctx,
     renderWith,
-    text: () => host.textContent ?? "",
+    text: () => host.textContent,
     dispose: async () => {
-      await SharedReact.act(async () => {
+      await SharedReact.act(() => {
         root.unmount();
       });
       host.remove();
@@ -158,12 +164,12 @@ void test("settings sidebar replaces left menu with back link, personal and admi
     const back = view.host.querySelector<HTMLAnchorElement>(`[data-testid="settings-back-to-space"]`);
     assert.ok(back);
     assert.equal(back.getAttribute("href"), "#");
-    assert.equal(back.textContent?.trim(), "Назад к пространству");
+    assert.equal(back.textContent.trim(), "Назад к пространству");
     const personal = [...view.host.querySelectorAll(`[data-settings-group="personal"] [data-settings-nav]`)].map((el) =>
-      el.textContent?.trim(),
+      el.textContent.trim(),
     );
     const admin = [...view.host.querySelectorAll(`[data-settings-group="admin"] [data-settings-nav]`)].map((el) =>
-      el.textContent?.trim(),
+      el.textContent.trim(),
     );
     assert.deepEqual(personal, ["Интерфейс"]);
     assert.deepEqual(admin, ["Пространство", "Навигация", "Подключение", "Плагины", "Каталоги плагинов"]);
@@ -235,12 +241,12 @@ void test("catalogs section deduplicates in-flight marketplace.list requests acr
   });
   try {
     assert.equal(calls, 1);
-    await SharedReact.act(async () => {
+    await SharedReact.act(() => {
       location.hash = "#settings?section=pairing";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     await flush();
-    await SharedReact.act(async () => {
+    await SharedReact.act(() => {
       location.hash = "#settings?section=catalogs";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
@@ -257,20 +263,22 @@ void test("catalogs section deduplicates in-flight marketplace.list requests acr
 void test("catalogs section distinguishes errors from empty results and allows retry", async () => {
   let attempt = 0;
   location.hash = "#settings?section=catalogs";
-  const view = await mountComponent("page.settings", ADMIN_OPS, async (name) => {
+  const view = await mountComponent("page.settings", ADMIN_OPS, (name) => {
     if (name === "marketplace.list") {
       attempt += 1;
-      if (attempt === 1) throw new Error("network down");
-      return { sources: [{ id: "recovered", label: "Recovered", url: "https://catalog.example/recovered" }] };
+      if (attempt === 1) return Promise.reject(new Error("network down"));
+      return Promise.resolve({
+        sources: [{ id: "recovered", label: "Recovered", url: "https://catalog.example/recovered" }],
+      });
     }
-    return DATA[name] ?? {};
+    return Promise.resolve(DATA[name] ?? {});
   });
   try {
     assert.equal(attempt, 1);
     assert.ok(view.text().includes("Не удалось загрузить внешние каталоги плагинов."));
-    const retry = [...view.host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Повторить");
+    const retry = [...view.host.querySelectorAll("button")].find((b) => b.textContent.trim() === "Повторить");
     assert.ok(retry, "retry button should be rendered");
-    await SharedReact.act(async () => {
+    await SharedReact.act(() => {
       retry.click();
     });
     await flush();
@@ -283,12 +291,12 @@ void test("catalogs section distinguishes errors from empty results and allows r
 
 void test("plugins section re-reads plugins when context changes (e.g. locale switch)", async () => {
   let pluginReads = 0;
-  const invoke = async (name: string) => {
+  const invoke = (name: string) => {
     if (name === "workspace.plugins") {
       pluginReads += 1;
-      return { plugins: [] };
+      return Promise.resolve({ plugins: [] });
     }
-    return DATA[name] ?? {};
+    return Promise.resolve(DATA[name] ?? {});
   };
   const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace")];
   location.hash = "#settings?section=plugins";

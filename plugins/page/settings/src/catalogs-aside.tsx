@@ -11,6 +11,27 @@ import {
 import { t } from "./messages.ts";
 import type { CatalogSource } from "./model.ts";
 
+function CatalogsError({
+  context,
+  onRetry,
+}: {
+  readonly context: UiComponentContext;
+  readonly onRetry?: () => void;
+}): ReactElement {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div className="mb-3 flex flex-col items-start gap-2">
+      <Alert variant="problem">{t("catalogs-load-failed")}</Alert>
+      {onRetry ? (
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          {t("retry")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function CatalogsAside({
   context,
   sources,
@@ -22,7 +43,6 @@ export function CatalogsAside({
   readonly failed?: boolean;
   readonly onRetry?: () => void;
 }): ReactElement {
-  const Alert = context.component<UiAlertProps>("ui.alert");
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
@@ -34,16 +54,7 @@ export function CatalogsAside({
   return (
     <aside className="pref-side mt-7 min-w-0 [overflow-wrap:anywhere]">
       <PageHeader variant="section" title={t("catalogs")} />
-      {failed ? (
-        <div className="mb-3 flex flex-col items-start gap-2">
-          <Alert variant="problem">{t("catalogs-load-failed")}</Alert>
-          {onRetry ? (
-            <Button variant="outline" size="sm" onClick={onRetry}>
-              {t("retry")}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      {failed ? <CatalogsError context={context} {...(onRetry ? { onRetry } : {})} /> : null}
       <Collection
         {...staticCollection({ entityKind: "page", id: "settings-catalogs" }, rows, [
           { key: "label", label: t("catalogs") },

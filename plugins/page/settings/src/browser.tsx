@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from "react";
 import {
   type UiButtonProps,
-  type UiCardProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
@@ -202,7 +201,7 @@ function MobileSectionGroup({
   readonly items: readonly SettingsSectionMeta[];
   readonly groupId: string;
 }): ReactElement {
-  const Card = context.component<UiCardProps>("ui.card");
+  const Card = context.component("ui.card");
   return (
     <section className="flex flex-col gap-2" data-settings-mobile-group={groupId}>
       <h2 className="m-0 px-0.5 text-micro font-semibold uppercase tracking-[0.04em] text-muted">{title}</h2>
@@ -258,6 +257,75 @@ function MobileBackLink({ context }: { readonly context: UiComponentContext }): 
   );
 }
 
+function SpaceSectionView({
+  context,
+  space,
+  onSaved,
+}: {
+  readonly context: UiComponentContext;
+  readonly space: SpaceData | undefined;
+  readonly onSaved: () => void;
+}): ReactElement {
+  const Skeleton = context.component("ui.skeleton");
+  if (!space) return <Skeleton label={t("loading")} />;
+  return <WorkspaceSection context={context} workspace={space.workspace} template={space.template} onSaved={onSaved} />;
+}
+
+function NavigationSectionView({
+  context,
+  slices,
+  onSaved,
+}: {
+  readonly context: UiComponentContext;
+  readonly slices: SettingsSlices;
+  readonly onSaved: () => void;
+}): ReactElement {
+  const Skeleton = context.component("ui.skeleton");
+  if (!slices.space || !slices.counts) return <Skeleton label={t("loading")} />;
+  return (
+    <WorkspaceNavigationSection
+      context={context}
+      workspaceId={slices.space.workspace?.id ?? ""}
+      counts={slices.counts}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function PluginsOrCatalogsView({
+  context,
+  section,
+  slices,
+  onSaved,
+}: {
+  readonly context: UiComponentContext;
+  readonly section: "plugins" | "catalogs";
+  readonly slices: SettingsSlices;
+  readonly onSaved: () => void;
+}): ReactElement {
+  const Skeleton = context.component("ui.skeleton");
+  if (section === "plugins") {
+    if (slices.plugins === undefined) return <Skeleton label={t("loading")} />;
+    return (
+      <PluginsSection
+        key={context.navigation?.workspaceId}
+        context={context}
+        plugins={slices.plugins}
+        onSaved={onSaved}
+      />
+    );
+  }
+  if (!slices.catalogs) return <Skeleton label={t("loading")} />;
+  return (
+    <CatalogsAside
+      context={context}
+      sources={slices.catalogs.sources}
+      failed={!slices.catalogs.ok}
+      onRetry={slices.retryCatalogs}
+    />
+  );
+}
+
 function SectionContent({
   context,
   section,
@@ -269,44 +337,11 @@ function SectionContent({
   readonly slices: SettingsSlices;
   readonly onSaved: () => void;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
   if (section === "interface") return <PersonalSettings context={context} />;
   if (section === "pairing") return <PairingForm context={context} />;
-  if (section === "space") {
-    if (!slices.space) return <Skeleton label={t("loading")} />;
-    return (
-      <WorkspaceSection
-        context={context}
-        workspace={slices.space.workspace}
-        template={slices.space.template}
-        onSaved={onSaved}
-      />
-    );
-  }
-  if (section === "navigation") {
-    if (!slices.space || !slices.counts) return <Skeleton label={t("loading")} />;
-    return (
-      <WorkspaceNavigationSection
-        context={context}
-        workspaceId={slices.space.workspace?.id ?? ""}
-        counts={slices.counts}
-        onSaved={onSaved}
-      />
-    );
-  }
-  if (section === "plugins") {
-    if (slices.plugins === undefined) return <Skeleton label={t("loading")} />;
-    return <PluginsSection key={context.navigation?.workspaceId} context={context} plugins={slices.plugins} onSaved={onSaved} />;
-  }
-  if (!slices.catalogs) return <Skeleton label={t("loading")} />;
-  return (
-    <CatalogsAside
-      context={context}
-      sources={slices.catalogs.sources}
-      failed={!slices.catalogs.ok}
-      onRetry={slices.retryCatalogs}
-    />
-  );
+  if (section === "space") return <SpaceSectionView context={context} space={slices.space} onSaved={onSaved} />;
+  if (section === "navigation") return <NavigationSectionView context={context} slices={slices} onSaved={onSaved} />;
+  return <PluginsOrCatalogsView context={context} section={section} slices={slices} onSaved={onSaved} />;
 }
 
 export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
@@ -320,11 +355,7 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
     context.reload?.();
   }, [context]);
   const sectionBody = (
-    <section
-      aria-labelledby={headingId}
-      data-settings-section={active}
-      className="pref-wrap min-w-0"
-    >
+    <section aria-labelledby={headingId} data-settings-section={active} className="pref-wrap min-w-0">
       <SectionContent context={context} section={active} slices={slices} onSaved={onSaved} />
     </section>
   );

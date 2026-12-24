@@ -15,12 +15,7 @@ import { t } from "./messages.ts";
 
 type NavPage = NonNullable<UiComponentContext["pages"]>[number];
 
-const {
-  linkActive: LINK_ACTIVE,
-  linkIdle: LINK_IDLE,
-  itemActive: HOME_ACTIVE,
-  itemIdle: HOME_IDLE,
-} = SIDEBAR_CLASSES;
+const { linkActive: LINK_ACTIVE, linkIdle: LINK_IDLE, itemActive: HOME_ACTIVE, itemIdle: HOME_IDLE } = SIDEBAR_CLASSES;
 
 export function GroupToggle({
   context,
