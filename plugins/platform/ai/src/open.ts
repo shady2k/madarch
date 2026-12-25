@@ -46,7 +46,15 @@ export async function openManagedSession(
     checkReady(rt.host, snap, w.sig);
     const provider = await openDriver(
       driver,
-      { runId: i.runId, profileId, goal: i.goal, context: i.context ?? {}, tools: i.tools, budget, mcpGrant: grant },
+      {
+        runId: i.sessionId ?? i.runId,
+        profileId,
+        goal: i.goal,
+        context: i.context ?? {},
+        tools: i.tools,
+        budget,
+        mcpGrant: grant,
+      },
       w.sig,
     );
     if (w.sig.aborted || !isAccessValid(rt.host, snap)) {

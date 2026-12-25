@@ -61,9 +61,7 @@ export function StatementDetails(props: StatementProps): ReactElement {
     <>
       <p className="text-body">{row.text}</p>
       <List items={stmtItems(row, bindings, owner)} />
-      <h3 className="m-0 text-[length:var(--fs-h3)] font-semibold leading-[var(--fs-h3-line)] text-ink">
-        {t("grounds")}
-      </h3>
+      <h3 className="m-0 text-h3 font-semibold leading-[var(--fs-h3-line)] text-ink">{t("grounds")}</h3>
       <p className="text-small text-muted">{t("recorded-check")}</p>
       {detail ? (
         <Grounds {...props} row={detail} />

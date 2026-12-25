@@ -1,0 +1,23 @@
+{
+  "name": "@madarch/plugin-ui-tooltip",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "@radix-ui/react-tooltip": "1.2.16",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-tooltip",
+    "provides": [
+      {
+        "name": "ui.tooltip",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

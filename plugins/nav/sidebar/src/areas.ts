@@ -105,10 +105,10 @@ export function readSidebarConfig(pages: UiComponentContext["pages"] = []): Side
 function areaLabel(areaId: string, config: SidebarConfig): string {
   const explicit = config.labels.get(areaId);
   if (explicit) return explicit;
+  if (areaId === "other") return t("area-other");
   const key = `catalog-area-${areaId}`;
   const translated = config.presentation && messages(config.presentation.namespace, config.presentation.locales)(key);
-  if (translated && translated !== key) return translated;
-  return areaId === "other" ? t("area-other") : areaId;
+  return translated && translated !== key ? translated : areaId;
 }
 
 export function groupRank(group: Pick<NavGroupTarget, "kind" | "id">, config: SidebarConfig): number {

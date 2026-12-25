@@ -6,7 +6,8 @@ import { edgesAt, object, string, type Access, type Data } from "./sources.ts";
 const optional = (v: unknown) => (v === undefined ? undefined : string(v));
 function input(i: Data) {
   const status = optional(i["availability"]);
-  if (status !== undefined && !availability.values.includes(status)) throw new Error("Invalid availability");
+  if (status !== undefined && !availability.values.some((option) => option === status))
+    throw new Error("Invalid availability");
   return {
     source: string(i["sourceId"]),
     requestId: string(i["requestId"]),
@@ -20,10 +21,10 @@ type Input = ReturnType<typeof input>;
 function differs(e: Edge, i: Input) {
   const ev = e["evidence"];
   const anchor = object(ev) ? ev : {};
-  const commit = anchor["commitSha"] ?? e["commitSha"];
-  if (i.commit !== undefined && i.commit !== commit) return true;
+  if (i.status !== undefined && i.status !== "available") return true;
   if (i.digest !== undefined) return i.digest !== anchor["digest"];
-  return i.commit === undefined;
+  if (i.commit !== undefined) return false;
+  return i.status === undefined;
 }
 function patch(n: Node, i: Input) {
   const next = { freshness: "stale", availability: i.status ?? "changed", staleReason: i.reason ?? null };

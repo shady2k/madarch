@@ -59,6 +59,12 @@ function WorkspaceLanguages({
         saved={translationLanguages.join(", ")}
         {...props}
       />
+      <LanguageControls
+        key={JSON.stringify([id, "zone", p.workspace.timeZone])}
+        mode="zone"
+        saved={p.workspace.timeZone}
+        {...props}
+      />
     </section>
   );
 }

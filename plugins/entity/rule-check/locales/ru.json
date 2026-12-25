@@ -1,0 +1,17 @@
+{
+  "description": "Результат проверки правила на определённой версии правила",
+  "field-checkedAt": "Время проверки",
+  "field-checkerRevision": "Ревизия проверяющего кода",
+  "field-details": "Подробности",
+  "field-outcome": "Результат",
+  "field-ruleVersion": "Версия правила",
+  "menu": "Проверки правил",
+  "rel-rule-check-rule:forward": "Проверка правила",
+  "rel-rule-check-rule:inverse": "Проверки правила",
+  "space": "Сущности",
+  "title": "Проверка правила",
+  "value-error": "Ошибка",
+  "value-failed": "Не пройдено",
+  "value-passed": "Пройдено",
+  "value-skipped": "Пропущено"
+}
