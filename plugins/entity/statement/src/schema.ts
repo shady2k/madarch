@@ -34,8 +34,5 @@ export const schema = {
   relations: {
     out: ["grounded-in", "about"],
     in: ["grounded-in", "has-statement"],
-    endpoints: {
-      "has-statement": [["block"], ["statement"]],
-    },
   },
 } as const;

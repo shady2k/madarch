@@ -8,6 +8,10 @@ import type { EntitySchema, RelationRules } from "../packages/entity-runtime/src
 type EntityRuleShape = { readonly prefix: string; readonly relations: RelationRules };
 type EndpointPair = readonly [readonly string[], readonly string[]];
 const COMMON_RELATION_TYPES = new Set(["partOf", "contains", "hasPart", "implements"]);
+// statement.relation.link intentionally keeps the legacy component -> statement has-statement path
+// (plugins/entity/statement/src/write-policy.ts, tests/block-plugin.test.ts), so statement omits
+// endpoints declared by block. Keep this omission explicit and narrow.
+const LEGACY_ENDPOINT_OMISSIONS = new Set(["statement.in:has-statement"]);
 
 async function loadEntityRules(): Promise<EntityRuleShape[]> {
   const entityRoot = resolve(import.meta.dirname, "..", "plugins", "entity");
@@ -34,6 +38,27 @@ async function loadEntityRules(): Promise<EntityRuleShape[]> {
 const endpointsAllow = (endpoint: EndpointPair, froms: readonly string[], tos: readonly string[]): boolean =>
   froms.every((type) => endpoint[0].includes(type)) && tos.every((type) => endpoint[1].includes(type));
 
+function peerGap(
+  peer: EntityRuleShape,
+  relation: string,
+  declaredBy: string,
+  endpoint: EndpointPair,
+  type: string,
+  side: "out" | "in",
+): string | undefined {
+  const peerEndpoint = peer.relations.endpoints?.[relation];
+  if (!peerEndpoint) {
+    return LEGACY_ENDPOINT_OMISSIONS.has(`${peer.prefix}.${side}:${relation}`)
+      ? undefined
+      : `${peer.prefix}.${side} ${relation} lacks endpoints (declared by ${declaredBy})`;
+  }
+  const sourcePeer = side === "out";
+  const allowed = sourcePeer
+    ? endpointsAllow(peerEndpoint, [type], endpoint[1])
+    : endpointsAllow(peerEndpoint, endpoint[0], [type]);
+  return allowed ? undefined : `${peer.prefix}.${side} ${relation} endpoints differ (declared by ${declaredBy})`;
+}
+
 function endpointGaps(
   byPrefix: ReadonlyMap<string, EntityRuleShape>,
   relation: string,
@@ -43,19 +68,11 @@ function endpointGaps(
   side: "out" | "in",
 ): string[] {
   const gaps: string[] = [];
-  const sourcePeer = side === "out";
   for (const type of types) {
     const peer = byPrefix.get(type);
     if (!peer || !peer.relations[side].includes(relation)) continue;
-    const peerEndpoint = peer.relations.endpoints?.[relation];
-    if (!peerEndpoint) {
-      gaps.push(`${peer.prefix}.${side} ${relation} lacks endpoints (declared by ${declaredBy})`);
-      continue;
-    }
-    const allowed = sourcePeer
-      ? endpointsAllow(peerEndpoint, [type], endpoint[1])
-      : endpointsAllow(peerEndpoint, endpoint[0], [type]);
-    if (!allowed) gaps.push(`${peer.prefix}.${side} ${relation} endpoints differ (declared by ${declaredBy})`);
+    const gap = peerGap(peer, relation, declaredBy, endpoint, type, side);
+    if (gap) gaps.push(gap);
   }
   return gaps;
 }
