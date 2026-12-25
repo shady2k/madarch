@@ -12,9 +12,14 @@ export interface DateTimeMonth {
   readonly month: number;
 }
 
+function originalDate(value: string): Date | undefined {
+  if (value === "") return undefined;
+  const held = new Date(value);
+  return Number.isNaN(held.getTime()) ? undefined : held;
+}
+
 function validDate(value: string): Date {
-  const held = value === "" ? new Date() : new Date(value);
-  return Number.isNaN(held.getTime()) ? new Date() : held;
+  return originalDate(value) ?? new Date();
 }
 
 export function partsOf(value: string): DateTimeParts {
@@ -51,7 +56,9 @@ function sameParts(at: Date, parts: DateTimeParts): boolean {
   );
 }
 
-export function commitIso(parts: DateTimeParts): string | undefined {
+export function commitIso(parts: DateTimeParts, originalValue = ""): string | undefined {
+  const original = originalDate(originalValue);
+  if (original !== undefined && sameParts(original, parts)) return original.toISOString();
   const at = new Date(parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second);
   return Number.isNaN(at.getTime()) || !sameParts(at, parts) ? undefined : at.toISOString();
 }

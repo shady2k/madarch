@@ -99,6 +99,34 @@ void test("ui.date-time-panel rejects a local time skipped by a DST change", asy
   }
 });
 
+void test("ui.date-time-panel keeps the original instant for the second occurrence of an autumn hour", async () => {
+  const previousTz = process.env.TZ;
+  process.env.TZ = "Europe/Berlin";
+  const committed: string[] = [];
+  const original = "2027-10-31T01:30:00.000Z";
+  const view = await render(DateTimePanelPlugin, {
+    value: original,
+    locale: "en",
+    testId: "panel-fall",
+    onCommit: (next: string) => committed.push(next),
+  } satisfies UiDateTimePanelProps);
+  try {
+    const panel = document.querySelector<HTMLElement>("[data-testid=panel-fall]");
+    assert.ok(panel);
+    const hour = panel.querySelector<HTMLInputElement>("[data-testid=date-time-hour]");
+    assert.equal(hour?.value, "02");
+    await view.click(panel.querySelector("[data-testid=date-time-done]"));
+    assert.equal(committed.length, 1);
+    assert.equal(committed[0], original);
+    assert.equal(new Date(committed[0] ?? "").getTime(), Date.parse(original));
+    assert.notEqual(new Date(committed[0] ?? "").getTime(), Date.parse("2027-10-31T00:30:00.000Z"));
+  } finally {
+    await view.cleanup();
+    if (previousTz === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTz;
+  }
+});
+
 void test("ui.date-time-field opens its dialog panel and propagates committed value", async () => {
   const changed: string[] = [];
   const view = await render(DateTimeFieldPlugin, {

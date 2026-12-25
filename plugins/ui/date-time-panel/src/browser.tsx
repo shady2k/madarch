@@ -75,7 +75,7 @@ export default function DateTimePanelPlugin({
     changeParts({ ...parts, year: date.getFullYear(), month: date.getMonth(), day: date.getDate() });
   };
   const commit = (): void => {
-    const iso = commitIso(parts);
+    const iso = commitIso(parts, raw.value);
     if (iso === undefined) {
       setInvalid(true);
       return;
