@@ -177,6 +177,7 @@
     "plugins/ui/breadcrumb": ["react@19.3.0"],
     "plugins/ui/file-card": ["react@19.3.0"],
     "plugins/ui/log-viewer": ["react@19.3.0"],
+    "plugins/ui/navigation": ["react@19.3.0"],
     "plugins/page/object": ["react@19.3.0"],
     "plugins/ui/relations": ["react@19.3.0"],
     "plugins/page/onboarding": ["react@19.3.0"],

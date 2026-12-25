@@ -3,7 +3,6 @@ import { messages } from "@madarch/contract-i18n";
 import { useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
-  navLinkProps,
   SIDEBAR_CLASSES,
   DEFAULT_COLLECTION_VIEW,
   navigationViewHref,
@@ -16,20 +15,18 @@ import {
   readerRole,
   resolveRole,
   type UiFacet,
-  type UiBadgeProps,
-  type UiButtonProps,
   type UiComponentContext,
+  type UiProjectNavigationProps,
   type UiReactComponentProps,
   type UiReaderRoleState,
   type UiSidebarProps,
   type UiWorkspaceNavigationViewOption,
   type WorkspaceNavigation,
 } from "@madarch/contract-ui";
-import { GroupToggle, PageLinks } from "./nav-controls.tsx";
+import { GroupToggle, NavigationLink, PageLinks } from "./nav-controls.tsx";
 import { readSidebarConfig } from "./areas.ts";
 import { groupBySpace, useQueryHrefs, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
-const { itemActive: NAV_ACTIVE, itemIdle: NAV_IDLE } = SIDEBAR_CLASSES;
 const defaultRoleState = (): UiReaderRoleState => ({ role: null, chosen: true });
 
 function SpaceSectionRow(p: {
@@ -41,26 +38,20 @@ function SpaceSectionRow(p: {
   readonly current: boolean;
   readonly onNavigate?: () => void;
 }): ReactElement {
-  const [Badge, Button] = [
-    p.context.component<UiBadgeProps>("ui.badge"),
-    p.context.component<UiButtonProps>("ui.button"),
-  ];
-  const trailing =
-    p.total !== undefined ? (
-      <Badge variant={p.facet ?? "outline"} className="nav-count">
-        {String(p.total)}
-      </Badge>
-    ) : undefined;
   return (
     <li>
-      <Button
-        {...navLinkProps(p.href, p.current, "sm", p.current ? NAV_ACTIVE : NAV_IDLE, p.onNavigate)}
+      <NavigationLink
+        context={p.context}
+        href={p.href}
+        text={p.item.label}
         icon="file-text"
         iconTone="muted"
-        {...(trailing ? { trailing } : {})}
-      >
-        {p.item.label}
-      </Button>
+        depth={1}
+        size="sm"
+        active={p.current}
+        {...(p.total !== undefined ? { count: p.total, ...(p.facet !== undefined ? { facet: p.facet } : {}) } : {})}
+        {...(p.onNavigate !== undefined ? { onNavigate: p.onNavigate } : {})}
+      />
     </li>
   );
 }
@@ -86,7 +77,7 @@ function SpaceSection({ context, group, counts, activeHref, onNavigate }: Sectio
           setOpen(!open);
         }}
       />
-      <ul hidden={!open} className="m-0 list-none pl-5">
+      <ul hidden={!open} className="m-0 list-none">
         {group.items.map((item) => {
           const total = counts.get(item.name);
           const { href } = item;
@@ -235,26 +226,46 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
   const { route, isHome, activeHref, pageCountOps, counts, visible } = useSidebarModel(context, raw);
   const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
-  return (
+  const ProjectNavigation = context.component<UiProjectNavigationProps>("ui.project-navigation");
+  const top = (
+    <PageLinks
+      context={context}
+      section="top"
+      route={route}
+      counts={counts}
+      pageCountOps={pageCountOps}
+      isHome={isHome}
+      onNavigate={raw.onNavigate}
+      {...pageLinksExtra}
+    />
+  );
+  const groups = visible.map((g) => (
+    <SpaceSection key={g.key} context={context} group={g} counts={counts} {...navExtra} />
+  ));
+  const bottom = (
+    <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
+  );
+  const legacy = (
     <div className={SIDEBAR_CLASSES.root}>
       <div className={SIDEBAR_CLASSES.top} data-section="top">
-        <PageLinks
-          context={context}
-          section="top"
-          route={route}
-          counts={counts}
-          pageCountOps={pageCountOps}
-          isHome={isHome}
-          onNavigate={raw.onNavigate}
-          {...pageLinksExtra}
-        />
+        {top}
       </div>
       <div className={SIDEBAR_CLASSES.scroll} data-section="groups">
-        {visible.map((g) => (
-          <SpaceSection key={g.key} context={context} group={g} counts={counts} {...navExtra} />
-        ))}
+        {groups}
       </div>
-      <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
+      {bottom ? (
+        <div className={SIDEBAR_CLASSES.bottom} data-section="bottom">
+          {bottom}
+        </div>
+      ) : null}
     </div>
   );
+  const navProps = {
+    route,
+    top,
+    children: groups,
+    ...(bottom ? { bottom } : {}),
+    fallback: () => legacy,
+  } as UiProjectNavigationProps;
+  return <ProjectNavigation {...navProps} />;
 }
