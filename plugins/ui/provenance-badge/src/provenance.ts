@@ -44,10 +44,11 @@ export function extractProvenanceParts(ctx: UiComponentContext): readonly Proven
   const sources = [ctx.props ? record(ctx.props) : undefined, data ? record(data.provenance) : undefined, data];
   for (const source of sources) {
     if (!Array.isArray(source?.parts)) continue;
-    return source.parts.flatMap((raw) => {
+    const parts = source.parts.flatMap((raw) => {
       const part = readPart(raw);
       return part === undefined ? [] : [part];
     });
+    if (parts.length > 0) return parts;
   }
   return undefined;
 }
