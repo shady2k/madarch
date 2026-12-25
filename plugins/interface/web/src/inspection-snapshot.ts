@@ -17,6 +17,18 @@ interface Geometry {
   readonly gap: string;
 }
 
+interface Entry {
+  readonly node: HTMLElement;
+  readonly item: UiInspection;
+}
+
+interface Snapshot {
+  readonly entries: readonly Entry[];
+  readonly byNode: ReadonlyMap<HTMLElement, UiInspection>;
+}
+
+let cached: Snapshot | undefined;
+
 function addRect(box: Box, rect: DOMRect | DOMRectReadOnly) {
   if (rect.width <= 0 || rect.height <= 0) return;
   box.left = Math.min(box.left, rect.left);
@@ -32,8 +44,13 @@ function addRects(box: Box, rects: DOMRectList) {
   }
 }
 
+function textVisible(node: Text): boolean {
+  const style = node.parentElement ? getComputedStyle(node.parentElement) : undefined;
+  return Boolean(style && style.visibility !== "hidden" && style.visibility !== "collapse");
+}
+
 function addText(box: Box, node: Text) {
-  if (!node.textContent.trim()) return;
+  if (!node.textContent.trim() || !textVisible(node)) return;
   const range = document.createRange();
   range.selectNodeContents(node);
   addRects(box, range.getClientRects());
@@ -108,9 +125,10 @@ function pathIndex() {
   };
 }
 
-function readEntries(): { readonly node: HTMLElement; readonly item: UiInspection }[] {
+function buildSnapshot(): Snapshot {
   const index = pathIndex();
-  const entries: { readonly node: HTMLElement; readonly item: UiInspection }[] = [];
+  const entries: Entry[] = [];
+  const byNode = new Map<HTMLElement, UiInspection>();
   for (const node of document.querySelectorAll<HTMLElement>(marker)) {
     if (node.closest(panel)) continue;
     const id = node.dataset.uiInspect ?? "";
@@ -119,12 +137,14 @@ function readEntries(): { readonly node: HTMLElement; readonly item: UiInspectio
     if (!bounds) continue;
     const item: UiInspection = { id, path, ...bounds, props: node.dataset.uiInspectProps ?? "{}" };
     entries.push({ node, item });
+    byNode.set(node, item);
   }
-  return entries;
+  cached = { entries, byNode };
+  return cached;
 }
 
 export function readComponents(): UiInspection[] {
-  return readEntries().map(({ item }) => item);
+  return buildSnapshot().entries.map(({ item }) => item);
 }
 
 export function pickComponent(clientX: number, clientY: number): UiInspection | undefined {
@@ -132,20 +152,24 @@ export function pickComponent(clientX: number, clientY: number): UiInspection | 
   if (!(target instanceof Element) || target.closest(panel)) return undefined;
   const node = target.closest<HTMLElement>(marker);
   if (!node) return undefined;
-  return readEntries().find((entry) => entry.node === node)?.item;
+  return (cached ?? buildSnapshot()).byNode.get(node);
 }
 
 export function watchInspection(refresh: () => void) {
+  const invalidate = () => {
+    cached = undefined;
+    refresh();
+  };
   const observer = new MutationObserver((records) => {
     if (records.some(({ target }) => !(target instanceof Element ? target : target.parentElement)?.closest(panel)))
-      refresh();
+      invalidate();
   });
   observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-  window.addEventListener("resize", refresh);
-  window.addEventListener("scroll", refresh, true);
+  window.addEventListener("resize", invalidate);
+  window.addEventListener("scroll", invalidate, true);
   return () => {
     observer.disconnect();
-    window.removeEventListener("resize", refresh);
-    window.removeEventListener("scroll", refresh, true);
+    window.removeEventListener("resize", invalidate);
+    window.removeEventListener("scroll", invalidate, true);
   };
 }
