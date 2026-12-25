@@ -1,5 +1,6 @@
 import { excerptSchema } from "./excerpt.operation-schemas.ts";
 import { excerptInput } from "./input.ts";
+import { recheckOperation } from "./recheck.ts";
 import type { Plugin } from "@madarch/plugin-api";
 import { evidenceLines, gitSource, type SourceProvider } from "@madarch/contract-source";
 import {
@@ -92,7 +93,8 @@ function excerptProvider(git: SourceProvider, ops: Operations, entityKind?: stri
       return read(git, request, await authorizedRead(ops, request, context.signal), context.signal);
     },
   };
-  return { ...binding, operations: [operation] };
+  const recheck = recheckOperation(git, ops, entityKind);
+  return { ...binding, operations: [operation, ...recheck.operations] };
 }
 export function createSourceExcerpt(options: { readonly entityKind?: string } = {}): Plugin {
   const requires = [gitSource, operations, operationRegistry];

@@ -9,7 +9,7 @@ export const catalogAreas = [
   area("tasks", { execution: ["task.list"], planning: ["milestone.list"], coordination: ["open-question.list"] }),
   area("requirements", {
     statements: listOps("requirement use-case rule glossary-term statement acceptance-criterion"),
-    quality: listOps("test-case test-result defect known-issue"),
+    quality: listOps("test-case test-result defect known-issue rule-check"),
   }),
   area("rnd", { rnd: ["adr.list"] }),
   area("organization", { people: ["person.list", "account.list"] }),

@@ -19,6 +19,8 @@
   "rel-enforced-by:inverse": "Incoming: Enforced by",
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
+  "rel-rule-check-rule:forward": "Check of rule",
+  "rel-rule-check-rule:inverse": "Rule checks",
   "space": "Entities",
   "title": "Architectural Rule",
   "value-active": "Active",

@@ -4,6 +4,7 @@ import type { OperationContext } from "../packages/contracts/operations/src/inde
 import { seedWikiStatements } from "./statement-seed.ts";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
@@ -64,15 +65,21 @@ async function boot() {
   }));
   const storage = sourceStorage(workspace);
   const registry = createOperations({ host, providers, validator: createContractValidator() });
-  const plugins = [storage, createGraph(), createEntityStatement(opts), createEntityFile(opts), registry];
+  const entities = [createEntityStatement(opts), createEntityFile(opts)];
+  const plugins = [storage, createGraph(), ...entities, registry];
   const grants = {
     "graph-storage-memory": { read: [], provide: [graphStorage] },
     "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-    "system.entity.statement": { read: [graph], provide: [entityStatement] },
-    "system.entity.file": { read: [graph], provide: [entityFile] },
+    ...Object.fromEntries(
+      entities.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+    ),
     operations: { read: providers.map(({ token }) => token), provide: [operations] },
   };
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins,
+    grants,
+  });
   await kernel.start();
   const invoke = <T>(name: string, input: unknown): Promise<T> =>
     kernel.use(operations, (o) => o.invoke(name, input)) as Promise<T>;

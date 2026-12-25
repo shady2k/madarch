@@ -2,11 +2,18 @@ import { graph } from "@madarch/contract-graph";
 import type { OperationSpec } from "@madarch/contract-operations";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { defineEntity } from "@madarch/entity-runtime";
-import { dependentsInput, invalidateInput, orphansInput, pageInput } from "./statement.operation-schemas.ts";
+import {
+  dependentsInput,
+  invalidateInput,
+  orphansInput,
+  pageInput,
+  recheckSourceInput,
+} from "./statement.operation-schemas.ts";
 import { schema } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
 import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
+import { recheck } from "./recheck.ts";
 import { publicNode, record, type Access, type Data } from "./sources.ts";
 const base = defineEntity({ ...schema, batching: false });
 export const entityStatement = base.token;
@@ -27,6 +34,7 @@ const STATEMENT_OP_TITLES: Readonly<Record<string, readonly [string, string]>> =
   orphans: ["List orphan statements", "Утверждения без связей"],
   dependents: ["List dependent statements", "Зависимые утверждения"],
   invalidate: ["Invalidate statements", "Отзыв утверждений"],
+  "recheck-source": ["Recheck statements from source", "Перепроверка утверждений по источнику"],
 };
 const custom = (
   ctx: PluginContext,
@@ -72,6 +80,7 @@ export function createEntityStatement(o: Options): Plugin {
     custom(ctx, o, "orphans", (a, i) => page(a, i, true), orphansInput),
     custom(ctx, o, "dependents", dependents, dependentsInput),
     custom(ctx, o, "invalidate-source", invalidate, invalidateInput, "write"),
+    custom(ctx, o, "recheck-source", recheck, recheckSourceInput, "write"),
   ];
   const wrap = (ctx: PluginContext, v: unknown) => {
     const p = v as NonNullable<typeof entityStatement.type>;

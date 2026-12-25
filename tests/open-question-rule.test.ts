@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
@@ -38,12 +39,13 @@ async function boot() {
   const host = createTestHost("developer:alx-4805", "product-loop", perms);
   const plugins = defs.map(([, , create]) => create({ resolveScope }));
   const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [harness.plugin, ...plugins, createOperations({ validator: createContractValidator(), host, providers })],
     grants: {
       "memory-graph": { read: [], provide: [graph] },
       operations: { read: providers.map(({ token }) => token), provide: [operations] },
       ...Object.fromEntries(
-        providers.map(({ prefix, token }) => [`system.entity.${prefix}`, { read: [graph], provide: [token] }]),
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
       ),
     },
   });

@@ -120,6 +120,7 @@
     "@madarch/plugin-adr": "workspace:*",
     "@madarch/plugin-open-question": "workspace:*",
     "@madarch/plugin-rule": "workspace:*",
+    "@madarch/plugin-rule-check": "workspace:*",
     "@madarch/plugin-diagram": "workspace:*",
     "@madarch/plugin-component": "workspace:*",
     "@madarch/plugin-dev-workspace": "workspace:*",

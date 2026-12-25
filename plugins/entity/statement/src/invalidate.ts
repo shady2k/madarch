@@ -21,10 +21,10 @@ type Input = ReturnType<typeof input>;
 function differs(e: Edge, i: Input) {
   const ev = e["evidence"];
   const anchor = object(ev) ? ev : {};
-  const commit = anchor["commitSha"] ?? e["commitSha"];
-  if (i.commit !== undefined && i.commit !== commit) return true;
+  if (i.status !== undefined && i.status !== "available") return true;
   if (i.digest !== undefined) return i.digest !== anchor["digest"];
-  return i.commit === undefined;
+  if (i.commit !== undefined) return false;
+  return i.status === undefined;
 }
 function patch(n: Node, i: Input) {
   const next = { freshness: "stale", availability: i.status ?? "changed", staleReason: i.reason ?? null };

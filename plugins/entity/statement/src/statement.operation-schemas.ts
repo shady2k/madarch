@@ -44,4 +44,37 @@ export const invalidateInput = {
   required: ["sourceId", "requestId"],
 } as const;
 
-export const operationSchemas = [pageInput, orphansInput, dependentsInput, invalidateInput] as const;
+const recheckOutcome = { type: "string", enum: ["unchanged", "changed", "missing", "unavailable"] } as const;
+const recheckCheck = {
+  type: "object",
+  additionalProperties: false,
+  required: ["outcome"],
+  properties: {
+    edgeId: text,
+    statementId: text,
+    outcome: recheckOutcome,
+    digest: { anyOf: [text, { type: "null" }] },
+    reason: text,
+  },
+} as const;
+
+export const recheckSourceInput = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    sourceId: text,
+    requestId: text,
+    commitSha: text,
+    reason: text,
+    checks: { type: "array", items: recheckCheck, minItems: 1 },
+  },
+  required: ["sourceId", "requestId", "checks"],
+} as const;
+
+export const operationSchemas = [
+  pageInput,
+  orphansInput,
+  dependentsInput,
+  invalidateInput,
+  recheckSourceInput,
+] as const;

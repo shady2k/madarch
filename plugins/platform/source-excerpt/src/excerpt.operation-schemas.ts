@@ -15,4 +15,16 @@ export const excerptSchema = {
   },
 } as const;
 
-export const operationSchemas = [excerptSchema] as const;
+export const recheckSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sourceId", "requestId"],
+  properties: {
+    sourceId: { type: "string", pattern: "\\S" },
+    requestId: { type: "string", pattern: "\\S" },
+    commitSha: { type: "string", pattern: "^[0-9a-fA-F]{7,40}$" },
+    reason: { type: "string", pattern: "\\S" },
+  },
+} as const;
+
+export const operationSchemas = [excerptSchema, recheckSchema] as const;
