@@ -33,6 +33,7 @@ type RenderExtra = Partial<
     | "navigation"
     | "objectRouteAvailable"
     | "reload"
+    | "roles"
     | "setPageTitle"
   >
 >;

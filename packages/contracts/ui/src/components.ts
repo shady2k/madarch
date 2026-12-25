@@ -61,6 +61,7 @@ export type UiButtonProps = UiButtonCommonProps &
 
 export interface UiDisclosureProps {
   readonly label: string;
+  readonly defaultOpen?: boolean;
   readonly children?: unknown;
 }
 

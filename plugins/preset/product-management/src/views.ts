@@ -1,6 +1,7 @@
 import { catalogAreas } from "./catalog.ts";
 import { presentation } from "./messages.ts";
 import { automations, evidencePanel, glossary, relations } from "./profiles.ts";
+import { roles } from "./roles.ts";
 
 const repository = { operation: "repository.list", titleField: "name" };
 const glossaryOperation = glossary.operations.list;
@@ -57,6 +58,8 @@ const navigation = {
 export const views = {
   navigation,
   collections,
+  roles,
+  roleSource: { operation: "template.state" },
   catalog: { areas: catalogAreas, presentation, collections },
   glossaryOperation,
   automations,

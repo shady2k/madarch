@@ -262,3 +262,17 @@ export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSche
 export { selectLayout, validateLayout } from "./layout.ts";
 export type { LayoutAvailable } from "./layout.ts";
 export type { UiDependencyNode, UiDependencyViewProps } from "./dependency-view.ts";
+export {
+  installReaderRole,
+  orderByRole,
+  readerRole,
+  resolveRole,
+  roleExpands,
+  roleSetFromState,
+  roleSourceFromPages,
+  type UiReaderRoleRuntime,
+  type UiReaderRoleState,
+  type UiRoleDefinition,
+  type UiRoleSet,
+  type UiRoleSource,
+} from "./roles.ts";

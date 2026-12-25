@@ -416,7 +416,8 @@ function SectionContent({
   readonly onSaved: () => void;
   readonly onPluginsSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
 }): ReactElement {
-  if (section === "interface") return <PersonalSettings context={context} />;
+  if (section === "interface")
+    return <PersonalSettings context={context} {...(context.roles ? { roles: context.roles } : {})} />;
   if (section === "pairing") return <PairingForm context={context} />;
   if (section === "space") return <SpaceSectionView context={context} space={slices.space} onSaved={onSaved} />;
   if (section === "navigation") return <NavigationSectionView context={context} slices={slices} onSaved={onSaved} />;

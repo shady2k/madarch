@@ -176,9 +176,19 @@ function CopyButton({
   const [copied, setCopied] = useState<string>();
   const field = useRef<HTMLInputElement>(null);
   const Icon = context.component<UiIconProps>("ui.icon");
+  const glyph = <Icon name={copied === raw.copyValue ? "check" : "copy"} size={12} />;
+  const children =
+    raw.children === undefined ? (
+      glyph
+    ) : (
+      <>
+        {glyph}
+        <span>{raw.children as ReactNode}</span>
+      </>
+    );
   const props = {
     ...raw,
-    children: <Icon name={copied === raw.copyValue ? "check" : "copy"} size={12} />,
+    children,
     onClick: () => {
       void writeClipboard(raw.copyValue, field.current).then((ok) => {
         setCopied(ok ? raw.copyValue : undefined);

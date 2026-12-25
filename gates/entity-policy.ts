@@ -40,18 +40,28 @@ const EXTRA_SYMS: Record<string, string> = {
   File: ",containsRelation,importsRelation",
   Table: ",tableFieldKeys",
 };
+const DECLARED_EXTRA_SYMS: Record<string, string> = {
+  Table: ",writesTableRelation",
+  Module: ",moduleFolderRelation",
+};
+
+function declaredDeps(name: string, contracts: string, runtime: string): string {
+  if (name === "Block") return `${contracts},${runtime}`;
+  return WITH_UI.has(name) ? `${runtime},packages/contracts/ui` : runtime;
+}
 
 function declaredSpec(name: string, contracts: string, runtime: string) {
   const prefix = entityDir(name);
   const lower = `${name.slice(0, 1).toLowerCase()}${name.slice(1)}`;
-  const syms = `entity${name},createEntity${name}${WITH_KIND.has(name) ? `,${lower}Kind` : ""}${WITH_UI.has(name) ? `,${lower}Ui,create${name}Ui` : ""}${name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : ""}${EXTRA_SYMS[name] ?? ""}`;
-  const deps =
-    name === "Block" ? `${contracts},${runtime}` : WITH_UI.has(name) ? `${runtime},packages/contracts/ui` : runtime;
+  const kind = WITH_KIND.has(name) ? `,${lower}Kind` : "";
+  const ui = WITH_UI.has(name) ? `,${lower}Ui,create${name}Ui` : "";
+  const extra = DECLARED_EXTRA_SYMS[name] ?? "";
+  const syms = `entity${name},createEntity${name}${kind}${ui}${extra}${EXTRA_SYMS[name] ?? ""}`;
   return [
     `plugins/entity/${prefix}`,
     `@madarch/plugin-${prefix}`,
     syms,
-    deps,
+    declaredDeps(name, contracts, runtime),
     WITH_UI.has(name) ? REACT_DEP : NO_DEP,
   ] as const;
 }
@@ -118,7 +128,7 @@ export function startPluginSpecs(api: string, ui: string, co: string) {
 }
 
 const COMPOSITE_UI_NAMES =
-  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker".split(
+  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker".split(
     " ",
   );
 const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c.toUpperCase());
@@ -192,7 +202,7 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation";
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/reader-role-switcher";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
