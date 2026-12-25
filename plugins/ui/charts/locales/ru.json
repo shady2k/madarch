@@ -1,4 +1,11 @@
 {
   "chart": "Диаграмма",
-  "no-chart-data-available": "Нет данных для диаграммы."
+  "no-chart-data-available": "Нет данных для диаграммы.",
+  "no-activity-to-draw": "Нет активности для отображения.",
+  "missing-values": "Нет значений: {{labels}}",
+  "calendar-window-limit": "Сетка календаря показывает до {{limit}} календарных дней. Выберите более короткий период, чтобы увидеть сетку.",
+  "calendar-summary": "{{title}}: {{total}} событий за {{days}} дней ({{from}} — {{to}})",
+  "calendar-less": "Меньше",
+  "calendar-more": "Больше",
+  "open-link": "Открыть"
 }

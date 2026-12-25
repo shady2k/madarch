@@ -82,6 +82,7 @@
     "@madarch/plugin-ui-filter-bar": "workspace:*",
     "@madarch/plugin-ui-master-detail": "workspace:*",
     "@madarch/plugin-ui-charts": "workspace:*",
+    "@madarch/plugin-renderer-charts": "workspace:*",
     "@madarch/plugin-ui-reading-content": "workspace:*",
     "@madarch/plugin-ui-breadcrumb": "workspace:*",
     "@madarch/plugin-ui-file-card": "workspace:*",

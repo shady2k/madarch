@@ -8,6 +8,8 @@
         "@eslint/js": "9.39.2",
         "@happy-dom/global-registrator": "20.14.5",
         "@types/bun": "1.3.10",
+        "@types/d3-hierarchy": "3.1.7",
+        "@types/d3-shape": "3.2.0",
         "@types/node": "22.15.3",
         "@types/pg": "8.23.1",
         "@types/react": "19.3.0",
@@ -130,6 +132,7 @@
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-provenance-badge": "workspace:*",
         "@madarch/plugin-release": "workspace:*",
+        "@madarch/plugin-renderer-charts": "workspace:*",
         "@madarch/plugin-renderer-registry": "workspace:*",
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
@@ -1202,6 +1205,14 @@
       "dependencies": {
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/renderer/charts": {
+      "name": "@madarch/plugin-renderer-charts",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "d3-hierarchy": "3.1.3",
+        "d3-shape": "3.2.1",
       },
     },
     "plugins/renderer/likec4": {
@@ -2355,6 +2366,8 @@
     "@madarch/plugin-provenance-badge": ["@madarch/plugin-provenance-badge@workspace:plugins/ui/provenance-badge"],
 
     "@madarch/plugin-release": ["@madarch/plugin-release@workspace:plugins/entity/release"],
+
+    "@madarch/plugin-renderer-charts": ["@madarch/plugin-renderer-charts@workspace:plugins/renderer/charts"],
 
     "@madarch/plugin-renderer-registry": ["@madarch/plugin-renderer-registry@workspace:plugins/renderer/registry"],
 

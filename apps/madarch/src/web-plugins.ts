@@ -83,6 +83,7 @@ import { createCard, cardUi } from "@madarch/plugin-ui-card";
 import { createFilterBar, filterBarUi } from "@madarch/plugin-ui-filter-bar";
 import { createMasterDetail, masterDetailUi } from "@madarch/plugin-ui-master-detail";
 import { createCharts, chartsUi } from "@madarch/plugin-ui-charts";
+import { createChartsRenderer, chartsRendererUi } from "@madarch/plugin-renderer-charts";
 import { createReadingContent, readingContentUi } from "@madarch/plugin-ui-reading-content";
 import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
 import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
@@ -206,6 +207,7 @@ const UI_ENTRIES = [
   [filterBarUi, createFilterBar],
   [masterDetailUi, createMasterDetail],
   [chartsUi, createCharts],
+  [chartsRendererUi, createChartsRenderer],
   [readingContentUi, createReadingContent],
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
@@ -253,6 +255,7 @@ const UI_IDS = new Map<string, string>([
   [taskUi.name, "task"],
   [personUi.name, "person"],
   [markdownUi.name, "renderer-markdown"],
+  [chartsRendererUi.name, "renderer-charts"],
   [mermaidUi.name, "mermaid"],
   ...[
     buttonUi,
