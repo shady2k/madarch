@@ -64,6 +64,7 @@ function mountWorkspace(
               slots,
               configured: state?.configured === true,
               requiresSecret: state?.requiresSecret !== false,
+              ...(buildSha ? { buildSha } : {}),
             }),
       );
     });

@@ -23,6 +23,7 @@ function stripCustomProps(raw: UiButtonProps) {
     variant: _v,
     size: _s,
     fit: _f,
+    fullWidth: _fw,
     icon: _icon,
     iconTone: _iconTone,
     trailing: _trailing,
@@ -39,7 +40,7 @@ function stripCustomProps(raw: UiButtonProps) {
     ref: _ref,
     ...rest
   } = raw;
-  void [_copy, _v, _s, _f, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
+  void [_copy, _v, _s, _f, _fw, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
   return { children, type, target, rel, rest };
 }
 
@@ -54,6 +55,7 @@ function resolveState(raw: UiButtonProps, reasonId: string) {
   const size: UiButtonSize = raw.size ?? "default";
   const disabled = Boolean(raw.disabled);
   const fit = Boolean(raw.fit);
+  const fullWidth = Boolean(raw.fullWidth);
   const active = isCurrentAria(raw["aria-current"]);
   const iconOnly = size === "icon" || size === "icon-sm";
   const reason = disabled ? (raw.disabledReason ?? "") : "";
@@ -62,12 +64,13 @@ function resolveState(raw: UiButtonProps, reasonId: string) {
     variant,
     size,
     fit,
+    fullWidth,
     isLink: raw.href !== undefined,
     disabled,
     active,
     ...(raw.className !== undefined ? { extra: raw.className } : {}),
   });
-  return { variant, size, disabled, fit, iconOnly, reason, title, desc, className };
+  return { variant, size, disabled, fit, fullWidth, iconOnly, reason, title, desc, className };
 }
 
 type ButtonState = ReturnType<typeof resolveState>;
@@ -79,6 +82,7 @@ function sharedAttrs(state: ButtonState) {
     "data-size": state.size,
     "data-disabled": String(state.disabled),
     "data-fit": String(state.fit),
+    "data-full-width": String(state.fullWidth),
     className: state.className,
     ...(state.title !== undefined ? { title: state.title } : {}),
     ...(state.desc !== undefined ? { "aria-describedby": state.desc } : {}),

@@ -72,7 +72,7 @@ export interface UiCollectionViewProps {
   /** Log presentation renders the collection rows as timestamped log entries. */
   readonly presentation?: "log";
   readonly data: RowsResult;
-  readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];
+  readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
   readonly fields: readonly RowFieldMeta[];
   readonly state: { readonly search: string; readonly offset: number; readonly limit: number; readonly busy: boolean };
@@ -101,9 +101,22 @@ export interface UiCollectionViewProps {
   readonly hideChrome?: boolean;
 }
 
+export interface UiViewDescriptionProps {
+  readonly title?: string;
+  readonly settings?: ViewSpec;
+  readonly columns?: readonly string[];
+  readonly fields?: readonly RowFieldMeta[];
+  readonly isDefault?: boolean;
+  readonly canSetDefault?: boolean;
+  readonly busy?: boolean;
+  readonly onSetDefault?: () => void;
+  readonly className?: string;
+}
+
 export interface UiViewSelectorProps {
-  readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];
+  readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
+  readonly description?: UiViewDescriptionProps;
   readonly actions?: unknown;
   readonly showSingleView?: boolean;
   readonly canSave: boolean;
@@ -131,12 +144,14 @@ export interface UiViewToolsProps {
 export interface UiViewOptionsProps {
   readonly display: ViewDisplayMode;
   readonly density: ViewDensity;
+  readonly description?: UiViewDescriptionProps;
   readonly onDisplayChange: (mode: ViewDisplayMode) => void;
   readonly onDensityChange: (density: ViewDensity) => void;
 }
 
 export interface UiViewInspectorProps {
   readonly section?: "columns" | "view";
+  readonly description?: UiViewDescriptionProps;
   readonly fields: readonly RowFieldMeta[];
   readonly visibleColumns: readonly string[];
   readonly display: ViewDisplayMode;

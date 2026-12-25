@@ -170,6 +170,7 @@
         "@madarch/plugin-ui-collection-view": "workspace:*",
         "@madarch/plugin-ui-component-inspector": "workspace:*",
         "@madarch/plugin-ui-confirmation-panel": "workspace:*",
+        "@madarch/plugin-ui-copy-key": "workspace:*",
         "@madarch/plugin-ui-definition-list": "workspace:*",
         "@madarch/plugin-ui-dependency-view": "workspace:*",
         "@madarch/plugin-ui-diagram-frame": "workspace:*",
@@ -202,6 +203,7 @@
         "@madarch/plugin-ui-textarea": "workspace:*",
         "@madarch/plugin-ui-toast": "workspace:*",
         "@madarch/plugin-ui-tooltip": "workspace:*",
+        "@madarch/plugin-ui-view-description": "workspace:*",
         "@madarch/plugin-ui-view-inspector": "workspace:*",
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
@@ -1390,6 +1392,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/copy-key": {
+      "name": "@madarch/plugin-ui-copy-key",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/definition-list": {
       "name": "@madarch/plugin-ui-definition-list",
       "version": "0.1.0",
@@ -1717,6 +1728,15 @@
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "@radix-ui/react-tooltip": "1.2.16",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/view-description": {
+      "name": "@madarch/plugin-ui-view-description",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
     },
@@ -2195,6 +2215,8 @@
 
     "@madarch/plugin-ui-confirmation-panel": ["@madarch/plugin-ui-confirmation-panel@workspace:plugins/ui/confirmation-panel"],
 
+    "@madarch/plugin-ui-copy-key": ["@madarch/plugin-ui-copy-key@workspace:plugins/ui/copy-key"],
+
     "@madarch/plugin-ui-definition-list": ["@madarch/plugin-ui-definition-list@workspace:plugins/ui/definition-list"],
 
     "@madarch/plugin-ui-dependency-view": ["@madarch/plugin-ui-dependency-view@workspace:plugins/ui/dependency-view"],
@@ -2258,6 +2280,8 @@
     "@madarch/plugin-ui-toast": ["@madarch/plugin-ui-toast@workspace:plugins/ui/toast"],
 
     "@madarch/plugin-ui-tooltip": ["@madarch/plugin-ui-tooltip@workspace:plugins/ui/tooltip"],
+
+    "@madarch/plugin-ui-view-description": ["@madarch/plugin-ui-view-description@workspace:plugins/ui/view-description"],
 
     "@madarch/plugin-ui-view-inspector": ["@madarch/plugin-ui-view-inspector@workspace:plugins/ui/view-inspector"],
 
