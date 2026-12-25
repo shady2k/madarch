@@ -11,24 +11,22 @@ import { str, workspaceLabels } from "./labels.ts";
 import { HistoryPanel, PagePanel, SearchPanel } from "./panels.tsx";
 import { useWorkspace } from "./use-workspace.ts";
 
-function PanelFor({
-  context,
-  raw,
-  state,
-  labels,
-}: {
+interface PanelForProps {
   readonly context: UiReactComponentProps<UiReadingWorkspaceProps>["context"];
   readonly raw: UiReadingWorkspaceProps;
   readonly state: ReturnType<typeof useWorkspace>;
   readonly labels: ReturnType<typeof workspaceLabels>;
-}): ReactElement | null {
+}
+
+function PanelFor({ context, raw, state, labels }: PanelForProps): ReactElement {
   const pages = Array.isArray(raw.pages) ? raw.pages : [];
+  const activeId = state.activePage?.id;
   if (state.tab === "pages") {
     return (
       <PagePanel
         context={context}
         pages={pages}
-        activeId={state.activePage?.id}
+        activeId={activeId}
         empty={labels.emptyPages}
         onOpen={state.openPage}
       />
@@ -39,7 +37,7 @@ function PanelFor({
       <SearchPanel
         context={context}
         pages={pages}
-        activeId={state.activePage?.id}
+        activeId={activeId}
         query={state.query}
         onQueryChange={state.setQuery}
         onOpen={state.openPage}
@@ -47,7 +45,7 @@ function PanelFor({
       />
     );
   }
-  return state.tab === "history" ? (
+  return (
     <HistoryPanel
       context={context}
       entries={state.history}
@@ -55,7 +53,7 @@ function PanelFor({
       empty={labels.emptyHistory}
       onOpen={state.openPage}
     />
-  ) : null;
+  );
 }
 
 export default function ReadingWorkspacePlugin({
@@ -74,10 +72,7 @@ export default function ReadingWorkspacePlugin({
   ];
   const testId = str(raw.testId) ?? str(raw["data-testid"]) ?? "reading-workspace";
   return (
-    <div
-      data-testid={testId}
-      className={cn("ui-reading-workspace flex min-w-0 flex-col gap-4", raw.className)}
-    >
+    <div data-testid={testId} className={cn("ui-reading-workspace flex min-w-0 flex-col gap-4", raw.className)}>
       <Tabs items={tabs} activeId={state.tab} onSelect={state.selectTab} />
       <div className="grid min-w-0 grid-cols-1 gap-4 wide:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex min-w-0 flex-col gap-4">

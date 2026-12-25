@@ -12,6 +12,7 @@ import {
   type UiCollectionViewProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
@@ -23,17 +24,19 @@ function resolveSource(raw: UiCollectionProjectionProps): ObjectRef {
 }
 
 function resolveItems(raw: UiCollectionProjectionProps): readonly UiCollectionProjectionItem[] {
-  const list = raw.items ?? raw.rows;
-  return Array.isArray(list) ? list : [];
+  return raw.items ?? raw.rows ?? [];
 }
 
 function resolveFields(raw: UiCollectionProjectionProps): readonly UiCollectionProjectionField[] {
-  const fields = Array.isArray(raw.fields) ? raw.fields : [];
-  if (fields.length > 0) return fields;
-  return [{ key: "label", label: str(raw.title) ?? "label" }];
+  const fields = raw.fields;
+  if (fields && fields.length > 0) return fields;
+  return [{ key: "label", label: str(raw.title) ?? t("field-label") }];
 }
 
-function itemHref(item: UiCollectionProjectionItem, routes: Readonly<Record<string, string>> | undefined): string | undefined {
+function itemHref(
+  item: UiCollectionProjectionItem,
+  routes: Readonly<Record<string, string>> | undefined,
+): string | undefined {
   const id = str(item.id);
   return str(item.href) ?? (id ? str(routes?.[id]) : undefined);
 }
@@ -63,7 +66,13 @@ function controlsFor(
   return {
     ...(href ? { href } : {}),
     ...(description ? { subtitle: description } : {}),
-    ...(onSelect && item ? { onOpen: () => onSelect(item) } : {}),
+    ...(onSelect && item
+      ? {
+          onOpen: () => {
+            onSelect(item);
+          },
+        }
+      : {}),
   };
 }
 
@@ -83,15 +92,16 @@ export default function CollectionProjectionPlugin({
   const items = resolveItems(raw);
   const pairs = items.map((item, index) => ({ item, row: rowFor(item, index, raw.routes) }));
   const source = resolveSource(raw);
-  const collection = staticCollection(source, pairs.map((pair) => pair.row), resolveFields(raw));
+  const collection = staticCollection(
+    source,
+    pairs.map((pair) => pair.row),
+    resolveFields(raw),
+  );
   const Header = context.component("ui.page-header");
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const testId = str(raw.testId) ?? str(raw["data-testid"]) ?? "collection-projection";
   return (
-    <div
-      data-testid={testId}
-      className={cn("ui-collection-projection flex min-w-0 flex-col gap-4", raw.className)}
-    >
+    <div data-testid={testId} className={cn("ui-collection-projection flex min-w-0 flex-col gap-4", raw.className)}>
       {raw.title ? <Header variant="section" title={raw.title} /> : null}
       <Collection
         {...collection}

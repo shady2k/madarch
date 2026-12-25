@@ -44,7 +44,9 @@ export function PagePanel({
           text={page.title}
           active={page.id === activeId}
           {...(page.context ? { trailing: page.context } : {})}
-          onClick={() => onOpen(page)}
+          onClick={() => {
+            onOpen(page);
+          }}
         />
       ))}
     </div>
@@ -77,15 +79,11 @@ export function SearchPanel({
         value={query}
         placeholder={labels.searchPlaceholder}
         aria-label={labels.search}
-        onChange={(event) => onQueryChange(event.target.value)}
+        onChange={(event) => {
+          onQueryChange(event.target.value);
+        }}
       />
-      <PagePanel
-        context={context}
-        pages={matches}
-        activeId={activeId}
-        empty={labels.emptySearch}
-        onOpen={onOpen}
-      />
+      <PagePanel context={context} pages={matches} activeId={activeId} empty={labels.emptySearch} onOpen={onOpen} />
     </div>
   );
 }

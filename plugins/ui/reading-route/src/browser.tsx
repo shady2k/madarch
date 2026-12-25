@@ -11,15 +11,27 @@ import {
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
+function routeLabel(item: UiReadingRouteItem): string | undefined {
+  return str(item.label) ?? str(item.title);
+}
+
+function routeContext(item: UiReadingRouteItem): string | undefined {
+  return str(item.context) ?? str(item.description);
+}
+
+function hasRouteIdentity(item: UiReadingRouteItem, label: string | undefined): boolean {
+  return Boolean(label ?? item.context ?? item.description ?? item.href);
+}
+
 function singleRoute(raw: UiReadingRouteProps): UiReadingRouteItem | undefined {
   const item = raw.item ?? raw;
-  const label = str(item.label) ?? str(item.title);
-  if (!label && !item.context && !item.description && !item.href) return undefined;
+  const label = routeLabel(item);
+  if (!hasRouteIdentity(item, label)) return undefined;
   return {
     id: str(item.id),
     label,
     kind: str(item.kind),
-    context: str(item.context) ?? str(item.description),
+    context: routeContext(item),
     href: str(item.href),
     active: item.active ?? item.current,
     onSelect: item.onSelect,
@@ -28,7 +40,7 @@ function singleRoute(raw: UiReadingRouteProps): UiReadingRouteItem | undefined {
 
 function routeItems(raw: UiReadingRouteProps): readonly UiReadingRouteItem[] {
   const list = raw.items ?? raw.routes;
-  if (Array.isArray(list)) return list;
+  if (list) return list;
   const single = singleRoute(raw);
   return single ? [single] : [];
 }
@@ -52,7 +64,12 @@ function RouteControl({
     fit: true,
     ...(active ? { "aria-current": "location" as const } : {}),
   };
-  if (href) return <Button {...common} href={href}>{label}</Button>;
+  if (href)
+    return (
+      <Button {...common} href={href}>
+        {label}
+      </Button>
+    );
   if (item.onSelect) {
     return (
       <Button {...common} onClick={() => item.onSelect?.()}>
@@ -95,12 +112,13 @@ export default function ReadingRoutePlugin({
   const items = routeItems(raw);
   const testId = str(raw.testId) ?? str(raw["data-testid"]) ?? "reading-route";
   return (
-    <div
-      data-testid={testId}
-      className={cn("ui-reading-route flex min-w-0 flex-col gap-2", raw.className)}
-    >
+    <div data-testid={testId} className={cn("ui-reading-route flex min-w-0 flex-col gap-2", raw.className)}>
       {items.map((item, index) => (
-        <RouteRow key={str(item.id) ?? `${str(item.label) ?? str(item.title) ?? "route"}:${String(index)}`} context={context} item={item} />
+        <RouteRow
+          key={str(item.id) ?? `${str(item.label) ?? str(item.title) ?? "route"}:${String(index)}`}
+          context={context}
+          item={item}
+        />
       ))}
     </div>
   );

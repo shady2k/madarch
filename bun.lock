@@ -1591,6 +1591,7 @@
       "name": "@madarch/plugin-ui-collection-projection",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },

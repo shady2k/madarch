@@ -12,10 +12,7 @@ import type { workspaceLabels } from "./labels.ts";
 type Context = UiReactComponentProps<UiReadingWorkspaceProps>["context"];
 type Labels = ReturnType<typeof workspaceLabels>;
 
-function detailsItems(
-  page: UiReadingWorkspacePage,
-  labels: Labels,
-): UiDefinitionListItem[] {
+function detailsItems(page: UiReadingWorkspacePage, labels: Labels): UiDefinitionListItem[] {
   const items: UiDefinitionListItem[] = [{ id: "page", label: labels.pageLabel, value: page.title }];
   if (page.context) items.push({ id: "context", label: labels.contextLabel, value: page.context });
   if (page.records?.length) {
