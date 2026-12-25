@@ -83,7 +83,7 @@ test("committed Doop snapshot, manifest, and tokens have zero token/binding/revi
   expect(report.components.missingInSnapshot).toEqual([]);
   expect(report.components.revisionMismatches).toEqual([]);
   expect(report.components.revisionWarnings).toEqual([]);
-  expect(report.components.synced.length).toBe(56);
+  expect(report.components.synced.length).toBe(67);
   expect(report.components.draft.map((c) => c.plugin).sort()).toEqual(EXPECTED_DRAFT_PLUGINS);
   expect(report.components.unlinkedPlugins).toEqual(EXPECTED_UNLINKED_PLUGINS);
 });
@@ -93,7 +93,7 @@ test("every linked manifest entry pins a real per-component Doop revision", () =
   const snapRev = normalizeRevision(snapshot.revision);
   const byId = new Map(snapshot.components.map((comp) => [comp.id, comp]));
   const linked = manifest.components.filter((entry) => entry.status === "draft" || entry.status === "synced");
-  expect(linked.length).toBe(56);
+  expect(linked.length).toBe(67);
   for (const entry of linked) {
     expect(entry.doopComponentId).not.toBeNull();
     const id = entry.doopComponentId ?? "";

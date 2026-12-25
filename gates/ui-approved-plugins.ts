@@ -89,6 +89,17 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/syntax-token": ["ui.syntax-token"],
   "plugins/ui/technical-text": ["ui.technical-text"],
   "plugins/ui/code-frame": ["ui.code-frame"],
+  "plugins/ui/progress-summary": ["ui.progress-summary"],
+  "plugins/ui/progress-breakdown": ["ui.progress-breakdown"],
+  "plugins/ui/stage-item": ["ui.stage-item"],
+  "plugins/ui/stage-list": ["ui.stage-list"],
+  "plugins/ui/work-view": ["ui.work-view"],
+  "plugins/ui/work-collection": ["ui.work-collection"],
+  "plugins/ui/event-feed": ["ui.event-feed"],
+  "plugins/ui/record-inspector": ["ui.record-inspector"],
+  "plugins/ui/detail-inspector": ["ui.detail-inspector"],
+  "plugins/ui/workspace-settings": ["ui.workspace-settings"],
+  "plugins/ui/automation-workspace": ["ui.automation-workspace"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {

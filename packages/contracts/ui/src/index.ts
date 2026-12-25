@@ -359,3 +359,25 @@ export {
   type UiRoleSet,
   type UiRoleSource,
 } from "./roles.ts";
+
+export type {
+  UiAutomationWorkspaceProps,
+  UiAutomationWorkspaceTab,
+  UiDetailInspectorItem,
+  UiDetailInspectorProps,
+  UiEventFeedProps,
+  UiProgressBreakdownProps,
+  UiProgressLink,
+  UiProgressMetric,
+  UiProgressSegment,
+  UiProgressSummaryProps,
+  UiProgressValue,
+  UiRecordInspectorProps,
+  UiStageItem,
+  UiStageItemProps,
+  UiStageListProps,
+  UiWorkCollectionProps,
+  UiWorkViewProps,
+  UiWorkspaceSettingsProps,
+  UiWorkspaceSettingsSection,
+} from "./workspace-components.ts";

@@ -28,6 +28,7 @@ import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
 import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
 import taskEn from "../plugins/entity/task/locales/en.json";
@@ -92,6 +93,7 @@ const WIDGETS = Object.entries({
   "ui.form": FormPlugin,
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,
+  "ui.workspace-settings": WorkspaceSettingsPlugin,
   "ui.disclosure": DisclosurePlugin,
   "page.catalog": CatalogView,
   "page.settings": SettingsView,
