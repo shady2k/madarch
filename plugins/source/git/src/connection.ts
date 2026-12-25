@@ -13,6 +13,9 @@ export interface GitConnectionOptions {
 function invalidIdentity(url: URL) {
   return Boolean(url.password || (url.protocol === "https:" && url.username));
 }
+function assertHostAllowed(url: URL, hosts: readonly string[]): void {
+  if (hosts.length && !hosts.includes(url.hostname)) throw new PublicOperationError("source_git_host_not_allowed");
+}
 function remote(location: string, hosts: readonly string[]): URL {
   const url = URL.parse(location);
   if (
@@ -24,7 +27,7 @@ function remote(location: string, hosts: readonly string[]): URL {
     !url.pathname.slice(1)
   )
     throw new PublicOperationError("source_git_url_invalid");
-  if (!hosts.includes(url.hostname)) throw new PublicOperationError("source_git_host_not_allowed");
+  assertHostAllowed(url, hosts);
   return url;
 }
 
