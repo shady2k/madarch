@@ -91,6 +91,10 @@ import { createMasterDetail, masterDetailUi } from "@madarch/plugin-ui-master-de
 import { createCharts, chartsUi } from "@madarch/plugin-ui-charts";
 import { createChartsRenderer, chartsRendererUi } from "@madarch/plugin-renderer-charts";
 import { createReadingContent, readingContentUi } from "@madarch/plugin-ui-reading-content";
+import { createReadingRoute, readingRouteUi } from "@madarch/plugin-ui-reading-route";
+import { createReadingPage, readingPageUi } from "@madarch/plugin-ui-reading-page";
+import { createReadingWorkspace, readingWorkspaceUi } from "@madarch/plugin-ui-reading-workspace";
+import { createCollectionProjection, collectionProjectionUi } from "@madarch/plugin-ui-collection-projection";
 import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
 import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
 import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
@@ -215,6 +219,10 @@ const UI_ENTRIES = [
   [chartsUi, createCharts],
   [chartsRendererUi, createChartsRenderer],
   [readingContentUi, createReadingContent],
+  [readingRouteUi, createReadingRoute],
+  [readingPageUi, createReadingPage],
+  [readingWorkspaceUi, createReadingWorkspace],
+  [collectionProjectionUi, createCollectionProjection],
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
@@ -283,6 +291,10 @@ const UI_IDS = new Map<string, string>([
     recordHeaderUi,
     recordSummaryUi,
     recordTrailUi,
+    readingRouteUi,
+    readingPageUi,
+    readingWorkspaceUi,
+    collectionProjectionUi,
     dropdownMenuUi,
     tooltipUi,
     navigationUi,

@@ -407,6 +407,34 @@
       "approvedRevision": "1",
       "sourcePath": "plugins/ui/view-description",
       "status": "synced"
+    },
+    {
+      "plugin": "reading-route",
+      "doopComponentId": "cvgatewfec",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/reading-route",
+      "status": "synced"
+    },
+    {
+      "plugin": "reading-page",
+      "doopComponentId": "cg6ade52lk",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/reading-page",
+      "status": "synced"
+    },
+    {
+      "plugin": "reading-workspace",
+      "doopComponentId": "cvbneke4op",
+      "approvedRevision": "14",
+      "sourcePath": "plugins/ui/reading-workspace",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-projection",
+      "doopComponentId": "cfvfx0w69d",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/collection-projection",
+      "status": "synced"
     }
   ]
 }

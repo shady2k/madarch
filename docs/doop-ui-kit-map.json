@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 78,
+    "repoPlugins": 82,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@0d3f59031 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5524 charts + ALX-5521 collection primitives (6)",
-    "manifestEntries": 58,
+    "comparisonRef": "origin/main@0d3f59031 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5524 charts + ALX-5521 collection primitives (6) + ALX-5527 reading workspace (4 plugins)",
+    "manifestEntries": 62,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -47,7 +47,8 @@
       "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged with origin/main ALX-5519 W2-3 text/layout plugins (repoPlugins 66, manifestEntries 46).",
       "Updated by ALX-5520: record primitives ActionBinding, CriteriaList, FieldHeading, RecordHeader, RecordSummary, RecordTrail synced; repoPlugins 72, manifestEntries 52.",
       "Updated by ALX-5524: Chart Bar synced (cp5bd5a4zj r2, manifest synced); Activity Calendar, Fact Chart, Chart Calendar/Heatmap/Sparkline/Stacked Bar/Sunburst/Treemap/Progress are mapped_subpart in `ui.charts` (+ `plugins/renderer/charts`).",
-      "Updated by ALX-5521: collection primitives CollectionTools, EntityRow, CollectionEntry, CollectionActions, CollectionMessage, RecordPicker synced; repoPlugins 78, manifestEntries 58."
+      "Updated by ALX-5521: collection primitives CollectionTools, EntityRow, CollectionEntry, CollectionActions, CollectionMessage, RecordPicker synced; repoPlugins 78, manifestEntries 58.",
+      "Updated by ALX-5527: ReadingRoute (cvgatewfec r1), ReadingPage (cg6ade52lk r1), ReadingWorkspace (cvbneke4op r14) and CollectionProjection (cfvfx0w69d r3) synced as plugins/ui/{reading-route,reading-page,reading-workspace,collection-projection}; page/home ActivityCollection uses ui.collection-projection; repoPlugins 76, manifestEntries 56. FrameJump is a Doop player helper and is intentionally not ported."
     ]
   },
   "statuses": {
@@ -62,14 +63,14 @@
   "statusCounts": {
     "components": {
       "mapped_subpart": 37,
-      "synced_1to1": 69,
-      "missing": 28,
+      "synced_1to1": 73,
+      "missing": 24,
       "drift": 2,
       "in_progress": 2,
       "blocked_doop_regression": 2
     },
     "plugins": {
-      "synced_1to1": 67,
+      "synced_1to1": 71,
       "in_progress": 2,
       "mapped_subpart": 2,
       "local_only": 4,
@@ -77,7 +78,7 @@
       "drift": 2
     },
     "totalComponents": 140,
-    "totalPlugins": 78
+    "totalPlugins": 82
   },
   "waves": {
     "preflight": {
@@ -923,6 +924,42 @@
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
       "notes": "Живой компонент после снимка; плагин есть на origin/main (редактор настроек навигации; не путать с ProjectNavigation из снимка)."
+    },
+    {
+      "directory": "collection-projection",
+      "package": "@madarch/plugin-ui-collection-projection",
+      "componentIds": ["ui.collection-projection"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop CollectionProjection (cfvfx0w69d r3), manifest synced; ui.collection-projection связывает выборку с ui.collection-view, передаёт поля/маршруты; ActivityCollection в plugins/page/home переведён на него."
+    },
+    {
+      "directory": "reading-page",
+      "package": "@madarch/plugin-ui-reading-page",
+      "componentIds": ["ui.reading-page"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop ReadingPage (cg6ade52lk r1), manifest synced; ui.reading-page собирает маршрут, заголовок, ui.reading-content и хранит состояние открытой записи через ui.navigation/ui.card."
+    },
+    {
+      "directory": "reading-route",
+      "package": "@madarch/plugin-ui-reading-route",
+      "componentIds": ["ui.reading-route"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop ReadingRoute (cvgatewfec r1), manifest synced; ui.reading-route показывает навигацию к теме/записи/основанию с второй строкой контекста через ui.button/ui.badge."
+    },
+    {
+      "directory": "reading-workspace",
+      "package": "@madarch/plugin-ui-reading-workspace",
+      "componentIds": ["ui.reading-workspace"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop ReadingWorkspace (cvbneke4op r14), manifest synced; ui.reading-workspace объединяет вкладки страниц/поиска/истории, ui.input, ui.navigation, ui.reading-page и одну панель подробностей; i18n en/ru."
     }
   ],
   "components": [
@@ -3093,11 +3130,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; чтение/вики ещё не оформлены UI Kit-плагином",
-      "note": "Навигация к теме/записи/основанию; отдельного компонента нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "reading-route",
+        "package": "@madarch/plugin-ui-reading-route",
+        "componentId": "ui.reading-route",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop ReadingRoute (cvgatewfec r1), manifest synced (ALX-5527); ui.reading-route связывает тему/запись/основание с контекстом во второй строке через ui.button и ui.badge.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "reading-route",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 113,
@@ -3188,11 +3235,21 @@
       "revision": 3,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/home/src/browser.tsx` (`ActivityCollection`/статическая выборка) + `ui.collection-view`",
-      "note": "Связка выборки главной с CollectionView; собрана в page/home.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "collection-projection",
+        "package": "@madarch/plugin-ui-collection-projection",
+        "componentId": "ui.collection-projection",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop CollectionProjection (cfvfx0w69d r3), manifest synced (ALX-5527); ui.collection-projection передаёт поля и маршруты в ui.collection-view; ActivityCollection в plugins/page/home использует его.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "collection-projection",
+        "status": "synced",
+        "approvedRevision": "3"
+      }
     },
     {
       "index": 118,
@@ -3224,11 +3281,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; чтение/вики ещё не оформлены UI Kit-плагином",
-      "note": "Страница чтения; отдельного шаблона нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "reading-page",
+        "package": "@madarch/plugin-ui-reading-page",
+        "componentId": "ui.reading-page",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop ReadingPage (cg6ade52lk r1), manifest synced (ALX-5527); ui.reading-page собирает ui.page-header, ui.reading-route, ui.reading-content и ui.card и хранит открытую запись.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "reading-page",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 120,
@@ -3239,8 +3306,8 @@
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
       "status": "missing",
       "repo": null,
-      "replacement": "нет в plugins/page; служебный переход плеера Doop",
-      "note": "Переход по адресу макета в плеере Doop; продуктового аналога нет — решить, портировать ли вообще.",
+      "replacement": "Не портировать: служебный переход плеера Doop по адресу макета; продуктового аналога и потребителя в madarch нет",
+      "note": "Решение ALX-5527: Doop player helper, не UI Kit примитив; не добавлять заглушку в plugins/ui/*, пересмотреть только при появлении продуктового multi-layout плеера.",
       "wave": "wave3"
     },
     {
@@ -3250,11 +3317,21 @@
       "revision": 14,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; чтение/вики ещё не оформлены UI Kit-плагином",
-      "note": "Рабочее пространство чтения; отдельного шаблона нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "reading-workspace",
+        "package": "@madarch/plugin-ui-reading-workspace",
+        "componentId": "ui.reading-workspace",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop ReadingWorkspace (cvbneke4op r14), manifest synced (ALX-5527); вкладки страниц/поиска/истории подключены к ui.tabs, поиск через ui.input, детали через ui.card + ui.definition-list, активная страница через ui.reading-page.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "reading-workspace",
+        "status": "synced",
+        "approvedRevision": "14"
+      }
     },
     {
       "index": 122,
