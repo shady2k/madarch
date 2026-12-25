@@ -167,5 +167,10 @@
   "duration": "Duration",
   "summary-records": "+{{count}} records",
   "summary-errors": "Errors: {{count}}",
-  "error-reason": "Error reason"
+  "error-reason": "Error reason",
+  "plan-diagnostics": "Plan diagnostics",
+  "plan-requires-ai": "Requires AI",
+  "plan-reason-gap": "General agent fallback",
+  "plan-reason-dependency": "Required dependency",
+  "plan-reason-split": "Split step"
 }

@@ -167,5 +167,10 @@
   "duration": "Длительность",
   "summary-records": "+{{count}} записей",
   "summary-errors": "Ошибок: {{count}}",
-  "error-reason": "Причина ошибки"
+  "error-reason": "Причина ошибки",
+  "plan-diagnostics": "Диагностика плана",
+  "plan-requires-ai": "Требуется ИИ",
+  "plan-reason-gap": "Общий агентский заполнитель",
+  "plan-reason-dependency": "Обязательная зависимость",
+  "plan-reason-split": "Разбитый шаг"
 }

@@ -22,15 +22,34 @@ const cList = (v: unknown, k: string) =>
 const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
 const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
   Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
+const cMap = (v: unknown, k: string): Readonly<Record<string, string>> => {
+  if (!Array.isArray(v)) bad(k);
+  const out: Record<string, string> = {};
+  for (const item of v as unknown[]) {
+    if (!isRec(item)) return bad(k);
+    const entry = item;
+    const kind = cStr(entry.kind, k);
+    const producerId = cStr(entry.producerId, k);
+    if (out[kind] !== undefined) bad(k);
+    out[kind] = producerId;
+  }
+  return out;
+};
 const parsePlan = (
   i: unknown,
   sourceRoot?: string,
-): { producers?: readonly string[]; kinds?: readonly string[]; source?: F.FillSource } => {
+): {
+  producers?: readonly string[];
+  kinds?: readonly string[];
+  assignments?: Readonly<Record<string, string>>;
+  source?: F.FillSource;
+} => {
   if (i === undefined) return {};
   if (!isRec(i)) bad("input");
   const r = i as Rec;
   return {
     ...pick(r, ["producers", "kinds"], cList),
+    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
     ...(r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
   };
 };
@@ -53,6 +72,7 @@ const parseRun = (i: unknown, sourceRoot?: string) => {
   return {
     source: parseSource(r.source, sourceRoot),
     ...pick(r, ["producers", "kinds"], cList),
+    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
     ...(b ? { budget: b } : {}),
     ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
   };
@@ -149,7 +169,15 @@ export function buildFillProvider(
       planSchema,
       (r, c) => {
         const p = parsePlan(r, sourceRoot);
-        return svc.planAsync(p.producers, c.workspaceId, p.kinds, p.source, c.signal, c.scopedInvoke ?? c.invoke);
+        return svc.planAsync(
+          p.producers,
+          c.workspaceId,
+          p.kinds,
+          p.source,
+          c.signal,
+          c.scopedInvoke ?? c.invoke,
+          p.assignments,
+        );
       },
       true,
     ),

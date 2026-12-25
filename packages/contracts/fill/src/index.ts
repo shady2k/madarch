@@ -236,6 +236,7 @@ export type FillRunInput = FillProducerInput & {
   readonly scope: FillScope;
   readonly producers?: Ss;
   readonly kinds?: Ss;
+  readonly assignments?: Readonly<Record<string, string>>;
 };
 export interface FillRunReport {
   readonly usage?: FillUsage;
@@ -264,7 +265,13 @@ export type FillStatus = {
 };
 export interface FillService {
   producers(): readonly FillProducerDescriptor[];
-  plan(producerIds?: Ss, workspaceId?: string, kinds?: Ss, requiredOwners?: Readonly<Record<string, string>>): FillPlan;
+  plan(
+    producerIds?: Ss,
+    workspaceId?: string,
+    kinds?: Ss,
+    requiredOwners?: Readonly<Record<string, string>>,
+    assignments?: Readonly<Record<string, string>>,
+  ): FillPlan;
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;
   status(graphId: string, runId?: string): FillStatus;
 }

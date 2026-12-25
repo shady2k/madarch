@@ -6,6 +6,7 @@ export type DagPlanOptions = {
   readonly producerIds?: readonly string[];
   readonly kinds?: readonly string[];
   readonly requiredOwners?: Readonly<Record<string, string>>;
+  readonly assignments?: Readonly<Record<string, string>>;
   readonly unit?: string;
   readonly aiAvailable?: boolean;
 };
@@ -104,17 +105,20 @@ export function buildDagPlan(
   active: ReadonlySet<string>,
   opts: DagPlanOptions = {},
 ): F.FillPlan {
+  const byId = [...ps].sort((a, b) => a.id.localeCompare(b.id));
   const { selected, skipped } = selectProducers(ps, opts.producerIds);
   const unit = opts.unit?.trim() || "default";
   const owners = opts.requiredOwners ?? {};
+  const assignments = opts.assignments ?? {};
   const diagnostics: F.FillPlanDiagnostic[] = skipped.map((id) => ({
     code: "unknown_producer",
     message: `Producer not installed: ${id}`,
     producerIds: [id],
   }));
-  const descriptors = Object.freeze(selected.map((p) => describeProducer(p, active)));
   const full = selected.filter((p) => p.coverage === "full");
-  const gaps = selected.filter((p) => p.coverage === "gaps");
+  const gaps = opts.producerIds
+    ? selected.filter((p) => p.coverage === "gaps")
+    : byId.filter((p) => p.coverage === "gaps");
   const baseKinds = opts.kinds
     ? [...opts.kinds]
     : [
@@ -125,6 +129,22 @@ export function buildDagPlan(
   const providersByKind = new Map<string, AnyProducer[]>();
   for (const kind of targetKinds) {
     const matched = full.filter((p) => p.produces === "*" || p.produces.includes(kind));
+    const assignedId = assignments[kind];
+    if (matched.length > 0 && assignedId !== undefined) {
+      const assigned = matched.find((p) => p.id === assignedId);
+      if (assigned) {
+        providersByKind.set(kind, [assigned]);
+        continue;
+      }
+      diagnostics.push({
+        code: "coverage_conflict",
+        message: `Assigned producer "${assignedId}" does not cover kind "${kind}": ${matched.map((p) => p.id).join(", ")}`,
+        kind,
+        producerIds: matched.map((p) => p.id),
+      });
+      providersByKind.set(kind, matched);
+      continue;
+    }
     if (matched.length > 1)
       diagnostics.push({
         code: "coverage_conflict",
@@ -134,6 +154,7 @@ export function buildDagPlan(
       });
     providersByKind.set(kind, matched);
   }
+  const usedGapIds = new Set<string>();
   const rawNodes: F.FillPlanNode[] = [];
   for (const kind of targetKinds) {
     const reason: F.FillPlanNodeReason = added.has(kind) ? "dependency" : "selected";
@@ -156,20 +177,52 @@ export function buildDagPlan(
         });
       }
     } else if (gaps.length > 0) {
-      const p = gaps[0]!;
-      rawNodes.push({
-        id: `${p.id}:${kind}:${unit}`,
-        title: `${p.name} · ${kind}`,
-        kind,
-        unit,
-        pluginId: p.id,
-        pluginName: p.name,
-        dependsOn: [],
-        reason: "gap",
-        status: "pending",
-        requiresAi: true,
-        counters: zeroCounters(),
-      });
+      const assignedId = assignments[kind];
+      const p =
+        assignedId !== undefined
+          ? gaps.find((candidate) => candidate.id === assignedId)
+          : gaps.length === 1
+            ? gaps[0]
+            : undefined;
+      if (p) {
+        usedGapIds.add(p.id);
+        rawNodes.push({
+          id: `${p.id}:${kind}:${unit}`,
+          title: `${p.name} · ${kind}`,
+          kind,
+          unit,
+          pluginId: p.id,
+          pluginName: p.name,
+          dependsOn: [],
+          reason: "gap",
+          status: "pending",
+          requiresAi: true,
+          counters: zeroCounters(),
+        });
+      } else {
+        diagnostics.push({
+          code: "coverage_conflict",
+          message:
+            assignedId !== undefined
+              ? `Assigned gap producer "${assignedId}" is not available for kind "${kind}": ${gaps.map((g) => g.id).join(", ")}`
+              : `Multiple gap producers claim kind "${kind}": ${gaps.map((g) => g.id).join(", ")}`,
+          kind,
+          producerIds: gaps.map((g) => g.id),
+        });
+        rawNodes.push({
+          id: `unassigned:${kind}:${unit}`,
+          title: kind,
+          kind,
+          unit,
+          pluginId: "unassigned",
+          pluginName: "Unassigned",
+          dependsOn: [],
+          reason,
+          status: "skipped",
+          skipReason: "coverage_conflict",
+          counters: zeroCounters(),
+        });
+      }
     } else if (opts.kinds || added.has(kind)) {
       diagnostics.push({ code: "unsupported_kind", message: `No producer covers kind "${kind}"`, kind });
       rawNodes.push({
@@ -239,7 +292,12 @@ export function buildDagPlan(
     byKind.set(n.kind, [...(byKind.get(n.kind) ?? []), n.id]);
     byPlugin.set(n.pluginId, [...(byPlugin.get(n.pluginId) ?? []), n.id]);
   }
-  const prodById = new Map(selected.map((p) => [p.id, p]));
+  const selectedIds = new Set(selected.map((p) => p.id));
+  const includedProducers = [...selected, ...gaps.filter((p) => usedGapIds.has(p.id) && !selectedIds.has(p.id))].sort(
+    (a, b) => a.id.localeCompare(b.id),
+  );
+  const descriptors = Object.freeze(includedProducers.map((p) => describeProducer(p, active)));
+  const prodById = new Map(includedProducers.map((p) => [p.id, p]));
   const nodes = rawNodes.map((n) => {
     if (n.status === "skipped") return Object.freeze(n);
     const deps = new Set<string>();
@@ -303,11 +361,13 @@ export const buildPlan = (
   kinds?: readonly string[],
   requiredOwners?: Readonly<Record<string, string>>,
   aiAvailable?: boolean,
+  assignments?: Readonly<Record<string, string>>,
 ) =>
   buildDagPlan(ps, active, {
     ...(ids ? { producerIds: ids } : {}),
     ...(kinds ? { kinds } : {}),
     ...(requiredOwners ? { requiredOwners } : {}),
+    ...(assignments ? { assignments } : {}),
     ...(aiAvailable !== undefined ? { aiAvailable } : {}),
   });
 export function splitIntents(intents: readonly F.FillIntent[]) {

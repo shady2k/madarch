@@ -41,9 +41,20 @@ const sourceWithRoot = {
   },
 } as const;
 
+const assignments = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["kind", "producerId"],
+    properties: { kind: nonBlank, producerId: nonBlank },
+  },
+} as const;
+
 const runCommon = {
   producers: nonBlankList,
   kinds: nonBlankList,
+  assignments,
   budget,
   requestId: nonBlank,
   validFrom: nonBlank,
@@ -63,6 +74,7 @@ export const planSchema = {
   properties: {
     producers: nonBlankList,
     kinds: nonBlankList,
+    assignments,
     source: {
       anyOf: [
         { type: "object", additionalProperties: false, properties: { id: nonBlank, ...sourceBase }, required: ["id"] },

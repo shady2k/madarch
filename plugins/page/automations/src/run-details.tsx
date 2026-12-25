@@ -218,10 +218,74 @@ function ProducerDetail({
     </Disclosure>
   );
 }
+function planNodeBadge(status: string): string {
+  if (
+    status === "pending" ||
+    status === "waiting" ||
+    status === "running" ||
+    status === "done" ||
+    status === "skipped" ||
+    status === "failed"
+  ) {
+    return t(`plan-${status}`);
+  }
+  return status || t("unknown");
+}
+function planNodeReason(reason: string): string {
+  if (reason === "gap") return t("plan-reason-gap");
+  if (reason === "dependency") return t("plan-reason-dependency");
+  if (reason === "split") return t("plan-reason-split");
+  return "";
+}
+function FillDiagnostics({ rows }: { readonly rows: readonly Row[] }) {
+  if (!rows.length) return null;
+  return (
+    <ul className="m-0 list-disc pl-5 text-small text-secondary">
+      {rows.map((diag, index) => (
+        <li key={`${fText(diag, "code")}-${fText(diag, "nodeId")}-${String(index)}`} className="break-words">
+          {[fText(diag, "code"), fText(diag, "nodeId") || fText(diag, "kind"), fText(diag, "message")]
+            .filter(Boolean)
+            .join(" · ")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+function PlanNodeDetail({ ctx, node }: { readonly ctx: UiComponentContext; readonly node: Row }) {
+  const Badge = ctx.component<UiBadgeProps>("ui.badge");
+  const status = fText(node, "status");
+  const reason = planNodeReason(fText(node, "reason"));
+  const requiresAi = node.requiresAi === true;
+  const skipReason = fText(node, "skipReason");
+  const error = fText(node, "error");
+  const detail = [fText(node, "pluginName"), reason, skipReason, error].filter(Boolean).join(" · ");
+  return (
+    <div className="flex flex-col gap-1 border-t border-line pt-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-small font-medium text-ink">{fText(node, "title") || fText(node, "id")}</span>
+        <Badge variant={badStatus(status) ? "attention" : "neutral"}>{planNodeBadge(status)}</Badge>
+        {requiresAi ? <Badge variant="attention">{t("plan-requires-ai")}</Badge> : null}
+      </div>
+      {detail ? <p className="m-0 text-meta text-secondary">{detail}</p> : null}
+    </div>
+  );
+}
+function FillPlanNodes({ ctx, nodes }: { readonly ctx: UiComponentContext; readonly nodes: readonly Row[] }) {
+  if (!nodes.length) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="m-0 text-meta font-medium text-secondary">{t("run-plan")}</p>
+      {nodes.map((node, index) => (
+        <PlanNodeDetail key={`${fText(node, "id")}-${String(index)}`} ctx={ctx} node={node} />
+      ))}
+    </div>
+  );
+}
 function FillReport({ ctx, b, fill }: { readonly ctx: UiComponentContext; readonly b: Bindings; readonly fill: Row }) {
   const Card = ctx.component("ui.card");
   const DefinitionList = ctx.component("ui.definition-list");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const diagnostics = rowsOf(fill.diagnostics);
   const problems = rowsOf(fill.problems);
   return (
     <Card
@@ -231,11 +295,17 @@ function FillReport({ ctx, b, fill }: { readonly ctx: UiComponentContext; readon
       content={
         <div className="flex flex-col gap-2">
           <DefinitionList items={fillItems(b, fill)} />
+          {diagnostics.length ? (
+            <Alert variant="warning" title={t("plan-diagnostics")}>
+              <FillDiagnostics rows={diagnostics} />
+            </Alert>
+          ) : null}
           {problems.length ? (
             <Alert variant="problem" title={t("problems")}>
               <FillProblems rows={problems} />
             </Alert>
           ) : null}
+          <FillPlanNodes ctx={ctx} nodes={rowsOf(fill.nodes)} />
           {rowsOf(fill.producers).map((producer, index) => (
             <ProducerDetail
               key={`${fText(producer, "producerId")}-${String(index)}`}
