@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import type { UiInspection } from "@madarch/contract-ui";
+import { OUTLINE_LABEL_CLASSES, OUTLINE_LAYER_CLASSES } from "./inspection-classes.ts";
 
 type OutlineState = "active" | "hover" | "all";
 
@@ -77,7 +78,7 @@ function Label({ item, compact }: { readonly item: UiInspection; readonly compac
     <div
       ref={ref}
       data-testid="component-inspector-label"
-      className="pointer-events-none fixed z-[71] max-w-[calc(100vw_-_16px)] truncate whitespace-nowrap rounded-[var(--radius-row)] border border-[var(--facet-arch)] bg-[var(--surface-menu)] px-2 py-1 font-mono text-meta text-ink shadow-[var(--shadow-medium)]"
+      className={OUTLINE_LABEL_CLASSES}
       style={{ left: pos.left, top: pos.top }}
     >
       {text}
@@ -101,7 +102,7 @@ function Overlay({
   const labelItem = current.hover ?? list.find((item) => item.path === current.active);
   return (
     <>
-      <svg aria-hidden="true" className="pointer-events-none fixed inset-0 z-[69] size-full">
+      <svg aria-hidden="true" className={OUTLINE_LAYER_CLASSES}>
         {list.map((item) => (
           <Outline key={item.path} rect={item.rect} state={outlineState(item.path, current)} />
         ))}
