@@ -34,9 +34,10 @@ export function DetailsPanel({
 }): ReactElement {
   const Card = context.component("ui.card");
   const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
+  const explicit = page?.details !== undefined ? page.details : raw.details;
   const content =
-    raw.details !== undefined ? (
-      (raw.details as ReactNode)
+    explicit !== undefined ? (
+      (explicit as ReactNode)
     ) : page ? (
       <DefinitionList items={detailsItems(page, labels)} variant="compact" />
     ) : null;

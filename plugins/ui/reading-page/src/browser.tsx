@@ -40,11 +40,9 @@ function readingContent(
   context: UiReactComponentProps<UiReadingPageProps>["context"],
 ): ReactElement | null {
   if (!hasReadingContent(raw)) return null;
-  if (typeof raw.source !== "string") {
-    return <div className="min-w-0">{(raw.children ?? null) as ReactNode}</div>;
-  }
   const Content = context.component<UiReadingContentProps>("ui.reading-content");
-  return <Content {...readingContentProps(raw)} />;
+  if (typeof raw.source === "string") return <Content {...readingContentProps(raw)} />;
+  return <Content {...readingContentProps(raw)}>{(raw.children ?? null) as ReactNode}</Content>;
 }
 
 function recordTitle(record: UiReadingRecord): string {

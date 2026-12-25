@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import { createCollectionProjection } from "../plugins/ui/collection-projection/src/index.ts";
+import ReadingContent from "../plugins/ui/reading-content/src/browser.tsx";
 import ReadingPage from "../plugins/ui/reading-page/src/browser.tsx";
 import { createReadingPage } from "../plugins/ui/reading-page/src/index.ts";
 import ReadingRoute from "../plugins/ui/reading-route/src/browser.tsx";
@@ -41,7 +42,11 @@ const stubs: Record<string, Stub> = {
     createElement("button", { "data-nav": "", "data-active": String(Boolean(p.active)) }, p.text as ReactNode),
   "ui.reading-route": () => createElement("div", { "data-route": "" }),
   "ui.reading-content": (p) =>
-    createElement("div", { "data-reading-content": "", "data-source": str(p.source), "data-format": str(p.format) }),
+    createElement(
+      "div",
+      { "data-reading-content": "", "data-source": str(p.source), "data-format": str(p.format) },
+      p.children as ReactNode,
+    ),
   "ui.collection-view": (p) =>
     createElement("div", {
       "data-collection": "",
@@ -140,8 +145,20 @@ test("ReadingPage renders named route, records, open record and reading content"
   const children = renderWith(ReadingPage as never, {
     title: "Plain",
     children: createElement("p", null, "Child body"),
+    toc: [{ id: "s1", label: "Section One" }],
   });
   expect(children.html).toContain("<p>Child body</p>");
+  expect(children.calls["ui.reading-content"]?.[0]?.toc).toEqual([{ id: "s1", label: "Section One" }]);
+});
+
+test("ReadingContent keeps table of contents alongside supplied children", () => {
+  const { html } = renderWith(ReadingContent as never, {
+    toc: [{ id: "s1", label: "Section One" }],
+    children: createElement("p", null, "Child body"),
+  });
+  expect(html).toContain("<p>Child body</p>");
+  expect(html).toContain("Section One");
+  expect(html).toContain('href="#s1"');
 });
 
 test("CollectionProjection passes rows, fields, routes and selection to CollectionView", () => {
@@ -183,4 +200,10 @@ test("CollectionProjection passes rows, fields, routes and selection to Collecti
   expect(controls?.subtitle).toBe("First file");
   controls?.onOpen?.();
   expect(selected).toEqual([items[0]]);
+});
+
+test("CollectionProjection reports a missing source instead of inventing an entity", () => {
+  const { html } = renderWith(CollectionProjection as never, { items: [{ id: "x", label: "X" }] });
+  expect(html).toContain("requires a source reference");
+  expect(html).not.toContain("page:collection-projection");
 });

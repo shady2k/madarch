@@ -133,7 +133,7 @@ export interface UiCollectionProjectionItem {
 
 export interface UiCollectionProjectionProps extends UiHtmlProps {
   readonly title?: string;
-  readonly source?: ObjectRef;
+  readonly source: ObjectRef;
   readonly items?: readonly UiCollectionProjectionItem[];
   readonly rows?: readonly UiCollectionProjectionItem[];
   readonly fields?: readonly UiCollectionProjectionField[];

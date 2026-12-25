@@ -206,3 +206,21 @@ test("ReadingPage keeps local open-record state and reports selection", async ()
   expect(host.querySelector('[data-open-record="r2"]')).toBeTruthy();
   expect(changes).toEqual(["r2"]);
 });
+
+test("ReadingWorkspace shows active page details overriding shared details", async () => {
+  const host = await mount(ReadingWorkspace as never, {
+    labels,
+    details: createElement("p", null, "Shared details"),
+    pages: [
+      { id: "d1", title: "Alpha", details: createElement("p", null, "Alpha details") },
+      { id: "d2", title: "Beta", details: createElement("p", null, "Beta details") },
+      { id: "d3", title: "Gamma" },
+    ],
+  });
+  const details = () => host.querySelector("[data-testid='reading-workspace-details']")?.textContent;
+  expect(details()).toContain("Alpha details");
+  await click([...host.querySelectorAll("[data-nav]")].find((el) => el.textContent.includes("Beta")) ?? null);
+  expect(details()).toContain("Beta details");
+  await click([...host.querySelectorAll("[data-nav]")].find((el) => el.textContent.includes("Gamma")) ?? null);
+  expect(details()).toContain("Shared details");
+});

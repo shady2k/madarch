@@ -16,11 +16,11 @@ import { t } from "./messages.ts";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
-function resolveSource(raw: UiCollectionProjectionProps): ObjectRef {
+function resolveSource(raw: UiCollectionProjectionProps): ObjectRef | undefined {
   const source = record(raw.source);
   const entityKind = str(source?.entityKind);
   const id = str(source?.id);
-  return entityKind && id ? { entityKind, id } : { entityKind: "page", id: "collection-projection" };
+  return entityKind && id ? { entityKind, id } : undefined;
 }
 
 function resolveItems(raw: UiCollectionProjectionProps): readonly UiCollectionProjectionItem[] {
@@ -76,12 +76,49 @@ function controlsFor(
   };
 }
 
+interface ProjectionPair {
+  readonly row: Readonly<Record<string, JsonValue>>;
+  readonly item: UiCollectionProjectionItem;
+}
+
 function makeRowControls(
-  pairs: readonly { readonly row: Readonly<Record<string, JsonValue>>; readonly item: UiCollectionProjectionItem }[],
+  pairs: readonly ProjectionPair[],
   raw: UiCollectionProjectionProps,
 ): (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined {
   const byRow = new Map(pairs.map((pair) => [pair.row, pair.item] as const));
   return (row) => controlsFor(row, byRow.get(row), raw.onSelect);
+}
+
+function collectionFor(raw: UiCollectionProjectionProps, pairs: readonly ProjectionPair[]) {
+  const source = resolveSource(raw);
+  if (!source) return undefined;
+  return staticCollection(
+    source,
+    pairs.map((pair) => pair.row),
+    resolveFields(raw),
+  );
+}
+
+function ProjectionBody({
+  context,
+  raw,
+  pairs,
+  collection,
+}: {
+  readonly context: UiReactComponentProps<UiCollectionProjectionProps>["context"];
+  readonly raw: UiCollectionProjectionProps;
+  readonly pairs: readonly ProjectionPair[];
+  readonly collection: ReturnType<typeof collectionFor>;
+}): ReactElement {
+  if (!collection) return <p className="m-0 text-small text-muted">{t("missing-source")}</p>;
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
+  return (
+    <Collection
+      {...collection}
+      rowControls={makeRowControls(pairs, raw)}
+      {...(raw.empty ? { empty: raw.empty } : {})}
+    />
+  );
 }
 
 export default function CollectionProjectionPlugin({
@@ -91,23 +128,12 @@ export default function CollectionProjectionPlugin({
   const raw = (props ?? context.props ?? {}) as UiCollectionProjectionProps;
   const items = resolveItems(raw);
   const pairs = items.map((item, index) => ({ item, row: rowFor(item, index, raw.routes) }));
-  const source = resolveSource(raw);
-  const collection = staticCollection(
-    source,
-    pairs.map((pair) => pair.row),
-    resolveFields(raw),
-  );
   const Header = context.component("ui.page-header");
-  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const testId = str(raw.testId) ?? str(raw["data-testid"]) ?? "collection-projection";
   return (
     <div data-testid={testId} className={cn("ui-collection-projection flex min-w-0 flex-col gap-4", raw.className)}>
       {raw.title ? <Header variant="section" title={raw.title} /> : null}
-      <Collection
-        {...collection}
-        rowControls={makeRowControls(pairs, raw)}
-        {...(raw.empty ? { empty: raw.empty } : {})}
-      />
+      <ProjectionBody context={context} raw={raw} pairs={pairs} collection={collectionFor(raw, pairs)} />
     </div>
   );
 }
