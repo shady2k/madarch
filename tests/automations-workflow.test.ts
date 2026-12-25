@@ -301,7 +301,7 @@ function detailsInvoke(getRun: () => Record<string, unknown>, calls: Call[]): Ui
     if (name === "automation.run.get") return Promise.resolve({ run: getRun(), progress: progressFixture });
     if (name === "fill.status") {
       const fill = fillFixture();
-      return Promise.resolve({ running: true, runs: 1, lastRun: fill, reports: { "run-1": fill } });
+      return Promise.resolve({ running: true, runs: 1, lastRun: fill, report: fill });
     }
     if (name === "automation.run.cancel") return Promise.resolve({ outcome: "committed", value: { id: "run-1" } });
     return Promise.resolve({ items: [] });
