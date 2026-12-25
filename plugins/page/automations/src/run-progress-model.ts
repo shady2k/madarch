@@ -1,8 +1,8 @@
 import type { UiDependencyNode } from "@madarch/contract-ui";
 
 export interface TokenUsageRow {
-  readonly provider: string;
-  readonly model: string;
+  readonly provider: string | null;
+  readonly model: string | null;
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
   readonly cacheReadTokens: number | null;
@@ -10,7 +10,7 @@ export interface TokenUsageRow {
   readonly totalTokens: number | null;
 }
 
-interface RunLogEntry {
+export interface RunLogEntry {
   readonly id: string;
   readonly at: string;
   readonly level: "debug" | "info" | "warn" | "error";

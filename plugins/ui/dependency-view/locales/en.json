@@ -7,6 +7,7 @@
   "reason-selected": "Selected",
   "reason-dependency": "Dependency",
   "reason-gap": "Gap",
+  "reason-split": "Split step",
   "status-pending": "Pending",
   "status-waiting": "Waiting",
   "status-running": "Running",
