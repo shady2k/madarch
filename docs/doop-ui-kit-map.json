@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 55,
+    "repoPlugins": 58,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
     "comparisonRef": "origin/main@57c742a6b (2026-12-25T10:36:01+03:00) + ALX-5499 worktree for server-folder-picker",
-    "manifestEntries": 42,
+    "manifestEntries": 46,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -41,7 +41,10 @@
       "No mass code rewriting, no live Doop layout edits, no new blocking CI gates.",
       "Machine-readable map lives under docs/ (not gates/) because gates/g5.ts treats any gates/* file except limits.json as trust-contour.",
       "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only.",
-      "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; repoPlugins 55, manifestEntries 42."
+      "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35.",
+      "Updated by ALX-5523: ViewDescription synced to `@madarch/plugin-ui-view-description` / `ui.view-description`; repoPlugins 49, manifestEntries 36.",
+      "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38.",
+      "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged totals repoPlugins 58, manifestEntries 46."
     ]
   },
   "statuses": {
@@ -59,8 +62,8 @@
       "drift": 3,
       "in_progress": 2,
       "mapped_subpart": 30,
-      "missing": 60,
-      "synced_1to1": 43
+      "missing": 55,
+      "synced_1to1": 48
     },
     "plugins": {
       "blocked_doop_regression": 1,
@@ -68,10 +71,10 @@
       "in_progress": 2,
       "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 43
+      "synced_1to1": 46
     },
     "totalComponents": 140,
-    "totalPlugins": 55
+    "totalPlugins": 58
   },
   "waves": {
     "preflight": {
@@ -87,7 +90,6 @@
         "CollectionMessage",
         "CollectionTools",
         "Confirmation Panel",
-        "CopyKey",
         "CriteriaList",
         "Dropdown Menu",
         "EntityRow",
@@ -145,7 +147,7 @@
           "title": "Вынести CopyKey в UI Kit и подключить в page/object",
           "covers": ["CopyKey"],
           "dependsOn": [],
-          "outcome": "Новый ui.copy-key; plugins/page/object/src/key-copy.tsx (KeyCopyButton/HeaderKeyControl) переводится на него."
+          "outcome": "Done (ALX-5517): новый `ui.copy-key` (`@madarch/plugin-ui-copy-key`, manifest synced ctu5el6zts r2); `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переводится на него."
         },
         {
           "id": "W1-7",
@@ -176,21 +178,17 @@
         "CodeFrame",
         "Inline Content",
         "Metadata Line",
-        "Navigation",
-        "NavigationHeading",
-        "ProjectNavigation",
         "Stack",
         "Syntax Token",
         "Technical Text",
         "Text",
-        "Typography",
-        "ViewDescription"
+        "Typography"
       ],
       "order": [
         "W2-1 Формы: Choice Card, Checkbox, Date Time Field, Date Time Panel, Radio Group, SegmentedChoice, SegmentedBar, Toggle — Done (ALX-5518)",
-        "W2-2 Навигация: Navigation, NavigationHeading, ProjectNavigation (после W1-4 для меню)",
+        "W2-2 Навигация: Navigation, NavigationHeading, ProjectNavigation (Done ALX-5522: plugins/ui/navigation / ui.navigation, ui.navigation-heading, ui.project-navigation)",
         "W2-3 Текст/раскладка: Inline Content, Metadata Line, Syntax Token, Technical Text, Code Frame, Stack, Text, Typography",
-        "W2-4 Виды: ViewDescription (после synced view-options/view-selector/collection-view)"
+        "W2-4 Виды: ViewDescription (Done ALX-5523: ui.view-description, manifest synced c8dufj93qj r1)"
       ],
       "dependencies": "После W1-4 (общий dropdown/tooltip) и W1-7/W1-8 (контракты записи/коллекции); формы и текстовые примитивы можно вести параллельно. W2-1 (8 форм) закрыт в ALX-5518."
     },
@@ -338,6 +336,15 @@
       "notes": "ALX-5498 (cb1zdlzew4, in_progress; код на origin/main из ALX-5489). Не трогать в ALX-5500."
     },
     {
+      "directory": "copy-key",
+      "package": "@madarch/plugin-ui-copy-key",
+      "componentIds": ["ui.copy-key"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5517",
+      "notes": "Doop CopyKey (ctu5el6zts r2), manifest synced (ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; page/object `KeyCopyButton`/`HeaderKeyControl` переведены на `ui.copy-key`."
+    },
+    {
       "directory": "date-time-field",
       "package": "@madarch/plugin-ui-date-time-field",
       "componentIds": ["ui.date-time-field"],
@@ -480,6 +487,15 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Master Detail (c6r8oh2dqr r3), manifest synced; покрывает MasterDetailItem."
+    },
+    {
+      "directory": "navigation",
+      "package": "@madarch/plugin-ui-navigation",
+      "componentIds": ["ui.navigation", "ui.navigation-heading", "ui.project-navigation"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5522",
+      "notes": "Doop Navigation (c7of08xccl r3), NavigationHeading (ctu8e6sut3 r1), ProjectNavigation (cvzu705pzu r5); мигрированы `plugins/nav/sidebar` и `plugins/page/settings/src/sidebar.tsx`."
     },
     {
       "directory": "page-header",
@@ -687,6 +703,15 @@
       "status": "synced_1to1",
       "availability": "ALX-5518",
       "notes": "Doop Toggle (cxc8gllqij r2), manifest synced (ALX-5518); Radix Toggle with pressed state, tokens and disabled styling."
+    },
+    {
+      "directory": "view-description",
+      "package": "@madarch/plugin-ui-view-description",
+      "componentIds": ["ui.view-description"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5523",
+      "notes": "Doop ViewDescription (c8dufj93qj r1), manifest synced (ALX-5523); `ui.view-description` показывает имя открытого вида, display/density/columns/filter/sort/group и признак/default action; подключён в `ui.view-selector` и `ui.view-options`."
     },
     {
       "directory": "view-inspector",
@@ -1340,11 +1365,21 @@
       "revision": 3,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Пункт навигации реализован в nav/sidebar и слоте shell, не в UI Kit.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "navigation",
+        "package": "@madarch/plugin-ui-navigation",
+        "componentId": "ui.navigation",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c7of08xccl r3, ALX-5522); пункт навигации вынесен в UI Kit поверх `ui.button` (variant=\"nav\") и `ui.badge`; мигрирован `plugins/nav/sidebar`.",
+      "wave": "wave2",
+      "manifest": {
+        "plugin": "navigation",
+        "status": "synced",
+        "approvedRevision": "3"
+      }
     },
     {
       "index": 33,
@@ -1856,10 +1891,10 @@
       "revision": 1,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/settings/src/sidebar.tsx` (`SidebarSectionGroup`), `plugins/nav/sidebar` (не plugins/page)",
-      "note": "Заголовок группы навигации; в настройках собран вручную.",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.navigation-heading",
+      "replacement": "`plugins/ui/navigation` (`ui.navigation-heading`), потребители: `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Заголовок группы навигации вынесен в UI Kit; `page/settings` использует `ui.navigation-heading` с role=\"heading\".",
       "wave": "wave2"
     },
     {
@@ -2093,11 +2128,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`, `HeaderKeyControl`)",
-      "note": "Doop draft (ctu5el6zts r2); копирование ключа пока реализовано на странице объекта.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "copy-key",
+        "package": "@madarch/plugin-ui-copy-key",
+        "componentId": "ui.copy-key",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ctu5el6zts r2, ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переведён на `ui.copy-key`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "copy-key",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 74,
@@ -2631,11 +2676,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/ui/view-options` и `view-selector` (partial) + `ui.collection-view` default view; отдельного компонента нет",
-      "note": "Параметры открытого вида; частично покрыто view-options/view-selector.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "view-description",
+        "package": "@madarch/plugin-ui-view-description",
+        "componentId": "ui.view-description",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c8dufj93qj r1, ALX-5523); `ui.view-description` показывает параметры открытого вида (display/density/columns/filter/sort/group) и признак вида по умолчанию; подключён в `ui.view-selector` и `ui.view-options`.",
+      "wave": "wave2",
+      "manifest": {
+        "plugin": "view-description",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 110,
@@ -2840,10 +2895,10 @@
       "revision": 5,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Меню всех страниц; реализовано в nav/sidebar и shell, но не как UI Kit-компонент (не путать с новым workspace-navigation редактором настроек).",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.project-navigation",
+      "replacement": "`plugins/ui/navigation` (`ui.project-navigation`), потребители: `plugins/nav/sidebar`, `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Меню всех страниц вынесено в UI Kit (top/groups/bottom зоны через `nav.sidebar`/settings); не путать с редактором настроек workspace-navigation.",
       "wave": "wave2"
     },
     {

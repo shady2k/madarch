@@ -1,0 +1,23 @@
+{
+  "name": "@madarch/plugin-ui-copy-key",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-copy-key",
+    "provides": [
+      {
+        "name": "ui.copy-key",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

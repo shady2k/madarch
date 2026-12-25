@@ -17,6 +17,7 @@ import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
 import SettingsSidebar from "../plugins/page/settings/src/sidebar.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -53,6 +54,9 @@ const BASE_ENTRIES = [
   ["ui.space-switcher", SpaceSwitcherPlugin],
   ["ui.tabs", TabsPlugin],
   ["nav.sidebar", DefaultSidebar],
+  ["ui.navigation", NavigationUi],
+  ["ui.navigation-heading", NavigationUi],
+  ["ui.project-navigation", NavigationUi],
 ] as const;
 
 type TestActivePage = {

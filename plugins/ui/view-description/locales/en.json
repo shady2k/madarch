@@ -1,0 +1,18 @@
+{
+  "direction-asc": "ascending",
+  "default": "Default view",
+  "density-compact": "Compact",
+  "density-normal": "Normal",
+  "columns_one": "{{count}} column",
+  "columns_other": "{{count}} columns",
+  "direction-desc": "descending",
+  "filtered": "Filtered",
+  "group": "Group: {{field}}",
+  "mode-board": "Board",
+  "mode-table": "Table",
+  "mode-tree": "Tree",
+  "set-default": "Make default",
+  "sort": "Sort: {{field}} ({{direction}})",
+  "summary": "{{display}} · {{density}} · {{columns}}",
+  "untitled": "Untitled view"
+}

@@ -96,6 +96,7 @@ export type {
   UiBadgeProps,
   UiBadgeVariant,
   UiButtonProps,
+  UiCopyKeyProps,
   UiSkeletonProps,
   UiEventsProps,
   UiDiagramFrameProps,
@@ -116,6 +117,14 @@ export type {
 } from "./components.ts";
 
 export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
+export type {
+  UiNavigationDepth,
+  UiNavigationHeadingProps,
+  UiNavigationProps,
+  UiProjectNavigationGroup,
+  UiProjectNavigationItem,
+  UiProjectNavigationProps,
+} from "./navigation-components.ts";
 export type {
   UiSearchProps,
   UiShellLabels,
@@ -241,6 +250,7 @@ export type {
   UiIntentKind,
   UiRowAction,
   UiRowToggle,
+  UiViewDescriptionProps,
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,

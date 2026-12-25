@@ -21,6 +21,7 @@ import { createViewTools, viewToolsUi } from "@madarch/plugin-ui-view-tools";
 import { createComponentInspector, componentInspectorUi } from "@madarch/plugin-ui-component-inspector";
 import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
+import { createViewDescription, viewDescriptionUi } from "@madarch/plugin-ui-view-description";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
@@ -50,8 +51,10 @@ import { createRadioGroup, radioGroupUi } from "@madarch/plugin-ui-radio-group";
 import { createSegmentedBar, segmentedBarUi } from "@madarch/plugin-ui-segmented-bar";
 import { createSegmentedChoice, segmentedChoiceUi } from "@madarch/plugin-ui-segmented-choice";
 import { createToggle, toggleUi } from "@madarch/plugin-ui-toggle";
+import { createCopyKey, copyKeyUi } from "@madarch/plugin-ui-copy-key";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
+import { createNavigation, navigationUi } from "@madarch/plugin-ui-navigation";
 import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
@@ -141,6 +144,7 @@ const UI_ENTRIES = [
   [textareaUi, createTextarea],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
+  [copyKeyUi, createCopyKey],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
   [checkboxUi, createCheckbox],
@@ -151,6 +155,7 @@ const UI_ENTRIES = [
   [dateTimeFieldUi, createDateTimeField],
   [dateTimePanelUi, createDateTimePanel],
   [segmentedBarUi, createSegmentedBar],
+  [navigationUi, createNavigation],
   [pluginDirectoryUi, createPluginDirectory],
   [pluginSwitchUi, createPluginSwitch],
   [workspaceNavigationUi, createWorkspaceNavigation],
@@ -200,6 +205,7 @@ const UI_ENTRIES = [
   [viewInspectorUi, createViewInspector],
   [componentInspectorUi, createComponentInspector],
   [viewOptionsUi, createViewOptions],
+  [viewDescriptionUi, createViewDescription],
   [collectionViewUi, createCollectionView],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],
@@ -221,8 +227,10 @@ const UI_IDS = new Map<string, string>([
     textareaUi,
     formUi,
     choiceMenuUi,
+    copyKeyUi,
     dropdownMenuUi,
     tooltipUi,
+    navigationUi,
     alertUi,
     toastUi,
     pageHeaderUi,
@@ -267,6 +275,7 @@ export const essentialUiIds = [
   searchUi,
   tabsUi,
   pageHeaderUi,
+  copyKeyUi,
   skeletonUi,
   badgeUi,
   inputUi,
