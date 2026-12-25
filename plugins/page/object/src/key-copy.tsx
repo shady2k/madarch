@@ -1,5 +1,14 @@
-import type { ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiObjectBinding, UiObjectModel } from "@madarch/contract-ui";
+import type { ReactElement, ReactNode } from "react";
+import type {
+  UiButtonProps,
+  UiComponentContext,
+  UiMetadataLineProps,
+  UiObjectBinding,
+  UiObjectModel,
+  UiSyntaxTokenProps,
+  UiTechnicalTextProps,
+  UiTextProps,
+} from "@madarch/contract-ui";
 import { fieldLabel, t } from "./messages.ts";
 
 export function KeyCopyButton({
@@ -37,6 +46,38 @@ function keyValueOf(model: UiObjectModel, field: string): string | undefined {
   return typeof raw === "string" && raw ? raw : undefined;
 }
 
+function hasComponent(context: UiComponentContext, id: string): boolean {
+  return context.hasReactComponent !== undefined && context.hasReactComponent(id);
+}
+
+function rawToken(context: UiComponentContext, raw: string): ReactNode {
+  if (!hasComponent(context, "ui.syntax-token")) return raw;
+  const SyntaxToken = context.component<UiSyntaxTokenProps>("ui.syntax-token");
+  return <SyntaxToken kind="plain">{raw}</SyntaxToken>;
+}
+
+function keyRawValue(context: UiComponentContext, raw: string): ReactNode {
+  const token = rawToken(context, raw);
+  if (hasComponent(context, "ui.technical-text")) {
+    const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
+    return (
+      <TechnicalText inline className="text-meta text-muted">
+        {token}
+      </TechnicalText>
+    );
+  }
+  if (hasComponent(context, "ui.syntax-token")) return token;
+  if (hasComponent(context, "ui.text")) {
+    const Text = context.component<UiTextProps>("ui.text");
+    return (
+      <Text mono size="meta" tone="muted">
+        {raw}
+      </Text>
+    );
+  }
+  return raw;
+}
+
 export function HeaderKeyControl({
   context,
   model,
@@ -52,9 +93,14 @@ export function HeaderKeyControl({
   const label = fieldLabel(field, binding.owner, binding.collection.locales);
   const button = <KeyCopyButton context={context} value={raw} label={label} />;
   if (field === model.schema.titleField) return button;
+  const value = keyRawValue(context, raw);
+  if (context.hasReactComponent?.("ui.metadata-line")) {
+    const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
+    return <MetadataLine items={[{ label: "", value }]}>{button}</MetadataLine>;
+  }
   return (
     <span className="inline-flex items-center gap-1 font-mono text-meta text-muted">
-      {raw}
+      {value}
       {button}
     </span>
   );

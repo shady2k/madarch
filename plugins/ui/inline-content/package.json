@@ -1,0 +1,22 @@
+{
+  "name": "@madarch/plugin-ui-inline-content",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-inline-content",
+    "provides": [
+      {
+        "name": "ui.inline-content",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

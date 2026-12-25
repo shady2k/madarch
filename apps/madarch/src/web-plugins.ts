@@ -44,6 +44,14 @@ import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugi
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
+import { createStack, stackUi } from "@madarch/plugin-ui-stack";
+import { createText, textUi } from "@madarch/plugin-ui-text";
+import { createTypography, typographyUi } from "@madarch/plugin-ui-typography";
+import { createInlineContent, inlineContentUi } from "@madarch/plugin-ui-inline-content";
+import { createMetadataLine, metadataLineUi } from "@madarch/plugin-ui-metadata-line";
+import { createSyntaxToken, syntaxTokenUi } from "@madarch/plugin-ui-syntax-token";
+import { createTechnicalText, technicalTextUi } from "@madarch/plugin-ui-technical-text";
+import { createCodeFrame, codeFrameUi } from "@madarch/plugin-ui-code-frame";
 import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
@@ -135,6 +143,14 @@ const UI_ENTRIES = [
   [choiceMenuUi, createChoiceMenu],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
+  [stackUi, createStack],
+  [textUi, createText],
+  [typographyUi, createTypography],
+  [inlineContentUi, createInlineContent],
+  [metadataLineUi, createMetadataLine],
+  [syntaxTokenUi, createSyntaxToken],
+  [technicalTextUi, createTechnicalText],
+  [codeFrameUi, createCodeFrame],
   [pluginDirectoryUi, createPluginDirectory],
   [pluginSwitchUi, createPluginSwitch],
   [workspaceNavigationUi, createWorkspaceNavigation],
@@ -235,6 +251,14 @@ const DOTTED_UI_IDS = new Set(
     disclosureUi,
     relationsUi,
     serverFolderPickerUi,
+    stackUi,
+    textUi,
+    typographyUi,
+    inlineContentUi,
+    metadataLineUi,
+    syntaxTokenUi,
+    technicalTextUi,
+    codeFrameUi,
   ].map(({ name }) => name),
 );
 export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));
