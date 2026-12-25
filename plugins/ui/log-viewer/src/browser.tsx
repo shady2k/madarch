@@ -1,4 +1,3 @@
-import { FeedView } from "./feed.tsx";
 import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import {
@@ -58,39 +57,64 @@ function readEntries(context: UiReactComponentProps["context"]): readonly LogEnt
   return Array.isArray(raw) ? raw.map(parseEntry).filter((entry): entry is LogEntry => entry !== undefined) : [];
 }
 
-function LogRow({ context, entry }: { readonly context: UiComponentContext; readonly entry: LogEntry }): ReactElement {
+function LogEntryDetail({
+  context,
+  detail,
+}: {
+  readonly context: UiComponentContext;
+  readonly detail: string;
+}): ReactElement {
   const [open, setOpen] = useState(false);
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div>
+      <Button
+        type="button"
+        variant="link"
+        size="content"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((v) => !v);
+        }}
+      >
+        {t("detail")}
+      </Button>
+      {open ? (
+        <pre className="mt-1 overflow-x-auto rounded-[var(--radius-code)] bg-[var(--surface-code)] p-2 font-mono text-code text-ink">
+          {detail}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
+function LogViewerEntry({
+  context,
+  entry,
+}: {
+  readonly context: UiComponentContext;
+  readonly entry: LogEntry;
+}): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="rounded-[var(--radius-row)] border border-line bg-[var(--surface-card)] px-3 py-2">
+    <div className="group rounded-[var(--radius-row)] border border-line bg-[var(--surface-card)] px-3 py-2">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-1">
-          <Badge variant="outline">{entry.level}</Badge>
+          <Badge variant="outline">{t(entry.level)}</Badge>
           <span className="text-meta text-muted">{entry.source}</span>
           {entry.at ? <span className="font-mono text-meta tabular-nums text-muted">{entry.at}</span> : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="ml-auto opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+            copyValue={[entry.at, entry.level, entry.source, entry.message, entry.detail].filter(Boolean).join(" ")}
+            aria-label={t("copy-entry")}
+          />
         </div>
         <span className="text-small text-ink">{entry.message}</span>
-        {entry.detail ? (
-          <div>
-            <Button
-              type="button"
-              variant="link"
-              size="content"
-              aria-expanded={open}
-              onClick={() => {
-                setOpen((v) => !v);
-              }}
-            >
-              {t("detail")}
-            </Button>
-            {open ? (
-              <pre className="mt-1 overflow-x-auto rounded-[var(--radius-code)] bg-[var(--surface-code)] p-2 font-mono text-code text-ink">
-                {entry.detail}
-              </pre>
-            ) : null}
-          </div>
-        ) : null}
+        {entry.detail ? <LogEntryDetail context={context} detail={entry.detail} /> : null}
       </div>
     </div>
   );
@@ -113,8 +137,8 @@ function LogFeed({ context }: UiReactComponentProps): ReactElement {
       <div className="flex flex-wrap items-center gap-2">
         <Input
           type="search"
-          aria-label={t("filter-logs")}
-          placeholder={t("filter-logs")}
+          aria-label={t("search")}
+          placeholder={t("search")}
           className="w-full sm:w-[280px] md:w-[320px]"
           value={query}
           onChange={(event) => {
@@ -124,7 +148,7 @@ function LogFeed({ context }: UiReactComponentProps): ReactElement {
         <ChoiceMenu label={t("level")} value={level} options={levels()} onChange={setLevel} />
       </div>
       {visible.length ? (
-        visible.map((entry) => <LogRow key={entry.id} context={context} entry={entry} />)
+        visible.map((entry) => <LogViewerEntry key={entry.id} context={context} entry={entry} />)
       ) : (
         <p className="m-0 text-small text-muted">{t("no-log-entries")}</p>
       )}
@@ -141,5 +165,5 @@ export default function LogViewerComponent({ context }: UiReactComponentProps): 
       </p>
     );
   }
-  return Array.isArray(context.props?.feed) ? <FeedView context={context} /> : <LogFeed context={context} />;
+  return <LogFeed context={context} />;
 }

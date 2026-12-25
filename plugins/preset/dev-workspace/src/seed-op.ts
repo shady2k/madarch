@@ -1,23 +1,23 @@
 import { t } from "./messages.ts";
 import type { Graph, Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationSchema, OperationSpec, Operations } from "@madarch/contract-operations";
+import type { OperationContext, OperationSpec, Operations } from "@madarch/contract-operations";
+import { seedSchema } from "./dev-workspace.operation-schemas.ts";
 import { buildSeedDataset } from "./seed.ts";
-import type { WorkspaceEdge, WorkspaceEntity } from "./seed-data.ts";
+import type { SeedRelations, WorkspaceEdge, WorkspaceEntity } from "./seed-data.ts";
 export interface PresetRuntime {
   readonly backend: Pick<Graph, "read">;
   readonly resolveScope: (context: OperationContext) => Scope;
+  readonly relations: SeedRelations;
   readonly lifecycle: AbortSignal;
   readonly maxPages: number;
   readonly pageSize: number;
 }
-const requestIdSchema: OperationSchema = {
-  parse(input) {
-    const data = record(input);
-    const id = data["requestId"];
-    if (Object.keys(data).length !== 1 || typeof id !== "string" || !id.trim()) throw new Error("Expected requestId");
-    return id;
-  },
-};
+function parseRequestId(input: unknown): string {
+  const data = record(input);
+  const id = data["requestId"];
+  if (Object.keys(data).length !== 1 || typeof id !== "string" || !id.trim()) throw new Error("Expected requestId");
+  return id;
+}
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
 }
@@ -42,7 +42,13 @@ async function readExistingIds(rt: PresetRuntime, scope: Scope, signal: AbortSig
   }
   throw new Error("Graph pagination limit exceeded");
 }
-type Seed = { invoke: Operations["invoke"]; ids: Existing; requestId: string; writes: number };
+type Seed = {
+  invoke: Operations["invoke"];
+  ids: Existing;
+  relations: SeedRelations;
+  requestId: string;
+  writes: number;
+};
 const ownerName = "madarch kernel-v2";
 const rolledBack = new Error("Seed write rolled back");
 const unknown = new Error("Seed write outcome unknown");
@@ -86,11 +92,16 @@ async function seedLink(seed: Seed, edge: WorkspaceEdge, ids: ReadonlyMap<string
   if (!fromId || !toId) throw new Error("Missing seed endpoint");
   const id = `${edge.relationType}:${fromId}:${toId}`;
   if (seed.ids.edge.has(id)) return false;
-  await write(seed, `${owner[edge.relationType]}.relation.link`, id, { ...edge, fromId, toId });
+  await write(seed, `${owner[edge.relationKey]}.relation.link`, id, {
+    relationType: edge.relationType,
+    fromId,
+    toId,
+    note: edge.note,
+  });
   return true;
 }
 async function seedDataset(seed: Seed) {
-  const { entities, edges } = buildSeedDataset();
+  const { entities, edges } = buildSeedDataset(seed.relations);
   const needsOwner = entities.some(({ id, entityType }) => entityType === "component" && !seed.ids.node.has(id));
   const ownerId = needsOwner ? await resolveOwner(seed) : undefined;
   const ids = new Map<string, string>();
@@ -117,6 +128,7 @@ async function seedWorkspace(rt: PresetRuntime, requestId: string, ctx: Operatio
   const seed: Seed = {
     invoke: (name, input) => call(name, input, signal),
     ids: await readExistingIds(rt, scope, signal),
+    relations: rt.relations,
     requestId,
     writes: 0,
   };
@@ -133,9 +145,10 @@ export function seedOp(rt: PresetRuntime): OperationSpec {
   return {
     name: "dev.seed",
     description: t("idempotently-seed-starter-kernel-v2-components-adrs-diagrams-tasks-and-links"),
+    locales: { en: { title: "Seed dev workspace" }, ru: { title: "Наполнение учебного пространства" } },
     permission: "dev.write",
-    inputSchema: requestIdSchema,
+    inputSchema: seedSchema,
     mode: "write",
-    handler: (raw, ctx) => seedWorkspace(rt, raw as string, ctx),
+    handler: (raw, ctx) => seedWorkspace(rt, parseRequestId(raw), ctx),
   };
 }

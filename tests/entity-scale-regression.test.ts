@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph, type Change, type Graph, type Page, type Query } from "../packages/contracts/graph/src/index.ts";
@@ -101,7 +102,7 @@ function makeIndexedGraph(fileCount: number, edgeCount: number) {
     stats,
     resetStats: () => Object.assign(stats, { byIds: 0, byType: 0, fullScans: 0 }),
     plugin: {
-      manifest: { id: "indexed-graph", requires: [], provides: [graph.name] },
+      manifest: { version: "0.1.0", id: "indexed-graph", requires: [], provides: [graph] },
       setup(ctx: { provide: (t: typeof graph, v: Graph) => void }): void {
         ctx.provide(graph, backend);
       },
@@ -138,14 +139,16 @@ async function boot() {
     plugins: [
       store.plugin,
       ...ENTITIES.map(([, , make]) => make()),
-      createOperations({ host, providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: ENTITIES.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      }),
     ],
     grants: {
-      "indexed-graph": { read: [], provide: [graph.name] },
-      ...Object.fromEntries(
-        ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }]),
-      ),
-      operations: { read: ENTITIES.map(([, t]) => t.name), provide: [operations.name] },
+      "indexed-graph": { read: [], provide: [graph] },
+      ...Object.fromEntries(ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+      operations: { read: ENTITIES.map(([, t]) => t), provide: [operations] },
     },
   });
   await kernel.start();

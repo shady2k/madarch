@@ -1,17 +1,24 @@
-import { useState, type ReactElement } from "react";
+import { messages } from "@madarch/contract-i18n";
+import type { ReactElement, ReactNode } from "react";
 import {
   resolveObjectBinding,
+  catalogTypeLocation,
+  DEFAULT_COLLECTION_VIEW,
+  readNavigationViews,
+  navigationViewLabel,
+  type ViewSpec,
   targetHref,
   type ObjectRef,
-  type RowFieldMeta,
   type RowsResult,
   type UiAlertProps,
   type UiBodyItem,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiIntent,
 } from "@madarch/contract-ui";
 import { buildAllowed, findRoleOps, useEmbedData } from "./embed-view-data.ts";
 import { dispatchIntent } from "./embed-view-intent.ts";
+import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { t } from "./messages.ts";
 
 function EmbedFallbackLink(p: {
@@ -49,120 +56,190 @@ function resolveRowSetView(context: UiComponentContext) {
   );
 }
 
-function AboutBanner(p: {
-  readonly context: UiComponentContext;
-  readonly source: ObjectRef;
-  readonly fields: readonly RowFieldMeta[];
-  readonly show: boolean;
-}): ReactElement | null {
-  if (!p.show) return null;
-  const Card = p.context.component("ui.card");
-  const DefinitionList = p.context.component("ui.definition-list");
-  const items = p.fields.map((f) => ({ id: f.key, label: f.label, value: f.format }));
-  return (
-    <div data-testid="embed-about">
-      <Card
-        title={`${t("about-type")} · ${p.source.entityKind}/${p.source.id}`}
-        content={
-          items.length ? (
-            <DefinitionList items={items} />
-          ) : (
-            <p className="m-0 text-meta text-muted">{p.source.entityKind}</p>
-          )
-        }
-      />
-    </div>
-  );
+function aboutTypeHref(
+  context: UiComponentContext,
+  item: Extract<UiBodyItem, { kind: "embed" }>,
+  data: RowsResult,
+): string | undefined {
+  const kind = data.entityKind ?? item.ref.source.entityKind;
+  const operation = item.navigationOperation ?? resolveObjectBinding(context.operations, kind)?.listOperation;
+  return operation ? catalogTypeLocation(context.pages, operation)?.typeHref : undefined;
 }
 
-function LoadedRowsBody(p: {
+interface LoadedRowsProps {
   readonly context: UiComponentContext;
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly data: RowsResult;
   readonly state: ReturnType<typeof useEmbedData>;
-  readonly viewsOpName?: string;
-  readonly saveOpName?: string;
-}): ReactElement {
-  const [showAbout, setShowAbout] = useState(false);
-  const View = resolveRowSetView(p.context);
-  const { query, views, busy, limit } = p.state;
-  const toggleAbout = () => {
-    setShowAbout((v) => !v);
-  };
+  readonly initialSettings?: ViewSpec | undefined;
+  readonly initialTitle?: string | undefined;
+  readonly listTitle?: ListTitleProps | undefined;
+  readonly viewsOpName?: string | undefined;
+  readonly saveOpName?: string | undefined;
+}
+
+function embedIntent(
+  intent: Parameters<typeof dispatchIntent>[0],
+  initialSettings: ViewSpec | undefined,
+  event: UiIntent,
+) {
+  const source = intent.source;
+  if (event.kind === "select-view" && event.ref.entityKind === source.entityKind && event.ref.id === source.id) {
+    intent.embed.patch({ active: undefined, settings: initialSettings ?? {}, offset: 0 });
+  } else dispatchIntent(intent, event);
+}
+
+function embedViews(p: LoadedRowsProps): Pick<UiCollectionViewProps, "views" | "active"> {
+  const { query, views } = p.state;
+  const items = views.map(({ ref, title }) => ({ ref, title }));
+  if (!p.listTitle) return { views: items, ...(query.active ? { active: query.active } : {}) };
+  const savedDefault = views.find((view) => view.isDefault && !p.initialSettings);
+  if (!savedDefault) {
+    items.unshift({ ref: p.item.ref.source, title: p.initialTitle ?? t("default-view") });
+  }
+  return { views: items, active: query.active ?? savedDefault?.ref ?? p.item.ref.source };
+}
+
+function embedViewProps(p: LoadedRowsProps): UiCollectionViewProps {
+  const { query, busy, limit } = p.state;
+  const aboutHref = p.listTitle ? undefined : aboutTypeHref(p.context, p.item, p.data);
   const intentCtx = {
     context: p.context,
     source: p.item.ref.source,
     ...(p.saveOpName ? { saveOpName: p.saveOpName } : {}),
+    aboutHref,
     embed: p.state,
-    toggleAbout,
   };
-  const viewProps: UiCollectionViewProps = {
+  return {
     data: p.data,
-    views: views.map((v) => ({ ref: v.ref, title: v.title })),
-    ...(query.active ? { active: query.active } : {}),
+    ...embedViews(p),
     fields: p.data.fields ?? [],
     state: { search: query.search, offset: query.offset, limit, busy },
-    allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName)),
-    onIntent: (event) => {
-      dispatchIntent(event, intentCtx);
-    },
+    allowed: buildAllowed(Boolean(p.viewsOpName), Boolean(p.saveOpName), Boolean(aboutHref)),
+    onIntent: embedIntent.bind(undefined, intentCtx, p.initialSettings),
   };
-  return (
+}
+
+function LoadedRowsBody(p: LoadedRowsProps): ReactElement {
+  const View = resolveRowSetView(p.context);
+  const props = embedViewProps(p);
+  const renderView = (createAction?: ReactNode, onAbout?: () => void) => (
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
-      <View {...viewProps} />
-      <AboutBanner context={p.context} source={p.item.ref.source} fields={p.data.fields ?? []} show={showAbout} />
+      <View
+        {...props}
+        showSingleView={Boolean(p.listTitle)}
+        viewActions={createAction}
+        allowed={onAbout ? [...props.allowed, "about"] : props.allowed}
+        onIntent={(event) => {
+          if (event.kind === "about" && onAbout) onAbout();
+          else props.onIntent(event);
+        }}
+      />
     </div>
+  );
+  return p.listTitle ? (
+    <ListTitleRegion
+      {...p.listTitle}
+      total={p.data.total}
+      viewTitle={props.views.find(({ ref }) => ref.id === props.active?.id)?.title}
+      renderBody={renderView}
+      onCreated={p.state.reload}
+    />
+  ) : (
+    renderView()
   );
 }
 
-function EmbedRowsView(p: {
-  readonly context: UiComponentContext;
-  readonly item: Extract<UiBodyItem, { kind: "embed" }>;
-  readonly parentRef?: ObjectRef;
-  readonly rowsOpName: string;
-  readonly viewsOpName?: string;
-  readonly saveOpName?: string;
-}): ReactElement {
+function RowsStatus({ context, error }: Pick<LoadedRowsProps, "context"> & { readonly error: string | null }) {
+  if (!error) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return <Alert variant="problem">{error}</Alert>;
+}
+
+function EmbedRowsView(
+  p: Omit<LoadedRowsProps, "state" | "data"> & {
+    readonly parentRef?: ObjectRef;
+    readonly rowsOpName: string;
+  },
+): ReactElement {
+  const target = p.context.activeTarget;
+  const scope = target?.kind === "object" ? target.relationScope : undefined;
   const state = useEmbedData({
     context: p.context,
     source: p.item.ref.source,
-    ...(p.parentRef ? { contextRef: p.parentRef } : {}),
-    ...(p.item.ref.view ? { initialView: p.item.ref.view } : {}),
+    list: Boolean(p.listTitle),
+    relationScope: p.item.id === "self-embed" ? scope : undefined,
+    contextRef: p.parentRef,
+    initialView: p.item.ref.view,
     rowsOpName: p.rowsOpName,
-    ...(p.viewsOpName ? { viewsOpName: p.viewsOpName } : {}),
+    initialSettings: p.initialSettings,
+    viewsOpName: p.viewsOpName,
   });
-  if (state.error) {
-    const Alert = p.context.component<UiAlertProps>("ui.alert");
-    return <Alert variant="problem">{state.error}</Alert>;
+  if (!state.data || state.error) {
+    const renderStatus = () => <RowsStatus context={p.context} error={state.error} />;
+    return p.listTitle ? <ListTitleRegion {...p.listTitle} renderBody={renderStatus} /> : renderStatus();
   }
-  if (!state.data) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
-  return (
-    <LoadedRowsBody
-      context={p.context}
-      item={p.item}
-      data={state.data}
-      state={state}
-      {...(p.viewsOpName ? { viewsOpName: p.viewsOpName } : {})}
-      {...(p.saveOpName ? { saveOpName: p.saveOpName } : {})}
-    />
-  );
+  return <LoadedRowsBody {...p} data={state.data} state={state} />;
 }
 
-export function EmbedItemView(p: {
+type EmbedItemProps = {
+  readonly listTitle?: ListTitleProps | undefined;
   readonly context: UiComponentContext;
   readonly item: Extract<UiBodyItem, { kind: "embed" }>;
   readonly parentRef?: ObjectRef;
-}): ReactElement {
-  const { rowsOp, viewsOp, saveOp } = findRoleOps(p.context, p.item.ref.source.entityKind);
-  if (!rowsOp) return <EmbedFallbackLink context={p.context} item={p.item} />;
+};
+
+function namedView(context: UiComponentContext, operation: string | undefined) {
+  if (!operation) return undefined;
+  const target = context.activeTarget;
+  const key = target?.kind === "object" ? (target.view ?? DEFAULT_COLLECTION_VIEW) : DEFAULT_COLLECTION_VIEW;
+  return readNavigationViews(context.pages)
+    .get(operation)
+    ?.find((candidate) => candidate.key === key);
+}
+
+function namedViewTitle(context: UiComponentContext, view: ReturnType<typeof namedView>) {
+  if (!view) return undefined;
+  const presentation = navigationViewLabel(context.pages, view.labelKey);
+  return presentation ? messages(presentation.namespace, presentation.locales)(view.labelKey) : view.labelKey;
+}
+
+function NamedViewPin({
+  context,
+  operation,
+  view,
+}: {
+  readonly context: UiComponentContext;
+  readonly operation: string | undefined;
+  readonly view: ReturnType<typeof namedView>;
+}): ReactElement | null {
+  if (!operation || !view || !context.hasReactComponent?.("nav.sidebar.pin")) return null;
+  const label = namedViewTitle(context, view);
+  const Pin = context.component("nav.sidebar.pin");
+  return <Pin operation={operation} view={view.key} label={label} />;
+}
+
+export function EmbedItemView({ context, item, parentRef, listTitle }: EmbedItemProps): ReactElement {
+  const { rowsOp, viewsOp, saveOp } = findRoleOps(context, item.ref.source.entityKind);
+  if (!rowsOp) {
+    const renderFallback = () => <EmbedFallbackLink context={context} item={item} />;
+    return listTitle ? <ListTitleRegion {...listTitle} renderBody={renderFallback} /> : renderFallback();
+  }
+  const view = namedView(context, item.navigationOperation);
   return (
-    <EmbedRowsView
-      context={p.context}
-      item={p.item}
-      rowsOpName={rowsOp.name}
-      {...(viewsOp ? { viewsOpName: viewsOp.name } : {})}
-      {...(saveOp ? { saveOpName: saveOp.name } : {})}
-      {...(p.item.id !== "self-embed" && p.parentRef ? { parentRef: p.parentRef } : {})}
-    />
+    <>
+      <NamedViewPin context={context} operation={item.navigationOperation} view={view} />
+      <EmbedRowsView
+        context={context}
+        item={item}
+        rowsOpName={rowsOp.name}
+        listTitle={listTitle}
+        initialTitle={namedViewTitle(context, view)}
+        initialSettings={view?.settings}
+        viewsOpName={viewsOp?.name}
+        saveOpName={saveOp?.name}
+        {...(item.id !== "self-embed" && parentRef ? { parentRef } : {})}
+      />
+    </>
   );
 }

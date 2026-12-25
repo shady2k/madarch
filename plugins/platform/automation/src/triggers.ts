@@ -1,9 +1,18 @@
-import type { AutomationRule, AutomationStore } from "@madarch/contract-automation";
-import type { Delivery, Queue } from "@madarch/contract-queue";
+import type { Audit, SafeJson } from "@madarch/contract-audit";
+import type { AutomationRule, AutomationRun, AutomationStore } from "@madarch/contract-automation";
+import type { Delivery, JsonValue, Queue } from "@madarch/contract-queue";
 import { CronExpressionParser } from "cron-parser";
 
-export type Broker = { store: AutomationStore; queue: Queue; translations?: boolean };
+export type Broker = {
+  store: AutomationStore;
+  queue: Queue;
+  translations?: boolean;
+  safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
+  workspaceEnabled?: ((id: string) => boolean) | undefined;
+  eventAvailable?: ((topic: string, workspaceId?: string) => boolean) | undefined;
+};
 export const RUN = "automation.run";
+export const DISPATCH = "automation.dispatch";
 export const CRON = "automation.schedule";
 const TRANSLATION_EVENT = "translation.event";
 export const TRANSLATION_RUN = "translation.run";
@@ -23,33 +32,84 @@ export function nextOccurrence(rule: AutomationRule, after: string): Delivery | 
   return { channel: "automation", subscriptionId: CRON, event, notBefore: at };
 }
 
-export async function enqueueRun(
-  { store, queue }: Broker,
-  rule: AutomationRule,
-  signal: AbortSignal,
-  delivery?: Delivery,
-) {
+export const inputFor = (rule: AutomationRule, job: Delivery) =>
+  job.subscriptionId === DISPATCH || (rule.input === undefined && job.event.payload !== null)
+    ? job.event.payload
+    : rule.input;
+
+function triggerOf(rule: AutomationRule, delivery?: Delivery): NonNullable<AutomationRun["trigger"]> {
+  if (!delivery) return { kind: "manual" };
+  if (delivery.subscriptionId === CRON && delivery.notBefore && "cron" in rule.trigger) {
+    const { cron, timeZone } = rule.trigger;
+    return { kind: "schedule", cron, timeZone, scheduledAt: delivery.notBefore };
+  }
+  return { kind: "event", topic: delivery.event.topic, eventId: delivery.event.id };
+}
+
+function runVia(kind: NonNullable<AutomationRun["trigger"]>["kind"]): Audit["via"] {
+  if (kind === "manual") return "automation:manual";
+  return kind === "schedule" ? "automation:schedule" : "automation:event";
+}
+function snapshotOf(rule: AutomationRule, runId: string, delivery?: Delivery, initiator?: Audit["causedBy"]) {
   const { workspaceId, ruleId, principalId, name, revision: ruleRevision } = rule;
-  const runId = delivery
-    ? JSON.stringify([delivery.subscriptionId, delivery.event.id, ruleId, ruleRevision])
-    : crypto.randomUUID();
-  const run = {
+  const trigger = triggerOf(rule, delivery);
+  const cause = initiator ?? delivery?.event.cause;
+  const audit: Audit = {
+    actor: { kind: "automation", id: ruleId, name },
+    via: runVia(trigger.kind),
+    effectivePrincipal: { id: principalId, revision: ruleRevision, scope: { permissions: [] } },
+    ...(cause && { causedBy: cause }),
+    runId,
+  };
+  const queuedAt = new Date().toISOString();
+  return {
     runId,
     workspaceId,
     ruleId,
     ruleRevision,
     principalId,
     name,
-    startedAt: new Date().toISOString(),
+    startedAt: queuedAt,
+    queuedAt,
+    trigger,
+    audit,
     status: "queued" as const,
   };
-  const job: Delivery = {
+}
+function jobFor(
+  { workspaceId, runId }: AutomationRun,
+  delivery?: Delivery,
+  dispatch?: { readonly input: unknown },
+): Delivery {
+  return {
     channel: "automation",
-    subscriptionId: RUN,
+    subscriptionId: dispatch ? DISPATCH : RUN,
     retryLimit: 3,
-    event: { id: runId, workspaceId, topic: RUN, payload: delivery?.event.payload ?? null },
+    event: {
+      id: runId,
+      workspaceId,
+      topic: RUN,
+      payload: dispatch ? (dispatch.input as JsonValue) : (delivery?.event.payload ?? null),
+    },
   };
-  if (await store.queueRun(run, (tx) => queue.stage(tx, [job]), signal, delivery?.notBefore)) return run;
+}
+export async function enqueueRun(
+  { store, queue, safeFor }: Broker,
+  rule: AutomationRule,
+  signal: AbortSignal,
+  delivery?: Delivery,
+  dispatch?: { readonly input: unknown },
+  initiator?: Audit["causedBy"],
+  safeParams?: SafeJson,
+) {
+  const { ruleId, revision: ruleRevision } = rule;
+  const runId = delivery
+    ? JSON.stringify([delivery.subscriptionId, delivery.event.id, ruleId, ruleRevision])
+    : crypto.randomUUID();
+  const run = snapshotOf(rule, runId, delivery, initiator);
+  const job = jobFor(run, delivery, dispatch);
+  const snapshot = { ...run, safeParams: safeParams ?? safeFor?.(rule.operation, inputFor(rule, job)) ?? null };
+  if (await store.queueRun(snapshot, (tx) => queue.stage(tx, [job]), signal, delivery?.notBefore)) return snapshot;
   return undefined;
 }
 
@@ -64,6 +124,7 @@ async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonl
 }
 async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   if (!b.translations) return;
+  if (b.eventAvailable && !b.eventAvailable(d.event.topic, d.event.workspaceId)) return;
   const job: Delivery = {
     channel: "automation",
     subscriptionId: TRANSLATION_RUN,
@@ -72,7 +133,9 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
       id: JSON.stringify(["translation", d.event.id]),
       workspaceId: d.event.workspaceId,
       topic: TRANSLATION_RUN,
+      sourceTopic: d.event.topic,
       payload: d.event.payload,
+      ...(d.event.cause && { cause: d.event.cause }),
     },
   };
   await b.queue.enqueue([job], signal);
@@ -84,6 +147,7 @@ async function dispatchIfCron(b: Broker, d: Delivery, signal: AbortSignal): Prom
 }
 async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   const { workspaceId, topic } = d.event;
+  if (b.eventAvailable && !b.eventAvailable(topic, workspaceId)) return;
   for (const rule of await b.store.schedules(workspaceId, signal)) {
     if ("topic" in rule.trigger && rule.trigger.topic === topic) await enqueueRun(b, rule, signal, d);
   }

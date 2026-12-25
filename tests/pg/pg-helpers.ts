@@ -7,7 +7,7 @@ import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 export const PG_URL = process.env.MADARCH_TEST_PG_URL ?? "";
 if (!PG_URL) throw new Error("MADARCH_TEST_PG_URL is required for PostgreSQL tests");
 
-export const PG_GRANTS = { postgres: { read: [], provide: [storage.name] } } as const;
+export const PG_GRANTS = { postgres: { read: [], provide: [storage] } } as const;
 export const NO_ABORT = () => new AbortController().signal;
 
 export function gate(): { promise: Promise<void>; resolve: () => void } {
