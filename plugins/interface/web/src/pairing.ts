@@ -61,7 +61,7 @@ async function clientOperations(
   const auth = request.headers.get("authorization");
   const browser = await sessionOperations(ops, request, session);
   if (browser) return browser;
-  if (!approval) return auth === null ? asWeb(ops) : undefined;
+  if (!approval) return undefined;
   if (browserAuthorized(request, approval)) return asWeb(ops);
   if (!pairing || request.headers.has("origin")) return undefined;
   const token = bearer(auth);
