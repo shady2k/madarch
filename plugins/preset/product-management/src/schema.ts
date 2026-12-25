@@ -1,4 +1,3 @@
-import type { OperationSchema } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
 
 export interface TemplateSettings {
@@ -63,14 +62,14 @@ function parseWriteInput(raw: unknown, requireSettings: boolean) {
 export type TemplateWriteInput = ReturnType<typeof parseWriteInput>;
 export const schemas = {
   empty: {
-    parse: (input) => {
+    parse: (input: unknown) => {
       if (input === undefined || (isObj(input) && Object.keys(input).length === 0)) return {};
       throw new Error("input must be an empty object");
     },
   },
-  apply: { parse: (input) => parseWriteInput(input, false) },
-  configure: { parse: (input) => parseWriteInput(input, true) },
-} satisfies Record<string, OperationSchema>;
+  apply: { parse: (input: unknown) => parseWriteInput(input, false) },
+  configure: { parse: (input: unknown) => parseWriteInput(input, true) },
+};
 
 export function mergeSettings(base: TemplateSettings, patch: Partial<TemplateSettings>): TemplateSettings {
   return Object.freeze({

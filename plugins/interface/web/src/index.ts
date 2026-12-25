@@ -1,7 +1,7 @@
-import { t } from "./messages.ts";
 import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { localizationAssets, localizationAssetPath } from "@madarch/contract-localization";
+import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import type { Operations } from "@madarch/contract-operations";
 import { auth } from "@madarch/contract-auth";
@@ -9,12 +9,13 @@ import { mcp as mcpToken } from "@madarch/contract-mcp";
 import type { McpRoute } from "./mcp-route.ts";
 import type { OAuthRoute } from "./oauth-route.ts";
 import { handler, type Assets, type WebHost } from "./http.ts";
-import { FACET_CLASSES } from "@madarch/contract-ui";
+import { FACET_CLASSES, SIDEBAR_CLASSES } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { jsBlob } from "./prebuilt-assets.ts";
 import { uiAssets } from "./ui-assets.ts";
 import { bundle } from "./bundle-store.ts";
+import { OUTLINE_LABEL_CLASSES, OUTLINE_LAYER_CLASSES } from "./inspection-classes.ts";
 import { buildPrebuiltUiAssets } from "./build-prebuilt.ts";
 
 const SHELL_ENTRY = new URL("./browser.ts", import.meta.url).pathname;
@@ -72,8 +73,8 @@ async function collectInto(
 }
 
 function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boolean) {
-  const localized = localization ? [localizationAssets.name] : [];
-  const mcpTokens = mcp ? [auth.name, mcpToken.name] : [];
+  const localized = localization ? [localizationAssets] : [];
+  const mcpTokens = mcp ? [auth, mcpToken] : [];
   return [...tokens, ...localized, ...mcpTokens];
 }
 
@@ -81,40 +82,58 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
   const tokens = [...slots];
   return {
     manifest: {
+      version: "0.1.0",
       id: "web",
-      description: t("operations-browser-and-http-gateway"),
-      requires: [operations.name],
-      optional: webOptional(tokens, localization, mcp),
+      requires: [operations],
+      optional: [...webOptional(tokens, localization, mcp), ...eventsCapability(host)],
       provides: [],
     },
-    async setup(ctx) {
-      const ops = ctx.get(operations);
-      if (!ops) throw new Error("Missing operations");
-      const slotValues = () => tokens.map((token) => ({ owner: token.name, value: ctx.get(token) }));
-      const provider = localization ? ctx.get(localizationAssets) : undefined;
-      const hasLocalization = () => provider !== undefined && ctx.get(localizationAssets) === provider;
-      if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
-      const assets = await buildAssets(host, provider?.entry);
-      const ui = liveAssets(host, slotValues);
-      const hostname = listenerHost(host);
-      const origin = bindOrigin(host, hostname, host.port);
-      const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
-      const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
-      ctx.effect(() => {
-        const server = Bun.serve({
-          port: host.port,
-          hostname,
-          maxRequestBodySize: 1024 * 1024,
-          fetch: handler(host, assets, ops, origin, ui, hasLocalization, route, oauthRoute),
-        });
-        ctx.log.log("web.listening", { origin });
-        return () => {
-          ui.close();
-          return server.stop(true);
-        };
-      });
-    },
+    setup: (ctx) => setupWeb(ctx, host, tokens, localization, mcp),
   };
+}
+
+function eventsCapability(host: WebHost) {
+  return host.eventSubscriptions?.length
+    ? [{ ...platformEvents, extensions: host.eventSubscriptions.map(({ extension }) => extension) }]
+    : [];
+}
+
+async function setupWeb(
+  ctx: PluginContext,
+  host: WebHost,
+  tokens: readonly UiToken[],
+  localization: boolean,
+  mcp: boolean,
+) {
+  const ops = ctx.get(operations);
+  if (!ops) throw new Error("Missing operations");
+  const slotValues = () => tokens.map((token) => ({ owner: token.name, value: ctx.get(token) }));
+  const provider = localization ? ctx.get(localizationAssets) : undefined;
+  const hasLocalization = () => provider !== undefined && ctx.get(localizationAssets) === provider;
+  if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
+  const assets = await buildAssets(host, provider?.entry);
+  const ui = liveAssets(host, slotValues);
+  const hostname = listenerHost(host);
+  const origin = bindOrigin(host, hostname, host.port);
+  const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
+  const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
+  const serviceHost = {
+    ...host,
+    eventSource: () => (host.eventSubscriptions?.length ? ctx.get(platformEvents) : undefined),
+  };
+  ctx.effect(() => {
+    const server = Bun.serve({
+      port: host.port,
+      hostname,
+      maxRequestBodySize: 1024 * 1024,
+      fetch: handler(serviceHost, assets, ops, origin, ui, hasLocalization, route, oauthRoute),
+    });
+    ctx.log.log("web.listening", { origin });
+    return () => {
+      ui.close();
+      return server.stop(true);
+    };
+  });
 }
 
 function entityTypes(ops: Operations): readonly string[] {
@@ -141,7 +160,7 @@ function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: 
   return {
     ops,
     services: { auth: () => ctx.get(auth), mcp: () => ctx.get(mcpToken) },
-    ...(host.mcpScope ? { scope: host.mcpScope } : {}),
+    ...(host.mcpScope ? { scope: () => (host.isMcpEnabled?.() === false ? undefined : host.mcpScope?.()) } : {}),
     resource: `https://${new URL(origin).host}/mcp`,
     metadataUrl: `https://${new URL(origin).host}/.well-known/oauth-protected-resource`,
   };
@@ -151,11 +170,11 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
   const available = () => slotValues().filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true);
   return uiAssets(
     available,
-    Object.values(FACET_CLASSES),
+    [...Object.values(FACET_CLASSES), ...Object.values(SIDEBAR_CLASSES), OUTLINE_LAYER_CLASSES, OUTLINE_LABEL_CLASSES],
     host.prebuilt,
-    host.uiWatchIntervalMs,
     host.uiInputStamp,
     host.subscribeAccess,
+    host.subscribePlugins,
   );
 }
 

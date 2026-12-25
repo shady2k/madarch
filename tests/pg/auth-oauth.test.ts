@@ -20,8 +20,8 @@ async function withAuth<T>(fn: (svc: Auth, sig: AbortSignal) => Promise<T>): Pro
     plugins: [createLocalAuth(), createPostgresAuthStorage(), createPostgres({ connectionString: PG_URL, max: 4 })],
     grants: {
       ...PG_GRANTS,
-      "auth-storage-postgres": { read: [storage.name], provide: [authStore.name] },
-      "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
+      "auth-storage-postgres": { read: [storage], provide: [authStore] },
+      "auth-local": { read: [authStore], provide: [auth, authOperations] },
     },
   });
   await kernel.start();

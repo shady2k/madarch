@@ -50,7 +50,7 @@ void test("subscriptions follow consumer lifetime and logs redact fields", async
   let events = 0;
   const context = kernel.observability;
   const consumer: Plugin = {
-    manifest: { id: "consumer", description: "Receives logs", requires: [], provides: [] },
+    manifest: { version: "0.1.0", id: "consumer", requires: [], provides: [] },
     setup(ctx) {
       ctx.effect(() =>
         context.logs.subscribe((entry) => {
@@ -60,7 +60,6 @@ void test("subscriptions follow consumer lifetime and logs redact fields", async
       );
     },
   };
-  assert.equal(consumer.manifest.description, "Receives logs");
   const withConsumer = createKernel({ plugins: [consumer], grants: { consumer: {} } });
   await withConsumer.start();
   context.logger("t", "s").log("message", { password: "visible" });
