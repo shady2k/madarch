@@ -117,9 +117,11 @@ void test("ui.date-time-panel keeps the original instant for the second occurren
     assert.equal(hour?.value, "02");
     await view.click(panel.querySelector("[data-testid=date-time-done]"));
     assert.equal(committed.length, 1);
-    assert.equal(committed[0], original);
-    assert.equal(new Date(committed[0] ?? "").getTime(), Date.parse(original));
-    assert.notEqual(new Date(committed[0] ?? "").getTime(), Date.parse("2027-10-31T00:30:00.000Z"));
+    const saved = committed[0];
+    assert.ok(saved);
+    assert.equal(saved, original);
+    assert.equal(new Date(saved).getTime(), Date.parse(original));
+    assert.notEqual(new Date(saved).getTime(), Date.parse("2027-10-31T00:30:00.000Z"));
   } finally {
     await view.cleanup();
     if (previousTz === undefined) delete process.env.TZ;
