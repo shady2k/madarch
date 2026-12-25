@@ -3,6 +3,13 @@
   "canvasId": "2Mw4H2grE_",
   "components": [
     {
+      "plugin": "action-binding",
+      "doopComponentId": "ccbpi0wqb1",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/action-binding",
+      "status": "synced"
+    },
+    {
       "plugin": "alert",
       "doopComponentId": "cfb0gudotd",
       "approvedRevision": "2",
@@ -59,6 +66,13 @@
       "status": "synced"
     },
     {
+      "plugin": "criteria-list",
+      "doopComponentId": "cb3of2zhrw",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/criteria-list",
+      "status": "synced"
+    },
+    {
       "plugin": "definition-list",
       "doopComponentId": "cmgg4ruenj",
       "approvedRevision": "1",
@@ -91,6 +105,13 @@
       "doopComponentId": "cg7e86ag04",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/evidence-panel",
+      "status": "synced"
+    },
+    {
+      "plugin": "field-heading",
+      "doopComponentId": "c9qxsl3at8",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/field-heading",
       "status": "synced"
     },
     {
@@ -175,6 +196,27 @@
       "doopComponentId": "cxgvmj5irp",
       "approvedRevision": "1",
       "sourcePath": "plugins/ui/reading-content",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-header",
+      "doopComponentId": "ct0ke2nmmp",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/record-header",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-summary",
+      "doopComponentId": "cjvdfos2dt",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/record-summary",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-trail",
+      "doopComponentId": "cnmb56ikrz",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/record-trail",
       "status": "synced"
     },
     {
