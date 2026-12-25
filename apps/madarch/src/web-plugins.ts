@@ -21,6 +21,7 @@ import { createViewTools, viewToolsUi } from "@madarch/plugin-ui-view-tools";
 import { createComponentInspector, componentInspectorUi } from "@madarch/plugin-ui-component-inspector";
 import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
+import { createViewDescription, viewDescriptionUi } from "@madarch/plugin-ui-view-description";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
@@ -37,6 +38,14 @@ import { createButton, buttonUi } from "@madarch/plugin-ui-button";
 import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
 import { createInput, inputUi } from "@madarch/plugin-ui-input";
 import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
+import { createStack, stackUi } from "@madarch/plugin-ui-stack";
+import { createText, textUi } from "@madarch/plugin-ui-text";
+import { createTypography, typographyUi } from "@madarch/plugin-ui-typography";
+import { createInlineContent, inlineContentUi } from "@madarch/plugin-ui-inline-content";
+import { createMetadataLine, metadataLineUi } from "@madarch/plugin-ui-metadata-line";
+import { createSyntaxToken, syntaxTokenUi } from "@madarch/plugin-ui-syntax-token";
+import { createTechnicalText, technicalTextUi } from "@madarch/plugin-ui-technical-text";
+import { createCodeFrame, codeFrameUi } from "@madarch/plugin-ui-code-frame";
 import { createForm, formUi } from "@madarch/plugin-ui-form";
 import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plugin-directory";
 import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
@@ -45,8 +54,12 @@ import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
 import { createCopyKey, copyKeyUi } from "@madarch/plugin-ui-copy-key";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
+import { createNavigation, navigationUi } from "@madarch/plugin-ui-navigation";
 import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
+import { createConfirmationPanel, confirmationPanelUi } from "@madarch/plugin-ui-confirmation-panel";
+import { createPageLoading, pageLoadingUi } from "@madarch/plugin-ui-page-loading";
+import { createOfflineAction, offlineActionUi } from "@madarch/plugin-ui-offline-action";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
 import { createSheet, sheetUi } from "@madarch/plugin-ui-sheet";
@@ -132,15 +145,27 @@ const UI_ENTRIES = [
   [badgeUi, createBadge],
   [inputUi, createInput],
   [textareaUi, createTextarea],
+  [stackUi, createStack],
+  [textUi, createText],
+  [typographyUi, createTypography],
+  [inlineContentUi, createInlineContent],
+  [metadataLineUi, createMetadataLine],
+  [syntaxTokenUi, createSyntaxToken],
+  [technicalTextUi, createTechnicalText],
+  [codeFrameUi, createCodeFrame],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
   [copyKeyUi, createCopyKey],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
+  [navigationUi, createNavigation],
   [pluginDirectoryUi, createPluginDirectory],
   [pluginSwitchUi, createPluginSwitch],
   [workspaceNavigationUi, createWorkspaceNavigation],
   [alertUi, createAlert],
+  [confirmationPanelUi, createConfirmationPanel],
+  [pageLoadingUi, createPageLoading],
+  [offlineActionUi, createOfflineAction],
   [toastUi, createToast],
   [pageHeaderUi, createPageHeader],
   [iconUi, createIcon],
@@ -186,6 +211,7 @@ const UI_ENTRIES = [
   [viewInspectorUi, createViewInspector],
   [componentInspectorUi, createComponentInspector],
   [viewOptionsUi, createViewOptions],
+  [viewDescriptionUi, createViewDescription],
   [collectionViewUi, createCollectionView],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],
@@ -210,7 +236,11 @@ const UI_IDS = new Map<string, string>([
     copyKeyUi,
     dropdownMenuUi,
     tooltipUi,
+    navigationUi,
     alertUi,
+    confirmationPanelUi,
+    pageLoadingUi,
+    offlineActionUi,
     toastUi,
     pageHeaderUi,
     iconUi,
@@ -238,6 +268,14 @@ const DOTTED_UI_IDS = new Set(
     disclosureUi,
     relationsUi,
     serverFolderPickerUi,
+    stackUi,
+    textUi,
+    typographyUi,
+    inlineContentUi,
+    metadataLineUi,
+    syntaxTokenUi,
+    technicalTextUi,
+    codeFrameUi,
   ].map(({ name }) => name),
 );
 export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));

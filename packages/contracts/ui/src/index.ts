@@ -100,6 +100,32 @@ export type {
 } from "./components.ts";
 
 export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
+export type { UiConfirmationPanelProps, UiOfflineActionProps, UiPageLoadingProps } from "./feedback-components.ts";
+export type {
+  UiNavigationDepth,
+  UiNavigationHeadingProps,
+  UiNavigationProps,
+  UiProjectNavigationGroup,
+  UiProjectNavigationItem,
+  UiProjectNavigationProps,
+} from "./navigation-components.ts";
+export type {
+  UiCodeFrameLine,
+  UiCodeFrameLineTone,
+  UiCodeFrameProps,
+  UiInlineContentProps,
+  UiMetadataLineItem,
+  UiMetadataLineProps,
+  UiSpace,
+  UiSpaceAround,
+  UiStackProps,
+  UiSyntaxTokenKind,
+  UiSyntaxTokenProps,
+  UiTechnicalTextProps,
+  UiTextProps,
+  UiTypographyProps,
+  UiTypographyVariant,
+} from "./text-components.ts";
 export type {
   UiSearchProps,
   UiShellLabels,
@@ -225,6 +251,7 @@ export type {
   UiIntentKind,
   UiRowAction,
   UiRowToggle,
+  UiViewDescriptionProps,
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,

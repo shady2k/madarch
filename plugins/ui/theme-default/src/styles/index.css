@@ -5138,3 +5138,99 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     min-width: 0;
   }
 }
+
+/* Text and layout primitives (W2-3). */
+.ui-stack {
+  min-width: 0;
+}
+
+.ui-text {
+  color: inherit;
+}
+
+.ui-typography {
+  min-width: 0;
+}
+
+.ui-typography-path {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+}
+
+.ui-inline-content code,
+.ui-inline-code {
+  padding: 1px 4px;
+  border-radius: var(--radius-code);
+  background: var(--surface-code);
+  color: var(--code-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+}
+
+.ui-metadata-line {
+  min-width: 0;
+}
+
+.ui-metadata-line-item {
+  white-space: nowrap;
+}
+
+.ui-syntax-token {
+  font-family: var(--font-mono);
+}
+
+.ui-technical-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+}
+
+.ui-code-frame {
+  min-width: 0;
+}
+
+.ui-code-frame-header {
+  min-width: 0;
+}
+
+.ui-code-frame-title {
+  min-width: 0;
+}
+
+.ui-code-frame-actions {
+  flex-shrink: 0;
+}
+
+.ui-code-frame-body {
+  margin: 0;
+  overflow-x: auto;
+}
+
+.ui-code-frame-line {
+  display: flex;
+  min-width: 0;
+}
+
+.ui-code-frame-line[data-tone="added"] {
+  background: var(--surface-soft);
+}
+
+.ui-code-frame-line[data-tone="removed"] {
+  background: var(--surface-hover);
+}
+
+.ui-code-frame-line[data-tone="highlight"] {
+  background: var(--surface-hover);
+}
+
+.ui-code-frame-number {
+  min-width: 2rem;
+  color: var(--text-muted);
+}
+
+.ui-code-frame-content {
+  min-width: 0;
+}

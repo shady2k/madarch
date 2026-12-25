@@ -9,6 +9,7 @@ import type {
   UiComponentContext,
   UiIntent,
 } from "../packages/contracts/ui/src/index.ts";
+import BadgeComponent from "../plugins/ui/badge/src/browser.tsx";
 import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
 import CollectionViewComponent from "../plugins/ui/collection-view/src/browser.tsx";
 import { createCollectionView } from "../plugins/ui/collection-view/src/index.ts";
@@ -16,6 +17,7 @@ import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import InputComponent from "../plugins/ui/input/src/browser.tsx";
 import TableComponent from "../plugins/ui/table/src/browser.tsx";
 import TabsComponent from "../plugins/ui/tabs/src/browser.tsx";
+import ViewDescriptionComponent from "../plugins/ui/view-description/src/browser.tsx";
 import ViewInspectorComponent from "../plugins/ui/view-inspector/src/browser.tsx";
 import ViewOptionsComponent from "../plugins/ui/view-options/src/browser.tsx";
 import ViewSelectorComponent from "../plugins/ui/view-selector/src/browser.tsx";
@@ -35,11 +37,16 @@ afterEach(() => {
 });
 
 const REGISTRY: Record<string, (args: { context: UiComponentContext; props?: unknown }) => unknown> = {
+  "ui.badge": BadgeComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.button": ButtonComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.input": InputComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.icon": IconComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.table": TableComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.tabs": TabsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
+  "ui.view-description": ViewDescriptionComponent as (args: {
+    context: UiComponentContext;
+    props?: unknown;
+  }) => unknown,
   "ui.view-selector": ViewSelectorComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.view-tools": ViewToolsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
   "ui.view-options": ViewOptionsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
@@ -290,4 +297,137 @@ test("collection-view supports rowControls toggle, disabled action tooltip, hide
   assert.equal(reasonEl.textContent, "Enable first");
   assert.equal(reasonEl.tabIndex, 0);
   assert.ok(host.querySelector(".ui-table-wrap")?.className.includes("max-w-[760px]"));
+});
+
+const SELECTOR_DESCRIPTION_PROPS = {
+  views: [
+    { ref: { entityKind: "saved-view" as const, id: "v-1" }, title: "All items" },
+    { ref: { entityKind: "saved-view" as const, id: "v-2" }, title: "Mine", isDefault: true },
+  ],
+  active: { entityKind: "saved-view" as const, id: "v-1" },
+  description: {
+    title: "All items",
+    settings: {
+      display: "board" as const,
+      density: "compact" as const,
+      columns: ["title", "status"],
+      filter: { op: "eq" as const, field: "status", value: "in_progress" },
+      sort: { field: "status", direction: "desc" as const },
+      groupBy: "status",
+    },
+    fields: [
+      { key: "title", label: "Title", format: "text", sortable: true },
+      { key: "status", label: "Status", format: "text", sortable: true },
+    ],
+    isDefault: false,
+  },
+  canSave: false,
+  canAbout: false,
+  onSelect: () => {},
+  onSaveAs: () => {},
+  onAbout: () => {},
+};
+
+test("view-selector forwards the active view description and settings", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(<ViewSelectorComponent context={ctx} props={SELECTOR_DESCRIPTION_PROPS} />);
+  });
+  assert.equal(host.querySelector('[data-testid="view-description-title"]')?.textContent, "All items");
+  assert.equal(
+    host.querySelector('[data-testid="view-description-summary"]')?.textContent,
+    "Board · Compact · 2 columns",
+  );
+  assert.ok(host.querySelector('[data-testid="view-description-filter"]'));
+  assert.match(host.textContent, /Sort: Status \(descending\)/);
+  assert.match(host.textContent, /Group: Status/);
+});
+
+test("view-description delegates the make-default action and disables it when busy", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  let clicks = 0;
+  const onSetDefault = () => {
+    clicks += 1;
+  };
+  act(() => {
+    root.render(
+      <ViewDescriptionComponent context={ctx} props={{ title: "All items", canSetDefault: true, onSetDefault }} />,
+    );
+  });
+  const button = host.querySelector<HTMLButtonElement>('[data-testid="view-description-set-default"]');
+  assert.ok(button);
+  assert.equal(button.disabled, false);
+  act(() => {
+    button.click();
+  });
+  assert.equal(clicks, 1);
+  act(() => {
+    root.render(
+      <ViewDescriptionComponent
+        context={ctx}
+        props={{ title: "All items", canSetDefault: true, busy: true, onSetDefault }}
+      />,
+    );
+  });
+  assert.equal(host.querySelector<HTMLButtonElement>('[data-testid="view-description-set-default"]')?.disabled, true);
+});
+
+test("view-description ignores empty filter groups and keeps nested active filters", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(
+      <ViewDescriptionComponent
+        context={ctx}
+        props={{ title: "All items", settings: { filter: { op: "and", items: [] } } }}
+      />,
+    );
+  });
+  assert.equal(host.querySelector('[data-testid="view-description-filter"]'), null);
+  act(() => {
+    root.render(
+      <ViewDescriptionComponent
+        context={ctx}
+        props={{
+          title: "All items",
+          settings: {
+            filter: {
+              op: "or",
+              items: [
+                { op: "and", items: [] },
+                { op: "eq", field: "status", value: "todo" },
+              ],
+            },
+          },
+        }}
+      />,
+    );
+  });
+  assert.ok(host.querySelector('[data-testid="view-description-filter"]'));
+});
+
+test("view-description handles empty input and marks default views", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(<ViewDescriptionComponent context={ctx} props={{ isDefault: true }} />);
+  });
+  assert.equal(host.querySelector('[data-testid="view-description-title"]')?.textContent, "Untitled view");
+  assert.equal(host.querySelector('[data-testid="view-description"]')?.getAttribute("data-default"), "true");
+  assert.ok(host.querySelector('[data-testid="view-description-default"]'));
+  assert.equal(host.querySelector('[data-testid="view-description-set-default"]'), null);
 });
