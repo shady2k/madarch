@@ -8,7 +8,7 @@ export interface UiDependencyNode {
   readonly pluginName: string;
   readonly dependsOn: readonly string[];
   readonly parentId?: string;
-  readonly reason: "selected" | "dependency" | "gap";
+  readonly reason: "selected" | "dependency" | "gap" | "split";
   readonly status: "pending" | "waiting" | "running" | "done" | "skipped" | "failed";
   readonly summary?: string;
   readonly error?: string;

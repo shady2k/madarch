@@ -32,7 +32,10 @@ export const automations = {
     ...identity("revision", "name", "enabled", "trigger", "operation", "input", "nextRunAt"),
   },
   triggerFields: identity("topic", "cron", "timeZone"),
-  runFields: { id: "runId", ...identity("ruleId", "name", "startedAt", "finishedAt", "status", "summary", "error") },
+  runFields: {
+    id: "runId",
+    ...identity("ruleId", "ruleRevision", "name", "queuedAt", "startedAt", "finishedAt", "status", "summary", "error"),
+  },
   labels: { timeZone: "time-zone", ...identity("name", "topic", "cron", "operation", "input", "enabled", "paused") },
   runStatus: {
     labelKeys: {

@@ -19,6 +19,8 @@ type UiAutomationBindings = Readonly<{
   triggerFields?: Readonly<Record<"topic" | "cron" | "timeZone", string>>;
   runFields?: Readonly<
     Record<"id" | "ruleId" | "name" | "startedAt" | "finishedAt" | "status", string> & {
+      ruleRevision?: string;
+      queuedAt?: string;
       error?: string;
       summary?: string;
     }

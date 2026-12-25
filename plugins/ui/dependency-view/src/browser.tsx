@@ -24,6 +24,7 @@ const REASON_LABELS: Record<UiDependencyNode["reason"], () => string> = {
   selected: () => t("reason-selected"),
   dependency: () => t("reason-dependency"),
   gap: () => t("reason-gap"),
+  split: () => t("reason-split"),
 };
 
 const STATUS_VARIANT = {
