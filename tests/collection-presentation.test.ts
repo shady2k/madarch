@@ -1,3 +1,4 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -42,11 +43,15 @@ for (const [prefix, token, create, title, summary] of cases) {
     const providers = [{ prefix, owner: prefix, token }];
     const host = createTestHost("reader", "presentation", [`${prefix}.read`]);
     const kernel = createKernel({
-      plugins: [createMemoryGraph().plugin, create({ resolveScope }), createOperations({ host, providers })],
+      plugins: [
+        createMemoryGraph().plugin,
+        create({ resolveScope }),
+        createOperations({ validator: createContractValidator(), host, providers }),
+      ],
       grants: {
-        "memory-graph": { read: [], provide: [graph.name] },
-        operations: { read: [token.name], provide: [operations.name] },
-        [`system.entity.${prefix}`]: { read: [graph.name], provide: [token.name] },
+        "memory-graph": { read: [], provide: [graph] },
+        operations: { read: [token], provide: [operations] },
+        [`system.entity.${prefix}`]: { read: [graph], provide: [token] },
       },
     });
     await kernel.start();

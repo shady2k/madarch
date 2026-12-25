@@ -1,0 +1,129 @@
+import type { OperationSchema } from "@madarch/contract-operations";
+import {
+  closed,
+  emptyInput,
+  evidenceInput,
+  expectedVersion,
+  integerInput,
+  nonBlank,
+  pageInput,
+  provenanceInput,
+  text,
+} from "./input-schema.ts";
+import { batchInput } from "./batch.ts";
+import type { EntitySchema } from "./schema.ts";
+
+const int = integerInput(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+const strings = { type: "array", items: text } as const;
+const nonEmpty = { ...text, minLength: 1 } as const;
+const fieldsByType = {
+  text,
+  path: nonEmpty,
+  timestamp: text,
+  "git-remote": nonEmpty,
+  "value-set-value": nonEmpty,
+  integer: int,
+  bigint: { anyOf: [int, { ...text, pattern: "^-?\\d+$" }] },
+  boolean: { type: "boolean" },
+  "text-list": strings,
+} as const;
+function fieldInput(f: EntitySchema["fields"][string], key: boolean): OperationSchema {
+  if (f.values)
+    return { type: f.nullable ? ["string", "null"] : "string", enum: [...f.values, ...(f.nullable ? [null] : [])] };
+  const shape = key ? nonBlank : fieldsByType[f.type];
+  if (!f.nullable) return shape;
+  if ("anyOf" in shape) return { anyOf: [...shape.anyOf, { type: "null" }] };
+  return { ...shape, type: [shape.type, "null"] };
+}
+const requestId = nonBlank;
+export const entityReadInput = closed({ id: nonBlank }, ["id"]);
+export const entityDeleteInput = closed({ id: nonBlank, requestId, expectedVersion }, [
+  "id",
+  "requestId",
+  "expectedVersion",
+]);
+const nodeMetadata = {
+  id: nonBlank,
+  title: text,
+  entityType: text,
+  version: int,
+  createdAt: text,
+  updatedAt: text,
+  updatedBy: text,
+};
+
+function resolveInput(s: EntitySchema): OperationSchema {
+  const owner = s.keyEdge ? { ownerId: nonBlank } : {};
+  const byKey = (keys: readonly string[], extra: readonly string[] = []) =>
+    closed(
+      {
+        ...owner,
+        ...Object.fromEntries([...keys, ...extra].map((k) => [k, nonBlank])),
+      },
+      [...keys],
+    );
+  const current = byKey(
+    s.key,
+    (s.legacyKey ?? []).filter((k) => !s.key.includes(k)),
+  );
+  return s.legacyKey ? { anyOf: [current, byKey(s.legacyKey)] } : current;
+}
+
+function writeInput(s: EntitySchema, fields: Readonly<Record<string, OperationSchema>>) {
+  const required = Object.entries(s.relations.required ?? {});
+  const requiredRelations = closed(
+    Object.fromEntries(
+      required.map(([name, { count }]) => [
+        name,
+        {
+          type: "array",
+          items: nonBlank,
+          minItems: count,
+          maxItems: count,
+        },
+      ]),
+    ),
+    required.map(([name]) => name),
+  );
+  return closed(
+    {
+      ...provenanceInput,
+      ...fields,
+      requestId,
+      ...(required.length ? { requiredRelations } : {}),
+      ...(s.keyEdge ? { ownerId: nonBlank, ownerEvidence: evidenceInput } : {}),
+    },
+    [
+      "requestId",
+      ...(required.length ? ["requiredRelations"] : []),
+      ...Object.keys(s.fields).filter((k) => s.key.includes(k) || !s.fields[k]?.nullable),
+      ...(s.keyEdge && !s.keyEdge.optional ? ["ownerId"] : []),
+    ],
+  );
+}
+
+export function entityInputs(s: EntitySchema) {
+  const fields = Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, fieldInput(f, s.key.includes(k))]));
+  // Object.is compares scalar values; an input array or object cannot match a stored value by identity.
+  const filters = Object.fromEntries(
+    Object.entries(s.fields).map(([k, f]) => [k, f.type === "text-list" ? { type: "null" } : fieldInput(f, false)]),
+  );
+  const pagination = { ...pageInput, where: closed({ ...nodeMetadata, ...provenanceInput, ...filters }) };
+  const write = writeInput(s, fields);
+  const patch = closed({
+    ...provenanceInput,
+    ...Object.fromEntries(Object.entries(fields).filter(([k]) => s.legacyKey || !s.key.includes(k))),
+  });
+  return {
+    schema: emptyInput,
+    get: entityReadInput,
+    resolve: resolveInput(s),
+    list: closed(pagination),
+    search: closed({ ...pagination, query: nonBlank }, ["query"]),
+    create: write,
+    upsert: write,
+    upsertBatch: batchInput(write),
+    update: closed({ id: nonBlank, requestId, expectedVersion, patch }, ["id", "requestId", "patch"]),
+    delete: entityDeleteInput,
+  };
+}

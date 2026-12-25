@@ -10,9 +10,12 @@ import {
   type UiObjectCardContext,
   type UiObjectModel,
 } from "@madarch/contract-ui";
+import type { UiRoleDefinition } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
+import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+import { wrapRoleRegion } from "./role-regions.tsx";
 
 interface BoundaryProps {
   readonly resetKey: string;
@@ -49,10 +52,12 @@ interface LayoutSharedProps {
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
   readonly actions?: ObjectEditActions;
+  readonly role?: UiRoleDefinition | undefined;
 }
 
-export function BaseLayoutView({ context, model, binding, actions }: LayoutSharedProps): ReactElement {
+export function BaseLayoutView({ context, model, binding, actions, role }: LayoutSharedProps): ReactElement {
   const extra = actions ? { actions } : {};
+  const wrap = (key: string, label: string, body: ReactElement) => wrapRoleRegion(context, role, key, label, body);
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
@@ -60,9 +65,13 @@ export function BaseLayoutView({ context, model, binding, actions }: LayoutShare
       data-entity-kind={model.ref.entityKind}
     >
       <TitleRegion context={context} model={model} binding={binding} {...extra} />
-      <PropertiesRegion context={context} model={model} binding={binding} {...extra} />
-      <BodyRegion context={context} model={model} binding={binding} />
-      <RelationsRegion context={context} model={model} {...extra} />
+      {wrap(
+        "properties",
+        t("properties"),
+        <PropertiesRegion context={context} model={model} binding={binding} {...extra} />,
+      )}
+      {wrap("body", t("body"), <BodyRegion context={context} model={model} binding={binding} />)}
+      {wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />)}
     </div>
   );
 }
@@ -76,6 +85,8 @@ function collectHoistedFields(node: LayoutNode, out: Set<string>): void {
 
 interface CustomNodeProps extends LayoutSharedProps {
   readonly node: LayoutNode;
+  readonly list: boolean;
+  readonly listTitle: ListTitleProps | undefined;
   readonly hoistedFields: ReadonlySet<string>;
   readonly card: UiObjectCardContext;
   readonly onFallback: (reason: string) => void;
@@ -99,18 +110,34 @@ function renderExtensionNode(p: CustomNodeProps & { readonly extensionId: string
   );
 }
 
-function renderRegionNode(
-  p: CustomNodeProps & { readonly region: "title" | "properties" | "body" | "relations" },
-): ReactElement {
-  const { context, model, binding, hoistedFields, actions, region } = p;
+const REGION_LABELS = {
+  properties: "properties",
+  body: "object-body",
+  relations: "relations",
+} as const;
+
+function renderRegionBody(p: CustomNodeProps, region: keyof typeof REGION_LABELS): ReactElement {
+  const { context, model, binding, hoistedFields, actions, listTitle } = p;
   const extra = actions ? { actions } : {};
-  if (region === "title") return <TitleRegion context={context} model={model} binding={binding} {...extra} />;
   if (region === "properties")
     return (
       <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
     );
-  if (region === "body") return <BodyRegion context={context} model={model} binding={binding} />;
+  if (region === "body") return <BodyRegion context={context} model={model} binding={binding} listTitle={listTitle} />;
   return <RelationsRegion context={context} model={model} {...extra} />;
+}
+
+function renderRegionNode(
+  p: CustomNodeProps & { readonly region: "title" | "properties" | "body" | "relations" },
+): ReactElement {
+  const { context, model, binding, actions, region } = p;
+  const extra = actions ? { actions } : {};
+  if (region === "title") {
+    if (p.listTitle) return <></>;
+    const Title = p.list ? ListTitleRegion : TitleRegion;
+    return <Title context={context} model={model} binding={binding} {...extra} />;
+  }
+  return wrapRoleRegion(context, p.role, region, t(REGION_LABELS[region]), renderRegionBody(p, region));
 }
 
 function renderFieldNode(p: CustomNodeProps & { readonly field: string; readonly format: string }): ReactElement {
@@ -138,6 +165,17 @@ function CustomNodeView(p: CustomNodeProps): ReactElement {
   );
 }
 
+function layoutFallback(p: LayoutSharedProps): ReactElement {
+  const extra = p.actions ? { actions: p.actions } : {};
+  return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} role={p.role} {...extra} />;
+}
+
+function hoistedFieldSet(layout: UiLayout): Set<string> {
+  const hoisted = new Set<string>();
+  collectHoistedFields(layout.root, hoisted);
+  return hoisted;
+}
+
 export function CustomLayoutView(
   p: LayoutSharedProps & {
     readonly layout: UiLayout;
@@ -148,22 +186,30 @@ export function CustomLayoutView(
 ): ReactElement {
   const extra = p.actions ? { actions: p.actions } : {};
   const checked = validateLayout(p.layout, p.model.schema, p.available);
-  if (!checked.ok) return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} {...extra} />;
-  const hoistedFields = new Set<string>();
-  collectHoistedFields(checked.layout.root, hoistedFields);
+  if (!checked.ok) return layoutFallback(p);
+  const hoistedFields = hoistedFieldSet(checked.layout);
+  const list = checked.layout.mode === "list";
+  const { context, model, binding } = p;
+  const listTitle =
+    list && model.body.some((item) => item.kind === "embed" && item.id === "self-embed")
+      ? { context, model, binding, ...extra }
+      : undefined;
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
-      data-layout-mode="custom"
+      data-layout-mode={checked.layout.mode === "list" ? "list" : "custom"}
       data-entity-kind={p.model.ref.entityKind}
     >
       <CustomNodeView
         node={checked.layout.root}
+        list={list}
+        listTitle={listTitle}
         context={p.context}
         model={p.model}
         binding={p.binding}
         hoistedFields={hoistedFields}
         card={p.card}
+        role={p.role}
         {...extra}
         onFallback={p.onFallback}
       />

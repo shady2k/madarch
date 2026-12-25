@@ -84,7 +84,67 @@ const negative = {
   [`${repo}/copied.ts`]: ['export const producer = { produces: ["code.file"] };', [[1, "public entity metadata"]]],
   [`${repo}/relations.ts`]: [
     'export const record = { relationType: "code.file-repository" };',
-    [[1, "relation must use public entity metadata: code.file-repository"]],
+    [
+      [1, "relationType must use public entity metadata: code.file-repository"],
+      [1, "relation must use public entity metadata: code.file-repository"],
+    ],
+  ],
+  [`${repo}/non-namespaced-rel.ts`]: [
+    'const rel = "contains"; export const record = { relationType: rel };',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  [`${repo}/cast-rel.ts`]: [
+    'export const record = { relationType: "contains" as string };',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  [`${repo}/add-rel-call.ts`]: [
+    'declare function addRelation(ctx: unknown, rel: string, from: string): void; addRelation({}, "contains", "a");',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  [`${repo}/entity-fields-hardcode.ts`]: [
+    'export const item = { intent: "entity", fields: { tags: ["adr"], status: "proposed", name: "ok" } };',
+    [
+      [1, "entity fields.tags must not hardcode values: adr"],
+      [1, "entity fields.status must not hardcode values: proposed"],
+      [1, "entity fields.name must use public entity field metadata"],
+    ],
+  ],
+  "plugins/fill/db-schema/src/db-name-hardcode.ts": [
+    'export const item = { intent: "entity", fields: { name: "mydb" } };',
+    [[1, "entity fields.name must use public entity field metadata"]],
+  ],
+  [`${repo}/entity-fields-alias-spread.ts`]: [
+    `const extra = { status: "proposed", context: "ctx" };
+const fields = { ...extra, schema: "public", constraint: ["pk"] };
+export const item = { intent: "entity", fields };`,
+    [
+      [1, "entity fields.status must not hardcode values: proposed"],
+      [1, "entity fields.context must use public entity field metadata"],
+      [2, "entity fields.schema must use public entity field metadata"],
+      [2, "entity fields.constraint must use public entity field metadata"],
+    ],
+  ],
+  "plugins/fill/markdown/src/local-adr-rules.ts": [
+    `export function localRules() {
+  return {
+    pathPattern: /adrs?\\//i,
+    statusAliases: { accepted: "accepted" },
+    sectionPatterns: { context: /^context/i },
+  };
+}`,
+    [
+      [3, "domain rule pathPattern must use public entity metadata"],
+      [4, "domain rule statusAliases must use public entity metadata"],
+      [5, "domain rule sectionPatterns must use public entity metadata"],
+    ],
+  ],
+  "plugins/platform/operations/src/rel-hardcode.ts": [
+    'export const record = { relationType: "contains" };',
+    [[1, "relationType must use public entity metadata: contains"]],
+  ],
+  "plugins/preset/demo/src/rel-hardcode.ts": [
+    'export const record = { relationType: "contains" };',
+    [[1, "relationType must use public entity metadata: contains"]],
   ],
   "plugins/preset/demo/src/index.ts": ["function entityId(key: string) { return key; }", [[1, "owning entity plugin"]]],
   [`${repo}/computed.ts`]: [
@@ -119,13 +179,16 @@ const positive = {
     'export const schema = { kind: "code.file", keyRelation: { relationType: "code.file-repository" } } as const;',
   "apps/madarch/src/local-bun.ts": 'const Bun = (n: string) => n; export const label = `text-${Bun("ordinary")}`;',
   "plugins/fill/repo/src/di.ts": `interface Kinds { readonly repository: string }
-    export function makePlugin(options: { readonly kinds: Kinds }) {
+    interface Relations { readonly contains: string }
+    export function makePlugin(options: { readonly kinds: Kinds; readonly relations: Relations }) {
       const kinds = Object.freeze({ ...options.kinds });
-      return { manifest: { id: "fill.di" }, run() {}, produces: Object.freeze([kinds.repository]) };
+      const relations = Object.freeze({ ...options.relations });
+      const record = { relationType: relations.contains, fields: { name: "ok" } };
+      return { manifest: { id: "fill.di" }, run() {}, produces: Object.freeze([kinds.repository]), record };
     }`,
   "apps/madarch/src/di.ts": `import { repository } from "../../../plugins/entity/repository/src/index.ts";
     import { makePlugin } from "../../../plugins/fill/repo/src/di.ts";
-    export const plugin = makePlugin({ kinds: { repository: repository.kind } });`,
+    export const plugin = makePlugin({ kinds: { repository: repository.kind }, relations: { contains: "contains" } });`,
 
   "apps/madarch/src/seed.ts":
     'export const seed = (value: { id: string }) => ({ id: `node:${value.id}`, fact: { kind: "node", value } });',
@@ -146,6 +209,10 @@ const positive = {
   [`${platform}/positive.ts`]: `const operations = { name: "operations" };
     declare const ctx: { get(token: typeof operations): { invoke(): void } };
     export const plugin = { manifest: { requires: [operations.name] }, setup: () => ctx.get(operations).invoke() };`,
+  [`${repo}/positive-fields.ts`]: `export const plain = { name: "ordinary", context: "ok", status: "ready" };
+    export function build(fields: { readonly name: string; readonly context: string; readonly schema: string }) {
+      return { intent: "entity", fields: { [fields.name]: "ok", [fields.context]: "x", [fields.schema]: "y" } };
+    }`,
 };
 
 function writeFixture(root: string, file: string, source: string): void {

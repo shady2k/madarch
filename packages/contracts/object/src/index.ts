@@ -1,3 +1,4 @@
+export { OBJECT_LIST_LAYOUT } from "./types.ts";
 export type {
   BlockRef,
   FieldRule,
@@ -6,6 +7,7 @@ export type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  RelationScope,
   Region,
 } from "./types.ts";
 export type {
@@ -26,4 +28,5 @@ export {
   parseRawBodyItems,
 } from "./normalize.ts";
 export { isJsonValue } from "./validate.ts";
-export { parseQueryFilter, parseQuerySort, parseViewSpec } from "./view.ts";
+export { parseQueryFilter, parseQuerySort, parseViewSpec } from "./view-parse.ts";
+export { viewSpecDefinitions, viewSpecSchema } from "./view.ts";

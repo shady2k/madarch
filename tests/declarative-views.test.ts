@@ -186,7 +186,7 @@ void test("search classifies groups strictly from props and drops unbound glossa
     query: "edge",
     collections: { "glossary-term.list": { navigation: { searchGroup: { key: "lexicon", labelKey: "title" } } } },
   });
-  assert.match(custom.querySelector('[data-search-group="lexicon"] h3')?.textContent ?? "", /Lexicon/);
+  assert.match(custom.querySelector('[data-search-group="lexicon"] > p')?.textContent ?? "", /Lexicon/);
 });
 
 void test("home makes zero calls without props and renders custom preset bindings", async () => {

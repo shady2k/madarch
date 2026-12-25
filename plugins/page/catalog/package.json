@@ -12,6 +12,38 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.catalog"
+    "id": "page.catalog",
+    "requires": [
+      {
+        "name": "ui.plugin-directory",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.plugin-switch",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.card",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.alert",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.dropdown-menu",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.tooltip",
+        "version": "1.0.0"
+      }
+    ],
+    "provides": [
+      {
+        "name": "page.catalog",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

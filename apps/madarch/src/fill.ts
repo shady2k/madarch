@@ -1,3 +1,5 @@
+import { platformEvents } from "@madarch/contract-queue";
+import { operationRegistry, operations } from "@madarch/contract-operations";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
 import { gitSource, worktreeSource } from "@madarch/contract-source";
 import { createFill } from "@madarch/plugin-fill";
@@ -6,16 +8,22 @@ import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema
 import { createFillMarkdown, fillMarkdown } from "@madarch/plugin-fill-markdown";
 import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
 import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
-import { createGitSource } from "@madarch/plugin-source-git";
+import { createGitSource, localSourceFolders, localSourcePolicy } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
-import type { FillProducer } from "@madarch/contract-fill";
+import { type FillPlanEvent, type FillProducer } from "@madarch/contract-fill";
+import { join } from "node:path";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
+  ADR_MATCH_RULES,
+  DB_SCHEMA_DATABASE_FIELDS,
   DB_SCHEMA_KINDS,
+  DB_SCHEMA_RELATIONS,
+  DB_SCHEMA_TABLE_FIELDS,
   MARKDOWN_KINDS,
+  MARKDOWN_RELATIONS,
   REPO_KINDS,
-  moduleFolderRelation,
-  writesTableRelation,
+  REPO_RELATIONS,
+  documentKindRules,
 } from "./fill-kinds.ts";
 
 const FILL_AGENT_AI = aiFor("fill.agent");
@@ -23,13 +31,29 @@ const FILL_EXTRACTORS = [
   {
     id: "repo",
     token: fillRepo,
-    create: () => createFillRepo({ kinds: REPO_KINDS, relations: { moduleFolder: moduleFolderRelation } }),
+    create: () => createFillRepo({ kinds: REPO_KINDS, relations: REPO_RELATIONS }),
   },
-  { id: "markdown", token: fillMarkdown, create: () => createFillMarkdown({ kinds: MARKDOWN_KINDS }) },
+  {
+    id: "markdown",
+    token: fillMarkdown,
+    create: () =>
+      createFillMarkdown({
+        kinds: MARKDOWN_KINDS,
+        relations: MARKDOWN_RELATIONS,
+        adrRules: ADR_MATCH_RULES,
+        docKindRules: documentKindRules,
+      }),
+  },
   {
     id: "db-schema",
     token: fillDbSchema,
-    create: () => createFillDbSchema({ kinds: DB_SCHEMA_KINDS, relations: { writesTable: writesTableRelation } }),
+    create: () =>
+      createFillDbSchema({
+        kinds: DB_SCHEMA_KINDS,
+        relations: DB_SCHEMA_RELATIONS,
+        databaseFields: DB_SCHEMA_DATABASE_FIELDS,
+        tableFields: DB_SCHEMA_TABLE_FIELDS,
+      }),
   },
 ];
 
@@ -45,58 +69,121 @@ const parseDisabled = (raw?: string): Set<string> =>
       : [],
   );
 
-function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean) {
-  const producerNames = active.map((entry) => entry.token.name);
+function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean, fillPlugin: Plugin, live: boolean) {
+  const producers = active.map((entry) => entry.token);
   return {
-    ...Object.fromEntries(active.map((entry) => [entry.plugin.manifest.id, { read: [], provide: [entry.token.name] }])),
-    [gitSource.name]: { read: [], provide: [gitSource.name] },
-    [worktreeSource.name]: { read: [], provide: [worktreeSource.name] },
-    "source-excerpt": { read: [gitSource.name, "operations", "operations.registry"], provide: [] },
-    ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent.name] } } : {}),
+    ...Object.fromEntries(active.map((entry) => [entry.plugin.manifest.id, { read: [], provide: [entry.token] }])),
+    [gitSource.name]: { read: [], provide: [gitSource] },
+    [worktreeSource.name]: { read: [], provide: [worktreeSource] },
+    "source-excerpt": { read: [gitSource, operations, operationRegistry], provide: [] },
+    ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent] } } : {}),
     "platform.fill": {
       read: [
-        "operations",
-        "operations.registry",
-        gitSource.name,
-        ...producerNames,
-        ...(useAgent ? [fillAgent.name, FILL_AGENT_AI.name] : []),
+        ...(live ? [platformEvents] : []),
+        operations,
+        operationRegistry,
+        gitSource,
+        worktreeSource,
+        ...producers,
+        ...(useAgent ? [fillAgent, FILL_AGENT_AI] : []),
       ],
-      provide: ["fill"],
+      provide: fillPlugin.manifest.provides,
     },
   };
 }
 
+const catalogProducerId = (id: string) => (id === "agent" ? "fill.agent" : id);
+function producerGate(enabled?: (workspace: string, id: string) => boolean) {
+  return enabled
+    ? { producerEnabled: (workspace: string, id: string) => enabled(workspace, catalogProducerId(id)) }
+    : {};
+}
+type ConnectionOptions = NonNullable<NonNullable<Parameters<typeof createFill>[0]>["connections"]>;
+function sourceWiring(
+  env: NodeJS.ProcessEnv,
+  stateDir: string,
+  store: ConnectionOptions["store"],
+  enabled: ConnectionOptions["enabled"],
+) {
+  const sourceRoot = env.MADARCH_FILL_SOURCE_ROOT?.trim();
+  const localRoots = split(env.MADARCH_SOURCE_LOCAL_ROOTS);
+  const localPath = localSourcePolicy(localRoots);
+  const folders = localSourceFolders(localRoots);
+  const hosts = split(env.MADARCH_SOURCE_GIT_HOSTS);
+  const transport = (url: URL): Readonly<Record<string, string>> =>
+    url.protocol === "ssh:" && env.MADARCH_SOURCE_GIT_SSH_CONFIG
+      ? {
+          GIT_SSH_COMMAND:
+            "ssh -F " + shellArg(env.MADARCH_SOURCE_GIT_SSH_CONFIG) + " -o BatchMode=yes -o StrictHostKeyChecking=yes",
+        }
+      : url.protocol === "https:" && env.MADARCH_SOURCE_GIT_ASKPASS
+        ? { GIT_ASKPASS: env.MADARCH_SOURCE_GIT_ASKPASS }
+        : {};
+  const connections = {
+    cachePath: (workspace: string, source: string) =>
+      join(stateDir, "sources", safeSegment(workspace), safeSegment(source)),
+    store,
+    enabled,
+    folders,
+  };
+  return {
+    sourceRoot,
+    connections,
+    plugins: [
+      createGitSource(sourceRoot, { localPath, hosts, transport }),
+      createWorktreeSource(undefined, localPath),
+      createSourceExcerpt({ entityKind: REPO_KINDS.file }),
+    ],
+  };
+}
 export function buildFillWiring(
   env: NodeJS.ProcessEnv,
-  cwd: string,
+  stateDir: string,
+  store: ConnectionOptions["store"],
   readTools: readonly AiTool[],
   resolveContentLanguage?: (workspaceId: string) => string | undefined,
+  pluginEnabled?: (workspaceId: string, id: string) => boolean,
+  live = false,
+  progressSink?: Map<string, (event: FillPlanEvent) => Promise<void>>,
 ) {
-  const sourceRoot = env.MADARCH_FILL_SOURCE_ROOT?.trim() || cwd;
+  const { sourceRoot, connections, plugins } = sourceWiring(env, stateDir, store, pluginEnabled ?? (() => true));
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
   const useAgent = !disabled.has("agent");
   const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id)).map(({ token, create }) => ({
     token,
     plugin: create(),
   }));
-  const producerTokens = active.map((entry) => entry.token);
+  const fillPlugin = createFill({
+    live,
+    ...(progressSink
+      ? { onProgress: (runId: string, ev: FillPlanEvent) => progressSink.get(runId)?.(ev) ?? Promise.resolve() }
+      : {}),
+    producerTokens: active.map((entry) => entry.token),
+    ...(sourceRoot ? { sourceRoot } : {}),
+    connections,
+    readTools,
+    ...producerGate(pluginEnabled),
+    ...(useAgent ? { agentToken: fillAgent } : {}),
+    ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
+  });
   return {
-    plugins: [
-      ...active.map((entry) => entry.plugin),
-      ...(useAgent ? [createFillAgent()] : []),
-      createGitSource(sourceRoot),
-      createWorktreeSource(sourceRoot),
-      createSourceExcerpt(),
-      createFill({
-        producerTokens,
-        sourceRoot,
-        readTools,
-        ...(useAgent ? { agentToken: fillAgent } : {}),
-        ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
-      }),
+    plugins: [...active.map((entry) => entry.plugin), ...(useAgent ? [createFillAgent()] : []), ...plugins, fillPlugin],
+    producerIds: [
+      ...active.map(({ plugin }) => plugin.manifest.id.slice("fill.".length)),
+      ...(useAgent ? ["fill.agent"] : []),
     ],
+    fillSource: { connected: true, sourceRootConfigured: Boolean(sourceRoot) },
+    progressSink,
     providers: [],
-    grants: buildFillGrants(active, useAgent),
-    opReads: [] as string[],
+    grants: buildFillGrants(active, useAgent, fillPlugin, live),
+    opReads: [] as ServiceToken<unknown>[],
   };
 }
+
+const split = (raw?: string) =>
+  raw
+    ?.split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean) ?? [];
+const shellArg = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+const safeSegment = (id: string) => (id === "." || id === ".." ? id.replaceAll(".", "%2E") : encodeURIComponent(id));

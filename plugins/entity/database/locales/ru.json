@@ -7,6 +7,16 @@
   "menu": "Базы данных",
   "rel-code.database-repository:forward": "База данных в репозитории",
   "rel-code.database-repository:inverse": "Входящая: База данных в репозитории",
+  "rel-code.table-database:forward": "Таблица в базе данных",
+  "rel-code.table-database:inverse": "Входящая: Таблица в базе данных",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в",
+  "rel-dependsOn:forward": "Зависит от",
+  "rel-dependsOn:inverse": "Требуется для",
+  "rel-ownedBy:forward": "Принадлежит",
+  "rel-ownedBy:inverse": "Владеет",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
   "title": "База данных"
 }

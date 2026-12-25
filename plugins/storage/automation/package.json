@@ -8,9 +8,23 @@
   "dependencies": {
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-automation": "workspace:*",
+    "@madarch/contract-queue": "workspace:*",
+    "@madarch/contract-event-log": "workspace:*",
     "@madarch/contract-storage": "workspace:*"
   },
   "madarch": {
-    "id": "automation-storage-postgres"
+    "id": "automation-storage-postgres",
+    "provides": [
+      {
+        "name": "automation.storage",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "storage",
+        "version": "1.0.0"
+      }
+    ]
   }
 }
