@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
+import path from "node:path";
 import { createElement } from "react";
+import { uiPluginIds } from "../apps/madarch/src/web-plugins.ts";
+import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/catalog.ts";
+import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import CollectionPage from "../plugins/ui/collection-page/src/browser.tsx";
 import EntityPage from "../plugins/ui/entity-page/src/browser.tsx";
 import EntityWorkspace from "../plugins/ui/entity-workspace/src/browser.tsx";
@@ -155,4 +159,42 @@ test("TypeDefinition composes header, about, schema view and source", () => {
       "ui.record-header",
     ]),
   ).toThrow();
+});
+
+test("wave 3 template slot defaults resolve to builtin catalog ids", () => {
+  const root = path.resolve(import.meta.dirname, "../plugins");
+  const snapshot = readBuiltinCatalog(root, createMarketplaceStorage().storage);
+  const providers = new Map(
+    snapshot.plugins.flatMap((item) => (item.provides ?? []).map(({ name }) => [name, item.id] as const)),
+  );
+  const slots = [
+    "ui.page-header",
+    "ui.collection-message",
+    "ui.record-header",
+    "ui.tabs",
+    "ui.button",
+    "ui.diagram-frame",
+    "ui.schema-view",
+    "ui.inline-content",
+    "ui.typography",
+    "ui.collection-tools",
+    "ui.collection-actions",
+    "ui.collection-view",
+    "ui.field-heading",
+    "ui.action-binding",
+    "ui.badge",
+    "ui.skeleton",
+    "ui.plugin-directory",
+    "ui.plugin-switch",
+    "ui.card",
+    "ui.alert",
+    "ui.dropdown-menu",
+    "ui.tooltip",
+    "ui.collection-page",
+    "ui.type-catalog",
+    "ui.type-definition",
+    "ui.entity-page",
+    "ui.entity-workspace",
+  ];
+  for (const slot of slots) expect(uiPluginIds.get(slot)).toBe(providers.get(slot));
 });

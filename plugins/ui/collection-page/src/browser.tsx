@@ -52,10 +52,10 @@ export default function CollectionPagePlugin({
 }: UiReactComponentProps<UiCollectionPageProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiCollectionPageProps;
   const className = cn("ui-collection-page flex min-w-0 flex-col gap-4", raw.className);
-  const contentClass =
-    raw.navigation !== undefined
-      ? "grid min-w-0 grid-cols-1 items-start gap-4 min-[1180px]:grid-cols-[168px_minmax(0,1fr)]"
-      : "flex min-w-0 flex-col gap-4";
+  const hasNavigation = raw.navigation !== undefined;
+  const contentClass = hasNavigation
+    ? "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:gap-x-5"
+    : "flex min-w-0 flex-col gap-4";
   return (
     <section data-testid={str(raw.testId) ?? "collection-page"} className={className}>
       <CollectionHeader context={context} raw={raw} />
@@ -64,18 +64,31 @@ export default function CollectionPagePlugin({
           {raw.modes as ReactNode}
         </div>
       ) : null}
-      {raw.tools !== undefined ? (
-        <div data-slot="tools" className="min-w-0">
-          {raw.tools as ReactNode}
-        </div>
-      ) : null}
       <div data-slot="content" className={contentClass}>
-        {raw.navigation !== undefined ? (
-          <div data-slot="navigation" className="min-w-0">
+        {raw.tools !== undefined ? (
+          <div
+            data-slot="tools"
+            className={hasNavigation ? "col-start-1 row-start-1 min-w-0 min-[1180px]:col-span-2" : "min-w-0"}
+          >
+            {raw.tools as ReactNode}
+          </div>
+        ) : null}
+        {hasNavigation ? (
+          <div
+            data-slot="navigation"
+            className="col-start-2 row-start-1 min-w-0 min-[1180px]:col-start-1 min-[1180px]:row-start-2"
+          >
             {raw.navigation as ReactNode}
           </div>
         ) : null}
-        <div data-slot="records" className="min-w-0">
+        <div
+          data-slot="records"
+          className={
+            hasNavigation
+              ? "col-span-2 col-start-1 row-start-2 min-w-0 min-[1180px]:col-span-1 min-[1180px]:col-start-2"
+              : "min-w-0"
+          }
+        >
           <RecordsSlot context={context} raw={raw} />
         </div>
       </div>

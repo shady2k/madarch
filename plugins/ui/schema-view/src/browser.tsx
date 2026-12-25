@@ -53,7 +53,7 @@ function SchemaDiagram({
   if (!source) return null;
   const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   return (
-    <section data-slot="diagram" className="flex min-w-0 flex-col gap-2" data-testid="schema-view-diagram">
+    <section data-slot="diagram" className="flex min-w-0 flex-col gap-2" data-testid="type-schema-diagram">
       <Frame title={str(raw.diagramTitle) ?? ""} format={str(raw.diagramFormat) ?? "mermaid"} source={source} />
     </section>
   );
