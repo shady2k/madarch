@@ -17,6 +17,16 @@
         "name": "ui.collection-page",
         "version": "1.0.0"
       }
+    ],
+    "requires": [
+      {
+        "name": "ui.page-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-message",
+        "version": "1.0.0"
+      }
     ]
   }
 }

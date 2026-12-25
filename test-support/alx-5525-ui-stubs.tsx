@@ -97,6 +97,7 @@ export const STUBS: Record<string, Stub> = {
   "ui.action-binding": (p) => createElement("a", { "data-action-binding": str(p.href) }, p.label as ReactNode),
   "ui.collection-view": (p) => createElement("div", { "data-collection-view": str(p.presentation) }),
   "ui.field-heading": (p) => createElement("span", { "data-field-heading": str(p.label) }),
+  "ui.collection-message": (p) => createElement("p", { "data-collection-message": str(p.kind) }, p.text as ReactNode),
 };
 
 export function makeContext(omit: readonly string[] = []): UiComponentContext {
@@ -109,7 +110,11 @@ export function makeContext(omit: readonly string[] = []): UiComponentContext {
     invoke: () => Promise.resolve({}),
     signal: new AbortController().signal,
     hasReactComponent: (id: string) => present.has(id),
-    component: (id: string) => STUBS[id],
+    component: (id: string) => {
+      const component = STUBS[id];
+      if (!component || omit.includes(id)) throw new Error(`missing stub ${id}`);
+      return component;
+    },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
   } as unknown as UiComponentContext;

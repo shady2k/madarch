@@ -11,9 +11,6 @@ import {
   type UiIconProps,
   type UiObjectBinding,
   type UiObjectModel,
-  type UiPageHeaderProps,
-  type UiRecordHeaderProps,
-  type UiTabsProps,
 } from "@madarch/contract-ui";
 import { ObjectEditPanel, type ObjectEditActions } from "./edit-actions.tsx";
 import { CreateRecordForm } from "./list-create.tsx";
@@ -141,49 +138,6 @@ function listBadge(context: UiComponentContext, total: number | undefined): Reac
   return <Badge variant="neutral">{String(total)}</Badge>;
 }
 
-function listTabs(context: UiComponentContext, model: UiObjectModel, catalog: CatalogLocation): ReactElement {
-  const Tabs = context.component<UiTabsProps>("ui.tabs");
-  return <Tabs label={model.title} activeId="records" items={listTabItems(catalog)} />;
-}
-
-function ListHeader({
-  context,
-  model,
-  total,
-  catalog,
-  area,
-}: Pick<ListWorkspaceProps, "context" | "model" | "total"> & {
-  readonly catalog: CatalogLocation;
-  readonly area: string;
-}) {
-  const crumbs = listCrumbs(catalog, area);
-  const badge = listBadge(context, total);
-  const actions = listTabs(context, model, catalog);
-  if (context.hasReactComponent?.("ui.record-header") === true) {
-    const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
-    return (
-      <RecordHeader
-        title={model.title}
-        className="mb-0"
-        trail={crumbs}
-        {...(badge ? { badge } : {})}
-        actions={actions}
-      />
-    );
-  }
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Breadcrumb = context.component("ui.breadcrumb");
-  return (
-    <Header
-      title={model.title}
-      className="mb-0"
-      breadcrumbs={<Breadcrumb items={crumbs} />}
-      {...(badge ? { badge } : {})}
-      actions={actions}
-    />
-  );
-}
-
 function CreateAction({ context, open }: { readonly context: UiComponentContext; readonly open: () => void }) {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
@@ -223,25 +177,17 @@ function WorkspaceView({
   readonly area: string;
   readonly body: ReactNode;
 }): ReactElement {
-  if (context.hasReactComponent?.("ui.entity-workspace") === true) {
-    const EntityWorkspace = context.component<UiEntityWorkspaceProps>("ui.entity-workspace");
-    return (
-      <EntityWorkspace
-        title={model.title}
-        trail={listCrumbs(catalog, area)}
-        badge={listBadge(context, total)}
-        tabs={listTabItems(catalog)}
-        activeTab="records"
-        tabsLabel={model.title}
-        records={body}
-      />
-    );
-  }
+  const EntityWorkspace = context.component<UiEntityWorkspaceProps>("ui.entity-workspace");
   return (
-    <>
-      <ListHeader context={context} model={model} total={total} catalog={catalog} area={area} />
-      {body}
-    </>
+    <EntityWorkspace
+      title={model.title}
+      trail={listCrumbs(catalog, area)}
+      badge={listBadge(context, total)}
+      tabs={listTabItems(catalog)}
+      activeTab="records"
+      tabsLabel={model.title}
+      records={body}
+    />
   );
 }
 

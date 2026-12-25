@@ -17,6 +17,28 @@
         "name": "ui.type-definition",
         "version": "1.0.0"
       }
+    ],
+    "requires": [
+      {
+        "name": "ui.record-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.page-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.schema-view",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.inline-content",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.typography",
+        "version": "1.0.0"
+      }
     ]
   }
 }

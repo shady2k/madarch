@@ -52,7 +52,7 @@ const BINDING = {
   canUpdate: false,
 };
 
-test("page/catalog routes type pages through ui.type-definition with fallback", () => {
+test("page/catalog requires ui.type-definition for type pages", () => {
   const context = makeContext();
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: ENTRY }));
   expect(html).toContain('data-testid="catalog-type-page"');
@@ -61,15 +61,20 @@ test("page/catalog routes type pages through ui.type-definition with fallback", 
   expect(html).toContain('data-diagram="graph TD; A--B"');
   expect(html).toContain('data-action-binding="#object/task/list"');
   expect(html).toContain('data-collection-view="fields"');
-  const fallback = renderToStaticMarkup(
-    createElement(CatalogTypePage, { context: makeContext(["ui.type-definition", "ui.record-header"]), entry: ENTRY }),
-  );
-  expect(fallback).toContain('data-testid="catalog-type-page"');
-  expect(fallback).toContain('data-page-header="Task"');
-  expect(fallback).toContain("Task type");
+  for (const missing of [
+    "ui.type-definition",
+    "ui.collection-view",
+    "ui.badge",
+    "ui.action-binding",
+    "ui.collection-message",
+  ]) {
+    expect(() =>
+      renderToStaticMarkup(createElement(CatalogTypePage, { context: makeContext([missing]), entry: ENTRY })),
+    ).toThrow();
+  }
 });
 
-test("page/object base layout routes through ui.entity-page with fallback", () => {
+test("page/object base layout requires ui.entity-page", () => {
   const context = makeContext();
   const html = renderToStaticMarkup(
     createElement(BaseLayoutView, { context, model: MODEL, binding: BINDING } as never),
@@ -78,19 +83,18 @@ test("page/object base layout routes through ui.entity-page with fallback", () =
   expect(html).toContain('data-record-header="Task One"');
   expect(html).toContain('data-has-properties="true"');
   expect(html).toContain('data-has-relations="true"');
-  const fallback = renderToStaticMarkup(
-    createElement(BaseLayoutView, {
-      context: makeContext(["ui.entity-page"]),
-      model: MODEL,
-      binding: BINDING,
-    } as never),
-  );
-  expect(fallback).toContain('data-layout-mode="base"');
-  expect(fallback).toContain('data-region="title"');
-  expect(fallback).not.toContain('data-entity-page="1"');
+  expect(() =>
+    renderToStaticMarkup(
+      createElement(BaseLayoutView, {
+        context: makeContext(["ui.entity-page"]),
+        model: MODEL,
+        binding: BINDING,
+      } as never),
+    ),
+  ).toThrow();
 });
 
-test("page/object list workspace routes through ui.entity-workspace with fallback", () => {
+test("page/object list workspace requires ui.entity-workspace", () => {
   const context: UiComponentContext = makeContext();
   const props = {
     context,
@@ -105,9 +109,9 @@ test("page/object list workspace routes through ui.entity-workspace with fallbac
   expect(html).toContain('data-active-tab="records"');
   expect(html).toContain('data-body="1"');
   expect(html).toContain('data-badge="1"');
-  const fallback = renderToStaticMarkup(
-    createElement(ListTitleRegion, { ...props, context: makeContext(["ui.entity-workspace"]) } as never),
-  );
-  expect(fallback).toContain('data-tabs="Task One"');
-  expect(fallback).toContain('data-body="1"');
+  expect(() =>
+    renderToStaticMarkup(
+      createElement(ListTitleRegion, { ...props, context: makeContext(["ui.entity-workspace"]) } as never),
+    ),
+  ).toThrow();
 });

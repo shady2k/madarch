@@ -67,26 +67,14 @@ export function BaseLayoutView({ context, model, binding, actions, role }: Layou
     <PropertiesRegion context={context} model={model} binding={binding} {...extra} />,
   );
   const relations = wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />);
-  const EntityPage =
-    context.hasReactComponent?.("ui.entity-page") === true
-      ? context.component<UiEntityPageProps>("ui.entity-page")
-      : undefined;
+  const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
     >
-      {EntityPage ? (
-        <EntityPage header={header} document={document} properties={properties} relations={relations} />
-      ) : (
-        <>
-          {header}
-          {properties}
-          {document}
-          {relations}
-        </>
-      )}
+      <EntityPage header={header} document={document} properties={properties} relations={relations} />
     </div>
   );
 }

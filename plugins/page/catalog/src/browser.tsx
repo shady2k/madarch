@@ -8,7 +8,6 @@ import {
   type UiButtonProps,
   type UiCollectionPageProps,
   type UiComponentContext,
-  type UiComponentType,
   type UiPageHeaderProps,
   type UiReactComponentProps,
   type UiReaderRoleState,
@@ -77,7 +76,7 @@ type CatalogBodyProps = {
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
   readonly role?: UiRoleDefinition | undefined;
 };
-type CatalogGridProps = {
+type CatalogWorkspaceProps = {
   readonly context: UiComponentContext;
   readonly state: ReturnType<typeof useCatalogState>;
   readonly areas: readonly CatalogArea[];
@@ -88,12 +87,12 @@ type CatalogGridProps = {
   readonly update: ReturnType<typeof usePluginUpdate>;
 };
 
-function CatalogToolbarSlot(props: CatalogGridProps): ReactElement {
+function CatalogToolbarSlot(props: CatalogWorkspaceProps): ReactElement {
   const showServiceFilter = props.admin && [...props.plugins.values()].some((plugin) => plugin.catalogService);
   return <CatalogToolbar context={props.context} state={props.state} showServiceFilter={showServiceFilter} />;
 }
 
-function CatalogDirectorySlot(props: CatalogGridProps): ReactElement {
+function CatalogDirectorySlot(props: CatalogWorkspaceProps): ReactElement {
   return (
     <CatalogDirectory
       context={props.context}
@@ -103,23 +102,6 @@ function CatalogDirectorySlot(props: CatalogGridProps): ReactElement {
       onInspect={props.onInspect}
       update={props.update}
     />
-  );
-}
-
-function CatalogGrid(props: CatalogGridProps): ReactElement {
-  const { context, state, areas } = props;
-  return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:gap-x-5">
-      <div className="col-start-1 row-start-1 min-w-0 min-[1180px]:col-span-2">
-        <CatalogToolbarSlot {...props} />
-      </div>
-      <div className="col-start-2 row-start-1 min-w-0 min-[1180px]:col-start-1 min-[1180px]:row-start-2">
-        <CatalogAreas context={context} state={state} areas={areas} />
-      </div>
-      <div className="col-span-2 col-start-1 row-start-2 min-w-0 min-[1180px]:col-span-1 min-[1180px]:col-start-2">
-        <CatalogDirectorySlot {...props} />
-      </div>
-    </div>
   );
 }
 
@@ -134,64 +116,19 @@ function useRole(context: UiComponentContext): UiRoleDefinition | undefined {
   return context.roles ? resolveRole(context.roles, roleState.role) : undefined;
 }
 
-function ServiceCatalog({
-  TypeCatalog,
-  ...props
-}: CatalogGridProps & { readonly TypeCatalog: UiComponentType<UiTypeCatalogProps> }): ReactElement {
-  return (
-    <TypeCatalog
-      title={t("title")}
-      titleStyle="sans"
-      settingsHref={hashHref("settings")}
-      settingsLabel={t("settings")}
-      toolbar={<CatalogToolbarSlot {...props} />}
-      navigation={<CatalogAreas context={props.context} state={props.state} areas={props.areas} />}
-      records={<CatalogDirectorySlot {...props} />}
-    />
-  );
-}
-
-function CollectionCatalog({
-  CollectionPage,
-  TypeCatalog,
-  ...props
-}: CatalogGridProps & {
-  readonly CollectionPage: UiComponentType<UiCollectionPageProps>;
-  readonly TypeCatalog: UiComponentType<UiTypeCatalogProps> | undefined;
-}): ReactElement {
-  const directory = <CatalogDirectorySlot {...props} />;
-  const records = TypeCatalog ? <TypeCatalog records={directory} /> : directory;
+function CatalogWorkspace(props: CatalogWorkspaceProps): ReactElement {
+  const { context } = props;
+  const CollectionPage = context.component<UiCollectionPageProps>("ui.collection-page");
+  const TypeCatalog = context.component<UiTypeCatalogProps>("ui.type-catalog");
   return (
     <CollectionPage
       title={t("title")}
       titleStyle="sans"
-      actions={<CatalogSettingsAction context={props.context} />}
+      actions={<CatalogSettingsAction context={context} />}
       tools={<CatalogToolbarSlot {...props} />}
-      navigation={<CatalogAreas context={props.context} state={props.state} areas={props.areas} />}
-      records={records}
+      navigation={<CatalogAreas context={context} state={props.state} areas={props.areas} />}
+      records={<TypeCatalog records={<CatalogDirectorySlot {...props} />} />}
     />
-  );
-}
-
-function CatalogWorkspace(props: CatalogGridProps): ReactElement {
-  const { context } = props;
-  const CollectionPage =
-    context.hasReactComponent?.("ui.collection-page") === true
-      ? context.component<UiCollectionPageProps>("ui.collection-page")
-      : undefined;
-  const TypeCatalog =
-    context.hasReactComponent?.("ui.type-catalog") === true
-      ? context.component<UiTypeCatalogProps>("ui.type-catalog")
-      : undefined;
-  if (CollectionPage) {
-    return <CollectionCatalog {...props} CollectionPage={CollectionPage} TypeCatalog={TypeCatalog} />;
-  }
-  if (TypeCatalog) return <ServiceCatalog {...props} TypeCatalog={TypeCatalog} />;
-  return (
-    <>
-      <CatalogHeader context={context} />
-      <CatalogGrid {...props} />
-    </>
   );
 }
 

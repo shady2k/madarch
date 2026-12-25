@@ -1,9 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import type {
   UiBreadcrumbItem,
-  UiBreadcrumbProps,
   UiComponentContext,
-  UiPageHeaderProps,
   UiRecordHeaderProps,
   UiTypeDefinitionProps,
 } from "@madarch/contract-ui";
@@ -31,42 +29,6 @@ function headerFields(raw: UiTypeDefinitionProps) {
   };
 }
 
-function PlainHeader({ raw }: { readonly raw: UiTypeDefinitionProps }): ReactElement {
-  return (
-    <header data-slot="header" className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h1 className="m-0 break-words text-h1 font-semibold text-ink">{raw.title}</h1>
-        {raw.actions !== undefined ? <div>{raw.actions as ReactNode}</div> : null}
-      </div>
-    </header>
-  );
-}
-
-function PageHeaderView({
-  context,
-  raw,
-  trail,
-}: {
-  readonly context: UiComponentContext;
-  readonly raw: UiTypeDefinitionProps;
-  readonly trail: readonly UiBreadcrumbItem[] | undefined;
-}): ReactElement {
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  let breadcrumbs: ReactNode;
-  if (trail && context.hasReactComponent?.("ui.breadcrumb") === true) {
-    const Breadcrumb = context.component<UiBreadcrumbProps>("ui.breadcrumb");
-    breadcrumbs = <Breadcrumb items={trail} />;
-  }
-  return (
-    <Header
-      title={raw.title ?? ""}
-      className="!mb-0"
-      {...headerFields(raw)}
-      {...(breadcrumbs !== undefined ? { breadcrumbs } : {})}
-    />
-  );
-}
-
 function RecordHeaderView({
   context,
   raw,
@@ -91,10 +53,5 @@ export function DefinitionHeader({
 }): ReactNode {
   if (raw.header !== undefined) return raw.header as ReactNode;
   if (!raw.title) return null;
-  const trail = normalizeTrail(raw.trail);
-  if (context.hasReactComponent?.("ui.record-header") === true) {
-    return <RecordHeaderView context={context} raw={raw} trail={trail} />;
-  }
-  if (context.hasReactComponent?.("ui.page-header") !== true) return <PlainHeader raw={raw} />;
-  return <PageHeaderView context={context} raw={raw} trail={trail} />;
+  return <RecordHeaderView context={context} raw={raw} trail={normalizeTrail(raw.trail)} />;
 }

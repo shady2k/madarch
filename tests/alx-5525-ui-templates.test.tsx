@@ -107,9 +107,7 @@ test("TypeCatalog composes header, settings action, toolbar, navigation and reco
   expect(html).toContain('data-toolbar="1"');
   expect(html).toContain('data-navigation="1"');
   expect(html).toContain('data-records="1"');
-  const fallback = renderWith(TypeCatalog, { title: "Catalog" }, ["ui.page-header"]);
-  expect(fallback).toContain("Catalog");
-  expect(fallback).toContain("ui-type-catalog-header");
+  expect(() => renderWith(TypeCatalog, { title: "Catalog" }, ["ui.page-header"])).toThrow();
 });
 
 test("SchemaView renders columns, empty fields and diagram slot", () => {
@@ -128,6 +126,7 @@ test("SchemaView renders columns, empty fields and diagram slot", () => {
   expect(html).toContain('data-diagram-title="Schema"');
   expect(html).toContain('data-format="mermaid"');
   const empty = renderWith(SchemaView, { fieldsTitle: "Props", relationsTitle: "Rel", emptyFields: "No fields" });
+  expect(empty).toContain('data-collection-message="empty"');
   expect(empty).toContain("No fields");
 });
 
@@ -150,11 +149,10 @@ test("TypeDefinition composes header, about, schema view and source", () => {
   expect(html).toContain('data-schema-view="Fields"');
   expect(html).toContain('data-diagram="graph TD; A--B"');
   expect(html).toContain('data-source="1"');
-  const fallback = renderWith(
-    TypeDefinition,
-    { title: "Task", fieldsTitle: "Fields", fields: createElement("span", null, "F") },
-    ["ui.schema-view", "ui.record-header"],
-  );
-  expect(fallback).toContain('data-page-header="Task"');
-  expect(fallback).toContain('data-section="Fields"');
+  expect(() =>
+    renderWith(TypeDefinition, { title: "Task", fieldsTitle: "Fields", fields: createElement("span", null, "F") }, [
+      "ui.schema-view",
+      "ui.record-header",
+    ]),
+  ).toThrow();
 });

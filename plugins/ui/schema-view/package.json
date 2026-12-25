@@ -17,6 +17,20 @@
         "name": "ui.schema-view",
         "version": "1.0.0"
       }
+    ],
+    "requires": [
+      {
+        "name": "ui.page-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.diagram-frame",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-message",
+        "version": "1.0.0"
+      }
     ]
   }
 }

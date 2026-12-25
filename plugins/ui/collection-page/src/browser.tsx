@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import {
   cn,
+  type UiCollectionMessageProps,
   type UiCollectionPageProps,
   type UiComponentContext,
   type UiPageHeaderProps,
@@ -8,19 +9,6 @@ import {
 } from "@madarch/contract-ui";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
-
-function fallbackHeader(raw: UiCollectionPageProps): ReactNode {
-  if (!raw.title) return null;
-  return (
-    <header className="ui-collection-page-header flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h1 className="m-0 break-words text-h1 font-semibold text-ink">{raw.title}</h1>
-        {raw.badge ? <div className="flex items-center gap-2">{raw.badge as ReactNode}</div> : null}
-        {raw.actions ? <div className="flex flex-wrap items-center gap-2">{raw.actions as ReactNode}</div> : null}
-      </div>
-    </header>
-  );
-}
 
 function CollectionHeader({
   context,
@@ -31,7 +19,6 @@ function CollectionHeader({
 }): ReactNode {
   if (raw.header !== undefined) return raw.header as ReactNode;
   if (!raw.title) return null;
-  if (context.hasReactComponent?.("ui.page-header") !== true) return fallbackHeader(raw);
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <Header
@@ -44,11 +31,19 @@ function CollectionHeader({
   );
 }
 
-function RecordsSlot({ raw }: { readonly raw: UiCollectionPageProps }): ReactNode {
+function RecordsSlot({
+  context,
+  raw,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionPageProps;
+}): ReactNode {
   const records = raw.records ?? raw.children;
   if (records !== undefined) return records as ReactNode;
   const empty = str(raw.emptyMessage);
-  return empty ? <p className="m-0 text-small text-muted">{empty}</p> : null;
+  if (!empty) return null;
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+  return <Message kind="empty" text={empty} />;
 }
 
 export default function CollectionPagePlugin({
@@ -81,7 +76,7 @@ export default function CollectionPagePlugin({
           </div>
         ) : null}
         <div data-slot="records" className="min-w-0">
-          <RecordsSlot raw={raw} />
+          <RecordsSlot context={context} raw={raw} />
         </div>
       </div>
     </section>
