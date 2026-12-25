@@ -48,14 +48,16 @@ function rootCrumbs(
   rootsLabel: string,
   onPath: (path: string | undefined) => void,
 ): UiBreadcrumbItem[] {
-  const rootName = root.split("/").filter(Boolean).pop() ?? "/";
   const base: UiBreadcrumbItem = {
     label: rootsLabel,
     onSelect: () => {
       onPath(undefined);
     },
   };
-  return [base, crumbFor(rootName, root, path, onPath), ...segmentCrumbs(root, path.slice(root.length), path, onPath)];
+  const segments = segmentCrumbs(root, path.slice(root.length), path, onPath);
+  if (root === "/") return [base, ...segments];
+  const rootName = root.split("/").filter(Boolean).pop() ?? "/";
+  return [base, crumbFor(rootName, root, path, onPath), ...segments];
 }
 
 export function folderCrumbs(
