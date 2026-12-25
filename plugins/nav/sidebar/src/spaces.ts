@@ -90,6 +90,10 @@ function getSharedCounts(
       return new Map<string, number>();
     });
     byInvoke.set(invoke, pending);
+    const cached = pending;
+    void cached.then(() => {
+      if (byInvoke.get(invoke) === cached) byInvoke.delete(invoke);
+    });
   }
   return pending;
 }
@@ -115,7 +119,7 @@ export function useSectionCounts(
     return () => {
       active = false;
     };
-  }, [operations, invoke, groups, config, signal]);
+  }, [operations, invoke, groups, config, signal, context.route]);
 
   return result?.operations === operations ? result.counts : new Map();
 }
@@ -125,15 +129,16 @@ export function useQueryHrefs(context: UiComponentContext): ReadonlyMap<string, 
     operations: UiComponentContext["operations"];
     hrefs: ReadonlyMap<string, string>;
   }>();
-  const { operations, invoke, signal } = context;
+  const { operations, invoke, signal, objectRouteAvailable } = context;
   useEffect(() => {
+    if (objectRouteAvailable === false) return;
     let active = true;
-    void loadQueryHrefs(operations, invoke, signal).then((hrefs) => {
+    void loadQueryHrefs(operations, invoke, signal, objectRouteAvailable === true).then((hrefs) => {
       if (active) setResult({ operations, hrefs });
     });
     return () => {
       active = false;
     };
-  }, [operations, invoke, signal]);
-  return result?.operations === operations ? result.hrefs : new Map();
+  }, [operations, invoke, signal, objectRouteAvailable]);
+  return objectRouteAvailable !== false && result?.operations === operations ? result.hrefs : new Map();
 }

@@ -46,10 +46,10 @@ function renderWith(render: Awaited<ReturnType<typeof startWorker>>, lifetime: A
 export function createMermaid(): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "mermaid",
       requires: [],
-      provides: [mermaidRenderer.name],
-      description: "Mermaid diagram renderer (category: renderer)",
+      provides: [mermaidRenderer],
     },
     async setup(ctx) {
       const render = renderWith(await startWorker(ctx), ctx.signal);

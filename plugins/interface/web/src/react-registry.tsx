@@ -1,3 +1,4 @@
+import { safeInspectionProps } from "./inspection-props.ts";
 import { t } from "./messages.ts";
 import {
   Component,
@@ -91,6 +92,24 @@ class HotReloadBoundary extends Component<BProps, BState> {
   }
 }
 
+function inspect(id: string, props: Record<string, unknown>, context: UiComponentContext, child: ReactElement) {
+  if (
+    !context.hasReactComponent?.("ui.component-inspector") ||
+    !id.startsWith("ui.") ||
+    id === "ui.component-inspector"
+  )
+    return child;
+  return (
+    <span style={{ display: "contents" }} data-ui-inspect={id} data-ui-inspect-props={safeInspectionProps(props)}>
+      {child}
+    </span>
+  );
+}
+
+function provideContext(context: UiComponentContext, content: ReactElement) {
+  return <UiRuntimeContext.Provider value={context}>{content}</UiRuntimeContext.Provider>;
+}
+
 function makeAdapter(
   componentId: string,
   components: ReadonlyMap<string, ComponentEntry>,
@@ -118,15 +137,13 @@ function makeAdapter(
     };
     const fn = entry.render as ReactRenderFn;
     const inner = () => createElement(Inner, { fn, args: { context, props } });
-    return (
-      <UiRuntimeContext.Provider value={context}>
-        {parent.instanceId === "root" && parent.componentId === componentId ? (
-          inner()
-        ) : (
-          <HotReloadBoundary version={registry?.version(componentId) ?? 0} id={componentId} inner={inner} />
-        )}
-      </UiRuntimeContext.Provider>
-    );
+    const content =
+      parent.instanceId === "root" && parent.componentId === componentId ? (
+        inner()
+      ) : (
+        <HotReloadBoundary version={registry?.version(componentId) ?? 0} id={componentId} inner={inner} />
+      );
+    return provideContext(context, inspect(componentId, props, parent, content));
   };
   Adapter.displayName = `UiPlugin(${componentId})`;
   return Adapter;

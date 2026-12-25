@@ -11,7 +11,7 @@ function excerptRecord(input: unknown): Record<string, unknown> {
   if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("Invalid input");
   return input as Record<string, unknown>;
 }
-function validExcerptPath(path: string): boolean {
+export function validExcerptPath(path: string): boolean {
   return (
     !/[\\\0*?[\]]/.test(path) &&
     path.split("/").every((part) => part && part !== "." && part !== "..") &&

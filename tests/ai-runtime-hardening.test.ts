@@ -49,7 +49,7 @@ const withAcp = async (spawn: AcpProcessSpawner, profileId: string, fn: (p: AiPr
         spawn,
       }),
     ],
-    grants: { "ai.acp": { read: [], provide: [tok.name] } },
+    grants: { "ai.acp": { read: [], provide: [tok] } },
   });
   await k.start();
   try {

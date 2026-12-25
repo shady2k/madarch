@@ -2,18 +2,37 @@ import { useState, type ReactElement } from "react";
 import type {
   UiButtonProps,
   UiComponentContext,
-  UiFieldLabelProps,
+  UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiInputProps,
   UiPageHeaderProps,
 } from "@madarch/contract-ui";
-import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 
-export function PairingForm({ context }: { readonly context: UiComponentContext }): ReactElement {
+function PairingActions({
+  context,
+  disabled,
+}: {
+  readonly context: UiComponentContext;
+  readonly disabled: boolean;
+}): ReactElement {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" size="sm" fit className="whitespace-nowrap" disabled={disabled}>
+        {t("pairing-approve")}
+      </Button>
+    </Actions>
+  );
+}
+
+export function PairingForm({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
+  const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const [status, setStatus] = useState("");
@@ -31,21 +50,20 @@ export function PairingForm({ context }: { readonly context: UiComponentContext 
     }
   };
   return (
-    <section className={SECTION_CLS}>
+    <section className="min-w-0">
       <PageHeader variant="section" title={t("pairing-title")} />
       <Form onSubmit={(e) => void submit(e)}>
-        <Label stacked small>
-          {t("pairing-code")}
-          <Input value={code} onChange={onCode} placeholder={t("pairing-code")} />
-        </Label>
-        <Button type="submit" size="sm" fit className="whitespace-nowrap" disabled={!code}>
-          {t("pairing-approve")}
-        </Button>
-        {status ? (
-          <p role="status" className="m-0 text-small text-secondary">
-            {status}
-          </p>
-        ) : null}
+        <Layout>
+          <Field label={t("pairing-code")} placeholder={t("pairing-code")} hint={t("pairing-code-hint")}>
+            <Input value={code} onChange={onCode} />
+          </Field>
+          <PairingActions context={context} disabled={!code} />
+          {status ? (
+            <p role="status" className="m-0 text-small text-secondary">
+              {status}
+            </p>
+          ) : null}
+        </Layout>
       </Form>
     </section>
   );
