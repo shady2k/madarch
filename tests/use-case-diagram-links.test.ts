@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mermaidRenderer, type RenderInput } from "../packages/contracts/renderer/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createMermaid } from "../plugins/renderer/mermaid/src/index.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
@@ -18,35 +19,45 @@ const steps = [
 ];
 type Write = { value: { entity: { id: string; participants?: string; steps?: string } } };
 
-void test("use-case writes accept legacy records and preserve validated diagram IDs across renames", async () => {
-  await withOperations([["use-case", entityUseCase, createEntityUseCase({ resolveScope })]], async (invoke) => {
-    const legacy = { requestId: "legacy", name: "Legacy", identifier: "OLD" };
-    const old = await invoke<Write>("use-case.create", legacy);
-    assert.equal(old.value.entity.steps, undefined);
-    const data = {
-      requestId: "current",
-      name: "Current",
-      identifier: "NEW",
-      participants: JSON.stringify(participants),
-      steps: JSON.stringify(steps),
-    };
-    const fresh = await invoke<Write>("use-case.create", data);
-    assert.equal(fresh.value.entity.steps, data.steps);
-    const id = fresh.value.entity.id;
-    const renamed = steps.map((step) => ({ ...step, label: `Renamed ${step.label}` }));
-    await invoke("use-case.update", { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
-    const result = await invoke<Write["value"]>("use-case.get", { id });
-    assert.equal(result.entity.steps, JSON.stringify(renamed));
-    assert.equal(result.entity.participants, data.participants);
-    await assert.rejects(
-      invoke("use-case.update", { requestId: "bad", id, patch: { steps: JSON.stringify([steps[0], steps[0]]) } }),
-      /Invalid input/,
-    );
-    await assert.rejects(
-      invoke("use-case.upsert", { ...data, requestId: "bad-upsert", participants: "{" }),
-      /Invalid input/,
-    );
-  });
+void test("use-case writes accept scenarios without steps and preserve validated diagram IDs across renames", async () => {
+  await withOperations(
+    [
+      ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
+      ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
+    ],
+    async (invoke) => {
+      const system = await invoke<Write>("software-system.create", { requestId: "system", name: "Example" });
+      const common = {
+        ownerId: system.value.entity.id,
+        goal: "Read a value",
+        participants: JSON.stringify(participants),
+      };
+
+      const data = {
+        ...common,
+        requestId: "current",
+        name: "Current",
+        identifier: "NEW",
+        steps: JSON.stringify(steps),
+      };
+      await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
+      const fresh = await invoke<Write>("use-case.create", data);
+      const { id } = fresh.value.entity;
+      const renamed = steps.map((step) => ({ ...step, label: `Renamed ${step.label}` }));
+      await invoke("use-case.update", { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
+      const result = await invoke<Write["value"]>("use-case.get", { id });
+      assert.equal(result.entity.steps, JSON.stringify(renamed));
+      assert.equal(result.entity.participants, data.participants);
+      await assert.rejects(
+        invoke("use-case.update", { requestId: "bad", id, patch: { steps: JSON.stringify([steps[0], steps[0]]) } }),
+        /Invalid input/,
+      );
+      await assert.rejects(
+        invoke("use-case.upsert", { ...data, requestId: "bad-upsert", participants: "{" }),
+        /Invalid input/,
+      );
+    },
+  );
 });
 
 async function assertFlowchartBindings(render: (input: Omit<RenderInput, "format">) => Promise<Document>) {
@@ -66,7 +77,7 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
   const plugin = createMermaid();
   const kernel = createKernel({
     plugins: [plugin],
-    grants: { mermaid: { read: [], provide: [mermaidRenderer.name] } },
+    grants: { mermaid: { read: [], provide: [mermaidRenderer] } },
   });
   await kernel.start();
   try {

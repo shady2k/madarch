@@ -1,10 +1,11 @@
 import { pageLocales, t } from "./messages.ts";
+import type { Plugin } from "@madarch/plugin-api";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
 export const automationsUi: UiToken = { name: "page.automations", version: "1.0.0" };
 
 export function createAutomationsView() {
-  return uiPlugin(automationsUi, [
+  const view = uiPlugin(automationsUi, [
     {
       slot: "component",
       version: "1.0.0",
@@ -26,4 +27,22 @@ export function createAutomationsView() {
       },
     },
   ]);
+  return {
+    ...withRunEvents(view),
+    withNodeProps: (...args: Parameters<typeof view.withNodeProps>) => withRunEvents(view.withNodeProps(...args)),
+  };
+}
+
+function withRunEvents(view: Plugin): Plugin {
+  const events = {
+    name: "events",
+    version: "1.0.0",
+    extensions: ["started", "finished", "cancelled", "progress"].map((transition) => ({
+      slot: "event.subscription",
+      id: `automation.run.${transition}`,
+      eventVersion: "1.0.0",
+      accessOperation: "automation.run.list",
+    })),
+  };
+  return { ...view, manifest: { ...view.manifest, optional: [events] } };
 }

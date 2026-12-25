@@ -27,11 +27,13 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["based-on", "enforced-by", "partOf", "appliesTo"],
-    in: ["decides", "describes", "documents"],
+    in: ["decides", "describes", "documents", "rule-check-rule"],
+    keyOnly: ["rule-check-rule"],
     endpoints: {
       "based-on": [["rule"], ["adr"]],
       "enforced-by": [["rule"], ["file", "symbol"]],
       partOf: [["rule"], ["milestone"]],
+      "rule-check-rule": [["rule-check"], ["rule"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

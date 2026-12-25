@@ -2,6 +2,7 @@
   "columns": "Столбцы",
   "count": "{{shown}} из {{total}}",
   "filters": "Фильтры",
+  "group": "Группы",
   "search-placeholder": "Найти запись…",
   "sort": "Сортировка",
   "view": "Вид"

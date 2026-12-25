@@ -51,7 +51,7 @@ function writeFixtures(dir: string) {
 
 function stubOps(): Plugin {
   return {
-    manifest: { id: "ops-stub", requires: [], provides: [operations.name] },
+    manifest: { version: "0.1.0", id: "ops-stub", requires: [], provides: [operations] },
     setup(ctx) {
       ctx.provide(operations, {
         list: () => [],
@@ -64,7 +64,7 @@ function stubOps(): Plugin {
 
 async function collectViaCreateWeb(token: UiToken, entry: string): Promise<PrebuiltUiAssets> {
   const asyncPlugin: Plugin = {
-    manifest: { id: "async-ui", requires: [], provides: [token.name] },
+    manifest: { version: "0.1.0", id: "async-ui", requires: [], provides: [token] },
     async setup(ctx) {
       await Promise.resolve();
       ctx.provide(token, { slot: "component", version: "1.0.0", componentId: "ui.async", entry });
@@ -85,9 +85,9 @@ async function collectViaCreateWeb(token: UiToken, entry: string): Promise<Prebu
   const kernel = createKernel({
     plugins: [stubOps(), asyncPlugin, web],
     grants: {
-      "ops-stub": { read: [], provide: [operations.name] },
-      "async-ui": { read: [], provide: [token.name] },
-      web: { read: [operations.name, token.name], provide: [] },
+      "ops-stub": { read: [], provide: [operations] },
+      "async-ui": { read: [], provide: [token] },
+      web: { read: [operations, token], provide: [] },
     },
   });
   await kernel.start();
@@ -140,7 +140,7 @@ void test("prebuilt entry matching accepts compiled /$bunfs/ paths with matching
         owner: "ui.comp.a",
         value: { slot: "component", version: "1.0.0", componentId: "ui.comp.a", entry },
       };
-      return uiAssets(() => [nextSlot], [], prebuilt, 0);
+      return uiAssets(() => [nextSlot], [], prebuilt);
     };
     const sameBase = makeUi("/$bunfs/root/" + path.basename(files.first));
     const [okItem] = sameBase.list();

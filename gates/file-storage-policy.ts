@@ -13,7 +13,7 @@ export function fileStoragePluginSpecs(api: string, co: string) {
     [
       WSC,
       "@madarch/contract-workspace-state",
-      "RawWorkspaceRecord,WorkspaceDiskState,WorkspaceStateStore,workspaceState",
+      "RawWorkspaceRecord,WorkspaceDiskState,WorkspaceStateStore,WorkspaceNavigation,WorkspaceNavigationView,parseNavigation,workspaceState",
       api,
       {},
       TO,

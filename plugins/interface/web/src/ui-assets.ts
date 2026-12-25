@@ -118,9 +118,9 @@ export function uiAssets(
   read: ModuleSource,
   platformStyles: readonly string[] = [],
   prebuilt?: PrebuiltUiAssets,
-  watchMs = 250,
   inputStamp?: InputStamp,
   subscribeAccess?: (listener: () => void) => () => void,
+  subscribePlugins?: (listener: () => void) => () => void,
 ) {
   const store = createBundleStore(inputStamp);
   const { entries, prepare, refresh, checkFor } = createTracker(read, store, prebuilt);
@@ -128,10 +128,11 @@ export function uiAssets(
   const prepareList = () => prepare().then(toList);
   const { sync, ...pubEvents } = createUiEventHub(
     () => toList(entries()),
-    watchMs,
     refresh,
     prepareList,
     subscribeAccess,
+    subscribePlugins,
+    inputStamp ? () => store.refresh() : undefined,
   );
   const css = cssProvider(entries, platformStyles, store, prebuilt, checkFor);
   return {

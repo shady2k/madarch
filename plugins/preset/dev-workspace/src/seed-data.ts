@@ -1,4 +1,5 @@
-export type SeedRelationType = "implements" | "blocks" | "decides" | "describes" | "depends_on";
+export type SeedRelationKey = "implements" | "blocks" | "decides" | "describes" | "depends_on";
+export type SeedRelations = Readonly<Record<SeedRelationKey, string>>;
 
 export interface WorkspaceEntity {
   readonly id: string;
@@ -8,7 +9,8 @@ export interface WorkspaceEntity {
 }
 
 export interface WorkspaceEdge {
-  readonly relationType: SeedRelationType;
+  readonly relationKey: SeedRelationKey;
+  readonly relationType: string;
   readonly fromId: string;
   readonly toId: string;
   readonly note: string;
@@ -106,7 +108,7 @@ const COMPONENT_ROWS: readonly ComponentRow[] = [
   },
 ];
 
-const EDGE_ROWS: readonly [SeedRelationType, string, string, string][] = [
+const EDGE_ROWS: readonly [SeedRelationKey, string, string, string][] = [
   ["decides", "adr-0001", "cmp-kernel", "Sets graphId isolation boundary"],
   ["decides", "adr-0002", "cmp-operations", "Mandates single operations surface"],
   ["decides", "adr-0003", "cmp-graph", "Defines explicit write outcomes"],
@@ -142,9 +144,10 @@ export function seedComponents(): WorkspaceEntity[] {
   }));
 }
 
-export function seedEdges(): WorkspaceEdge[] {
-  return EDGE_ROWS.map(([relationType, fromId, toId, note]) => ({
-    relationType,
+export function seedEdges(relations: SeedRelations): WorkspaceEdge[] {
+  return EDGE_ROWS.map(([relationKey, fromId, toId, note]) => ({
+    relationKey,
+    relationType: relations[relationKey],
     fromId,
     toId,
     note,

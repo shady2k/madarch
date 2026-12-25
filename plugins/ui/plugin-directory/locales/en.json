@@ -1,0 +1,9 @@
+{
+  "about": "About {{name}}",
+  "empty": "No plugins to show.",
+  "search": "Search types",
+  "select-all": "Select all",
+  "clear-selection": "Clear selection",
+  "selected-count": "{{selected}} of {{total}} selected",
+  "no-match": "No matching types."
+}
