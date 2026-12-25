@@ -8,6 +8,7 @@ import {
   type UiInlineContentProps,
   type UiPageHeaderProps,
   type UiRecordHeaderProps,
+  type UiTypeDefinitionProps,
   type UiTypographyProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -93,13 +94,36 @@ function TypeHeader({
   );
 }
 
-export function CatalogTypePage({
+function TypeDefinitionView({
   context,
   entry,
+  actions,
 }: {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
+  readonly actions: ReactElement | undefined;
 }): ReactElement {
+  const TypeDefinition = context.component<UiTypeDefinitionProps>("ui.type-definition");
+  const backHref = catalogTypeLocation(context.pages, entry.listOp)?.areaHref ?? hashHref("catalog");
+  return (
+    <TypeDefinition
+      title={entry.label}
+      titleStyle="sans"
+      trail={[{ label: t("title"), href: backHref }, { label: entry.label }]}
+      actions={actions}
+      about={entry.about}
+      fieldsTitle={t("fields")}
+      fields={<FieldsList context={context} fields={entry.fields} />}
+      relationsTitle={t("relations")}
+      relations={<RelationBadges context={context} relations={entry.relations} />}
+      {...(entry.schemaDiagram ? { schemaDiagram: entry.schemaDiagram } : {})}
+      schemaTitle={t("schema-diagram")}
+      testId="catalog-type-page"
+    />
+  );
+}
+
+function TypeFallback({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Typography = context.hasReactComponent?.("ui.typography")
     ? context.component<UiTypographyProps>("ui.typography")
@@ -131,4 +155,17 @@ export function CatalogTypePage({
       {entry.schemaDiagram ? <SchemaDiagram context={context} entry={entry} /> : null}
     </section>
   );
+}
+
+export function CatalogTypePage({
+  context,
+  entry,
+}: {
+  readonly context: UiComponentContext;
+  readonly entry: CatalogEntry;
+}): ReactElement {
+  if (context.hasReactComponent?.("ui.type-definition") === true) {
+    return <TypeDefinitionView context={context} entry={entry} actions={TypeActions({ context, entry })} />;
+  }
+  return <TypeFallback context={context} entry={entry} />;
 }

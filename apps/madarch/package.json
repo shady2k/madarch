@@ -219,6 +219,12 @@
     "@madarch/plugin-ui-radio-group": "workspace:*",
     "@madarch/plugin-ui-segmented-bar": "workspace:*",
     "@madarch/plugin-ui-segmented-choice": "workspace:*",
-    "@madarch/plugin-ui-toggle": "workspace:*"
+    "@madarch/plugin-ui-toggle": "workspace:*",
+    "@madarch/plugin-ui-collection-page": "workspace:*",
+    "@madarch/plugin-ui-entity-page": "workspace:*",
+    "@madarch/plugin-ui-entity-workspace": "workspace:*",
+    "@madarch/plugin-ui-type-definition": "workspace:*",
+    "@madarch/plugin-ui-schema-view": "workspace:*",
+    "@madarch/plugin-ui-type-catalog": "workspace:*"
   }
 }

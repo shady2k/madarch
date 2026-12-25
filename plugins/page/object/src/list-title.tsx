@@ -7,6 +7,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDialogProps,
+  type UiEntityWorkspaceProps,
   type UiIconProps,
   type UiObjectBinding,
   type UiObjectModel,
@@ -113,6 +114,20 @@ function CreateDialog({
   );
 }
 
+function listCrumbs(catalog: CatalogLocation, area: string) {
+  return [
+    { label: t("home"), href: "#" },
+    { label: area, ...(catalog ? { href: catalog.areaHref } : {}) },
+  ];
+}
+
+function listTabItems(catalog: CatalogLocation) {
+  return [
+    { id: "records", label: t("records") },
+    ...(catalog ? [{ id: "type", label: t("about-type"), href: catalog.typeHref }] : []),
+  ];
+}
+
 interface ListWorkspaceProps extends ListTitleProps {
   readonly total?: number | undefined;
   readonly viewTitle?: string | undefined;
@@ -128,11 +143,7 @@ function listBadge(context: UiComponentContext, total: number | undefined): Reac
 
 function listTabs(context: UiComponentContext, model: UiObjectModel, catalog: CatalogLocation): ReactElement {
   const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const items = [
-    { id: "records", label: t("records") },
-    ...(catalog ? [{ id: "type", label: t("about-type"), href: catalog.typeHref }] : []),
-  ];
-  return <Tabs label={model.title} activeId="records" items={items} />;
+  return <Tabs label={model.title} activeId="records" items={listTabItems(catalog)} />;
 }
 
 function ListHeader({
@@ -145,10 +156,7 @@ function ListHeader({
   readonly catalog: CatalogLocation;
   readonly area: string;
 }) {
-  const crumbs = [
-    { label: t("home"), href: "#" },
-    { label: area, ...(catalog ? { href: catalog.areaHref } : {}) },
-  ];
+  const crumbs = listCrumbs(catalog, area);
   const badge = listBadge(context, total);
   const actions = listTabs(context, model, catalog);
   if (context.hasReactComponent?.("ui.record-header") === true) {
@@ -200,6 +208,43 @@ function useListAbout(actions: ObjectEditActions | undefined) {
   return { showAbout, open, close };
 }
 
+function WorkspaceView({
+  context,
+  model,
+  total,
+  catalog,
+  area,
+  body,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly total: number | undefined;
+  readonly catalog: CatalogLocation;
+  readonly area: string;
+  readonly body: ReactNode;
+}): ReactElement {
+  if (context.hasReactComponent?.("ui.entity-workspace") === true) {
+    const EntityWorkspace = context.component<UiEntityWorkspaceProps>("ui.entity-workspace");
+    return (
+      <EntityWorkspace
+        title={model.title}
+        trail={listCrumbs(catalog, area)}
+        badge={listBadge(context, total)}
+        tabs={listTabItems(catalog)}
+        activeTab="records"
+        tabsLabel={model.title}
+        records={body}
+      />
+    );
+  }
+  return (
+    <>
+      <ListHeader context={context} model={model} total={total} catalog={catalog} area={area} />
+      {body}
+    </>
+  );
+}
+
 export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
   const { context, model, actions } = p;
   const [creating, setCreating] = useState(false);
@@ -212,11 +257,10 @@ export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
     setCreating(false);
   };
   const createAction = create ? <CreateAction context={context} open={openCreate} /> : undefined;
-
+  const body = p.renderBody?.(createAction, about.open);
   return (
     <>
-      <ListHeader context={context} model={model} total={p.total} catalog={catalog} area={area} />
-      {p.renderBody?.(createAction, about.open)}
+      <WorkspaceView context={context} model={model} total={p.total} catalog={catalog} area={area} body={body} />
       {about.showAbout ? (
         <ListSettingsDialog
           context={context}

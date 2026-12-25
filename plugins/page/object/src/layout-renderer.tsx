@@ -5,6 +5,7 @@ import {
   type LayoutNode,
   type UiAlertProps,
   type UiComponentContext,
+  type UiEntityPageProps,
   type UiLayout,
   type UiObjectBinding,
   type UiObjectCardContext,
@@ -58,20 +59,34 @@ interface LayoutSharedProps {
 export function BaseLayoutView({ context, model, binding, actions, role }: LayoutSharedProps): ReactElement {
   const extra = actions ? { actions } : {};
   const wrap = (key: string, label: string, body: ReactElement) => wrapRoleRegion(context, role, key, label, body);
+  const header = <TitleRegion context={context} model={model} binding={binding} {...extra} />;
+  const document = wrap("body", t("body"), <BodyRegion context={context} model={model} binding={binding} />);
+  const properties = wrap(
+    "properties",
+    t("properties"),
+    <PropertiesRegion context={context} model={model} binding={binding} {...extra} />,
+  );
+  const relations = wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />);
+  const EntityPage =
+    context.hasReactComponent?.("ui.entity-page") === true
+      ? context.component<UiEntityPageProps>("ui.entity-page")
+      : undefined;
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
     >
-      <TitleRegion context={context} model={model} binding={binding} {...extra} />
-      {wrap(
-        "properties",
-        t("properties"),
-        <PropertiesRegion context={context} model={model} binding={binding} {...extra} />,
+      {EntityPage ? (
+        <EntityPage header={header} document={document} properties={properties} relations={relations} />
+      ) : (
+        <>
+          {header}
+          {properties}
+          {document}
+          {relations}
+        </>
       )}
-      {wrap("body", t("body"), <BodyRegion context={context} model={model} binding={binding} />)}
-      {wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />)}
     </div>
   );
 }
@@ -112,7 +127,7 @@ function renderExtensionNode(p: CustomNodeProps & { readonly extensionId: string
 
 const REGION_LABELS = {
   properties: "properties",
-  body: "object-body",
+  body: "body",
   relations: "relations",
 } as const;
 

@@ -270,6 +270,15 @@ export type {
   UiServerFolderPickerProps,
 } from "./server-folder-picker.ts";
 export type {
+  UiCollectionPageProps,
+  UiEntityPageProps,
+  UiEntityWorkspaceProps,
+  UiSchemaViewProps,
+  UiTemplateTitleStyle,
+  UiTypeCatalogProps,
+  UiTypeDefinitionProps,
+} from "./page-templates.ts";
+export type {
   UiCollectionActionItem,
   UiCollectionActionsProps,
   UiCollectionEntryProps,

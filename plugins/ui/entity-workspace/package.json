@@ -1,0 +1,22 @@
+{
+  "name": "@madarch/plugin-ui-entity-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-entity-workspace",
+    "provides": [
+      {
+        "name": "ui.entity-workspace",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}
