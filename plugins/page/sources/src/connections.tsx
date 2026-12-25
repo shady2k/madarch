@@ -14,7 +14,6 @@ import {
   type UiFormLayoutProps,
   type UiFormProps,
   type UiInputProps,
-  type UiOfflineActionProps,
   type UiRowAction,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
@@ -59,7 +58,6 @@ function useLoadConnections(
   context: UiComponentContext,
   setRows: (rows: ReturnType<typeof items>) => void,
   setTypes: (types: ReturnType<typeof items>) => void,
-  setOffline: (offline: boolean) => void,
 ) {
   useEffect(() => {
     const ac = new AbortController();
@@ -69,18 +67,16 @@ function useLoadConnections(
         if (!signal.aborted) {
           setRows(items(list));
           setTypes(items(kinds));
-          setOffline(false);
         }
       },
       () => {
         readFailure(signal);
-        if (!signal.aborted) setOffline(true);
       },
     );
     return () => {
       ac.abort();
     };
-  }, [context, setRows, setTypes, setOffline]);
+  }, [context, setRows, setTypes]);
 }
 
 function useConnections(context: UiComponentContext, afterWrite: () => void) {
@@ -88,8 +84,7 @@ function useConnections(context: UiComponentContext, afterWrite: () => void) {
   const [types, setTypes] = useState<ReturnType<typeof items>>([]);
   const [fieldError, setFieldError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [offline, setOffline] = useState(false);
-  useLoadConnections(context, setRows, setTypes, setOffline);
+  useLoadConnections(context, setRows, setTypes);
   async function write(op: string, params: unknown) {
     setFieldError(undefined);
     setBusy(true);
@@ -112,14 +107,13 @@ function useConnections(context: UiComponentContext, afterWrite: () => void) {
       setBusy(false);
     }
   }
-  return { rows, types, fieldError, setFieldError, busy, offline, write };
+  return { rows, types, fieldError, setFieldError, busy, write };
 }
 const has = (context: UiComponentContext, op: string) => context.operations.some(({ name }) => name === op);
 type State = ReturnType<typeof useConnections>;
 export function Connections({ context }: { context: UiComponentContext }) {
   const Button = context.component<UiButtonProps>("ui.button");
   const Alert = context.component<UiAlertProps>("ui.alert");
-  const OfflineAction = context.component<UiOfflineActionProps>("ui.offline-action");
   const [open, setOpen] = useState(() => context.route?.[1] === "connect");
   const close = () => {
     setOpen(false);
@@ -134,18 +128,15 @@ export function Connections({ context }: { context: UiComponentContext }) {
         (open ? (
           <ConnectForm context={context} state={state} cancel={close} connect={connect} />
         ) : (
-          <OfflineAction offline={state.offline}>
-            <Button
-              type="button"
-              disabled={state.offline}
-              onClick={() => {
-                state.setFieldError(undefined);
-                setOpen(true);
-              }}
-            >
-              {t("connect")}
-            </Button>
-          </OfflineAction>
+          <Button
+            type="button"
+            onClick={() => {
+              state.setFieldError(undefined);
+              setOpen(true);
+            }}
+          >
+            {t("connect")}
+          </Button>
         ))}
       {state.rows?.length === 0 && <Alert>{t("empty")}</Alert>}
       {state.rows?.length ? <SourceCollection context={context} state={state} rows={state.rows} /> : null}
