@@ -82,7 +82,7 @@ const PLUGINS = [
   `ui-mermaid-boundary|plugins/renderer/mermaid|${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
   `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${RN}|${NM}likec4($|/)`,
   `plugin-archify-boundary|plugins/renderer/archify|${API}|${RN}|(?:node:)?(fs|path|os|child_process|url)$`,
-  `plugin-charts-renderer-boundary|plugins/renderer/charts|${API}|${C("ui")}`,
+  `plugin-charts-renderer-boundary|plugins/renderer/charts|${API}|${C("ui")}|${NM}(d3-hierarchy|d3-shape)($|/)`,
   `plugin-renderer-registry-boundary|plugins/renderer/registry|${API}|${RN}`,
   `page-object-boundary|plugins/page/object|${UI}|${C("object")}|${NM}react($|/)`,
 ].map((row) => {

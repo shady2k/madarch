@@ -1,6 +1,11 @@
 import type { ChartDay, ChartMatrix } from "./types.ts";
 
 const DAY_MS = 86_400_000;
+const MAX_WINDOW_DAYS = 366;
+export interface CalendarWindow {
+  readonly from: string;
+  readonly to: string;
+}
 function weekdayShort(day: number, language: string): string {
   const date = new Date(Date.UTC(2026, 0, 5 + day));
   return new Intl.DateTimeFormat(language, { weekday: "short", timeZone: "UTC" }).format(date);
@@ -25,9 +30,23 @@ export function calendarRange(days: readonly ChartDay[]): CalendarRange {
     to: dates[dates.length - 1] ?? "",
   };
 }
+function isoDate(text: string): string | undefined {
+  const key = text.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return undefined;
+  const date = new Date(`${key}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === key ? key : undefined;
+}
+export function calendarWindow(from: unknown, to: unknown): CalendarWindow | undefined {
+  if (typeof from !== "string" || typeof to !== "string") return undefined;
+  const start = isoDate(from);
+  const end = isoDate(to);
+  if (!start || !end) return undefined;
+  const diff = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS;
+  return diff >= 0 && diff <= MAX_WINDOW_DAYS ? { from: start, to: end } : undefined;
+}
 function utcDate(text: string): Date | undefined {
-  const date = new Date(`${text}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? undefined : date;
+  const key = isoDate(text);
+  return key === undefined ? undefined : new Date(`${key}T00:00:00Z`);
 }
 function mondayOf(date: Date): Date {
   const start = new Date(date.getTime());
@@ -67,14 +86,16 @@ function buildColumns(start: Date, end: Date, byDate: ReadonlyMap<string, number
 function dateKeyMap(days: readonly ChartDay[]): Map<string, number> {
   return new Map(days.map((day) => [day.date.slice(0, 10), day.count]));
 }
-export function calendarMatrix(days: readonly ChartDay[], language = "en"): ChartMatrix | undefined {
-  if (!days.some((day) => day.count > 0)) return undefined;
-  const byDate = dateKeyMap(days);
-  const sorted = [...byDate.keys()].sort();
-  const first = utcDate(sorted[0] ?? "");
-  const last = utcDate(sorted[sorted.length - 1] ?? "");
+export function calendarMatrix(
+  days: readonly ChartDay[],
+  language = "en",
+  window?: CalendarWindow,
+): ChartMatrix | undefined {
+  if (!window) return undefined;
+  const first = utcDate(window.from);
+  const last = utcDate(window.to);
   if (!first || !last) return undefined;
-  const columns = buildColumns(mondayOf(first), mondayOf(last), byDate, language);
+  const columns = buildColumns(mondayOf(first), mondayOf(last), dateKeyMap(days), language);
   return {
     rows: [0, 1, 2, 3, 4, 5, 6].map((day) => weekdayShort(day, language)),
     cols: columns.cols,

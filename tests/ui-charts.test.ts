@@ -105,6 +105,27 @@ void test("charts renderer plugin draws treemap and sunburst marks and wraps ren
   assert.ok(wrapped.querySelector("svg"));
 });
 
+void test("charts renderer plugin lays out nested treemap children with positive boxes", () => {
+  const nested = drawChart(
+    spec({
+      kind: "treemap",
+      title: "Nested",
+      nodes: [
+        {
+          label: "A",
+          children: [
+            { label: "A1", value: 2 },
+            { label: "A2", value: 1 },
+          ],
+        },
+      ],
+    }),
+  );
+  const boxes = [...nested.querySelectorAll("[data-part='mark']")];
+  assert.equal(boxes.length, 3);
+  assert.ok(boxes.every((box) => Number(box.getAttribute("width")) > 0 && Number(box.getAttribute("height")) > 0));
+});
+
 void test("ui.charts renders accessible DOM fallbacks when no chart renderer is registered", async () => {
   const activity = await renderChartNode({
     kind: "activity",
@@ -155,6 +176,8 @@ void test("ui.charts delegates SVG figures to the registered chart renderer and 
     {
       kind: "activity",
       title: "Activity",
+      from: "2026-01-05",
+      to: "2026-01-11",
       days: [
         { date: "2026-01-05", count: 2 },
         { date: "2026-01-06", count: 1 },

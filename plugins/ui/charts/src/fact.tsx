@@ -10,20 +10,28 @@ import { ChartEmpty, ChartShell, ChartTitle } from "./frame.tsx";
 import { BarRows } from "./rows.tsx";
 import { SparkFigure } from "./charts-spark.tsx";
 import { TreeFigure } from "./charts-tree.tsx";
-import { parseRows, resolveMax, rowsToNodes, strProp } from "./parse.ts";
+import { resolveMax, rowsToNodes, strProp } from "./parse.ts";
 import type { ChartRow } from "./types.ts";
 
 interface FactRow extends ChartRow {
   readonly href?: string;
 }
+function factRow(entry: unknown): FactRow | undefined {
+  const row = record(entry);
+  if (!row || typeof row.label !== "string" || typeof row.value !== "number" || !Number.isFinite(row.value)) {
+    return undefined;
+  }
+  const href = row.href;
+  return {
+    label: row.label,
+    value: Math.max(0, row.value),
+    ...(typeof href === "string" && href ? { href } : {}),
+  };
+}
 function factRows(raw: unknown): readonly FactRow[] {
-  const rows = parseRows(raw);
-  const list = record(raw)?.rows ?? record(raw)?.items ?? raw;
-  if (!Array.isArray(list)) return rows;
-  return rows.map((row, index) => {
-    const href = record(list[index])?.href;
-    return typeof href === "string" && href ? { ...row, href } : row;
-  });
+  const data = record(raw);
+  const list = data?.rows ?? data?.items ?? raw;
+  return Array.isArray(list) ? list.map(factRow).filter((r): r is FactRow => r !== undefined) : [];
 }
 function displayOf(raw: unknown): "bar" | "treemap" | "timeline" {
   return raw === "treemap" || raw === "timeline" ? raw : "bar";
