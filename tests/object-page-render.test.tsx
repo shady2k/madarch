@@ -17,6 +17,15 @@ afterEach(() => {
 const flush = () => new Promise((r) => setTimeout(r, 30));
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
+function copyKeyStub(p: Record<string, unknown>): ReactElement {
+  const value = str(p.value);
+  const button = createElement("button", {
+    "data-testid": str(p.testId) || `copy-key-${value}`,
+    "data-copy": str(p.full) || value,
+  });
+  return p.iconOnly ? button : createElement("span", null, value, button);
+}
+
 function makeStubComponents(missing = new Set<string>()) {
   const map: Record<string, UiComponentType> = {
     "ui.page-header": (p: Record<string, unknown>) =>
@@ -44,6 +53,7 @@ function makeStubComponents(missing = new Set<string>()) {
     "ui.sequence-view": (p: Record<string, unknown>) => createElement("div", { "data-sequence": "1" }, str(p.source)),
     "ui.disclosure": (p: Record<string, unknown>) => createElement("details", null, p.children as ReactElement),
     "ui.button": () => createElement("button"),
+    "ui.copy-key": copyKeyStub,
     "ui.badge": (p: Record<string, unknown>) => createElement("span", null, p.children as ReactElement),
     "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
   };
