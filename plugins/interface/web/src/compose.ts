@@ -46,6 +46,7 @@ export interface ComposeEnv {
   readonly rendererFormats?: ReadonlySet<string>;
   readonly objectExtensions?: UiComponentContext["objectExtensions"];
   readonly objectCardOptions?: UiComponentContext["objectCardOptions"];
+  readonly roles?: UiComponentContext["roles"];
   readonly discoveryCurrent?: boolean;
   readonly invalidateDiscovery?: () => void;
 }
@@ -84,6 +85,7 @@ const EXTRA_KEYS = [
   "setPageTitle",
   "clearPageTitle",
   "rendererFormats",
+  "roles",
   "scroll",
 ] as const;
 function envExtras(env: ComposeEnv): Partial<UiComponentContext> {

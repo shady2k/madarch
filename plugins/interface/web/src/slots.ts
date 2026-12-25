@@ -31,6 +31,7 @@ type RenderExtra = Partial<
     | "route"
     | "pages"
     | "reload"
+    | "roles"
     | "setPageTitle"
   >
 >;

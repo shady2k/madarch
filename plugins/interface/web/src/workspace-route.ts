@@ -25,6 +25,7 @@ interface RouteExtra {
   readonly setTabState?: UiComponentContext["setTabState"] | undefined;
   readonly pages: NonNullable<UiComponentContext["pages"]>;
   readonly reload: () => void;
+  readonly roles?: UiComponentContext["roles"] | undefined;
   readonly setPageTitle: UiComponentContext["setPageTitle"];
   readonly clearPageTitle: UiComponentContext["clearPageTitle"];
   readonly scroll?: UiComponentContext["scroll"] | undefined;
@@ -62,37 +63,7 @@ function visibleRoute(
 }
 
 function useRouteExtra(base: RouteExtra, discoveryCurrent: boolean) {
-  const { route, activeTarget, activeTab, tabState, setTabState, pages, reload, setPageTitle, clearPageTitle, scroll } =
-    base;
-  return useMemo(
-    () => ({
-      route,
-      activeTarget,
-      activeTab,
-      tabState,
-      setTabState,
-      pages,
-      reload,
-      setPageTitle,
-      clearPageTitle,
-      scroll,
-      discoveryCurrent,
-      invalidateDiscovery: reload,
-    }),
-    [
-      route,
-      activeTarget,
-      activeTab,
-      tabState,
-      setTabState,
-      pages,
-      reload,
-      setPageTitle,
-      clearPageTitle,
-      scroll,
-      discoveryCurrent,
-    ],
-  );
+  return useMemo(() => ({ ...base, discoveryCurrent, invalidateDiscovery: base.reload }), [base, discoveryCurrent]);
 }
 
 export function useActiveRoute(

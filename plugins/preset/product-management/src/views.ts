@@ -39,6 +39,7 @@ const sections = [
 export const views = {
   collections,
   roles,
+  roleSource: { operation: "template.state" },
   catalog: { areas: catalogAreas, presentation, collections },
   glossaryOperation,
   automations,

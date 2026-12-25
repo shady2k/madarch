@@ -19,6 +19,7 @@ const ROOT_OPT_KEYS = [
   "setTabState",
   "setPageTitle",
   "clearPageTitle",
+  "roles",
   "scroll",
   "discoveryCurrent",
 ] as const;
@@ -32,6 +33,7 @@ const EXT_CTX_KEYS = [
   "rendererFormats",
   "objectExtensions",
   "objectCardOptions",
+  "roles",
   "invalidateDiscovery",
   "discoveryCurrent",
   "scroll",
@@ -45,6 +47,7 @@ type RootExtra = {
   readonly setTabState?: UiComponentContext["setTabState"] | undefined;
   readonly pages: NonNullable<UiComponentContext["pages"]>;
   readonly reload: () => void;
+  readonly roles?: UiComponentContext["roles"] | undefined;
   readonly setPageTitle?: UiComponentContext["setPageTitle"] | undefined;
   readonly clearPageTitle?: UiComponentContext["clearPageTitle"] | undefined;
   readonly scroll?: UiComponentContext["scroll"] | undefined;

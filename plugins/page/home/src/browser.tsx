@@ -56,7 +56,7 @@ function wrapSection(
   if (open === undefined) return body;
   const Disclosure = ctx.component<UiDisclosureProps>("ui.disclosure");
   return (
-    <Disclosure key={key} label={label} defaultOpen={open}>
+    <Disclosure key={`${key}:${String(open)}`} label={label} defaultOpen={open}>
       {body}
     </Disclosure>
   );
@@ -71,13 +71,7 @@ function renderCard(
   if (!has(ctx, card.name)) return null;
   const open = expandedFor(role, sec.key, card.name);
   const opts = { key: card.name, href: card.href, emptyMessage: card.emptyMessage };
-  return wrapSection(
-    ctx,
-    card.name,
-    card.title,
-    open,
-    group(ctx, open === undefined ? card.title : undefined, card.items.slice(0, limit), opts),
-  );
+  return wrapSection(ctx, card.name, card.title, open, group(ctx, card.title, card.items.slice(0, limit), opts));
 }
 function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number, role?: UiRoleDefinition) {
   if (!sec.hasLinks) return sec.cards.map((card) => renderCard(ctx, card, sec, limit, role));
@@ -85,13 +79,7 @@ function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number, rol
   if (!items.length) return null;
   const title = tKey(sec.labelKey);
   const open = expandedFor(role, sec.key);
-  return wrapSection(
-    ctx,
-    sec.key,
-    title,
-    open,
-    group(ctx, open === undefined ? title : undefined, items, { key: sec.key }),
-  );
+  return wrapSection(ctx, sec.key, title, open, group(ctx, title, items, { key: sec.key }));
 }
 function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode: "lead" | "body" }) {
   const rows = mode === "lead" ? data.stmts.lead : data.stmts.body;
@@ -146,15 +134,15 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
   }
   return group(context, t("changes"), items, { emptyMessage: t("empty-section") });
 }
-function rolePrompt(context: UiComponentContext, config: HomeConfig) {
-  if (!config.roles || !context.hasReactComponent?.("ui.reader-role-switcher")) return null;
+function rolePrompt(context: UiComponentContext) {
+  if (!context.roles || !context.hasReactComponent?.("ui.reader-role-switcher")) return null;
   const Switcher = context.component("ui.reader-role-switcher");
-  return <Switcher variant="first-visit" roles={config.roles} />;
+  return <Switcher variant="first-visit" />;
 }
 
 function HomePage(props: Props) {
   const { context, data } = props;
-  const prompt = rolePrompt(context, props.config);
+  const prompt = rolePrompt(context);
   const [Header, Tabs, Badge] = [
     context.component("ui.page-header"),
     context.component("ui.tabs"),
@@ -194,7 +182,7 @@ export default function HomeView({
   const raw = props ?? context.props;
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
-  const role = config.roles ? resolveRole(config.roles, roleState.role) : undefined;
+  const role = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
   const [data, save] = useState<HomeData>();
   useEffect(() => {
     void loadHome(context, config).then((next) => {

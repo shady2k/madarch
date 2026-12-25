@@ -176,13 +176,14 @@ export type { LayoutAvailable } from "./layout.ts";
 export {
   installReaderRole,
   orderByRole,
-  readRoleSet,
   readerRole,
   resolveRole,
   roleExpands,
-  roleSetFromPages,
+  roleSetFromState,
+  roleSourceFromPages,
   type UiReaderRoleRuntime,
   type UiReaderRoleState,
   type UiRoleDefinition,
   type UiRoleSet,
+  type UiRoleSource,
 } from "./roles.ts";

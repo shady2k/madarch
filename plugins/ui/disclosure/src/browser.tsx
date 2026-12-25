@@ -1,9 +1,13 @@
-import { useId, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import type { UiDisclosureProps, UiReactComponentProps } from "@madarch/contract-ui";
 
 export default function Disclosure({ props }: UiReactComponentProps<UiDisclosureProps>): ReactElement | null {
   const bodyId = useId();
-  const [open, setOpen] = useState(props?.defaultOpen ?? false);
+  const defaultOpen = props?.defaultOpen ?? false;
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    setOpen(defaultOpen);
+  }, [defaultOpen]);
   if (!props) return null;
   return (
     <details

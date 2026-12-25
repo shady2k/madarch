@@ -85,7 +85,7 @@ const UI_ENTRIES = [
     () =>
       createHome().withNodeProps(homeUi.name, {
         ...views.home,
-        roles: views.roles,
+        roleSource: views.roleSource,
       }),
   ],
   [
@@ -93,7 +93,6 @@ const UI_ENTRIES = [
     () =>
       createCatalog().withNodeProps(catalogUi.name, {
         catalog: views.catalog,
-        roles: views.roles,
       }),
   ],
   [settingsUi, createSettings],

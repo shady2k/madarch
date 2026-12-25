@@ -64,7 +64,7 @@ function readDefaultRole(roles: readonly UiRoleDefinition[], requested: string |
   return requested && roles.some((role) => role.id === requested) ? requested : roles[0]?.id;
 }
 
-export function readRoleSet(raw: unknown): UiRoleSet | undefined {
+function readRoleSet(raw: unknown): UiRoleSet | undefined {
   const row = record(raw);
   const presentation = readPresentation(row?.presentation);
   const roles = readRoleList(row?.roles);
@@ -72,24 +72,43 @@ export function readRoleSet(raw: unknown): UiRoleSet | undefined {
   return presentation && roles && defaultRole ? { defaultRole, roles, presentation } : undefined;
 }
 
-function scanNodes(nodes: unknown, depth: number): UiRoleSet | undefined {
+export interface UiRoleSource {
+  readonly operation: string;
+  readonly input?: Readonly<Record<string, unknown>>;
+}
+
+function readRoleSource(raw: unknown): UiRoleSource | undefined {
+  const row = record(raw);
+  const operation = str(row?.operation);
+  if (!operation) return undefined;
+  const input = record(row?.input);
+  return { operation, ...(input ? { input } : {}) };
+}
+
+export function roleSetFromState(raw: unknown): UiRoleSet | undefined {
+  const row = record(raw);
+  if (row?.applied !== true) return undefined;
+  return readRoleSet(record(record(record(row.preset)?.views)?.roles));
+}
+
+function scanRoleSource(nodes: unknown, depth: number): UiRoleSource | undefined {
   if (!Array.isArray(nodes) || depth > 8) return undefined;
   for (const raw of nodes) {
     const node = record(raw);
     if (!node) continue;
-    const direct = readRoleSet(record(node.props)?.roles);
+    const direct = readRoleSource(record(node.props)?.roleSource);
     if (direct) return direct;
-    const nested = scanNodes(node.children, depth + 1);
+    const nested = scanRoleSource(node.children, depth + 1);
     if (nested) return nested;
   }
   return undefined;
 }
 
-export function roleSetFromPages(pages: ReadonlyArray<{ readonly page: { readonly nodes: unknown } }> | undefined) {
+export function roleSourceFromPages(pages: ReadonlyArray<{ readonly page: { readonly nodes: unknown } }> | undefined) {
   if (!pages) return undefined;
   for (const entry of pages) {
-    const roles = scanNodes(entry.page.nodes, 0);
-    if (roles) return roles;
+    const source = scanRoleSource(entry.page.nodes, 0);
+    if (source) return source;
   }
   return undefined;
 }

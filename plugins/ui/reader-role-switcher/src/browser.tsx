@@ -3,9 +3,7 @@ import { useSyncExternalStore, type ReactElement } from "react";
 import {
   installReaderRole,
   readerRole,
-  readRoleSet,
   resolveRole,
-  roleSetFromPages,
   type UiButtonProps,
   type UiChoiceMenuProps,
   type UiReaderRoleRuntime,
@@ -166,10 +164,9 @@ export default function ReaderRoleSwitcher({
   context,
   props,
 }: UiReactComponentProps<{
-  readonly roles?: unknown;
   readonly variant?: "header" | "first-visit";
 }>): ReactElement | null {
-  const roleSet = readRoleSet(props?.roles) ?? readRoleSet(context.props?.roles) ?? roleSetFromPages(context.pages);
+  const roleSet = context.roles;
   const current = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultState);
   if (!roleSet) return null;
   if (props?.variant === "first-visit") {

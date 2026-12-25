@@ -3,7 +3,6 @@ import {
   hashHref,
   orderByRole,
   readerRole,
-  readRoleSet,
   resolveRole,
   type UiButtonProps,
   type UiComponentContext,
@@ -80,21 +79,20 @@ function CatalogBody({ context, entries, role }: CatalogBodyProps): ReactElement
   );
 }
 
-function useRole(raw: unknown): UiRoleDefinition | undefined {
-  const roleSet = useMemo(() => readRoleSet(raw), [raw]);
+function useRole(context: UiComponentContext): UiRoleDefinition | undefined {
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
-  return roleSet ? resolveRole(roleSet, roleState.role) : undefined;
+  return context.roles ? resolveRole(context.roles, roleState.role) : undefined;
 }
 
 export default function CatalogView({
   context,
   props,
-}: UiReactComponentProps<{ readonly catalog?: CatalogBindings; readonly roles?: unknown }>): ReactElement {
+}: UiReactComponentProps<{ readonly catalog?: CatalogBindings }>): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Skeleton = context.component("ui.skeleton");
   const entries = useCatalogData(context, props?.catalog);
-  const role = useRole(props?.roles);
+  const role = useRole(context);
   const actions = (
     <Button href={hashHref("settings")} variant="outline" size="sm" className="shrink-0 px-2.5 font-medium">
       {t("settings")}

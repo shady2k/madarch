@@ -1,4 +1,4 @@
-import { readRoleSet, record, type UiComponentContext, type UiRoleSet } from "@madarch/contract-ui";
+import { record, roleSetFromState, type UiComponentContext, type UiRoleSet } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 export interface WorkspaceInfo {
   readonly id: string;
@@ -102,7 +102,7 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
     readOp(context, "template.state", {}),
     readOp(context, "marketplace.list", { kind: "plugins" }),
   ]);
-  const roles = readRoleSet(record(record(record(tplRaw)?.preset)?.views)?.roles);
+  const roles = roleSetFromState(tplRaw);
   return {
     workspace: parseWorkspace(wsRaw),
     template: parseTemplate(tplRaw),

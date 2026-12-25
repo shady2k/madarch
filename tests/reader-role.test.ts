@@ -5,11 +5,11 @@ import type { ReactElement } from "react";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentType, UiObjectBinding, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
 import {
-  readRoleSet,
   readerRole,
   resolveRole,
   roleExpands,
-  roleSetFromPages,
+  roleSetFromState,
+  roleSourceFromPages,
   type UiComponentContext,
 } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
@@ -30,7 +30,7 @@ const { createRoot } = (await import("../plugins/interface/web/src/platform-runt
   readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
 };
 const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
-const roles = readRoleSet(PM.views.roles);
+const roles = roleSetFromState({ applied: true, preset: { views: PM.views } });
 assert.ok(roles);
 const roleOf = (id: string) => resolveRole(roles, id);
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -39,7 +39,7 @@ const pageFor = (componentId: string, props: Record<string, unknown>) => ({
   href: "#home",
   page: { id: "home", nodes: [{ componentId, instanceId: "home", props }] },
 });
-const pagesWithRoles = [pageFor("page.home", { catalog: PM.views.catalog, roles: PM.views.roles })];
+const pagesWithRoles = [pageFor("page.home", { catalog: PM.views.catalog, roleSource: PM.views.roleSource })];
 const makeOp = (name: string, label: string): OperationDescriptor => ({
   name,
   owner: name.split(".")[0] ?? name,
@@ -55,8 +55,11 @@ function resetRole(): void {
 
 afterEach(resetRole);
 void test("roles are validated data and role ordering keeps declared groups first", () => {
-  assert.equal(readRoleSet({}), undefined);
-  assert.equal(readRoleSet({ presentation: PM.views.catalog.presentation, roles: [] }), undefined);
+  assert.equal(roleSetFromState({ applied: true, preset: { views: {} } }), undefined);
+  assert.equal(
+    roleSetFromState({ applied: true, preset: { views: { presentation: PM.views.catalog.presentation, roles: [] } } }),
+    undefined,
+  );
   assert.deepEqual(
     roles.roles.map((role) => role.id),
     ["all", "analyst", "architect", "developer"],
@@ -66,11 +69,13 @@ void test("roles are validated data and role ordering keeps declared groups firs
   assert.equal(roleExpands(roles.roles[0], "properties"), undefined);
   assert.equal(roleExpands(roleOf("analyst"), "properties"), true);
   assert.equal(roleExpands(roleOf("analyst"), "body"), false);
-  assert.equal(roleSetFromPages([] as never), undefined);
-  assert.equal(roleSetFromPages(pagesWithRoles as never)?.defaultRole, "all");
+  assert.equal(roleSourceFromPages([] as never), undefined);
+  assert.equal(roleSourceFromPages([pageFor("page.home", { roleSource: {} })] as never), undefined);
+  assert.deepEqual(roleSourceFromPages(pagesWithRoles as never), { operation: "template.state" });
+  assert.equal(roleSetFromState({ applied: false, preset: { views: PM.views } }), undefined);
+  assert.deepEqual(roleSetFromState({ applied: true, preset: { views: PM.views } }), roles);
 
   const config = readSidebarConfig(pagesWithRoles as never);
-  assert.ok(config.roles);
   const ids = (roleId: string) => groupBySpace(OPS, config, roleOf(roleId)).map((group) => group.id);
   assert.deepEqual(ids("all"), ["tasks", "requirements", "rnd"]);
   assert.deepEqual(ids("analyst"), ["requirements", "tasks", "rnd"]);
@@ -140,6 +145,7 @@ function objectContext(): UiComponentContext {
     component: <P extends object>(id: string) => (components[id] ?? (() => null)) as unknown as UiComponentType<P>,
     hasReactComponent: (id: string) => Object.hasOwn(components, id),
     pages: pagesWithRoles as never,
+    roles,
     props: undefined,
   } as UiComponentContext;
   holder.context = context;
@@ -182,7 +188,7 @@ void test("base object regions expand by reader role and reset for the all role"
   });
   host.remove();
 });
-async function mountSwitcher(props?: Record<string, unknown>): Promise<HTMLElement> {
+async function mountSwitcher(props?: Record<string, unknown>, withRoles = true): Promise<HTMLElement> {
   const slots = loadSlots([
     { ...react, url: "/ui/0.js", componentId: "ui.reader-role-switcher", render: ReaderRoleSwitcher },
     { ...react, url: "/ui/1.js", componentId: "ui.button", render: ButtonPlugin },
@@ -199,6 +205,7 @@ async function mountSwitcher(props?: Record<string, unknown>): Promise<HTMLEleme
       [],
       () => Promise.resolve({}),
       new AbortController().signal,
+      withRoles ? { roles } : {},
     );
   });
   assert.ok(el);
@@ -207,7 +214,7 @@ async function mountSwitcher(props?: Record<string, unknown>): Promise<HTMLEleme
 
 void test("reader role switcher first visit persists choice and skip falls back to all", async () => {
   resetRole();
-  const first = await mountSwitcher({ variant: "first-visit", roles: PM.views.roles });
+  const first = await mountSwitcher({ variant: "first-visit" });
   assert.ok(first.querySelector('[data-testid="role-first-visit"]'));
   const analyst = first.querySelector<HTMLButtonElement>('[data-testid="role-choice-analyst"]');
   assert.ok(analyst);
@@ -221,7 +228,7 @@ void test("reader role switcher first visit persists choice and skip falls back 
   assert.deepEqual(readerRole.read(), { role: "analyst", chosen: true });
 
   resetRole();
-  const again = await mountSwitcher({ variant: "first-visit", roles: PM.views.roles });
+  const again = await mountSwitcher({ variant: "first-visit" });
   const skip = again.querySelector<HTMLButtonElement>('[data-testid="role-skip"]');
   assert.ok(skip);
   await SharedReact.act(() => {
@@ -234,7 +241,7 @@ void test("reader role switcher first visit persists choice and skip falls back 
   });
 
   resetRole();
-  const absent = await mountSwitcher({ variant: "first-visit" });
+  const absent = await mountSwitcher({ variant: "first-visit" }, false);
   assert.equal(absent.querySelector('[data-testid="role-first-visit"]'), null);
   assert.equal(absent.textContent, "");
 });

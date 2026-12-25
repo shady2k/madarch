@@ -1,9 +1,8 @@
-import { useMemo, useSyncExternalStore, type ReactElement } from "react";
+import { useSyncExternalStore, type ReactElement } from "react";
 import {
   readerRole,
   resolveRole,
   roleExpands,
-  roleSetFromPages,
   type UiComponentContext,
   type UiDisclosureProps,
   type UiReaderRoleState,
@@ -13,9 +12,8 @@ import {
 const emptyState = (): UiReaderRoleState => ({ role: null, chosen: true });
 
 export function useReaderRole(context: UiComponentContext): UiRoleDefinition | undefined {
-  const roleSet = useMemo(() => roleSetFromPages(context.pages), [context.pages]);
   const state = useSyncExternalStore(readerRole.subscribe, readerRole.read, emptyState);
-  return roleSet ? resolveRole(roleSet, state.role) : undefined;
+  return context.roles ? resolveRole(context.roles, state.role) : undefined;
 }
 
 export function wrapRoleRegion(

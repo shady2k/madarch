@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiActiveTab, UiTabState, UiTarget } from "./target.ts";
 import type { UiComponentNode, UiObjectCardContext, UiObjectExtension, UiPageDefinition } from "./page.ts";
+import type { UiRoleSet } from "./roles.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export interface UiRenderOptions {
@@ -41,6 +42,7 @@ export interface UiComponentContext {
   readonly clearPageTitle?: (routeKey: string) => void;
   readonly scroll?: { readonly top: () => number; readonly to: (top: number) => void };
   readonly objectCard?: UiObjectCardContext;
+  readonly roles?: UiRoleSet;
   readonly objectExtensions?: readonly Readonly<{ extensionId: string; extension: UiObjectExtension }>[];
   readonly objectCardOptions?: UiPageDefinition["objectCard"];
   readonly hasReactComponent?: (id: string) => boolean;

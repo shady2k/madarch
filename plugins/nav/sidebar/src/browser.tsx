@@ -145,7 +145,7 @@ export default function SidebarNavigation({ context, props }: UiReactComponentPr
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
   const sidebarConfig = useMemo(() => readSidebarConfig(context.pages), [context.pages]);
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
-  const activeRole = sidebarConfig.roles ? resolveRole(sidebarConfig.roles, roleState.role) : undefined;
+  const activeRole = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
   const groups = useMemo(
     () => groupBySpace(context.operations, sidebarConfig, activeRole),
     [context.operations, sidebarConfig, activeRole],
