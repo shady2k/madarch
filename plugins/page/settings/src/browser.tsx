@@ -500,7 +500,11 @@ function SettingsLayout({
   );
 }
 
-function useSettingsPageTitle(context: UiComponentContext, explicit: string | undefined, active: SettingsSectionId): void {
+function useSettingsPageTitle(
+  context: UiComponentContext,
+  explicit: string | undefined,
+  active: SettingsSectionId,
+): void {
   const activeMeta = SETTINGS_SECTIONS.find((section) => section.id === active);
   const tabKey = context.activeTab?.key ?? hashHref(...(context.route ?? []));
   const tabTitle = explicit && activeMeta ? `${t("title")} · ${activeMeta.label()}` : t("title");
