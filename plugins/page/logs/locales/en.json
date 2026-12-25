@@ -86,5 +86,12 @@
   "context": "Context",
   "response": "Response",
   "workspace": "Workspace",
-  "via-unknown": "Source not recorded"
+  "via-unknown": "Source not recorded",
+  "principal": "Effective principal",
+  "run-id": "Run ID",
+  "trace": "Trace",
+  "no-trace": "No trace recorded",
+  "span": "Span",
+  "parent-span": "Parent span",
+  "digest": "Result digest"
 }

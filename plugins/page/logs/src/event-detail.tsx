@@ -8,6 +8,7 @@ import {
   type UiBadgeProps,
   type UiCopyKeyProps,
   type UiDefinitionListProps,
+  type UiDetailInspectorProps,
   type UiButtonProps,
   type UiCodeFrameProps,
   type UiComponentContext,
@@ -18,7 +19,7 @@ import {
 } from "@madarch/contract-ui";
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-data.ts";
-import { receiptResponseLabel, t } from "./messages.ts";
+import { outcomeLabel, receiptResponseLabel, t, viaLabel } from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
 
 function useEvent(context: UiComponentContext, operation: string, id: string) {
@@ -150,40 +151,55 @@ function EventPayload({ context, event }: { context: UiComponentContext; event: 
 function receiptContext(event: EventItem, payload: Record<string, unknown>) {
   return {
     [t("workspace")]: event.workspaceId,
-    actor: event.audit?.actor,
-    via: event.audit?.via,
-    effectivePrincipal: event.audit?.effectivePrincipal,
-    causedBy: event.audit?.causedBy,
-    runId: event.audit?.runId ?? payload.runId,
-    traceId: payload.traceId,
-    spanId: payload.spanId,
+    [t("column-author")]: event.audit?.actor.name,
+    [t("column-via")]: toVia(event),
+    [t("principal")]: event.audit?.effectivePrincipal,
+    [t("cause-event")]: event.audit?.causedBy,
+    [t("run-id")]: event.audit?.runId ?? payload.runId,
+    [t("trace")]: payload.traceId ?? t("no-trace"),
+    [t("span")]: payload.spanId,
+    [t("parent-span")]: payload.parentSpanId,
   };
+}
+const toVia = (event: EventItem) => (event.audit?.via ? viaLabel(event.audit.via) : undefined);
+
+function receiptSections(event: EventItem) {
+  const payload = event.topic === "operation.receipt" ? record(event.payload) : undefined;
+  if (!payload) return [];
+  return [
+    { id: "request", label: t("request"), fields: record(payload.args) ?? {} },
+    { id: "context", label: t("context"), fields: receiptContext(event, payload) },
+    {
+      id: "response",
+      label: t("response"),
+      fields: {
+        [t("column-result")]: typeof payload.outcome === "string" ? outcomeLabel(payload.outcome) : undefined,
+        [t("receipt-response")]: receiptResponseLabel(event),
+        [t("digest")]: payload.resultDigest,
+      },
+    },
+  ];
 }
 
 function ReceiptSections({ context, event }: { context: UiComponentContext; event: EventItem }) {
-  const payload = event.topic === "operation.receipt" ? record(event.payload) : undefined;
-  if (!payload) return null;
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const rows = (data: Record<string, unknown>) =>
-    Object.entries(data)
-      .filter(([, value]) => value != null)
-      .map(([id, value]) => ({ id, label: id, value: typeof value === "string" ? value : JSON.stringify(value) }));
+  const Inspector = context.component<UiDetailInspectorProps>("ui.detail-inspector");
   return (
     <>
-      <Header title={t("request")} />
-      <List variant="rows" items={rows(record(payload.args) ?? {})} />
-      <Header title={t("context")} />
-      <List variant="rows" items={rows(receiptContext(event, payload))} />
-      <Header title={t("response")} />
-      <List
-        variant="rows"
-        items={rows({
-          outcome: payload.outcome,
-          kind: receiptResponseLabel(event),
-          resultDigest: payload.resultDigest,
-        })}
-      />
+      {receiptSections(event).map(({ id, label, fields }) => (
+        <Inspector key={id} title={label} items={[]}>
+          <List
+            variant="rows"
+            items={Object.entries(fields)
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => ({
+                id: key,
+                label: key,
+                value: typeof value === "string" ? value : JSON.stringify(value),
+              }))}
+          />
+        </Inspector>
+      ))}
     </>
   );
 }
@@ -208,10 +224,17 @@ function EventCard({
   const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      <PageHeader title={item.title} actions={back} />
-      {item.mode && <Badge>{item.mode}</Badge>}
-      {item.duration && <Badge>{item.duration}</Badge>}
-      <CopyKey value={event.id} />
+      <PageHeader
+        title={item.title}
+        actions={back}
+        badge={
+          <>
+            {item.mode && <Badge>{item.mode}</Badge>}
+            {item.duration && <Badge>{item.duration}</Badge>}
+          </>
+        }
+        metadata={<CopyKey value={event.id} />}
+      />
       <EventSummary item={item} response={receiptResponseLabel(event)} />
       <ReceiptSections context={context} event={event} />
       <EventLinks context={context} event={event} item={item} names={names} />
