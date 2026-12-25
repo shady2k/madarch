@@ -170,12 +170,14 @@ export function OAuthConsentRoot({ slots }: { readonly slots: Slots }): ReactEle
   );
 }
 
-function requestOwnerSession(secret: string | undefined) {
-  return fetch("/api/auth/local", {
+async function requestOwnerSession(secret: string | undefined) {
+  const response = await fetch("/api/auth/local", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(secret === undefined ? {} : { secret }),
   });
+  if (!response.ok) throw new Error("Login failed");
+  location.reload();
 }
 
 export function OwnerLoginRoot({
