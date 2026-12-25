@@ -198,6 +198,13 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
     ...PAGE_SPECS(ui, cob, co, react),
     ...PLUGIN_MANAGEMENT_SPECS(ui, react),
     ["plugins/ui/toast", "@madarch/plugin-ui-toast", "createToast,toastUi", `${ui},packages/contracts/i18n`, react],
+    [
+      "plugins/ui/copy-key",
+      "@madarch/plugin-ui-copy-key",
+      "createCopyKey,copyKeyUi",
+      `${ui},packages/contracts/i18n`,
+      react,
+    ],
     ...COMPOSITE_UI_PLUGINS.map(
       ([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const,
     ),
@@ -205,8 +212,7 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/reader-role-switcher";
-
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/copy-key,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/reader-role-switcher";
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
   "plugins/renderer/archify",

@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import {
   cn,
+  type QueryFilter,
   type QuerySort,
   type RowFieldMeta,
   type UiBadgeProps,
@@ -50,12 +51,18 @@ interface DescriptionTag {
   readonly variant?: UiBadgeProps["variant"];
 }
 
+function hasActiveFilter(filter: QueryFilter | undefined): boolean {
+  if (!filter) return false;
+  if (filter.op === "and" || filter.op === "or") return filter.items.some(hasActiveFilter);
+  return true;
+}
+
 function descriptionTags(raw: UiViewDescriptionProps): DescriptionTag[] {
   const tags: DescriptionTag[] = [];
   const settings = raw.settings ?? {};
   if (raw.isDefault)
     tags.push({ key: "default", label: t("default"), testId: "view-description-default", variant: "neutral" });
-  if (settings.filter)
+  if (hasActiveFilter(settings.filter))
     tags.push({ key: "filter", label: t("filtered"), testId: "view-description-filter", variant: "outline" });
   const sort = sortText(settings.sort, raw.fields);
   if (sort) tags.push({ key: "sort", label: sort, variant: "outline" });

@@ -45,13 +45,23 @@ function SelectorActions({
   );
 }
 
+function ViewDescriptionLine({
+  context,
+  raw,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewDescriptionProps;
+}): ReactElement {
+  const ViewDescription = context.component<UiViewDescriptionProps>("ui.view-description");
+  return <ViewDescription {...raw} />;
+}
+
 export default function ViewSelectorComponent({
   context,
   props,
 }: UiReactComponentProps<UiViewSelectorProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewSelectorProps;
   const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const ViewDescription = context.component<UiViewDescriptionProps>("ui.view-description");
   const activeId = raw.active?.id;
   return createElement(
     "div",
@@ -75,6 +85,6 @@ export default function ViewSelectorComponent({
       ) : null,
       <SelectorActions context={context} raw={raw} />,
     ),
-    raw.description ? <ViewDescription {...raw.description} /> : null,
+    raw.description ? <ViewDescriptionLine context={context} raw={raw.description} /> : null,
   );
 }

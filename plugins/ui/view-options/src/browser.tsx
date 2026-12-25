@@ -59,11 +59,11 @@ export default function ViewOptionsComponent({
   props,
 }: UiReactComponentProps<UiViewOptionsProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewOptionsProps;
-  const ViewDescription = context.component<UiViewDescriptionProps>("ui.view-description");
+  const ViewDescription = raw.description ? context.component<UiViewDescriptionProps>("ui.view-description") : null;
   return createElement(
     "div",
     { className: "ui-view-options flex flex-col gap-3", "data-testid": "view-options" },
-    raw.description ? <ViewDescription {...raw.description} /> : null,
+    raw.description && ViewDescription ? <ViewDescription {...raw.description} /> : null,
     <OptionGroup
       context={context}
       label={t("display")}

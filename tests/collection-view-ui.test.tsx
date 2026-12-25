@@ -311,7 +311,7 @@ const SELECTOR_DESCRIPTION_PROPS = {
       display: "board" as const,
       density: "compact" as const,
       columns: ["title", "status"],
-      filter: { op: "and" as const, items: [] },
+      filter: { op: "eq" as const, field: "status", value: "in_progress" },
       sort: { field: "status", direction: "desc" as const },
       groupBy: "status",
     },
@@ -378,6 +378,43 @@ test("view-description delegates the make-default action and disables it when bu
     );
   });
   assert.equal(host.querySelector<HTMLButtonElement>('[data-testid="view-description-set-default"]')?.disabled, true);
+});
+
+test("view-description ignores empty filter groups and keeps nested active filters", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(
+      <ViewDescriptionComponent
+        context={ctx}
+        props={{ title: "All items", settings: { filter: { op: "and", items: [] } } }}
+      />,
+    );
+  });
+  assert.equal(host.querySelector('[data-testid="view-description-filter"]'), null);
+  act(() => {
+    root.render(
+      <ViewDescriptionComponent
+        context={ctx}
+        props={{
+          title: "All items",
+          settings: {
+            filter: {
+              op: "or",
+              items: [
+                { op: "and", items: [] },
+                { op: "eq", field: "status", value: "todo" },
+              ],
+            },
+          },
+        }}
+      />,
+    );
+  });
+  assert.ok(host.querySelector('[data-testid="view-description-filter"]'));
 });
 
 test("view-description handles empty input and marks default views", () => {
