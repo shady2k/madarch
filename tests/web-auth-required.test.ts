@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { clientRoute } from "../plugins/interface/web/src/pairing.ts";
-import type { Operations } from "@madarch/contract-operations";
+import type { Operations } from "../packages/contracts/operations/src/index.ts";
 
 const origin = "http://127.0.0.1:7823";
 const ops: Operations = {

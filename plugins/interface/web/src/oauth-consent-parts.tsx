@@ -74,9 +74,11 @@ export function LoginForm({
   context,
   busy,
   onLogin,
+  owner = false,
 }: {
   readonly context: UiComponentContext;
   readonly busy: boolean;
+  readonly owner?: boolean;
   readonly onLogin?: ((code: string) => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
@@ -90,14 +92,15 @@ export function LoginForm({
   };
   return (
     <Form onSubmit={submit}>
-      <p className="m-0 text-small text-secondary">{t("oauth-login-lead")}</p>
+      <p className="m-0 text-small text-secondary">{t(owner ? "owner-login-lead" : "oauth-login-lead")}</p>
       <Input
+        type={owner ? "password" : "text"}
         value={code}
         onChange={(event) => {
           setCode(event.target.value);
         }}
-        aria-label={t("oauth-login-code")}
-        placeholder={t("oauth-login-code")}
+        aria-label={t(owner ? "owner-login-secret" : "oauth-login-code")}
+        placeholder={t(owner ? "owner-login-secret" : "oauth-login-code")}
         autoComplete="off"
       />
       <Actions>

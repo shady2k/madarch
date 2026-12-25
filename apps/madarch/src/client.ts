@@ -27,11 +27,11 @@ async function fetchApi(origin: string, path: string, init?: RequestInit) {
   }
 }
 async function connect(explicit?: string, adapter: Adapter = "cli") {
-  const { origin } = await target(explicit, adapter);
+  const { origin, token } = await target(explicit, adapter);
   const started = await fetchApi(
     origin,
     adapter === "mcp" ? "/api/pairing/mcp/requests" : "/api/pairing/requests",
-    post({}),
+    post(token ? { previousToken: token } : {}),
   );
   if (!started.ok)
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");

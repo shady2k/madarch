@@ -24,6 +24,8 @@
   "oauth-error-login-required": "Sign in to continue.",
   "oauth-error-title": "Authorization error",
   "oauth-graph": "Graph resource",
+  "owner-login-lead": "Enter the instance owner secret.",
+  "owner-login-secret": "Owner secret",
   "oauth-login-code": "Login code",
   "oauth-login-lead": "Enter the one-time login code for this instance.",
   "oauth-login-submit": "Sign in",

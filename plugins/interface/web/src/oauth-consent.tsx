@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
   UiButtonProps,
@@ -142,6 +142,44 @@ export function OAuthConsentRoot({ slots }: { readonly slots: Slots }): ReactEle
   return (
     <UiRuntimeContext.Provider value={context}>
       <OAuthConsentApp context={context} />
+    </UiRuntimeContext.Provider>
+  );
+}
+
+export function OwnerLoginRoot({ slots }: { readonly slots: Slots }): ReactElement {
+  const context = consentContext(slots);
+  const Card = context.component("ui.card");
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const login = (secret: string) => {
+    setBusy(true);
+    setFailed(false);
+    void fetch("/api/auth/local", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret }),
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Login failed");
+        location.reload();
+      })
+      .catch(() => {
+        setFailed(true);
+        setBusy(false);
+      });
+  };
+  return (
+    <UiRuntimeContext.Provider value={context}>
+      <Card
+        title={t("oauth-login-title")}
+        content={<LoginForm context={context} busy={busy} onLogin={login} owner />}
+      />
+      {failed ? (
+        <Alert variant="problem" title={t("oauth-error-title")}>
+          {t("oauth-error-login")}
+        </Alert>
+      ) : null}
     </UiRuntimeContext.Provider>
   );
 }

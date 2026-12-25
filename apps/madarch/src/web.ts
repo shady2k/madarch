@@ -1,3 +1,4 @@
+import { allowsHttp } from "./cli-profile.ts";
 import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
@@ -42,6 +43,7 @@ function workspaceWeb(
     | "isUiSlotEnabled"
     | "pairingIdentity"
     | "pairingApproval"
+    | "ownerScope"
     | "mcpScope"
     | "isMcpEnabled"
     | "eventWorkspace"
@@ -71,7 +73,7 @@ function workspaceWeb(
 }
 
 function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcpEnabled = false) {
-  const mcpTokens = mcpEnabled ? [auth, mcp] : [];
+  const mcpTokens = mcpEnabled ? [auth, mcp] : [auth];
   return {
     ...grants,
     i18n: { provide: [localizationAssets] },
@@ -133,6 +135,15 @@ export const webForServe = (
         if (message === "kernel.plugins-published" && fields.plugin === "kernel") listener();
       }) ?? (() => {}),
     ...pairingOptions(access),
+    ...(access
+      ? {
+          ownerScope: () => {
+            const a = access.current();
+            if (a.signal.aborted || !a.principal.id || !a.revision) return undefined;
+            return { workspaceId: a.workspaceId, revision: a.revision, ownerId: a.principal.id };
+          },
+        }
+      : {}),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
     ...(isMcpEnabled ? { isMcpEnabled } : {}),
     ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),
@@ -161,7 +172,7 @@ function pairingOptions(access: AppHost | undefined) {
   if (approval === undefined || !access) return {};
   if (!/^[!-~]{32,256}$/.test(approval)) throw new Error("Invalid pairing approval configuration");
   const origin = process.env.MADARCH_WEB_ORIGIN;
-  if (origin?.startsWith("http://") && URL.parse(origin)?.hostname !== "127.0.0.1")
+  if (origin?.startsWith("http://") && !allowsHttp(new URL(origin).hostname))
     throw new Error("Pairing requires HTTPS outside loopback");
   return { pairingApproval: approval, pairingIdentity: () => pairingIdentity(access) };
 }

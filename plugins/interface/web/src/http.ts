@@ -1,4 +1,6 @@
-import { clientRoute, operatorLogin } from "./pairing.ts";
+import { browserGrant, sessionCookie } from "./oauth-session.ts";
+import type { Auth } from "@madarch/contract-auth";
+import { clientRoute } from "./pairing.ts";
 import { pairingStore } from "./pairing-store.ts";
 import { localizationAssetPath } from "@madarch/contract-localization";
 import type { InputStamp } from "./bundle-store.ts";
@@ -15,6 +17,7 @@ type Health = { readonly live: boolean; readonly ready: boolean; readonly reason
 export interface WebHost extends DomainHost {
   readonly pairingIdentity?: Parameters<typeof pairingStore>[0];
   readonly pairingApproval?: string;
+  readonly ownerScope?: () => { workspaceId: string; revision: string; ownerId: string } | undefined;
   readonly subscribePlugins?: (listener: () => void) => () => void;
   readonly isUiSlotEnabled?: (owner: string) => boolean;
   readonly health: () => Health;
@@ -114,6 +117,7 @@ export function handler(
   hasLocalization: () => boolean = () => false,
   mcpRoute?: McpRoute,
   oauthRoute?: OAuthRoute,
+  authService: () => Auth | undefined = () => oauthRoute?.auth(),
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
@@ -125,15 +129,28 @@ export function handler(
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
     const routed = await webGateway(host, request, url, mcpRoute, oauthRoute, hasLocalization);
     if (routed) return routed;
-    const api = await routeOperations(request, url, ops, host, origin, pairing, oauthRoute);
+    if (url.pathname === "/api/auth/local") return localLogin(request, origin, host, authService());
+    const api = await routeOperations(request, url, ops, host, origin, pairing, authService());
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
-    const login = operatorLogin(request, url.pathname, host.pairingApproval, headers);
-    if (login) return login;
     return isUiEvents(url)
       ? streamEvents(request, ui, host, api, server)
       : read(url, host, api ?? ops, file, ui, hasLocalization);
   };
+}
+async function localLogin(request: Request, origin: string, host: WebHost, auth?: Auth) {
+  if (request.method === "GET") return json({ authenticated: Boolean(auth && (await browserGrant(request, auth))) });
+  if (request.method !== "POST") return error("Method not allowed", 405);
+  if (request.headers.get("origin") !== origin || !isJson(request)) return error("Unexpected request", 403);
+  const body: unknown = await request.json().catch(() => null);
+  const secret = body && typeof body === "object" && "secret" in body ? body.secret : undefined;
+  if (!auth || !host.pairingApproval || secret !== host.pairingApproval) return error("Authorization required", 401);
+  const session = await auth.openLocalSession(request.signal).catch(() => undefined);
+  if (!session) return error("Session unavailable", 503);
+  return new Response(null, {
+    status: 204,
+    headers: { ...headers, "set-cookie": sessionCookie(request, session, origin) },
+  });
 }
 function streamEvents(
   request: Request,
@@ -151,16 +168,15 @@ function routeOperations(
   host: WebHost,
   origin: string,
   pairing: ReturnType<typeof pairingStore> | undefined,
-  oauthRoute?: OAuthRoute,
+  auth?: Auth,
 ) {
-  const auth = oauthRoute?.auth();
   return clientRoute(request, url, {
     origin,
     pairing,
     approval: host.pairingApproval,
     ops,
     invoke,
-    ...(auth && { session: { auth, scope: oauthRoute?.scope } }),
+    ...(auth && { session: { auth, scope: host.ownerScope } }),
   });
 }
 function read(

@@ -38,12 +38,12 @@ async function pair(
   const code = new TextDecoder().decode(prompt.value).match(/code: ([\w-]+)/)?.[1];
   assert.ok(code);
   assert.equal((await post("/api/pairing/approve", { code }, { origin })).status, 403);
-  assert.equal((await post("/api/pairing/approve", { code }, { authorization: auth })).status, 403);
+  assert.equal((await post("/api/pairing/approve", { code }, { cookie: auth })).status, 403);
   assert.equal(
-    (await post("/api/pairing/approve", { code }, { origin: "https://foreign.invalid", authorization: auth })).status,
+    (await post("/api/pairing/approve", { code }, { origin: "https://foreign.invalid", cookie: auth })).status,
     403,
   );
-  assert.equal((await post("/api/pairing/approve", { code }, { origin, authorization: auth })).status, 200);
+  assert.equal((await post("/api/pairing/approve", { code }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
 async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
@@ -137,7 +137,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
     "/api/operations/invoke?name=workspace.create",
     { name: "First", template: "product-management" },
     {
-      authorization: auth,
+      cookie: auth,
       origin,
       "x-madarch-request": "invoke",
     },
@@ -153,7 +153,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
       await post(
         "/api/operations/invoke?name=workspace.create",
         { name: "Second" },
-        { authorization: auth, origin, "x-madarch-request": "invoke" },
+        { cookie: auth, origin, "x-madarch-request": "invoke" },
       )
     ).status,
     200,
@@ -175,7 +175,6 @@ void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db
     stdout: "ignore",
     stderr: "inherit",
   });
-  const auth = `Basic ${btoa(`operator:${approval}`)}`;
   const post = (path: string, input: unknown, headers?: Record<string, string>) =>
     fetch(origin + path, {
       method: "POST",
@@ -183,6 +182,21 @@ void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db
       headers: { "content-type": "application/json", ...headers },
     });
   try {
+    await waitFor(async () => ((await fetch(origin + "/health").catch(() => undefined))?.ok ? true : undefined));
+    const session = await post("/api/auth/local", { secret: approval }, { origin });
+    assert.equal(session.status, 204);
+    const auth = session.headers.get("set-cookie")?.split(";")[0];
+    assert.ok(auth);
+    assert.equal(
+      (await post("/api/operations/invoke?name=workspace.create", {}, { origin, "x-madarch-request": "invoke" }))
+        .status,
+      401,
+    );
+    assert.equal(
+      (await post("/api/operations/invoke?name=workspace.create", {}, { cookie: auth, "x-madarch-request": "invoke" }))
+        .status,
+      403,
+    );
     await verifyServer(env, auth, post);
   } finally {
     server.kill();

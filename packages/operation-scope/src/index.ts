@@ -77,7 +77,8 @@ export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
 const grants = (g: ClientGrant | null | undefined) => {
   if (!g || typeof g !== "object" || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
   const [a, t] = [strs(g.actions, 1), strs(g.types, 1, true)];
-  if (!a || !t || ![g.principalId, g.grantId, g.workspaceId, g.revision].every(ne)) throw new Error(NF);
+  if (!a || !t || ![g.principalId, g.grantId, g.revision].every(ne) || typeof g.workspaceId !== "string")
+    throw new Error(NF);
   return { g, actions: a, types: t };
 };
 export function clientHost<A extends AccessLike & { revision: string; opaque: unknown }, C>(
@@ -90,7 +91,8 @@ export function clientHost<A extends AccessLike & { revision: string; opaque: un
     current() {
       const { g, actions, types } = grants(grant);
       const a = base.current();
-      if (a.workspaceId !== g.workspaceId || a.revision !== g.revision) throw new Error(NF);
+      if ((!browser && !g.workspaceId) || a.workspaceId !== g.workspaceId || a.revision !== g.revision)
+        throw new Error(NF);
       const p = base.permissionsFor?.(g.principalId as string, g.workspaceId, g.revision);
       const s = p ?? (a.principal.id === g.principalId ? a.permissions : []);
       if (browser) {
