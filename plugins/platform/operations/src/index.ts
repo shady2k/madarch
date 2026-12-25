@@ -52,8 +52,8 @@ function traced<T>(ic: InvokeCtx, run: (call: InvokeCtx) => Promise<T>): Promise
       const span = currentSpan?.();
       return run({ ...ic, startedAt: performance.now(), ...(span && { span }) });
     });
-  if (currentSpan?.()) return operation();
-  return withSpan(`request.${sourceOf(ic)}`, operation);
+  if (currentSpan?.()?.requestId) return operation();
+  return withSpan(`request.${sourceOf(ic)}`, operation, { requestId: crypto.randomUUID() });
 }
 function sourceOf(ic: InvokeCtx): Via {
   if (ic.scope) return ic.scope.binding.audit?.via ?? "automation:event";

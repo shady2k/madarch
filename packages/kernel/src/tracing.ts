@@ -3,7 +3,12 @@ import type { Logger, ServiceCall, ServiceToken } from "@madarch/plugin-api";
 import type { Observability } from "./observability.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
-type SpanContext = { readonly traceId: string; readonly spanId: string; readonly parentSpanId?: string };
+type SpanContext = {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId?: string;
+  readonly requestId?: string;
+};
 type Telemetry = Pick<Observability, "emit" | "increment" | "logger">;
 type SpanEnv = { readonly storage: AsyncLocalStorage<SpanContext>; readonly telemetry: Telemetry };
 type RunSpan = <T>(name: string, fn: () => T, meta?: Fields) => T;
@@ -93,12 +98,14 @@ function wrapValue<T>(boundary: Boundary, value: T, path = ""): T {
   return isWrappableObject(value) ? wrapObject(value, boundary, path) : value;
 }
 function makeSpan(parent: SpanContext | undefined, name: string, meta: Fields): { span: SpanContext; base: Fields } {
+  const requestId = parent?.requestId ?? (typeof meta["requestId"] === "string" ? meta["requestId"] : undefined);
   const span: SpanContext = {
+    ...(requestId && { requestId }),
     traceId: parent?.traceId ?? crypto.randomUUID(),
     spanId: crypto.randomUUID(),
     ...(parent ? { parentSpanId: parent.spanId } : {}),
   };
-  return { span, base: { ...meta, span: name, ...span } };
+  return { span: Object.freeze(span), base: { ...meta, span: name, ...span } };
 }
 function safeRead(read: () => unknown): unknown {
   try {

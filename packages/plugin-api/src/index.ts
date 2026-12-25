@@ -80,8 +80,10 @@ export interface PluginContext {
   logs?: ExtensionPoint<
     (entry: Readonly<{ message: string; fields: Readonly<Record<string, unknown>> }>) => void | Promise<void>
   >;
-  currentSpan?: () => Readonly<{ traceId: string; spanId: string; parentSpanId?: string }> | undefined;
-  withSpan: <T>(name: string, fn: () => T | Promise<T>) => Promise<T>;
+  currentSpan?: () =>
+    | Readonly<{ traceId: string; spanId: string; parentSpanId?: string; readonly requestId?: string }>
+    | undefined;
+  withSpan: <T>(name: string, fn: () => T | Promise<T>, meta?: Readonly<{ requestId?: string }>) => Promise<T>;
   signal: AbortSignal;
 }
 export interface Plugin {

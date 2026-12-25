@@ -55,8 +55,8 @@ function contextFor(
     log: tracing.loggerFor(caps.id),
     ...(caps.observeLogs && logs ? { logs } : {}),
     currentSpan: tracing.currentSpan,
-    withSpan: <T>(name: string, fn: () => T | Promise<T>): Promise<T> =>
-      tracing.withSpan(name, fn, { plugin: caps.id }),
+    withSpan: <T>(name: string, fn: () => T | Promise<T>, meta?: Readonly<{ requestId?: string }>): Promise<T> =>
+      tracing.withSpan(name, fn, { ...meta, plugin: caps.id }),
     signal: binding.signal,
   };
 }

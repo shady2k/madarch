@@ -5,6 +5,7 @@ import { localizedEvent, eventLog } from "@madarch/contract-event-log";
 import type { Plugin } from "@madarch/plugin-api";
 
 const timing = (r: OperationReceipt) => ({
+  ...(r.requestId !== undefined && { requestId: r.requestId }),
   ...(r.traceId !== undefined && { traceId: r.traceId }),
   ...(r.spanId !== undefined && { spanId: r.spanId }),
   ...(r.parentSpanId !== undefined && { parentSpanId: r.parentSpanId }),

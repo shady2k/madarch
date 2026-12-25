@@ -12,6 +12,7 @@ export interface OperationReceipt {
   readonly traceId?: string;
   readonly spanId?: string;
   readonly parentSpanId?: string;
+  readonly requestId?: string;
   readonly durationMs?: number;
   readonly runId?: string;
   readonly automationId?: string;

@@ -252,6 +252,7 @@ void test("audit projects declared nested fields and drops secrets and unknown k
 function assertReceiptSpans(seen: OperationReceipt[]) {
   for (const receipt of seen) {
     assert.ok(receipt.traceId);
+    assert.ok(receipt.requestId);
     assert.ok(receipt.spanId);
     assert.ok(receipt.parentSpanId);
     assert.ok(typeof receipt.durationMs === "number" && receipt.durationMs >= 0);
