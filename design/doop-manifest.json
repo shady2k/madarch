@@ -17,6 +17,13 @@
       "status": "synced"
     },
     {
+      "plugin": "automation-workspace",
+      "doopComponentId": "c4mo4wfyuz",
+      "approvedRevision": "5",
+      "sourcePath": "plugins/ui/automation-workspace",
+      "status": "synced"
+    },
+    {
       "plugin": "badge",
       "doopComponentId": "caeldyv5ct",
       "approvedRevision": "2",
@@ -73,6 +80,41 @@
       "status": "synced"
     },
     {
+      "plugin": "collection-actions",
+      "doopComponentId": "cmfsp511ra",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/collection-actions",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-entry",
+      "doopComponentId": "car2tj8xq3",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/collection-entry",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-message",
+      "doopComponentId": "c57rrn4yzd",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/collection-message",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-projection",
+      "doopComponentId": "cfvfx0w69d",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/collection-projection",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-tools",
+      "doopComponentId": "cliittzysp",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/collection-tools",
+      "status": "synced"
+    },
+    {
       "plugin": "copy-key",
       "doopComponentId": "ctu5el6zts",
       "approvedRevision": "2",
@@ -108,6 +150,13 @@
       "status": "synced"
     },
     {
+      "plugin": "detail-inspector",
+      "doopComponentId": "ccmyxmlsr1",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/detail-inspector",
+      "status": "synced"
+    },
+    {
       "plugin": "diagram-frame",
       "doopComponentId": "c0fjlau0or",
       "approvedRevision": "3",
@@ -126,6 +175,20 @@
       "doopComponentId": "cfmu9rp1v1",
       "approvedRevision": "4",
       "sourcePath": "plugins/ui/disclosure",
+      "status": "synced"
+    },
+    {
+      "plugin": "entity-row",
+      "doopComponentId": "cce8bgrlby",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/entity-row",
+      "status": "synced"
+    },
+    {
+      "plugin": "event-feed",
+      "doopComponentId": "cjwuiyxdk0",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/event-feed",
       "status": "synced"
     },
     {
@@ -213,6 +276,20 @@
       "status": "synced"
     },
     {
+      "plugin": "progress-breakdown",
+      "doopComponentId": "c0abdj68d5",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/progress-breakdown",
+      "status": "synced"
+    },
+    {
+      "plugin": "progress-summary",
+      "doopComponentId": "coo2j7gc7o",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/progress-summary",
+      "status": "synced"
+    },
+    {
       "plugin": "provenance-badge",
       "doopComponentId": "cki7jq3jhz",
       "approvedRevision": "2",
@@ -241,10 +318,45 @@
       "status": "synced"
     },
     {
+      "plugin": "reading-page",
+      "doopComponentId": "cg6ade52lk",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/reading-page",
+      "status": "synced"
+    },
+    {
+      "plugin": "reading-route",
+      "doopComponentId": "cvgatewfec",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/reading-route",
+      "status": "synced"
+    },
+    {
+      "plugin": "reading-workspace",
+      "doopComponentId": "cvbneke4op",
+      "approvedRevision": "14",
+      "sourcePath": "plugins/ui/reading-workspace",
+      "status": "synced"
+    },
+    {
       "plugin": "record-header",
       "doopComponentId": "ct0ke2nmmp",
       "approvedRevision": "3",
       "sourcePath": "plugins/ui/record-header",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-inspector",
+      "doopComponentId": "cxcxfifqw0",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/record-inspector",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-picker",
+      "doopComponentId": "c9692pz6lo",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/record-picker",
       "status": "synced"
     },
     {
@@ -318,6 +430,20 @@
       "status": "unlinked"
     },
     {
+      "plugin": "stage-item",
+      "doopComponentId": "ck8vnp7zo1",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/stage-item",
+      "status": "synced"
+    },
+    {
+      "plugin": "stage-list",
+      "doopComponentId": "covb7c1koc",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/stage-list",
+      "status": "synced"
+    },
+    {
       "plugin": "statement-link",
       "doopComponentId": "cdqswcxq4z",
       "approvedRevision": "1",
@@ -364,6 +490,27 @@
       "doopComponentId": "c8dufj93qj",
       "approvedRevision": "1",
       "sourcePath": "plugins/ui/view-description",
+      "status": "synced"
+    },
+    {
+      "plugin": "work-collection",
+      "doopComponentId": "c7p3atq34d",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/work-collection",
+      "status": "synced"
+    },
+    {
+      "plugin": "work-view",
+      "doopComponentId": "cm89ykvkft",
+      "approvedRevision": "7",
+      "sourcePath": "plugins/ui/work-view",
+      "status": "synced"
+    },
+    {
+      "plugin": "workspace-settings",
+      "doopComponentId": "c32uqbmwqa",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/workspace-settings",
       "status": "synced"
     }
   ]

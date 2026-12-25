@@ -9,6 +9,7 @@ const OPTIONAL = new Set([
   "ui.master-detail",
   "ui.charts",
   "ui.reading-content",
+  "ui.reading-workspace",
   "ui.file-card",
   "ui.log-viewer",
   "ui.checkbox",
@@ -19,6 +20,7 @@ const OPTIONAL = new Set([
   "ui.segmented-choice",
   "ui.toggle",
   "ui.offline-action",
+  "ui.work-view",
 ]);
 
 const PLUGIN = /^plugins\//;
