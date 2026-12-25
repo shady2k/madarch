@@ -172,5 +172,6 @@
   "plan-requires-ai": "Requires AI",
   "plan-reason-gap": "General agent fallback",
   "plan-reason-dependency": "Required dependency",
-  "plan-reason-split": "Split step"
+  "plan-reason-split": "Split step",
+  "field-positive-int": "{{label}} must be a positive whole number within the allowed limit"
 }

@@ -9,6 +9,7 @@ import {
   type UiFormProps,
 } from "@madarch/contract-ui";
 import { DispatchFields, fieldMenu, fieldValue, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
+import { fieldVisible, validNumberField } from "./dispatch-model.ts";
 import { t, tKey } from "./messages.ts";
 import { useEventCatalog, useWorkspaceTimeZone, type EventOption, type Page } from "./model.ts";
 import { available, fText, isRuleEnabled, type Bindings, type Row } from "./rows.tsx";
@@ -161,7 +162,11 @@ function SourceSection({ ctx, control, disabled }: SourceSectionProps) {
   return <SourceControl ctx={ctx} {...control} disabled={disabled} />;
 }
 const missingInput = (schema: OperationDispatch, input: Row) =>
-  schema.fields.some((field) => field.type === "string" && field.required && !hasText(fieldValue(input, field.path)));
+  schema.fields.some((field) => {
+    if (!fieldVisible(field, input)) return false;
+    const value = fieldValue(input, field.path);
+    return field.type === "string" && field.required ? !hasText(value) : !validNumberField(field, value);
+  });
 const formLabels = (settings: boolean): readonly [string, string] =>
   settings ? [t("save"), t("settings")] : [t("start"), t("parameters")];
 const formDisabled = (page: Page, settings: boolean, b: Bindings, rule: Row) =>

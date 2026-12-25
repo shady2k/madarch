@@ -77,15 +77,68 @@ const parseRun = (i: unknown, sourceRoot?: string) => {
     ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
   };
 };
+const aiOnly = { path: ["producers"] as const, contains: "agent" };
 const dispatch: O.OperationDispatch = {
   sourceSelection: { operation: "connections.list", page: "sources", path: ["source", "id"] },
+  availability: {
+    operation: "fill.plan",
+    when: aiOnly,
+    forward: [["producers"], ["kinds"], ["assignments"]],
+    problemPath: ["blockedByAi"],
+    hint: "ai-unavailable-hint",
+    action: { label: "ai-unavailable-action", href: "#settings?section=plugins" },
+  },
   fields: [
     { path: ["source", "revision"], label: "source", type: "string" },
+    {
+      path: ["producers"],
+      label: "producers",
+      type: "choice-list",
+      options: [
+        { value: "", label: "producers-deterministic" },
+        { value: "agent", label: "producers-ai" },
+      ],
+    },
     { path: ["kinds"], label: "kinds", type: "entity-kinds" },
+    { path: ["budget", "maxTurns"], label: "budget-max-turns", type: "number", min: 1, max: 24, when: aiOnly },
+    { path: ["budget", "maxTokens"], label: "budget-max-tokens", type: "number", min: 1, max: 24000, when: aiOnly },
+    { path: ["budget", "timeoutMs"], label: "budget-timeout-ms", type: "number", min: 1, max: 120000, when: aiOnly },
   ],
   locales: {
-    en: { source: "Git revision (optional)", kinds: "Entity types" },
-    ru: { source: "Ревизия Git (необязательно)", kinds: "Типы сущностей" },
+    en: {
+      source: "Git revision (optional)",
+      kinds: "Entity types",
+      producers: "Fill mode",
+      "producers-deterministic": "Deterministic (0 tokens)",
+      "producers-ai": "With AI (agent)",
+      "producers-hint": "Deterministic extractors spend no tokens; AI runs the configured agent producer.",
+      "budget-max-turns": "AI turn limit",
+      "budget-max-turns-hint": "Default and maximum: 24 turns.",
+      "budget-max-tokens": "Token budget",
+      "budget-max-tokens-hint": "Default and maximum: 24000 tokens.",
+      "budget-timeout-ms": "AI timeout (ms)",
+      "budget-timeout-ms-hint": "Default and maximum: 120000 ms.",
+      "ai-unavailable-hint":
+        "AI mode is selected, but no AI profile is configured. Set MADARCH_AI_PROFILES and MADARCH_AI_POLICIES for the madarch server, or run the fill through an external agent (CLI/MCP).",
+      "ai-unavailable-action": "Open settings",
+    },
+    ru: {
+      source: "Ревизия Git (необязательно)",
+      kinds: "Типы сущностей",
+      producers: "Режим заполнения",
+      "producers-deterministic": "Детерминированно (0 токенов)",
+      "producers-ai": "С ИИ (агент)",
+      "producers-hint": "Детерминированные экстракторы не тратят токены; ИИ запускает настроенного агента.",
+      "budget-max-turns": "Лимит шагов ИИ",
+      "budget-max-turns-hint": "По умолчанию и максимум: 24 шага.",
+      "budget-max-tokens": "Лимит токенов",
+      "budget-max-tokens-hint": "По умолчанию и максимум: 24000 токенов.",
+      "budget-timeout-ms": "Таймаут ИИ (мс)",
+      "budget-timeout-ms-hint": "По умолчанию и максимум: 120000 мс.",
+      "ai-unavailable-hint":
+        "Выбран режим с ИИ, но AI-профиль не настроен. Укажите MADARCH_AI_PROFILES и MADARCH_AI_POLICIES для сервера madarch или запустите заполнение через внешний агент (CLI/MCP).",
+      "ai-unavailable-action": "Открыть настройки",
+    },
   },
 };
 const scopeOf = (c: O.OperationContext) =>
@@ -148,6 +201,27 @@ function buildRunOp(
     },
   });
 }
+function buildPlanOp(svc: ReturnType<typeof createFillService>, sourceRoot?: string): O.OperationSpec {
+  return rd(
+    "fill.plan",
+    "Build DAG fill execution plan",
+    FILL_LOC.plan,
+    planSchema,
+    (r, c) => {
+      const p = parsePlan(r, sourceRoot);
+      return svc.planAsync(
+        p.producers,
+        c.workspaceId,
+        p.kinds,
+        p.source,
+        c.signal,
+        c.scopedInvoke ?? c.invoke,
+        p.assignments,
+      );
+    },
+    true,
+  );
+}
 export function buildFillProvider(
   svc: ReturnType<typeof createFillService>,
   sourceRoot?: string,
@@ -162,25 +236,7 @@ export function buildFillProvider(
       (_r, c) => ({ items: svc.producers(c.workspaceId) }),
       true,
     ),
-    rd(
-      "fill.plan",
-      "Build DAG fill execution plan",
-      FILL_LOC.plan,
-      planSchema,
-      (r, c) => {
-        const p = parsePlan(r, sourceRoot);
-        return svc.planAsync(
-          p.producers,
-          c.workspaceId,
-          p.kinds,
-          p.source,
-          c.signal,
-          c.scopedInvoke ?? c.invoke,
-          p.assignments,
-        );
-      },
-      true,
-    ),
+    buildPlanOp(svc, sourceRoot),
     buildRunOp(svc, sourceRoot, connected),
     rd(
       "fill.status",

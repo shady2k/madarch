@@ -172,5 +172,6 @@
   "plan-requires-ai": "Требуется ИИ",
   "plan-reason-gap": "Общий агентский заполнитель",
   "plan-reason-dependency": "Обязательная зависимость",
-  "plan-reason-split": "Разбитый шаг"
+  "plan-reason-split": "Разбитый шаг",
+  "field-positive-int": "{{label}} должно быть целым положительным числом в допустимых пределах"
 }
