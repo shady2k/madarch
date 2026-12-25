@@ -38,6 +38,14 @@ async function pair(
   const prompt = await stream.read();
   const code = new TextDecoder().decode(prompt.value).match(/code: ([\w.-]+)/)?.[1];
   assert.ok(code);
+  const pending = await post(
+    "/api/operations/invoke?name=auth.pairing.pending",
+    {},
+    { cookie: auth, origin, "x-madarch-request": "invoke" },
+  );
+  assert.equal(pending.status, 200);
+  const snapshot = (await pending.json()) as { value: { code: string } };
+  assert.equal(snapshot.value.code, code);
   assert.equal((await post("/api/pairing/approve", { code }, { origin })).status, 403);
   assert.equal((await post("/api/pairing/approve", { code }, { cookie: auth })).status, 403);
   assert.equal(

@@ -95,7 +95,8 @@ function entityTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catal
   const relation = edgeTitle(i, names);
   if (relation) return relation;
   if (i.entityId) return eventRecordTitle(i.entityId, i.summary, names);
-  return topicTitle(i.topic, catalog);
+  const summary = nonEmpty(i.summary);
+  return summary ?? topicTitle(i.topic, catalog);
 }
 function runEventHref(item: EventItem): string | undefined {
   if (item.entityType !== "automation.run" || !item.entityId) return undefined;

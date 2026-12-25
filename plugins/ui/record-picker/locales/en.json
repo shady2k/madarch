@@ -1,0 +1,10 @@
+{
+  "current": "Go to current record",
+  "empty": "No records",
+  "loading": "Loading…",
+  "next": "Next",
+  "page-info": "{{from}}–{{to}} of {{total}}",
+  "prev": "Previous",
+  "search": "Search records",
+  "views": "View"
+}

@@ -11,6 +11,7 @@ import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -35,6 +36,7 @@ const lookup = createComponentLookup(
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.event-feed", { render: EventFeed, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputRow, framework: "react" }],
