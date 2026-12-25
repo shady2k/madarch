@@ -26,11 +26,12 @@ const EXPECTED_CODE_ONLY_TOKENS = [
   "--shadow-low",
   "--shadow-medium",
 ];
-const EXPECTED_DRAFT_PLUGINS = ["charts"];
+const EXPECTED_DRAFT_PLUGINS: string[] = [];
 const EXPECTED_UNLINKED_PLUGINS = [
   "collection-view",
   "component-inspector",
   "dependency-view",
+  "dropdown-menu",
   "form",
   "icon",
   "language-switcher",
@@ -42,6 +43,7 @@ const EXPECTED_UNLINKED_PLUGINS = [
   "space-switcher",
   "theme-default",
   "toast",
+  "tooltip",
   "view-inspector",
   "view-options",
   "view-selector",
@@ -70,7 +72,7 @@ test("committed Doop snapshot, manifest, and tokens have zero token/binding/revi
   expect(report.components.missingInSnapshot).toEqual([]);
   expect(report.components.revisionMismatches).toEqual([]);
   expect(report.components.revisionWarnings).toEqual([]);
-  expect(report.components.synced.length).toBe(28);
+  expect(report.components.synced.length).toBe(29);
   expect(report.components.draft.map((c) => c.plugin).sort()).toEqual(EXPECTED_DRAFT_PLUGINS);
   expect(report.components.unlinkedPlugins).toEqual(EXPECTED_UNLINKED_PLUGINS);
 });

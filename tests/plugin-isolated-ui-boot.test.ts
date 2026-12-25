@@ -20,7 +20,7 @@ const NATIVE_GLOBALS =
     ",",
   ) as (keyof typeof globalThis)[];
 const NON_COMPONENT_BROWSER = new Set(
-  "interface/web,platform/i18n,renderer/markdown,renderer/mermaid,ui/theme-default"
+  "interface/web,platform/i18n,renderer/markdown,renderer/mermaid,renderer/charts,ui/theme-default"
     .split(",")
     .map((p) => `plugins/${p}`),
 );

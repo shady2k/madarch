@@ -1,4 +1,10 @@
 {
   "chart": "Chart",
-  "no-chart-data-available": "No chart data available."
+  "no-chart-data-available": "No chart data available.",
+  "no-activity-to-draw": "No activity to draw.",
+  "missing-values": "Missing values: {{labels}}",
+  "calendar-summary": "{{title}}: {{total}} events over {{days}} days ({{from}} to {{to}})",
+  "calendar-less": "Less",
+  "calendar-more": "More",
+  "open-link": "Open"
 }

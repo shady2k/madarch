@@ -130,6 +130,7 @@
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-provenance-badge": "workspace:*",
         "@madarch/plugin-release": "workspace:*",
+        "@madarch/plugin-renderer-charts": "workspace:*",
         "@madarch/plugin-renderer-registry": "workspace:*",
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
@@ -1176,6 +1177,12 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
+    "plugins/renderer/charts": {
+      "name": "@madarch/plugin-renderer-charts",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+      },
+    },
     "plugins/renderer/likec4": {
       "name": "@madarch/plugin-likec4",
       "dependencies": {
@@ -2086,6 +2093,8 @@
     "@madarch/plugin-provenance-badge": ["@madarch/plugin-provenance-badge@workspace:plugins/ui/provenance-badge"],
 
     "@madarch/plugin-release": ["@madarch/plugin-release@workspace:plugins/entity/release"],
+
+    "@madarch/plugin-renderer-charts": ["@madarch/plugin-renderer-charts@workspace:plugins/renderer/charts"],
 
     "@madarch/plugin-renderer-registry": ["@madarch/plugin-renderer-registry@workspace:plugins/renderer/registry"],
 
