@@ -116,9 +116,13 @@ export function buildDagPlan(
     producerIds: [id],
   }));
   const full = selected.filter((p) => p.coverage === "full");
-  const gaps = opts.producerIds
-    ? selected.filter((p) => p.coverage === "gaps")
-    : byId.filter((p) => p.coverage === "gaps");
+  const selectedGaps = selected.filter((p) => p.coverage === "gaps");
+  const gaps =
+    opts.producerIds && !opts.kinds
+      ? selectedGaps
+      : selectedGaps.length > 0
+        ? selectedGaps
+        : byId.filter((p) => p.coverage === "gaps");
   const baseKinds = opts.kinds
     ? [...opts.kinds]
     : [
@@ -126,6 +130,7 @@ export function buildDagPlan(
       ].sort();
   const { requested, added } = expandKinds(baseKinds, owners);
   const targetKinds = [...new Set([...requested, ...added])].sort();
+  const excludedByAssignment = new Set<string>();
   const providersByKind = new Map<string, AnyProducer[]>();
   for (const kind of targetKinds) {
     const matched = full.filter((p) => p.produces === "*" || p.produces.includes(kind));
@@ -133,6 +138,7 @@ export function buildDagPlan(
     if (matched.length > 0 && assignedId !== undefined) {
       const assigned = matched.find((p) => p.id === assignedId);
       if (assigned) {
+        for (const candidate of matched) if (candidate.id !== assigned.id) excludedByAssignment.add(candidate.id);
         providersByKind.set(kind, [assigned]);
         continue;
       }
@@ -185,6 +191,9 @@ export function buildDagPlan(
             ? gaps[0]
             : undefined;
       if (p) {
+        if (assignedId !== undefined) {
+          for (const candidate of gaps) if (candidate.id !== p.id) excludedByAssignment.add(candidate.id);
+        }
         usedGapIds.add(p.id);
         rawNodes.push({
           id: `${p.id}:${kind}:${unit}`,
@@ -240,10 +249,11 @@ export function buildDagPlan(
       });
     }
   }
-  // Ensure explicitly selected producers are never silently dropped, without executing coverage mismatches as "*".
+  // Ensure explicitly selected producers are never silently dropped, without executing coverage mismatches or assignment-excluded producers as "*".
   if (opts.producerIds) {
     for (const p of selected) {
       if (!rawNodes.some((n) => n.pluginId === p.id)) {
+        if (excludedByAssignment.has(p.id)) continue;
         const mismatch = Boolean(opts.kinds) && p.produces !== "*" && !targetKinds.some((k) => p.produces.includes(k));
         if (mismatch) {
           diagnostics.push({
@@ -293,9 +303,10 @@ export function buildDagPlan(
     byPlugin.set(n.pluginId, [...(byPlugin.get(n.pluginId) ?? []), n.id]);
   }
   const selectedIds = new Set(selected.map((p) => p.id));
-  const includedProducers = [...selected, ...gaps.filter((p) => usedGapIds.has(p.id) && !selectedIds.has(p.id))].sort(
-    (a, b) => a.id.localeCompare(b.id),
-  );
+  const activeProducerIds = new Set(rawNodes.filter((n) => n.status !== "skipped").map((n) => n.pluginId));
+  const includedProducers = [...selected, ...gaps.filter((p) => usedGapIds.has(p.id) && !selectedIds.has(p.id))]
+    .filter((p) => activeProducerIds.has(p.id) || !excludedByAssignment.has(p.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
   const descriptors = Object.freeze(includedProducers.map((p) => describeProducer(p, active)));
   const prodById = new Map(includedProducers.map((p) => [p.id, p]));
   const nodes = rawNodes.map((n) => {

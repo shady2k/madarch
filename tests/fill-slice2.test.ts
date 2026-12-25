@@ -248,3 +248,245 @@ void test("Ambiguous specialized or gap coverage produces coverage_conflict diag
   });
   assert.equal(badAssignmentPlan.diagnostics.filter((d) => d.code === "coverage_conflict").length, 2);
 });
+
+void test("Kinds with explicit specialized producerIds still fall back to general agent and block without AI", async () => {
+  const calls: string[] = [];
+  const { ops, written } = makeOps(["kind.a", "kind.b"]);
+  const svc = createFillService({
+    ops,
+    producers: [makeSpecializedProducer("spec-a", ["kind.a"], calls), makeGapProducer("agent", calls)],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+
+  const plan = await svc.planAsync(["spec-a"], "ws-1", ["kind.a", "kind.b"]);
+  assert.equal(
+    plan.diagnostics.filter((d) => d.code === "unsupported_kind").length,
+    0,
+    "uncovered kind must use general agent instead of unsupported_kind when producerIds is passed",
+  );
+  const gapNode = plan.nodes.find((n) => n.kind === "kind.b");
+  assert.ok(gapNode && gapNode.pluginId === "agent" && gapNode.reason === "gap" && gapNode.requiresAi === true);
+  assert.ok(plan.blockedByAi, "mixed plan with explicit producerIds must be blocked when AI is unavailable");
+  assert.deepEqual(plan.blockedByAi.nodeIds, [gapNode.id]);
+
+  await assert.rejects(
+    () =>
+      svc.run(
+        {
+          scope: { graphId: "ws-1", subject: "user-1", revision: "1" },
+          source: { kind: "git-repo", path: "/repo" },
+          producers: ["spec-a"],
+          kinds: ["kind.a", "kind.b"],
+        },
+        new AbortController().signal,
+      ),
+    (err: unknown) => err instanceof Error && /agent:kind\.b/.test(err.message) && /CLI\/MCP/.test(err.message),
+  );
+  assert.deepEqual(calls, [], "no producer may run when AI is unavailable");
+  assert.deepEqual(written, [], "no entity may be written when AI is unavailable");
+});
+
+function makeAssignmentAiProducers(calls: string[]): { spec2Ai: FillProducer; specWildcardAi: FillProducer } {
+  const emptyRun = (id: string) => () => {
+    calls.push(id);
+    return Promise.resolve({ producerId: id, commitSha: "abc123", intents: [] });
+  };
+  return {
+    spec2Ai: {
+      id: "spec-2",
+      name: "Specialized AI spec-2",
+      coverage: "full",
+      produces: ["kind.a"],
+      capabilities: ["ai"],
+      requiresAi: true,
+      run: emptyRun("spec-2"),
+    },
+    specWildcardAi: {
+      id: "spec-wild",
+      name: "Wildcard AI spec-wild",
+      coverage: "full",
+      produces: "*",
+      capabilities: ["ai"],
+      requiresAi: true,
+      run: emptyRun("spec-wild"),
+    },
+  };
+}
+
+function assertAssignmentPlan(producers: FillProducer[]) {
+  const plan = buildDagPlan(producers, new Set(["kind.a", "kind.b"]), {
+    producerIds: ["spec-1", "spec-2", "spec-wild"],
+    kinds: ["kind.a"],
+    assignments: { "kind.a": "spec-1" },
+    aiAvailable: false,
+  });
+  assert.equal(plan.diagnostics.filter((d) => d.code === "coverage_conflict").length, 0);
+  assert.equal(
+    plan.nodes.some((n) => n.kind === "*"),
+    false,
+  );
+  assert.deepEqual(
+    plan.nodes.map((n) => n.pluginId),
+    ["spec-1"],
+  );
+  assert.deepEqual(
+    plan.producers.map((pr) => pr.id),
+    ["spec-1"],
+  );
+  assert.equal(plan.blockedByAi, undefined);
+}
+
+void test("Explicit producerIds resolved by assignments do not re-enter plan as executable '*' nodes", async () => {
+  const calls: string[] = [];
+  const { ops, written } = makeOps(["kind.a", "kind.b"]);
+  const spec1 = makeSpecializedProducer("spec-1", ["kind.a"], calls);
+  const { spec2Ai, specWildcardAi } = makeAssignmentAiProducers(calls);
+  const producers = [spec1, spec2Ai, specWildcardAi];
+  const ids = ["spec-1", "spec-2", "spec-wild"];
+  const assignments = { "kind.a": "spec-1" };
+
+  assertAssignmentPlan(producers);
+
+  const svc = createFillService({
+    ops,
+    producers,
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const report = await svc.run(
+    {
+      scope: { graphId: "ws-1", subject: "user-1", revision: "1" },
+      source: { kind: "git-repo", path: "/repo" },
+      producers: ids,
+      kinds: ["kind.a"],
+      assignments,
+    },
+    new AbortController().signal,
+  );
+  assert.equal(report.status, "completed");
+  assert.equal(report.nodesWritten, 1);
+  assert.equal(calls.filter((c) => c.startsWith("spec-1:")).length, 1);
+  assert.equal(calls.filter((c) => c.startsWith("spec-2") || c.startsWith("spec-wild")).length, 0);
+  assert.equal(written.length, 1);
+});
+
+function entityIntent(ref: string, entityKind: string, title: string) {
+  return {
+    intent: "entity" as const,
+    ref,
+    entityKind,
+    fields: { title },
+    evidence: makeEvidence(),
+    validFrom: "2026-12-25T00:00:00.000Z",
+  };
+}
+
+function makeBarrier(timeline: string[]) {
+  let release!: () => void;
+  const bothStarted = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let count = 0;
+  return {
+    bothStarted,
+    enter(id: string) {
+      timeline.push(`start:${id}`);
+      count += 1;
+      if (count === 2) release();
+    },
+  };
+}
+
+function makeChildProducer(timeline: string[]): FillProducer {
+  return {
+    id: "spec-child",
+    name: "Specialized Child",
+    coverage: "full",
+    produces: ["kind.c"],
+    dependsOn: ["spec-a"],
+    run: () => {
+      timeline.push("start:spec-child", "end:spec-child");
+      return Promise.resolve({
+        producerId: "spec-child",
+        commitSha: "abc123",
+        intents: [entityIntent("spec-child:kind.c:1", "kind.c", "C")],
+      });
+    },
+  };
+}
+
+function makeParallelMixedProducers(timeline: string[]): FillProducer[] {
+  const b = makeBarrier(timeline);
+  const specA: FillProducer = {
+    id: "spec-a",
+    name: "Specialized A",
+    coverage: "full",
+    produces: ["kind.a"],
+    run: async () => {
+      b.enter("spec-a");
+      await b.bothStarted;
+      timeline.push("end:spec-a");
+      return { producerId: "spec-a", commitSha: "abc123", intents: [entityIntent("spec-a:kind.a:1", "kind.a", "A")] };
+    },
+  };
+  const agentGap: FillProducer = {
+    id: "agent",
+    name: "Agent",
+    coverage: "gaps",
+    capabilities: ["ai", "graph.read"],
+    requiresAi: true,
+    produces: "*",
+    run: async (input) => {
+      b.enter("agent");
+      await b.bothStarted;
+      timeline.push("end:agent");
+      const kinds = (input as { kinds?: readonly string[] }).kinds ?? [];
+      return {
+        producerId: "agent",
+        commitSha: "abc123",
+        intents: kinds.map((k) => entityIntent(`agent:${k}:1`, k, `${k} by agent`)),
+      };
+    },
+  };
+  return [specA, agentGap, makeChildProducer(timeline)];
+}
+
+void test("Mixed DAG with mock AI runs independent branches in parallel, waits for dependencies, and writes agent result", async () => {
+  const timeline: string[] = [];
+  const { ops, written } = makeOps(["kind.a", "kind.b", "kind.c"]);
+  const mockAi = {
+    isAvailable: () => Promise.resolve(true),
+    open: () => Promise.reject(new Error("should not be called by stub producer")),
+  } as unknown as Ai;
+  const svc = createFillService({
+    ai: mockAi,
+    ops,
+    producers: makeParallelMixedProducers(timeline),
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+
+  const report = await svc.run(
+    {
+      scope: { graphId: "ws-1", subject: "user-1", revision: "1" },
+      source: { kind: "git-repo", path: "/repo" },
+      kinds: ["kind.a", "kind.b", "kind.c"],
+    },
+    new AbortController().signal,
+  );
+  assert.equal(report.status, "completed");
+  assert.equal(report.nodesWritten, 3);
+  assert.equal(written.length, 3);
+  const nodes = report.nodes ?? [];
+  assert.equal(nodes.find((n) => n.pluginId === "spec-a")?.status, "done");
+  assert.equal(nodes.find((n) => n.pluginId === "agent")?.status, "done");
+  assert.equal(nodes.find((n) => n.pluginId === "spec-child")?.status, "done");
+  const firstEnd = Math.min(timeline.indexOf("end:spec-a"), timeline.indexOf("end:agent"));
+  assert.ok(timeline.indexOf("start:spec-a") < firstEnd);
+  assert.ok(timeline.indexOf("start:agent") < firstEnd);
+  assert.ok(timeline.indexOf("end:spec-a") < timeline.indexOf("start:spec-child"));
+});
