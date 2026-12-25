@@ -7,6 +7,15 @@ import { INITIAL, pairingReducer, type FlowAction, type PairingFlowState } from 
 
 export type { PairingFlowState };
 
+const PAIRING_TTL_MS = 5 * 60 * 1000;
+type OpenDetails = {
+  readonly suggestedName?: string;
+  readonly expiresAt?: string;
+  readonly actions?: readonly string[];
+  readonly types?: readonly string[];
+};
+const fallbackExpiry = () => new Date(Date.now() + PAIRING_TTL_MS).toISOString();
+
 const fieldSetter =
   (dispatch: (action: FlowAction) => void, key: "code" | "name") =>
   (value: string): void => {
@@ -48,13 +57,25 @@ async function runReject(
   }
 }
 
-function liveActions(dispatch: (action: FlowAction) => void) {
+function liveActions(context: UiComponentContext, dispatch: (action: FlowAction) => void) {
   return {
     dismiss() {
       dispatch({ type: "rejected" });
     },
-    openCode(code: string) {
-      dispatch({ type: "open", code });
+    openCode(code: string, details?: OpenDetails) {
+      const suggestedName = details?.suggestedName?.trim() ?? "";
+      dispatch({
+        type: "open",
+        code,
+        suggestedName,
+        expiresAt: details?.expiresAt ?? fallbackExpiry(),
+        ...(details?.actions?.length ? { actions: details.actions } : {}),
+        ...(details?.types?.length ? { types: details.types } : {}),
+      });
+      if (!suggestedName)
+        void loadPairingHint(context, code).then((name) => {
+          if (name) dispatch({ type: "hint", code, name });
+        });
     },
     resolve(approved: boolean) {
       dispatch({ type: approved ? "approved" : "rejected" });
@@ -69,7 +90,7 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
       dispatch({ type: "code-error", message: t("pairing-code-required") });
       return;
     }
-    dispatch({ type: "open", code: trimmed });
+    dispatch({ type: "open", code: trimmed, expiresAt: fallbackExpiry() });
     void loadPairingHint(context, trimmed).then((name) => {
       if (name) dispatch({ type: "hint", code: trimmed, name });
     });
@@ -91,7 +112,7 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
   return {
     ...flow,
     open,
-    ...liveActions(dispatch),
+    ...liveActions(context, dispatch),
     approve,
     reject,
     close,

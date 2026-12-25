@@ -6,6 +6,10 @@ export interface PairingFlowState {
   readonly codeError: string | undefined;
   readonly name: string;
   readonly nameError: string | undefined;
+  readonly suggestedName: string;
+  readonly expiresAt: string | undefined;
+  readonly actions: readonly string[];
+  readonly types: readonly string[];
   readonly busy: boolean;
 }
 
@@ -14,7 +18,14 @@ export type FlowAction =
   | { readonly type: "name"; readonly value: string }
   | { readonly type: "code-error"; readonly message: string }
   | { readonly type: "name-error"; readonly message: string }
-  | { readonly type: "open"; readonly code: string }
+  | {
+      readonly type: "open";
+      readonly code: string;
+      readonly suggestedName?: string;
+      readonly expiresAt?: string;
+      readonly actions?: readonly string[];
+      readonly types?: readonly string[];
+    }
   | { readonly type: "hint"; readonly code: string; readonly name: string }
   | { readonly type: "close" }
   | { readonly type: "busy"; readonly busy: boolean }
@@ -28,6 +39,10 @@ export const INITIAL: PairingFlowState = {
   codeError: undefined,
   name: "",
   nameError: undefined,
+  suggestedName: "",
+  expiresAt: undefined,
+  actions: [],
+  types: [],
   busy: false,
 };
 
@@ -47,17 +62,48 @@ const HANDLERS: Handlers = {
   name: (state, action) => clearErrors(state, { name: action.value }),
   "code-error": (state, action) => ({ ...state, codeError: action.message }),
   "name-error": (state, action) => ({ ...state, nameError: action.message }),
-  open: (state, action) =>
-    clearErrors(state, { phase: "confirm", code: action.code, ...(action.code !== state.code ? { name: "" } : {}) }),
+  open: (state, action) => {
+    const suggestedName = (action.suggestedName ?? "").trim();
+    const name = suggestedName || (action.code === state.code ? state.name : "");
+    return clearErrors(state, {
+      phase: "confirm",
+      code: action.code,
+      name,
+      suggestedName,
+      expiresAt: action.expiresAt,
+      actions: action.actions ?? [],
+      types: action.types ?? [],
+    });
+  },
   hint: (state, action) =>
     state.phase === "confirm" && state.code === action.code && !state.name
-      ? { ...state, name: action.name, nameError: undefined }
+      ? { ...state, name: action.name, suggestedName: action.name, nameError: undefined }
       : state,
-  close: (state) => clearErrors(state, { phase: "default" }),
+  close: (state) => clearErrors(state, { phase: "default", busy: false }),
   busy: (state, action) => ({ ...state, busy: action.busy }),
-  approved: (state) => clearErrors(state, { phase: "approved", code: "", name: "", busy: false }),
+  approved: (state) =>
+    clearErrors(state, {
+      phase: "approved",
+      code: "",
+      name: "",
+      suggestedName: "",
+      expiresAt: undefined,
+      actions: [],
+      types: [],
+      busy: false,
+    }),
   failed: (state) => ({ ...state, phase: "error", busy: false }),
-  rejected: (state) => clearErrors(state, { phase: "default", code: "", name: "", busy: false }),
+  rejected: (state) =>
+    clearErrors(state, {
+      phase: "default",
+      code: "",
+      name: "",
+      suggestedName: "",
+      expiresAt: undefined,
+      actions: [],
+      types: [],
+      busy: false,
+    }),
 };
 export function pairingReducer(state: PairingFlowState, action: FlowAction): PairingFlowState {
   const handler = HANDLERS[action.type] as (state: PairingFlowState, action: FlowAction) => PairingFlowState;

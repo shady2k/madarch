@@ -18,7 +18,12 @@ export default function LivePairing({ context }: UiReactComponentProps) {
     if (signal.aborted || !input) return;
     generation.current++;
     setChannel(input.adapter);
-    flow.openCode(input.code);
+    flow.openCode(input.code, {
+      expiresAt: input.expiresAt,
+      ...(input.name ? { suggestedName: input.name } : {}),
+      ...(input.actions ? { actions: input.actions } : {}),
+      ...(input.types ? { types: input.types } : {}),
+    });
   });
   const resolved = useEffectEvent((payload: unknown) => {
     generation.current++;
@@ -47,12 +52,28 @@ export default function LivePairing({ context }: UiReactComponentProps) {
   return <LiveConsent context={context} channel={channel} flow={flow} />;
 }
 
+function textList(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = [...new Set(value.filter((item): item is string => typeof item === "string" && item.length > 0))];
+  return items.length ? items : undefined;
+}
 function pendingRequest(payload: unknown) {
   const input = record(payload);
   if (typeof input?.code !== "string" || typeof input.expiresAt !== "string") return undefined;
   if (!(Date.parse(input.expiresAt) > Date.now()) || (input.adapter !== "cli" && input.adapter !== "mcp"))
     return undefined;
-  return { code: input.code, adapter: input.adapter } as const;
+  const rawName = input.name ?? input.suggestedName;
+  const name = typeof rawName === "string" && rawName.trim() ? rawName.trim() : undefined;
+  const actions = textList(input.actions);
+  const types = textList(input.types);
+  return {
+    code: input.code,
+    adapter: input.adapter,
+    expiresAt: input.expiresAt,
+    ...(name ? { name } : {}),
+    ...(actions ? { actions } : {}),
+    ...(types ? { types } : {}),
+  } as const;
 }
 
 function LiveConsent({

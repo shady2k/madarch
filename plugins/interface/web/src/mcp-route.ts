@@ -68,6 +68,7 @@ const clientGrant = (grant: AuthGrant & { readonly workspaceId: string }, scope:
     revision: scope.revision,
     actions: grant.actions,
     types: grant.types,
+    ...(grant.name ? { name: grant.name } : {}),
     live: () => !signal.aborted && expiry > Date.now(),
   };
 };
