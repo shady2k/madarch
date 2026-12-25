@@ -42,13 +42,28 @@ export function visibleRun({ audit, trigger, safeParams: _safeParams, ...run }: 
     ...(trigger?.kind === "schedule" && { trigger }),
   };
 }
+function nextRun(rule: A.AutomationRule): { nextRunAt?: string } {
+  if (!rule.enabled || !("cron" in rule.trigger)) return {};
+  try {
+    const { cron, timeZone } = rule.trigger;
+    const [nextRunAt] = previewOccurrences(cron, timeZone, 1);
+    return nextRunAt ? { nextRunAt } : {};
+  } catch {
+    return {};
+  }
+}
+function ruleList(store: A.AutomationStore, eventCatalog?: ResolveEventCatalog) {
+  return listOp("automation.rule.list", "List automation rules", AUTO_LOC.ruleList, async (ctx) => {
+    const byTopic = indexEventCatalog(eventCatalog);
+    const rules = await store.listRules(ctx.workspaceId, ctx.signal);
+    return {
+      items: rules.map((rule) => ({ ...withAutostartStatus(rule, eventCatalog, byTopic), ...nextRun(rule) })),
+    };
+  });
+}
 export function reads(store: A.AutomationStore, eventCatalog?: ResolveEventCatalog): readonly O.OperationSpec[] {
   return [
-    listOp("automation.rule.list", "List automation rules", AUTO_LOC.ruleList, async (ctx) => {
-      const byTopic = indexEventCatalog(eventCatalog);
-      const rules = await store.listRules(ctx.workspaceId, ctx.signal);
-      return { items: rules.map((rule) => withAutostartStatus(rule, eventCatalog, byTopic)) };
-    }),
+    ruleList(store, eventCatalog),
     operation(
       "automation.rule.get",
       "Read an automation rule",

@@ -55,6 +55,16 @@ function queueRun(svc: Storage): AutomationStore["queueRun"] {
   };
 }
 
+function finishParams(run: Parameters<AutomationStore["finishRun"]>[0]) {
+  return [
+    run.workspaceId,
+    run.runId,
+    run.finishedAt,
+    run.status,
+    run.error ?? null,
+    JSON.stringify(run.summary ?? null),
+  ];
+}
 function storeQueries(svc: Storage) {
   const query = async (signal: AbortSignal, statement: string, params: readonly unknown[]) => {
     const result = await svc.transaction(signal, (tx) => tx.query(statement, params));
@@ -93,18 +103,7 @@ function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
     queueRun: queueRun(svc),
     claimRun: (ws, id, signal) => transition(signal, SQL.claimRun, ws, id),
     cancelQueuedRun: async (ws, id, at, signal) => Boolean(await transition(signal, SQL.cancelQueuedRun, ws, id, at)),
-    finishRun: async (run, signal) =>
-      Boolean(
-        await transition(
-          signal,
-          SQL.finishRun,
-          run.workspaceId,
-          run.runId,
-          run.finishedAt,
-          run.status,
-          run.error ?? null,
-        ),
-      ),
+    finishRun: async (run, signal) => Boolean(await transition(signal, SQL.finishRun, ...finishParams(run))),
     appendProgress: (ws, id, event, signal) => appendProgress(signal, SQL.appendProgress, ws, id, event),
     listProgress: (ws, id, signal) => records<AutomationProgress>(signal, SQL.listProgress, ws, id),
   };

@@ -55,6 +55,11 @@ type RunTrigger =
   | { readonly kind: "event"; readonly topic: string; readonly eventId: string }
   | { readonly kind: "schedule"; readonly cron: string; readonly timeZone: string; readonly scheduledAt: string };
 
+export interface AutomationRunSummary {
+  readonly records: number;
+  readonly errors: number;
+}
+
 export interface AutomationRun {
   readonly audit?: Audit;
   readonly trigger?: RunTrigger;
@@ -70,6 +75,7 @@ export interface AutomationRun {
   readonly status: "queued" | "running" | AutomationOutcome;
   readonly finishedAt?: string;
   readonly error?: string;
+  readonly summary?: AutomationRunSummary;
   readonly cancelRequested?: boolean;
 }
 

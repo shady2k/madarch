@@ -11,6 +11,7 @@ import {
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 const wait = async (ms: number) => {
   await SharedReact.act(async () => {
@@ -18,7 +19,10 @@ const wait = async (ms: number) => {
   });
 };
 
-void test("list rows localize operations, show manual state, and filter rules by trigger label", async () => {
+const buttonsMatching = (host: HTMLElement, pattern: RegExp) =>
+  [...host.querySelectorAll<HTMLButtonElement>("button")].filter((button) => pattern.test(button.textContent.trim()));
+
+void test("list rows localize operations, show manual state, and filter rules by operation", async () => {
   const manual = makeRule({ manual: true }, "Manual workflow", "manual");
   const invoke = repliesInvoke({
     "automation.rule.list": { items: [manual, makeRule({ topic: "source.changed" })] },
@@ -27,13 +31,15 @@ void test("list rows localize operations, show manual state, and filter rules by
   const host = await mountAutomations(makeContext(["automations"], invoke));
   try {
     assert.doesNotMatch(host.textContent, /fill\.run/);
-    assert.match(host.textContent, /Manual → Run fill/);
-    assert.match(host.textContent, /On event → Run fill/);
+    assert.match(host.textContent, /Manual/);
+    assert.match(host.textContent, /When the source changes/);
+    assert.match(host.textContent, /Never run/);
+    assert.doesNotMatch(host.textContent, /Manual →/);
     assert.match(host.textContent, /Run fill|Запуск заполнения/);
     assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     assert.ok(search);
-    await setInputValue(search, "On event");
+    await setInputValue(search, "source.changed");
     await flush();
     assert.equal(host.querySelectorAll('[role="switch"]').length, 1);
   } finally {
@@ -232,6 +238,218 @@ void test("workflow history shows the localized rule title for runs", async () =
   } finally {
     host.remove();
     installLocalization(previous);
+  }
+});
+async function flushAsync(attempts = 8) {
+  for (let index = 0; index < attempts; index += 1) await flush();
+}
+const ruleWithInput = (input: Record<string, unknown>) => ({
+  ...makeRule({ manual: true }, "Fill from sources", "fill-from-sources"),
+  input,
+});
+type Call = { readonly op: string; readonly input: unknown };
+const runFixture = (): Record<string, unknown> => ({
+  runId: "run-1",
+  ruleId: "fill-from-sources",
+  name: "Fill from sources",
+  status: "running",
+  startedAt: "2026-12-24T12:10:51Z",
+  audit: { actor: { id: "u-1", name: "Alice" }, via: "web" },
+  trigger: { kind: "schedule", cron: "0 9 * * 1-5", timeZone: "Europe/Moscow", scheduledAt: "2026-12-24T06:00:00Z" },
+});
+const progressFixture = [
+  { sequence: 0, at: "2026-12-24T12:10:52Z", kind: "progress", value: { phase: "executing" } },
+  { sequence: 1, at: "2026-12-24T12:12:00Z", kind: "usage", value: { status: "complete", totalTokens: 42 } },
+];
+const fillFixture = () => ({
+  runId: "run-1",
+  status: "partial",
+  outcome: "unknown",
+  commitSha: "abc123",
+  nodesWritten: 12,
+  edgesWritten: 3,
+  skippedKinds: ["diagram"],
+  problems: [{ producerId: "adr", path: "docs/adr.md", message: "Missing owner" }],
+  producers: [
+    {
+      producerId: "adr",
+      mode: "deterministic",
+      coverage: "full",
+      status: "partial",
+      nodes: 12,
+      edges: 3,
+      skippedKinds: ["diagram"],
+      problems: [{ producerId: "adr", path: "docs/adr.md", message: "Missing owner" }],
+      error: "Owner missing",
+    },
+  ],
+  usage: { status: "complete", totalTokens: 42 },
+  startedAt: "2026-12-24T12:10:51Z",
+  finishedAt: "2026-12-24T12:12:00Z",
+});
+function detailsInvoke(getRun: () => Record<string, unknown>, calls: Call[]): UiComponentContext["invoke"] {
+  return (name, input) => {
+    calls.push({ op: name, input });
+    if (name === "automation.rule.list") {
+      const rule = ruleWithInput({
+        source: { repository: "repo", path: "docs", kind: "git-repo", revision: "rev-1" },
+        kinds: ["document", "task"],
+      });
+      return Promise.resolve({ items: [rule] });
+    }
+    if (name === "automation.run.list") return Promise.resolve({ items: [getRun()] });
+    if (name === "automation.run.get") return Promise.resolve({ run: getRun(), progress: progressFixture });
+    if (name === "fill.status") {
+      const fill = fillFixture();
+      return Promise.resolve({ running: true, runs: 1, lastRun: fill, report: fill });
+    }
+    if (name === "automation.run.cancel") return Promise.resolve({ outcome: "committed", value: { id: "run-1" } });
+    return Promise.resolve({ items: [] });
+  };
+}
+void test("run rows and workflow history link to the run details screen", async () => {
+  const run = {
+    runId: "run-1",
+    ruleId: "fill-from-sources",
+    name: "Fill from sources",
+    status: "completed",
+    startedAt: "2026-12-21T11:18:00Z",
+    finishedAt: "2026-12-21T11:19:00Z",
+    summary: { records: 5, errors: 2 },
+  };
+  const invoke = repliesInvoke({
+    "automation.rule.list": { items: [ruleWithInput({})] },
+    "automation.run.list": { items: [run] },
+  });
+  const runs = await mountAutomations(makeContext(["automations"], invoke));
+  try {
+    const tab = runs.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+    assert.ok(tab);
+    await SharedReact.act(() => {
+      tab.click();
+    });
+    await flushAsync();
+    assert.ok(runs.querySelector('a[href="#automations/fill-from-sources/runs/run-1"]'));
+    assert.match(runs.textContent, /00:01:00/);
+    assert.match(runs.textContent, /\+5 records/);
+    assert.match(runs.textContent, /Errors: 2/);
+    assert.match(runs.querySelector('[data-variant="code"]')?.textContent ?? "", /✓/);
+  } finally {
+    runs.remove();
+  }
+  const overview = await mountAutomations(makeContext(["automations", "fill-from-sources"], invoke));
+  try {
+    await flushAsync();
+    assert.match(overview.textContent, /Run history|История запусков/);
+    assert.ok(overview.querySelector('a[href="#automations/fill-from-sources/runs/run-1"]'));
+  } finally {
+    overview.remove();
+  }
+});
+void test("typed run form opens the run details screen after starting", async () => {
+  const calls: Call[] = [];
+  const invoke = repliesInvoke(
+    {
+      "workspace.current": { workspace: { timeZone: "Europe/Moscow" } },
+      "connections.list": { items: [{ id: "s-1", displayName: "Repo", supportsRevision: true }] },
+      "automation.rule.list": { items: [ruleWithInput({ source: { id: "s-1", revision: "main" } })] },
+      "automation.run.list": { items: [] },
+      "automation.run.start": { outcome: "committed", value: { runId: "run-started", ruleId: "fill-from-sources" } },
+    },
+    calls,
+  );
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "run"], invoke));
+  try {
+    await flushAsync();
+    const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]');
+    assert.ok(submit);
+    assert.equal(submit.disabled, false);
+    await SharedReact.act(() => {
+      submit.click();
+    });
+    await flushAsync();
+    assert.ok(calls.some((call) => call.op === "automation.run.start"));
+    assert.equal(location.hash, "#automations/fill-from-sources/runs/run-started");
+  } finally {
+    host.remove();
+    location.hash = "";
+  }
+});
+function assertDetailsText(host: HTMLElement) {
+  assert.match(host.textContent, /Подробности запуска|Run details/);
+  assert.match(host.textContent, /Fill from sources/);
+  assert.match(host.textContent, /Alice · web/);
+  assert.match(host.textContent, /0 9 \* \* 1-5 · Europe\/Moscow/);
+  assert.match(host.textContent, /repo · docs · git-repo · rev-1/);
+  assert.match(host.textContent, /document, task/);
+  assert.match(host.textContent, /Executing|Выполнение/);
+  assert.match(host.textContent, /42/);
+  assert.match(host.textContent, /abc123/);
+  assert.match(host.textContent, /Missing owner/);
+  assert.match(host.textContent, /Owner missing/);
+}
+void test("run details renders status, source, progress and fill report", async () => {
+  let currentRun = runFixture();
+  const calls: Call[] = [];
+  const invoke = detailsInvoke(() => currentRun, calls);
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "runs", "run-1"], invoke));
+  try {
+    await flushAsync();
+    assertDetailsText(host);
+    const cancel = buttonsMatching(host, /Cancel run|Отменить запуск/)[0];
+    assert.ok(cancel);
+    await SharedReact.act(() => {
+      cancel.click();
+    });
+    await flushAsync();
+    assert.ok(
+      calls.some((call) => call.op === "automation.run.cancel" && (call.input as { id?: string }).id === "run-1"),
+    );
+    currentRun = {
+      ...currentRun,
+      status: "failed",
+      error: "Automation progress was not persisted",
+      finishedAt: "2026-12-24T12:12:00Z",
+    };
+    const refresh = buttonsMatching(host, /Refresh|Обновить/)[0];
+    assert.ok(refresh);
+    await SharedReact.act(() => {
+      refresh.click();
+    });
+    await flushAsync();
+    assert.match(host.textContent, /Partially completed|Частично выполнено/);
+    assert.match(host.textContent, /Automation progress was not persisted/);
+    assert.match(host.textContent, /00:01:09/);
+    assert.match(host.textContent, /24\.12\.2026|12\/24\/2026/);
+    assert.equal(buttonsMatching(host, /Cancel run|Отменить запуск/).length, 0);
+  } finally {
+    host.remove();
+  }
+});
+void test("run details reports missing runs and unavailable operations", async () => {
+  const invoke = repliesInvoke({
+    "automation.rule.list": { items: [ruleWithInput({})] },
+    "automation.run.list": { items: [] },
+    "automation.run.get": { run: null },
+  });
+  const missing = await mountAutomations(makeContext(["automations", "fill-from-sources", "runs", "missing"], invoke));
+  try {
+    await flushAsync();
+    assert.match(missing.textContent, /Run not found|Запуск не найден/);
+  } finally {
+    missing.remove();
+  }
+  const unavailable = await mountAutomations(
+    makeContext(["automations", "fill-from-sources", "runs", "run-1"], invoke, [
+      "automation.rule.list",
+      "automation.run.list",
+    ]),
+  );
+  try {
+    await flushAsync();
+    assert.match(unavailable.textContent, /unavailable|недоступны/);
+  } finally {
+    unavailable.remove();
   }
 });
 

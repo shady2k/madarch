@@ -18,7 +18,8 @@ import {
   type Broker,
 } from "./triggers.ts";
 
-export type ExecutionOutcome = AutomationOutcome | { readonly status: AutomationOutcome; readonly error?: string };
+type Result = Pick<AutomationRun, "error" | "summary"> & { readonly status: AutomationOutcome };
+export type ExecutionOutcome = AutomationOutcome | Result;
 export type Execute = (
   rule: AutomationRule,
   run: AutomationRun,
@@ -75,9 +76,9 @@ const errorMessage = (error: unknown): string | undefined => {
   const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
   return message || undefined;
 };
-const normalizeOutcome = (outcome: ExecutionOutcome): { status: AutomationOutcome; error?: string } =>
+const normalizeOutcome = (outcome: ExecutionOutcome): Result =>
   typeof outcome === "string" ? { status: outcome } : outcome;
-const catchOutcome = (error: unknown, stop: AbortController): { status: AutomationOutcome; error?: string } => {
+const catchOutcome = (error: unknown, stop: AbortController): Result => {
   if (stop.signal.aborted) return { status: "cancelled" };
   const message = errorMessage(error);
   return message ? { status: "failed", error: message } : { status: "failed" };
@@ -88,7 +89,7 @@ async function executeClaim(
   job: Delivery,
   signal: AbortSignal,
   stop: AbortController,
-): Promise<{ status: AutomationOutcome; error?: string }> {
+): Promise<Result> {
   const execute = w.execute;
   if (!execute) return { status: "skipped" };
   const { store } = w.broker;
@@ -118,9 +119,15 @@ async function executeClaim(
 }
 
 function finish({ broker, context }: Worker, run: AutomationRun, outcome: ExecutionOutcome) {
-  const { status, error } = normalizeOutcome(outcome);
+  const { status, error, summary } = normalizeOutcome(outcome);
   return broker.store.finishRun(
-    { ...run, status, ...(error !== undefined ? { error } : {}), finishedAt: new Date().toISOString() },
+    {
+      ...run,
+      status,
+      ...(error !== undefined ? { error } : {}),
+      ...(summary !== undefined ? { summary } : {}),
+      finishedAt: new Date().toISOString(),
+    },
     context.signal,
   );
 }

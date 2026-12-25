@@ -106,6 +106,24 @@ async function recordUsage(result: unknown, report: (event: Omit<AutomationProgr
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
 }
 
+async function summarizeFill(
+  status: ReturnType<typeof statusOf>,
+  result: unknown,
+  report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
+) {
+  try {
+    await recordUsage(result, report);
+  } catch {
+    // Preserve the confirmed operation outcome when usage persistence fails.
+  }
+  const fill = (
+    result as { value?: { nodesWritten?: number; edgesWritten?: number; problems?: readonly unknown[] } } | null
+  )?.value;
+  return typeof fill?.nodesWritten === "number" && typeof fill.edgesWritten === "number"
+    ? { status, summary: { records: fill.nodesWritten + fill.edgesWritten, errors: fill.problems?.length ?? 0 } }
+    : status;
+}
+
 export async function invokeRule(
   scoped: ScopedOperations,
   authority: RuleAuthority,
@@ -116,31 +134,25 @@ export async function invokeRule(
   fillProgress?: Map<string, (event: unknown) => Promise<void>>,
 ) {
   const revoked = new AbortController();
+  const tracking = rule.operation === "fill.run" ? fillProgress : undefined;
   let result: unknown;
-  if (rule.operation === "fill.run" && fillProgress)
-    fillProgress.set(authority.runId, (ev) => report({ at: new Date().toISOString(), kind: "progress", value: ev }));
+  if (tracking)
+    tracking.set(authority.runId, (ev) => report({ at: new Date().toISOString(), kind: "progress", value: ev }));
   try {
     result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
   } catch (error) {
-    if (rule.operation === "fill.run" && fillProgress) fillProgress.delete(authority.runId);
+    tracking?.delete(authority.runId);
     return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
       operation: rule.operation,
       input: rule.input,
       ...(fillSource ? { fillSource } : {}),
     });
   }
-  if (rule.operation === "fill.run" && fillProgress) fillProgress.delete(authority.runId);
+  tracking?.delete(authority.runId);
   const outcome = statusOf(result, revoked.signal.aborted, signal.aborted);
-  if (rule.operation === "fill.run") {
-    try {
-      await recordUsage(result, report);
-    } catch {
-      // Preserve the confirmed operation outcome when usage persistence fails.
-    }
-  }
-  return outcome;
+  return rule.operation === "fill.run" ? await summarizeFill(outcome, result, report) : outcome;
 }
 function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {
   return (context) => {

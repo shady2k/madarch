@@ -20,7 +20,7 @@ import {
   type Row,
 } from "./rows.tsx";
 import { RunDetails } from "./run-details.tsx";
-import { buildRunsView } from "./table-view.ts";
+import { useRunsView } from "./table-view.ts";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
 type Mode = "overview" | "run" | "settings" | "details";
@@ -39,6 +39,7 @@ function History({ ctx, b, page, id }: ViewProps) {
     const runId = fText(row, b.runFields?.id);
     void page.invoke(b.operations?.run?.cancel, { id: runId }, true, cancelRunError(b, runId));
   };
+  const view = useRunsView(ctx, b, page, runs, cancel);
   return (
     <Card
       title={t("history")}
@@ -47,7 +48,7 @@ function History({ ctx, b, page, id }: ViewProps) {
         !runs.length ? (
           <EmptyState context={ctx} tab="runs" filtered={false} reset={() => undefined} />
         ) : (
-          <CollectionView {...buildRunsView(ctx, b, page, runs, cancel)} />
+          <CollectionView {...view} />
         )
       }
     />

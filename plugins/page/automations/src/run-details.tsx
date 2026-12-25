@@ -9,7 +9,7 @@ import {
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { attentionVariants, formatDate } from "./table-view.ts";
+import { durationText, formatDate } from "./table-view.ts";
 import { available, fText, isCancellable, runStatusOf, statusText, type Bindings, type Row } from "./rows.tsx";
 import type { Page } from "./model.ts";
 
@@ -102,10 +102,13 @@ function progressItems(progress: readonly Row[]): readonly DefinitionItem[] {
   ];
 }
 function runFacts(b: Bindings, rule: Row | undefined, run: Row): readonly DefinitionItem[] {
-  const started = fText(run, b.runFields?.startedAt ?? "startedAt");
-  const finished = fText(run, b.runFields?.finishedAt ?? "finishedAt");
+  const started = fText(run, b.runFields?.startedAt);
+  const finished = fText(run, b.runFields?.finishedAt);
+  const error = fText(run, b.runFields?.error);
   return [
-    { id: "started", label: t("started"), value: started ? dateText(started) : "—" },
+    ...(error ? [{ id: "error", label: t("error-reason"), value: error }] : []),
+    { id: "duration", label: t("duration"), value: durationText(started, finished) },
+    { id: "started", label: t("started"), value: dateText(started) },
     { id: "finished", label: t("finished"), value: finished ? dateText(finished) : t("in-progress") },
     { id: "initiator", label: t("initiator"), value: actorText(run) },
     { id: "trigger", label: t("trigger"), value: triggerText(b, run) },
@@ -287,7 +290,7 @@ function runMetaItems(
   const Badge = ctx.component<UiBadgeProps>("ui.badge");
   const rawStatus = runStatusOf(b, run);
   const status = statusText(b, rawStatus);
-  const variant = attentionVariants(b)[status.toLowerCase()] === "attention" ? "attention" : "neutral";
+  const variant = b.runStatus?.variants?.[rawStatus] ?? "neutral";
   return [
     {
       id: "status",
