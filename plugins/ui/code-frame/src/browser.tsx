@@ -4,7 +4,9 @@ import {
   type UiCodeFrameLine,
   type UiCodeFrameLineTone,
   type UiCodeFrameProps,
+  type UiComponentContext,
   type UiReactComponentProps,
+  type UiSyntaxTokenProps,
 } from "@madarch/contract-ui";
 
 type NormalizedLine = {
@@ -37,10 +39,22 @@ function normalizeLines(raw: UiCodeFrameProps, start: number): NormalizedLine[] 
     .map((text, index) => normalizeLine(text, index, start));
 }
 
+function lineValue(line: NormalizedLine): ReactNode {
+  return (line.content as ReactNode) ?? line.text ?? "";
+}
+
+function lineToken(context: UiComponentContext, value: ReactNode): ReactNode {
+  if (!context.hasReactComponent?.("ui.syntax-token")) return value;
+  const SyntaxToken = context.component<UiSyntaxTokenProps>("ui.syntax-token");
+  return <SyntaxToken kind="plain">{value}</SyntaxToken>;
+}
+
 function LineRows({
+  context,
   lines,
   lineNumbers,
 }: {
+  readonly context: UiComponentContext;
   readonly lines: readonly NormalizedLine[];
   readonly lineNumbers: boolean;
 }): ReactElement {
@@ -60,9 +74,7 @@ function LineRows({
               {line.number}
             </span>
           ) : null}
-          <span className="ui-code-frame-content min-w-0 whitespace-pre">
-            {(line.content as ReactNode) ?? line.text ?? ""}
-          </span>
+          <span className="ui-code-frame-content min-w-0 whitespace-pre">{lineToken(context, lineValue(line))}</span>
         </span>
       ))}
     </code>
@@ -83,11 +95,16 @@ function frameHeader(raw: UiCodeFrameProps): ReactElement | null {
   );
 }
 
-function frameBody(raw: UiCodeFrameProps, lines: readonly NormalizedLine[], children: ReactNode): ReactElement {
+function frameBody(
+  raw: UiCodeFrameProps,
+  context: UiComponentContext,
+  lines: readonly NormalizedLine[],
+  children: ReactNode,
+): ReactElement {
   if (lines.length > 0)
     return (
       <pre className={BODY_CLASS}>
-        <LineRows lines={lines} lineNumbers={raw.lineNumbers ?? true} />
+        <LineRows context={context} lines={lines} lineNumbers={raw.lineNumbers ?? true} />
       </pre>
     );
   return <div className={BODY_CLASS}>{children}</div>;
@@ -125,7 +142,7 @@ export default function CodeFrameComponent({ context, props }: UiReactComponentP
   return (
     <div {...domProps(raw)} data-language={raw.language} className={frameClassName(raw)}>
       {frameHeader(raw)}
-      {frameBody(raw, lines, children)}
+      {frameBody(raw, context, lines, children)}
     </div>
   );
 }

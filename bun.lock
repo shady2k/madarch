@@ -1506,6 +1506,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
+        "marked": "16.4.1",
         "react": "19.3.0",
       },
     },
@@ -2248,6 +2249,8 @@
     "@madarch/plugin-ui-collection-view": ["@madarch/plugin-ui-collection-view@workspace:plugins/ui/collection-view"],
 
     "@madarch/plugin-ui-component-inspector": ["@madarch/plugin-ui-component-inspector@workspace:plugins/ui/component-inspector"],
+
+    "@madarch/plugin-ui-copy-key": ["@madarch/plugin-ui-copy-key@workspace:plugins/ui/copy-key"],
 
     "@madarch/plugin-ui-definition-list": ["@madarch/plugin-ui-definition-list@workspace:plugins/ui/definition-list"],
 

@@ -6,6 +6,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDisclosureProps,
+  type UiMetadataLineProps,
   type UiObjectBinding,
   type UiBadgeProps,
   type UiObjectModel,
@@ -65,7 +66,7 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
-function renderHeaderMetadata(
+function metadataContent(
   context: UiComponentContext,
   binding: UiObjectBinding,
   model: UiObjectModel,
@@ -91,6 +92,18 @@ function renderHeaderMetadata(
       {trBadge}
     </>
   );
+}
+
+function renderHeaderMetadata(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  model: UiObjectModel,
+  actions?: ObjectEditActions,
+): ReactNode {
+  const content = metadataContent(context, binding, model, actions);
+  if (!content || !context.hasReactComponent?.("ui.metadata-line")) return content;
+  const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
+  return <MetadataLine>{content}</MetadataLine>;
 }
 
 export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {

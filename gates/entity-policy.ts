@@ -205,9 +205,16 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
       `${ui},packages/contracts/i18n`,
       react,
     ],
-    ...COMPOSITE_UI_PLUGINS.map(
+    ...COMPOSITE_UI_PLUGINS.filter(([d]) => d !== "inline-content").map(
       ([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const,
     ),
+    [
+      "plugins/ui/inline-content",
+      "@madarch/plugin-ui-inline-content",
+      "createInlineContent,inlineContentUi",
+      ui,
+      { marked: "16.4.1", ...react },
+    ],
   ] as const;
 }
 

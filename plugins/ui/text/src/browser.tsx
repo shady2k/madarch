@@ -1,5 +1,11 @@
 import { createElement, type ReactElement, type ReactNode } from "react";
-import { cn, type UiReactComponentProps, type UiSpace, type UiSpaceAround, type UiTextProps } from "@madarch/contract-ui";
+import {
+  cn,
+  type UiReactComponentProps,
+  type UiSpace,
+  type UiSpaceAround,
+  type UiTextProps,
+} from "@madarch/contract-ui";
 
 const SIZE_CLASS = { body: "text-body", small: "text-small", meta: "text-meta" } as const;
 

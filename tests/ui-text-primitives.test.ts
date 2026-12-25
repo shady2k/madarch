@@ -150,7 +150,7 @@ void test("ui.inline-content parses inline markup and honors tag and size", asyn
       [...root.querySelectorAll("em")].map((node) => node.textContent),
       ["em", "alt"],
     );
-    assert.match(root.textContent ?? "", /keep ui_component_id/);
+    assert.match(root.textContent, /keep ui_component_id/);
   } finally {
     await view.cleanup();
   }
