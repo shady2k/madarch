@@ -100,13 +100,12 @@ async function resolveRequiredOwners(
   const kindByPrefix = new Map([...s.catalog.writable.entries()].map(([k, pf]) => [pf, k]));
   const owners: Record<string, string> = {};
   const hasWildcard = !requestedKinds && producers.some((p) => p.produces === "*");
-  const baseKinds = new Set(
-    requestedKinds ??
-      (hasWildcard
-        ? [...s.catalog.writable.keys()]
-        : producers.flatMap((p) => (p.produces === "*" ? [] : [...p.produces]))),
+  const producedKinds = new Set(
+    producers.flatMap((p) => (p.produces === "*" ? [...s.catalog.writable.keys()] : [...p.produces])),
   );
-  const queue = [...baseKinds];
+  const queue = hasWildcard
+    ? [...s.catalog.writable.keys()]
+    : [...new Set(requestedKinds ?? producers.flatMap((p) => (p.produces === "*" ? [] : [...p.produces])))];
   const visited = new Set<string>();
   while (queue.length > 0) {
     const kind = queue.shift()!;
@@ -117,13 +116,12 @@ async function resolveRequiredOwners(
     const sc = await loadSchema(s, prefix);
     const target = sc?.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) ? sc.keyEdge.target : undefined;
     const ownerKind = target ? kindByPrefix.get(target) : undefined;
-    // An optional owner required for fill joins the plan only when explicitly requested or already produced by the selected set;
-    // otherwise the executor may resolve an existing owner or report a missing owner.
+    // A requiredForFill owner is a plan step only when a selected producer can create it;
+    // otherwise the executor resolves an existing owner or reports a missing one without a write.
     const requiredOwner =
       sc?.keyEdge &&
       ownerKind &&
-      (!sc.keyEdge.optional ||
-        (sc.keyEdge.requiredForFill && (requestedKinds !== undefined || baseKinds.has(ownerKind))));
+      (!sc.keyEdge.optional || (sc.keyEdge.requiredForFill && producedKinds.has(ownerKind)));
     if (requiredOwner && ownerKind) {
       owners[kind] = ownerKind;
       if (!visited.has(ownerKind)) queue.push(ownerKind);

@@ -352,7 +352,7 @@ void test("fill kinds=[table] with db-schema only and no repository reports miss
       }),
     )) as {
       outcome: string;
-      value: { status: string; problems: unknown[]; diagnostics?: unknown[] };
+      value: { status: string; problems: Array<{ message: string }>; diagnostics?: unknown[] };
     };
     const items = await graphItems(k);
     assert.ok(
@@ -361,15 +361,15 @@ void test("fill kinds=[table] with db-schema only and no repository reports miss
     );
     assert.notEqual(res.value.status, "completed");
     assert.ok(
-      res.value.problems.length > 0 || (res.value.diagnostics ?? []).length > 0,
-      `expected honest diagnostic: ${JSON.stringify(res)}`,
+      res.value.problems.some((p) => p.message.includes(`Missing owner for ${databaseKind}`)),
+      `expected honest missing owner diagnostic: ${JSON.stringify(res)}`,
     );
   } finally {
     await k.stop();
     fx.cleanup();
   }
 });
-void test("fill kinds=[table] with an existing repository attaches database and table to it", async () => {
+void test("fill kinds=[table] with db-schema only and an existing repository attaches database and table to it", async () => {
   const fx = makeSchemaFixture("schema-ready-repo");
   const k = makeK();
   await k.start();
@@ -380,7 +380,7 @@ void test("fill kinds=[table] with an existing repository attaches database and 
     const res = (await k.use(operations, (o) =>
       o.invoke("fill.run", {
         source: { kind: "git-repo", path: fx.dir },
-        producers: ["repo", "db-schema"],
+        producers: ["db-schema"],
         kinds: [tableKind],
         requestId: "db-ready-repo",
       }),
