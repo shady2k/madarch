@@ -1,0 +1,21 @@
+{
+  "name": "@madarch/plugin-rule-check",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "rule-check",
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

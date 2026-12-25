@@ -6,6 +6,7 @@ import type { OperationDescriptor } from "../packages/contracts/operations/src/i
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-management/src/index.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -34,7 +35,6 @@ const RU_ORDER = [
   ["area:code", "Код"],
   ["area:data", "Данные"],
   ["area:infrastructure", "Инфраструктура"],
-  ["area:other", "Прочее"],
 ] as const;
 const EN_ORDER = [
   ["area:tasks", "Tasks"],
@@ -49,6 +49,9 @@ function makeSlots() {
     { ...react, url: "/ui/2.js", componentId: "ui.badge", render: BadgePlugin },
     { ...react, url: "/ui/3.js", componentId: "ui.icon", render: IconPlugin },
     { ...react, url: "/ui/4.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/navigation.js", componentId: "ui.navigation", render: NavigationUi },
+    { ...react, url: "/ui/navigation-heading.js", componentId: "ui.navigation-heading", render: NavigationUi },
+    { ...react, url: "/ui/project-navigation.js", componentId: "ui.project-navigation", render: NavigationUi },
   ]);
 }
 
@@ -64,11 +67,28 @@ const catalogPages = (catalog: unknown = PM.views.catalog) => [
   },
 ];
 
+function routeFixture(ops: readonly OperationDescriptor[], counts: Readonly<Record<string, number>>) {
+  const queryList = { ...makeOp("fixture-query.list", "Internal", "Queries"), entityKind: "fixture.query" };
+  const queryRows = {
+    name: "fixture-query.rows",
+    owner: "fixture-query",
+    description: "Rows",
+    entityKind: "fixture.query",
+    objectRole: "rows",
+  } as const;
+  const allOps = [...ops, queryList, queryRows, { name: "graph.counts", owner: "graph", description: "Counts" }];
+  const items = ops
+    .filter(({ name }) => name !== "unrouted.list")
+    .map(({ name }) => ({ id: name, sourceOperation: name }));
+  const invoke = (op: string) => Promise.resolve(op === "graph.counts" ? counts : { items });
+  return { allOps, invoke };
+}
+
 async function mountSidebar(
   ops: readonly OperationDescriptor[],
   lang: "ru" | "en",
   props: Record<string, unknown> = {},
-  counts: Readonly<Record<string, number>> = {},
+  counts: Readonly<Record<string, number>> = Object.fromEntries(ops.map((op) => [op.name, 1])),
   pages = catalogPages(),
 ) {
   const prev = localization();
@@ -78,8 +98,7 @@ async function mountSidebar(
   await bootLocalization({});
   document.documentElement.lang = lang;
   const slots = makeSlots();
-  const allOps = [...ops, { name: "graph.counts", owner: "graph", description: "Counts" }];
-  const invoke = (op: string) => Promise.resolve(op === "graph.counts" ? counts : { items: [] });
+  const { allOps, invoke } = routeFixture(ops, counts);
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = await slots.renderComponent(
@@ -115,6 +134,8 @@ const RU_COUNTS: Readonly<Record<string, number>> = Object.fromEntries(
   (
     [
       ["task", 3],
+      ["milestone", 0],
+      ["custom-widget", 0],
       ["requirement", 4],
       ["adr", 2],
       ["person", 1],
@@ -145,7 +166,7 @@ void test("nav.sidebar groups Russian entities by area instead of Entities", asy
     const taskLinks = [...(taskSection?.querySelectorAll("a.nav-link") ?? [])].map((a) =>
       a.querySelector("span")?.textContent.trim(),
     );
-    assert.deepEqual(taskLinks, ["Вехи", "Задачи"]);
+    assert.deepEqual(taskLinks, ["Задачи"]);
     const facet = (key: string) =>
       mounted.el.querySelector(`section[data-space="${key}"] .nav-count`)?.getAttribute("data-variant");
     for (const [area, expected] of RU_FACETS) assert.equal(facet(area), expected);
@@ -161,7 +182,7 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
     makeOp("software-system.list", "Entities", "Software systems"),
     makeOp("state-event.list", "Entities", "State events"),
   ];
-  const mounted = await mountSidebar(ops, "en");
+  const mounted = await mountSidebar(ops, "en", {}, { "task.list": 1, "adr.list": 1, "state-event.list": 1 });
   try {
     const sections = readSections(mounted.el);
     assert.deepEqual(
@@ -169,7 +190,9 @@ void test("nav.sidebar groups English entities, omits empty areas, and toggles i
       EN_ORDER.map(([k, l]) => [k, l]),
     );
     assert.equal(mounted.el.textContent.includes("Entities"), false);
-    assert.ok(sections.find(({ key }) => key === "area:architecture")?.items.includes("#collection/state-event.list"));
+    assert.ok(
+      sections.find(({ key }) => key === "area:architecture")?.items.includes("#object/fixture.query/state-event.list"),
+    );
     const btn = mounted.el.querySelector<HTMLButtonElement>('section[data-space="area:tasks"] button.nav-group');
     const list = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:tasks"] ul');
     const rndList = mounted.el.querySelector<HTMLUListElement>('section[data-space="area:rnd"] ul');
@@ -202,30 +225,32 @@ async function assertSelected(
 
 void test("nav.sidebar keeps custom spaces distinct from colliding area keys", async () => {
   const fileOp = makeOp("file.list", "Entities", "Files");
-  const customOp = makeOp("custom.code", "code", "Snippets");
+  const customOp = makeOp("custom-code.list", "code", "Snippets");
   const all = [
-    ["area:code", "Код", ["#collection/file.list"]],
-    ["space:code", "code", ["#collection/custom.code"]],
+    ["area:code", "Код", ["#object/fixture.query/file.list"]],
+    ["space:code", "code", ["#object/fixture.query/custom-code.list"]],
   ] as const;
   await assertSelected([customOp, fileOp], undefined, all);
   await assertSelected([fileOp, customOp], undefined, all);
-  await assertSelected([fileOp, customOp], "code", [["space:code", "code", ["#collection/custom.code"]]]);
-  await assertSelected([fileOp, customOp], "area:code", [["area:code", "Код", ["#collection/file.list"]]]);
-  await assertSelected([fileOp, customOp], "Entities", [["area:code", "Код", ["#collection/file.list"]]]);
+  await assertSelected([fileOp, customOp], "code", [
+    ["space:code", "code", ["#object/fixture.query/custom-code.list"]],
+  ]);
+  await assertSelected([fileOp, customOp], "area:code", [["area:code", "Код", ["#object/fixture.query/file.list"]]]);
+  await assertSelected([fileOp, customOp], "Entities", [["area:code", "Код", ["#object/fixture.query/file.list"]]]);
   const mixed = [
     makeOp("task.list", "Сущности", "Задачи"),
-    makeOp("fixture.entities", "Core", "Entities"),
+    makeOp("fixture-entities.list", "Core", "Entities"),
     makeOp("docs.list", "Docs", "Guides"),
   ];
-  await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
-  await assertSelected(mixed, "Core", [["space:Core", "Core", ["#collection/fixture.entities"]]]);
-  await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#collection/task.list"]]]);
+  await assertSelected(mixed, "Сущности", [["area:tasks", "Задачи", ["#object/fixture.query/task.list"]]]);
+  await assertSelected(mixed, "Core", [["space:Core", "Core", ["#object/fixture.query/fixture-entities.list"]]]);
+  await assertSelected(mixed, "tasks", [["area:tasks", "Задачи", ["#object/fixture.query/task.list"]]]);
   const p = PM.views.catalog.presentation;
   const custom = catalogPages({
     ...PM.views.catalog,
     presentation: { ...p, locales: { ...p.locales, ru: { ...p.locales.ru, "catalog-area-rnd": "Исследования" } } },
   });
-  const ov = await mountSidebar([makeOp("adr.list", "Сущности", "ADR")], "ru", {}, {}, custom);
+  const ov = await mountSidebar([makeOp("adr.list", "Сущности", "ADR")], "ru", {}, { "adr.list": 1 }, custom);
   try {
     assert.deepEqual(
       readSections(ov.el).map((s) => [s.key, s.label]),
@@ -233,5 +258,65 @@ void test("nav.sidebar keeps custom spaces distinct from colliding area keys", a
     );
   } finally {
     ov.restore();
+  }
+});
+
+void test("nav.sidebar hides zero page count badge on top page links", async () => {
+  const ops = [makeOp("doc.list", "Docs", "Documents")];
+  const pages = [
+    {
+      pageId: "docs",
+      href: "#docs",
+      page: {
+        id: "docs",
+        title: "Documents",
+        route: { prefix: "docs" },
+        nav: { icon: "file-text", section: "top" as const },
+        nodes: [
+          {
+            componentId: "view.docs",
+            instanceId: "docs-view",
+            props: { catalog: { collections: { "doc.list": { navigation: { pageId: "docs" } } } } },
+          },
+        ],
+      },
+    },
+  ];
+  const zero = await mountSidebar(ops, "en", {}, { "doc.list": 0 }, pages);
+  try {
+    const link = zero.el.querySelector('a[href="#docs"]');
+    assert.ok(link);
+    assert.equal(link.querySelector(".nav-count"), null);
+  } finally {
+    zero.restore();
+  }
+  const positive = await mountSidebar(ops, "en", {}, { "doc.list": 2 }, pages);
+  try {
+    const link = positive.el.querySelector('a[href="#docs"]');
+    assert.ok(link);
+    assert.equal(link.querySelector(".nav-count")?.textContent, "2");
+  } finally {
+    positive.restore();
+  }
+});
+
+void test("an explicitly pinned zero-count type stays visible without a badge", async () => {
+  const key = "madarch.sidebar.pins";
+  localStorage.setItem(key, JSON.stringify(["milestone.list", "unrouted.list"]));
+  const mounted = await mountSidebar(
+    [makeOp("milestone.list", "Entities", "Milestones"), makeOp("unrouted.list", "Internal", "Unrouted")],
+    "en",
+    {},
+    { "milestone.list": 0, "unrouted.list": 2 },
+  );
+  try {
+    const row = mounted.el.querySelector("section[data-space] a.nav-link");
+    assert.equal(row?.textContent.trim(), "Milestones");
+    assert.equal(row.querySelector(".nav-count"), null);
+    assert.equal(mounted.el.querySelector('section[data-space="space:Internal"]'), null);
+    assert.equal(mounted.el.querySelectorAll("section[data-space] a.nav-link").length, 1);
+  } finally {
+    localStorage.removeItem(key);
+    mounted.restore();
   }
 });

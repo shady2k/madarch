@@ -1,0 +1,20 @@
+{
+  "entity.created.title": "Created",
+  "entity.created.description": "A graph entity node was created",
+  "entity.updated.title": "Updated",
+  "entity.updated.description": "A graph entity node was updated",
+  "entity.deleted.title": "Deleted",
+  "entity.deleted.description": "A graph entity node was retracted",
+  "relation.created.title": "Relation added",
+  "relation.created.description": "A graph relation edge was created",
+  "relation.updated.title": "Relation order updated",
+  "relation.updated.description": "Ordered graph relations were reordered",
+  "relation.deleted.title": "Relation removed",
+  "relation.deleted.description": "A graph relation edge was retracted",
+  "graph.supported.title": "Fact recorded",
+  "graph.supported.description": "A supporting graph fact was recorded",
+  "graph.revoked.title": "Fact retracted",
+  "graph.revoked.description": "A supporting graph fact was retracted",
+  "fill.chunk.completed.title": "Fill batch completed",
+  "fill.chunk.completed.description": "A fill batch was committed"
+}

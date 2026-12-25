@@ -1,0 +1,16 @@
+{
+  "name": "@madarch/plugin-renderer-charts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "d3-hierarchy": "3.1.3",
+    "d3-shape": "3.2.1"
+  },
+  "madarch": {
+    "id": "renderer-charts"
+  }
+}

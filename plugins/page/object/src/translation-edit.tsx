@@ -4,6 +4,7 @@ import type {
   UiButtonProps,
   UiComponentContext,
   UiFieldLabelProps,
+  UiFormActionsProps,
   UiFormProps,
   UiInputProps,
   UiTextareaProps,
@@ -90,6 +91,18 @@ function TranslationFieldRow(p: {
   );
 }
 
+function SaveTranslationActions({ context, busy }: { readonly context: UiComponentContext; readonly busy: boolean }) {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" variant="outline" size="default" fit disabled={busy}>
+        {busy ? t("saving") : t("save-translation")}
+      </Button>
+    </Actions>
+  );
+}
+
 function TranslationFormBody(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
@@ -99,7 +112,6 @@ function TranslationFormBody(p: {
   const s = useTranslationDraft(p.context, p.loaded, p.fields, p.onSaved);
   const Form = p.context.component<UiFormProps>("ui.form");
   const Alert = p.context.component<UiAlertProps>("ui.alert");
-  const Button = p.context.component<UiButtonProps>("ui.button");
   const onSubmit = (e: { readonly preventDefault: () => void }) => {
     e.preventDefault();
     if (!s.busy) void s.submit();
@@ -121,9 +133,7 @@ function TranslationFormBody(p: {
               }}
             />
           ))}
-          <Button type="submit" variant="outline" size="default" fit disabled={s.busy}>
-            {s.busy ? t("saving") : t("save-translation")}
-          </Button>
+          <SaveTranslationActions context={p.context} busy={s.busy} />
         </div>
       </Form>
     </div>
@@ -134,15 +144,13 @@ export function TranslationEditForm(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
   readonly onSaved: () => void;
+  readonly plain?: boolean;
 }): ReactElement | null {
   const targetLang = p.loaded.translation.targetLang;
   const fields = editableTranslationFields(p.loaded);
   if (!targetLang || !fields.length) return null;
+  const body = <TranslationFormBody context={p.context} loaded={p.loaded} fields={fields} onSaved={p.onSaved} />;
+  if (p.plain) return body;
   const Card = p.context.component("ui.card");
-  return (
-    <Card
-      title={t("edit-translation", { lang: targetLang })}
-      content={<TranslationFormBody context={p.context} loaded={p.loaded} fields={fields} onSaved={p.onSaved} />}
-    />
-  );
+  return <Card title={t("edit-translation", { lang: targetLang })} content={body} />;
 }

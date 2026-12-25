@@ -10,6 +10,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { translateNavPages } from "../plugins/interface/web/src/translate-operations.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -19,6 +20,8 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import DropdownMenuPlugin from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import TooltipPlugin from "../plugins/ui/tooltip/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
@@ -65,7 +68,12 @@ const WIDGETS = Object.entries({
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
   "nav.sidebar": SidebarPlugin,
+  "ui.navigation": NavigationUi,
+  "ui.navigation-heading": NavigationUi,
+  "ui.project-navigation": NavigationUi,
   "ui.sheet": SheetPlugin,
+  "ui.dropdown-menu": DropdownMenuPlugin,
+  "ui.tooltip": TooltipPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
   "ui.form": FormPlugin,

@@ -2,26 +2,30 @@ import type { ReactElement } from "react";
 import {
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiViewDescriptionProps,
   type UiViewInspectorProps,
   type UiViewSelectorProps,
   type UiViewToolsProps,
+  type UiViewToolPanel,
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { SaveAsBar } from "./save-bar.tsx";
 
-export type ToolPanel = "filters" | "sort" | "columns" | "view" | null;
+export type ToolPanel = UiViewToolPanel | null;
 
 export function InspectorSlot(p: {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
+  readonly section: "columns" | "view";
   readonly onPreview: (patch: Partial<ViewSpec>) => void;
   readonly onClose: () => void;
 }): ReactElement {
   const ViewInspector = p.context.component<UiViewInspectorProps>("ui.view-inspector");
   return (
     <ViewInspector
+      section={p.section}
       fields={p.raw.fields}
       visibleColumns={p.columns}
       display={p.settings.display ?? "table"}
@@ -62,13 +66,31 @@ function ToolsRow(p: {
       activePanel={p.panel}
       hasFilters={p.settings.filter !== undefined}
       hasSort={p.settings.sort !== undefined}
+      hasGroup={p.settings.groupBy !== undefined}
       onSearch={onSearch}
       onTogglePanel={p.onTogglePanel}
     />
   );
 }
 
-export function CollectionHeader(p: {
+function viewDescription(p: {
+  readonly raw: UiCollectionViewProps;
+  readonly settings: ViewSpec;
+  readonly columns: readonly string[];
+}): UiViewDescriptionProps | undefined {
+  const activeId = p.raw.active?.id;
+  const activeView = p.raw.views.find((view) => view.ref.id === activeId);
+  if (!p.raw.active && !activeView) return undefined;
+  return {
+    ...(activeView?.title ? { title: activeView.title } : {}),
+    settings: p.settings,
+    columns: p.columns,
+    fields: p.raw.fields,
+    ...(activeView?.isDefault !== undefined ? { isDefault: activeView.isDefault } : {}),
+  };
+}
+
+interface CollectionHeaderProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
@@ -77,7 +99,9 @@ export function CollectionHeader(p: {
   readonly saving: boolean;
   readonly onToggleSave: () => void;
   readonly onTogglePanel: (next: Exclude<ToolPanel, null>) => void;
-}): ReactElement {
+}
+
+export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const ViewSelector = p.context.component<UiViewSelectorProps>("ui.view-selector");
   const onSave = (title: string) => {
     p.onToggleSave();
@@ -89,11 +113,15 @@ export function CollectionHeader(p: {
   const onAbout = () => {
     p.raw.onIntent({ kind: "about" });
   };
+  const description = viewDescription(p);
   return (
     <>
       <ViewSelector
         views={p.raw.views}
         {...(p.raw.active ? { active: p.raw.active } : {})}
+        {...(description ? { description } : {})}
+        actions={p.raw.viewActions}
+        {...(p.raw.showSingleView ? { showSingleView: true } : {})}
         canSave={p.raw.allowed.some((k) => k === "save-as")}
         canAbout={p.raw.allowed.some((k) => k === "about")}
         busy={p.raw.state.busy}

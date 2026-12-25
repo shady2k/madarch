@@ -1,3 +1,5 @@
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,6 +22,11 @@ import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
+import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
+import PluginSwitch from "../plugins/ui/plugin-switch/src/browser.tsx";
+import DropdownMenu from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import Tooltip from "../plugins/ui/tooltip/src/browser.tsx";
+import Alert from "../plugins/ui/alert/src/browser.tsx";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -49,20 +56,47 @@ const OPS: readonly OperationDescriptor[] = [
   op("glossary-term.list", "glossary-term", "Glossary"),
   op("glossary-term.schema", "glossary-term"),
   op("graph.counts", "graph-operations"),
+  op("workspace.plugins", "workspace"),
+  {
+    ...op("fixture-query.list", "fixture-query"),
+    collection: { space: "Internal", label: "Queries", columns: [] },
+    entityKind: "fixture.query",
+  },
+  { ...op("fixture-query.rows", "fixture-query"), entityKind: "fixture.query", objectRole: "rows" },
 ];
 const catalogProps = { catalog: PRODUCT_MANAGEMENT_PRESET.views.catalog };
 const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
+  "ui.collection-view": CollectionView,
+  "ui.table": TableView,
   "ui.badge": BadgePlugin,
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.sheet": SheetPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.plugin-directory": PluginDirectory,
+  "ui.plugin-switch": PluginSwitch,
+  "ui.dropdown-menu": DropdownMenu,
+  "ui.tooltip": Tooltip,
+  "ui.alert": Alert,
   "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
+  "fixture-query.list": { items: [{ id: "glossary", sourceOperation: "glossary-term.list" }] },
+  "workspace.plugins": {
+    plugins: [
+      {
+        id: "fixture-query",
+        category: "entities",
+        title: "Queries",
+        description: "Queries",
+        enabled: true,
+        catalogService: true,
+      },
+    ],
+  },
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
   "glossary-term.schema": { fields: ["identifier", "ambiguous", "name"], relations: { out: ["defines"] } },
   "task.schema": { fields: ["title", "status"], relations: { out: ["blocks"] } },
@@ -135,7 +169,8 @@ void test("theme compiler emits the responsive area column and no permanent deta
   } as never);
   assert.ok(themeMod);
   const files = [
-    ...["browser", "parts", "list-parts", "entry-row"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
+    ...["browser", "parts", "list-parts"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
+    "plugins/ui/plugin-directory/src/browser.tsx",
     "plugins/ui/button/src/browser.tsx",
     "plugins/ui/button/src/styles.ts",
     "plugins/ui/tabs/src/tab-item.tsx",
@@ -148,48 +183,90 @@ void test("theme compiler emits the responsive area column and no permanent deta
   assert.doesNotMatch(css, /grid-template-columns:\s*minmax\(0,\s*1\.55fr\)\s+minmax\(340px,\s*1fr\)/);
   assert.doesNotMatch(css, /grid-template-columns:\s*175px\s+minmax\(0,\s*1fr\)/);
   assert.match(css, /grid-template-columns:\s*168px\s+minmax\(0,\s*1fr\)/);
-  assert.match(css, /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+  assert.match(
+    css,
+    /grid-template-columns:\s*minmax\(7rem,\s*11rem\)\s+minmax\(0,\s*1fr\)\s+4\.5rem\s+2rem\s+2\.75rem/,
+  );
   assert.match(css, /\.text-action-ink\s*\{\s*color:\s*var\(--action-ink\)/);
   assert.match(css, /\.bg-action-bg\s*\{\s*background-color:\s*var\(--action-bg\)/);
   assert.match(css, /padding-inline:\s*7px/);
 });
-function assertDetailSheet(lang: "en" | "ru", expected: readonly string[]): void {
-  const preview = document.querySelector(".cat-preview");
+function assertTypePage(lang: "en" | "ru", expected: readonly string[], openHref?: string): void {
+  const preview = document.querySelector<HTMLElement>('[data-testid="catalog-type-page"]');
   assert.ok(preview);
-  const openLink = preview.querySelector<HTMLAnchorElement>('a.ui-button[href="#glossary"]');
-  assert.ok(openLink?.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
+  assert.equal(document.querySelector('[role="dialog"]'), null);
+  const openLink = preview.querySelector<HTMLAnchorElement>('[data-testid="open-records"]');
+  if (openHref) {
+    assert.ok(openLink);
+    assert.equal(openLink.getAttribute("href"), openHref);
+    assert.ok(openLink.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
+  } else {
+    assert.equal(openLink, null);
+  }
   for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
   for (const raw of ["identifier", "ambiguous", "defines"]) {
     assert.equal(preview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
   }
 }
-async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
-  sessionStorage.clear();
+async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, string]) {
   const view = await mountCatalog(lang);
   try {
     assert.equal(document.querySelector(".cat-preview"), null);
+    assert.equal(view.host.querySelector('[data-testid="catalog-row-fixture-query"]'), null);
+    assert.equal(view.host.querySelector('[data-testid="catalog-service"], [role="switch"]'), null);
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row);
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
-    assert.ok(row.querySelector('h2 a.ui-button[href="#glossary"]'));
-    const links = row.querySelectorAll('a.ui-button[href="#glossary"]');
+    const links = row.querySelectorAll('a.ui-button[href="#object/fixture.query/glossary"]');
     assert.equal(links.length, 2);
     assert.equal(links[1]?.textContent, texts[0]);
-    const inspectBtn = [...row.querySelectorAll("button")].find((b) => b.textContent === texts[1]);
-    assert.ok(inspectBtn);
+    const unrouted = view.host.querySelector('[data-testid="catalog-row-task"]');
+    assert.ok(unrouted);
+    assert.equal(unrouted.querySelector("a"), null);
+    assert.match(unrouted.textContent, /18/);
+    const inspectUnrouted = unrouted.querySelector("button");
+    assert.ok(inspectUnrouted);
     await SharedReact.act(() => {
-      inspectBtn.click();
+      inspectUnrouted.click();
     });
-    assertDetailSheet(lang, expected);
+    assertTypePage(lang, [], undefined);
+    assert.equal(document.querySelector(".cat-preview a"), null);
   } finally {
     await view.stop();
     sessionStorage.clear();
     location.hash = "";
   }
 }
-void test("catalog shows separate counts, direct link, About type sheet, and localized labels", async () => {
-  await verifyLocale("en", ["5 records", "About type"], ["Key", "Do not confuse with", "Defines"]);
-  await verifyLocale("ru", ["5 записей", "О типе"], ["Ключ", "Не путать с", "Определяет"]);
+
+async function assertReloadedCatalog(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
+  const second = await mountCatalog(lang);
+  try {
+    assert.equal(location.hash, "#catalog");
+    const row = second.host.querySelector('[data-testid="catalog-row-glossary-term"]');
+    assert.ok(row);
+    const inspectBtn = [...row.querySelectorAll("button")].find((b) =>
+      b.getAttribute("aria-label")?.startsWith(texts[1]),
+    );
+    assert.ok(inspectBtn);
+    await SharedReact.act(() => {
+      inspectBtn.click();
+    });
+    assertTypePage(lang, expected, "#object/fixture.query/glossary");
+  } finally {
+    await second.stop();
+    sessionStorage.clear();
+    location.hash = "";
+  }
+}
+
+async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
+  sessionStorage.clear();
+  await assertInitialCatalog(lang, texts);
+  await assertReloadedCatalog(lang, texts, expected);
+}
+void test("catalog shows separate counts, direct link, full type page, and localized labels", async () => {
+  await verifyLocale("en", ["5", "About "], ["Key", "Do not confuse with", "Defines"]);
+  await verifyLocale("ru", ["5", "О типе:"], ["Ключ", "Не путать с", "Определяет"]);
 });
 function clickCatalogControl(host: Element, id: string, suffix = "") {
   const control = host.querySelector<HTMLButtonElement>(`[data-testid="${id}"]${suffix}`);

@@ -6,20 +6,27 @@ import {
   type UiInputProps,
   type UiReactComponentProps,
   type UiViewToolsProps,
+  type UiViewToolPanel,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-type CommandId = "filters" | "sort" | "columns" | "view";
-
-const buildCommands = (): readonly { readonly id: CommandId; readonly icon: string; readonly label: string }[] => [
+const buildCommands = (): readonly {
+  readonly id: UiViewToolPanel;
+  readonly icon: string;
+  readonly label: string;
+}[] => [
   { id: "filters", icon: "filter", label: t("filters") },
   { id: "sort", icon: "arrow-up-down", label: t("sort") },
+  { id: "group", icon: "layers", label: t("group") },
   { id: "columns", icon: "columns-3", label: t("columns") },
   { id: "view", icon: "layout-grid", label: t("view") },
 ];
 
-const isCommandActive = (raw: UiViewToolsProps, id: CommandId): boolean =>
-  raw.activePanel === id || (id === "filters" && raw.hasFilters === true) || (id === "sort" && raw.hasSort === true);
+const isCommandActive = (raw: UiViewToolsProps, id: UiViewToolPanel): boolean =>
+  raw.activePanel === id ||
+  (id === "filters" && raw.hasFilters === true) ||
+  (id === "sort" && raw.hasSort === true) ||
+  (id === "group" && raw.hasGroup === true);
 
 function ToolButtons({
   context,
@@ -31,7 +38,7 @@ function ToolButtons({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+    <div className="flex max-w-full flex-wrap items-center gap-1.5">
       {buildCommands().map((cmd) => (
         <Button
           key={cmd.id}
@@ -61,13 +68,13 @@ export default function ViewToolsComponent({ context, props }: UiReactComponentP
       className: "ui-view-tools flex min-w-0 flex-wrap items-center justify-between gap-2",
       "data-testid": "view-tools",
     },
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-w-0 basis-full items-center sm:flex-1 sm:basis-[240px] gap-2">
       <Input
         type="search"
         aria-label={t("search-placeholder")}
         placeholder={t("search-placeholder")}
         value={raw.search}
-        className="w-full min-w-[140px] max-w-[320px]"
+        className="w-full min-w-0 max-w-[320px]"
         data-testid="view-search-input"
         onChange={(e) => {
           raw.onSearch(e.target.value);
