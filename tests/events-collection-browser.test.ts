@@ -33,8 +33,11 @@ void test("Events and Home render the shared collection in Chromium", { timeout:
       const headers = await page.evalJs<string[]>(
         `Array.from((${collection}).querySelectorAll('thead th'), th => th.innerText.trim())`,
       );
-      assert.deepEqual(headers.slice(0, 5), ["Time", "Event", "Result", "Author", "Run via"]);
-      assert.equal(await page.evalJs(`Boolean((${collection}).querySelector('[data-testid="collection-day"]'))`), true);
+      assert.deepEqual(headers.slice(0, 6), ["Date and time", "Event", "Result", "Author", "Source", "Duration"]);
+      assert.equal(
+        await page.evalJs(`Boolean((${collection}).querySelector('[data-testid="collection-day"]'))`),
+        false,
+      );
       await checkDetail(page, server.url, event);
       await page.setViewport(390, 760);
       await page.waitFor(`Boolean((${event})?.closest('[data-testid="mobile-record-list"]'))`);

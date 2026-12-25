@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-ui";
 import type { UiComponentContext, UiEventsProps, UiReactComponentProps } from "@madarch/contract-ui";
 import { parseEventCatalog, resultTone, toFeedItem, type EventCatalog, type FeedItem } from "./event-row.tsx";
-import { EventDetail } from "./event-detail.tsx";
+import { EventDetail, EventTrace } from "./event-detail.tsx";
 import { EventFiltersPanel } from "./event-filters.tsx";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
@@ -60,7 +60,8 @@ const fields = () =>
       ["event", t("column-event")],
       ["result", t("column-result")],
       ["author", t("column-author")],
-      ["via", t("column-via")],
+      ["via", t("event-source")],
+      ["duration", t("column-duration")],
     ] as const
   ).map(([key, label]) => ({ key, label }));
 
@@ -69,13 +70,6 @@ function eventControls(item?: FeedItem) {
   return {
     testId: "event-row",
     href: item.runHref ?? hashHref("events", item.eventId),
-    subtitle: [
-      ...new Set(
-        [item.progress ?? item.mode ?? item.badge.label, item.duration, item.tag].filter(
-          (label) => label && label !== item.title,
-        ),
-      ),
-    ].join(" · "),
   };
 }
 function eventCollection({
@@ -94,15 +88,15 @@ function eventCollection({
     result: item.result,
     author: item.author,
     via: item.via,
+    duration: item.duration ?? "—",
   }));
   const collection = staticCollection({ entityKind: "page", id: "events" }, rows, fields(), "event");
   return {
     ...collection,
-    groupByDay: "occurredAt",
     allowed: ["load-more"],
     state: { ...collection.state, busy: state.status === "loadingMore" },
     pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
-    mobileColumns: ["time", "result", "author", "via"],
+    mobileColumns: ["time", "result", "author", "via", "duration"],
     badgeColumns: ["result"],
     statusIcons: true,
     statusVariants: resultTone(),
@@ -164,13 +158,15 @@ function EventFeed({
 }
 
 function eventRoute(context: UiComponentContext, opts: UiEventsProps): readonly string[] {
-  return opts.embedded ? [] : (context.route ?? []);
+  return !opts.embedded && context.route?.[0] === "events" ? context.route : [];
 }
+const eventOptions = (context: UiComponentContext) => (context.props ?? {}) as UiEventsProps;
 export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
-  const opts = (props ?? context.props ?? {}) as UiEventsProps;
+  const opts = props ?? eventOptions(context);
   const catalog = useEventCatalog(context);
-  const [page, id, runId] = eventRoute(context, opts);
-  if (page === "events" && id && !runId) {
+  const [, id, runId] = eventRoute(context, opts);
+  if (id && runId === "trace" && id !== "run") return <EventTrace key={id} context={context} id={id} />;
+  if (id && !runId) {
     return (
       <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />
     );

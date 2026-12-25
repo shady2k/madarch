@@ -138,7 +138,13 @@ function eventActor(item: EventItem) {
 function formatTime(iso: string) {
   const ms = Date.parse(iso);
   return Number.isFinite(ms)
-    ? new Intl.DateTimeFormat(localization()?.language() || undefined, { timeStyle: "short" }).format(ms)
+    ? new Intl.DateTimeFormat(localization()?.language() || undefined, {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(ms)
     : iso;
 }
 function explicitOutcome(item: EventItem) {

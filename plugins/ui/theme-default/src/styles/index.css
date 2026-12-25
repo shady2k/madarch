@@ -5603,3 +5603,20 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-code-frame-content {
   min-width: 0;
 }
+
+.ui-trace-track {
+  display: grid;
+  grid-template-columns: repeat(100, minmax(0, 1fr));
+  min-height: 0.5rem;
+}
+.ui-trace-track > span {
+  grid-column: attr(data-start type(<integer>), 1) / attr(data-stop type(<integer>), 2);
+  background: var(--muted);
+  border-radius: 0.25rem;
+}
+.ui-trace-track > [data-role="root"] {
+  background: var(--ink);
+}
+.ui-trace-track > [data-role="error"] {
+  background: var(--facet-risk);
+}

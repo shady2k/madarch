@@ -1,3 +1,4 @@
+import { createTraceTree, traceTreeUi } from "@madarch/plugin-ui-trace-tree";
 import { operations } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
@@ -195,6 +196,7 @@ const UI_ENTRIES = [
   [syntaxTokenUi, createSyntaxToken],
   [technicalTextUi, createTechnicalText],
   [codeFrameUi, createCodeFrame],
+  [traceTreeUi, createTraceTree],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
   [copyKeyUi, createCopyKey],
@@ -396,6 +398,7 @@ const DOTTED_UI_IDS = new Set(
     syntaxTokenUi,
     technicalTextUi,
     codeFrameUi,
+    traceTreeUi,
   ].map(({ name }) => name),
 );
 export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));
