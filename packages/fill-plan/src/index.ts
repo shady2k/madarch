@@ -254,6 +254,7 @@ export function buildDagPlan(
     for (const p of selected) {
       if (!rawNodes.some((n) => n.pluginId === p.id)) {
         if (excludedByAssignment.has(p.id)) continue;
+        if (opts.kinds && p.coverage === "gaps") continue;
         const mismatch = Boolean(opts.kinds) && p.produces !== "*" && !targetKinds.some((k) => p.produces.includes(k));
         if (mismatch) {
           diagnostics.push({
@@ -305,7 +306,9 @@ export function buildDagPlan(
   const selectedIds = new Set(selected.map((p) => p.id));
   const activeProducerIds = new Set(rawNodes.filter((n) => n.status !== "skipped").map((n) => n.pluginId));
   const includedProducers = [...selected, ...gaps.filter((p) => usedGapIds.has(p.id) && !selectedIds.has(p.id))]
-    .filter((p) => activeProducerIds.has(p.id) || !excludedByAssignment.has(p.id))
+    .filter(
+      (p) => activeProducerIds.has(p.id) || (!excludedByAssignment.has(p.id) && !(opts.kinds && p.coverage === "gaps")),
+    )
     .sort((a, b) => a.id.localeCompare(b.id));
   const descriptors = Object.freeze(includedProducers.map((p) => describeProducer(p, active)));
   const prodById = new Map(includedProducers.map((p) => [p.id, p]));

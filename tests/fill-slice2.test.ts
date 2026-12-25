@@ -490,3 +490,43 @@ void test("Mixed DAG with mock AI runs independent branches in parallel, waits f
   assert.ok(timeline.indexOf("start:agent") < firstEnd);
   assert.ok(timeline.indexOf("end:spec-a") < timeline.indexOf("start:spec-child"));
 });
+
+void test("Explicit producerIds including general agent do not add * node or block when kinds are fully covered", async () => {
+  const calls: string[] = [];
+  const { ops, written } = makeOps(["kind.a", "kind.b"]);
+  const svc = createFillService({
+    ops,
+    producers: [makeSpecializedProducer("spec-a", ["kind.a"], calls), makeGapProducer("agent", calls)],
+    lifecycle: new AbortController().signal,
+    now: () => "2026-12-25T00:00:00.000Z",
+    readTools: [],
+  });
+  const plan = await svc.planAsync(["spec-a", "agent"], "ws-1", ["kind.a"]);
+  assert.equal(plan.blockedByAi, undefined, "fully covered specialized plan must not be blocked by unused gap agent");
+  assert.equal(
+    plan.nodes.some((n) => n.kind === "*" || n.pluginId === "agent"),
+    false,
+  );
+  assert.deepEqual(
+    plan.nodes.map((n) => n.pluginId),
+    ["spec-a"],
+  );
+  assert.deepEqual(
+    plan.producers.map((p) => p.id),
+    ["spec-a"],
+  );
+  const report = await svc.run(
+    {
+      scope: { graphId: "ws-1", subject: "user-1", revision: "1" },
+      source: { kind: "git-repo", path: "/repo" },
+      producers: ["spec-a", "agent"],
+      kinds: ["kind.a"],
+    },
+    new AbortController().signal,
+  );
+  assert.equal(report.status, "completed");
+  assert.equal(report.nodesWritten, 1);
+  assert.equal(calls.filter((c) => c.startsWith("spec-a:")).length, 1);
+  assert.equal(calls.filter((c) => c.startsWith("agent:")).length, 0);
+  assert.equal(written.length, 1);
+});
