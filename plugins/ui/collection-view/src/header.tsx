@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import {
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiViewDescriptionProps,
   type UiViewInspectorProps,
   type UiViewSelectorProps,
   type UiViewToolsProps,
@@ -72,6 +73,23 @@ function ToolsRow(p: {
   );
 }
 
+function viewDescription(p: {
+  readonly raw: UiCollectionViewProps;
+  readonly settings: ViewSpec;
+  readonly columns: readonly string[];
+}): UiViewDescriptionProps | undefined {
+  const activeId = p.raw.active?.id;
+  const activeView = p.raw.views.find((view) => view.ref.id === activeId);
+  if (!p.raw.active && !activeView) return undefined;
+  return {
+    ...(activeView?.title ? { title: activeView.title } : {}),
+    settings: p.settings,
+    columns: p.columns,
+    fields: p.raw.fields,
+    ...(activeView?.isDefault !== undefined ? { isDefault: activeView.isDefault } : {}),
+  };
+}
+
 interface CollectionHeaderProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
@@ -95,11 +113,13 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const onAbout = () => {
     p.raw.onIntent({ kind: "about" });
   };
+  const description = viewDescription(p);
   return (
     <>
       <ViewSelector
         views={p.raw.views}
         {...(p.raw.active ? { active: p.raw.active } : {})}
+        {...(description ? { description } : {})}
         actions={p.raw.viewActions}
         {...(p.raw.showSingleView ? { showSingleView: true } : {})}
         canSave={p.raw.allowed.some((k) => k === "save-as")}

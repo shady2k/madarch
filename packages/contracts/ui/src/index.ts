@@ -224,6 +224,7 @@ export type {
   UiIntentKind,
   UiRowAction,
   UiRowToggle,
+  UiViewDescriptionProps,
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,

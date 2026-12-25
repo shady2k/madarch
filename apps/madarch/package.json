@@ -161,6 +161,7 @@
     "@madarch/plugin-ui-component-inspector": "workspace:*",
     "@madarch/plugin-ui-view-inspector": "workspace:*",
     "@madarch/plugin-ui-view-options": "workspace:*",
+    "@madarch/plugin-ui-view-description": "workspace:*",
     "@madarch/plugin-ui-collection-view": "workspace:*",
     "@madarch/plugin-ui-dependency-view": "workspace:*",
     "@madarch/plugin-ui-server-folder-picker": "workspace:*",

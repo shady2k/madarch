@@ -246,6 +246,13 @@
       "approvedRevision": null,
       "sourcePath": "plugins/ui/theme-default",
       "status": "unlinked"
+    },
+    {
+      "plugin": "view-description",
+      "doopComponentId": "c8dufj93qj",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/view-description",
+      "status": "synced"
     }
   ]
 }

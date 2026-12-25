@@ -114,6 +114,7 @@ export default function ViewInspectorComponent({
           <ViewOptions
             display={raw.display}
             density={raw.density}
+            {...(raw.description ? { description: raw.description } : {})}
             onDisplayChange={raw.onDisplayChange}
             onDensityChange={raw.onDensityChange}
           />

@@ -1,0 +1,20 @@
+{
+  "direction-asc": "по возрастанию",
+  "default": "Вид по умолчанию",
+  "density-compact": "Компактная",
+  "density-normal": "Обычная",
+  "columns_one": "{{count}} столбец",
+  "columns_few": "{{count}} столбца",
+  "columns_many": "{{count}} столбцов",
+  "columns_other": "{{count}} столбца",
+  "direction-desc": "по убыванию",
+  "filtered": "Есть фильтр",
+  "group": "Группировка: {{field}}",
+  "mode-board": "Доска",
+  "mode-table": "Таблица",
+  "mode-tree": "Дерево",
+  "set-default": "Сделать по умолчанию",
+  "sort": "Сортировка: {{field}} ({{direction}})",
+  "summary": "{{display}} · {{density}} · {{columns}}",
+  "untitled": "Вид без названия"
+}
