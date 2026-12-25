@@ -41,6 +41,15 @@ export function pruneHiddenInput(schema: OperationDispatch, input: Row): Row {
   }
   return next;
 }
+export function applyDefaults(schema: OperationDispatch, input: Row): Row {
+  let next = input;
+  for (const field of schema.fields) {
+    if (field.type !== "choice-list" || field.defaultValue === undefined) continue;
+    if (!fieldVisible(field, next) || fieldValue(next, field.path) !== undefined) continue;
+    next = setField(next, field.path, [...field.defaultValue]);
+  }
+  return next;
+}
 export function normalizeNumberInput(raw: string): number | string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;

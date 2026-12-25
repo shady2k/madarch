@@ -27,7 +27,11 @@ export type DispatchField = {
   | { readonly type: "string"; readonly required?: boolean }
   | { readonly type: "number"; readonly min?: number; readonly max?: number }
   | { readonly type: "choice"; readonly options: readonly DispatchChoice[] }
-  | { readonly type: "choice-list"; readonly options: readonly DispatchChoice[] }
+  | {
+      readonly type: "choice-list";
+      readonly options: readonly DispatchChoice[];
+      readonly defaultValue?: readonly string[];
+    }
   | { readonly type: "entity-kinds" }
 );
 export interface OperationDispatch {

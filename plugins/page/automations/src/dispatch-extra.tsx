@@ -9,10 +9,12 @@ type Props = {
   readonly change: (value: unknown) => void;
   readonly disabled: boolean;
   readonly meta: FieldMeta;
+  readonly min?: number | undefined;
+  readonly max?: number | undefined;
   readonly options?: UiChoiceMenuProps["options"];
 };
 
-export function NumberField({ ctx, label, value, change, disabled, meta }: Props) {
+export function NumberField({ ctx, label, value, change, disabled, meta, min, max }: Props) {
   const Input = ctx.component<UiInputProps>("ui.input");
   const Field = ctx.component<UiFormFieldProps>("ui.form-field");
   const text = typeof value === "number" || typeof value === "string" ? String(value) : "";
@@ -22,6 +24,8 @@ export function NumberField({ ctx, label, value, change, disabled, meta }: Props
         type="number"
         disabled={disabled}
         value={text}
+        {...(min !== undefined ? { min } : {})}
+        {...(max !== undefined ? { max } : {})}
         onChange={({ target }) => {
           change(normalizeNumberInput(target.value));
         }}

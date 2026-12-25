@@ -56,7 +56,10 @@ const ruleOptions = {
 
 function assertBudgetFields() {
   for (const field of dispatch.fields.filter((entry) => entry.path[0] === "budget")) {
+    assert.equal(field.type, "number");
     assert.deepEqual(field.when, { path: ["producers"], contains: "agent" });
+    assert.equal(field.min, 1);
+    assert.equal(field.max, undefined);
   }
 }
 function assertAvailability() {
@@ -71,9 +74,10 @@ function assertLocales() {
   for (const key of Object.keys(dispatch.locales.en ?? {})) {
     assert.ok(localized("ru", key), `missing ru translation for ${key}`);
   }
+  assert.doesNotMatch(JSON.stringify(dispatch.locales), /24000|120000|maximum: 24|максимум: 24/i);
 }
 function assertNormalization() {
-  assert.deepEqual(normalizeDispatchInput([], dispatch, { budget: { maxTurns: 4 } }), {});
+  assert.deepEqual(normalizeDispatchInput([], dispatch, { budget: { maxTurns: 4 } }), { producers: [] });
   assert.deepEqual(normalizeDispatchInput([], dispatch, { producers: ["agent"], budget: { maxTurns: 4 } }), {
     producers: ["agent"],
     budget: { maxTurns: 4 },
@@ -93,6 +97,7 @@ void test("fill.run dispatch exposes producer mode, AI budget and closed availab
   );
   const producers = dispatch.fields.find((field) => field.path[0] === "producers");
   assert.ok(producers?.type === "choice-list");
+  assert.deepEqual(producers.defaultValue, []);
   assert.deepEqual(
     producers.options.map((option) => option.value),
     ["", "agent"],
@@ -132,11 +137,11 @@ function assertAiModeShown(host: HTMLElement, calls: Call[]): HTMLInputElement[]
 async function assertBudgetValidation(host: HTMLElement, first: HTMLInputElement) {
   await setInputValue(first, "0");
   await flushAsync();
-  assert.match(host.textContent, /positive whole number|целым положительным/);
+  assert.match(host.textContent, /must be a positive whole number|должно быть целым положительным/);
   assert.equal(host.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled, true);
   await setInputValue(first, "4");
   await flushAsync();
-  assert.doesNotMatch(host.textContent, /positive whole number|целым положительным/);
+  assert.doesNotMatch(host.textContent, /must be a positive whole number|должно быть целым положительным/);
 }
 async function submitRun(host: HTMLElement) {
   const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -169,6 +174,14 @@ void test("AI mode shows honest unconfigured hint, budget fields and validates p
     await flushAsync();
     assert.equal(host.querySelectorAll('input[type="number"]').length, 0);
     assert.equal(host.querySelector('[data-testid="dispatch-availability"]'), null);
+    await submitRun(host);
+    const starts = calls.filter((call) => call.op === "automation.run.start");
+    assert.equal(starts.length, 2);
+    assert.deepEqual(starts.at(-1)?.input, {
+      id: "fill-from-sources",
+      revision: "r1",
+      input: { source: { id: "git" }, producers: [] },
+    });
   } finally {
     host.remove();
   }

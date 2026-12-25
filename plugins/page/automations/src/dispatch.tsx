@@ -9,6 +9,7 @@ import {
 } from "@madarch/contract-ui";
 import { ChoiceListField, NumberField } from "./dispatch-extra.tsx";
 import {
+  applyDefaults,
   choiceOptions,
   fieldValue,
   fieldVisible,
@@ -115,7 +116,11 @@ function control(field: DispatchField, props: FieldControl, title: (key: string)
   if (field.type === "choice-list") {
     return <ChoiceListField {...props} meta={props} options={choiceOptions(field.options, title)} />;
   }
-  return field.type === "number" ? <NumberField {...props} meta={props} /> : textField(props);
+  return field.type === "number" ? (
+    <NumberField {...props} meta={props} min={field.min} max={field.max} />
+  ) : (
+    textField(props)
+  );
 }
 
 export function normalizeDispatchInput(
@@ -123,7 +128,7 @@ export function normalizeDispatchInput(
   schema: OperationDispatch,
   input: Row,
 ): Row {
-  let next = pruneHiddenInput(schema, input);
+  let next = applyDefaults(schema, pruneHiddenInput(schema, input));
   for (const field of schema.fields) {
     if (field.type !== "entity-kinds") continue;
     const raw = fieldValue(next, field.path);
