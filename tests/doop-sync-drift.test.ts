@@ -27,7 +27,14 @@ const EXPECTED_CODE_ONLY_TOKENS = [
   "--shadow-medium",
 ];
 const EXPECTED_DRAFT_PLUGINS = ["charts", "page-header", "provenance-badge", "search"];
-const EXPECTED_UNLINKED_PLUGINS = ["form", "icon", "language-switcher", "space-switcher", "theme-default"];
+const EXPECTED_UNLINKED_PLUGINS = [
+  "form",
+  "icon",
+  "language-switcher",
+  "reader-role-switcher",
+  "space-switcher",
+  "theme-default",
+];
 
 function loadCommitted() {
   const css = fs.readFileSync(TOKENS_PATH, "utf8");

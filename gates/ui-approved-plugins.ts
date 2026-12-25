@@ -28,6 +28,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/plugin-directory": ["ui.plugin-directory"],
   "plugins/ui/plugin-switch": ["ui.plugin-switch"],
   "plugins/ui/provenance-badge": ["ui.provenance-badge"],
+  "plugins/ui/reader-role-switcher": ["ui.reader-role-switcher"],
   "plugins/ui/reading-content": ["ui.reading-content"],
   "plugins/ui/relations": ["ui.relations"],
   "plugins/ui/search": ["ui.search"],

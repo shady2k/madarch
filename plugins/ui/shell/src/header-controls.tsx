@@ -21,7 +21,13 @@ function useSavedTheme(): void {
   }, []);
 }
 
-export function ToolbarActions({
+function RoleSwitcherSlot({ context }: { readonly context: UiComponentContext }): ReactElement | null {
+  if (!context.hasReactComponent?.("ui.reader-role-switcher")) return null;
+  const Switcher = context.component("ui.reader-role-switcher");
+  return <Switcher />;
+}
+
+function UtilityActions({
   context,
   labels,
 }: {
@@ -30,11 +36,9 @@ export function ToolbarActions({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  const LanguageSwitcher = context.component("ui.language-switcher");
   useSavedTheme();
   return (
-    <span className="shell-actions">
-      <FillAction context={context} />
+    <>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -57,6 +61,23 @@ export function ToolbarActions({
       >
         <Icon name="sun-moon" size={16} />
       </Button>
+    </>
+  );
+}
+
+export function ToolbarActions({
+  context,
+  labels,
+}: {
+  readonly context: UiComponentContext;
+  readonly labels: ResolvedShellLabels;
+}): ReactElement {
+  const LanguageSwitcher = context.component("ui.language-switcher");
+  return (
+    <span className="shell-actions">
+      <FillAction context={context} />
+      <UtilityActions context={context} labels={labels} />
+      <RoleSwitcherSlot context={context} />
       <LanguageSwitcher />
     </span>
   );

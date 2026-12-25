@@ -1,11 +1,22 @@
-import { useId, type ReactElement, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactElement, type ReactNode } from "react";
 import type { UiDisclosureProps, UiReactComponentProps } from "@madarch/contract-ui";
 
 export default function Disclosure({ props }: UiReactComponentProps<UiDisclosureProps>): ReactElement | null {
   const bodyId = useId();
+  const defaultOpen = props?.defaultOpen ?? false;
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    setOpen(defaultOpen);
+  }, [defaultOpen]);
   if (!props) return null;
   return (
-    <details className="ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink">
+    <details
+      className="ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink"
+      open={open}
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+      }}
+    >
       <summary
         aria-controls={bodyId}
         className="cursor-pointer rounded-[var(--radius-row)] text-small font-medium text-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
