@@ -69,6 +69,18 @@ const components = new Map<string, (props: Record<string, unknown>) => ReactNode
         p.children as ReactNode,
       ),
   ],
+  [
+    "ui.copy-key",
+    (p) => {
+      const button = createElement("button", {
+        type: "button",
+        "data-button": "1",
+        "data-copy-value": p.full ?? p.value,
+        "data-testid": p.testId ?? `copy-key-${label(p.value)}`,
+      });
+      return p.iconOnly ? button : createElement("span", { "data-copy-key": label(p.value) }, label(p.value), button);
+    },
+  ],
   ["ui.relations", () => createElement("div", { "data-ui-relations": "mounted" })],
   [
     "ui.diagram-frame",

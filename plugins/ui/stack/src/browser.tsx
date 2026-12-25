@@ -24,8 +24,29 @@ const JUSTIFY = {
   end: "justify-end",
 } as const;
 
-function edgeClass(value: UiSpace | undefined, prefix: string): string | undefined {
-  return value === undefined ? undefined : `${prefix}-${String(value)}`;
+type SpaceClasses = {
+  readonly g: string;
+  readonly gx: string;
+  readonly gy: string;
+  readonly mt: string;
+  readonly mb: string;
+  readonly pb: string;
+};
+
+const SPACE_CLASSES: Record<UiSpace, SpaceClasses> = {
+  0: { g: "gap-0", gx: "gap-x-0", gy: "gap-y-0", mt: "mt-0", mb: "mb-0", pb: "pb-0" },
+  0.5: { g: "gap-0.5", gx: "gap-x-0.5", gy: "gap-y-0.5", mt: "mt-0.5", mb: "mb-0.5", pb: "pb-0.5" },
+  1: { g: "gap-1", gx: "gap-x-1", gy: "gap-y-1", mt: "mt-1", mb: "mb-1", pb: "pb-1" },
+  1.5: { g: "gap-1.5", gx: "gap-x-1.5", gy: "gap-y-1.5", mt: "mt-1.5", mb: "mb-1.5", pb: "pb-1.5" },
+  2: { g: "gap-2", gx: "gap-x-2", gy: "gap-y-2", mt: "mt-2", mb: "mb-2", pb: "pb-2" },
+  3: { g: "gap-3", gx: "gap-x-3", gy: "gap-y-3", mt: "mt-3", mb: "mb-3", pb: "pb-3" },
+  4: { g: "gap-4", gx: "gap-x-4", gy: "gap-y-4", mt: "mt-4", mb: "mb-4", pb: "pb-4" },
+  5: { g: "gap-5", gx: "gap-x-5", gy: "gap-y-5", mt: "mt-5", mb: "mb-5", pb: "pb-5" },
+  6: { g: "gap-6", gx: "gap-x-6", gy: "gap-y-6", mt: "mt-6", mb: "mb-6", pb: "pb-6" },
+};
+
+function spaceClass(value: UiSpace | undefined, key: keyof SpaceClasses): string | undefined {
+  return value === undefined ? undefined : SPACE_CLASSES[value][key];
 }
 
 function layoutClass(raw: UiStackProps): string {
@@ -37,12 +58,12 @@ function layoutClass(raw: UiStackProps): string {
 
 function spacingClasses(raw: UiStackProps): Array<string | undefined> {
   return [
-    edgeClass(raw.gap, "gap"),
-    edgeClass(raw.gapX, "gap-x"),
-    edgeClass(raw.gapY, "gap-y"),
-    edgeClass(raw.space?.top, "mt"),
-    edgeClass(raw.space?.bottom, "mb"),
-    edgeClass(raw.padding?.bottom, "pb"),
+    spaceClass(raw.gap, "g"),
+    spaceClass(raw.gapX, "gx"),
+    spaceClass(raw.gapY, "gy"),
+    spaceClass(raw.space?.top, "mt"),
+    spaceClass(raw.space?.bottom, "mb"),
+    spaceClass(raw.padding?.bottom, "pb"),
   ];
 }
 

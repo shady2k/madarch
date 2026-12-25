@@ -46,9 +46,9 @@ function LineRows({
 }): ReactElement {
   return (
     <code>
-      {lines.map((line) => (
+      {lines.map((line, index) => (
         <span
-          key={line.number}
+          key={`${String(line.number)}-${String(index)}`}
           className="ui-code-frame-line flex min-h-[1.4em] items-baseline"
           data-tone={line.tone ?? "plain"}
         >

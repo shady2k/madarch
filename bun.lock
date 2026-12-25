@@ -170,6 +170,7 @@
         "@madarch/plugin-ui-code-frame": "workspace:*",
         "@madarch/plugin-ui-collection-view": "workspace:*",
         "@madarch/plugin-ui-component-inspector": "workspace:*",
+        "@madarch/plugin-ui-copy-key": "workspace:*",
         "@madarch/plugin-ui-definition-list": "workspace:*",
         "@madarch/plugin-ui-dependency-view": "workspace:*",
         "@madarch/plugin-ui-diagram-frame": "workspace:*",
@@ -1388,6 +1389,15 @@
     },
     "plugins/ui/component-inspector": {
       "name": "@madarch/plugin-ui-component-inspector",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/copy-key": {
+      "name": "@madarch/plugin-ui-copy-key",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",

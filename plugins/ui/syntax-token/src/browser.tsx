@@ -14,8 +14,7 @@ export default function SyntaxTokenComponent({
   props,
 }: UiReactComponentProps<UiSyntaxTokenProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSyntaxTokenProps;
-  const { kind = "plain", colors, fontStyle = 0, className, children, ...rest } = raw;
-  void colors;
+  const { kind = "plain", fontStyle = 0, className, children, ...rest } = raw;
   const classes = cn(
     "ui-syntax-token shiki-token",
     KIND_CLASS[kind],

@@ -28,12 +28,10 @@ export default function MetadataLineComponent({
   const { items: rawItems, className, children, ...rest } = raw;
   const items = itemList(rawItems);
   if (items.length === 0 && children == null) return null;
-  const testId = rest["data-testid"] ?? "header-metadata";
   return createElement(
     "div",
     {
       ...rest,
-      "data-testid": testId,
       className: cn("ui-metadata-line flex flex-wrap items-baseline gap-x-3 gap-y-1", className),
     },
     ...items.map(renderItem),

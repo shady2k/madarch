@@ -10,10 +10,12 @@ import { renderComponent as render } from "./ui-text-support.ts";
 
 void test("ui.stack renders flex layout, spacing and flags", async () => {
   const view = await render(Stack as UiReactComponent, {
-    gap: 2,
+    gap: 0.5,
+    gapX: 1.5,
+    gapY: 5,
     full: true,
-    padding: { bottom: 3 },
-    space: { top: 1 },
+    padding: { bottom: 5 },
+    space: { top: 1.5, bottom: 6 },
     children: "Body",
   });
   try {
@@ -21,10 +23,8 @@ void test("ui.stack renders flex layout, spacing and flags", async () => {
     assert.ok(root);
     assert.equal(root.textContent, "Body");
     assert.match(root.className, /flex flex-col/);
-    assert.match(root.className, /gap-2/);
-    assert.match(root.className, /pb-3/);
-    assert.match(root.className, /mt-1/);
-    assert.match(root.className, /w-full/);
+    for (const cls of ["gap-0.5", "gap-x-1.5", "gap-y-5", "pb-5", "mt-1.5", "mb-6", "w-full"])
+      assert.match(root.className, new RegExp(cls));
   } finally {
     await view.cleanup();
   }
@@ -81,13 +81,17 @@ void test("ui.text applies tone, size, emphasis and layout flags", async () => {
   } finally {
     await view.cleanup();
   }
-  const secondary = await render(Text as UiReactComponent, { tone: "secondary", small: true, block: true });
+  const secondary = await render(Text as UiReactComponent, {
+    tone: "secondary",
+    small: true,
+    block: true,
+    space: { top: 1.5, bottom: 6 },
+  });
   try {
     const root = secondary.host.querySelector<HTMLElement>("span.ui-text");
     assert.ok(root);
-    assert.match(root.className, /text-secondary/);
-    assert.match(root.className, /text-small/);
-    assert.match(root.className, /block/);
+    for (const cls of ["text-secondary", "text-small", "block", "mt-1.5", "mb-6"])
+      assert.match(root.className, new RegExp(cls));
   } finally {
     await secondary.cleanup();
   }
@@ -133,7 +137,7 @@ void test("ui.typography picks semantic tags and renders its path", async () => 
 
 void test("ui.inline-content parses inline markup and honors tag and size", async () => {
   const view = await render(InlineContent as UiReactComponent, {
-    source: "Use `foo` and **bold** plus *em* and _alt_",
+    source: "Use `foo` and **bold** plus *em* and _alt_; keep ui_component_id",
     size: "small",
   });
   try {
@@ -146,6 +150,7 @@ void test("ui.inline-content parses inline markup and honors tag and size", asyn
       [...root.querySelectorAll("em")].map((node) => node.textContent),
       ["em", "alt"],
     );
+    assert.match(root.textContent ?? "", /keep ui_component_id/);
   } finally {
     await view.cleanup();
   }
@@ -173,8 +178,9 @@ void test("ui.metadata-line renders items, children and its empty state", async 
     children: "Copy",
   });
   try {
-    const root = view.host.querySelector<HTMLElement>("[data-testid=header-metadata]");
+    const root = view.host.querySelector<HTMLElement>(".ui-metadata-line");
     assert.ok(root);
+    assert.equal(root.getAttribute("data-testid"), null);
     assert.match(root.className, /ui-metadata-line/);
     assert.equal(root.querySelectorAll(".ui-metadata-line-item").length, 2);
     assert.equal(root.textContent, "Type Task42Copy");

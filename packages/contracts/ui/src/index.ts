@@ -79,6 +79,7 @@ export type {
   UiBadgeProps,
   UiBadgeVariant,
   UiButtonProps,
+  UiCopyKeyProps,
   UiSkeletonProps,
   UiEventsProps,
   UiDiagramFrameProps,

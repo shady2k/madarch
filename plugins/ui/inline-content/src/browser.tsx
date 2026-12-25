@@ -1,38 +1,35 @@
 import { createElement, type ReactElement, type ReactNode } from "react";
+import { Lexer } from "marked";
 import { cn, type UiInlineContentProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
-const INLINE_TOKEN = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/g;
-const TAG = { code: "code", strong: "strong", em: "em" } as const;
 const PART_CLASS = { code: "ui-inline-code font-mono text-code", strong: "font-semibold", em: "italic" } as const;
 
-type InlineKind = keyof typeof TAG;
-type InlinePart =
-  | { readonly kind: "text"; readonly value: string }
-  | { readonly kind: InlineKind; readonly value: string };
+type MarkdownToken = {
+  readonly type: string;
+  readonly raw: string;
+  readonly text?: string;
+  readonly tokens?: readonly MarkdownToken[];
+};
 
-function wrapped(part: string, marker: string): boolean {
-  return part.length > marker.length * 2 && part.startsWith(marker) && part.endsWith(marker);
+function tokenNodes(tokens: readonly MarkdownToken[], keyPrefix: string): ReactNode[] {
+  return tokens.map((token, index) => renderToken(token, `${keyPrefix}-${String(index)}`));
 }
 
-function classifyPart(part: string): InlinePart {
-  if (wrapped(part, "`")) return { kind: "code", value: part.slice(1, -1) };
-  if (wrapped(part, "**")) return { kind: "strong", value: part.slice(2, -2) };
-  if (wrapped(part, "__")) return { kind: "strong", value: part.slice(2, -2) };
-  if (wrapped(part, "*")) return { kind: "em", value: part.slice(1, -1) };
-  if (wrapped(part, "_")) return { kind: "em", value: part.slice(1, -1) };
-  return { kind: "text", value: part };
+function childNodes(token: MarkdownToken, key: string): ReactNode {
+  if (token.tokens !== undefined) return tokenNodes(token.tokens, key);
+  return token.text ?? token.raw;
 }
 
-function renderPart(part: InlinePart, index: number): ReactNode {
-  if (part.kind === "text") return part.value;
-  return createElement(TAG[part.kind], { key: index, className: PART_CLASS[part.kind] }, part.value);
+function renderToken(token: MarkdownToken, key: string): ReactNode {
+  if (token.type === "codespan") return createElement("code", { key, className: PART_CLASS.code }, token.text ?? "");
+  if (token.type === "strong")
+    return createElement("strong", { key, className: PART_CLASS.strong }, childNodes(token, key));
+  if (token.type === "em") return createElement("em", { key, className: PART_CLASS.em }, childNodes(token, key));
+  return childNodes(token, key);
 }
 
 function inlineParts(source: string): ReactNode[] {
-  return source
-    .split(INLINE_TOKEN)
-    .filter((part) => part.length > 0)
-    .map((part, index) => renderPart(classifyPart(part), index));
+  return tokenNodes(Lexer.lexInline(source, { gfm: false }), "inline");
 }
 
 function contentOf(raw: UiInlineContentProps): string | undefined {

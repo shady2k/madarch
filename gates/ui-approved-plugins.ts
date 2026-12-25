@@ -9,6 +9,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/card": ["ui.card"],
   "plugins/ui/charts": ["ui.charts"],
   "plugins/ui/choice-menu": ["ui.choice-menu"],
+  "plugins/ui/copy-key": ["ui.copy-key"],
   "plugins/ui/collection-view": ["ui.collection-view"],
   "plugins/ui/dependency-view": ["ui.dependency-view"],
   "plugins/ui/definition-list": ["ui.definition-list"],

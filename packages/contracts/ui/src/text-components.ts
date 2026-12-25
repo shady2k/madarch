@@ -108,7 +108,6 @@ export type UiSyntaxTokenKind = "plain" | "keyword" | "string" | "comment" | "nu
 
 export interface UiSyntaxTokenProps extends UiHtmlProps {
   readonly kind?: UiSyntaxTokenKind;
-  readonly colors?: Readonly<Record<string, string>>;
   readonly fontStyle?: number;
   readonly children?: unknown;
 }

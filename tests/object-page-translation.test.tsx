@@ -38,6 +38,14 @@ function makeStubs(): Record<string, (p: Record<string, unknown>) => unknown> {
     "ui.provenance-badge": () => createElement("span", { "data-prov": "1" }),
     "ui.badge": (p) => createElement("span", { "data-badge": str(p.variant) }, str(p.children)),
     "ui.button": (p) => createElement("button", { type: str(p.type) || "button" }, str(p.children)),
+    "ui.copy-key": (p) => {
+      const button = createElement("button", {
+        type: "button",
+        "data-testid": p.testId ?? `copy-key-${str(p.value)}`,
+        "data-copy": p.full ?? p.value,
+      });
+      return p.iconOnly ? button : createElement("span", null, str(p.value), button);
+    },
     "ui.card": (p) => createElement("div", { "data-card": str(p.title) }, p.content as never),
     "ui.form": (p) => createElement("form", null, p.children as never),
     "ui.alert": (p) => createElement("div", { role: "alert" }, str(p.children)),
