@@ -2,6 +2,7 @@ import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
+  UiConfirmationPanelProps,
   UiDialogProps,
   UiFormActionsProps,
   UiFormFieldProps,
@@ -36,22 +37,58 @@ const btn = (B: React.ComponentType<UiButtonProps>, label: string, disabled: boo
     {label}
   </B>
 );
+function DeleteConfirm({
+  B,
+  Panel,
+  state,
+}: {
+  readonly B: React.ComponentType<UiButtonProps>;
+  readonly Panel: React.ComponentType<UiConfirmationPanelProps>;
+  readonly state: Sub["state"];
+}) {
+  return (
+    <Panel>
+      <span>{t("confirm-delete")}</span>
+      <div className="flex flex-wrap gap-2">
+        <B
+          type="button"
+          variant="outline"
+          disabled={state.pending}
+          onClick={() => {
+            state.setConfirm(false);
+          }}
+        >
+          {t("close")}
+        </B>
+        <B
+          type="button"
+          disabled={state.pending}
+          onClick={() => {
+            void state.write(true);
+          }}
+        >
+          {t("delete")}
+        </B>
+      </div>
+    </Panel>
+  );
+}
 function Actions({ context, bindings, state }: Sub) {
   const FormActions = context.component<UiFormActionsProps>("ui.form-actions");
   const B = context.component<UiButtonProps>("ui.button");
+  const Panel = context.component<UiConfirmationPanelProps>("ui.confirmation-panel");
   const canDel = Boolean(state.id && available(context, bindings.operations?.rule?.delete));
   return (
-    <FormActions>
-      {btn(B, t("save"), state.pending)}
-      {canDel &&
-        btn(B, t("delete"), state.pending, () => {
-          state.setConfirm(true);
-        })}
-      {state.confirm &&
-        btn(B, t("confirm-delete"), state.pending, () => {
-          void state.write(true);
-        })}
-    </FormActions>
+    <>
+      <FormActions>
+        {btn(B, t("save"), state.pending)}
+        {canDel &&
+          btn(B, t("delete"), state.pending, () => {
+            state.setConfirm(true);
+          })}
+      </FormActions>
+      {state.confirm && <DeleteConfirm B={B} Panel={Panel} state={state} />}
+    </>
   );
 }
 type FieldMeta = { readonly placeholder: string; readonly hint: string };

@@ -28,22 +28,33 @@ const EXPECTED_CODE_ONLY_TOKENS = [
 ];
 const EXPECTED_DRAFT_PLUGINS: string[] = [];
 const EXPECTED_UNLINKED_PLUGINS = [
+  "code-frame",
   "collection-view",
   "component-inspector",
+  "confirmation-panel",
   "dependency-view",
   "dropdown-menu",
   "form",
   "icon",
+  "inline-content",
   "language-switcher",
+  "metadata-line",
+  "offline-action",
+  "page-loading",
   "plugin-directory",
   "plugin-switch",
   "reader-role-switcher",
   "relations",
   "server-folder-picker",
   "space-switcher",
+  "stack",
+  "syntax-token",
+  "technical-text",
+  "text",
   "theme-default",
   "toast",
   "tooltip",
+  "typography",
   "view-inspector",
   "view-options",
   "view-selector",
@@ -72,7 +83,7 @@ test("committed Doop snapshot, manifest, and tokens have zero token/binding/revi
   expect(report.components.missingInSnapshot).toEqual([]);
   expect(report.components.revisionMismatches).toEqual([]);
   expect(report.components.revisionWarnings).toEqual([]);
-  expect(report.components.synced.length).toBe(29);
+  expect(report.components.synced.length).toBe(32);
   expect(report.components.draft.map((c) => c.plugin).sort()).toEqual(EXPECTED_DRAFT_PLUGINS);
   expect(report.components.unlinkedPlugins).toEqual(EXPECTED_UNLINKED_PLUGINS);
 });
@@ -82,7 +93,7 @@ test("every linked manifest entry pins a real per-component Doop revision", () =
   const snapRev = normalizeRevision(snapshot.revision);
   const byId = new Map(snapshot.components.map((comp) => [comp.id, comp]));
   const linked = manifest.components.filter((entry) => entry.status === "draft" || entry.status === "synced");
-  expect(linked.length).toBe(29);
+  expect(linked.length).toBe(32);
   for (const entry of linked) {
     expect(entry.doopComponentId).not.toBeNull();
     const id = entry.doopComponentId ?? "";

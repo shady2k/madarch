@@ -52,6 +52,13 @@
       "status": "synced"
     },
     {
+      "plugin": "copy-key",
+      "doopComponentId": "ctu5el6zts",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/copy-key",
+      "status": "synced"
+    },
+    {
       "plugin": "definition-list",
       "doopComponentId": "cmgg4ruenj",
       "approvedRevision": "1",
@@ -140,6 +147,13 @@
       "doopComponentId": "c6r8oh2dqr",
       "approvedRevision": "3",
       "sourcePath": "plugins/ui/master-detail",
+      "status": "synced"
+    },
+    {
+      "plugin": "navigation",
+      "doopComponentId": "c7of08xccl",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/navigation",
       "status": "synced"
     },
     {
@@ -246,6 +260,13 @@
       "approvedRevision": null,
       "sourcePath": "plugins/ui/theme-default",
       "status": "unlinked"
+    },
+    {
+      "plugin": "view-description",
+      "doopComponentId": "c8dufj93qj",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/view-description",
+      "status": "synced"
     }
   ]
 }

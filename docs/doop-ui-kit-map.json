@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 47,
+    "repoPlugins": 58,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@57c742a6b (2026-12-25T10:36:01+03:00) + ALX-5499 worktree for server-folder-picker",
-    "manifestEntries": 34,
+    "comparisonRef": "origin/main@810b4db3f (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514) + 8 плагинов ALX-5519 (W2-3)",
+    "manifestEntries": 38,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -40,7 +40,11 @@
     "notes": [
       "No mass code rewriting, no live Doop layout edits, no new blocking CI gates.",
       "Machine-readable map lives under docs/ (not gates/) because gates/g5.ts treats any gates/* file except limits.json as trust-contour.",
-      "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only."
+      "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only.",
+      "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35.",
+      "Updated by ALX-5523: ViewDescription synced to `@madarch/plugin-ui-view-description` / `ui.view-description`; repoPlugins 49, manifestEntries 36.",
+      "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38.",
+      "Updated by ALX-5524: Chart Bar synced (cp5bd5a4zj r2, manifest synced); Activity Calendar, Fact Chart, Chart Calendar/Heatmap/Sparkline/Stacked Bar/Sunburst/Treemap/Progress are mapped_subpart in `ui.charts` (+ `plugins/renderer/charts`)."
     ]
   },
   "statuses": {
@@ -58,8 +62,8 @@
       "drift": 2,
       "in_progress": 2,
       "mapped_subpart": 37,
-      "missing": 61,
-      "synced_1to1": 36
+      "missing": 48,
+      "synced_1to1": 49
     },
     "plugins": {
       "blocked_doop_regression": 1,
@@ -67,10 +71,10 @@
       "in_progress": 2,
       "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 36
+      "synced_1to1": 47
     },
     "totalComponents": 140,
-    "totalPlugins": 47
+    "totalPlugins": 58
   },
   "waves": {
     "preflight": {
@@ -86,7 +90,6 @@
         "CollectionMessage",
         "CollectionTools",
         "Confirmation Panel",
-        "CopyKey",
         "CriteriaList",
         "Dropdown Menu",
         "EntityRow",
@@ -144,7 +147,7 @@
           "title": "Вынести CopyKey в UI Kit и подключить в page/object",
           "covers": ["CopyKey"],
           "dependsOn": [],
-          "outcome": "Новый ui.copy-key; plugins/page/object/src/key-copy.tsx (KeyCopyButton/HeaderKeyControl) переводится на него."
+          "outcome": "Done (ALX-5517): новый `ui.copy-key` (`@madarch/plugin-ui-copy-key`, manifest synced ctu5el6zts r2); `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переводится на него."
         },
         {
           "id": "W1-7",
@@ -179,9 +182,6 @@
         "Date Time Panel",
         "Inline Content",
         "Metadata Line",
-        "Navigation",
-        "NavigationHeading",
-        "ProjectNavigation",
         "Radio Group",
         "Segmented Bar",
         "SegmentedChoice",
@@ -190,14 +190,13 @@
         "Technical Text",
         "Text",
         "Toggle",
-        "Typography",
-        "ViewDescription"
+        "Typography"
       ],
       "order": [
         "W2-1 Формы: Choice Card, Checkbox, Date Time Field, Date Time Panel, Radio Group, SegmentedChoice, SegmentedBar, Toggle",
-        "W2-2 Навигация: Navigation, NavigationHeading, ProjectNavigation (после W1-4 для меню)",
+        "W2-2 Навигация: Navigation, NavigationHeading, ProjectNavigation (Done ALX-5522: plugins/ui/navigation / ui.navigation, ui.navigation-heading, ui.project-navigation)",
         "W2-3 Текст/раскладка: Inline Content, Metadata Line, Syntax Token, Technical Text, Code Frame, Stack, Text, Typography",
-        "W2-4 Виды: ViewDescription (после synced view-options/view-selector/collection-view)"
+        "W2-4 Виды: ViewDescription (Done ALX-5523: ui.view-description, manifest synced c8dufj93qj r1)"
       ],
       "dependencies": "После W1-4 (общий dropdown/tooltip) и W1-7/W1-8 (контракты записи/коллекции); формы и текстовые примитивы можно вести параллельно."
     },
@@ -301,6 +300,15 @@
       "notes": "Doop Choice Menu (cycv192ncu r2), manifest synced; внутри Radix DropdownMenu (отдельный Dropdown Menu не экспортирован)."
     },
     {
+      "directory": "code-frame",
+      "package": "@madarch/plugin-ui-code-frame",
+      "componentIds": ["ui.code-frame"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop CodeFrame (ccrwn8hkvx r1); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
+    },
+    {
       "directory": "collection-view",
       "package": "@madarch/plugin-ui-collection-view",
       "componentIds": ["ui.collection-view"],
@@ -317,6 +325,15 @@
       "status": "in_progress",
       "availability": "origin/main@57c742a6b",
       "notes": "ALX-5498 (cb1zdlzew4, in_progress; код на origin/main из ALX-5489). Не трогать в ALX-5500."
+    },
+    {
+      "directory": "copy-key",
+      "package": "@madarch/plugin-ui-copy-key",
+      "componentIds": ["ui.copy-key"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5517",
+      "notes": "Doop CopyKey (ctu5el6zts r2), manifest synced (ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; page/object `KeyCopyButton`/`HeaderKeyControl` переведены на `ui.copy-key`."
     },
     {
       "directory": "definition-list",
@@ -409,6 +426,15 @@
       "notes": "Системный адаптер иконок (ui.icon); Doop Icon отсутствует. Оставить локально, в Doop не добавлять (системный пакет)."
     },
     {
+      "directory": "inline-content",
+      "package": "@madarch/plugin-ui-inline-content",
+      "componentIds": ["ui.inline-content"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop Inline Content (cmtw6692d5 r1); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
+    },
+    {
       "directory": "input",
       "package": "@madarch/plugin-ui-input",
       "componentIds": ["ui.input"],
@@ -443,6 +469,24 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Master Detail (c6r8oh2dqr r3), manifest synced; покрывает MasterDetailItem."
+    },
+    {
+      "directory": "metadata-line",
+      "package": "@madarch/plugin-ui-metadata-line",
+      "componentIds": ["ui.metadata-line"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop Metadata Line (cblrm4l5kg r2); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
+    },
+    {
+      "directory": "navigation",
+      "package": "@madarch/plugin-ui-navigation",
+      "componentIds": ["ui.navigation", "ui.navigation-heading", "ui.project-navigation"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5522",
+      "notes": "Doop Navigation (c7of08xccl r3), NavigationHeading (ctu8e6sut3 r1), ProjectNavigation (cvzu705pzu r5); мигрированы `plugins/nav/sidebar` и `plugins/page/settings/src/sidebar.tsx`."
     },
     {
       "directory": "page-header",
@@ -562,6 +606,15 @@
       "notes": "Продуктовый переключатель пространств (operations-backed); 1:1 в Doop нет. Оставить локально, в Doop не добавлять как общий примитив."
     },
     {
+      "directory": "stack",
+      "package": "@madarch/plugin-ui-stack",
+      "componentIds": ["ui.stack"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop Stack (czr74zo9u3 r2); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
+    },
+    {
       "directory": "statement-link",
       "package": "@madarch/plugin-ui-statement-link",
       "componentIds": ["ui.statement-link"],
@@ -569,6 +622,15 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop StatementLink (cdqswcxq4z r1), manifest synced."
+    },
+    {
+      "directory": "syntax-token",
+      "package": "@madarch/plugin-ui-syntax-token",
+      "componentIds": ["ui.syntax-token"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop Syntax Token (cr1eayja2y r2); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
     },
     {
       "directory": "table",
@@ -587,6 +649,24 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Tabs (cy29bf1hne r2), manifest synced; покрывает TabsList/TabsTrigger."
+    },
+    {
+      "directory": "technical-text",
+      "package": "@madarch/plugin-ui-technical-text",
+      "componentIds": ["ui.technical-text"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop Technical Text (cdz7ublnvc r2); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
+    },
+    {
+      "directory": "text",
+      "package": "@madarch/plugin-ui-text",
+      "componentIds": ["ui.text"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop Text (c3ibi645ik r1); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
     },
     {
       "directory": "textarea",
@@ -614,6 +694,24 @@
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
       "notes": "Живой компонент после снимка; плагин есть на origin/main (в baseline отсутствует)."
+    },
+    {
+      "directory": "typography",
+      "package": "@madarch/plugin-ui-typography",
+      "componentIds": ["ui.typography"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5519 worktree",
+      "notes": "Doop Typography (c8ejq3uxwo r2); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
+    },
+    {
+      "directory": "view-description",
+      "package": "@madarch/plugin-ui-view-description",
+      "componentIds": ["ui.view-description"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5523",
+      "notes": "Doop ViewDescription (c8dufj93qj r1), manifest synced (ALX-5523); `ui.view-description` показывает имя открытого вида, display/density/columns/filter/sort/group и признак/default action; подключён в `ui.view-selector` и `ui.view-options`."
     },
     {
       "directory": "view-inspector",
@@ -1105,11 +1203,16 @@
       "revision": 1,
       "sourcePath": "src/components/ui/inline-content.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; частично markdown-рендер `plugins/ui/reading-content`",
-      "note": "Инлайн-контент; отдельного компонента нет.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "inline-content",
+        "package": "@madarch/plugin-ui-inline-content",
+        "componentId": "ui.inline-content",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-inline-content / ui.inline-content; соответствует Doop Inline Content (cmtw6692d5 r1); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 25,
@@ -1256,11 +1359,16 @@
       "revision": 2,
       "sourcePath": "src/components/ui/metadata-line.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/ui/card` meta slot + ручная строка метаданных в `plugins/page/home/src/browser.tsx`, `plugins/page/catalog/src/list-parts.tsx`",
-      "note": "Строка метаданных собирается вручную/meta slot.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "metadata-line",
+        "package": "@madarch/plugin-ui-metadata-line",
+        "componentId": "ui.metadata-line",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-metadata-line / ui.metadata-line; соответствует Doop Metadata Line (cblrm4l5kg r2); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 32,
@@ -1269,11 +1377,21 @@
       "revision": 3,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Пункт навигации реализован в nav/sidebar и слоте shell, не в UI Kit.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "navigation",
+        "package": "@madarch/plugin-ui-navigation",
+        "componentId": "ui.navigation",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c7of08xccl r3, ALX-5522); пункт навигации вынесен в UI Kit поверх `ui.button` (variant=\"nav\") и `ui.badge`; мигрирован `plugins/nav/sidebar`.",
+      "wave": "wave2",
+      "manifest": {
+        "plugin": "navigation",
+        "status": "synced",
+        "approvedRevision": "3"
+      }
     },
     {
       "index": 33,
@@ -1503,11 +1621,16 @@
       "revision": 2,
       "sourcePath": "src/components/ui/syntax-token.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; частично код-блоки `plugins/ui/reading-content` и токены темы",
-      "note": "Синтаксический токен; отдельного компонента нет.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "syntax-token",
+        "package": "@madarch/plugin-ui-syntax-token",
+        "componentId": "ui.syntax-token",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-syntax-token / ui.syntax-token; соответствует Doop Syntax Token (cr1eayja2y r2); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 46,
@@ -1580,11 +1703,16 @@
       "revision": 2,
       "sourcePath": "src/components/ui/technical-text.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/format-value.tsx` и `regions.tsx` (monospace spans), `plugins/page/logs/src/event-row.tsx`",
-      "note": "Технический текст; моноширинные спаны собираются на страницах.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "technical-text",
+        "package": "@madarch/plugin-ui-technical-text",
+        "componentId": "ui.technical-text",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-technical-text / ui.technical-text; соответствует Doop Technical Text (cdz7ublnvc r2); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 50,
@@ -1642,11 +1770,16 @@
       "revision": 2,
       "sourcePath": "src/components/ui/typography.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/ui/page-header`, `plugins/ui/card`, `plugins/ui/reading-content` покрывают части; Stack/Text/CodeFrame не покрыты",
-      "note": "Композитная типографика; отдельного `ui.typography` нет.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "typography",
+        "package": "@madarch/plugin-ui-typography",
+        "componentId": "ui.typography",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-typography / ui.typography; соответствует Doop Typography (c8ejq3uxwo r2); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 54,
@@ -1745,10 +1878,10 @@
       "revision": 1,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/settings/src/sidebar.tsx` (`SidebarSectionGroup`), `plugins/nav/sidebar` (не plugins/page)",
-      "note": "Заголовок группы навигации; в настройках собран вручную.",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.navigation-heading",
+      "replacement": "`plugins/ui/navigation` (`ui.navigation-heading`), потребители: `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Заголовок группы навигации вынесен в UI Kit; `page/settings` использует `ui.navigation-heading` с role=\"heading\".",
       "wave": "wave2"
     },
     {
@@ -1871,11 +2004,16 @@
       "revision": 1,
       "sourcePath": "src/components/ui/typography.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; код-блоки только в `plugins/ui/reading-content` (без рамки и нумерации)",
-      "note": "Рамка исходного кода; отдельного компонента нет.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "code-frame",
+        "package": "@madarch/plugin-ui-code-frame",
+        "componentId": "ui.code-frame",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-code-frame / ui.code-frame; соответствует Doop CodeFrame (ccrwn8hkvx r1); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 67,
@@ -1938,11 +2076,16 @@
       "revision": 2,
       "sourcePath": "src/components/ui/typography.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет компонента; layout-классы в `plugins/page/*` и UI Kit",
-      "note": "Стек элементов; используется flex/grid вручную.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "stack",
+        "package": "@madarch/plugin-ui-stack",
+        "componentId": "ui.stack",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-stack / ui.stack; соответствует Doop Stack (czr74zo9u3 r2); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 71,
@@ -1969,11 +2112,16 @@
       "revision": 1,
       "sourcePath": "src/components/ui/typography.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет `ui.text`; типографика через классы темы и `ui.page-header`/`ui.card`",
-      "note": "Текстовый примитив; отдельного компонента нет.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "text",
+        "package": "@madarch/plugin-ui-text",
+        "componentId": "ui.text",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Реализовано в ALX-5519 (W2-3): @madarch/plugin-ui-text / ui.text; соответствует Doop Text (c3ibi645ik r1); manifest entry отсутствует (non-blocking follow-up).",
+      "wave": null
     },
     {
       "index": 73,
@@ -1982,11 +2130,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`, `HeaderKeyControl`)",
-      "note": "Doop draft (ctu5el6zts r2); копирование ключа пока реализовано на странице объекта.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "copy-key",
+        "package": "@madarch/plugin-ui-copy-key",
+        "componentId": "ui.copy-key",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ctu5el6zts r2, ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переведён на `ui.copy-key`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "copy-key",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 74,
@@ -2520,11 +2678,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/ui/view-options` и `view-selector` (partial) + `ui.collection-view` default view; отдельного компонента нет",
-      "note": "Параметры открытого вида; частично покрыто view-options/view-selector.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "view-description",
+        "package": "@madarch/plugin-ui-view-description",
+        "componentId": "ui.view-description",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c8dufj93qj r1, ALX-5523); `ui.view-description` показывает параметры открытого вида (display/density/columns/filter/sort/group) и признак вида по умолчанию; подключён в `ui.view-selector` и `ui.view-options`.",
+      "wave": "wave2",
+      "manifest": {
+        "plugin": "view-description",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 110,
@@ -2729,10 +2897,10 @@
       "revision": 5,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Меню всех страниц; реализовано в nav/sidebar и shell, но не как UI Kit-компонент (не путать с новым workspace-navigation редактором настроек).",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.project-navigation",
+      "replacement": "`plugins/ui/navigation` (`ui.project-navigation`), потребители: `plugins/nav/sidebar`, `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Меню всех страниц вынесено в UI Kit (top/groups/bottom зоны через `nav.sidebar`/settings); не путать с редактором настроек workspace-navigation.",
       "wave": "wave2"
     },
     {

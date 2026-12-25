@@ -10,6 +10,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { translateNavPages } from "../plugins/interface/web/src/translate-operations.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -67,6 +68,9 @@ const WIDGETS = Object.entries({
   "ui.input": InputPlugin,
   "ui.icon": IconPlugin,
   "nav.sidebar": SidebarPlugin,
+  "ui.navigation": NavigationUi,
+  "ui.navigation-heading": NavigationUi,
+  "ui.project-navigation": NavigationUi,
   "ui.sheet": SheetPlugin,
   "ui.dropdown-menu": DropdownMenuPlugin,
   "ui.tooltip": TooltipPlugin,

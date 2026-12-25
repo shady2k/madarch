@@ -4524,6 +4524,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 /* Radix marks an indeterminate progress with a value it does not hold: the runner sweeps the strip and states no share. */
 .page-loading-strip [data-state="indeterminate"] {
   width: 35%;
+  height: 100%;
   border-radius: 9999px;
   background: color-mix(in srgb, var(--text) 70%, transparent);
   opacity: 1;
@@ -4717,6 +4718,126 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     inset-block-start: auto;
     inset-block-end: max(1rem, env(safe-area-inset-bottom));
     inset-inline-start: 1rem;
+  }
+}
+
+/* The owner sign-in screen (ALX-5515): a title composition on the ground with no
+   card, brand mark above the single action, and the epigraph over the build footer. */
+#app:has(> .owner-login) {
+  inline-size: 100%;
+}
+.owner-login {
+  display: flex;
+  min-height: 100dvh;
+  inline-size: 100%;
+  flex-direction: column;
+  padding: 32px 24px;
+  background: var(--surface-ground);
+  color: var(--text);
+}
+.owner-login-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding-block: 32px;
+}
+.owner-login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+.owner-login-brand-mark {
+  display: flex;
+  inline-size: 64px;
+  block-size: 64px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-card);
+  background: var(--action-bg);
+  color: var(--action-ink);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+}
+.owner-login-brand-name {
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--text);
+}
+.owner-login-main {
+  display: flex;
+  inline-size: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+.owner-login-caption {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 400;
+  line-height: var(--fs-body-line);
+  color: var(--text-secondary);
+}
+.owner-login-panel {
+  inline-size: 100%;
+}
+.owner-login-form {
+  margin: 0;
+}
+.owner-login-actions {
+  inline-size: 100%;
+}
+.owner-login-panel .ui-alert {
+  inline-size: 100%;
+}
+.owner-login-loading {
+  position: relative;
+  inline-size: 100%;
+  block-size: 48px;
+  overflow: hidden;
+  border-radius: calc(var(--radius-control) + 2px);
+}
+.owner-login-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.owner-login-epigraph {
+  margin: 0;
+  max-inline-size: 420px;
+  font-family: var(--font-serif);
+  font-size: var(--fs-body);
+  line-height: var(--fs-body-line);
+  font-style: italic;
+  color: var(--text-secondary);
+}
+.owner-login-version {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  color: var(--text-muted);
+}
+@media (min-width: 640px) {
+  .owner-login-panel {
+    inline-size: 320px;
+  }
+}
+@media (max-width: 639px) {
+  .owner-login-toast .ui-toast-viewport {
+    inset-block-start: 1rem;
+    inset-block-end: auto;
+    inset-inline-start: auto;
+    inset-inline-end: 1rem;
   }
 }
 
@@ -5014,4 +5135,100 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     flex: 1 1 0;
     min-width: 0;
   }
+}
+
+/* Text and layout primitives (W2-3). */
+.ui-stack {
+  min-width: 0;
+}
+
+.ui-text {
+  color: inherit;
+}
+
+.ui-typography {
+  min-width: 0;
+}
+
+.ui-typography-path {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+}
+
+.ui-inline-content code,
+.ui-inline-code {
+  padding: 1px 4px;
+  border-radius: var(--radius-code);
+  background: var(--surface-code);
+  color: var(--code-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+}
+
+.ui-metadata-line {
+  min-width: 0;
+}
+
+.ui-metadata-line-item {
+  white-space: nowrap;
+}
+
+.ui-syntax-token {
+  font-family: var(--font-mono);
+}
+
+.ui-technical-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  line-height: var(--fs-code-line);
+}
+
+.ui-code-frame {
+  min-width: 0;
+}
+
+.ui-code-frame-header {
+  min-width: 0;
+}
+
+.ui-code-frame-title {
+  min-width: 0;
+}
+
+.ui-code-frame-actions {
+  flex-shrink: 0;
+}
+
+.ui-code-frame-body {
+  margin: 0;
+  overflow-x: auto;
+}
+
+.ui-code-frame-line {
+  display: flex;
+  min-width: 0;
+}
+
+.ui-code-frame-line[data-tone="added"] {
+  background: var(--surface-soft);
+}
+
+.ui-code-frame-line[data-tone="removed"] {
+  background: var(--surface-hover);
+}
+
+.ui-code-frame-line[data-tone="highlight"] {
+  background: var(--surface-hover);
+}
+
+.ui-code-frame-number {
+  min-width: 2rem;
+  color: var(--text-muted);
+}
+
+.ui-code-frame-content {
+  min-width: 0;
 }

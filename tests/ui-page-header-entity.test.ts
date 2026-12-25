@@ -10,6 +10,8 @@ import type {
 import { TitleRegion } from "../plugins/page/object/src/regions.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+
 test("ui.page-header entity variant renders the EntityHeading slots in order", () => {
   const props: UiPageHeaderProps = {
     variant: "entity",
@@ -48,6 +50,15 @@ function objectContext(): UiComponentContext {
         { "data-testid": String(props["data-testid"]), "data-copy": String(props.copyValue) },
         props.children as ReactNode,
       ),
+    "ui.metadata-line": (props) => createElement("div", { className: "ui-metadata-line" }, props.children as ReactNode),
+    "ui.copy-key": (props) => {
+      const value = str(props.value);
+      const button = createElement("button", {
+        "data-testid": str(props.testId) || `copy-key-${value}`,
+        "data-copy": str(props.full) || value,
+      });
+      return props.iconOnly ? button : createElement("span", { "data-copy-key": value }, value, button);
+    },
   };
   return {
     instanceId: "obj-1",
@@ -93,6 +104,7 @@ test("page/object TitleRegion delegates heading, key and metadata to ui.page-hea
   expect(html).toContain("Архитектурное решение");
   expect(html).toContain("ADR-0008");
   expect(html).toContain('data-testid="copy-key-ADR-0008"');
+  expect(html).toContain("ui-metadata-line");
   expect(html.indexOf('data-slot="breadcrumb"')).toBeLessThan(html.indexOf("<h1"));
   expect(metadataStart).toBeGreaterThan(html.indexOf("</h1>"));
   expect(html.indexOf('data-badge="outline"')).toBeGreaterThan(metadataStart);

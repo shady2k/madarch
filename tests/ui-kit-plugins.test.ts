@@ -17,6 +17,7 @@ import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import PageHeaderComponent from "../plugins/ui/page-header/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import HomeView from "../plugins/page/home/src/browser.tsx";
 import OnboardingView from "../plugins/page/onboarding/src/browser.tsx";
 import PageObjectView from "../plugins/page/object/src/browser.tsx";
@@ -119,6 +120,9 @@ const KIT_COMPONENTS = [
   ["/ui/17.js", "ui.icon", IconComponent],
   ["/ui/18.js", "ui.page-header", PageHeaderComponent],
   ["/ui/19.js", "ui.button", ButtonComponent],
+  ["/ui/20.js", "ui.navigation", NavigationUi],
+  ["/ui/21.js", "ui.navigation-heading", NavigationUi],
+  ["/ui/22.js", "ui.project-navigation", NavigationUi],
 ] as const;
 
 const KIT_SLOTS = [

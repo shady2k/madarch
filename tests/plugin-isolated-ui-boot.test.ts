@@ -33,6 +33,7 @@ const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "nav.sidebar.pin": "returns null when pin target props are absent",
   "ui.plugin-directory": "returns null until plugin groups are supplied",
   "ui.plugin-switch": "returns null until a switch state is supplied",
+  "ui.metadata-line": "returns null when no items or children are supplied",
 };
 type RegisteredComponent = { readonly componentId: string; readonly entry: string };
 function collectRegisteredComponents(): RegisteredComponent[] {
@@ -125,6 +126,7 @@ const EXTRA_PROPS: Readonly<Record<string, Record<string, unknown>>> = {
     steps: [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }],
   },
   "ui.workspace-navigation": { pages: [], views: [], value: { pages: [], views: [] }, onSave: noopFn },
+  "ui.offline-action": { offline: true, children: "Action" },
 };
 const minimalProps = (id: string): Record<string, unknown> => ({
   title: "Title",

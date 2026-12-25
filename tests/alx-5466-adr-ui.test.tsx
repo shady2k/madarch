@@ -30,6 +30,19 @@ const stubComponents: Record<string, (p: Record<string, unknown>) => ReactElemen
       "data-testid": p["data-testid"],
       "data-copy": p.copyValue,
     }),
+  "ui.copy-key": (p) => {
+    const label = typeof p.label === "string" ? p.label : "";
+    const title = label ? `Copy ${label}` : "Copy key";
+    const value = typeof p.value === "string" ? p.value : "";
+    const button = createElement("button", {
+      type: "button",
+      "aria-label": title,
+      title,
+      "data-testid": typeof p.testId === "string" ? p.testId : `copy-key-${value}`,
+      "data-copy": typeof p.full === "string" ? p.full : value,
+    });
+    return p.iconOnly ? button : createElement("span", { "data-copy-key": value }, value, button);
+  },
   "ui.page-header": (p) =>
     createElement("header", { "data-testid": "header", "data-variant": p.variant }, String(p.title)),
   "ui.definition-list": (p) =>
