@@ -22,9 +22,14 @@ const makeOp = (name: string): OperationDescriptor => ({
   owner: name.split(".")[0] ?? name,
   description: name,
 });
-const OPS = ["component.list", "use-case.list", "milestone.list", "task.list"].map(makeOp);
+const OPS = ["component.list", "use-case.list", "milestone.list", "task.list"].map((name) => ({
+  ...makeOp(name),
+  entityKind: name.split(".")[0] ?? name,
+  collection: { space: "S", label: name, columns: ["title"] },
+}));
 const LIST = { kind: "list", operation: "component.list" } as const;
 const CONFIG = {
+  projection: { titleFields: ["title"], summaryFields: [], dateField: "updatedAt" },
   sections: [
     { key: "arch", labelKey: "architecture", items: [LIST] },
     { key: "domains", labelKey: "domains", items: [{ kind: "list", operation: "use-case.list" }] },
@@ -64,7 +69,10 @@ async function mountHome(withRoles = true): Promise<HTMLElement> {
     el = await slots.renderComponent(
       { componentId: "page.home", instanceId: "home-main", props: CONFIG },
       OPS,
-      (name) => Promise.resolve(name.endsWith(".list") ? { items: [] } : {}),
+      (name) =>
+        Promise.resolve(
+          name.endsWith(".list") ? { items: [{ id: name, title: `Record ${name}`, updatedAt: "2026-01-01" }] } : {},
+        ),
       new AbortController().signal,
       withRoles ? { roles } : {},
     );
@@ -95,7 +103,7 @@ void test("switching between named roles on an open home page updates expanded s
   assert.ok(title);
   assert.equal(title.getAttribute("href"), "#catalog");
   assert.equal(title.textContent, "Architecture");
-  assert.ok(host.textContent.includes("No records yet."));
+  assert.ok(host.textContent.includes("Record component.list"));
 
   await SharedReact.act(() => {
     readerRole.set("architect");

@@ -227,7 +227,11 @@ export default function HomeView({
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
   const role = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
   const state = useHomeData(context, config);
-  return state ? <HomePage context={context} config={config} {...state} role={role} /> : <p role="status">{t("loading")}</p>;
+  return state ? (
+    <HomePage context={context} config={config} {...state} role={role} />
+  ) : (
+    <p role="status">{t("loading")}</p>
+  );
 }
 
 function useHomeData(context: UiComponentContext, config: ReturnType<typeof parseHomeConfig>) {

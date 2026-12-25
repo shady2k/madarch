@@ -165,6 +165,17 @@ function CustomNodeView(p: CustomNodeProps): ReactElement {
   );
 }
 
+function layoutFallback(p: LayoutSharedProps): ReactElement {
+  const extra = p.actions ? { actions: p.actions } : {};
+  return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} role={p.role} {...extra} />;
+}
+
+function hoistedFieldSet(layout: UiLayout): Set<string> {
+  const hoisted = new Set<string>();
+  collectHoistedFields(layout.root, hoisted);
+  return hoisted;
+}
+
 export function CustomLayoutView(
   p: LayoutSharedProps & {
     readonly layout: UiLayout;
@@ -175,10 +186,8 @@ export function CustomLayoutView(
 ): ReactElement {
   const extra = p.actions ? { actions: p.actions } : {};
   const checked = validateLayout(p.layout, p.model.schema, p.available);
-  if (!checked.ok)
-    return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} role={p.role} {...extra} />;
-  const hoistedFields = new Set<string>();
-  collectHoistedFields(checked.layout.root, hoistedFields);
+  if (!checked.ok) return layoutFallback(p);
+  const hoistedFields = hoistedFieldSet(checked.layout);
   const list = checked.layout.mode === "list";
   const { context, model, binding } = p;
   const listTitle =

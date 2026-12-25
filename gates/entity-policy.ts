@@ -40,18 +40,28 @@ const EXTRA_SYMS: Record<string, string> = {
   File: ",containsRelation,importsRelation",
   Table: ",tableFieldKeys",
 };
+const DECLARED_EXTRA_SYMS: Record<string, string> = {
+  Table: ",writesTableRelation",
+  Module: ",moduleFolderRelation",
+};
+
+function declaredDeps(name: string, contracts: string, runtime: string): string {
+  if (name === "Block") return `${contracts},${runtime}`;
+  return WITH_UI.has(name) ? `${runtime},packages/contracts/ui` : runtime;
+}
 
 function declaredSpec(name: string, contracts: string, runtime: string) {
   const prefix = entityDir(name);
   const lower = `${name.slice(0, 1).toLowerCase()}${name.slice(1)}`;
-  const syms = `entity${name},createEntity${name}${WITH_KIND.has(name) ? `,${lower}Kind` : ""}${WITH_UI.has(name) ? `,${lower}Ui,create${name}Ui` : ""}${name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : ""}${EXTRA_SYMS[name] ?? ""}`;
-  const deps =
-    name === "Block" ? `${contracts},${runtime}` : WITH_UI.has(name) ? `${runtime},packages/contracts/ui` : runtime;
+  const kind = WITH_KIND.has(name) ? `,${lower}Kind` : "";
+  const ui = WITH_UI.has(name) ? `,${lower}Ui,create${name}Ui` : "";
+  const extra = DECLARED_EXTRA_SYMS[name] ?? "";
+  const syms = `entity${name},createEntity${name}${kind}${ui}${extra}${EXTRA_SYMS[name] ?? ""}`;
   return [
     `plugins/entity/${prefix}`,
     `@madarch/plugin-${prefix}`,
     syms,
-    deps,
+    declaredDeps(name, contracts, runtime),
     WITH_UI.has(name) ? REACT_DEP : NO_DEP,
   ] as const;
 }
