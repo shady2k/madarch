@@ -28,6 +28,7 @@ const EXPECTED_CODE_ONLY_TOKENS = [
 ];
 const EXPECTED_DRAFT_PLUGINS = ["charts"];
 const EXPECTED_UNLINKED_PLUGINS = [
+  "code-frame",
   "collection-view",
   "component-inspector",
   "confirmation-panel",
@@ -35,7 +36,9 @@ const EXPECTED_UNLINKED_PLUGINS = [
   "dropdown-menu",
   "form",
   "icon",
+  "inline-content",
   "language-switcher",
+  "metadata-line",
   "offline-action",
   "page-loading",
   "plugin-directory",
@@ -44,9 +47,14 @@ const EXPECTED_UNLINKED_PLUGINS = [
   "relations",
   "server-folder-picker",
   "space-switcher",
+  "stack",
+  "syntax-token",
+  "technical-text",
+  "text",
   "theme-default",
   "toast",
   "tooltip",
+  "typography",
   "view-inspector",
   "view-options",
   "view-selector",

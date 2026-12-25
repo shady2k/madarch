@@ -6,10 +6,12 @@ import {
   record,
   type UiAlertProps,
   type UiButtonProps,
+  type UiCodeFrameProps,
   type UiComponentContext,
   type UiDisclosureProps,
   type UiPageHeaderProps,
   type UiSkeletonProps,
+  type UiTechnicalTextProps,
 } from "@madarch/contract-ui";
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-data.ts";
@@ -129,6 +131,19 @@ function EventLinks({ context, event, item, names }: EventLinksProps) {
   );
 }
 
+function EventPayload({ context, event }: { context: UiComponentContext; event: EventItem }): ReactElement {
+  const source = JSON.stringify(event, null, 2);
+  if (context.hasReactComponent?.("ui.code-frame")) {
+    const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
+    return <CodeFrame code={source} title={t("technical-json")} language="json" />;
+  }
+  if (context.hasReactComponent?.("ui.technical-text")) {
+    const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
+    return <TechnicalText className="max-w-full p-3">{source}</TechnicalText>;
+  }
+  return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{source}</pre>;
+}
+
 function EventCard({
   context,
   event,
@@ -151,7 +166,7 @@ function EventCard({
       <EventSummary item={item} response={receiptResponseLabel(event)} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
-        <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{JSON.stringify(event, null, 2)}</pre>
+        <EventPayload context={context} event={event} />
       </Disclosure>
     </section>
   );

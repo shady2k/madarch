@@ -8,6 +8,7 @@ import {
   type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
+  type UiTextProps,
   type UiTooltipProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -125,6 +126,27 @@ function ServiceFilter({ context, state }: { readonly context: UiComponentContex
 const statusLabel = (value: string) =>
   t(value === "active" ? "status-active" : value === "available" ? "status-available" : "status-all");
 
+function CatalogSummary({
+  context,
+  summary,
+}: {
+  readonly context: UiComponentContext;
+  readonly summary: string;
+}): ReactElement {
+  const Text = context.hasReactComponent?.("ui.text") ? context.component<UiTextProps>("ui.text") : undefined;
+  if (Text)
+    return (
+      <Text size="small" tone="secondary" tabular pushed className="whitespace-nowrap" data-testid="catalog-summary">
+        {summary}
+      </Text>
+    );
+  return (
+    <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
+      {summary}
+    </span>
+  );
+}
+
 export function CatalogToolbar({
   context,
   state,
@@ -157,9 +179,7 @@ export function CatalogToolbar({
         onSelect={state.pickStatus}
       />
       {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
-      <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
-        {formatAreaCounts(state.visible)}
-      </span>
+      <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
     </div>
   );
 }

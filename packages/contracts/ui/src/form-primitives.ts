@@ -1,11 +1,5 @@
 import type { UiHtmlProps, UiRef } from "./components.ts";
-
-export type UiSpace = 0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 5 | 6;
-
-export interface UiSpaceAround {
-  readonly top?: UiSpace;
-  readonly bottom?: UiSpace;
-}
+import type { UiSpaceAround } from "./text-components.ts";
 
 export interface UiCheckboxProps extends UiHtmlProps {
   readonly checked?: boolean | "indeterminate";

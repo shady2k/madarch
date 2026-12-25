@@ -71,8 +71,6 @@ export type {
   UiSegmentedBarSegment,
   UiSegmentedChoiceOption,
   UiSegmentedChoiceProps,
-  UiSpace,
-  UiSpaceAround,
   UiToggleProps,
 } from "./form-primitives.ts";
 export type {
@@ -126,6 +124,23 @@ export type {
   UiProjectNavigationItem,
   UiProjectNavigationProps,
 } from "./navigation-components.ts";
+export type {
+  UiCodeFrameLine,
+  UiCodeFrameLineTone,
+  UiCodeFrameProps,
+  UiInlineContentProps,
+  UiMetadataLineItem,
+  UiMetadataLineProps,
+  UiSpace,
+  UiSpaceAround,
+  UiStackProps,
+  UiSyntaxTokenKind,
+  UiSyntaxTokenProps,
+  UiTechnicalTextProps,
+  UiTextProps,
+  UiTypographyProps,
+  UiTypographyVariant,
+} from "./text-components.ts";
 export type {
   UiSearchProps,
   UiShellLabels,
