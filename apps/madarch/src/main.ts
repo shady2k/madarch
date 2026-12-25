@@ -5,7 +5,7 @@ import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
 import { eventLog } from "@madarch/contract-event-log";
 import { mcp } from "@madarch/contract-mcp";
-import { auth, authStore } from "@madarch/contract-auth";
+import { auth, authStore, pairingRequested, pairingResolved, tokensChanged } from "@madarch/contract-auth";
 import { operations, type Operations } from "@madarch/contract-operations";
 import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
@@ -74,7 +74,10 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
 }
 const postgresGrants = (live: boolean) => ({
   postgres: { read: [], provide: [storageGrant, eventLog] },
-  "auth-storage-postgres": { read: [...(live ? [platformEvents] : []), storageGrant], provide: [authStore] },
+  "auth-storage-postgres": {
+    read: [...(live ? [platformEvents] : []), storageGrant],
+    provide: [live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged] } : authStore],
+  },
   "auth-local": { read: [authStore], provide: [auth, authOperations] },
 });
 const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
