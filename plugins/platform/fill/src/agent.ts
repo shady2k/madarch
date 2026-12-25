@@ -3,7 +3,7 @@ import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { RunState } from "./executor.ts";
 const READ = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
-type Sess = Awaited<ReturnType<F.FillAgentProducer["createSession"]>>;
+type Sess = F.FillAgentSession;
 export type AgentRt = {
   ai?: Ai | undefined;
   now: () => string;
@@ -39,33 +39,40 @@ const requireScoped = (s: RunState): { rp: RunPrincipal; inv: Operations["invoke
   if (!s.runPrincipal || !s.scopedInvoke) throw new AiError("forbidden", "Agent fill requires RunPrincipal");
   return { rp: s.runPrincipal, inv: s.scopedInvoke };
 };
-export async function runAgentFill<R>(
+function schemasFor(s: RunState, kinds: ReadonlySet<string>, inv: Operations["invoke"]) {
+  return Promise.all(
+    [...s.catalog.writable]
+      .filter(([kind]) => kinds.has(kind))
+      .map(async ([k, pf]) => [k, pf, await inv(`${pf}.schema`, {}, s.signal)] as const),
+  );
+}
+export async function runAgentSession(
   rt: AgentRt,
   s: RunState,
-  p: F.FillAgentProducer,
   i: F.FillRunInput,
-  fn: (b: F.FillBatch, sg: AbortSignal) => Promise<R>,
-) {
+  create: (input: F.FillAgentSessionInput) => Promise<F.FillAgentSession>,
+  sessionId?: string,
+): Promise<F.FillBatch> {
   const { rp, inv } = requireScoped(s);
   if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
   const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
   const allow = new Set(tools.map((t) => t.name));
   const readTool = (n: string, a: unknown, sg: AbortSignal) =>
     allow.has(n) ? inv(n, a, sg) : Promise.reject(new AiError("forbidden", "Graph read unavailable"));
-  const schemas = await Promise.all(
-    [...s.catalog.writable].map(async ([k, pf]) => [k, pf, await inv(`${pf}.schema`, {}, s.signal)] as const),
-  );
-  const sess = await p.createSession({
+  const kinds = new Set(i.kinds ?? s.catalog.writable.keys());
+  const schemas = await schemasFor(s, kinds, inv);
+  const sess = await create({
     schemas,
     contentLanguage: rt.lang?.(i.scope.graphId) ?? "en",
     input: i,
-    allowedKinds: new Set(s.catalog.writable.keys()),
+    allowedKinds: kinds,
     now: rt.now,
     readTool,
     signal: s.signal,
   });
   const open = {
     runId: rp.runId,
+    ...(sessionId ? { sessionId } : {}),
     automationId: rp.automationId,
     goal: sess.task.instructions,
     context: { initialMessage: sess.task.initialMessage },
@@ -75,15 +82,14 @@ export async function runAgentFill<R>(
       readTool(c.tool, c.args, sg),
     ...(i.budget ? { budget: i.budget } : {}),
   };
-  return finish(await rt.ai.open(open, s.signal), sess, s.signal, fn, s.usage);
+  return finish(await rt.ai.open(open, s.signal), sess, s.signal, s.usage);
 }
-async function finish<R>(
+async function finish(
   ai: Awaited<ReturnType<Ai["open"]>>,
   sess: Sess,
   sig: AbortSignal,
-  fn: (b: F.FillBatch, s: AbortSignal) => Promise<R>,
   capture: RunState["usage"],
-) {
+): Promise<F.FillBatch> {
   const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
   const onEvent = (ev: AiRunEvent) => {
     if (ev.kind === "message" && ev.text) parts.push(ev.text);
@@ -101,5 +107,5 @@ async function finish<R>(
   });
   const full = parts.join("");
   if (full.trim()) await sess.handlers.onText(full, sig);
-  return fn(sess.finish(), sig);
+  return sess.finish();
 }

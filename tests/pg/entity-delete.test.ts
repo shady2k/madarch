@@ -162,6 +162,12 @@ void test("PostgreSQL scopes delete to its graph and blocks an incident key rela
     assert.deepEqual(await backend.apply(scope, "key", [key], sig), committed);
     assert.deepEqual(await backend.apply(scope, "delete", [], sig, guard), { ...rolledBack, conflict: "relations" });
     assert.equal((await backend.read(scope, { ids: ["node:target"] }, sig)).items.length, 1);
+    await backend
+      .apply(scope, "delete-owned", [], sig, { ...guard, ownedEdge: { relationType: "partOf", side: "from" } })
+      .then((result) => {
+        assert.deepEqual(result, committed);
+      });
+    assert.deepEqual((await backend.read(scope, { ids: ["node:target", "edge:key"] }, sig)).items, []);
   }));
 
 void test("incident edge visibility agrees at both sub-millisecond boundaries", async () => {

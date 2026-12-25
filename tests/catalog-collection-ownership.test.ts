@@ -162,6 +162,6 @@ void test("catalog resolves each direction from the visible collection that owns
   const [restricted] = await loadCatalogEntries({ ...context, operations: [widget, schemaOp] });
   assert.deepEqual(
     restricted?.relations.map(({ label }) => label),
-    ["declares", "declares"],
+    ["Label unavailable", "Label unavailable"],
   );
 });

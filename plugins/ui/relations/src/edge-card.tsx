@@ -1,7 +1,10 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import type { UiBadgeProps, UiButtonProps, UiChoiceMenuProps, UiComponentContext } from "@madarch/contract-ui";
 import { edgeLabel, t, type RelationDirection, type RelationPresentation, type RelationSourceMap } from "./messages.ts";
 import type { RelatedLinkMap, ResolvedLink } from "./resolve-links.ts";
+
+export const GROUP_PAGE_SIZE = 20;
 
 export interface EdgeRecord {
   readonly id: string;
@@ -16,11 +19,32 @@ export interface EdgeRecord {
   readonly evidence?: string;
 }
 
+export interface EdgeGroup {
+  readonly relationType: string;
+  readonly edges: readonly EdgeRecord[];
+}
+
+export function groupEdgesByType(edges: readonly EdgeRecord[]): readonly EdgeGroup[] {
+  const groups = new Map<string, EdgeRecord[]>();
+  for (const edge of edges) {
+    let bucket = groups.get(edge.relationType);
+    if (!bucket) {
+      bucket = [];
+      groups.set(edge.relationType, bucket);
+    }
+    bucket.push(edge);
+  }
+  return [...groups.entries()].map(([relationType, items]) => ({ relationType, edges: items }));
+}
+
 interface CardProps {
   readonly context: UiComponentContext;
   readonly owner?: string;
   readonly title: string;
-  readonly edges: readonly EdgeRecord[];
+  readonly groups: readonly EdgeGroup[];
+  readonly totalEdges: number;
+  readonly visibleLimits: Readonly<Record<string, number>>;
+  readonly onShowMore: (relationType: string) => void;
   readonly links: RelatedLinkMap;
   readonly loading: boolean;
   readonly hideEmpty: boolean;
@@ -33,9 +57,14 @@ interface CardProps {
 }
 
 function edgeLink(edge: EdgeRecord, links: RelatedLinkMap): ResolvedLink | undefined {
+  const resolved = links.get(edge.targetId);
   return edge.targetHref
-    ? { href: edge.targetHref, title: edge.targetTitle ?? edge.targetId, owner: edge.targetOwner ?? "" }
-    : links.get(edge.targetId);
+    ? {
+        href: edge.targetHref,
+        title: recordTitle(edge.targetOwner ?? "ui.relations", edge.targetTitle ?? resolved?.title, edge.targetId),
+        owner: edge.targetOwner ?? resolved?.owner ?? "",
+      }
+    : resolved;
 }
 
 function TargetDisplay(p: {
@@ -52,43 +81,109 @@ function TargetDisplay(p: {
   }
   if (p.loading) return <span className="text-muted">{t("related-loading")}</span>;
   return (
-    <span className="text-muted" title={p.targetId} data-target-id={p.targetId}>
+    <span className="text-muted" data-target-id={p.targetId}>
       {t("related-unavailable")}
     </span>
   );
 }
 
+function UnlinkMenu({
+  context,
+  label,
+  onUnlink,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly onUnlink: () => void;
+}): ReactElement | null {
+  if (context.hasReactComponent?.("ui.choice-menu") === false) return null;
+  const ChoiceMenu = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  return (
+    <ChoiceMenu
+      label={label}
+      value=""
+      compactIcon="more-horizontal"
+      options={[{ value: "unlink", label }]}
+      onChange={(value) => {
+        if (value === "unlink") onUnlink();
+      }}
+    />
+  );
+}
+
+function EdgeListRow({ card, edge }: { readonly card: CardProps; readonly edge: EdgeRecord }): ReactElement {
+  const Badge = card.context.component<UiBadgeProps>("ui.badge");
+  const link = edgeLink(edge, card.links);
+  const detail = edge.note ?? edge.evidence;
+  return (
+    <li className="flex flex-wrap items-center gap-2">
+      <Badge>{edgeLabel(edge.relationType, card, link?.owner || undefined)}</Badge>
+      <TargetDisplay link={link} targetId={edge.targetId} loading={card.loading} />
+      {detail ? <span className="text-muted">{`— ${detail}`}</span> : null}
+      {card.canUnlink && card.onUnlink ? (
+        <UnlinkMenu
+          context={card.context}
+          label={card.unlinkLabel}
+          onUnlink={() => {
+            card.onUnlink?.(edge);
+          }}
+        />
+      ) : null}
+    </li>
+  );
+}
+
+function EdgeGroupRows({ p, group }: { readonly p: CardProps; readonly group: EdgeGroup }) {
+  const Badge = p.context.component<UiBadgeProps>("ui.badge");
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const limit = p.visibleLimits[group.relationType] ?? GROUP_PAGE_SIZE;
+  const visible = group.edges.slice(0, limit);
+  const remaining = group.edges.length - visible.length;
+  const firstLink = visible[0] ? edgeLink(visible[0], p.links) : undefined;
+  const label = edgeLabel(group.relationType, p, firstLink?.owner || undefined);
+  return (
+    <div key={group.relationType} className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2 text-small">
+        <Badge>{label}</Badge>
+        <span className="text-muted">{group.edges.length}</span>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
+        {visible.map((edge) => (
+          <EdgeListRow key={edge.id} card={p} edge={edge} />
+        ))}
+      </ul>
+      {remaining > 0 ? (
+        <div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              p.onShowMore(group.relationType);
+            }}
+          >
+            {`${t("show-more")} (${String(Math.min(remaining, GROUP_PAGE_SIZE))} / ${String(remaining)})`}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function EdgeListCard(p: CardProps): ReactElement | null {
-  if (p.hideEmpty && !p.edges.length) return null;
-  const [Card, Badge, Button] = [
-    p.context.component("ui.card"),
-    p.context.component<UiBadgeProps>("ui.badge"),
-    p.context.component<UiButtonProps>("ui.button"),
-  ];
-  const list = (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-small">
-      {p.edges.map((edge) => {
-        const link = edgeLink(edge, p.links);
-        const detail = edge.note ?? edge.evidence;
-        return (
-          <li key={edge.id} className="flex flex-wrap items-center gap-2">
-            <Badge>{edgeLabel(edge.relationType, p, link?.owner || undefined)}</Badge>
-            <TargetDisplay link={link} targetId={edge.targetId} loading={p.loading} />
-            {detail ? <span className="text-muted">{`— ${detail}`}</span> : null}
-            {p.canUnlink && p.onUnlink ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => p.onUnlink?.(edge)}>
-                {p.unlinkLabel}
-              </Button>
-            ) : null}
-          </li>
-        );
+  if (p.hideEmpty && !p.totalEdges) return null;
+  const Card = p.context.component("ui.card");
+  const content = (
+    <div className="flex flex-col gap-3">
+      {p.groups.map((group) => {
+        return <EdgeGroupRows key={group.relationType} p={p} group={group} />;
       })}
-    </ul>
+    </div>
   );
   return (
     <Card
       title={p.title}
-      content={p.edges.length ? list : <p className="m-0 text-small text-muted">{t("no-links")}</p>}
+      content={p.totalEdges ? content : <p className="m-0 text-small text-muted">{t("no-links")}</p>}
     />
   );
 }
