@@ -136,6 +136,12 @@ export interface UiSheetProps {
   readonly children?: unknown;
 }
 
+export interface UiDisclosureProps {
+  readonly label: string;
+  readonly defaultOpen?: boolean;
+  readonly children?: unknown;
+}
+
 export interface UiPageHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity" | "section";

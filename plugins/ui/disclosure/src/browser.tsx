@@ -1,16 +1,18 @@
-import { useId, type ReactElement, type ReactNode } from "react";
-import type { UiReactComponentProps } from "@madarch/contract-ui";
+import { useId, useState, type ReactElement, type ReactNode } from "react";
+import type { UiDisclosureProps, UiReactComponentProps } from "@madarch/contract-ui";
 
-interface DisclosureProps {
-  readonly label: string;
-  readonly children?: ReactNode;
-}
-
-export default function Disclosure({ props }: UiReactComponentProps<DisclosureProps>): ReactElement | null {
+export default function Disclosure({ props }: UiReactComponentProps<UiDisclosureProps>): ReactElement | null {
   const bodyId = useId();
+  const [open, setOpen] = useState(props?.defaultOpen ?? false);
   if (!props) return null;
   return (
-    <details className="ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink">
+    <details
+      className="ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink"
+      open={open}
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+      }}
+    >
       <summary
         aria-controls={bodyId}
         className="cursor-pointer rounded-[var(--radius-row)] text-small font-medium text-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
@@ -18,7 +20,7 @@ export default function Disclosure({ props }: UiReactComponentProps<DisclosurePr
         {props.label}
       </summary>
       <div id={bodyId} className="disclosure-body mt-2 min-w-0 text-small text-secondary">
-        {props.children}
+        {props.children as ReactNode}
       </div>
     </details>
   );

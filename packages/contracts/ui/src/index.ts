@@ -62,6 +62,7 @@ export type {
   UiSkeletonProps,
   UiEventsProps,
   UiDiagramFrameProps,
+  UiDisclosureProps,
   UiReadingContentProps,
   UiButtonSize,
   UiButtonVariant,
@@ -171,3 +172,17 @@ export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";
 export type { LayoutAvailable } from "./layout.ts";
+
+export {
+  installReaderRole,
+  orderByRole,
+  readRoleSet,
+  readerRole,
+  resolveRole,
+  roleExpands,
+  roleSetFromPages,
+  type UiReaderRoleRuntime,
+  type UiReaderRoleState,
+  type UiRoleDefinition,
+  type UiRoleSet,
+} from "./roles.ts";

@@ -1,10 +1,16 @@
-import { useRef, type ReactElement } from "react";
+import { useMemo, useRef, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
+  orderByRole,
+  readerRole,
+  readRoleSet,
+  resolveRole,
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
+  type UiReaderRoleState,
+  type UiRoleDefinition,
 } from "@madarch/contract-ui";
 import { CatalogToolbar, SectionEntries } from "./list-parts.tsx";
 import { t } from "./messages.ts";
@@ -29,9 +35,16 @@ function useInspectFocus(setDetailOp: (op: string) => void) {
   return { inspect, restore };
 }
 
-type CatalogBodyProps = { readonly context: UiComponentContext; readonly entries: readonly CatalogEntry[] };
-function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
+type CatalogBodyProps = {
+  readonly context: UiComponentContext;
+  readonly entries: readonly CatalogEntry[];
+  readonly role?: UiRoleDefinition | undefined;
+};
+const defaultRoleState = (): UiReaderRoleState => ({ role: null, chosen: true });
+function CatalogBody({ context, entries, role }: CatalogBodyProps): ReactElement {
   const state = useCatalogState(entries);
+  const areas = useMemo(() => orderByRole(state.allAreas, (area) => area.id, role), [state.allAreas, role]);
+  const visible = useMemo(() => orderByRole(state.visible, (entry) => entry.areaId, role), [state.visible, role]);
   const { inspect, restore } = useInspectFocus(state.setDetailOp);
   const close = () => {
     state.setDetailOp("");
@@ -42,7 +55,7 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
       <div className="grid min-w-0 gap-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:items-start min-[1180px]:gap-5">
         <AreaMenu
           context={context}
-          areas={state.allAreas}
+          areas={areas}
           allCount={state.queryMatches.length}
           selectedArea={state.areaId}
           selectedLabel={state.areaTitle}
@@ -53,8 +66,8 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
           onSelect={state.pickArea}
         />
         <div className="min-w-0">
-          {state.visible.length ? (
-            <SectionEntries context={context} items={state.visible} onInspect={inspect} />
+          {visible.length ? (
+            <SectionEntries context={context} items={visible} onInspect={inspect} />
           ) : (
             <p role="status" className="m-0 text-small text-muted">
               {t("empty")}
@@ -67,14 +80,21 @@ function CatalogBody({ context, entries }: CatalogBodyProps): ReactElement {
   );
 }
 
+function useRole(raw: unknown): UiRoleDefinition | undefined {
+  const roleSet = useMemo(() => readRoleSet(raw), [raw]);
+  const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
+  return roleSet ? resolveRole(roleSet, roleState.role) : undefined;
+}
+
 export default function CatalogView({
   context,
   props,
-}: UiReactComponentProps<{ readonly catalog?: CatalogBindings }>): ReactElement {
+}: UiReactComponentProps<{ readonly catalog?: CatalogBindings; readonly roles?: unknown }>): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Skeleton = context.component("ui.skeleton");
   const entries = useCatalogData(context, props?.catalog);
+  const role = useRole(props?.roles);
   const actions = (
     <Button href={hashHref("settings")} variant="outline" size="sm" className="shrink-0 px-2.5 font-medium">
       {t("settings")}
@@ -87,7 +107,7 @@ export default function CatalogView({
       </div>
       {entries === undefined ? <Skeleton label={t("title")} /> : null}
       {entries && !entries.length ? <p role="status">{t("unavailable")}</p> : null}
-      {entries?.length ? <CatalogBody context={context} entries={entries} /> : null}
+      {entries?.length ? <CatalogBody context={context} entries={entries} role={role} /> : null}
     </article>
   );
 }

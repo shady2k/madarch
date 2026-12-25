@@ -1,4 +1,4 @@
-import { record } from "@madarch/contract-ui";
+import { readRoleSet, record } from "@madarch/contract-ui";
 
 export type Row = Readonly<Record<string, unknown>>;
 export const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -38,6 +38,7 @@ export function parseHomeConfig(raw: unknown) {
     dateField: str(proj.dateField),
     displayLimit: num(r.displayLimit, 5),
     sections: Array.isArray(r.sections) ? r.sections.flatMap(readSec) : [],
+    roles: readRoleSet(r.roles),
   };
 }
 export type HomeConfig = ReturnType<typeof parseHomeConfig>;

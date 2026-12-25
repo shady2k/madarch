@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { loadQueryHrefs, record, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  loadQueryHrefs,
+  orderByRole,
+  record,
+  type UiComponentContext,
+  type UiRoleDefinition,
+} from "@madarch/contract-ui";
 import { groupRank, resolveNavGroup, type NavGroupKind, type SidebarConfig } from "./areas.ts";
 
 export interface SpaceItem {
@@ -19,6 +25,7 @@ export interface SpaceGroup {
 export function groupBySpace(
   operations: UiComponentContext["operations"],
   config: SidebarConfig,
+  role?: UiRoleDefinition,
 ): readonly SpaceGroup[] {
   const map = new Map<string, { kind: NavGroupKind; id: string; label: string; items: SpaceItem[] }>();
   for (const operation of operations) {
@@ -29,7 +36,7 @@ export function groupBySpace(
     entry.items.push({ name: operation.name, label: metadata.label, space: metadata.space });
     map.set(target.key, entry);
   }
-  return [...map.entries()]
+  const groups = [...map.entries()]
     .map(([key, entry]) => ({
       key,
       kind: entry.kind,
@@ -38,6 +45,7 @@ export function groupBySpace(
       items: entry.items.sort((a, b) => a.label.localeCompare(b.label)),
     }))
     .sort((a, b) => groupRank(a, config) - groupRank(b, config));
+  return orderByRole(groups, (group) => group.id, role);
 }
 
 type CountCache = WeakMap<UiComponentContext["invoke"], Promise<ReadonlyMap<string, number>>>;

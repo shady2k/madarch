@@ -1,14 +1,17 @@
 import { t } from "./messages.ts";
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
   facetForGroup,
+  readerRole,
+  resolveRole,
   type UiFacet,
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
   type UiReactComponentProps,
+  type UiReaderRoleState,
   type UiSidebarProps,
 } from "@madarch/contract-ui";
 import { GroupToggle, navLinkProps, PageLinks } from "./nav-controls.tsx";
@@ -18,6 +21,7 @@ import { groupBySpace, useQueryHrefs, useSectionCounts, type SpaceGroup, type Sp
 const NAV_ACTIVE = "nav-link nav-current my-px";
 const NAV_IDLE = "nav-link my-px";
 const TOP_CLASS = "nav-top-group flex shrink-0 flex-col gap-1 border-b border-line pb-2";
+const defaultRoleState = (): UiReaderRoleState => ({ role: null, chosen: true });
 const SCROLL_CLASS =
   "nav-scroll-groups flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain pb-2 pt-1 [scrollbar-gutter:stable]";
 
@@ -140,7 +144,12 @@ function sidebarExtras(raw: UiSidebarProps, activeHref?: string) {
 export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
   const sidebarConfig = useMemo(() => readSidebarConfig(context.pages), [context.pages]);
-  const groups = useMemo(() => groupBySpace(context.operations, sidebarConfig), [context.operations, sidebarConfig]);
+  const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
+  const activeRole = sidebarConfig.roles ? resolveRole(sidebarConfig.roles, roleState.role) : undefined;
+  const groups = useMemo(
+    () => groupBySpace(context.operations, sidebarConfig, activeRole),
+    [context.operations, sidebarConfig, activeRole],
+  );
   const counts = useSectionCounts(context, groups, sidebarConfig);
   const queryHrefs = useQueryHrefs(context);
   const route = raw.route ?? context.route ?? [];

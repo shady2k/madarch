@@ -93,7 +93,7 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
   );
   const body =
     tab === "personal" ? (
-      <PersonalSettings context={context} />
+      <PersonalSettings context={context} {...(data?.roles ? { roles: data.roles } : {})} />
     ) : (
       <AdminPanel context={context} data={data} onSaved={onSaved} />
     );

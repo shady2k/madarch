@@ -21,6 +21,7 @@ import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-in
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
+import { createReaderRoleSwitcher, readerRoleSwitcherUi } from "@madarch/plugin-ui-reader-role-switcher";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
 import { createHome, homeUi } from "@madarch/plugin-page-home";
 import { createSpaceSwitcher, spaceSwitcherUi } from "@madarch/plugin-space-switcher";
@@ -79,8 +80,22 @@ const MILESTONE_WORK_CONFIG = {
 const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_ENTRIES = [
   [sidebarUi, createSidebar],
-  [homeUi, () => createHome().withNodeProps(homeUi.name, views.home)],
-  [catalogUi, () => createCatalog().withNodeProps(catalogUi.name, { catalog: views.catalog })],
+  [
+    homeUi,
+    () =>
+      createHome().withNodeProps(homeUi.name, {
+        ...views.home,
+        roles: views.roles,
+      }),
+  ],
+  [
+    catalogUi,
+    () =>
+      createCatalog().withNodeProps(catalogUi.name, {
+        catalog: views.catalog,
+        roles: views.roles,
+      }),
+  ],
   [settingsUi, createSettings],
   [milestoneUi, () => createMilestoneUi(MILESTONE_WORK_CONFIG)],
   [taskUi, createTaskUi],
@@ -102,6 +117,7 @@ const UI_ENTRIES = [
   [sheetUi, createSheet],
   [shellUi, createShell],
   [languageSwitcherUi, createLanguageSwitcher],
+  [readerRoleSwitcherUi, createReaderRoleSwitcher],
   [tableUi, createTable],
   [cardUi, createCard],
   [filterBarUi, createFilterBar],

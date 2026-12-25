@@ -1,5 +1,12 @@
 import { messages } from "@madarch/contract-i18n";
-import { readPresentation, record, type UiComponentContext, type UiPresentation } from "@madarch/contract-ui";
+import {
+  readRoleSet,
+  readPresentation,
+  record,
+  type UiComponentContext,
+  type UiPresentation,
+  type UiRoleSet,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 const GENERIC_SPACES = new Set(["", "entities", "сущности"]);
@@ -20,6 +27,7 @@ export interface SidebarConfig {
   readonly presentation?: UiPresentation;
   readonly standaloneCollections: ReadonlySet<string>;
   readonly pageCountOps: Readonly<Record<string, string>>;
+  readonly roles?: UiRoleSet;
 }
 
 interface MutableSidebarConfig {
@@ -29,6 +37,7 @@ interface MutableSidebarConfig {
   presentation?: UiPresentation;
   standaloneCollections: Set<string>;
   pageCountOps: Record<string, string>;
+  roles?: UiRoleSet;
 }
 
 function addAreaOps(id: string, ops: unknown, operationAreas: Map<string, string>): void {
@@ -76,12 +85,18 @@ function readCatalogAreas(areas: unknown, config: MutableSidebarConfig): void {
   for (const raw of areas) readAreaEntry(raw, config);
 }
 
+function applyRoles(props: Readonly<Record<string, unknown>>, config: MutableSidebarConfig): void {
+  const roles = readRoleSet(props.roles);
+  if (roles && !config.roles) config.roles = roles;
+}
+
 function readNodeConfig(
   props: Readonly<Record<string, unknown>> | undefined,
   pageIds: ReadonlySet<string>,
   config: MutableSidebarConfig,
 ): void {
   if (!props) return;
+  applyRoles(props, config);
   const catalog = record(props.catalog);
   setCatalogPresentation(catalog?.presentation, config);
   readCatalogAreas(catalog?.areas, config);
