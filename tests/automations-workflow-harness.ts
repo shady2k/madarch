@@ -11,6 +11,7 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
+import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
@@ -25,6 +26,7 @@ import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
+import ServerFolderPicker from "../plugins/ui/server-folder-picker/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
@@ -55,6 +57,7 @@ function TestInput(wp: Parameters<typeof Input>[0]) {
 const lookup = createComponentLookup(
   new Map([
     ["ui.alert", { render: Alert, framework: "react" as const }],
+    ["ui.breadcrumb", { render: Breadcrumb, framework: "react" as const }],
     ["ui.badge", { render: Badge, framework: "react" as const }],
     ["ui.button", { render: Button, framework: "react" as const }],
     ["ui.card", { render: Card, framework: "react" as const }],
@@ -75,6 +78,7 @@ const lookup = createComponentLookup(
     ["ui.page-header", { render: Header, framework: "react" as const }],
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
     ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
+    ["ui.server-folder-picker", { render: ServerFolderPicker, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
     ["ui.table", { render: Table, framework: "react" as const }],
   ]),

@@ -3,6 +3,7 @@ import * as Modal from "@radix-ui/react-dialog";
 import {
   cn,
   type UiButtonProps,
+  type UiComponentContext,
   type UiDialogProps,
   type UiIconProps,
   type UiReactComponentProps,
@@ -12,6 +13,7 @@ const BASE_CONTENT_CLASS =
   "ui-dialog fixed left-1/2 top-1/2 wiki-modal-layer flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-[var(--surface-menu)] text-ink shadow-[var(--shadow-high)]";
 const CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(36rem,calc(100dvh-2rem))] w-[min(32rem,calc(100vw-2rem))]`;
 const WIDE_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(48rem,calc(100dvh-2rem))] w-[min(44rem,calc(100vw-2rem))]`;
+const PICKER_CONTENT_CLASS = `${BASE_CONTENT_CLASS} sf-dialog`;
 const HEADER_CLASS =
   "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] py-4 pl-5 pr-3";
 const BODY_CLASS = "grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary";
@@ -29,16 +31,41 @@ function closeButton(props: UiDialogProps) {
   return props.showCloseLabel ? { label, size: "sm" as const, text: label } : { label, size: "icon" as const };
 }
 
-export default function Dialog({ context, props }: UiReactComponentProps<UiDialogProps>): ReactElement | null {
+function DialogHeader({ context, props }: { readonly context: UiComponentContext; readonly props: UiDialogProps }) {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  if (!props) return null;
-  const trigger = props.trigger;
   const close = closeButton(props);
-  const contentClass = cn(props.size === "wide" ? WIDE_CONTENT_CLASS : CONTENT_CLASS, props.className);
+  return (
+    <header data-slot="dialog-header" className={HEADER_CLASS}>
+      <div className="min-w-0">
+        <Modal.Title className="m-0 [overflow-wrap:anywhere] text-body font-semibold leading-tight">
+          {props.title}
+        </Modal.Title>
+        {props.subtitle ? (
+          <p data-slot="dialog-subtitle" className="m-0 mt-1 text-small text-secondary">
+            {props.subtitle}
+          </p>
+        ) : null}
+      </div>
+      <Modal.Close asChild>
+        <Button variant="ghost" size={close.size} aria-label={close.label} className="shrink-0">
+          {close.text}
+          <Icon name="x" size={16} />
+        </Button>
+      </Modal.Close>
+    </header>
+  );
+}
+
+export default function Dialog({ context, props }: UiReactComponentProps<UiDialogProps>): ReactElement | null {
+  if (!props) return null;
+  const contentClass = cn(
+    props.size === "picker" ? PICKER_CONTENT_CLASS : props.size === "wide" ? WIDE_CONTENT_CLASS : CONTENT_CLASS,
+    props.className,
+  );
   return (
     <Modal.Root {...rootProps(props)}>
-      {trigger ? <Modal.Trigger asChild>{trigger}</Modal.Trigger> : null}
+      {props.trigger ? <Modal.Trigger asChild>{props.trigger}</Modal.Trigger> : null}
       <Modal.Portal>
         <Modal.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
         <Modal.Content
@@ -46,17 +73,7 @@ export default function Dialog({ context, props }: UiReactComponentProps<UiDialo
           aria-describedby={undefined}
           className={contentClass}
         >
-          <header data-slot="dialog-header" className={HEADER_CLASS}>
-            <Modal.Title className="m-0 min-w-0 [overflow-wrap:anywhere] text-body font-semibold leading-tight">
-              {props.title}
-            </Modal.Title>
-            <Modal.Close asChild>
-              <Button variant="ghost" size={close.size} aria-label={close.label} className="shrink-0">
-                {close.text}
-                <Icon name="x" size={16} />
-              </Button>
-            </Modal.Close>
-          </header>
+          <DialogHeader context={context} props={props} />
           <div data-slot="dialog-body" className={BODY_CLASS}>
             {props.children as ReactNode}
           </div>

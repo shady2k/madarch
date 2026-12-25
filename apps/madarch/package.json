@@ -160,6 +160,7 @@
     "@madarch/plugin-ui-view-options": "workspace:*",
     "@madarch/plugin-ui-collection-view": "workspace:*",
     "@madarch/plugin-ui-dependency-view": "workspace:*",
+    "@madarch/plugin-ui-server-folder-picker": "workspace:*",
     "@madarch/plugin-ui-dialog": "workspace:*",
     "@madarch/plugin-ui-skeleton": "workspace:*",
     "@madarch/plugin-ui-definition-list": "workspace:*",

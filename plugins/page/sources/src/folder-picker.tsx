@@ -1,52 +1,17 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
   record,
-  type UiAlertProps,
-  type UiButtonProps,
   type UiComponentContext,
-  type UiSkeletonProps,
+  type UiServerFolderPickerItem,
+  type UiServerFolderPickerListing,
+  type UiServerFolderPickerProps,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
 import { t } from "./messages.ts";
 
 const listFolders = "connections.folders";
 
-interface FolderEntry {
-  readonly name: string;
-  readonly path: string;
-}
-
-interface FolderListing {
-  readonly path: string | null;
-  readonly parent: string | null;
-  readonly items: readonly FolderEntry[];
-}
-
 type ListingProps = {
-  readonly context: UiComponentContext;
-  readonly listing: FolderListing;
-  readonly busy: boolean;
-  readonly onPath: (path: string | undefined) => void;
-  readonly onSelect: (path: string) => void;
-};
-
-type ItemsProps = {
-  readonly context: UiComponentContext;
-  readonly items: readonly FolderEntry[];
-  readonly busy: boolean;
-  readonly onPath: (path: string) => void;
-};
-
-type BodyProps = {
-  readonly context: UiComponentContext;
-  readonly listing: FolderListing | undefined;
-  readonly error: string | undefined;
-  readonly busy: boolean;
-  readonly onPath: (path: string | undefined) => void;
-  readonly onSelect: (path: string) => void;
-};
-
-type PickerProps = {
   readonly context: UiComponentContext;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -57,32 +22,52 @@ type PickerProps = {
 type FolderEntryRaw = {
   readonly name?: unknown;
   readonly path?: unknown;
+  readonly git?: unknown;
 };
 
 type FolderListingRaw = {
   readonly path?: unknown;
   readonly parent?: unknown;
+  readonly roots?: unknown;
   readonly items?: unknown;
 };
 
-function parseEntry(raw: unknown): FolderEntry | undefined {
-  const row = record(raw) as FolderEntryRaw | undefined;
-  const name = typeof row?.name === "string" ? row.name : "";
-  const path = typeof row?.path === "string" ? row.path : "";
-  return name && path ? { name, path } : undefined;
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
 }
 
-function parseListing(raw: unknown): FolderListing {
+function parseEntry(raw: unknown): UiServerFolderPickerItem | undefined {
+  const row = record(raw) as FolderEntryRaw | undefined;
+  if (!row) return undefined;
+  const name = optionalString(row.name);
+  const path = optionalString(row.path);
+  if (!name || !path) return undefined;
+  return row.git === true ? { name, path, git: true } : { name, path };
+}
+
+function parseRoots(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter((root): root is string => typeof root === "string");
+}
+
+function parseItems(raw: unknown): UiServerFolderPickerItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => parseEntry(item) ?? []);
+}
+
+function parseListing(raw: unknown): UiServerFolderPickerListing {
   const row = record(raw) as FolderListingRaw | undefined;
+  const roots = parseRoots(row?.roots);
   return {
-    path: typeof row?.path === "string" ? row.path : null,
-    parent: typeof row?.parent === "string" ? row.parent : null,
-    items: Array.isArray(row?.items) ? row.items.flatMap((item) => parseEntry(item) ?? []) : [],
+    path: optionalString(row?.path) ?? null,
+    parent: optionalString(row?.parent) ?? null,
+    ...(roots ? { roots } : {}),
+    items: parseItems(row?.items),
   };
 }
 
 function useFolderListing(context: UiComponentContext, open: boolean, path: string | undefined) {
-  const [listing, setListing] = useState<FolderListing>();
+  const [listing, setListing] = useState<UiServerFolderPickerListing>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -116,135 +101,29 @@ function useFolderListing(context: UiComponentContext, open: boolean, path: stri
   return { listing, error, busy };
 }
 
-function FolderNav({ context, listing, busy, onPath, onSelect }: ListingProps): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const current = listing.path;
-  const parent = listing.parent;
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <span className="min-w-0 break-all text-small font-medium text-ink" data-testid="source-folder-current">
-        {current ?? t("folders-root")}
-      </span>
-      <div className="flex flex-wrap items-center gap-2">
-        {parent ? (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            data-testid="source-folder-up"
-            onClick={() => {
-              onPath(parent);
-            }}
-          >
-            {t("folders-up")}
-          </Button>
-        ) : null}
-        {current ? (
-          <Button
-            type="button"
-            disabled={busy}
-            data-testid="source-folder-select"
-            onClick={() => {
-              onSelect(current);
-            }}
-          >
-            {t("folders-select")}
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function FolderItems({ context, items, busy, onPath }: ItemsProps): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  if (!items.length) return <p className="m-0 text-small text-muted">{t("folders-empty")}</p>;
-  return (
-    <ul className="m-0 grid list-none gap-1 p-0">
-      {items.map((item) => (
-        <li key={item.path}>
-          <Button
-            type="button"
-            variant="ghost"
-            className="w-full justify-start text-left"
-            disabled={busy}
-            data-testid="source-folder-item"
-            onClick={() => {
-              onPath(item.path);
-            }}
-          >
-            {item.name}
-          </Button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function FolderListing({ context, listing, busy, onPath, onSelect }: ListingProps): ReactElement {
-  return (
-    <>
-      <FolderNav {...{ context, listing, busy, onPath, onSelect }} />
-      <FolderItems {...{ context, items: listing.items, busy, onPath }} />
-    </>
-  );
-}
-
-function PickerFooter({ context, onClose }: { readonly context: UiComponentContext; readonly onClose: () => void }) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <div className="flex justify-end">
-      <Button type="button" variant="outline" onClick={onClose}>
-        {t("cancel")}
-      </Button>
-    </div>
-  );
-}
-
-function FolderBody({ context, listing, error, busy, onPath, onSelect }: BodyProps): ReactElement | null {
-  const Alert = context.component<UiAlertProps>("ui.alert");
-  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
-  if (error) return <Alert variant="problem">{error}</Alert>;
-  if (busy && !listing) return <Skeleton label={t("folders-loading")} />;
-  if (!listing) return null;
-  return <FolderListing {...{ context, listing, busy, onPath, onSelect }} />;
-}
-
-export function ServerFolderPicker({ context, open, onOpenChange, onSelect, disabled }: PickerProps): ReactElement {
-  const Dialog = context.component("ui.dialog");
-  const Button = context.component<UiButtonProps>("ui.button");
+export function ServerFolderPicker({
+  context,
+  open,
+  onOpenChange,
+  onSelect,
+  disabled,
+}: ListingProps): ReactElement | null {
+  const Picker = context.component<UiServerFolderPickerProps>("ui.server-folder-picker");
   const [path, setPath] = useState<string>();
   const { listing, error, busy } = useFolderListing(context, open, path);
   useEffect(() => {
     if (!open) setPath(undefined);
   }, [open]);
-  const trigger = (
-    <Button
-      type="button"
-      variant="outline"
-      {...(disabled ? { disabled: true } : {})}
-      data-testid="source-folder-picker-trigger"
-    >
-      {t("choose-folder")}
-    </Button>
-  );
   return (
-    <Dialog
-      title={t("folders-title")}
-      closeLabel={t("close")}
-      trigger={trigger}
+    <Picker
       open={open}
       onOpenChange={onOpenChange}
-    >
-      <div className="grid gap-3" data-testid="source-folder-picker">
-        <FolderBody {...{ context, listing, error, busy, onPath: setPath, onSelect }} />
-        <PickerFooter
-          context={context}
-          onClose={() => {
-            onOpenChange(false);
-          }}
-        />
-      </div>
-    </Dialog>
+      onPath={setPath}
+      onSelect={onSelect}
+      {...(listing !== undefined ? { listing } : {})}
+      {...(error !== undefined ? { error } : {})}
+      busy={busy}
+      {...(disabled ? { disabled: true } : {})}
+    />
   );
 }

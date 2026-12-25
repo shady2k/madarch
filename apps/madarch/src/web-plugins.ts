@@ -23,6 +23,7 @@ import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-in
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
+import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
 import { createHome, homeUi } from "@madarch/plugin-page-home";
@@ -166,6 +167,7 @@ const UI_ENTRIES = [
   [viewOptionsUi, createViewOptions],
   [collectionViewUi, createCollectionView],
   [dependencyViewUi, createDependencyView],
+  [serverFolderPickerUi, createServerFolderPicker],
 ] as const;
 
 const UI_SLOTS = UI_ENTRIES.map(([slot]) => slot);
@@ -211,6 +213,7 @@ const DOTTED_UI_IDS = new Set(
     dialogUi,
     disclosureUi,
     relationsUi,
+    serverFolderPickerUi,
   ].map(({ name }) => name),
 );
 export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));

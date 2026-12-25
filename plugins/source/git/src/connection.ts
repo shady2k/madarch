@@ -126,6 +126,7 @@ function unrestrictedLocation(path: string): Promise<string> {
 export interface SourceFolderEntry {
   readonly name: string;
   readonly path: string;
+  readonly git?: boolean;
 }
 
 export interface SourceFolderListing {
@@ -163,6 +164,15 @@ async function allowedSourceRoots(allowed: readonly string[]): Promise<string[]>
   return roots;
 }
 
+async function isRepository(path: string): Promise<boolean> {
+  try {
+    await stat(join(path, ".git"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function folderEntry(
   parent: string,
   root: string,
@@ -172,7 +182,8 @@ async function folderEntry(
   const resolved = await realpath(path).catch(() => undefined);
   if (!resolved || !within(root, resolved)) return undefined;
   const info = await stat(resolved).catch(() => undefined);
-  return info?.isDirectory() ? { name: entry.name, path } : undefined;
+  if (!info?.isDirectory()) return undefined;
+  return { name: entry.name, path, ...((await isRepository(resolved)) ? { git: true } : {}) };
 }
 
 async function directoryEntries(
@@ -260,7 +271,13 @@ export function localSourceFolders(allowed: readonly string[]) {
     const roots = await allowedSourceRoots(allowed);
     if (!roots.length) throw new PublicOperationError("source_location_unavailable");
     if (requested !== undefined) return folderListing(requested, roots, signal);
-    const items = roots.map((path) => ({ name: path, path }));
+    const items = await Promise.all(
+      roots.map(async (path) => ({
+        name: path,
+        path,
+        ...((await isRepository(path)) ? { git: true } : {}),
+      })),
+    );
     return Object.freeze({ path: null, parent: null, roots, items: Object.freeze(items) });
   };
 }

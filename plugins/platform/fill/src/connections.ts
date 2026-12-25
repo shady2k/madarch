@@ -11,6 +11,7 @@ import type { SourceConnection, SourceConnector, SourceSelection } from "@madarc
 export interface SourceFolderEntry {
   readonly name: string;
   readonly path: string;
+  readonly git?: boolean;
 }
 
 export interface SourceFolderListing {

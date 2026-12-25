@@ -74,6 +74,8 @@ export type {
 } from "./form-components.ts";
 export type {
   UiAriaBool,
+  UiBreadcrumbItem,
+  UiBreadcrumbProps,
   UiBadgeProps,
   UiBadgeVariant,
   UiButtonProps,
@@ -209,6 +211,11 @@ export type {
   ViewSpec,
 } from "@madarch/contract-object";
 export { staticCollection } from "./collection-view.ts";
+export type {
+  UiServerFolderPickerItem,
+  UiServerFolderPickerListing,
+  UiServerFolderPickerProps,
+} from "./server-folder-picker.ts";
 export type {
   UiCollectionRowControls,
   UiCollectionViewProps,

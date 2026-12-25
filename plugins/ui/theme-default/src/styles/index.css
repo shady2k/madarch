@@ -4806,3 +4806,218 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     width: 100%;
   }
 }
+
+/* Server folder picker (ALX-5499): one fixed dialog whose only scrolling
+   region is the folder list, with the path and actions always visible. */
+.ui-dialog.sf-dialog {
+  width: min(552px, calc(100vw - 32px));
+  max-width: none;
+  height: min(530px, calc(100dvh - 32px));
+  max-height: none;
+}
+
+.ui-dialog.sf-dialog [data-slot="dialog-header"] {
+  align-items: flex-start;
+  padding: 16px 16px 14px 20px;
+}
+
+.ui-dialog.sf-dialog [data-slot="dialog-subtitle"] {
+  font-size: var(--fs-small);
+  line-height: 1.4;
+}
+
+.ui-dialog.sf-dialog [data-slot="dialog-body"] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.sf-dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sf-nav {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 16px 10px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sf-nav .ui-breadcrumb {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.sf-nav .ui-breadcrumb ol {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  scrollbar-width: none;
+}
+
+.sf-nav-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.sf-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px;
+}
+
+.sf-row-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ui-button.sf-row {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  height: 40px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  font-weight: 500;
+}
+
+.sf-row-icon,
+.sf-row-chevron {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.sf-row-chevron {
+  opacity: 0.6;
+}
+
+.sf-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-row-git {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: var(--fs-badge);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sf-empty {
+  margin: 0;
+  padding: 24px 12px;
+  color: var(--text-muted);
+  font-size: var(--fs-body);
+  text-align: center;
+}
+
+.sf-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.sf-footer-path {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sf-footer-label {
+  color: var(--text-muted);
+  font-size: var(--fs-meta);
+}
+
+.sf-footer-value {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-footer-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.sf-footer-actions > .ui-button + .ui-button {
+  margin-inline-start: 0;
+}
+
+@media (max-width: 600px) {
+  .ui-dialog.sf-dialog {
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    transform: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .sf-nav {
+    padding: 10px 12px 10px 16px;
+  }
+
+  .sf-rows {
+    padding: 8px;
+  }
+
+  .ui-button.sf-row {
+    min-height: 48px;
+    height: 48px;
+  }
+
+  .sf-footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 16px;
+  }
+
+  .sf-footer-actions > .ui-button {
+    flex: 1;
+  }
+}

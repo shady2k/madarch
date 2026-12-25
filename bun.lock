@@ -168,6 +168,7 @@
         "@madarch/plugin-ui-charts": "workspace:*",
         "@madarch/plugin-ui-choice-menu": "workspace:*",
         "@madarch/plugin-ui-collection-view": "workspace:*",
+        "@madarch/plugin-ui-component-inspector": "workspace:*",
         "@madarch/plugin-ui-definition-list": "workspace:*",
         "@madarch/plugin-ui-dependency-view": "workspace:*",
         "@madarch/plugin-ui-diagram-frame": "workspace:*",
@@ -187,6 +188,7 @@
         "@madarch/plugin-ui-reading-content": "workspace:*",
         "@madarch/plugin-ui-relations": "workspace:*",
         "@madarch/plugin-ui-sequence-view": "workspace:*",
+        "@madarch/plugin-ui-server-folder-picker": "workspace:*",
         "@madarch/plugin-ui-sheet": "workspace:*",
         "@madarch/plugin-ui-shell": "workspace:*",
         "@madarch/plugin-ui-skeleton": "workspace:*",
@@ -194,7 +196,6 @@
         "@madarch/plugin-ui-table": "workspace:*",
         "@madarch/plugin-ui-textarea": "workspace:*",
         "@madarch/plugin-ui-toast": "workspace:*",
-        "@madarch/plugin-ui-component-inspector": "workspace:*",
         "@madarch/plugin-ui-view-inspector": "workspace:*",
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
@@ -1243,8 +1244,8 @@
       "name": "@madarch/plugin-automation-storage",
       "dependencies": {
         "@madarch/contract-automation": "workspace:*",
-        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-event-log": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1560,6 +1561,15 @@
     },
     "plugins/ui/sequence-view": {
       "name": "@madarch/plugin-ui-sequence-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/server-folder-picker": {
+      "name": "@madarch/plugin-ui-server-folder-picker",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -2127,6 +2137,8 @@
 
     "@madarch/plugin-ui-definition-list": ["@madarch/plugin-ui-definition-list@workspace:plugins/ui/definition-list"],
 
+    "@madarch/plugin-ui-dependency-view": ["@madarch/plugin-ui-dependency-view@workspace:plugins/ui/dependency-view"],
+
     "@madarch/plugin-ui-diagram-frame": ["@madarch/plugin-ui-diagram-frame@workspace:plugins/ui/diagram-frame"],
 
     "@madarch/plugin-ui-dialog": ["@madarch/plugin-ui-dialog@workspace:plugins/ui/dialog"],
@@ -2160,6 +2172,8 @@
     "@madarch/plugin-ui-relations": ["@madarch/plugin-ui-relations@workspace:plugins/ui/relations"],
 
     "@madarch/plugin-ui-sequence-view": ["@madarch/plugin-ui-sequence-view@workspace:plugins/ui/sequence-view"],
+
+    "@madarch/plugin-ui-server-folder-picker": ["@madarch/plugin-ui-server-folder-picker@workspace:plugins/ui/server-folder-picker"],
 
     "@madarch/plugin-ui-sheet": ["@madarch/plugin-ui-sheet@workspace:plugins/ui/sheet"],
 
