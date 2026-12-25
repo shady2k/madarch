@@ -72,9 +72,9 @@ export function PrimarySection({
   readonly variant: "default" | "compact" | "rows";
   readonly hasFieldHeading: boolean;
 }): ReactElement | null {
-  if (!items.length) return null;
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const title = summaryTitle(raw, items);
+  if (!items.length) return title ? <Header variant="section" title={title} /> : null;
   return (
     <>
       {title ? <Header variant="section" title={title} /> : null}

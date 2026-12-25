@@ -171,6 +171,14 @@ test("ui.record-summary renders field headings, technical disclosure and childre
     createElement(RecordSummaryPlugin, { context, props: { children: createElement("section", null, "Body") } }),
   );
   expect(children).toContain("<section>Body</section>");
+  const titled = renderToStaticMarkup(
+    createElement(RecordSummaryPlugin, {
+      context,
+      props: { title: "Decision", children: createElement("section", null, "Body") },
+    }),
+  );
+  expect(titled).toContain('data-title="Decision"');
+  expect(titled).toContain("<section>Body</section>");
   const empty = renderToStaticMarkup(
     createElement(RecordSummaryPlugin, { context, props: { items: [], empty: "Nothing to show" } }),
   );

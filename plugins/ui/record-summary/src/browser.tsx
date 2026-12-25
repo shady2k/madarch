@@ -44,8 +44,9 @@ function noRecords(
   raw: UiRecordSummaryProps,
   primary: readonly UiRecordSummaryItem[],
   technical: readonly UiRecordSummaryItem[],
+  children: ReactNode,
 ): boolean {
-  return !primary.length && !technical.length && raw.empty === undefined;
+  return !primary.length && !technical.length && raw.empty === undefined && children === undefined;
 }
 
 function showEmpty(
@@ -130,7 +131,7 @@ export default function RecordSummaryPlugin({
   const { primary, technical } = splitItems(raw);
   const children = raw.children as ReactNode;
   if (onlyChildren(raw, primary, technical, children)) return <>{children}</>;
-  if (noRecords(raw, primary, technical)) return null;
+  if (noRecords(raw, primary, technical, children)) return null;
   const variant = raw.variant ?? "default";
   return (
     <div data-testid={summaryTestId(raw)} className={cn("ui-record-summary flex flex-col gap-2", raw.className)}>
