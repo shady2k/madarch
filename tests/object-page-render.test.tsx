@@ -24,7 +24,9 @@ function makeStubComponents(missing = new Set<string>()) {
         "header",
         { "data-testid": "header" },
         createElement("h1", null, str(p.title)),
-        p.badge ? createElement("span", { "data-testid": "header-badge" }, p.badge as ReactElement) : null,
+        (p.metadata ?? p.badge)
+          ? createElement("span", { "data-testid": "header-badge" }, (p.metadata ?? p.badge) as ReactElement)
+          : null,
       ),
     "ui.breadcrumb": () => createElement("nav", null, "bc"),
     "ui.definition-list": (p: Record<string, unknown>) =>
