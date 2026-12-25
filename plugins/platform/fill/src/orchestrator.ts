@@ -160,6 +160,7 @@ async function preparePlan(
   producerIds: readonly string[] | undefined,
   kinds: readonly string[] | undefined,
   source: F.FillSource | undefined,
+  assignments?: Readonly<Record<string, string>>,
 ) {
   const producers = workspaceProducers(rt, workspaceId);
   const active = new Set(s.catalog.writable.keys());
@@ -170,6 +171,7 @@ async function preparePlan(
   const plan = FP.buildDagPlan(producers, active, {
     ...(producerIds ? { producerIds } : {}),
     ...(kinds ? { kinds } : {}),
+    ...(assignments ? { assignments } : {}),
     requiredOwners,
     unit,
     aiAvailable,
@@ -311,6 +313,7 @@ async function executeRun(
     input.producers,
     input.kinds,
     input.source,
+    input.assignments,
   );
   const emitter = createEmitter(rt.onProgress, runId, rt.now);
   emitter.emit({ version: "1.0.0", type: "plan.initialized", runId, nodes: plan.nodes, diagnostics: plan.diagnostics });
@@ -801,7 +804,8 @@ export function createFillService(rt: FillRt) {
       workspaceId?: string,
       kinds?: readonly string[],
       requiredOwners?: Readonly<Record<string, string>>,
-    ) => FP.buildPlan(ordered(workspaceId), active(), ids, kinds, requiredOwners, Boolean(rt.ai)),
+      assignments?: Readonly<Record<string, string>>,
+    ) => FP.buildPlan(ordered(workspaceId), active(), ids, kinds, requiredOwners, Boolean(rt.ai), assignments),
     planAsync: async (
       ids?: readonly string[],
       workspaceId?: string,
@@ -809,9 +813,10 @@ export function createFillService(rt: FillRt) {
       source?: F.FillSource,
       signal: AbortSignal = rt.lifecycle,
       inv?: Operations["invoke"],
+      assignments?: Readonly<Record<string, string>>,
     ) => {
       const s = mkState(rt, AbortSignal.any([rt.lifecycle, signal]), undefined, inv);
-      return (await preparePlan(rt, s, workspaceId, ids, kinds, source)).plan;
+      return (await preparePlan(rt, s, workspaceId, ids, kinds, source, assignments)).plan;
     },
     run: (i: F.FillRunInput, s: AbortSignal) => runP(i, s),
     runWithPrincipal: runP,
