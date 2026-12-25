@@ -44,7 +44,6 @@ const sourceWithRoot = {
 const runCommon = {
   producers: nonBlankList,
   kinds: nonBlankList,
-  mode: { type: "string", enum: ["deterministic", "agent"] },
   budget,
   requestId: nonBlank,
   validFrom: nonBlank,
@@ -61,7 +60,17 @@ export const statusSchema = { ...emptySchema, properties: { runId: nonBlank } } 
 export const planSchema = {
   type: "object",
   additionalProperties: false,
-  properties: { producers: nonBlankList },
+  properties: {
+    producers: nonBlankList,
+    kinds: nonBlankList,
+    source: {
+      anyOf: [
+        { type: "object", additionalProperties: false, properties: { id: nonBlank, ...sourceBase }, required: ["id"] },
+        sourceWithPath,
+        sourceWithRoot,
+      ],
+    },
+  },
 } as const;
 
 export const runSchema = {

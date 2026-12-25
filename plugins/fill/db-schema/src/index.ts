@@ -26,7 +26,7 @@ export function createFillDbSchema(options: FillDbSchemaOptions): Plugin {
   const producer: FillProducer = {
     id: "db-schema",
     name: "SQL & Drizzle Schema Extractor",
-    mode: "deterministic",
+    capabilities: Object.freeze(["snapshot"]),
     coverage: "full",
     produces: Object.freeze([kinds.database, kinds.table]),
     reads: Object.freeze([kinds.repository, kinds.file]),

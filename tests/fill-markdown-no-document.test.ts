@@ -1,3 +1,5 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -72,10 +74,10 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   subject: c.principal.id,
   revision: c.revision,
 });
-const grantsOf = (act: (typeof ENT)[number][]) => ({
+const grantsOf = (act: (typeof ENT)[number][], entPlugins: readonly Plugin[]) => ({
   "graph-storage-memory": { read: [], provide: [graphStorage] },
   "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  ...Object.fromEntries(entPlugins.map((pl) => [pl.manifest.id, { read: [graph], provide: pl.manifest.provides }])),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },
   "platform.fill": {
@@ -99,11 +101,12 @@ function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
     subscribe: () => () => {},
   };
   const now = () => "2026-12-22T00:00:00.000Z";
+  const entPlugins = act.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   return createKernel({
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
-      ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+      ...entPlugins,
       createOperations({
         validator: createContractValidator(),
         host,
@@ -124,7 +127,8 @@ function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
         now,
       }),
     ],
-    grants: grantsOf(act),
+    grants: grantsOf(act, entPlugins),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
 }
 const evOf = (row?: Row) => row?.value.evidence as Record<string, unknown> | undefined;
@@ -160,7 +164,7 @@ const BROKEN_EV = {
 const brokenProducer = (): FillProducer => ({
   id: "broken",
   name: "Broken",
-  mode: "deterministic",
+  capabilities: ["snapshot"],
   coverage: "full",
   produces: [glossaryTermKind],
   run: () =>

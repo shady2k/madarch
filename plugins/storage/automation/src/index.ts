@@ -11,7 +11,7 @@ import {
 import { storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import { platformEvents, type PlatformEvents } from "@madarch/contract-queue";
-import { persistedTransition, runEvents } from "./run-events.ts";
+import { persistedProgress, persistedTransition, runEvents } from "./run-events.ts";
 import * as SQL from "./statements.ts";
 
 function queueRun(svc: Storage): AutomationStore["queueRun"] {
@@ -71,6 +71,7 @@ function storeQueries(svc: Storage) {
 
 function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
   const transition = persistedTransition(svc, events);
+  const appendProgress = persistedProgress(svc, events);
   const { records, changed } = storeQueries(svc);
   return {
     schedules: (ws, signal) =>
@@ -104,8 +105,7 @@ function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
           run.error ?? null,
         ),
       ),
-    appendProgress: (ws, id, event, signal) =>
-      changed(signal, SQL.appendProgress, ws, id, event.sequence, JSON.stringify(event)),
+    appendProgress: (ws, id, event, signal) => appendProgress(signal, SQL.appendProgress, ws, id, event),
     listProgress: (ws, id, signal) => records<AutomationProgress>(signal, SQL.listProgress, ws, id),
   };
 }

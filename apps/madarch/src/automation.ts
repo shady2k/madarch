@@ -84,6 +84,7 @@ function buildRunAuthority(
 function executeWith(
   entityPrefixes: readonly string[],
   fillSource?: FillSourceContract,
+  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
 ): Parameters<typeof createQueuedAutomation>[0] {
   return async (rule, run, signal, report, scoped) => {
     const authority = buildRunAuthority(rule, run, entityPrefixes);
@@ -95,6 +96,7 @@ function executeWith(
       AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]),
       report,
       fillSource,
+      fillProgress,
     );
   };
 }
@@ -111,20 +113,25 @@ export async function invokeRule(
   signal: AbortSignal,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
   fillSource?: FillSourceContract,
+  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
 ) {
   const revoked = new AbortController();
   let result: unknown;
+  if (rule.operation === "fill.run" && fillProgress)
+    fillProgress.set(authority.runId, (ev) => report({ at: new Date().toISOString(), kind: "progress", value: ev }));
   try {
     result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
   } catch (error) {
+    if (rule.operation === "fill.run" && fillProgress) fillProgress.delete(authority.runId);
     return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
       operation: rule.operation,
       input: rule.input,
       ...(fillSource ? { fillSource } : {}),
     });
   }
+  if (rule.operation === "fill.run" && fillProgress) fillProgress.delete(authority.runId);
   const outcome = statusOf(result, revoked.signal.aborted, signal.aborted);
   if (rule.operation === "fill.run") {
     try {
@@ -177,6 +184,7 @@ export function automationWiring(
   eventCatalog?: (workspaceId?: string) => readonly { readonly topic: string; readonly triggerable: boolean }[],
   fillSource?: FillSourceContract,
   live?: Parameters<typeof createEvents>[0],
+  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
   const pgStorage = createPostgresAutomationStorage(Boolean(live));
@@ -191,7 +199,7 @@ export function automationWiring(
       createPgBossQueue(worker),
       createAutomationOperations(permissionsFor(host), workflows, eventCatalog),
       createQueuedAutomation(
-        worker ? executeWith(fillPrefixes, fillSource) : undefined,
+        worker ? executeWith(fillPrefixes, fillSource, fillProgress) : undefined,
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,

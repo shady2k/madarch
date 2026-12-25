@@ -117,7 +117,7 @@ void test(
       await server.invoke("automation.run.start", {
         id: rule.ruleId,
         revision: rule.revision,
-        input: { source: {}, mode: "deterministic" },
+        input: { source: {} },
       });
       const page = await launchCdpPage();
       try {

@@ -82,9 +82,10 @@ function buildGraphOps(
     }),
   ] as const;
 }
-const fillMetadata = ({ producerIds, fillSource }: ReturnType<typeof buildFillWiring>) => ({
+const fillMetadata = ({ producerIds, fillSource, progressSink }: ReturnType<typeof buildFillWiring>) => ({
   producerIds,
   fillSource,
+  ...(progressSink ? { fillProgress: progressSink } : {}),
 });
 
 function legacyGraphOwners() {
@@ -105,6 +106,7 @@ function buildGraphWiring(
     buildEntityWiring(resolveScope, "product-management"),
     buildEntityWiring(resolveScope, "dev-workspace"),
   );
+  const fillProgress = new Map<string, (event: unknown) => Promise<void>>();
   const fill = buildFillWiring(
     process.env,
     start.stateDir,
@@ -113,6 +115,7 @@ function buildGraphWiring(
     start.workspace.contentLanguage,
     enabled,
     live,
+    fillProgress,
   );
   const sw = storageWiring(mode === "postgres", isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
@@ -141,6 +144,7 @@ const EMPTY_WIRING = {
   legacyOwners: new Set<string>(),
   producerIds: [] as string[],
   fillSource: { connected: true, sourceRootConfigured: false },
+  fillProgress: undefined as Map<string, (event: unknown) => Promise<void>> | undefined,
 };
 export function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWiring>["workspace"]): void {
   if (!host.current().workspaceId && !process.env.MADARCH_HOST_ACCESS?.trim())
@@ -319,6 +323,7 @@ function finalizeWiring(
     options.eventRegistry
       ? { eventRegistry: options.eventRegistry, compile: createContractValidator().compile }
       : undefined,
+    graph.fillProgress as Map<string, (event: unknown) => Promise<void>> | undefined,
   );
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
   const g = mergeAutomation(graph, auto);

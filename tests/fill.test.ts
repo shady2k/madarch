@@ -1,3 +1,5 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
@@ -48,7 +50,7 @@ import {
   REPO_RELATIONS,
   documentKindRules,
 } from "../apps/madarch/src/fill-kinds.ts";
-const MK = { document: documentKind, adr: adrKind };
+const MK = { document: documentKind, adr: adrKind, repository: repositoryKind, file: fileKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
   ["repository", entityRepository, createEntityRepository],
@@ -70,10 +72,10 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   subject: c.principal.id,
   revision: c.revision,
 });
-const grantsOf = (act: (typeof ENT)[number][]) => ({
+const grantsOf = (act: (typeof ENT)[number][], entPlugins: readonly Plugin[]) => ({
   "graph-storage-memory": { read: [], provide: [graphStorage] },
   "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  ...Object.fromEntries(entPlugins.map((pl) => [pl.manifest.id, { read: [graph], provide: pl.manifest.provides }])),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },
   "fill.db-schema": { read: [], provide: [fillDbSchema] },
@@ -98,11 +100,12 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; document?: strin
     subscribe: () => () => {},
   };
   const now = () => "2026-12-20T00:00:00.000Z";
+  const entPlugins = act.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   return createKernel({
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
-      ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+      ...entPlugins,
       createOperations({
         validator: createContractValidator(),
         host,
@@ -124,7 +127,8 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; document?: strin
         now,
       }),
     ],
-    grants: grantsOf(act),
+    grants: grantsOf(act, entPlugins),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
 }
 function makeMdFixture() {
@@ -158,7 +162,7 @@ void test("fill.producers exposes canonical kinds matching active schemas and ow
     };
     const kinds = new Set<string>();
     for (const [p] of ENT) {
-      if (p === "glossary-term") continue;
+      if (p === "glossary-term" || p === "person") continue;
       kinds.add(((await k.use(operations, (o) => o.invoke(`${p}.schema`, {}))) as { kind: string }).kind);
     }
     assert.deepEqual(new Set(res.items.flatMap((p) => p.produces)), kinds);
@@ -176,12 +180,13 @@ void test("fill.producers exposes canonical kinds matching active schemas and ow
     await k2.stop();
   }
 });
-void test("fill.plan orders deterministic before gaps and skips missing producers", async () => {
+void test("fill.plan builds unified DAG plan with AI requirement and skips missing producers", async () => {
   const agent: FillProducer = {
     id: "agent",
     name: "Agent",
-    mode: "agent",
     coverage: "gaps",
+    capabilities: ["ai", "graph.read"],
+    requiresAi: true,
     produces: "*",
     run: () => Promise.resolve({ producerId: "agent", commitSha: "abc", intents: [] }),
   };
@@ -189,13 +194,24 @@ void test("fill.plan orders deterministic before gaps and skips missing producer
   await k.start();
   try {
     const defaultPlan = (await k.use(operations, (o) => o.invoke("fill.plan", undefined))) as {
-      steps: Array<{ id: string }>;
+      nodes: Array<{ id: string; pluginId: string }>;
+      producers: Array<{ id: string }>;
+      blockedByAi?: { nodeIds: string[]; message: string };
     };
-    assert.ok(defaultPlan.steps.length > 0);
+    assert.ok(defaultPlan.nodes.length > 0);
+    assert.equal(defaultPlan.blockedByAi, undefined);
     const p = (await k.use(operations, (o) =>
       o.invoke("fill.plan", { producers: ["agent", "repo", "markdown", "missing"] }),
-    )) as { steps: Array<{ id: string }>; skipped: string[] };
-    assert.deepEqual([p.steps.map((s) => s.id), p.skipped], [["repo", "markdown", "agent"], ["missing"]]);
+    )) as {
+      nodes: Array<{ id: string; pluginId: string; dependsOn: string[]; requiresAi?: boolean }>;
+      producers: Array<{ id: string }>;
+      skipped: string[];
+      blockedByAi?: { nodeIds: string[]; message: string };
+    };
+    assert.deepEqual(p.skipped, ["missing"]);
+    assert.ok(p.nodes.some((n) => n.pluginId === "markdown" && n.dependsOn.some((d) => d.startsWith("repo:"))));
+    assert.ok(p.blockedByAi && p.blockedByAi.nodeIds.length > 0);
+    assert.match(p.blockedByAi.message, /CLI\/MCP/);
   } finally {
     await k.stop();
   }

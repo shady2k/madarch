@@ -22,11 +22,18 @@ const cList = (v: unknown, k: string) =>
 const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
 const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
   Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
-const parsePlan = (i: unknown) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input"));
-function runMode(value: unknown): F.FillMode | undefined {
-  if (value === undefined || value === "deterministic" || value === "agent") return value;
-  return bad("mode");
-}
+const parsePlan = (
+  i: unknown,
+  sourceRoot?: string,
+): { producers?: readonly string[]; kinds?: readonly string[]; source?: F.FillSource } => {
+  if (i === undefined) return {};
+  if (!isRec(i)) bad("input");
+  const r = i as Rec;
+  return {
+    ...pick(r, ["producers", "kinds"], cList),
+    ...(r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
+  };
+};
 function parseSource(source: unknown, root?: string): F.FillSource {
   if (!isRec(source) || source.id === undefined) return sourceInput(source, root, cStr, cList);
   return {
@@ -40,14 +47,12 @@ function parseSource(source: unknown, root?: string): F.FillSource {
 const parseRun = (i: unknown, sourceRoot?: string) => {
   if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
   const r = i as Rec;
-  const mode = runMode(r.mode);
   const b = isRec(r.budget)
     ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
     : undefined;
   return {
     source: parseSource(r.source, sourceRoot),
     ...pick(r, ["producers", "kinds"], cList),
-    ...(mode !== undefined ? { mode } : {}),
     ...(b ? { budget: b } : {}),
     ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
   };
@@ -56,32 +61,11 @@ const dispatch: O.OperationDispatch = {
   sourceSelection: { operation: "connections.list", page: "sources", path: ["source", "id"] },
   fields: [
     { path: ["source", "revision"], label: "source", type: "string" },
-    {
-      path: ["mode"],
-      label: "mode",
-      type: "choice",
-      options: [
-        { value: "deterministic", label: "deterministic" },
-        { value: "agent", label: "agent" },
-      ],
-    },
     { path: ["kinds"], label: "kinds", type: "entity-kinds" },
   ],
   locales: {
-    en: {
-      source: "Git revision (optional)",
-      mode: "Mode",
-      deterministic: "Without AI (0 tokens)",
-      agent: "With AI",
-      kinds: "Entity types",
-    },
-    ru: {
-      source: "Ревизия Git (необязательно)",
-      mode: "Режим",
-      deterministic: "Без ИИ (0 токенов)",
-      agent: "С ИИ",
-      kinds: "Типы сущностей",
-    },
+    en: { source: "Git revision (optional)", kinds: "Entity types" },
+    ru: { source: "Ревизия Git (необязательно)", kinds: "Типы сущностей" },
   },
 };
 const scopeOf = (c: O.OperationContext) =>
@@ -119,7 +103,7 @@ function buildRunOp(
 ): O.OperationSpec {
   return Object.freeze<O.OperationSpec>({
     name: "fill.run",
-    description: "Run deterministic or agent fill producers",
+    description: "Run fill DAG plan across configured producers",
     locales: FILL_LOC.run,
     permission: "fill.write",
     mode: "write",
@@ -135,7 +119,7 @@ function buildRunOp(
       parseRun(input, sourceRoot);
       return true;
     },
-    inputDescription: "{ source: { revision?, include?, exclude? }, producers?, mode?, kinds?, budget? }",
+    inputDescription: "{ source: { revision?, include?, exclude? }, producers?, kinds?, budget? }",
     inputExample: connected ? { source: { id: "connected-source-id" } } : { source: { path: "/path/to/source" } },
     async handler(r, c) {
       const inp = { ...(parseRun(r, sourceRoot) as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
@@ -160,10 +144,13 @@ export function buildFillProvider(
     ),
     rd(
       "fill.plan",
-      "Build ordered fill execution plan",
+      "Build DAG fill execution plan",
       FILL_LOC.plan,
       planSchema,
-      (r, c) => svc.plan(parsePlan(r).producers, c.workspaceId),
+      (r, c) => {
+        const p = parsePlan(r, sourceRoot);
+        return svc.planAsync(p.producers, c.workspaceId, p.kinds, p.source, c.signal, c.scopedInvoke ?? c.invoke);
+      },
       true,
     ),
     buildRunOp(svc, sourceRoot, connected),

@@ -148,13 +148,13 @@ void test(
     const items = (producers.output as { items: Array<{ id: string; produces: string[] | "*" }> }).items;
     assert.deepEqual(
       items.map((item) => item.id),
-      ["repo", "db-schema", "agent"],
+      ["agent", "db-schema", "repo"],
     );
     const plan = await runApp(["invoke", "fill.plan", "{}"], env);
-    const steps = (plan.output as { steps: Array<{ id: string }> }).steps;
+    const planProducers = (plan.output as { producers: Array<{ id: string }> }).producers;
     assert.deepEqual(
-      steps.map((s) => s.id),
-      ["repo", "db-schema"],
+      planProducers.map((s) => s.id),
+      ["db-schema", "repo"],
     );
     await assertFragmentRun(env);
   },
@@ -202,10 +202,17 @@ serveTest("apps/madarch rejects explicit agent fill when ai.use or workspace pro
       ["invoke", "fill.run", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
       env,
     );
-    assert.equal(ran.status, 0);
-    const report = ran.output as { value: { status: string; problems: { producerId: string; message: string }[] } };
-    assert.equal(report.value.status, "failed");
-    assert.match(report.value.problems[0]?.message ?? "", /ai\.use|disabled/i);
+    const plan = await runApp(
+      ["invoke", "fill.plan", JSON.stringify({ producers: ["agent"], source: { revision: "HEAD" } })],
+      env,
+    );
+    assert.equal(plan.status, 0);
+    const blocked = (plan.output as { blockedByAi?: { message: string; nodeIds: string[]; actions: string[] } })
+      .blockedByAi;
+    assert.ok(blocked, "expected blockedByAi in fill.plan");
+    assert.match(blocked.message, /AI is not configured/i);
+    assert.deepEqual(blocked.actions, ["configure_ai", "external_agent_cli_mcp"]);
+    assert.equal(ran.status, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

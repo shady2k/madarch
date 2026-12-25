@@ -1,6 +1,6 @@
 import { platformEvents } from "@madarch/contract-queue";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
-import { fill, type FillAgentProducer, type FillProducer, type FillSource } from "@madarch/contract-fill";
+import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
 import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
 import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
@@ -25,13 +25,14 @@ const fillChanged = {
 } as const;
 type Opts = {
   live?: boolean;
+  onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
   sourceRoot?: string;
   connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
   resolveSource?: ResolveSrc;
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
-  agentToken?: ServiceToken<FillAgentProducer>;
+  agentToken?: ServiceToken<FillProducer>;
   producers?: readonly AnyProducer[];
   now?: () => string;
   producerEnabled?: (workspaceId: string, producerId: string) => boolean;
@@ -139,6 +140,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
     readTools,
     lang,
     resolveSource,
+    onProgress: o.onProgress,
     producerEnabled: o.producerEnabled,
   });
   register(ctx, reg, svc, o.sourceRoot, connections, ac);

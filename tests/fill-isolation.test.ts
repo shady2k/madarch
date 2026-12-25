@@ -1,3 +1,5 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import assert from "node:assert/strict";
@@ -41,9 +43,9 @@ interface RunEnvelope {
 const BROKEN: FillProducer = {
   id: "broken",
   name: "Broken",
-  mode: "deterministic",
+  capabilities: ["snapshot"],
   coverage: "full",
-  produces: ["doc.document"],
+  produces: ["org.person"],
   run: () => Promise.reject(new Error("boom")),
 };
 const ENTITIES = [
@@ -63,11 +65,11 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   subject: c.principal.id,
   revision: c.revision,
 });
-function fillGrants(tokens: readonly { name: string; version: string }[]) {
+function fillGrants(tokens: readonly { name: string; version: string }[], entPlugins: readonly Plugin[]) {
   return {
     "graph-storage-memory": { read: [], provide: [graphStorage] },
     "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-    ...Object.fromEntries(ENTITIES.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+    ...Object.fromEntries(entPlugins.map((pl) => [pl.manifest.id, { read: [graph], provide: pl.manifest.provides }])),
     "fill.repo": { read: [], provide: [fillRepo] },
     "fill.db-schema": { read: [], provide: [fillDbSchema] },
     "platform.fill": {
@@ -98,6 +100,7 @@ function makeKernel() {
     subscribe: () => () => {},
   };
   const [now, tokens] = [() => "2026-12-20T00:00:00.000Z", [fillRepo, fillDbSchema]];
+  const entPlugins = ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   const rk = {
     repository: repositoryKind,
     directory: directoryKind,
@@ -112,13 +115,14 @@ function makeKernel() {
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
-      ...ENTITIES.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+      ...entPlugins,
       fillOperations(host),
       createFillRepo({ kinds: rk, relations: REPO_RELATIONS }),
       createFillDbSchema({ kinds: dk, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
       createFill({ resolveSource: resolveFixtureSource, producerTokens: tokens, producers: [BROKEN], now }),
     ],
-    grants: fillGrants(tokens),
+    grants: fillGrants(tokens, entPlugins),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
 }
 const strField = (obj: Record<string, unknown>, key: string): string => (typeof obj[key] === "string" ? obj[key] : "");
