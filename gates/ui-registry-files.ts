@@ -11,6 +11,13 @@ const OPTIONAL = new Set([
   "ui.reading-content",
   "ui.file-card",
   "ui.log-viewer",
+  "ui.checkbox",
+  "ui.choice-card",
+  "ui.date-time-field",
+  "ui.radio-group",
+  "ui.segmented-bar",
+  "ui.segmented-choice",
+  "ui.toggle",
   "ui.offline-action",
 ]);
 
