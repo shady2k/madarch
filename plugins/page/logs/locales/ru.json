@@ -36,7 +36,7 @@
   "column-time": "Дата и время",
   "column-event": "Событие",
   "column-result": "Результат",
-  "column-author": "Автор",
+  "column-author": "Инициатор",
   "column-via": "Способ запуска",
   "events-more-error": "Не удалось загрузить ещё события. Попробуйте снова.",
   "filters": "Фильтры",

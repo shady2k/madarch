@@ -225,6 +225,7 @@ void test("EventsView renders six-column rows, localizes entity type, links to d
     assert.ok(r0 && r1);
     assert.equal(r0.textContent, "Task Entity → Graph Core");
     assert.equal(r1.textContent, "api:v1:beta");
+    assert.ok(ruEl.textContent.includes("Компонент"));
     assert.ok(!ruEl.textContent.includes("[component]"));
     assert.ok(!ruEl.textContent.includes(RAW_REL));
     assert.equal(ruEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("ru"));
@@ -235,6 +236,7 @@ void test("EventsView renders six-column rows, localizes entity type, links to d
     const enEl = await mountEvents(makeInvoke([], { fail: false }));
     assert.equal(enEl.querySelector('[data-testid="collection-day"]'), null);
     assert.equal(enEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("en"));
+    assert.ok(enEl.textContent.includes("Component"));
     assert.ok(!enEl.textContent.includes("[component]"));
   } finally {
     document.body.style.pointerEvents = priorPointer;

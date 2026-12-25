@@ -69,6 +69,7 @@ function eventControls(item?: FeedItem) {
   if (!item) return undefined;
   return {
     testId: "event-row",
+    ...(item.tag && !item.tag.startsWith("[") && { subtitle: item.tag }),
     href: item.runHref ?? hashHref("events", item.eventId),
   };
 }

@@ -50,16 +50,38 @@ type Pane = Pick<TraceTreeProps, "complete" | "labels"> & {
 function SpanBar({ span, depth, extent }: Ordered & { extent: number }) {
   const start = extent > 0 ? Math.floor((span.startOffsetMs / extent) * 100) : 0;
   const stop = extent > 0 ? Math.ceil(((span.startOffsetMs + span.durationMs) / extent) * 100) : 0;
+  const role = span.status === "error" ? "error" : depth === 0 ? "root" : "child";
+  const width = stop - start;
   return (
     <div aria-hidden="true" className="ui-trace-track">
       {stop > start && (
-        <span
-          data-start={start + 1}
-          data-stop={stop + 1}
-          data-role={span.status === "error" ? "error" : depth === 0 ? "root" : "child"}
-        />
+        <>
+          <span data-tens={Math.floor(start / 10)} />
+          <span data-units={start % 10} />
+          <span data-tens={Math.floor(width / 10)} data-role={role} />
+          <span data-units={width % 10} data-role={role} />
+        </>
       )}
     </div>
+  );
+}
+
+function TraceLegend({ labels }: Pick<TraceTreeProps, "labels">) {
+  return (
+    <ul className="flex flex-wrap gap-3 text-muted">
+      {(
+        [
+          ["root", labels.operation],
+          ["child", labels.child],
+          ["error", labels.error],
+        ] as const
+      ).map(([role, label]) => (
+        <li key={role} className="flex items-center gap-1">
+          <span aria-hidden="true" className="ui-trace-swatch" data-role={role} />
+          {label}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -77,9 +99,7 @@ function Waterfall({
   return (
     <div className="min-w-0 space-y-2">
       {!complete && <Alert>{labels.incomplete}</Alert>}
-      <p className="text-muted">
-        {labels.operation} · {labels.child} · {labels.error}
-      </p>
+      <TraceLegend labels={labels} />
       {ordered.map(({ span, depth }) => (
         <div key={span.spanId} className="min-w-0 rounded border border-line p-2">
           <Button
