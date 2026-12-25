@@ -86,7 +86,5 @@
   "context": "Context",
   "response": "Response",
   "workspace": "Workspace",
-  "via-unknown": "Source not recorded",
-  "op-save-view": "Save view",
-  "op-ensure-defaults": "Initialize default queries and views"
+  "via-unknown": "Source not recorded"
 }

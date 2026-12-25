@@ -37,12 +37,12 @@ const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "re
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
-  const reading = isRead(e);
+  const technical = isRead(e) || isSystemReceipt(e);
   const chunk = e.topic === CHUNK;
   if (category === "errors") return outcome(e) === "error";
-  if (category === "technical") return reading || chunk;
+  if (category === "technical") return technical || chunk;
   if (category !== "changes") return true;
-  return (!(reading || isSystemReceipt(e)) || outcome(e) === "error") && latestOrRegular(e, latest);
+  return (!technical || outcome(e) === "error") && latestOrRegular(e, latest);
 }
 const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
   e.topic !== CHUNK || !e.entityId || latest.has(e.seq);

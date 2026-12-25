@@ -88,6 +88,7 @@ async function maybeEnsureDefaultView(
     { source: { entityKind: schema.kind, id: queryId } },
     signal,
   ).catch(() => undefined);
+  if (saved === undefined) return;
   if (
     isRec(saved) &&
     Array.isArray(saved["views"]) &&
@@ -116,7 +117,10 @@ export function createEnsureDefaultsOp(
   return {
     name: "data-query.ensure-defaults",
     description: "Idempotently create default queries and saved views for active entity sources",
-    locales: { en: { title: "Ensure default queries" }, ru: { title: "Создание запросов по умолчанию" } },
+    locales: {
+      en: { title: "Initialize default queries and views" },
+      ru: { title: "Инициализация запросов и представлений по умолчанию" },
+    },
     permission: "data-query.write",
     entityKind: schema.kind,
     mode: "write",

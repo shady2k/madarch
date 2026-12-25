@@ -57,10 +57,8 @@ const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   local: () => t("actor-local"),
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
-  if (opName === "saved-view.save") return t("op-save-view");
-  if (opName === "data-query.ensure-defaults") return t("op-ensure-defaults");
   const op = ctx.operations.find((o) => o.name === opName);
-  return metadataTitle(op?.owner ?? "page.logs", opName, op?.locales);
+  return metadataTitle(`operation.${opName}`, opName, op?.locales);
 }
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string {
   if (entityType === "automation.run") return t("entity-automation-run");
