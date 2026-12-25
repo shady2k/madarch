@@ -72,6 +72,7 @@ export interface Auth {
   listTokens(workspaceId: string, signal: AbortSignal): Promise<readonly Token[]>;
   revokeToken(workspaceId: string, id: string, signal: AbortSignal): Promise<boolean>;
   createPairing(signal: AbortSignal, agent?: AgentPairing): Promise<Pairing>;
+  pairingHint?(code: string, signal: AbortSignal): Promise<string | undefined>;
   approvePairing(code: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(code: string, principalId: string, signal: AbortSignal): Promise<boolean>;
   claimPairing(claim: string, signal: AbortSignal, workspaceId?: string): Promise<Issued | undefined>;
@@ -98,6 +99,7 @@ export interface AuthStore {
   listTokens: Auth["listTokens"];
   revokeToken: Auth["revokeToken"];
   createPairing(codeHash: string, claimHash: string, signal: AbortSignal, agent?: AgentPairing): Promise<string>;
+  pairingName?(codeHash: string, signal: AbortSignal): Promise<string | undefined>;
   approvePairing(hash: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(hash: string, principalId: string, signal: AbortSignal): Promise<boolean>;
   claimPairing(

@@ -104,7 +104,8 @@ function parseClients(raw: unknown): readonly PairingClient[] {
     .filter(active);
 }
 
-export async function loadPairingClients(context: UiComponentContext): Promise<readonly PairingClient[]> {
+type PairingClientContext = Pick<UiComponentContext, "operations" | "invoke" | "signal">;
+export async function loadPairingClients(context: PairingClientContext): Promise<readonly PairingClient[]> {
   const opName = pairingOperation(context, "list");
   const raw = await context.invoke(opName, {}, context.signal);
   const clients = parseClients(raw);

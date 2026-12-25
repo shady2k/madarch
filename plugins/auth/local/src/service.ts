@@ -74,16 +74,12 @@ export function createService(s: AuthStore): Auth {
     ...sessions(s),
     async createPairing(sig, agent) {
       const [code, claim] = [pairCode(), secret("claim")];
-      return {
-        code,
-        claim,
-        expiresAt: await s.createPairing(
-          hash(code),
-          hash(claim),
-          sig,
-          agent?.previous ? { ...agent, previous: hash(agent.previous) } : agent,
-        ),
-      };
+      const input = agent?.previous ? { ...agent, previous: hash(agent.previous) } : agent;
+      return { code, claim, expiresAt: await s.createPairing(hash(code), hash(claim), sig, input) };
+    },
+    async pairingHint(code, sig) {
+      const canonical = canonicalPairCode(code);
+      return validPairCode(canonical) ? s.pairingName?.(hash(canonical), sig) : undefined;
     },
     approvePairing: async (code, d, sig) => {
       const canonical = canonicalPairCode(code);

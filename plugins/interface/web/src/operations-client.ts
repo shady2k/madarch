@@ -20,6 +20,8 @@ const PAIRING_ROUTES: Readonly<Record<string, string>> = {
   "auth.pairing.approve": "/api/pairing/approve",
   "auth.pairing.reject": "/api/pairing/reject",
   "auth.tokens.revoke": "/api/pairing/revoke",
+  "auth.pairing.hint": "/api/pairing/hint",
+  "pairing.hint": "/api/pairing/hint",
 };
 const PAIRING_LISTS = new Set(["pairing.clients", "auth.tokens.list"]);
 

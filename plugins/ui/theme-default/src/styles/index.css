@@ -4695,7 +4695,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 .ui-toast-viewport {
   position: fixed;
-  z-index: 60;
+  z-index: var(--layer-toast);
   inset-block-start: 24px;
   inset-inline-end: 24px;
   max-inline-size: min(32rem, calc(100% - 48px));

@@ -15,6 +15,7 @@ export type FlowAction =
   | { readonly type: "code-error"; readonly message: string }
   | { readonly type: "name-error"; readonly message: string }
   | { readonly type: "open"; readonly code: string }
+  | { readonly type: "hint"; readonly code: string; readonly name: string }
   | { readonly type: "close" }
   | { readonly type: "busy"; readonly busy: boolean }
   | { readonly type: "approved" }
@@ -46,7 +47,12 @@ const HANDLERS: Handlers = {
   name: (state, action) => clearErrors(state, { name: action.value }),
   "code-error": (state, action) => ({ ...state, codeError: action.message }),
   "name-error": (state, action) => ({ ...state, nameError: action.message }),
-  open: (state, action) => clearErrors(state, { phase: "confirm", code: action.code }),
+  open: (state, action) =>
+    clearErrors(state, { phase: "confirm", code: action.code, ...(action.code !== state.code ? { name: "" } : {}) }),
+  hint: (state, action) =>
+    state.phase === "confirm" && state.code === action.code && !state.name
+      ? { ...state, name: action.name, nameError: undefined }
+      : state,
   close: (state) => clearErrors(state, { phase: "default" }),
   busy: (state, action) => ({ ...state, busy: action.busy }),
   approved: (state) => clearErrors(state, { phase: "approved", code: "", name: "", busy: false }),

@@ -1,10 +1,17 @@
 import { useReducer } from "react";
 import { showToast, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { loadPairingHint } from "./pairing-hint.ts";
 import { approvePairing, pairingErrorMessage, rejectPairing } from "./pairing-model.ts";
 import { INITIAL, pairingReducer, type FlowAction, type PairingFlowState } from "./pairing-reducer.ts";
 
 export type { PairingFlowState };
+
+const fieldSetter =
+  (dispatch: (action: FlowAction) => void, key: "code" | "name") =>
+  (value: string): void => {
+    dispatch({ type: key, value });
+  };
 
 async function runApprove(
   context: UiComponentContext,
@@ -50,6 +57,9 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
       return;
     }
     dispatch({ type: "open", code: trimmed });
+    void loadPairingHint(context, trimmed).then((name) => {
+      if (name) dispatch({ type: "hint", code: trimmed, name });
+    });
   };
   const approve = () => {
     const name = flow.name.trim();
@@ -71,12 +81,8 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
     approve,
     reject,
     close,
-    setCode: (value: string) => {
-      dispatch({ type: "code", value });
-    },
-    setName: (value: string) => {
-      dispatch({ type: "name", value });
-    },
+    setCode: fieldSetter(dispatch, "code"),
+    setName: fieldSetter(dispatch, "name"),
   };
 }
 

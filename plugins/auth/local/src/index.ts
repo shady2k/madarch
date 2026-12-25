@@ -55,6 +55,7 @@ const AUTH_LOCALES = {
   revoke: { en: { title: "Revoke access token" }, ru: { title: "Отзыв токена доступа" } },
   approve: { en: { title: "Approve device pairing" }, ru: { title: "Подтверждение сопряжения" } },
   reject: { en: { title: "Reject device pairing" }, ru: { title: "Отклонение сопряжения" } },
+  hint: { en: { title: "Pairing client name hint" }, ru: { title: "Подсказка имени клиента" } },
 };
 function tokenOps(svc: Auth): OperationSpec[] {
   return [
@@ -96,6 +97,14 @@ const pairOps = (svc: Auth): OperationSpec[] => [
     rejectSchema,
     (i) => ({ pairingSecret: stringField(i, "code") }),
     async ({ pairingSecret }, ctx) => committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal)),
+  ),
+  op(
+    "auth.pairing.hint",
+    AUTH_LOCALES.hint,
+    "read",
+    rejectSchema,
+    (i) => stringField(i, "code"),
+    async (code, ctx) => ({ name: (await svc.pairingHint?.(code, ctx.signal)) ?? "" }),
   ),
 ];
 function provider(svc: Auth): OperationProvider {

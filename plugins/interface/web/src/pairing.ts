@@ -13,7 +13,7 @@ const field = (body: Body, name: string) => {
   const value = body[name];
   return typeof value === "string" && value.length <= 256 ? value.trim() : "";
 };
-const ADMIN_PATHS = new Set(["/api/pairing/approve", "/api/pairing/reject", "/api/pairing/revoke"]);
+const ADMIN_PATHS = new Set(["approve", "reject", "revoke", "hint"].map((name) => `/api/pairing/${name}`));
 const LIST_PATHS = new Set(["/api/pairing/clients", "/api/pairing/tokens"]);
 async function pairRequest(
   request: Request,
@@ -37,7 +37,8 @@ async function listPairing(request: Request, store: Pairing, operator: string | 
 }
 async function approveDecision(store: Pairing, operator: string, types: readonly string[], body: Body) {
   if (!types.length) return json({ error: "No available entity types" }, 409);
-  const name = field(body, "name") || field(body, "code");
+  const name = field(body, "name");
+  if (!name) return json({ error: "Client name required" }, 400);
   return (await store.approve(field(body, "code"), operator, types, name))
     ? json({}, 200)
     : json({ error: "Invalid code" }, 404);
@@ -61,6 +62,7 @@ async function decidePairing(
   const body = await readBody(request);
   if (path === "/api/pairing/approve") return approveDecision(store, operator, types, body);
   if (path === "/api/pairing/reject") return rejectDecision(store, operator, body);
+  if (path === "/api/pairing/hint") return json({ name: await store.hint(field(body, "code")) }, 200);
   return revokeDecision(store, body);
 }
 async function clientPairing(request: Request, path: string, store: Pairing) {
@@ -161,7 +163,6 @@ function pairingTypes(ops: Operations) {
 }
 const operationPath = (path: string) => path.startsWith("/api/operations") || path === "/api/ui/events";
 const isInvocation = (request: Request, path: string) => path === "/api/operations/invoke" && request.method === "POST";
-
 const bearer = (raw: string | null) => /^Bearer ([^\s]+)$/.exec(raw ?? "")?.[1];
 
 const scopeOperations = (ops: Operations, grant: Awaited<ReturnType<Pairing["authenticate"]>>) =>

@@ -43,6 +43,31 @@ const token = (r: Row): Awaited<ReturnType<AuthStore["listTokens"]>>[number] => 
     ...(typeof r.agentId === "string" ? { agentId: r.agentId } : {}),
   };
 };
+type StoreRun = (
+  sig: AbortSignal,
+  sql: string,
+  ...p: unknown[]
+) => Promise<readonly Readonly<Record<string, unknown>>[]>;
+function pairingStore(
+  run: StoreRun,
+): Pick<AuthStore, "createPairing" | "pairingName" | "approvePairing" | "rejectPairing" | "claimPairing"> {
+  return {
+    createPairing: async (code, claim, s, agent) =>
+      date(
+        (agent
+          ? await run(s, SQL.AGENT_PAIR, code, claim, agent.adapter, agent.previous ?? null, agent.name ?? null)
+          : await run(s, SQL.PAIR, code, claim))[0]?.expires_at,
+      ),
+    pairingName: async (code, s) => {
+      const name = (await run(s, SQL.PAIR_NAME, code))[0]?.name;
+      return typeof name === "string" && name.length > 0 ? name : undefined;
+    },
+    approvePairing: async (code, d, s) => Boolean((await run(s, SQL.APPROVE, code, ...bind(d))).length),
+    rejectPairing: async (code, principal, s) => Boolean((await run(s, SQL.REJECT, code, principal)).length),
+    claimPairing: async (claim, key, s, workspaceId) =>
+      id((await run(s, SQL.CLAIM, claim, key, workspaceId ?? null))[0]),
+  };
+}
 function store(db: Storage): AuthStore {
   const run = async (sig: AbortSignal, sql: string, ...p: unknown[]) => {
     const result = await db.transaction(sig, (tx) => tx.query(sql, p));
@@ -69,16 +94,7 @@ function store(db: Storage): AuthStore {
     },
     listTokens: async (ws, s) => (await run(s, SQL.LIST, ws)).map(token),
     revokeToken: async (ws, token, s) => Boolean((await run(s, SQL.REVOKE, ws, token)).length),
-    createPairing: async (code, claim, s, agent) =>
-      date(
-        (agent
-          ? await run(s, SQL.AGENT_PAIR, code, claim, agent.adapter, agent.previous ?? null, agent.name ?? null)
-          : await run(s, SQL.PAIR, code, claim))[0]?.expires_at,
-      ),
-    approvePairing: async (code, d, s) => Boolean((await run(s, SQL.APPROVE, code, ...bind(d))).length),
-    rejectPairing: async (code, principal, s) => Boolean((await run(s, SQL.REJECT, code, principal)).length),
-    claimPairing: async (claim, key, s, workspaceId) =>
-      id((await run(s, SQL.CLAIM, claim, key, workspaceId ?? null))[0]),
+    ...pairingStore(run),
     ...createOAuthStore(db),
   };
 }

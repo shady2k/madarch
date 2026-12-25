@@ -48,6 +48,8 @@ export const REVOKE = `UPDATE auth_delegated_tokens SET revoked_at = clock_times
   WHERE workspace_id = $1 AND (id::text = $2 OR agent_id::text = $2) AND revoked_at IS NULL RETURNING id`;
 export const PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at)
   VALUES ($1,$2,clock_timestamp() + interval '5 minutes') RETURNING expires_at`;
+export const PAIR_NAME = `SELECT name FROM auth_pairing_requests
+  WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp()`;
 const OPEN = `WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp() RETURNING code_hash`;
 export const APPROVE = `UPDATE auth_pairing_requests SET decision = 'approved', principal_id = $2, workspace_id = $3,
   name = $4, actions = $5, types = $6, token_expires_at = ${EXPIRY} ${OPEN}`;
