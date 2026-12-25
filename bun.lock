@@ -185,6 +185,7 @@
         "@madarch/plugin-ui-input": "workspace:*",
         "@madarch/plugin-ui-log-viewer": "workspace:*",
         "@madarch/plugin-ui-master-detail": "workspace:*",
+        "@madarch/plugin-ui-navigation": "workspace:*",
         "@madarch/plugin-ui-offline-action": "workspace:*",
         "@madarch/plugin-ui-page-header": "workspace:*",
         "@madarch/plugin-ui-page-loading": "workspace:*",
@@ -1531,6 +1532,14 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/navigation": {
+      "name": "@madarch/plugin-ui-navigation",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/offline-action": {
       "name": "@madarch/plugin-ui-offline-action",
       "version": "0.1.0",
@@ -2244,6 +2253,8 @@
     "@madarch/plugin-ui-log-viewer": ["@madarch/plugin-ui-log-viewer@workspace:plugins/ui/log-viewer"],
 
     "@madarch/plugin-ui-master-detail": ["@madarch/plugin-ui-master-detail@workspace:plugins/ui/master-detail"],
+
+    "@madarch/plugin-ui-navigation": ["@madarch/plugin-ui-navigation@workspace:plugins/ui/navigation"],
 
     "@madarch/plugin-ui-offline-action": ["@madarch/plugin-ui-offline-action@workspace:plugins/ui/offline-action"],
 

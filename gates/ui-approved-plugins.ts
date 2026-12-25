@@ -26,6 +26,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/input": ["ui.input"],
   "plugins/ui/language-switcher": ["ui.language-switcher"],
   "plugins/ui/log-viewer": ["ui.log-viewer"],
+  "plugins/ui/navigation": ["ui.navigation", "ui.navigation-heading", "ui.project-navigation"],
   "plugins/ui/master-detail": ["ui.master-detail"],
   "plugins/ui/offline-action": ["ui.offline-action"],
   "plugins/ui/page-header": ["ui.page-header"],

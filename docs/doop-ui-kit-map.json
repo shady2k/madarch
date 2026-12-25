@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 49,
+    "repoPlugins": 50,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
     "comparisonRef": "origin/main@57c742a6b (2026-12-25T10:36:01+03:00) + ALX-5499 worktree for server-folder-picker",
-    "manifestEntries": 36,
+    "manifestEntries": 38,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -42,7 +42,8 @@
       "Machine-readable map lives under docs/ (not gates/) because gates/g5.ts treats any gates/* file except limits.json as trust-contour.",
       "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only.",
       "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35.",
-      "Updated by ALX-5523: ViewDescription synced to `@madarch/plugin-ui-view-description` / `ui.view-description`; repoPlugins 49, manifestEntries 36."
+      "Updated by ALX-5523: ViewDescription synced to `@madarch/plugin-ui-view-description` / `ui.view-description`; repoPlugins 49, manifestEntries 36.",
+      "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38."
     ]
   },
   "statuses": {
@@ -60,8 +61,8 @@
       "drift": 3,
       "in_progress": 2,
       "mapped_subpart": 30,
-      "missing": 66,
-      "synced_1to1": 37
+      "missing": 63,
+      "synced_1to1": 40
     },
     "plugins": {
       "blocked_doop_regression": 1,
@@ -69,15 +70,17 @@
       "in_progress": 2,
       "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 37
+      "synced_1to1": 38
     },
     "totalComponents": 140,
-    "totalPlugins": 49
+    "totalPlugins": 50
   },
   "waves": {
     "preflight": {
       "description": "One live component added after the 22.12 snapshot is not identifiable without authenticated Doop pull. Identify it and place into the matching wave before relying on 140/140 coverage.",
-      "entries": ["(unidentified live component)"]
+      "entries": [
+        "(unidentified live component)"
+      ]
     },
     "wave1": {
       "title": "Живые экраны приёмки и общие интерактивы",
@@ -102,56 +105,90 @@
         "Search Results",
         "Tooltip"
       ],
-      "order": ["W1-1", "W1-2", "W1-3", "W1-4", "W1-5", "W1-6", "W1-7", "W1-8"],
+      "order": [
+        "W1-1",
+        "W1-2",
+        "W1-3",
+        "W1-4",
+        "W1-5",
+        "W1-6",
+        "W1-7",
+        "W1-8"
+      ],
       "dependencies": "W1-1..W1-6 независимы; W1-7 после W1-1 и W1-6; W1-8 после W1-6 и W1-7. Опирается на synced ui.collection-view/ui.view-*/ui.button/ui.card/ui.dialog.",
       "tasks": [
         {
           "id": "W1-1",
           "title": "Выровнять drift EntityHeading в ui.page-header",
-          "covers": ["EntityHeading"],
+          "covers": [
+            "EntityHeading"
+          ],
           "dependsOn": [],
           "outcome": "ui.page-header соответствует Doop EntityHeading (c9m2xucyii r2, manifest synced); page/object TitleRegion передаёт breadcrumbs/titleControl/actions/metadata через слоты ui.page-header без ручной разметки."
         },
         {
           "id": "W1-2",
           "title": "Выровнять drift Provenance Chip в ui.provenance-badge",
-          "covers": ["Provenance Chip"],
+          "covers": [
+            "Provenance Chip"
+          ],
           "dependsOn": [],
           "outcome": "ui.provenance-badge совпадает с Doop Provenance Chip (cki7jq3jhz r2); glossary-tooltip сохраняется до появления общего ui.tooltip."
         },
         {
           "id": "W1-3",
           "title": "Выровнять drift Search Results в ui.search",
-          "covers": ["Search Results"],
+          "covers": [
+            "Search Results"
+          ],
           "dependsOn": [],
           "outcome": "HitGroup/HitRow/SearchResultLink соответствуют Doop Search Results (cc6fss64lx r4); manifest перевести из draft в synced после проверки."
         },
         {
           "id": "W1-4",
           "title": "Добавить общие интерактивы ui.tooltip и ui.dropdown-menu",
-          "covers": ["Tooltip", "Dropdown Menu"],
+          "covers": [
+            "Tooltip",
+            "Dropdown Menu"
+          ],
           "dependsOn": [],
           "outcome": "Новые UI Kit-плагины на Radix (уже используется в choice-menu); provenance-badge и меню страниц переходят на них."
         },
         {
           "id": "W1-5",
           "title": "Добавить ui.confirmation-panel, ui.page-loading и ui.offline-action",
-          "covers": ["Confirmation Panel", "Page Loading", "Offline Action"],
+          "covers": [
+            "Confirmation Panel",
+            "Page Loading",
+            "Offline Action"
+          ],
           "dependsOn": [],
           "outcome": "Общие feedback-компоненты поверх synced ui.dialog/ui.alert/ui.skeleton; inline confirm в page/automations заменяется."
         },
         {
           "id": "W1-6",
           "title": "Вынести CopyKey в UI Kit и подключить в page/object",
-          "covers": ["CopyKey"],
+          "covers": [
+            "CopyKey"
+          ],
           "dependsOn": [],
           "outcome": "Done (ALX-5517): новый `ui.copy-key` (`@madarch/plugin-ui-copy-key`, manifest synced ctu5el6zts r2); `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переводится на него."
         },
         {
           "id": "W1-7",
           "title": "Добавить примитивы записи (FieldHeading, RecordTrail, RecordHeader, RecordSummary, CriteriaList, ActionBinding)",
-          "covers": ["FieldHeading", "RecordTrail", "RecordHeader", "RecordSummary", "CriteriaList", "ActionBinding"],
-          "dependsOn": ["W1-1", "W1-6"],
+          "covers": [
+            "FieldHeading",
+            "RecordTrail",
+            "RecordHeader",
+            "RecordSummary",
+            "CriteriaList",
+            "ActionBinding"
+          ],
+          "dependsOn": [
+            "W1-1",
+            "W1-6"
+          ],
           "outcome": "page/object и page/catalog собирают заголовок, путь, свойства и критерии только через UI Kit; ручные TitleRegion/PropertiesRegion-обвязки уходят."
         },
         {
@@ -165,7 +202,10 @@
             "CollectionMessage",
             "RecordPicker"
           ],
-          "dependsOn": ["W1-6", "W1-7"],
+          "dependsOn": [
+            "W1-6",
+            "W1-7"
+          ],
           "outcome": "page/catalog и page/object используют UI Kit для строк, инструментов, сообщений и выбора записи; опирается на synced ui.collection-view/ui.view-*."
         }
       ]
@@ -180,9 +220,6 @@
         "Date Time Panel",
         "Inline Content",
         "Metadata Line",
-        "Navigation",
-        "NavigationHeading",
-        "ProjectNavigation",
         "Radio Group",
         "Segmented Bar",
         "SegmentedChoice",
@@ -195,7 +232,7 @@
       ],
       "order": [
         "W2-1 Формы: Choice Card, Checkbox, Date Time Field, Date Time Panel, Radio Group, SegmentedChoice, SegmentedBar, Toggle",
-        "W2-2 Навигация: Navigation, NavigationHeading, ProjectNavigation (после W1-4 для меню)",
+        "W2-2 Навигация: Navigation, NavigationHeading, ProjectNavigation (Done ALX-5522: plugins/ui/navigation / ui.navigation, ui.navigation-heading, ui.project-navigation)",
         "W2-3 Текст/раскладка: Inline Content, Metadata Line, Syntax Token, Technical Text, Code Frame, Stack, Text, Typography",
         "W2-4 Виды: ViewDescription (Done ALX-5523: ui.view-description, manifest synced c8dufj93qj r1)"
       ],
@@ -248,7 +285,9 @@
     {
       "directory": "alert",
       "package": "@madarch/plugin-ui-alert",
-      "componentIds": ["ui.alert"],
+      "componentIds": [
+        "ui.alert"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -257,7 +296,9 @@
     {
       "directory": "badge",
       "package": "@madarch/plugin-ui-badge",
-      "componentIds": ["ui.badge"],
+      "componentIds": [
+        "ui.badge"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -266,7 +307,9 @@
     {
       "directory": "breadcrumb",
       "package": "@madarch/plugin-ui-breadcrumb",
-      "componentIds": ["ui.breadcrumb"],
+      "componentIds": [
+        "ui.breadcrumb"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -275,7 +318,9 @@
     {
       "directory": "button",
       "package": "@madarch/plugin-ui-button",
-      "componentIds": ["ui.button"],
+      "componentIds": [
+        "ui.button"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -284,7 +329,9 @@
     {
       "directory": "card",
       "package": "@madarch/plugin-ui-card",
-      "componentIds": ["ui.card"],
+      "componentIds": [
+        "ui.card"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -293,7 +340,9 @@
     {
       "directory": "charts",
       "package": "@madarch/plugin-ui-charts",
-      "componentIds": ["ui.charts"],
+      "componentIds": [
+        "ui.charts"
+      ],
       "slot": "component",
       "status": "drift",
       "availability": "baseline",
@@ -302,7 +351,9 @@
     {
       "directory": "choice-menu",
       "package": "@madarch/plugin-ui-choice-menu",
-      "componentIds": ["ui.choice-menu"],
+      "componentIds": [
+        "ui.choice-menu"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -311,7 +362,9 @@
     {
       "directory": "collection-view",
       "package": "@madarch/plugin-ui-collection-view",
-      "componentIds": ["ui.collection-view"],
+      "componentIds": [
+        "ui.collection-view"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -320,7 +373,9 @@
     {
       "directory": "component-inspector",
       "package": "@madarch/plugin-ui-component-inspector",
-      "componentIds": ["ui.component-inspector"],
+      "componentIds": [
+        "ui.component-inspector"
+      ],
       "slot": "component",
       "status": "in_progress",
       "availability": "origin/main@57c742a6b",
@@ -329,7 +384,9 @@
     {
       "directory": "copy-key",
       "package": "@madarch/plugin-ui-copy-key",
-      "componentIds": ["ui.copy-key"],
+      "componentIds": [
+        "ui.copy-key"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5517",
@@ -338,7 +395,9 @@
     {
       "directory": "definition-list",
       "package": "@madarch/plugin-ui-definition-list",
-      "componentIds": ["ui.definition-list"],
+      "componentIds": [
+        "ui.definition-list"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -347,7 +406,9 @@
     {
       "directory": "dependency-view",
       "package": "@madarch/plugin-ui-dependency-view",
-      "componentIds": ["ui.dependency-view"],
+      "componentIds": [
+        "ui.dependency-view"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
@@ -356,7 +417,9 @@
     {
       "directory": "diagram-frame",
       "package": "@madarch/plugin-ui-diagram-frame",
-      "componentIds": ["ui.diagram-frame"],
+      "componentIds": [
+        "ui.diagram-frame"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -365,7 +428,9 @@
     {
       "directory": "dialog",
       "package": "@madarch/plugin-ui-dialog",
-      "componentIds": ["ui.dialog"],
+      "componentIds": [
+        "ui.dialog"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -374,7 +439,9 @@
     {
       "directory": "disclosure",
       "package": "@madarch/plugin-ui-disclosure",
-      "componentIds": ["ui.disclosure"],
+      "componentIds": [
+        "ui.disclosure"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -383,7 +450,9 @@
     {
       "directory": "evidence-panel",
       "package": "@madarch/plugin-ui-evidence-panel",
-      "componentIds": ["ui.evidence-panel"],
+      "componentIds": [
+        "ui.evidence-panel"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -392,7 +461,9 @@
     {
       "directory": "file-card",
       "package": "@madarch/plugin-ui-file-card",
-      "componentIds": ["ui.file-card"],
+      "componentIds": [
+        "ui.file-card"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -401,7 +472,9 @@
     {
       "directory": "filter-bar",
       "package": "@madarch/plugin-ui-filter-bar",
-      "componentIds": ["ui.filter-bar"],
+      "componentIds": [
+        "ui.filter-bar"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -410,7 +483,13 @@
     {
       "directory": "form",
       "package": "@madarch/plugin-ui-form",
-      "componentIds": ["ui.form", "ui.field-label", "ui.form-actions", "ui.form-layout", "ui.form-field"],
+      "componentIds": [
+        "ui.form",
+        "ui.field-label",
+        "ui.form-actions",
+        "ui.form-layout",
+        "ui.form-field"
+      ],
       "slot": "component",
       "status": "mapped_subpart",
       "availability": "baseline",
@@ -419,7 +498,9 @@
     {
       "directory": "icon",
       "package": "@madarch/plugin-ui-icon",
-      "componentIds": ["ui.icon"],
+      "componentIds": [
+        "ui.icon"
+      ],
       "slot": "component",
       "status": "local_only",
       "availability": "baseline",
@@ -428,7 +509,9 @@
     {
       "directory": "input",
       "package": "@madarch/plugin-ui-input",
-      "componentIds": ["ui.input"],
+      "componentIds": [
+        "ui.input"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -437,7 +520,9 @@
     {
       "directory": "language-switcher",
       "package": "@madarch/plugin-language-switcher",
-      "componentIds": ["ui.language-switcher"],
+      "componentIds": [
+        "ui.language-switcher"
+      ],
       "slot": "component",
       "status": "local_only",
       "availability": "baseline",
@@ -446,7 +531,9 @@
     {
       "directory": "log-viewer",
       "package": "@madarch/plugin-ui-log-viewer",
-      "componentIds": ["ui.log-viewer"],
+      "componentIds": [
+        "ui.log-viewer"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -455,16 +542,33 @@
     {
       "directory": "master-detail",
       "package": "@madarch/plugin-ui-master-detail",
-      "componentIds": ["ui.master-detail"],
+      "componentIds": [
+        "ui.master-detail"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Master Detail (c6r8oh2dqr r3), manifest synced; покрывает MasterDetailItem."
     },
     {
+      "directory": "navigation",
+      "package": "@madarch/plugin-ui-navigation",
+      "componentIds": [
+        "ui.navigation",
+        "ui.navigation-heading",
+        "ui.project-navigation"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5522",
+      "notes": "Doop Navigation (c7of08xccl r3), NavigationHeading (ctu8e6sut3 r1), ProjectNavigation (cvzu705pzu r5); мигрированы `plugins/nav/sidebar` и `plugins/page/settings/src/sidebar.tsx`."
+    },
+    {
       "directory": "page-header",
       "package": "@madarch/plugin-ui-page-header",
-      "componentIds": ["ui.page-header"],
+      "componentIds": [
+        "ui.page-header"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -473,7 +577,9 @@
     {
       "directory": "plugin-directory",
       "package": "@madarch/plugin-ui-plugin-directory",
-      "componentIds": ["ui.plugin-directory"],
+      "componentIds": [
+        "ui.plugin-directory"
+      ],
       "slot": "component",
       "status": "blocked_doop_regression",
       "availability": "origin/main@57c742a6b",
@@ -482,7 +588,9 @@
     {
       "directory": "plugin-switch",
       "package": "@madarch/plugin-ui-plugin-switch",
-      "componentIds": ["ui.plugin-switch"],
+      "componentIds": [
+        "ui.plugin-switch"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
@@ -491,7 +599,9 @@
     {
       "directory": "provenance-badge",
       "package": "@madarch/plugin-provenance-badge",
-      "componentIds": ["ui.provenance-badge"],
+      "componentIds": [
+        "ui.provenance-badge"
+      ],
       "slot": "component",
       "status": "drift",
       "availability": "baseline",
@@ -500,7 +610,9 @@
     {
       "directory": "reading-content",
       "package": "@madarch/plugin-ui-reading-content",
-      "componentIds": ["ui.reading-content"],
+      "componentIds": [
+        "ui.reading-content"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -509,7 +621,9 @@
     {
       "directory": "relations",
       "package": "@madarch/plugin-ui-relations",
-      "componentIds": ["ui.relations"],
+      "componentIds": [
+        "ui.relations"
+      ],
       "slot": "component",
       "status": "mapped_subpart",
       "availability": "baseline",
@@ -518,7 +632,9 @@
     {
       "directory": "search",
       "package": "@madarch/plugin-search",
-      "componentIds": ["ui.search"],
+      "componentIds": [
+        "ui.search"
+      ],
       "slot": "component",
       "status": "drift",
       "availability": "baseline",
@@ -527,7 +643,9 @@
     {
       "directory": "sequence-view",
       "package": "@madarch/plugin-ui-sequence-view",
-      "componentIds": ["ui.sequence-view"],
+      "componentIds": [
+        "ui.sequence-view"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -536,7 +654,9 @@
     {
       "directory": "server-folder-picker",
       "package": "@madarch/plugin-ui-server-folder-picker",
-      "componentIds": ["ui.server-folder-picker"],
+      "componentIds": [
+        "ui.server-folder-picker"
+      ],
       "slot": "component",
       "status": "in_progress",
       "availability": "ALX-5499 worktree (untracked)",
@@ -545,7 +665,9 @@
     {
       "directory": "sheet",
       "package": "@madarch/plugin-ui-sheet",
-      "componentIds": ["ui.sheet"],
+      "componentIds": [
+        "ui.sheet"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -554,7 +676,9 @@
     {
       "directory": "shell",
       "package": "@madarch/plugin-ui-shell",
-      "componentIds": ["ui.shell"],
+      "componentIds": [
+        "ui.shell"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -563,7 +687,9 @@
     {
       "directory": "skeleton",
       "package": "@madarch/plugin-ui-skeleton",
-      "componentIds": ["ui.skeleton"],
+      "componentIds": [
+        "ui.skeleton"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -572,7 +698,9 @@
     {
       "directory": "space-switcher",
       "package": "@madarch/plugin-space-switcher",
-      "componentIds": ["ui.space-switcher"],
+      "componentIds": [
+        "ui.space-switcher"
+      ],
       "slot": "component",
       "status": "local_only",
       "availability": "baseline",
@@ -581,7 +709,9 @@
     {
       "directory": "statement-link",
       "package": "@madarch/plugin-ui-statement-link",
-      "componentIds": ["ui.statement-link"],
+      "componentIds": [
+        "ui.statement-link"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -590,7 +720,9 @@
     {
       "directory": "table",
       "package": "@madarch/plugin-ui-table",
-      "componentIds": ["ui.table"],
+      "componentIds": [
+        "ui.table"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -599,7 +731,9 @@
     {
       "directory": "tabs",
       "package": "@madarch/plugin-tabs",
-      "componentIds": ["ui.tabs"],
+      "componentIds": [
+        "ui.tabs"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -608,7 +742,9 @@
     {
       "directory": "textarea",
       "package": "@madarch/plugin-ui-textarea",
-      "componentIds": ["ui.textarea"],
+      "componentIds": [
+        "ui.textarea"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -626,7 +762,9 @@
     {
       "directory": "toast",
       "package": "@madarch/plugin-ui-toast",
-      "componentIds": ["ui.toast"],
+      "componentIds": [
+        "ui.toast"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
@@ -635,7 +773,9 @@
     {
       "directory": "view-description",
       "package": "@madarch/plugin-ui-view-description",
-      "componentIds": ["ui.view-description"],
+      "componentIds": [
+        "ui.view-description"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5523",
@@ -644,7 +784,9 @@
     {
       "directory": "view-inspector",
       "package": "@madarch/plugin-ui-view-inspector",
-      "componentIds": ["ui.view-inspector"],
+      "componentIds": [
+        "ui.view-inspector"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -653,7 +795,9 @@
     {
       "directory": "view-options",
       "package": "@madarch/plugin-ui-view-options",
-      "componentIds": ["ui.view-options"],
+      "componentIds": [
+        "ui.view-options"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -662,7 +806,9 @@
     {
       "directory": "view-selector",
       "package": "@madarch/plugin-ui-view-selector",
-      "componentIds": ["ui.view-selector"],
+      "componentIds": [
+        "ui.view-selector"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -671,7 +817,9 @@
     {
       "directory": "view-tools",
       "package": "@madarch/plugin-ui-view-tools",
-      "componentIds": ["ui.view-tools"],
+      "componentIds": [
+        "ui.view-tools"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -680,7 +828,9 @@
     {
       "directory": "workspace-navigation",
       "package": "@madarch/plugin-ui-workspace-navigation",
-      "componentIds": ["ui.workspace-navigation"],
+      "componentIds": [
+        "ui.workspace-navigation"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
@@ -1253,11 +1403,21 @@
       "revision": 3,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Пункт навигации реализован в nav/sidebar и слоте shell, не в UI Kit.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "navigation",
+        "package": "@madarch/plugin-ui-navigation",
+        "componentId": "ui.navigation",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c7of08xccl r3, ALX-5522); пункт навигации вынесен в UI Kit поверх `ui.button` (variant=\"nav\") и `ui.badge`; мигрирован `plugins/nav/sidebar`.",
+      "wave": "wave2",
+      "manifest": {
+        "plugin": "navigation",
+        "status": "synced",
+        "approvedRevision": "3"
+      }
     },
     {
       "index": 33,
@@ -1729,10 +1889,10 @@
       "revision": 1,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/settings/src/sidebar.tsx` (`SidebarSectionGroup`), `plugins/nav/sidebar` (не plugins/page)",
-      "note": "Заголовок группы навигации; в настройках собран вручную.",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.navigation-heading",
+      "replacement": "`plugins/ui/navigation` (`ui.navigation-heading`), потребители: `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Заголовок группы навигации вынесен в UI Kit; `page/settings` использует `ui.navigation-heading` с role=\"heading\".",
       "wave": "wave2"
     },
     {
@@ -2733,10 +2893,10 @@
       "revision": 5,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Меню всех страниц; реализовано в nav/sidebar и shell, но не как UI Kit-компонент (не путать с новым workspace-navigation редактором настроек).",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.project-navigation",
+      "replacement": "`plugins/ui/navigation` (`ui.project-navigation`), потребители: `plugins/nav/sidebar`, `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Меню всех страниц вынесено в UI Kit (top/groups/bottom зоны через `nav.sidebar`/settings); не путать с редактором настроек workspace-navigation.",
       "wave": "wave2"
     },
     {

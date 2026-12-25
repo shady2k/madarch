@@ -18,6 +18,7 @@ import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
 import { SharedReact, startWebServer } from "./ui-platform-widgets.ts";
 
@@ -68,6 +69,9 @@ function createShellSlots(inputImpl: UiReactComponent, sheetImpl: UiReactCompone
     { ...react, url: "/ui/5.js", componentId: "ui.search", render: SearchPlugin },
     { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/navigation.js", componentId: "ui.navigation", render: NavigationUi },
+    { ...react, url: "/ui/navigation-heading.js", componentId: "ui.navigation-heading", render: NavigationUi },
+    { ...react, url: "/ui/project-navigation.js", componentId: "ui.project-navigation", render: NavigationUi },
     { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: sheetImpl },
     { ...react, url: "/ui/9.js", componentId: "ui.language-switcher", render: LanguageSwitcher },
     { ...react, url: "/ui/10.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },

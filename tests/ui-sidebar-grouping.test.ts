@@ -6,6 +6,7 @@ import type { OperationDescriptor } from "../packages/contracts/operations/src/i
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-management/src/index.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -48,6 +49,9 @@ function makeSlots() {
     { ...react, url: "/ui/2.js", componentId: "ui.badge", render: BadgePlugin },
     { ...react, url: "/ui/3.js", componentId: "ui.icon", render: IconPlugin },
     { ...react, url: "/ui/4.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/navigation.js", componentId: "ui.navigation", render: NavigationUi },
+    { ...react, url: "/ui/navigation-heading.js", componentId: "ui.navigation-heading", render: NavigationUi },
+    { ...react, url: "/ui/project-navigation.js", componentId: "ui.project-navigation", render: NavigationUi },
   ]);
 }
 
@@ -254,6 +258,45 @@ void test("nav.sidebar keeps custom spaces distinct from colliding area keys", a
     );
   } finally {
     ov.restore();
+  }
+});
+
+void test("nav.sidebar hides zero page count badge on top page links", async () => {
+  const ops = [makeOp("doc.list", "Docs", "Documents")];
+  const pages = [
+    {
+      pageId: "docs",
+      href: "#docs",
+      page: {
+        id: "docs",
+        title: "Documents",
+        route: { prefix: "docs" },
+        nav: { icon: "file-text", section: "top" as const },
+        nodes: [
+          {
+            componentId: "view.docs",
+            instanceId: "docs-view",
+            props: { catalog: { collections: { "doc.list": { navigation: { pageId: "docs" } } } } },
+          },
+        ],
+      },
+    },
+  ];
+  const zero = await mountSidebar(ops, "en", {}, { "doc.list": 0 }, pages);
+  try {
+    const link = zero.el.querySelector('a[href="#docs"]');
+    assert.ok(link);
+    assert.equal(link.querySelector(".nav-count"), null);
+  } finally {
+    zero.restore();
+  }
+  const positive = await mountSidebar(ops, "en", {}, { "doc.list": 2 }, pages);
+  try {
+    const link = positive.el.querySelector('a[href="#docs"]');
+    assert.ok(link);
+    assert.equal(link.querySelector(".nav-count")?.textContent, "2");
+  } finally {
+    positive.restore();
   }
 });
 

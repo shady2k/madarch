@@ -1,12 +1,11 @@
 import type { ReactElement } from "react";
-import {
-  cn,
-  navLinkProps,
-  SIDEBAR_CLASSES,
-  type UiButtonProps,
-  type UiComponentContext,
-  type UiReactComponentProps,
-  type UiSidebarProps,
+import type {
+  UiComponentContext,
+  UiNavigationHeadingProps,
+  UiNavigationProps,
+  UiProjectNavigationProps,
+  UiReactComponentProps,
+  UiSidebarProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
@@ -17,6 +16,17 @@ import {
   type SettingsSectionMeta,
 } from "./sections.ts";
 
+function SettingsNavigationLink({
+  context,
+  ...props
+}: UiNavigationProps & {
+  readonly context: UiComponentContext;
+  readonly "data-settings-nav"?: string;
+}): ReactElement {
+  const Navigation = context.component<UiNavigationProps>("ui.navigation");
+  return <Navigation {...props} />;
+}
+
 function BackToWorkspaceLink({
   context,
   onNavigate,
@@ -24,16 +34,18 @@ function BackToWorkspaceLink({
   readonly context: UiComponentContext;
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button
-      {...navLinkProps("#", false, "sm", SIDEBAR_CLASSES.itemIdle, onNavigate)}
+    <SettingsNavigationLink
+      context={context}
+      href="#"
+      text={t("back-to-workspace")}
       icon="arrow-left"
       iconTone="muted"
+      size="sm"
+      className="my-px"
       data-testid="settings-back-to-space"
-    >
-      {t("back-to-workspace")}
-    </Button>
+      {...(onNavigate !== undefined ? { onNavigate } : {})}
+    />
   );
 }
 
@@ -48,24 +60,20 @@ function SidebarSectionRow({
   readonly current: boolean;
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <li>
-      <Button
-        {...navLinkProps(
-          sectionHref(item.id),
-          current,
-          "sm",
-          current ? SIDEBAR_CLASSES.itemActive : SIDEBAR_CLASSES.itemIdle,
-          onNavigate,
-        )}
-        variant={current ? "default" : "outline"}
+      <SettingsNavigationLink
+        context={context}
+        href={sectionHref(item.id)}
+        text={item.label()}
+        active={current}
+        size="sm"
+        className="my-px"
         icon={item.icon}
         iconTone="muted"
         data-settings-nav={item.id}
-      >
-        {item.label()}
-      </Button>
+        {...(onNavigate !== undefined ? { onNavigate } : {})}
+      />
     </li>
   );
 }
@@ -85,9 +93,10 @@ function SidebarSectionGroup({
   readonly groupId: string;
   readonly onNavigate: (() => void) | undefined;
 }): ReactElement {
+  const Heading = context.component<UiNavigationHeadingProps>("ui.navigation-heading");
   return (
     <section className="flex flex-col gap-0.5" data-settings-group={groupId}>
-      <h2 className="m-0 px-2.5 pb-1 text-micro font-semibold uppercase tracking-[0.04em] text-muted">{title}</h2>
+      <Heading label={title} level={2} />
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
         {items.map((item) => (
           <SidebarSectionRow
@@ -103,36 +112,50 @@ function SidebarSectionGroup({
   );
 }
 
+function settingsGroups(
+  context: UiComponentContext,
+  active: SettingsSectionId,
+  adminAllowed: boolean,
+  onNavigate: (() => void) | undefined,
+): ReactElement {
+  const personal = SETTINGS_SECTIONS.filter((section) => section.group === "personal");
+  const admin = SETTINGS_SECTIONS.filter((section) => section.group === "admin");
+  return (
+    <>
+      <SidebarSectionGroup
+        context={context}
+        groupId="personal"
+        title={t("tab-personal")}
+        items={personal}
+        active={active}
+        onNavigate={onNavigate}
+      />
+      {adminAllowed ? (
+        <SidebarSectionGroup
+          context={context}
+          groupId="admin"
+          title={t("tab-admin")}
+          items={admin}
+          active={active}
+          onNavigate={onNavigate}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export default function SettingsSidebar({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSidebarProps;
   const { active, adminAllowed } = useSettingsSection(context.operations);
-  const personal = SETTINGS_SECTIONS.filter((s) => s.group === "personal");
-  const admin = SETTINGS_SECTIONS.filter((s) => s.group === "admin");
-  return (
-    <div className={cn(SIDEBAR_CLASSES.root, "settings-sidebar")} data-testid="settings-sidebar">
-      <div className={SIDEBAR_CLASSES.top} data-section="top">
-        <BackToWorkspaceLink context={context} onNavigate={raw.onNavigate} />
-      </div>
-      <div className={cn(SIDEBAR_CLASSES.scroll, "gap-4 pt-2")} data-section="groups">
-        <SidebarSectionGroup
-          context={context}
-          groupId="personal"
-          title={t("tab-personal")}
-          items={personal}
-          active={active}
-          onNavigate={raw.onNavigate}
-        />
-        {adminAllowed ? (
-          <SidebarSectionGroup
-            context={context}
-            groupId="admin"
-            title={t("tab-admin")}
-            items={admin}
-            active={active}
-            onNavigate={raw.onNavigate}
-          />
-        ) : null}
-      </div>
-    </div>
-  );
+  const ProjectNavigation = context.component<UiProjectNavigationProps>("ui.project-navigation");
+  const top = <BackToWorkspaceLink context={context} onNavigate={raw.onNavigate} />;
+  const groups = settingsGroups(context, active, adminAllowed, raw.onNavigate);
+  const navProps: UiProjectNavigationProps = {
+    className: "settings-sidebar",
+    "data-testid": "settings-sidebar",
+    top,
+    children: groups,
+    scrollClassName: "gap-4 pt-2",
+  };
+  return <ProjectNavigation {...navProps} />;
 }

@@ -62,6 +62,7 @@
     "@madarch/plugin-ui-copy-key": "workspace:*",
     "@madarch/plugin-ui-dropdown-menu": "workspace:*",
     "@madarch/plugin-ui-tooltip": "workspace:*",
+    "@madarch/plugin-ui-navigation": "workspace:*",
     "@madarch/plugin-ui-plugin-directory": "workspace:*",
     "@madarch/plugin-ui-plugin-switch": "workspace:*",
     "@madarch/plugin-ui-workspace-navigation": "workspace:*",
