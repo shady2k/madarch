@@ -1,6 +1,21 @@
 import type { ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiObjectBinding, UiObjectModel } from "@madarch/contract-ui";
-import { fieldLabel, t } from "./messages.ts";
+import type { UiComponentContext, UiCopyKeyProps, UiObjectBinding, UiObjectModel } from "@madarch/contract-ui";
+import { fieldLabel } from "./messages.ts";
+
+function KeyCopy({
+  context,
+  value,
+  label,
+  iconOnly = false,
+}: {
+  readonly context: UiComponentContext;
+  readonly value: string;
+  readonly label: string;
+  readonly iconOnly?: boolean;
+}): ReactElement {
+  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
+  return <CopyKey value={value} full={value} label={label} iconOnly={iconOnly} />;
+}
 
 export function KeyCopyButton({
   context,
@@ -11,19 +26,7 @@ export function KeyCopyButton({
   readonly value: string;
   readonly label: string;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const title = t("copy-key", { field: label });
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      copyValue={value}
-      aria-label={title}
-      title={title}
-      data-testid={`copy-key-${value}`}
-    />
-  );
+  return <KeyCopy context={context} value={value} label={label} iconOnly />;
 }
 
 function keyFieldOf(model: UiObjectModel): string | undefined {
@@ -50,12 +53,6 @@ export function HeaderKeyControl({
   const raw = field ? keyValueOf(model, field) : undefined;
   if (!field || !raw) return undefined;
   const label = fieldLabel(field, binding.owner, binding.collection.locales);
-  const button = <KeyCopyButton context={context} value={raw} label={label} />;
-  if (field === model.schema.titleField) return button;
-  return (
-    <span className="inline-flex items-center gap-1 font-mono text-meta text-muted">
-      {raw}
-      {button}
-    </span>
-  );
+  if (field === model.schema.titleField) return <KeyCopyButton context={context} value={raw} label={label} />;
+  return <KeyCopy context={context} value={raw} label={label} />;
 }

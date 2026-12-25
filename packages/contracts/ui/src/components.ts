@@ -59,6 +59,14 @@ export type UiButtonProps = UiButtonCommonProps &
     | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement>; readonly copyValue?: string }
   );
 
+export interface UiCopyKeyProps extends UiHtmlProps {
+  readonly value: string;
+  readonly full?: string;
+  readonly label?: string;
+  readonly iconOnly?: boolean;
+  readonly testId?: string;
+}
+
 export interface UiDisclosureProps {
   readonly label: string;
   readonly defaultOpen?: boolean;

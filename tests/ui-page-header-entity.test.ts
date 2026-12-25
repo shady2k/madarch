@@ -10,6 +10,8 @@ import type {
 import { TitleRegion } from "../plugins/page/object/src/regions.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 
+const str = (value: unknown): string => (typeof value === "string" ? value : "");
+
 test("ui.page-header entity variant renders the EntityHeading slots in order", () => {
   const props: UiPageHeaderProps = {
     variant: "entity",
@@ -48,6 +50,14 @@ function objectContext(): UiComponentContext {
         { "data-testid": String(props["data-testid"]), "data-copy": String(props.copyValue) },
         props.children as ReactNode,
       ),
+    "ui.copy-key": (props) => {
+      const value = str(props.value);
+      const button = createElement("button", {
+        "data-testid": str(props.testId) || `copy-key-${value}`,
+        "data-copy": str(props.full) || value,
+      });
+      return props.iconOnly ? button : createElement("span", { "data-copy-key": value }, value, button);
+    },
   };
   return {
     instanceId: "obj-1",

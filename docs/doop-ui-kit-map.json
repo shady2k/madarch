@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 47,
+    "repoPlugins": 48,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
     "comparisonRef": "origin/main@57c742a6b (2026-12-25T10:36:01+03:00) + ALX-5499 worktree for server-folder-picker",
-    "manifestEntries": 34,
+    "manifestEntries": 35,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -40,7 +40,8 @@
     "notes": [
       "No mass code rewriting, no live Doop layout edits, no new blocking CI gates.",
       "Machine-readable map lives under docs/ (not gates/) because gates/g5.ts treats any gates/* file except limits.json as trust-contour.",
-      "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only."
+      "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only.",
+      "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35."
     ]
   },
   "statuses": {
@@ -58,8 +59,8 @@
       "drift": 3,
       "in_progress": 2,
       "mapped_subpart": 30,
-      "missing": 68,
-      "synced_1to1": 35
+      "missing": 67,
+      "synced_1to1": 36
     },
     "plugins": {
       "blocked_doop_regression": 1,
@@ -67,10 +68,10 @@
       "in_progress": 2,
       "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 35
+      "synced_1to1": 36
     },
     "totalComponents": 140,
-    "totalPlugins": 47
+    "totalPlugins": 48
   },
   "waves": {
     "preflight": {
@@ -86,7 +87,6 @@
         "CollectionMessage",
         "CollectionTools",
         "Confirmation Panel",
-        "CopyKey",
         "CriteriaList",
         "Dropdown Menu",
         "EntityRow",
@@ -144,7 +144,7 @@
           "title": "Вынести CopyKey в UI Kit и подключить в page/object",
           "covers": ["CopyKey"],
           "dependsOn": [],
-          "outcome": "Новый ui.copy-key; plugins/page/object/src/key-copy.tsx (KeyCopyButton/HeaderKeyControl) переводится на него."
+          "outcome": "Done (ALX-5517): новый `ui.copy-key` (`@madarch/plugin-ui-copy-key`, manifest synced ctu5el6zts r2); `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переводится на него."
         },
         {
           "id": "W1-7",
@@ -325,6 +325,15 @@
       "status": "in_progress",
       "availability": "origin/main@57c742a6b",
       "notes": "ALX-5498 (cb1zdlzew4, in_progress; код на origin/main из ALX-5489). Не трогать в ALX-5500."
+    },
+    {
+      "directory": "copy-key",
+      "package": "@madarch/plugin-ui-copy-key",
+      "componentIds": ["ui.copy-key"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5517",
+      "notes": "Doop CopyKey (ctu5el6zts r2), manifest synced (ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; page/object `KeyCopyButton`/`HeaderKeyControl` переведены на `ui.copy-key`."
     },
     {
       "directory": "definition-list",
@@ -1948,11 +1957,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`, `HeaderKeyControl`)",
-      "note": "Doop draft (ctu5el6zts r2); копирование ключа пока реализовано на странице объекта.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "copy-key",
+        "package": "@madarch/plugin-ui-copy-key",
+        "componentId": "ui.copy-key",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ctu5el6zts r2, ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переведён на `ui.copy-key`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "copy-key",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 74,
