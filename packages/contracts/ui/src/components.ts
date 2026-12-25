@@ -60,11 +60,135 @@ export type UiButtonProps = UiButtonCommonProps &
     | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement>; readonly copyValue?: string }
   );
 
+export interface UiDefinitionListItem {
+  readonly id: string;
+  readonly label: unknown;
+  readonly value: unknown;
+  readonly mono?: boolean;
+}
+
+export interface UiDefinitionListProps extends UiHtmlProps {
+  readonly items: readonly UiDefinitionListItem[];
+  readonly variant?: "default" | "compact" | "rows";
+}
+
 export interface UiCopyKeyProps extends UiHtmlProps {
   readonly value: string;
   readonly full?: string;
   readonly label?: string;
   readonly iconOnly?: boolean;
+  readonly testId?: string;
+}
+
+export interface UiFieldHeadingProps extends UiHtmlProps {
+  readonly label: string;
+  readonly name?: string;
+  readonly field?: string;
+  readonly fieldKey?: string;
+  readonly keyName?: string;
+  readonly type?: string;
+  readonly fieldType?: string;
+  readonly kind?: string;
+  readonly keyValue?: string;
+  readonly copyValue?: string;
+  readonly copyLabel?: string;
+  readonly required?: boolean;
+  readonly technical?: boolean;
+  readonly testId?: string;
+}
+
+export interface UiRecordTrailProps extends UiHtmlProps {
+  readonly items?: readonly (UiBreadcrumbItem | string)[];
+  readonly crumbs?: readonly (UiBreadcrumbItem | string)[];
+  readonly trail?: readonly (UiBreadcrumbItem | string)[];
+  readonly testId?: string;
+}
+
+export interface UiCriteriaItem {
+  readonly id?: string;
+  readonly label?: string;
+  readonly text?: string;
+  readonly content?: string;
+}
+
+export interface UiCriteriaListProps extends UiHtmlProps {
+  readonly items?: readonly (string | UiCriteriaItem)[];
+  readonly criteria?: readonly (string | UiCriteriaItem)[];
+  readonly empty?: unknown;
+  readonly testId?: string;
+}
+
+export interface UiRecordHeaderProps extends UiHtmlProps {
+  readonly title: string;
+  readonly variant?: "default" | "entity" | "section";
+  readonly titleStyle?: "serif" | "sans";
+  readonly hideTitle?: boolean;
+  readonly compact?: boolean;
+  readonly badgePosition?: "above" | "inline";
+  readonly titleControl?: unknown;
+  readonly lead?: unknown;
+  readonly description?: string;
+  readonly badge?: unknown;
+  readonly metadata?: unknown;
+  readonly actions?: unknown;
+  readonly breadcrumbs?: unknown;
+  readonly trail?: readonly (UiBreadcrumbItem | string)[];
+  readonly crumbs?: readonly (UiBreadcrumbItem | string)[];
+  readonly criteria?: unknown;
+  readonly criteriaItems?: readonly (string | UiCriteriaItem)[];
+  readonly criteriaLabel?: string;
+  readonly testId?: string;
+}
+
+export interface UiRecordSummaryItem {
+  readonly id: string;
+  readonly label: string;
+  readonly value: unknown;
+  readonly type?: string;
+  readonly field?: string;
+  readonly fieldKey?: string;
+  readonly keyName?: string;
+  readonly keyValue?: string;
+  readonly copyValue?: string;
+  readonly mono?: boolean;
+  readonly technical?: boolean;
+}
+
+export interface UiRecordSummaryProps extends UiHtmlProps {
+  readonly title?: string;
+  readonly items?: readonly UiRecordSummaryItem[];
+  readonly properties?: readonly UiRecordSummaryItem[];
+  readonly technicalItems?: readonly UiRecordSummaryItem[];
+  readonly technicalLabel?: string;
+  readonly technicalDefaultOpen?: boolean;
+  readonly variant?: "default" | "compact" | "rows";
+  readonly empty?: unknown;
+  readonly children?: unknown;
+  readonly testId?: string;
+}
+
+export interface UiActionBindingProps extends UiHtmlProps {
+  readonly command?: string;
+  readonly operation?: string;
+  readonly input?: unknown;
+  readonly available?: boolean;
+  readonly show?: boolean;
+  readonly label?: unknown;
+  readonly children?: unknown;
+  readonly href?: string;
+  readonly target?: string;
+  readonly rel?: string;
+  readonly type?: "button" | "submit" | "reset";
+  readonly variant?: UiButtonVariant;
+  readonly size?: UiButtonSize;
+  readonly disabled?: boolean;
+  readonly disabledReason?: string;
+  readonly fit?: boolean;
+  readonly fullWidth?: boolean;
+  readonly icon?: string;
+  readonly iconTone?: "default" | "muted";
+  readonly trailing?: unknown;
+  readonly onClick?: (event: unknown) => void;
   readonly testId?: string;
 }
 

@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 66,
+    "repoPlugins": 72,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@5cbf0e186 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1)",
-    "manifestEntries": 46,
+    "comparisonRef": "origin/main@5cbf0e186 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6 plugins)",
+    "manifestEntries": 52,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -44,7 +44,8 @@
       "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35.",
       "Updated by ALX-5523: ViewDescription synced to `@madarch/plugin-ui-view-description` / `ui.view-description`; repoPlugins 49, manifestEntries 36.",
       "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38.",
-      "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged with origin/main ALX-5519 W2-3 text/layout plugins (repoPlugins 66, manifestEntries 46)."
+      "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged with origin/main ALX-5519 W2-3 text/layout plugins (repoPlugins 66, manifestEntries 46).",
+      "Updated by ALX-5520: record primitives ActionBinding, CriteriaList, FieldHeading, RecordHeader, RecordSummary, RecordTrail synced; repoPlugins 72, manifestEntries 52."
     ]
   },
   "statuses": {
@@ -58,23 +59,23 @@
   },
   "statusCounts": {
     "components": {
-      "blocked_doop_regression": 2,
+      "missing": 41,
+      "synced_1to1": 62,
       "drift": 3,
-      "in_progress": 2,
       "mapped_subpart": 30,
-      "missing": 47,
-      "synced_1to1": 56
+      "in_progress": 2,
+      "blocked_doop_regression": 2
     },
     "plugins": {
-      "blocked_doop_regression": 1,
+      "synced_1to1": 60,
       "drift": 3,
       "in_progress": 2,
-      "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 54
+      "local_only": 4,
+      "blocked_doop_regression": 1
     },
     "totalComponents": 140,
-    "totalPlugins": 66
+    "totalPlugins": 72
   },
   "waves": {
     "preflight": {
@@ -228,6 +229,15 @@
   },
   "plugins": [
     {
+      "directory": "action-binding",
+      "package": "@madarch/plugin-ui-action-binding",
+      "componentIds": ["ui.action-binding"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5520",
+      "notes": "Doop ActionBinding (ccbpi0wqb1 r1), manifest synced (ALX-5520); `ui.action-binding` связывает действие/вкладку с командой; используется в page/object и page/catalog."
+    },
+    {
       "directory": "alert",
       "package": "@madarch/plugin-ui-alert",
       "componentIds": ["ui.alert"],
@@ -345,6 +355,15 @@
       "notes": "Doop CopyKey (ctu5el6zts r2), manifest synced (ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; page/object `KeyCopyButton`/`HeaderKeyControl` переведены на `ui.copy-key`."
     },
     {
+      "directory": "criteria-list",
+      "package": "@madarch/plugin-ui-criteria-list",
+      "componentIds": ["ui.criteria-list"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5520",
+      "notes": "Doop CriteriaList (cb3of2zhrw r1), manifest synced (ALX-5520); `ui.criteria-list` выводит упорядоченный список условий; используется в milestone Criteria."
+    },
+    {
       "directory": "date-time-field",
       "package": "@madarch/plugin-ui-date-time-field",
       "componentIds": ["ui.date-time-field"],
@@ -415,6 +434,15 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop EvidencePanel (cg7e86ag04 r2), manifest synced."
+    },
+    {
+      "directory": "field-heading",
+      "package": "@madarch/plugin-ui-field-heading",
+      "componentIds": ["ui.field-heading"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5520",
+      "notes": "Doop FieldHeading (c9qxsl3at8 r1), manifest synced (ALX-5520); `ui.field-heading` показывает имя свойства с типом/ключом; используется в page/catalog и RecordSummary."
     },
     {
       "directory": "file-card",
@@ -568,6 +596,33 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Reading Content (cxgvmj5irp r1), manifest synced; покрывает Table Of Contents, ReadingLayout; partial Inline Content/CodeFrame."
+    },
+    {
+      "directory": "record-header",
+      "package": "@madarch/plugin-ui-record-header",
+      "componentIds": ["ui.record-header"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5520",
+      "notes": "Doop RecordHeader (ct0ke2nmmp r3), manifest synced (ALX-5520); `ui.record-header` собирает заголовок записи; используется в TitleRegion и ListHeader."
+    },
+    {
+      "directory": "record-summary",
+      "package": "@madarch/plugin-ui-record-summary",
+      "componentIds": ["ui.record-summary"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5520",
+      "notes": "Doop RecordSummary (cjvdfos2dt r1), manifest synced (ALX-5520); `ui.record-summary` собирает свойства/техполя; используется в PropertiesRegion и BodyRegion."
+    },
+    {
+      "directory": "record-trail",
+      "package": "@madarch/plugin-ui-record-trail",
+      "componentIds": ["ui.record-trail"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5520",
+      "notes": "Doop RecordTrail (cnmb56ikrz r1), manifest synced (ALX-5520); `ui.record-trail` строит путь до типа/записи; используется в page/object и page/catalog."
     },
     {
       "directory": "relations",
@@ -2468,11 +2523,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/edit-actions.tsx`, `plugins/page/automations/src/rows.tsx` (ручная привязка команд)",
-      "note": "Связывание вложенного действия/вкладки с командой; отдельного контракта UI Kit нет.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "action-binding",
+        "package": "@madarch/plugin-ui-action-binding",
+        "componentId": "ui.action-binding",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ccbpi0wqb1 r1, ALX-5520); `ui.action-binding` связывает действие/вкладку с командой и HTML-кнопкой через `ui.button`, выполняет объявленную команду через `context.invoke` после проверки доступности в `context.operations`, а отказ выполнения сообщает через `ui.toast` (`showToast`); page/object TitleActions и page/catalog OpenRecordsAction переведены на `ui.action-binding`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "action-binding",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 88,
@@ -2538,11 +2603,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/relations.tsx` (критерии показываются как связанные записи; отдельного списка условий нет)",
-      "note": "Упорядоченный список условий; отдельного компонента нет.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "criteria-list",
+        "package": "@madarch/plugin-ui-criteria-list",
+        "componentId": "ui.criteria-list",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cb3of2zhrw r1, ALX-5520); `ui.criteria-list` выводит упорядоченный список условий; `plugins/entity/milestone` Criteria использует `ui.criteria-list`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "criteria-list",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 93,
@@ -2551,11 +2626,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/type-page.tsx` (`FieldsList`), `plugins/page/object/src/regions.tsx`",
-      "note": "Имя свойства с типом/ключом; собирается вручную на страницах.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "field-heading",
+        "package": "@madarch/plugin-ui-field-heading",
+        "componentId": "ui.field-heading",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c9qxsl3at8 r1, ALX-5520); `ui.field-heading` показывает имя свойства, тип и ключ; page/catalog FieldsList и RecordSummary используют `ui.field-heading`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "field-heading",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 94,
@@ -2639,11 +2724,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/regions.tsx` (`TitleRegion`), `plugins/page/catalog/src/type-page.tsx` (крошки вручную)",
-      "note": "Путь до типа/записи; собирается на страницах.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "record-trail",
+        "package": "@madarch/plugin-ui-record-trail",
+        "componentId": "ui.record-trail",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cnmb56ikrz r1, ALX-5520); `ui.record-trail` строит путь поверх `ui.breadcrumb`; TitleRegion/ListHeader/TypeHeader передают путь через `ui.record-trail`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "record-trail",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 100,
@@ -2696,11 +2791,21 @@
       "revision": 3,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/regions.tsx` (`TitleRegion`), `plugins/page/object/src/list-title.tsx` (`ListHeader`)",
-      "note": "Заголовок записи; собирается в page/object.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "record-header",
+        "package": "@madarch/plugin-ui-record-header",
+        "componentId": "ui.record-header",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ct0ke2nmmp r3, ALX-5520); `ui.record-header` собирает `ui.page-header`, `ui.record-trail`, badgе и критерии; TitleRegion и ListHeader переведены на `ui.record-header`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "record-header",
+        "status": "synced",
+        "approvedRevision": "3"
+      }
     },
     {
       "index": 104,
@@ -2727,11 +2832,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/regions.tsx` (`PropertiesRegion`, `BodyRegion`), `layout-renderer.tsx`",
-      "note": "Чтение записи; собирается в page/object.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "record-summary",
+        "package": "@madarch/plugin-ui-record-summary",
+        "componentId": "ui.record-summary",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cjvdfos2dt r1, ALX-5520); `ui.record-summary` собирает свойства через `ui.definition-list`/`ui.field-heading` и технические поля через `ui.disclosure`; PropertiesRegion/BodyRegion переведены на `ui.record-summary`.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "record-summary",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 106,

@@ -60,6 +60,12 @@ import { createSegmentedBar, segmentedBarUi } from "@madarch/plugin-ui-segmented
 import { createSegmentedChoice, segmentedChoiceUi } from "@madarch/plugin-ui-segmented-choice";
 import { createToggle, toggleUi } from "@madarch/plugin-ui-toggle";
 import { createCopyKey, copyKeyUi } from "@madarch/plugin-ui-copy-key";
+import { createActionBinding, actionBindingUi } from "@madarch/plugin-ui-action-binding";
+import { createCriteriaList, criteriaListUi } from "@madarch/plugin-ui-criteria-list";
+import { createFieldHeading, fieldHeadingUi } from "@madarch/plugin-ui-field-heading";
+import { createRecordHeader, recordHeaderUi } from "@madarch/plugin-ui-record-header";
+import { createRecordSummary, recordSummaryUi } from "@madarch/plugin-ui-record-summary";
+import { createRecordTrail, recordTrailUi } from "@madarch/plugin-ui-record-trail";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
 import { createNavigation, navigationUi } from "@madarch/plugin-ui-navigation";
@@ -164,6 +170,12 @@ const UI_ENTRIES = [
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
   [copyKeyUi, createCopyKey],
+  [actionBindingUi, createActionBinding],
+  [criteriaListUi, createCriteriaList],
+  [fieldHeadingUi, createFieldHeading],
+  [recordHeaderUi, createRecordHeader],
+  [recordSummaryUi, createRecordSummary],
+  [recordTrailUi, createRecordTrail],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
   [checkboxUi, createCheckbox],
@@ -250,6 +262,12 @@ const UI_IDS = new Map<string, string>([
     formUi,
     choiceMenuUi,
     copyKeyUi,
+    actionBindingUi,
+    criteriaListUi,
+    fieldHeadingUi,
+    recordHeaderUi,
+    recordSummaryUi,
+    recordTrailUi,
     dropdownMenuUi,
     tooltipUi,
     navigationUi,

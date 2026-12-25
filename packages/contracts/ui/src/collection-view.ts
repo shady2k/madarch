@@ -69,8 +69,16 @@ export function staticCollection(
 }
 
 export interface UiCollectionViewProps {
-  /** Log presentation renders the collection rows as timestamped log entries. */
-  readonly presentation?: "log";
+  /** Alternate row presentation: log entries or a compact field-heading list. */
+  readonly presentation?: "log" | "fields";
+  /** Field presentation: map each row field to a composed `ui.field-heading`. */
+  readonly fieldHeading?: {
+    readonly labelField: string;
+    readonly keyField?: string;
+    readonly typeField?: string;
+    readonly copyField?: string;
+    readonly testId?: string;
+  };
   readonly data: RowsResult;
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
@@ -94,6 +102,7 @@ export interface UiCollectionViewProps {
     readonly title: string;
     readonly description?: string;
     readonly reset?: () => void;
+    readonly testId?: string;
   };
   readonly compact?: boolean;
   readonly viewActions?: unknown;

@@ -11,6 +11,9 @@ import {
   type UiBadgeProps,
   type UiObjectModel,
   type UiPageHeaderProps,
+  type UiRecordHeaderProps,
+  type UiRecordSummaryItem,
+  type UiRecordSummaryProps,
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
 import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
@@ -112,6 +115,22 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
   const metadata = renderHeaderMetadata(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
+  const headerActions = <TitleActions context={context} {...(actions ? { actions } : {})} />;
+  if (context.hasReactComponent?.("ui.record-header") === true) {
+    const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
+    return (
+      <div data-region="title">
+        <RecordHeader
+          variant="entity"
+          title={model.title}
+          trail={crumbs}
+          {...(metadata ? { metadata } : {})}
+          {...(titleControl ? { titleControl } : {})}
+          actions={headerActions}
+        />
+      </div>
+    );
+  }
   return (
     <div data-region="title">
       <PageHeader
@@ -120,13 +139,13 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         breadcrumbs={<Breadcrumb items={crumbs} />}
         {...(metadata ? { metadata } : {})}
         {...(titleControl ? { titleControl } : {})}
-        actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
+        actions={headerActions}
       />
     </div>
   );
 }
 
-type PropertyItem = { id: string; label: string; value: ReactNode };
+type PropertyItem = { id: string; label: string; value: ReactNode; type?: string };
 type PropertiesProps = RegionBaseProps & { readonly excludedFields?: ReadonlySet<string> };
 
 function isTechnicalKeyField(p: PropertiesProps, field: string): boolean {
@@ -162,7 +181,11 @@ function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item
     value: propertyDisplay(p.binding, key, value, rule?.values),
   };
   return {
-    item: { ...base, value: valueWithKeyCopy(p, base, value) },
+    item: {
+      ...base,
+      value: valueWithKeyCopy(p, base, value),
+      ...(typeof rule?.type === "string" ? { type: rule.type } : {}),
+    },
     technical: Boolean(rule?.technical),
   };
 }
@@ -179,9 +202,30 @@ function propertyItems(p: PropertiesProps) {
   return { primary, technical };
 }
 
+function summaryItems(items: readonly PropertyItem[]): readonly UiRecordSummaryItem[] {
+  return items.map((item) => ({
+    id: item.id,
+    label: item.label,
+    value: item.value,
+    ...(item.type ? { type: item.type } : {}),
+  }));
+}
+
 export function PropertiesRegion(p: PropertiesProps): ReactElement {
   const { context } = p;
   const { primary, technical } = propertyItems(p);
+  if (context.hasReactComponent?.("ui.record-summary") === true) {
+    const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
+    return (
+      <section data-region="properties" className="flex flex-col gap-2">
+        <RecordSummary
+          items={summaryItems(primary)}
+          technicalItems={summaryItems(technical)}
+          technicalLabel={t("technical-properties")}
+        />
+      </section>
+    );
+  }
   const DefinitionList = context.component("ui.definition-list");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
@@ -210,7 +254,7 @@ export function BodyRegion({
   binding,
   listTitle,
 }: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
-  return (
+  const section = (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
         item.kind === "embed" ? (
@@ -234,6 +278,9 @@ export function BodyRegion({
       )}
     </section>
   );
+  if (context.hasReactComponent?.("ui.record-summary") !== true) return section;
+  const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
+  return <RecordSummary>{section}</RecordSummary>;
 }
 
 function RelationsEditorToggle({

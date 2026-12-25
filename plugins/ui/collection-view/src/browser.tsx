@@ -106,7 +106,11 @@ function CollectionEmpty({
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div role="status" className="flex flex-col items-start gap-1.5 py-8">
+    <div
+      role="status"
+      className="flex flex-col items-start gap-1.5 py-8"
+      {...(empty.testId ? { "data-testid": empty.testId } : {})}
+    >
       <p className="m-0 text-body font-medium text-ink">{empty.title}</p>
       {empty.description ? <p className="m-0 text-small text-secondary">{empty.description}</p> : null}
       {empty.reset ? (

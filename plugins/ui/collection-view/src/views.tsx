@@ -12,6 +12,7 @@ import {
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { FieldsView } from "./fields.tsx";
 
 type Row = Readonly<Record<string, JsonValue>>;
 
@@ -238,6 +239,7 @@ function RowsView(p: ContentProps): ReactElement {
 }
 
 export function ContentView(p: ContentProps): ReactElement {
+  if (p.raw.presentation === "fields") return <FieldsView context={p.context} raw={p.raw} />;
   if (p.raw.presentation !== "log") return <RowsView {...p} />;
   const LogViewer = p.context.component("ui.log-viewer");
   return <LogViewer entries={p.raw.data.rows} />;

@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import {
   catalogTypeLocation,
+  type UiActionBindingProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiDialogProps,
@@ -87,6 +88,41 @@ function EditDialog({
   );
 }
 
+function AboutTypeAction({
+  context,
+  href,
+}: {
+  readonly context: UiComponentContext;
+  readonly href: string;
+}): ReactElement {
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const label = (
+    <>
+      <Icon name="info" size={16} />
+      {t("about-type")}
+    </>
+  );
+  if (context.hasReactComponent?.("ui.action-binding") === true) {
+    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
+    return <ActionBinding href={href} variant="ghost" size="sm" label={label} />;
+  }
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="ghost" size="sm">
+      {label}
+    </Button>
+  );
+}
+
+function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const href = returnHref(context);
+  if (context.hasReactComponent?.("ui.action-binding") === true) {
+    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
+    return <ActionBinding href={href} variant="link" size="sm" label={t("back-to-list")} />;
+  }
+  return <a href={href}>{t("back-to-list")}</a>;
+}
+
 export function TitleActions({
   context,
   actions,
@@ -94,19 +130,12 @@ export function TitleActions({
   readonly context: UiComponentContext;
   readonly actions?: ObjectEditActions;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const Icon = context.component<UiIconProps>("ui.icon");
   const catalog = actions ? catalogTypeLocation(context.pages, actions.loaded.binding.listOperation) : undefined;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
-      {actions && catalog ? (
-        <Button href={catalog.typeHref} variant="ghost" size="sm">
-          <Icon name="info" size={16} />
-          {t("about-type")}
-        </Button>
-      ) : null}
-      <a href={returnHref(context)}>{t("back-to-list")}</a>
+      {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
+      <BackToListAction context={context} />
     </div>
   );
 }
