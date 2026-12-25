@@ -57,6 +57,14 @@ function MetadataInputs({
   );
 }
 
+const categories = [
+  ["changes", "category-changes"],
+  ["runs", "category-runs"],
+  ["errors", "category-errors"],
+  ["technical", "category-technical"],
+  ["all", "category-all"],
+] as const;
+
 function CategoryTabs({
   ctx,
   category,
@@ -67,9 +75,9 @@ function CategoryTabs({
   select: (id: string) => void;
 }) {
   const Tabs = ctx.component<UiTabsProps>("ui.tabs");
-  const items = (["changes", "runs", "errors", "technical", "all"] as const).map((id) => ({
+  const items = categories.map(([id, label]) => ({
     id,
-    label: t(`category-${id}`),
+    label: t(label),
     active: category === id,
   }));
   return <Tabs items={items} activeId={category} label={t("filter-category")} onSelect={select} />;
