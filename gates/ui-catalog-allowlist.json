@@ -1,7 +1,38 @@
 {
-  "ui.master-detail": { "reason": "Available for configuring split-pane views." },
-  "ui.charts": { "reason": "Available for configuring chart views." },
-  "ui.reading-content": { "reason": "Available for configuring reading views." },
-  "ui.file-card": { "reason": "Available for configuring file previews." },
-  "ui.log-viewer": { "reason": "Available for configuring log views." }
+  "ui.master-detail": {
+    "reason": "Available for configuring split-pane views."
+  },
+  "ui.charts": {
+    "reason": "Available for configuring chart views."
+  },
+  "ui.reading-content": {
+    "reason": "Available for configuring reading views."
+  },
+  "ui.file-card": {
+    "reason": "Available for configuring file previews."
+  },
+  "ui.log-viewer": {
+    "reason": "Available for configuring log views."
+  },
+  "ui.checkbox": {
+    "reason": "Available for form selections and toggle controls."
+  },
+  "ui.choice-card": {
+    "reason": "Available for card-style form choices."
+  },
+  "ui.date-time-field": {
+    "reason": "Available for date and time input."
+  },
+  "ui.radio-group": {
+    "reason": "Available for exclusive choice groups."
+  },
+  "ui.segmented-bar": {
+    "reason": "Available for proportional breakdown bars."
+  },
+  "ui.segmented-choice": {
+    "reason": "Available for compact single-choice segments."
+  },
+  "ui.toggle": {
+    "reason": "Available for pressed-state controls."
+  }
 }

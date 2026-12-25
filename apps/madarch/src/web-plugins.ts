@@ -42,6 +42,14 @@ import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plu
 import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
 import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugin-ui-workspace-navigation";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
+import { createCheckbox, checkboxUi } from "@madarch/plugin-ui-checkbox";
+import { createChoiceCard, choiceCardUi } from "@madarch/plugin-ui-choice-card";
+import { createDateTimeField, dateTimeFieldUi } from "@madarch/plugin-ui-date-time-field";
+import { createDateTimePanel, dateTimePanelUi } from "@madarch/plugin-ui-date-time-panel";
+import { createRadioGroup, radioGroupUi } from "@madarch/plugin-ui-radio-group";
+import { createSegmentedBar, segmentedBarUi } from "@madarch/plugin-ui-segmented-bar";
+import { createSegmentedChoice, segmentedChoiceUi } from "@madarch/plugin-ui-segmented-choice";
+import { createToggle, toggleUi } from "@madarch/plugin-ui-toggle";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
 import { createToast, toastUi } from "@madarch/plugin-ui-toast";
@@ -135,6 +143,14 @@ const UI_ENTRIES = [
   [choiceMenuUi, createChoiceMenu],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
+  [checkboxUi, createCheckbox],
+  [choiceCardUi, createChoiceCard],
+  [radioGroupUi, createRadioGroup],
+  [segmentedChoiceUi, createSegmentedChoice],
+  [toggleUi, createToggle],
+  [dateTimeFieldUi, createDateTimeField],
+  [dateTimePanelUi, createDateTimePanel],
+  [segmentedBarUi, createSegmentedBar],
   [pluginDirectoryUi, createPluginDirectory],
   [pluginSwitchUi, createPluginSwitch],
   [workspaceNavigationUi, createWorkspaceNavigation],

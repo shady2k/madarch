@@ -5,7 +5,20 @@ import { add, type Violation } from "./scan.ts";
 import { APPROVED_UI_PLUGINS } from "./ui-approved-plugins.ts";
 import catalog from "./ui-catalog-allowlist.json";
 
-const OPTIONAL = new Set(["ui.master-detail", "ui.charts", "ui.reading-content", "ui.file-card", "ui.log-viewer"]);
+const OPTIONAL = new Set([
+  "ui.master-detail",
+  "ui.charts",
+  "ui.reading-content",
+  "ui.file-card",
+  "ui.log-viewer",
+  "ui.checkbox",
+  "ui.choice-card",
+  "ui.date-time-field",
+  "ui.radio-group",
+  "ui.segmented-bar",
+  "ui.segmented-choice",
+  "ui.toggle",
+]);
 
 const PLUGIN = /^plugins\//;
 export const PROVIDER = /^plugins\/ui\/(?!theme-)[^/]+\//;

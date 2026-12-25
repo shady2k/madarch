@@ -45,10 +45,38 @@
       "status": "draft"
     },
     {
+      "plugin": "checkbox",
+      "doopComponentId": "ckd5skixkv",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/checkbox",
+      "status": "synced"
+    },
+    {
+      "plugin": "choice-card",
+      "doopComponentId": "cqmrfja36y",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/choice-card",
+      "status": "synced"
+    },
+    {
       "plugin": "choice-menu",
       "doopComponentId": "cycv192ncu",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/choice-menu",
+      "status": "synced"
+    },
+    {
+      "plugin": "date-time-field",
+      "doopComponentId": "c0a7lkw1dv",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/date-time-field",
+      "status": "synced"
+    },
+    {
+      "plugin": "date-time-panel",
+      "doopComponentId": "cvty6nctgz",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/date-time-panel",
       "status": "synced"
     },
     {
@@ -157,6 +185,13 @@
       "status": "synced"
     },
     {
+      "plugin": "radio-group",
+      "doopComponentId": "cl0yye6my7",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/radio-group",
+      "status": "synced"
+    },
+    {
       "plugin": "reader-role-switcher",
       "doopComponentId": null,
       "approvedRevision": null,
@@ -175,6 +210,20 @@
       "doopComponentId": "cc6fss64lx",
       "approvedRevision": "4",
       "sourcePath": "plugins/ui/search",
+      "status": "synced"
+    },
+    {
+      "plugin": "segmented-bar",
+      "doopComponentId": "ct3ksohznr",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/segmented-bar",
+      "status": "synced"
+    },
+    {
+      "plugin": "segmented-choice",
+      "doopComponentId": "c3ybg805mi",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/segmented-choice",
       "status": "synced"
     },
     {
@@ -246,6 +295,13 @@
       "approvedRevision": null,
       "sourcePath": "plugins/ui/theme-default",
       "status": "unlinked"
+    },
+    {
+      "plugin": "toggle",
+      "doopComponentId": "cxc8gllqij",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/toggle",
+      "status": "synced"
     }
   ]
 }

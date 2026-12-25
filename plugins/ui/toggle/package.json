@@ -1,0 +1,23 @@
+{
+  "name": "@madarch/plugin-ui-toggle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "@radix-ui/react-toggle": "1.2.1",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-toggle",
+    "provides": [
+      {
+        "name": "ui.toggle",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

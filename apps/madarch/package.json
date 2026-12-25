@@ -184,6 +184,14 @@
     "@madarch/contract-workspace-state": "workspace:*",
     "@madarch/plugin-workspace-storage": "workspace:*",
     "@madarch/contract-marketplace-files": "workspace:*",
-    "@madarch/plugin-marketplace-storage": "workspace:*"
+    "@madarch/plugin-marketplace-storage": "workspace:*",
+    "@madarch/plugin-ui-checkbox": "workspace:*",
+    "@madarch/plugin-ui-choice-card": "workspace:*",
+    "@madarch/plugin-ui-date-time-field": "workspace:*",
+    "@madarch/plugin-ui-date-time-panel": "workspace:*",
+    "@madarch/plugin-ui-radio-group": "workspace:*",
+    "@madarch/plugin-ui-segmented-bar": "workspace:*",
+    "@madarch/plugin-ui-segmented-choice": "workspace:*",
+    "@madarch/plugin-ui-toggle": "workspace:*"
   }
 }
