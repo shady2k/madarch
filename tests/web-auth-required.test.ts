@@ -25,7 +25,6 @@ test("operation routes require credentials even without pairing configuration", 
       const response = await clientRoute(request, url, {
         origin,
         pairing: undefined,
-        approval: undefined,
         ops,
         invoke: () => Promise.resolve(new Response(null, { status: 204 })),
       });

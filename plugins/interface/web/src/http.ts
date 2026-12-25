@@ -18,6 +18,7 @@ type Health = { readonly live: boolean; readonly ready: boolean; readonly reason
 export interface WebHost extends DomainHost {
   readonly pairingIdentity?: Parameters<typeof pairingStore>[0];
   readonly pairingApproval?: string;
+  readonly allowLocalOwnerLogin?: boolean;
   readonly ownerScope?: () => { workspaceId: string; revision: string; ownerId: string } | undefined;
   readonly subscribePlugins?: (listener: () => void) => () => void;
   readonly isUiSlotEnabled?: (owner: string) => boolean;
@@ -139,24 +140,30 @@ export function handler(
   };
 }
 async function localLogin(request: Request, origin: string, host: WebHost, auth?: Auth) {
-  if (request.method === "GET")
-    return json({
-      configured: Boolean(auth && host.pairingApproval),
-      authenticated: Boolean(auth && (await browserGrant(request, auth))),
-    });
+  const enabled = host.pairingApproval !== undefined || host.allowLocalOwnerLogin === true;
+  if (request.method === "GET") return loginState(request, enabled, host.pairingApproval !== undefined, auth);
   if (request.method !== "POST") return error("Method not allowed", 405);
   if (request.headers.get("origin") !== origin || !isJson(request)) return error("Unexpected request", 403);
+  if (!auth || !enabled) return error("Authorization required", 401);
   return openOwnerSession(request, origin, host.pairingApproval, auth);
+}
+async function loginState(request: Request, enabled: boolean, requiresSecret: boolean, auth?: Auth) {
+  return json({
+    configured: Boolean(auth && enabled),
+    requiresSecret,
+    authenticated: Boolean(auth && (await browserGrant(request, auth))),
+  });
 }
 function matchesSecret(secret: unknown, approval: string) {
   if (typeof secret !== "string" || secret.length > 256) return false;
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(secret), digest(approval));
 }
-async function openOwnerSession(request: Request, origin: string, approval: string | undefined, auth?: Auth) {
+async function openOwnerSession(request: Request, origin: string, approval: string | undefined, auth: Auth) {
   const body: unknown = await request.json().catch(() => null);
-  const secret = body && typeof body === "object" && "secret" in body ? body.secret : undefined;
-  if (!auth || !approval || !matchesSecret(secret, approval)) return error("Authorization required", 401);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return error("Expected JSON object", 400);
+  if (approval !== undefined && !matchesSecret(Reflect.get(body, "secret"), approval))
+    return error("Authorization required", 401);
   const session = await auth.openLocalSession(request.signal).catch(() => undefined);
   if (!session) return error("Session unavailable", 503);
   return new Response(null, {
@@ -177,7 +184,6 @@ function routeOperations(request: Request, url: URL, ops: Operations, host: WebH
   return clientRoute(request, url, {
     origin,
     pairing: auth && host.pairingIdentity ? pairingStore(host.pairingIdentity, auth, request.signal) : undefined,
-    approval: host.pairingApproval,
     ops,
     invoke,
     ...(auth && { session: { auth, scope: host.ownerScope } }),

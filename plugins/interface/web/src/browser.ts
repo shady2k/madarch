@@ -50,7 +50,9 @@ function mountWorkspace(
   }
   void fetch("/api/auth/local")
     .then(async (response) =>
-      response.ok ? ((await response.json()) as { authenticated?: boolean; configured?: boolean }) : null,
+      response.ok
+        ? ((await response.json()) as { authenticated?: boolean; configured?: boolean; requiresSecret?: boolean })
+        : null,
     )
     .catch(() => null)
     .then((state) => {
@@ -58,7 +60,11 @@ function mountWorkspace(
         app,
         state?.authenticated
           ? workspace
-          : createElement(OwnerLoginRoot, { slots, configured: state?.configured === true }),
+          : createElement(OwnerLoginRoot, {
+              slots,
+              configured: state?.configured === true,
+              requiresSecret: state?.requiresSecret !== false,
+            }),
       );
     });
 }

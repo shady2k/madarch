@@ -83,13 +83,11 @@ async function clientOperations(
   request: Request,
   ops: Operations,
   pairing: Pairing | undefined,
-  approval: string | undefined,
   session: RouteOptions["session"],
 ) {
   const auth = request.headers.get("authorization");
   const browser = await sessionOperations(ops, request, session);
   if (browser) return browser;
-  if (!approval) return undefined;
   if (!pairing || request.headers.has("origin")) return undefined;
   const token = bearer(auth);
   if (!token) return undefined;
@@ -99,7 +97,6 @@ async function clientOperations(
 type RouteOptions = {
   origin: string;
   pairing: Pairing | undefined;
-  approval: string | undefined;
   session?: {
     auth: Parameters<typeof browserGrant>[1];
     scope?: (() => { workspaceId: string; revision: string; ownerId: string } | undefined) | undefined;
@@ -107,17 +104,13 @@ type RouteOptions = {
   ops: Operations;
   invoke: (request: Request, url: URL, ops: Operations) => Promise<Response>;
 };
-export async function clientRoute(
-  request: Request,
-  url: URL,
-  { origin, pairing, approval, ops, invoke, session }: RouteOptions,
-) {
+export async function clientRoute(request: Request, url: URL, { origin, pairing, ops, invoke, session }: RouteOptions) {
   const path = url.pathname;
   if (path.startsWith("/api/pairing/")) {
-    return routePairing(request, path, { origin, pairing, approval, ops, invoke, ...(session && { session }) });
+    return routePairing(request, path, { origin, pairing, ops, invoke, ...(session && { session }) });
   }
   if (!operationPath(path)) return undefined;
-  const selected = await clientOperations(request, ops, pairing, approval, session);
+  const selected = await clientOperations(request, ops, pairing, session);
   if (!selected) return json({ error: "Authorization required" }, 401);
   if (!isInvocation(request, path)) return selected;
   if (request.headers.has("cookie") && request.headers.get("origin") !== origin)
@@ -126,8 +119,8 @@ export async function clientRoute(
 }
 
 async function routePairing(request: Request, path: string, options: RouteOptions) {
-  const { pairing, approval, session, origin, ops } = options;
-  if (!pairing || !approval) return json({ error: "Pairing unavailable" }, 404);
+  const { pairing, session, origin, ops } = options;
+  if (!pairing) return json({ error: "Pairing unavailable" }, 404);
   const operator =
     session && request.headers.get("origin") === origin ? await browserGrant(request, session.auth) : undefined;
   return pairRequest(request, path, pairing, operator?.principalId, operator ? pairingTypes(ops) : []);

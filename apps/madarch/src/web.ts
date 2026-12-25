@@ -1,4 +1,4 @@
-import { allowsHttp } from "./cli-profile.ts";
+import { allowsHttp, isLocalHostname } from "./cli-profile.ts";
 import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
@@ -42,13 +42,13 @@ function workspaceWeb(
     | "subscribePlugins"
     | "isUiSlotEnabled"
     | "pairingIdentity"
-    | "pairingApproval"
     | "ownerScope"
     | "mcpScope"
     | "isMcpEnabled"
     | "eventWorkspace"
     | "eventSubscriptions"
-  >,
+  > &
+    ReturnType<typeof pairingOptions>,
   mcp: boolean,
 ) {
   const { plugins, slots, grants } = workspaceUiPlugins();
@@ -167,12 +167,26 @@ function pairingIdentity(host: AppHost) {
   return { workspaceId: a.workspaceId, revision: a.revision, ownerId: a.principal.id };
 }
 
+function pairingOrigin() {
+  return new URL(process.env.MADARCH_WEB_ORIGIN ?? "http://127.0.0.1");
+}
+
+function localListener() {
+  return isLocalHostname(process.env.MADARCH_WEB_HOST ?? "127.0.0.1");
+}
+
 function pairingOptions(access: AppHost | undefined) {
   const approval = process.env.MADARCH_PAIRING_APPROVAL;
-  if (approval === undefined || !access) return {};
-  if (!/^[!-~]{32,256}$/.test(approval)) throw new Error("Invalid pairing approval configuration");
-  const origin = process.env.MADARCH_WEB_ORIGIN;
-  if (origin?.startsWith("http://") && !allowsHttp(new URL(origin).hostname))
-    throw new Error("Pairing requires HTTPS outside loopback");
-  return { pairingApproval: approval, pairingIdentity: () => pairingIdentity(access) };
+  if (!access) return {};
+  if (approval !== undefined && !/^[!-~]{32,256}$/.test(approval))
+    throw new Error("Invalid pairing approval configuration");
+  const url = pairingOrigin();
+  if (url.protocol === "http:" && !allowsHttp(url.hostname))
+    throw new Error("Pairing requires HTTPS for public origins");
+  return {
+    ...(approval === undefined
+      ? { allowLocalOwnerLogin: localListener() && isLocalHostname(url.hostname) }
+      : { pairingApproval: approval }),
+    pairingIdentity: () => pairingIdentity(access),
+  };
 }
