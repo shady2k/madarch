@@ -7,6 +7,18 @@
   "rel-code.module-folder:inverse": "Incoming: Module folder",
   "rel-code.module.contains:forward": "Module contains",
   "rel-code.module.contains:inverse": "Incoming: Module contains",
+  "rel-component.implemented-by:forward": "Implemented by module",
+  "rel-component.implemented-by:inverse": "Implements",
+  "rel-consumesApi:forward": "Consumes API",
+  "rel-consumesApi:inverse": "Consumed by",
+  "rel-contains:forward": "Contains",
+  "rel-contains:inverse": "Contained in",
+  "rel-dependsOn:forward": "Depends on",
+  "rel-dependsOn:inverse": "Depended on by",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-providesApi:forward": "Provides API",
+  "rel-providesApi:inverse": "Provided by",
   "space": "Entities",
   "title": "Module"
 }

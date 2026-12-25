@@ -1,6 +1,9 @@
 import "./dom.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { idSchema } from "../plugins/platform/automation-operations/src/automation.operation-schemas.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 
@@ -21,7 +24,8 @@ export const sample: OperationProvider = {
       name: "sample.list",
       permission: "read",
       description: "List documents",
-      inputSchema: { parse: (value) => value },
+      inputSchema: emptySchema,
+      optionalInput: true,
       collection: {
         space: "Workspace",
         label: "Documents",
@@ -43,7 +47,7 @@ export const sample: OperationProvider = {
       name: "sample.show",
       permission: "read",
       description: "Read a document",
-      inputSchema: { parse: (value) => value },
+      inputSchema: idSchema,
       handler: (input) =>
         Promise.resolve({
           input,
@@ -61,14 +65,15 @@ export const sample: OperationProvider = {
       name: "sample.hidden",
       permission: "hidden",
       description: "Invisible",
-      inputSchema: { parse: (value) => value },
+      inputSchema: emptySchema,
+      optionalInput: true,
       handler: () => Promise.resolve(null),
     },
   ],
 };
 function samplePlugin(operations: OperationProvider["operations"]): Plugin {
   return {
-    manifest: { id: "sample", requires: [], provides: [provider.name] },
+    manifest: { version: "2.4.0", id: "sample", requires: [], provides: [provider] },
     setup(ctx) {
       ctx.provide<OperationProvider>(provider, { ...sample, operations });
     },
@@ -99,10 +104,10 @@ export function createWebFixture(port: number, renderer = true, localeOverlay?: 
     tokens,
   );
   const grants = {
-    ...Object.fromEntries(tokens.map(({ name }) => [name, { read: [], provide: [name] }])),
-    sample: { read: [], provide: [provider.name] },
-    operations: { read: [provider.name], provide: ["operations"] },
-    web: { read: ["operations", ...tokens.map(({ name }) => name)], provide: [] },
+    ...Object.fromEntries(tokens.map((token) => [token.name, { read: [], provide: [token] }])),
+    sample: { read: [], provide: [provider] },
+    operations: { read: [provider], provide: [{ name: "operations", version: "1.0.0" }] },
+    web: { read: [{ name: "operations", version: "1.0.0" }, ...tokens], provide: [] },
   };
   function compose(enabled: boolean) {
     const contents = enabled ? sample.operations : sample.operations.filter(({ name }) => name !== "sample.list");
@@ -140,6 +145,7 @@ function sampleOperations(onAvailabilityRead: () => void): Plugin {
       }),
       subscribe: () => () => {},
     },
+    validator: createContractValidator(),
     providers: [{ token: provider, owner: "sample", prefix: "sample" }],
   });
 }

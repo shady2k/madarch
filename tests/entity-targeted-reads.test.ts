@@ -1,6 +1,7 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { graph, graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import type { Justification, Query, Scope } from "../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -101,24 +102,28 @@ async function boot() {
     ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
   );
   const store = {
-    manifest: { id: "s", requires: [], provides: [graphStorage.name] },
+    manifest: { version: "0.1.0", id: "s", requires: [], provides: [graphStorage] },
     setup: (c: { provide: (t: typeof graphStorage, v: GraphStorage) => void }) => {
       c.provide(graphStorage, st.storage);
     },
   };
-  const g = Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }]));
+  const g = Object.fromEntries(ENT.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }]));
   const kernel = createKernel({
     plugins: [
       store,
       createGraph(),
       ...ENT.map(([, , m]) => m()),
-      createOperations({ host, providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: ENT.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      }),
     ],
     grants: {
-      s: { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      s: { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       ...g,
-      operations: { read: ENT.map(([, t]) => t.name), provide: [operations.name] },
+      operations: { read: ENT.map(([, t]) => t), provide: [operations] },
     },
   });
   await kernel.start();

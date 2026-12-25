@@ -3,9 +3,9 @@ import { workspaceState } from "../packages/contracts/workspace-state/src/index.
 import { workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 
 export const workspaceSlotGrants = {
-  "workspace-storage": { read: [], provide: [workspaceState.name] },
+  "workspace-storage": { read: [], provide: [workspaceState] },
   workspace: {
-    read: [marketplaceCatalog.name, workspaceState.name],
-    provide: [workspaceOperations.name],
+    read: [marketplaceCatalog, workspaceState],
+    provide: [workspaceOperations],
   },
 };

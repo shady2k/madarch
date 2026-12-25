@@ -5,8 +5,16 @@
   "field-schema": "Schema",
   "field-unsupported": "Unsupported",
   "menu": "Tables",
+  "rel-code.reads-table:forward": "Reads table",
+  "rel-code.reads-table:inverse": "Incoming: Reads table",
   "rel-code.table-database:forward": "Table in database",
   "rel-code.table-database:inverse": "Incoming: Table in database",
+  "rel-code.writes-table:forward": "Writes table",
+  "rel-code.writes-table:inverse": "Written by",
+  "rel-contains:forward": "Contains",
+  "rel-contains:inverse": "Contained in",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
   "space": "Entities",
   "title": "Table"
 }

@@ -1,15 +1,16 @@
+import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 import type { JsonValue, ObjectRef } from "./types.ts";
-import { isJsonValue, isPlainRecord, nonEmptyString } from "./validate.ts";
+import { MAX_JSON_VALUE_DEPTH } from "./validate.ts";
 
-export type ViewDisplayMode = "table" | "board" | "tree";
-export type ViewDensity = "normal" | "compact";
+export type ViewDisplayMode = (typeof DISPLAY_MODES)[number];
+export type ViewDensity = (typeof DENSITIES)[number];
 
 export interface QuerySort {
   readonly field: string;
   readonly direction: "asc" | "desc";
 }
 
-type QueryFilterOp = "eq" | "neq" | "in" | "contains" | "is-empty" | "not-empty";
+type QueryFilterOp = (typeof LEAF_OPS)[number];
 
 export interface QueryFilterLeaf {
   readonly op: QueryFilterOp;
@@ -17,7 +18,7 @@ export interface QueryFilterLeaf {
   readonly value?: JsonValue;
 }
 
-interface QueryFilterGroup {
+export interface QueryFilterGroup {
   readonly op: "and" | "or";
   readonly items: readonly QueryFilter[];
 }
@@ -53,84 +54,73 @@ export interface RowsResult {
   readonly idField?: string;
   readonly keyField?: string;
   readonly titleField?: string;
+  readonly operation?: string;
+  readonly badgeColumns?: readonly string[];
   readonly fields?: readonly RowFieldMeta[];
   readonly view?: ViewSpec;
 }
 
-const LEAF_OPS = new Set<string>(["eq", "neq", "in", "contains", "is-empty", "not-empty"]);
-const DISPLAY_MODES = new Set<string>(["table", "board", "tree"]);
-const DENSITIES = new Set<string>(["normal", "compact"]);
+export const LEAF_OPS = ["eq", "neq", "in", "contains", "is-empty", "not-empty"] as const;
+export const DISPLAY_MODES = ["table", "board", "tree"] as const;
+export const DENSITIES = ["normal", "compact"] as const;
+export const MAX_FILTER_DEPTH = 8;
 
-export function parseQuerySort(raw: unknown): QuerySort | undefined {
-  if (!isPlainRecord(raw)) return undefined;
-  const field = nonEmptyString(raw.field);
-  const direction = raw.direction;
-  if (!field || (direction !== "asc" && direction !== "desc")) return undefined;
-  return { field, direction };
+const ref = (name: string) => ({ $ref: `#/definitions/${name}` });
+const filterRef = (depth: number) => ref(`viewFilter${String(depth)}`);
+const nonBlank = { type: "string", pattern: "\\S" } as const;
+const closed = { type: "object", additionalProperties: false } as const;
+function filterAt(depth: number) {
+  return {
+    anyOf: [
+      ref("viewFilterLeaf"),
+      {
+        ...closed,
+        required: ["op", "items"],
+        properties: {
+          op: { type: "string", enum: ["and", "or"] },
+          items: {
+            type: "array",
+            items: depth === 0 ? ref("viewFilterLeaf") : filterRef(depth - 1),
+            ...(depth === 0 ? { maxItems: 0 } : {}),
+          },
+        },
+      },
+    ],
+  } as const;
 }
 
-function parseFilterGroup(op: "and" | "or", rawItems: unknown, depth: number): QueryFilterGroup | undefined {
-  if (!Array.isArray(rawItems)) return undefined;
-  const items: QueryFilter[] = [];
-  for (const entry of rawItems) {
-    const parsed = parseQueryFilter(entry, depth - 1);
-    if (!parsed) return undefined;
-    items.push(parsed);
-  }
-  return { op, items };
-}
+/** Embed in `properties` and include `viewSpecDefinitions` at the operation schema root. */
+export const viewSpecSchema = {
+  ...closed,
+  properties: {
+    display: { type: "string", enum: DISPLAY_MODES },
+    density: { type: "string", enum: DENSITIES },
+    columns: { type: "array", items: nonBlank },
+    hiddenColumns: { type: "array", items: nonBlank },
+    sort: {
+      ...closed,
+      required: ["field", "direction"],
+      properties: {
+        field: nonBlank,
+        direction: { type: "string", enum: ["asc", "desc"] },
+      },
+    },
+    filter: filterRef(MAX_FILTER_DEPTH),
+    groupBy: nonBlank,
+  },
+} as const;
 
-function parseFilterLeaf(op: string, raw: Readonly<Record<string, unknown>>): QueryFilterLeaf | undefined {
-  if (!LEAF_OPS.has(op)) return undefined;
-  const field = nonEmptyString(raw.field);
-  if (!field) return undefined;
-  if (raw.value !== undefined && !isJsonValue(raw.value)) return undefined;
-  return { op: op as QueryFilterOp, field, ...(raw.value !== undefined ? { value: raw.value } : {}) };
-}
-
-export function parseQueryFilter(raw: unknown, depth = 8): QueryFilter | undefined {
-  if (depth < 0 || !isPlainRecord(raw) || typeof raw.op !== "string") return undefined;
-  if (raw.op === "and" || raw.op === "or") return parseFilterGroup(raw.op, raw.items, depth);
-  return parseFilterLeaf(raw.op, raw);
-}
-
-function parseStringList(raw: unknown): readonly string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const out = raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
-  return out.length === raw.length ? out : undefined;
-}
-
-function parseOptional<T>(
-  raw: unknown,
-  parse: (v: unknown) => T | undefined,
-): { readonly ok: boolean; readonly val?: T } {
-  if (raw === undefined) return { ok: true };
-  const val = parse(raw);
-  return val !== undefined ? { ok: true, val } : { ok: false };
-}
-
-const parseMode = (v: unknown): ViewDisplayMode | undefined =>
-  typeof v === "string" && DISPLAY_MODES.has(v) ? (v as ViewDisplayMode) : undefined;
-const parseDensity = (v: unknown): ViewDensity | undefined =>
-  typeof v === "string" && DENSITIES.has(v) ? (v as ViewDensity) : undefined;
-
-const VIEW_SPEC_PARSERS: readonly (readonly [keyof ViewSpec, (v: unknown) => unknown])[] = [
-  ["display", parseMode],
-  ["density", parseDensity],
-  ["columns", parseStringList],
-  ["hiddenColumns", parseStringList],
-  ["sort", parseQuerySort],
-  ["filter", parseQueryFilter],
-  ["groupBy", nonEmptyString],
-];
-
-export function parseViewSpec(raw: unknown): ViewSpec | undefined {
-  if (!isPlainRecord(raw)) return undefined;
-  const out: Record<string, unknown> = {};
-  for (const [key, parse] of VIEW_SPEC_PARSERS) {
-    const res = parseOptional(raw[key], parse);
-    if (!res.ok) return undefined;
-    if (res.val !== undefined) out[key] = res.val;
-  }
-  return out as ViewSpec;
-}
+export const viewSpecDefinitions = {
+  ...jsonValueDefinitions(MAX_JSON_VALUE_DEPTH),
+  ...Object.fromEntries(
+    Array.from(
+      { length: MAX_FILTER_DEPTH + 1 },
+      (_, depth) => [`viewFilter${String(depth)}`, filterAt(depth)] as const,
+    ),
+  ),
+  viewFilterLeaf: {
+    ...closed,
+    required: ["op", "field"],
+    properties: { op: { type: "string", enum: LEAF_OPS }, field: nonBlank, value: jsonValueRef(MAX_JSON_VALUE_DEPTH) },
+  },
+} as const;

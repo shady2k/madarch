@@ -63,7 +63,7 @@ function mockAcpPlugin(hits: { n: number }): Plugin {
       }),
   };
   return {
-    manifest: { id: "ai.acp", requires: [], provides: [tok.name] },
+    manifest: { version: "0.1.0", id: "ai.acp", requires: [], provides: [tok] },
     setup: (ctx) => {
       ctx.provide(tok, provider);
     },

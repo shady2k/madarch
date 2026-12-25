@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 const text = { type: "text" } as const;
 const nullable = { ...text, nullable: true } as const;
-const choices = (...values: string[]) => ({ type: "value-set-value", values }) as const;
+const choices = <const T extends readonly string[]>(...values: T) => ({ type: "value-set-value", values }) as const;
 export const availability = choices("available", "changed", "unavailable", "missing");
 export const schema = {
   prefix: "statement",
@@ -30,5 +30,6 @@ export const schema = {
   },
   key: ["name"],
   deletable: true,
+  stampsRelationEvidence: true,
   relations: { out: ["grounded-in", "about"], in: ["grounded-in", "has-statement"] },
 } as const;

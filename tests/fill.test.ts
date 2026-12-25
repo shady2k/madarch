@@ -1,4 +1,7 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -6,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -15,21 +18,14 @@ import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/e
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityDocument, documentKind, entityDocument } from "../plugins/entity/document/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
-import {
-  createEntityGlossaryTerm,
-  entityGlossaryTerm,
-  glossaryTermKind,
-} from "../plugins/entity/glossary-term/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
-import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
+import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
-import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
 import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/index.ts";
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
@@ -43,9 +39,18 @@ const RK = {
   file: fileKind,
   module: moduleKind,
   symbol: symbolKind,
-  person: personKind,
+  account: accountKind,
+  commit: commitKind,
 };
-const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+import {
+  ADR_MATCH_RULES,
+  DB_SCHEMA_TABLE_FIELDS,
+  DB_SCHEMA_RELATIONS,
+  MARKDOWN_RELATIONS,
+  REPO_RELATIONS,
+  documentKindRules,
+} from "../apps/madarch/src/fill-kinds.ts";
+const MK = { document: documentKind, adr: adrKind, repository: repositoryKind, file: fileKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const ENT = [
   ["repository", entityRepository, createEntityRepository],
@@ -53,6 +58,8 @@ const ENT = [
   ["file", entityFile, createEntityFile],
   ["module", entityModule, createEntityModule],
   ["symbol", entitySymbol, createEntitySymbol],
+  ["account", entityAccount, createEntityAccount],
+  ["commit", entityCommit, createEntityCommit],
   ["person", entityPerson, createEntityPerson],
   ["document", entityDocument, createEntityDocument],
   ["adr", entityAdr, createEntityAdr],
@@ -65,20 +72,20 @@ const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: 
   subject: c.principal.id,
   revision: c.revision,
 });
-const grantsOf = (act: (typeof ENT)[number][]) => ({
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-  "fill.repo": { read: [], provide: [fillRepo.name] },
-  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
-  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+const grantsOf = (act: (typeof ENT)[number][], entPlugins: readonly Plugin[]) => ({
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+  ...Object.fromEntries(entPlugins.map((pl) => [pl.manifest.id, { read: [graph], provide: pl.manifest.provides }])),
+  "fill.repo": { read: [], provide: [fillRepo] },
+  "fill.markdown": { read: [], provide: [fillMarkdown] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema] },
   "platform.fill": {
-    read: [operations.name, operationRegistry.name, fillRepo.name, fillMarkdown.name, fillDbSchema.name],
-    provide: ["fill"],
+    read: [operations, operationRegistry, fillRepo, fillMarkdown, fillDbSchema],
+    provide: [{ name: "fill", version: "1.0.0" }],
   },
-  operations: { read: act.map(([, t]) => t.name), provide: [operations.name, operationRegistry.name] },
+  operations: { read: act.map(([, t]) => t), provide: [operations, operationRegistry] },
 });
-function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } = {}) {
+function makeK(opts: { skip?: string[]; extra?: FillProducer[]; document?: string } = {}) {
   const act = ENT.filter(([p]) => !opts.skip?.includes(p));
   const perms = ["graph.read", "fill.read", "fill.write", ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
   const host = {
@@ -93,19 +100,26 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } 
     subscribe: () => () => {},
   };
   const now = () => "2026-12-20T00:00:00.000Z";
+  const entPlugins = act.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   return createKernel({
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
-      ...act.map(([, , cr]) => cr({ resolveScope: scopeOf, now })),
+      ...entPlugins,
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: act.map(([p, token]) => ({ token, owner: p, prefix: p })),
         allowRegistration: true,
       }),
-      createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
-      createFillMarkdown({ kinds: opts.term ? { ...MK, term: opts.term } : MK }),
-      createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+      createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
+      createFillMarkdown({
+        kinds: opts.document ? { ...MK, document: opts.document } : MK,
+        relations: MARKDOWN_RELATIONS,
+        adrRules: ADR_MATCH_RULES,
+        docKindRules: documentKindRules,
+      }),
+      createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
       createFill({
         resolveSource: resolveFixtureSource,
         producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
@@ -113,7 +127,8 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; term?: string } 
         now,
       }),
     ],
-    grants: grantsOf(act),
+    grants: grantsOf(act, entPlugins),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
 }
 function makeMdFixture() {
@@ -146,41 +161,73 @@ void test("fill.producers exposes canonical kinds matching active schemas and ow
       items: Array<{ produces: string[] }>;
     };
     const kinds = new Set<string>();
-    for (const [p] of ENT)
+    for (const [p] of ENT) {
+      if (p === "glossary-term" || p === "person") continue;
       kinds.add(((await k.use(operations, (o) => o.invoke(`${p}.schema`, {}))) as { kind: string }).kind);
+    }
     assert.deepEqual(new Set(res.items.flatMap((p) => p.produces)), kinds);
   } finally {
     await k.stop();
   }
-  const k2 = makeK({ term: "knowledge.term" });
+  const k2 = makeK({ document: "knowledge.document" });
   await k2.start();
   try {
     const res = (await k2.use(operations, (o) => o.invoke("fill.producers", {}))) as {
       items: Array<{ id: string; produces: string[] }>;
     };
-    assert.ok(res.items.find((p) => p.id === "markdown")?.produces.includes("knowledge.term"));
+    assert.ok(res.items.find((p) => p.id === "markdown")?.produces.includes("knowledge.document"));
   } finally {
     await k2.stop();
   }
 });
-void test("fill.plan orders deterministic before gaps and skips missing producers", async () => {
+void test("fill.plan builds unified DAG plan with AI requirement and skips missing producers", async () => {
   const agent: FillProducer = {
     id: "agent",
     name: "Agent",
-    mode: "agent",
     coverage: "gaps",
+    capabilities: ["ai", "graph.read"],
+    requiresAi: true,
     produces: "*",
     run: () => Promise.resolve({ producerId: "agent", commitSha: "abc", intents: [] }),
   };
   const k = makeK({ extra: [agent] });
   await k.start();
   try {
+    const defaultPlan = (await k.use(operations, (o) => o.invoke("fill.plan", undefined))) as {
+      nodes: Array<{ id: string; pluginId: string }>;
+      producers: Array<{ id: string }>;
+      blockedByAi?: { nodeIds: string[]; message: string };
+    };
+    assert.ok(defaultPlan.nodes.length > 0);
+    assert.equal(defaultPlan.blockedByAi, undefined);
     const p = (await k.use(operations, (o) =>
       o.invoke("fill.plan", { producers: ["agent", "repo", "markdown", "missing"] }),
-    )) as { steps: Array<{ id: string }>; skipped: string[] };
-    assert.deepEqual([p.steps.map((s) => s.id), p.skipped], [["repo", "markdown", "agent"], ["missing"]]);
+    )) as {
+      nodes: Array<{ id: string; pluginId: string; dependsOn: string[]; requiresAi?: boolean }>;
+      producers: Array<{ id: string }>;
+      skipped: string[];
+      blockedByAi?: { nodeIds: string[]; message: string };
+    };
+    assert.deepEqual(p.skipped, ["missing"]);
+    assert.ok(p.nodes.some((n) => n.pluginId === "markdown" && n.dependsOn.some((d) => d.startsWith("repo:"))));
+    assert.ok(p.blockedByAi && p.blockedByAi.nodeIds.length > 0);
+    assert.match(p.blockedByAi.message, /CLI\/MCP/);
   } finally {
     await k.stop();
+  }
+});
+void test("fill.run accepts source.kind null as default git-repo", async () => {
+  const fx = makeMdFixture();
+  const k = makeK();
+  await k.start();
+  try {
+    const resNull = (await k.use(operations, (o) =>
+      o.invoke("fill.run", { source: { kind: null, path: fx.dir }, producers: ["markdown"], requestId: "null-kind" }),
+    )) as Env;
+    assert.equal(resNull.outcome, "committed");
+  } finally {
+    await k.stop();
+    fx.cleanup();
   }
 });
 void test("fill.run skips disabled entity plugins fail-closed without orphan nodes", async () => {
@@ -211,7 +258,7 @@ void test("fill.run skips disabled entity plugins fail-closed without orphan nod
     );
     assert.ok(
       items.some((i) => i.kind === "node" && i.value.entityType === "document") &&
-        items.some((i) => i.kind === "node" && i.value.entityType === "glossary-term"),
+        !items.some((i) => i.kind === "node" && i.value.entityType === "glossary-term"),
     );
   } finally {
     await k.stop();
