@@ -18,6 +18,7 @@ const OPTIONAL = new Set([
   "ui.segmented-bar",
   "ui.segmented-choice",
   "ui.toggle",
+  "ui.offline-action",
 ]);
 
 const PLUGIN = /^plugins\//;

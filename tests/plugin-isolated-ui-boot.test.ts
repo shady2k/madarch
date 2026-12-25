@@ -125,6 +125,7 @@ const EXTRA_PROPS: Readonly<Record<string, Record<string, unknown>>> = {
     steps: [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }],
   },
   "ui.workspace-navigation": { pages: [], views: [], value: { pages: [], views: [] }, onSave: noopFn },
+  "ui.offline-action": { offline: true, children: "Action" },
 };
 const minimalProps = (id: string): Record<string, unknown> => ({
   title: "Title",

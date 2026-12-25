@@ -57,6 +57,9 @@ import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
 import { createNavigation, navigationUi } from "@madarch/plugin-ui-navigation";
 import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
+import { createConfirmationPanel, confirmationPanelUi } from "@madarch/plugin-ui-confirmation-panel";
+import { createPageLoading, pageLoadingUi } from "@madarch/plugin-ui-page-loading";
+import { createOfflineAction, offlineActionUi } from "@madarch/plugin-ui-offline-action";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
 import { createSheet, sheetUi } from "@madarch/plugin-ui-sheet";
@@ -160,6 +163,9 @@ const UI_ENTRIES = [
   [pluginSwitchUi, createPluginSwitch],
   [workspaceNavigationUi, createWorkspaceNavigation],
   [alertUi, createAlert],
+  [confirmationPanelUi, createConfirmationPanel],
+  [pageLoadingUi, createPageLoading],
+  [offlineActionUi, createOfflineAction],
   [toastUi, createToast],
   [pageHeaderUi, createPageHeader],
   [iconUi, createIcon],
@@ -232,6 +238,9 @@ const UI_IDS = new Map<string, string>([
     tooltipUi,
     navigationUi,
     alertUi,
+    confirmationPanelUi,
+    pageLoadingUi,
+    offlineActionUi,
     toastUi,
     pageHeaderUi,
     iconUi,

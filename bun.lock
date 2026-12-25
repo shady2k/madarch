@@ -171,6 +171,7 @@
         "@madarch/plugin-ui-choice-menu": "workspace:*",
         "@madarch/plugin-ui-collection-view": "workspace:*",
         "@madarch/plugin-ui-component-inspector": "workspace:*",
+        "@madarch/plugin-ui-confirmation-panel": "workspace:*",
         "@madarch/plugin-ui-copy-key": "workspace:*",
         "@madarch/plugin-ui-date-time-field": "workspace:*",
         "@madarch/plugin-ui-date-time-panel": "workspace:*",
@@ -189,7 +190,9 @@
         "@madarch/plugin-ui-log-viewer": "workspace:*",
         "@madarch/plugin-ui-master-detail": "workspace:*",
         "@madarch/plugin-ui-navigation": "workspace:*",
+        "@madarch/plugin-ui-offline-action": "workspace:*",
         "@madarch/plugin-ui-page-header": "workspace:*",
+        "@madarch/plugin-ui-page-loading": "workspace:*",
         "@madarch/plugin-ui-plugin-directory": "workspace:*",
         "@madarch/plugin-ui-plugin-switch": "workspace:*",
         "@madarch/plugin-ui-radio-group": "workspace:*",
@@ -1407,6 +1410,14 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/confirmation-panel": {
+      "name": "@madarch/plugin-ui-confirmation-panel",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/copy-key": {
       "name": "@madarch/plugin-ui-copy-key",
       "version": "0.1.0",
@@ -1572,8 +1583,25 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/offline-action": {
+      "name": "@madarch/plugin-ui-offline-action",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/page-header": {
       "name": "@madarch/plugin-ui-page-header",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/page-loading": {
+      "name": "@madarch/plugin-ui-page-loading",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
@@ -2277,6 +2305,8 @@
 
     "@madarch/plugin-ui-component-inspector": ["@madarch/plugin-ui-component-inspector@workspace:plugins/ui/component-inspector"],
 
+    "@madarch/plugin-ui-confirmation-panel": ["@madarch/plugin-ui-confirmation-panel@workspace:plugins/ui/confirmation-panel"],
+
     "@madarch/plugin-ui-copy-key": ["@madarch/plugin-ui-copy-key@workspace:plugins/ui/copy-key"],
 
     "@madarch/plugin-ui-date-time-field": ["@madarch/plugin-ui-date-time-field@workspace:plugins/ui/date-time-field"],
@@ -2313,7 +2343,11 @@
 
     "@madarch/plugin-ui-navigation": ["@madarch/plugin-ui-navigation@workspace:plugins/ui/navigation"],
 
+    "@madarch/plugin-ui-offline-action": ["@madarch/plugin-ui-offline-action@workspace:plugins/ui/offline-action"],
+
     "@madarch/plugin-ui-page-header": ["@madarch/plugin-ui-page-header@workspace:plugins/ui/page-header"],
+
+    "@madarch/plugin-ui-page-loading": ["@madarch/plugin-ui-page-loading@workspace:plugins/ui/page-loading"],
 
     "@madarch/plugin-ui-plugin-directory": ["@madarch/plugin-ui-plugin-directory@workspace:plugins/ui/plugin-directory"],
 

@@ -34,5 +34,8 @@
   },
   "ui.toggle": {
     "reason": "Available for pressed-state controls."
+  },
+  "ui.offline-action": {
+    "reason": "Available for wrapping actions that need an offline explanation."
   }
 }
