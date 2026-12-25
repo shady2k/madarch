@@ -37,5 +37,8 @@
   },
   "ui.offline-action": {
     "reason": "Available for wrapping actions that need an offline explanation."
+  },
+  "ui.work-view": {
+    "reason": "Available for composing work views with stages, collection and details."
   }
 }

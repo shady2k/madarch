@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { hashHref, staticCollection, text, type UiAlertProps, type UiCollectionViewProps } from "@madarch/contract-ui";
-import type { UiComponentContext, UiEventsProps, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  hashHref,
+  staticCollection,
+  text,
+  type UiAlertProps,
+  type UiCollectionViewProps,
+  type UiEventFeedProps,
+} from "@madarch/contract-ui";
+import type { UiComponentContext, UiEventsProps, UiReactComponentProps } from "@madarch/contract-ui";
 import { parseEventCatalog, resultTone, toFeedItem, type EventCatalog, type FeedItem } from "./event-row.tsx";
 import { EventDetail } from "./event-detail.tsx";
 import { EventFiltersPanel } from "./event-filters.tsx";
@@ -10,9 +17,8 @@ import { useEntityNames } from "./names.ts";
 
 const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
 
-function EventHeader({ ctx, embedded }: { ctx: UiComponentContext; embedded: boolean }) {
-  const PageHeader = ctx.component<UiPageHeaderProps>("ui.page-header");
-  if (!embedded) return <PageHeader title={t("events-title")} description={t("events-description")} />;
+function EventHeader({ embedded }: { embedded: boolean }) {
+  if (!embedded) return null;
   return (
     <a href={hashHref("events")} className="text-small text-ink underline">
       {t("all-events")}
@@ -107,19 +113,24 @@ function eventCollection({
 function EventFeedBody(p: BodyProps & { embedded: boolean }) {
   const { ctx, enabled, feed, embedded } = p;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
+  const EventFeed = ctx.component<UiEventFeedProps>("ui.event-feed");
   if (!enabled) return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
   const collection = eventCollection(p);
   return (
-    <>
-      <Collection
-        {...collection}
-        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} /> })}
-        {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
-        {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
-      />
-      {feed.state.status === "moreError" ? <Alert>{t("events-more-error")}</Alert> : null}
-    </>
+    <EventFeed
+      collection={{
+        ...collection,
+        ...(feed.state.status === "loading" && { empty: { title: t("loading") } }),
+        ...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } }),
+      }}
+      {...(!embedded && {
+        title: t("events-title"),
+        description: t("events-description"),
+        filters: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} />,
+      })}
+      {...(embedded && { embedded: true })}
+      {...(feed.state.status === "moreError" && { notice: <Alert>{t("events-more-error")}</Alert> })}
+    />
   );
 }
 
@@ -144,7 +155,7 @@ function EventFeed({
   }, [names]);
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <EventHeader ctx={context} embedded={embedded} />
+      <EventHeader embedded={embedded} />
       <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} catalog={catalog} embedded={embedded} />
     </section>
   );

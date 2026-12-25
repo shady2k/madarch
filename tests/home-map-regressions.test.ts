@@ -10,6 +10,7 @@ import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
@@ -32,6 +33,7 @@ const lookup = createComponentLookup(
     ["ui.card", { render: Card as typeof Home, framework: "react" }],
     ["ui.icon", { render: Icon as typeof Home, framework: "react" }],
     ["ui.collection-view", { render: CollectionView as typeof Home, framework: "react" }],
+    ["ui.event-feed", { render: EventFeed as typeof Home, framework: "react" }],
     ["ui.table", { render: TableView as typeof Home, framework: "react" }],
     ["ui.page-header", { render: PageHeader as typeof Home, framework: "react" }],
     ["ui.sheet", { render: Sheet as typeof Home, framework: "react" }],

@@ -24,6 +24,7 @@ import PluginSwitchPlugin from "../plugins/ui/plugin-switch/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import SettingsSidebar from "../plugins/page/settings/src/sidebar.tsx";
 import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
@@ -86,6 +87,7 @@ const WIDGETS = Object.entries({
   "ui.skeleton": SkeletonPlugin,
   "ui.table": TablePlugin,
   "ui.textarea": TextareaPlugin,
+  "ui.workspace-settings": WorkspaceSettingsPlugin,
   "page.settings": SettingsView,
   "page.settings.sidebar": SettingsSidebar,
   "ui.navigation": NavigationUi,

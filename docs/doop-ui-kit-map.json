@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 72,
+    "repoPlugins": 83,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@5cbf0e186 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6 plugins) + ALX-5524 charts",
-    "manifestEntries": 52,
+    "comparisonRef": "origin/main@5cbf0e186 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6 plugins) + ALX-5524 charts + ALX-5526 Wave 3 workspaces/progress (11 plugins)",
+    "manifestEntries": 63,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -46,7 +46,8 @@
       "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38.",
       "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged with origin/main ALX-5519 W2-3 text/layout plugins (repoPlugins 66, manifestEntries 46).",
       "Updated by ALX-5520: record primitives ActionBinding, CriteriaList, FieldHeading, RecordHeader, RecordSummary, RecordTrail synced; repoPlugins 72, manifestEntries 52.",
-      "Updated by ALX-5524: Chart Bar synced (cp5bd5a4zj r2, manifest synced); Activity Calendar, Fact Chart, Chart Calendar/Heatmap/Sparkline/Stacked Bar/Sunburst/Treemap/Progress are mapped_subpart in `ui.charts` (+ `plugins/renderer/charts`)."
+      "Updated by ALX-5524: Chart Bar synced (cp5bd5a4zj r2, manifest synced); Activity Calendar, Fact Chart, Chart Calendar/Heatmap/Sparkline/Stacked Bar/Sunburst/Treemap/Progress are mapped_subpart in `ui.charts` (+ `plugins/renderer/charts`).",
+      "Updated by ALX-5526: Wave 3 components WorkspaceSettings, AutomationWorkspace, EventFeed, WorkView, WorkCollection, ProgressSummary, ProgressBreakdown, StageItem, StageList, RecordInspector, DetailInspector synced to plugins/ui packages; repoPlugins 83, manifestEntries 63."
     ]
   },
   "statuses": {
@@ -61,14 +62,14 @@
   "statusCounts": {
     "components": {
       "mapped_subpart": 37,
-      "synced_1to1": 63,
-      "missing": 34,
+      "synced_1to1": 74,
+      "missing": 23,
       "drift": 2,
       "in_progress": 2,
       "blocked_doop_regression": 2
     },
     "plugins": {
-      "synced_1to1": 61,
+      "synced_1to1": 72,
       "in_progress": 2,
       "mapped_subpart": 2,
       "local_only": 4,
@@ -76,7 +77,7 @@
       "drift": 2
     },
     "totalComponents": 140,
-    "totalPlugins": 72
+    "totalPlugins": 83
   },
   "waves": {
     "preflight": {
@@ -240,6 +241,15 @@
       "notes": "Doop Alert (cfb0gudotd r2), manifest synced."
     },
     {
+      "directory": "automation-workspace",
+      "package": "@madarch/plugin-ui-automation-workspace",
+      "componentIds": ["ui.automation-workspace"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop AutomationWorkspace (c4mo4wfyuz r5), manifest synced (ALX-5526); `ui.automation-workspace` используется в `plugins/page/automations/src/browser.tsx` (`AutomationList`); шапка, вкладки, действия и уведомления рабочего пространства."
+    },
+    {
       "directory": "badge",
       "package": "@madarch/plugin-ui-badge",
       "componentIds": ["ui.badge"],
@@ -393,6 +403,15 @@
       "notes": "Живой компонент после снимка; плагин есть только на origin/main (57c742a6b)."
     },
     {
+      "directory": "detail-inspector",
+      "package": "@madarch/plugin-ui-detail-inspector",
+      "componentIds": ["ui.detail-inspector"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop DetailInspector (ccmyxmlsr1 r1), manifest synced (ALX-5526); `ui.detail-inspector` используется в `plugins/page/object/src/edit-actions.tsx` (`EditDialogBody`) и `plugins/page/object/src/object-edit.tsx` (`ObjectEditForm`); необязательный заголовок (внутри sheet), навигация по деталям свойства/записи и форма."
+    },
+    {
       "directory": "diagram-frame",
       "package": "@madarch/plugin-ui-diagram-frame",
       "componentIds": ["ui.diagram-frame"],
@@ -418,6 +437,15 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Disclosure (cfmu9rp1v1 r4), manifest synced; покрывает PropertyDisclosure."
+    },
+    {
+      "directory": "event-feed",
+      "package": "@madarch/plugin-ui-event-feed",
+      "componentIds": ["ui.event-feed"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop EventFeed (cjwuiyxdk0 r1), manifest synced (ALX-5526); `ui.event-feed` используется в `plugins/page/logs/src/events.tsx` (`EventFeedBody`); шапка, уведомления, фильтры и `ui.collection-view` ленты событий."
     },
     {
       "directory": "evidence-panel",
@@ -564,6 +592,24 @@
       "notes": "Живой компонент после снимка; плагин есть на origin/main (в baseline отсутствует)."
     },
     {
+      "directory": "progress-breakdown",
+      "package": "@madarch/plugin-ui-progress-breakdown",
+      "componentIds": ["ui.progress-breakdown"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop ProgressBreakdown (c0abdj68d5 r1), manifest synced (ALX-5526); `ui.progress-breakdown` используется в `plugins/page/automations/src/run-progress.tsx` (`RunCounters`); сегменты счетчиков и ссылки выводятся через `ui.progress-breakdown`."
+    },
+    {
+      "directory": "progress-summary",
+      "package": "@madarch/plugin-ui-progress-summary",
+      "componentIds": ["ui.progress-summary"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop ProgressSummary (coo2j7gc7o r1), manifest synced (ALX-5526); `ui.progress-summary` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`) и `plugins/entity/milestone/src/work-parts.tsx` (`TaskProgress`); `TaskProgress` передаёт прогресс в `ui.progress-summary`."
+    },
+    {
       "directory": "provenance-badge",
       "package": "@madarch/plugin-provenance-badge",
       "componentIds": ["ui.provenance-badge"],
@@ -598,6 +644,15 @@
       "status": "synced_1to1",
       "availability": "ALX-5520",
       "notes": "Doop RecordHeader (ct0ke2nmmp r3), manifest synced (ALX-5520); `ui.record-header` собирает заголовок записи; используется в TitleRegion и ListHeader."
+    },
+    {
+      "directory": "record-inspector",
+      "package": "@madarch/plugin-ui-record-inspector",
+      "componentIds": ["ui.record-inspector"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop RecordInspector (cxcxfifqw0 r1), manifest synced (ALX-5526); `ui.record-inspector` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`); заголовок, факты, прогресс и источник проверяемой записи."
     },
     {
       "directory": "record-summary",
@@ -715,6 +770,24 @@
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
       "notes": "Doop Stack (czr74zo9u3 r2); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
+    },
+    {
+      "directory": "stage-item",
+      "package": "@madarch/plugin-ui-stage-item",
+      "componentIds": ["ui.stage-item"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop StageItem (ck8vnp7zo1 r2), manifest synced (ALX-5526); `ui.stage-item` используется внутри `ui.stage-list`; кнопка этапа с активным состоянием, бейджами done/count и прогрессом."
+    },
+    {
+      "directory": "stage-list",
+      "package": "@madarch/plugin-ui-stage-list",
+      "componentIds": ["ui.stage-list"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop StageList (covb7c1koc r1), manifest synced (ALX-5526); `ui.stage-list` используется в `ui.work-view` и `plugins/entity/milestone/src/work.tsx`; фильтр по этапам, выбор и сброс выбранного этапа."
     },
     {
       "directory": "statement-link",
@@ -861,6 +934,24 @@
       "notes": "Doop ViewTools (c4nq8kljms r1); manifest entry отсутствует (non-blocking follow-up)."
     },
     {
+      "directory": "work-collection",
+      "package": "@madarch/plugin-ui-work-collection",
+      "componentIds": ["ui.work-collection"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop WorkCollection (c7p3atq34d r2), manifest synced (ALX-5526); `ui.work-collection` используется в `plugins/entity/milestone/src/work-parts.tsx` (`TasksList`); обёртка коллекции работ с заголовком."
+    },
+    {
+      "directory": "work-view",
+      "package": "@madarch/plugin-ui-work-view",
+      "componentIds": ["ui.work-view"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop WorkView (cm89ykvkft r7), manifest synced (ALX-5526); `ui.work-view` используется в `plugins/entity/milestone/src/work.tsx` (`WorkBody`); объединяет заголовок, этапы, коллекцию работ и детали."
+    },
+    {
       "directory": "workspace-navigation",
       "package": "@madarch/plugin-ui-workspace-navigation",
       "componentIds": ["ui.workspace-navigation"],
@@ -868,6 +959,15 @@
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
       "notes": "Живой компонент после снимка; плагин есть на origin/main (редактор настроек навигации; не путать с ProjectNavigation из снимка)."
+    },
+    {
+      "directory": "workspace-settings",
+      "package": "@madarch/plugin-ui-workspace-settings",
+      "componentIds": ["ui.workspace-settings"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop WorkspaceSettings (c32uqbmwqa r4), manifest synced (ALX-5526); `ui.workspace-settings` используется в `plugins/page/settings/src/browser.tsx` (`SettingsLayout`); шапка, мобильный индекс разделов и ограничение админ-разделов по `access`."
     }
   ],
   "components": [
@@ -2581,11 +2681,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/run-progress.tsx` (`RunProgressHeader`, `RunCounters`), `plugins/entity/milestone/src/work-parts.tsx` (`TaskProgress`)",
-      "note": "Сводка прогресса; рисуется вручную на страницах/сущностях.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "progress-summary",
+        "package": "@madarch/plugin-ui-progress-summary",
+        "componentId": "ui.progress-summary",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (coo2j7gc7o r1, ALX-5526); `ui.progress-summary` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`) и `plugins/entity/milestone/src/work-parts.tsx` (`TaskProgress`); `TaskProgress` передаёт прогресс в `ui.progress-summary`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "progress-summary",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 89,
@@ -2594,11 +2704,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work-parts.tsx`, `plugins/page/automations/src/workflow.tsx`",
-      "note": "Пункт этапа; отдельного UI Kit-компонента нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "stage-item",
+        "package": "@madarch/plugin-ui-stage-item",
+        "componentId": "ui.stage-item",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ck8vnp7zo1 r2, ALX-5526); `ui.stage-item` используется внутри `ui.stage-list`; кнопка этапа с активным состоянием, бейджами done/count и прогрессом.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "stage-item",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 90,
@@ -2607,11 +2727,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work-parts.tsx`, `plugins/page/automations/src/workflow.tsx`",
-      "note": "Список этапов; отдельного UI Kit-компонента нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "stage-list",
+        "package": "@madarch/plugin-ui-stage-list",
+        "componentId": "ui.stage-list",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (covb7c1koc r1, ALX-5526); `ui.stage-list` используется в `ui.work-view` и `plugins/entity/milestone/src/work.tsx`; фильтр по этапам, выбор и сброс выбранного этапа.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "stage-list",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 91,
@@ -2890,11 +3020,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/run-details.tsx` (`RunDetails` в Sheet), `run-progress.tsx`",
-      "note": "Содержимое Sheet для проверки; собирается в page/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "record-inspector",
+        "package": "@madarch/plugin-ui-record-inspector",
+        "componentId": "ui.record-inspector",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cxcxfifqw0 r1, ALX-5526); `ui.record-inspector` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`); заголовок, факты, прогресс и источник проверяемой записи.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "record-inspector",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 107,
@@ -2903,11 +3043,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/object-edit.tsx`, `edit-field.tsx`",
-      "note": "Навигация по подробностям свойства в Sheet/Dialog; собрана в page/object.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "detail-inspector",
+        "package": "@madarch/plugin-ui-detail-inspector",
+        "componentId": "ui.detail-inspector",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ccmyxmlsr1 r1, ALX-5526); `ui.detail-inspector` используется в `plugins/page/object/src/edit-actions.tsx` (`EditDialogBody`) и `plugins/page/object/src/object-edit.tsx` (`ObjectEditForm`); необязательный заголовок (внутри sheet), навигация по деталям свойства/записи и форма.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "detail-inspector",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 108,
@@ -2916,11 +3066,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/run-progress.tsx`, `run-details.tsx` (`ProgressCard`/`ProgressRow`)",
-      "note": "Пояснение расчёта прогресса; собрано в page/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "progress-breakdown",
+        "package": "@madarch/plugin-ui-progress-breakdown",
+        "componentId": "ui.progress-breakdown",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c0abdj68d5 r1, ALX-5526); `ui.progress-breakdown` используется в `plugins/page/automations/src/run-progress.tsx` (`RunCounters`); сегменты счетчиков и ссылки выводятся через `ui.progress-breakdown`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "progress-breakdown",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 109,
@@ -2952,11 +3112,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work-parts.tsx` + `plugins/page/home/src/browser.tsx` (partial)",
-      "note": "Список работ; собирается в сущности/страницах.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "work-collection",
+        "package": "@madarch/plugin-ui-work-collection",
+        "componentId": "ui.work-collection",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c7p3atq34d r2, ALX-5526); `ui.work-collection` используется в `plugins/entity/milestone/src/work-parts.tsx` (`TasksList`); обёртка коллекции работ с заголовком.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "work-collection",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 111,
@@ -2965,11 +3135,21 @@
       "revision": 7,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work.tsx`, `work-parts.tsx` + `plugins/page/automations/src/workflow.tsx` (partial)",
-      "note": "Вид хода работ; шаблон собран в сущности milestone/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "work-view",
+        "package": "@madarch/plugin-ui-work-view",
+        "componentId": "ui.work-view",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cm89ykvkft r7, ALX-5526); `ui.work-view` используется в `plugins/entity/milestone/src/work.tsx` (`WorkBody`); объединяет заголовок, этапы, коллекцию работ и детали.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "work-view",
+        "status": "synced",
+        "approvedRevision": "7"
+      }
     },
     {
       "index": 112,
@@ -3187,11 +3367,21 @@
       "revision": 4,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/settings/src/browser.tsx`, `personal.tsx`, `admin-space.tsx`, `admin-plugins.tsx`, `sidebar.tsx`",
-      "note": "Настройки пространства; реализованы в page/settings.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "workspace-settings",
+        "package": "@madarch/plugin-ui-workspace-settings",
+        "componentId": "ui.workspace-settings",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c32uqbmwqa r4, ALX-5526); `ui.workspace-settings` используется в `plugins/page/settings/src/browser.tsx` (`SettingsLayout`); шапка, мобильный индекс разделов и ограничение админ-разделов по `access`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "workspace-settings",
+        "status": "synced",
+        "approvedRevision": "4"
+      }
     },
     {
       "index": 126,
@@ -3200,11 +3390,21 @@
       "revision": 5,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/browser.tsx`, `workflow.tsx`, `run-progress.tsx`, `run-details.tsx`",
-      "note": "Системная страница автоматизаций; реализована в page/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "automation-workspace",
+        "package": "@madarch/plugin-ui-automation-workspace",
+        "componentId": "ui.automation-workspace",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c4mo4wfyuz r5, ALX-5526); `ui.automation-workspace` используется в `plugins/page/automations/src/browser.tsx` (`AutomationList`); шапка, вкладки, действия и уведомления рабочего пространства.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "automation-workspace",
+        "status": "synced",
+        "approvedRevision": "5"
+      }
     },
     {
       "index": 127,
@@ -3213,11 +3413,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/logs/src/browser.tsx`, `events.tsx`, `event-row.tsx`",
-      "note": "Лента событий; реализована в page/logs.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "event-feed",
+        "package": "@madarch/plugin-ui-event-feed",
+        "componentId": "ui.event-feed",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cjwuiyxdk0 r1, ALX-5526); `ui.event-feed` используется в `plugins/page/logs/src/events.tsx` (`EventFeedBody`); шапка, уведомления, фильтры и `ui.collection-view` ленты событий.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "event-feed",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 128,

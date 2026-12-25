@@ -66,6 +66,17 @@ import { createFieldHeading, fieldHeadingUi } from "@madarch/plugin-ui-field-hea
 import { createRecordHeader, recordHeaderUi } from "@madarch/plugin-ui-record-header";
 import { createRecordSummary, recordSummaryUi } from "@madarch/plugin-ui-record-summary";
 import { createRecordTrail, recordTrailUi } from "@madarch/plugin-ui-record-trail";
+import { createProgressSummary, progressSummaryUi } from "@madarch/plugin-ui-progress-summary";
+import { createProgressBreakdown, progressBreakdownUi } from "@madarch/plugin-ui-progress-breakdown";
+import { createStageItem, stageItemUi } from "@madarch/plugin-ui-stage-item";
+import { createStageList, stageListUi } from "@madarch/plugin-ui-stage-list";
+import { createWorkView, workViewUi } from "@madarch/plugin-ui-work-view";
+import { createWorkCollection, workCollectionUi } from "@madarch/plugin-ui-work-collection";
+import { createEventFeed, eventFeedUi } from "@madarch/plugin-ui-event-feed";
+import { createRecordInspector, recordInspectorUi } from "@madarch/plugin-ui-record-inspector";
+import { createDetailInspector, detailInspectorUi } from "@madarch/plugin-ui-detail-inspector";
+import { createWorkspaceSettings, workspaceSettingsUi } from "@madarch/plugin-ui-workspace-settings";
+import { createAutomationWorkspace, automationWorkspaceUi } from "@madarch/plugin-ui-automation-workspace";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
 import { createNavigation, navigationUi } from "@madarch/plugin-ui-navigation";
@@ -177,6 +188,17 @@ const UI_ENTRIES = [
   [recordHeaderUi, createRecordHeader],
   [recordSummaryUi, createRecordSummary],
   [recordTrailUi, createRecordTrail],
+  [progressSummaryUi, createProgressSummary],
+  [progressBreakdownUi, createProgressBreakdown],
+  [stageItemUi, createStageItem],
+  [stageListUi, createStageList],
+  [workViewUi, createWorkView],
+  [workCollectionUi, createWorkCollection],
+  [eventFeedUi, createEventFeed],
+  [recordInspectorUi, createRecordInspector],
+  [detailInspectorUi, createDetailInspector],
+  [workspaceSettingsUi, createWorkspaceSettings],
+  [automationWorkspaceUi, createAutomationWorkspace],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
   [checkboxUi, createCheckbox],
@@ -271,6 +293,17 @@ const UI_IDS = new Map<string, string>([
     recordHeaderUi,
     recordSummaryUi,
     recordTrailUi,
+    progressSummaryUi,
+    progressBreakdownUi,
+    stageItemUi,
+    stageListUi,
+    workViewUi,
+    workCollectionUi,
+    eventFeedUi,
+    recordInspectorUi,
+    detailInspectorUi,
+    workspaceSettingsUi,
+    automationWorkspaceUi,
     dropdownMenuUi,
     tooltipUi,
     navigationUi,

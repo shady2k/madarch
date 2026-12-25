@@ -2,8 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactElement } fr
 import {
   type UiButtonProps,
   type UiComponentContext,
-  type UiPageHeaderProps,
   type UiReactComponentProps,
+  type UiWorkspaceSettingsProps,
 } from "@madarch/contract-ui";
 import { WorkspaceNavigationSection } from "./admin-navigation.tsx";
 import { PluginsSection } from "./admin-plugins.tsx";
@@ -20,13 +20,7 @@ import {
 import { PairingForm } from "./pairing.tsx";
 import { PersonalSettings } from "./personal.tsx";
 import { readWorkspacePlugins, type PluginEntry } from "./plugin-model.ts";
-import {
-  sectionHref,
-  SETTINGS_SECTIONS,
-  useSettingsSection,
-  type SettingsSectionId,
-  type SettingsSectionMeta,
-} from "./sections.ts";
+import { sectionHref, SETTINGS_SECTIONS, useSettingsSection, type SettingsSectionId } from "./sections.ts";
 
 interface InFlightEntry<T> {
   readonly signal: AbortSignal;
@@ -274,54 +268,6 @@ function useSettingsSlices(context: UiComponentContext, section: SettingsSection
   return { space, counts, catalogs, plugins, setPlugins, retryCatalogs, invalidateCaches };
 }
 
-function MobileSectionGroup({
-  context,
-  title,
-  items,
-  groupId,
-}: {
-  readonly context: UiComponentContext;
-  readonly title: string;
-  readonly items: readonly SettingsSectionMeta[];
-  readonly groupId: string;
-}): ReactElement {
-  const Card = context.component("ui.card");
-  return (
-    <section className="flex flex-col gap-2" data-settings-mobile-group={groupId}>
-      <h2 className="m-0 px-0.5 text-micro font-semibold uppercase tracking-[0.04em] text-muted">{title}</h2>
-      <Card
-        variant="map"
-        items={items.map((item) => ({
-          id: item.id,
-          icon: item.icon,
-          label: item.label(),
-          description: item.description(),
-          href: sectionHref(item.id),
-        }))}
-      />
-    </section>
-  );
-}
-
-function MobileSectionsIndex({
-  context,
-  adminAllowed,
-}: {
-  readonly context: UiComponentContext;
-  readonly adminAllowed: boolean;
-}): ReactElement {
-  const personal = SETTINGS_SECTIONS.filter((s) => s.group === "personal");
-  const admin = SETTINGS_SECTIONS.filter((s) => s.group === "admin");
-  return (
-    <div className="flex flex-col gap-5" data-testid="settings-mobile-index">
-      <MobileSectionGroup context={context} groupId="personal" title={t("tab-personal")} items={personal} />
-      {adminAllowed ? (
-        <MobileSectionGroup context={context} groupId="admin" title={t("tab-admin")} items={admin} />
-      ) : null}
-    </div>
-  );
-}
-
 function MobileBackLink({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -424,6 +370,17 @@ function SectionContent({
   return <PluginsOrCatalogsView context={context} section={section} slices={slices} onPluginsSaved={onPluginsSaved} />;
 }
 
+function settingsSections() {
+  return SETTINGS_SECTIONS.map((item) => ({
+    id: item.id,
+    label: item.label(),
+    description: item.description(),
+    group: item.group,
+    href: sectionHref(item.id),
+    ...(item.icon ? { icon: item.icon } : {}),
+  }));
+}
+
 function SettingsLayout({
   context,
   headingId,
@@ -437,26 +394,25 @@ function SettingsLayout({
   readonly adminAllowed: boolean;
   readonly sectionBody: ReactElement;
 }): ReactElement {
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const WorkspaceSettings = context.component<UiWorkspaceSettingsProps>("ui.workspace-settings");
+  const sections = settingsSections();
   return (
-    <article className="pref-page min-w-0">
-      <div className="mb-3" id={headingId}>
-        <PageHeader title={t("title")} />
-      </div>
+    <WorkspaceSettings
+      title={t("title")}
+      access={adminAllowed ? "admin" : "user"}
+      sections={sections}
+      showingSection={explicit !== undefined}
+      headingId={headingId}
+    >
       {explicit ? (
         <>
           <MobileBackLink context={context} />
           {sectionBody}
         </>
       ) : (
-        <>
-          <div className="md:hidden">
-            <MobileSectionsIndex context={context} adminAllowed={adminAllowed} />
-          </div>
-          <div className="hidden md:block">{sectionBody}</div>
-        </>
+        sectionBody
       )}
-    </article>
+    </WorkspaceSettings>
   );
 }
 
