@@ -98,6 +98,7 @@ export type {
   UiSheetSide,
 } from "./components.ts";
 
+export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
 export type {
   UiSearchProps,
   UiShellLabels,

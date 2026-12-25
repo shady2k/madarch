@@ -3,11 +3,12 @@ import {
   catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
-  type UiChoiceMenuProps,
   type UiComponentContext,
+  type UiDropdownMenuProps,
   type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
+  type UiTooltipProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, formatAreaCounts, type CatalogEntry } from "./model.ts";
@@ -27,20 +28,20 @@ function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElem
   if (entry.count === undefined) return null;
   const count = String(entry.count);
   const href = entryHref(entry);
+  const label = t("open-count-records", { count: entry.count });
+  const Tooltip = context.component<UiTooltipProps>("ui.tooltip");
   const Button = context.component<UiButtonProps>("ui.button");
-  return href ? (
-    <Button
-      href={href}
-      variant="link"
-      size="content"
-      aria-label={t("open-count-records", { count: entry.count })}
-      title={t("open-count-records", { count: entry.count })}
-      className="tabular-nums"
-    >
+  const control = href ? (
+    <Button href={href} variant="link" size="content" aria-label={label} className="tabular-nums">
       {count}
     </Button>
   ) : (
     <span className="tabular-nums text-secondary">{count}</span>
+  );
+  return (
+    <Tooltip content={label} testId={`catalog-count-${entry.prefix}`}>
+      {control}
+    </Tooltip>
   );
 }
 
@@ -134,7 +135,7 @@ export function CatalogToolbar({
   readonly showServiceFilter: boolean;
 }): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
-  const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const Dropdown = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2.5">
       <Input
@@ -147,13 +148,13 @@ export function CatalogToolbar({
           state.setQuery(event.target.value);
         }}
       />
-      <Choice
+      <Dropdown
         label={t("status-label")}
         labelled
         testId="catalog-status"
         value={state.selected}
-        options={state.statuses.map((value) => ({ value, label: statusLabel(value) }))}
-        onChange={state.pickStatus}
+        items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
+        onSelect={state.pickStatus}
       />
       {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
       <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">

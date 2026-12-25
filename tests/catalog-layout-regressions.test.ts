@@ -24,7 +24,8 @@ import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitch from "../plugins/ui/plugin-switch/src/browser.tsx";
-import ChoiceMenu from "../plugins/ui/choice-menu/src/browser.tsx";
+import DropdownMenu from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import Tooltip from "../plugins/ui/tooltip/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -77,7 +78,8 @@ const WIDGETS = Object.entries({
   "ui.skeleton": SkeletonPlugin,
   "ui.plugin-directory": PluginDirectory,
   "ui.plugin-switch": PluginSwitch,
-  "ui.choice-menu": ChoiceMenu,
+  "ui.dropdown-menu": DropdownMenu,
+  "ui.tooltip": Tooltip,
   "ui.alert": Alert,
   "page.catalog": CatalogView,
 });

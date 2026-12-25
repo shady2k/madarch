@@ -42,6 +42,8 @@ import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plu
 import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
 import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugin-ui-workspace-navigation";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
+import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
+import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
 import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
@@ -131,6 +133,8 @@ const UI_ENTRIES = [
   [textareaUi, createTextarea],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
+  [dropdownMenuUi, createDropdownMenu],
+  [tooltipUi, createTooltip],
   [pluginDirectoryUi, createPluginDirectory],
   [pluginSwitchUi, createPluginSwitch],
   [workspaceNavigationUi, createWorkspaceNavigation],
@@ -201,6 +205,8 @@ const UI_IDS = new Map<string, string>([
     textareaUi,
     formUi,
     choiceMenuUi,
+    dropdownMenuUi,
+    tooltipUi,
     alertUi,
     toastUi,
     pageHeaderUi,

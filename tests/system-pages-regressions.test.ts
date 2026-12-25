@@ -20,6 +20,8 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import DropdownMenuPlugin from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import TooltipPlugin from "../plugins/ui/tooltip/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
@@ -77,6 +79,8 @@ const WIDGETS = Object.entries({
   "ui.space-switcher": SpaceSwitcherPlugin,
   "nav.sidebar": SidebarPlugin,
   "ui.sheet": SheetPlugin,
+  "ui.dropdown-menu": DropdownMenuPlugin,
+  "ui.tooltip": TooltipPlugin,
   "ui.tabs": TabsPlugin,
   "ui.plugin-directory": PluginDirectory,
   "ui.page-header": PageHeaderPlugin,
