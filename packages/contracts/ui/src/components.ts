@@ -30,7 +30,7 @@ export interface UiHtmlProps {
 }
 
 export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
-export type UiButtonSize = "default" | "sm" | "content" | "icon" | "icon-sm";
+export type UiButtonSize = "default" | "sm" | "lg" | "content" | "icon" | "icon-sm";
 
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
@@ -41,6 +41,7 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly disabled?: boolean;
   readonly disabledReason?: string;
   readonly fit?: boolean;
+  readonly fullWidth?: boolean;
   readonly icon?: string;
   readonly iconTone?: "default" | "muted";
   readonly trailing?: unknown;
@@ -123,6 +124,7 @@ export type UiInputType =
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;
+  readonly size?: "default" | "lg";
   readonly name?: string;
   readonly value?: string;
   readonly defaultValue?: string;
