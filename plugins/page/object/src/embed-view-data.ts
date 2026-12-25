@@ -213,10 +213,9 @@ export function useEmbedData(p: EmbedDataArgs) {
   useEffect(() => {
     return subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
       const next = record(payload)?.revision;
-      if (signal.aborted || typeof next !== "string") return;
-      const prev = liveRevision.current;
+      if (signal.aborted || typeof next !== "string" || next === liveRevision.current) return;
       liveRevision.current = next;
-      if (prev !== undefined && next !== prev) reload();
+      reload();
     });
   }, [subscribeEvent, signal, reload]);
   return { query, patch, reload, rememberPosition, ...rows };
