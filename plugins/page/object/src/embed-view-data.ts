@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
   record,
   type ObjectRef,
   type RelationScope,
@@ -202,5 +204,15 @@ export function useEmbedData(p: EmbedDataArgs) {
   const reload = useCallback(() => {
     setQuery((prev) => ({ ...prev, tick: prev.tick + 1 }));
   }, []);
+  const { subscribeEvent, signal } = p.context;
+  useEffect(() => {
+    let revision: string | undefined;
+    return subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
+      const next = record(payload)?.revision;
+      if (signal.aborted || typeof next !== "string" || next === revision) return;
+      revision = next;
+      reload();
+    });
+  }, [subscribeEvent, signal, reload]);
   return { query, patch, reload, rememberPosition, ...rows };
 }
