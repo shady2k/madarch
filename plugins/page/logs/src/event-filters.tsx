@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiDisclosureProps, UiFieldLabelProps, UiInputProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiFieldLabelProps, UiInputProps } from "@madarch/contract-ui";
 import { topicFacets, type EventCatalog } from "./event-row.tsx";
 import type { EventFilters } from "./feed-data.ts";
 import { t } from "./messages.ts";
@@ -82,9 +82,8 @@ export function EventFiltersPanel({
   };
 }) {
   const FilterBar = ctx.component("ui.filter-bar");
-  const Disclosure = ctx.component<UiDisclosureProps>("ui.disclosure");
   return (
-    <Disclosure label={t("filters")}>
+    <>
       <FilterBar
         placeholder={t("search-placeholder")}
         facets={eventFacets(catalog)}
@@ -96,6 +95,6 @@ export function EventFiltersPanel({
         }}
       />
       <MetadataInputs ctx={ctx} filters={feed.filters} onChange={feed.setFilters} />
-    </Disclosure>
+    </>
   );
 }

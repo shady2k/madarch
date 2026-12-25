@@ -4,6 +4,13 @@ import { operationReceipts, type OperationReceipt } from "@madarch/contract-oper
 import { localizedEvent, eventLog } from "@madarch/contract-event-log";
 import type { Plugin } from "@madarch/plugin-api";
 
+const timing = (r: OperationReceipt) => ({
+  ...(r.traceId !== undefined && { traceId: r.traceId }),
+  ...(r.spanId !== undefined && { spanId: r.spanId }),
+  ...(r.parentSpanId !== undefined && { parentSpanId: r.parentSpanId }),
+  ...(r.durationMs !== undefined && { durationMs: r.durationMs }),
+});
+
 const toEvent = (r: OperationReceipt) => ({
   id: r.id,
   workspaceId: r.workspaceId,
@@ -14,6 +21,7 @@ const toEvent = (r: OperationReceipt) => ({
   payload: {
     ...(r.runId && { runId: r.runId }),
     ...(r.automationId && { automationId: r.automationId }),
+    ...timing(r),
     operation: r.operation,
     mode: r.mode,
     args: r.safeArgs,

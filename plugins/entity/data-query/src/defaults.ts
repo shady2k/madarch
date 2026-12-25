@@ -83,6 +83,17 @@ async function maybeEnsureDefaultView(
 ): Promise<void> {
   const invoke = context.scopedInvoke ?? context.invoke;
   if (!invoke) return;
+  const saved = await invoke(
+    "saved-view.list-for-source",
+    { source: { entityKind: schema.kind, id: queryId } },
+    signal,
+  ).catch(() => undefined);
+  if (
+    isRec(saved) &&
+    Array.isArray(saved["views"]) &&
+    saved["views"].some((view: unknown) => isRec(view) && view["isDefault"] === true)
+  )
+    return;
   await invoke(
     "saved-view.save",
     {

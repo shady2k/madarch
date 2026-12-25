@@ -188,7 +188,7 @@ const fmtDay = (lang: string) =>
   new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(REL_EVENT.occurredAt));
 
 function checkLinksAndFilters(el: HTMLElement) {
-  assert.ok(el.querySelector("details:not([open])"));
+  assert.ok(el.querySelector('input[placeholder="Найти событие…"]'));
   assert.ok(el.querySelector('[data-testid="event-row"] a[href="#events/req-1%3A0"]'));
   assert.ok(!el.querySelector('[role="dialog"]'));
 }

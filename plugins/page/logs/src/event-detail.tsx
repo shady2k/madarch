@@ -5,6 +5,9 @@ import {
   objectHrefForOperation,
   record,
   type UiAlertProps,
+  type UiBadgeProps,
+  type UiCopyKeyProps,
+  type UiDefinitionListProps,
   type UiButtonProps,
   type UiCodeFrameProps,
   type UiComponentContext,
@@ -135,13 +138,54 @@ function EventPayload({ context, event }: { context: UiComponentContext; event: 
   const source = JSON.stringify(event, null, 2);
   if (context.hasReactComponent?.("ui.code-frame")) {
     const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-    return <CodeFrame code={source} title={t("technical-json")} language="json" />;
+    return <CodeFrame code={source} language="json" />;
   }
   if (context.hasReactComponent?.("ui.technical-text")) {
     const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
     return <TechnicalText className="max-w-full p-3">{source}</TechnicalText>;
   }
   return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{source}</pre>;
+}
+
+function receiptContext(event: EventItem, payload: Record<string, unknown>) {
+  return {
+    [t("workspace")]: event.workspaceId,
+    actor: event.audit?.actor,
+    via: event.audit?.via,
+    effectivePrincipal: event.audit?.effectivePrincipal,
+    causedBy: event.audit?.causedBy,
+    runId: event.audit?.runId ?? payload.runId,
+    traceId: payload.traceId,
+    spanId: payload.spanId,
+  };
+}
+
+function ReceiptSections({ context, event }: { context: UiComponentContext; event: EventItem }) {
+  const payload = event.topic === "operation.receipt" ? record(event.payload) : undefined;
+  if (!payload) return null;
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const rows = (data: Record<string, unknown>) =>
+    Object.entries(data)
+      .filter(([, value]) => value != null)
+      .map(([id, value]) => ({ id, label: id, value: typeof value === "string" ? value : JSON.stringify(value) }));
+  return (
+    <>
+      <Header title={t("request")} />
+      <List variant="rows" items={rows(record(payload.args) ?? {})} />
+      <Header title={t("context")} />
+      <List variant="rows" items={rows(receiptContext(event, payload))} />
+      <Header title={t("response")} />
+      <List
+        variant="rows"
+        items={rows({
+          outcome: payload.outcome,
+          kind: receiptResponseLabel(event),
+          resultDigest: payload.resultDigest,
+        })}
+      />
+    </>
+  );
 }
 
 function EventCard({
@@ -160,10 +204,16 @@ function EventCard({
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const item = toFeedItem(context, event, names, catalog);
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      <PageHeader title={item.title} description={item.progress ?? item.badge.label} actions={back} />
+      <PageHeader title={item.title} actions={back} />
+      {item.mode && <Badge>{item.mode}</Badge>}
+      {item.duration && <Badge>{item.duration}</Badge>}
+      <CopyKey value={event.id} />
       <EventSummary item={item} response={receiptResponseLabel(event)} />
+      <ReceiptSections context={context} event={event} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
         <EventPayload context={context} event={event} />
@@ -185,6 +235,12 @@ export function EventDetail({
 }) {
   const items = useEvent(context, operation, id);
   const names = useEntityNames(context, items ?? EMPTY, 0);
+  const event = items?.[0];
+  const title = event ? toFeedItem(context, event, names, catalog).title : undefined;
+  const tabKey = context.activeTab?.key;
+  useEffect(() => {
+    if (tabKey && title) context.setPageTitle?.(tabKey, title);
+  }, [context.setPageTitle, tabKey, title]);
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const Button = context.component<UiButtonProps>("ui.button");
@@ -195,7 +251,6 @@ export function EventDetail({
     </Button>
   );
   if (!items) return <Skeleton label={t("loading")} />;
-  const event = items[0];
   if (!event)
     return (
       <>

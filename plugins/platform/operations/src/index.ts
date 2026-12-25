@@ -1,5 +1,5 @@
 import type { Audit, Via } from "@madarch/contract-audit";
-import type { Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { Logger, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import * as O from "@madarch/contract-operations";
 import type { ReceiptSink } from "@madarch/contract-operation-receipt";
 import * as S from "@madarch/operation-scope";
@@ -19,7 +19,11 @@ type Opts = {
   validator?: { compile: (schema: unknown) => (input: unknown) => void; assertInput: (input: unknown) => void };
 };
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void };
-type OpState = A.GenerationState & { receiptSink?: ReceiptSink | undefined; log: Logger };
+type OpState = A.GenerationState & {
+  receiptSink?: ReceiptSink | undefined;
+  log: Logger;
+  tracing: Pick<PluginContext, "withSpan" | "currentSpan">;
+};
 type InvokeCtx = {
   opt: Opts;
   state: OpState;
@@ -27,6 +31,8 @@ type InvokeCtx = {
   client?: boolean;
   via?: Via;
   cause?: Audit["causedBy"];
+  startedAt?: number;
+  span?: ReturnType<NonNullable<PluginContext["currentSpan"]>>;
 };
 const allowedRun = (run: O.RunPrincipal, e: R.CompiledOperation) =>
   e.scope !== "app" && S.canOp(run, e.descriptor.name, e.mode);
@@ -39,7 +45,28 @@ const lookupOp = (ic: InvokeCtx, name: string) => {
   requireReceipt(ic, e.mode);
   return e;
 };
-async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+function traced<T>(ic: InvokeCtx, run: (call: InvokeCtx) => Promise<T>): Promise<T> {
+  const { withSpan, currentSpan } = ic.state.tracing;
+  const operation = () =>
+    withSpan("operations.invoke", () => {
+      const span = currentSpan?.();
+      return run({ ...ic, startedAt: performance.now(), ...(span && { span }) });
+    });
+  if (currentSpan?.()) return operation();
+  return withSpan(`request.${sourceOf(ic)}`, operation);
+}
+function sourceOf(ic: InvokeCtx): Via {
+  if (ic.scope) return ic.scope.binding.audit?.via ?? "automation:event";
+  try {
+    return ic.opt.host.current().via ?? ic.via ?? "system";
+  } catch {
+    return ic.via ?? "system";
+  }
+}
+function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+  return traced(ic, (call) => dispatch(call, name, input, signal));
+}
+async function dispatch(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
   const { opt, scope } = ic;
   const eventId = `op-receipt:${crypto.randomUUID()}`;
   let e: R.CompiledOperation;
@@ -51,9 +78,15 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
     await noteDenied(ic, name, eventId);
     throw error;
   }
-  const watcher = A.watch(opt.host, e.scope, access);
-  A.watchScope(watcher, scope);
+  let watcher: ReturnType<typeof A.watch>;
   try {
+    watcher = A.watch(opt.host, e.scope, access);
+  } catch (error) {
+    await noteDenied(ic, name, eventId);
+    throw error;
+  }
+  try {
+    A.watchScope(watcher, scope);
     return await perform(ic, e, access, input, { eventId, signal, watch: watcher.signal });
   } finally {
     if (scope) watcher.signal.removeEventListener("abort", scope.onRevoked);
@@ -199,7 +232,7 @@ const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operat
   const describe = (ns: Iterable<string>) => discover(opt.host, opt.providerAvailability, state, ns, false, client);
   const ic: InvokeCtx = { opt, state, client, ...(via && { via }) };
   const api: O.Operations = {
-    auditDenied: (name) => noteDenied(ic, name),
+    auditDenied: (name) => traced(ic, (call) => noteDenied(call, name)),
     list: () => describe(state.table.keys()).map((e) => e.name),
     describeAll: () => describe(state.table.keys()),
     describe: (name: string) => describe([name])[0],
@@ -218,7 +251,7 @@ function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
     const host = opt.ruleHost?.(binding);
     const scope = { binding, onRevoked };
     if (!host) {
-      await noteDenied({ opt, state, scope }, name);
+      await traced({ opt, state, scope }, (call) => noteDenied(call, name));
       throw new Error(A.ERR_NOT_FOUND);
     }
     const scoped = S.scopedHost(host, binding, permissions, A.ERR_NOT_FOUND);
@@ -253,6 +286,7 @@ export function createOperations(options: Opts): Plugin {
         table,
         receiptSink,
         log: ctx.log,
+        tracing: ctx,
       };
       A.assertActive(state);
       active?.abort.abort(new Error(A.ERR_STOPPED));

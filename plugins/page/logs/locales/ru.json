@@ -78,5 +78,15 @@
   "outcome-skipped": "Пропущено",
   "outcome-revoked": "Отозвано",
   "outcome-queued": "В очереди",
-  "relation-summary": "{{from}} → {{to}}"
+  "relation-summary": "{{from}} → {{to}}",
+  "mode-read": "Чтение",
+  "mode-write": "Запись",
+  "not-measured": "Не измерено",
+  "request": "Запрос",
+  "context": "Контекст",
+  "response": "Ответ",
+  "workspace": "Пространство",
+  "via-unknown": "Способ запуска не записан",
+  "op-save-view": "Сохранение представления",
+  "op-ensure-defaults": "Инициализация запросов и представлений по умолчанию"
 }

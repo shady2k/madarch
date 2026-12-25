@@ -78,5 +78,15 @@
   "outcome-skipped": "Skipped",
   "outcome-revoked": "Revoked",
   "outcome-queued": "Queued",
-  "relation-summary": "{{from}} → {{to}}"
+  "relation-summary": "{{from}} → {{to}}",
+  "mode-read": "Read",
+  "mode-write": "Write",
+  "not-measured": "Not measured",
+  "request": "Request",
+  "context": "Context",
+  "response": "Response",
+  "workspace": "Workspace",
+  "via-unknown": "Source not recorded",
+  "op-save-view": "Save view",
+  "op-ensure-defaults": "Initialize default queries and views"
 }

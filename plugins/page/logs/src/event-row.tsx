@@ -19,7 +19,8 @@ export type EventItem = {
   occurredAt: string;
   payload?: unknown;
   progress?: unknown;
-  audit?: Pick<Audit, "actor" | "via" | "causedBy" | "runId">;
+  audit?: Audit;
+  workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
 export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
   return (
@@ -56,6 +57,8 @@ const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   local: () => t("actor-local"),
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
+  if (opName === "saved-view.save") return t("op-save-view");
+  if (opName === "data-query.ensure-defaults") return t("op-ensure-defaults");
   const op = ctx.operations.find((o) => o.name === opName);
   return metadataTitle(op?.owner ?? "page.logs", opName, op?.locales);
 }
@@ -168,13 +171,29 @@ function eventOrigin(item: EventItem) {
   return {
     causeId: item.audit?.causedBy?.eventId,
     author: eventActor(item) ?? "",
-    via: item.audit?.via ? viaLabel(item.audit.via) : "",
+    via: item.audit?.via ? viaLabel(item.audit.via) : t("via-unknown"),
   };
+}
+function durationLabel(ms: unknown) {
+  return typeof ms === "number" && Number.isFinite(ms) && ms >= 0
+    ? new Intl.NumberFormat(localization()?.language(), {
+        style: "unit",
+        unit: "millisecond",
+        maximumFractionDigits: 2,
+      }).format(ms)
+    : t("not-measured");
+}
+function operationTiming(item: EventItem) {
+  const payload = item.topic === "operation.receipt" ? record(item.payload) : undefined;
+  const duration = payload && durationLabel(payload.durationMs);
+  const mode = payload?.mode === "read" ? t("mode-read") : payload?.mode === "write" ? t("mode-write") : undefined;
+  return { mode, duration };
 }
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names, catalog?: EventCatalog) {
   const { chunk, runId, counters } = fillProgress(item);
   const title = chunk ? t("fill-progress-title") : entityTitle(ctx, item, names, catalog);
   return {
+    ...operationTiming(item),
     id: `${item.id}-${String(item.seq)}`,
     eventId: item.id,
     runId,

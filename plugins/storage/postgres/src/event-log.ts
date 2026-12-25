@@ -64,6 +64,7 @@ const SEL = `
       WHEN 'technical' THEN state.reading OR e.topic = 'fill.chunk.completed'
       WHEN 'changes' THEN
         (NOT state.reading OR status.result = 'error')
+        AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
           WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'

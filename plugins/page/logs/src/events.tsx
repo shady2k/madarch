@@ -69,7 +69,13 @@ function eventControls(item?: FeedItem) {
   return {
     testId: "event-row",
     href: item.runHref ?? hashHref("events", item.eventId),
-    subtitle: [item.progress ?? item.badge.label, item.tag].filter(Boolean).join(" · "),
+    subtitle: [
+      ...new Set(
+        [item.progress ?? item.mode ?? item.badge.label, item.duration, item.tag].filter(
+          (label) => label && label !== item.title,
+        ),
+      ),
+    ].join(" · "),
   };
 }
 function eventCollection({

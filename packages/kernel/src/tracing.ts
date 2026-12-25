@@ -144,6 +144,7 @@ export function createTracing(telemetry: SpanEnv["telemetry"], intercept?: Bound
   const env: SpanEnv = { storage: new AsyncLocalStorage<SpanContext>(), telemetry };
   const runSpan: RunSpan = <T>(name: string, fn: () => T, meta: Fields = {}): T => executeSpan(env, name, fn, meta);
   return {
+    currentSpan: () => env.storage.getStore(),
     async withSpan<T>(name: string, fn: () => T | Promise<T>, meta?: Fields): Promise<T> {
       return await runSpan(name, fn, meta);
     },
