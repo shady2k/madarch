@@ -65,12 +65,9 @@ export function PairingCommands({
     channel === "cli" ? [`madarch connect${suffix}`] : [`madarch connect-mcp${suffix}`, `madarch mcp${suffix}`];
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="pairing-command-row" data-channel={channel}>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 text-small text-secondary">
-        <span>{t("pairing-workspace-address")}</span>
-        <code className="min-w-0 break-all font-mono text-ink" data-testid="pairing-origin">
-          {origin || "—"}
-        </code>
-      </div>
+      <code className="min-w-0 break-all font-mono text-small text-ink" data-testid="pairing-origin">
+        {origin || "—"}
+      </code>
       {commands.map((command, index) => (
         <CopyCommand
           key={command}
@@ -144,15 +141,17 @@ function PairingCodeField({
 function PairingSubmit({
   context,
   label,
+  className,
 }: {
   readonly context: UiComponentContext;
   readonly label: string;
+  readonly className?: string;
 }): ReactElement {
   const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Actions>
-      <Button type="submit" size="sm" fit className="whitespace-nowrap">
+    <Actions {...(className ? { className } : {})}>
+      <Button type="submit" size="sm" fit className="!h-[var(--control-page)] whitespace-nowrap">
         {label}
       </Button>
     </Actions>
@@ -176,14 +175,15 @@ export function PairingCodeForm({
   const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
   return (
     <Form
+      className="!my-0"
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
       }}
     >
-      <Layout>
+      <Layout className="!grid-cols-1 !items-start !gap-3 min-[561px]:!grid-cols-[minmax(0,1fr)_auto]">
         <PairingCodeField context={context} code={code} error={error} onCode={onCode} />
-        <PairingSubmit context={context} label={t("pairing-continue")} />
+        <PairingSubmit context={context} label={t("pairing-continue")} className="min-[561px]:pt-6" />
       </Layout>
     </Form>
   );
@@ -472,15 +472,17 @@ export function PairingSectionHeader({
   context,
   state,
   channel,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly state: PairingState;
   readonly channel: PairingChannel;
+  readonly headingId: string;
 }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="min-w-0" data-state={state} data-channel={channel}>
-      <PageHeader variant="section" title={t("pairing-title")} description={t("pairing-desc")} />
+      <PageHeader id={headingId} title={t("pairing-title")} description={t("pairing-desc")} />
     </div>
   );
 }
