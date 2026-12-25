@@ -29,6 +29,11 @@ import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
 import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
+import CollectionPagePlugin from "../plugins/ui/collection-page/src/browser.tsx";
+import CollectionTools from "../plugins/ui/collection-tools/src/browser.tsx";
+import CollectionActions from "../plugins/ui/collection-actions/src/browser.tsx";
+import CollectionMessage from "../plugins/ui/collection-message/src/browser.tsx";
+import TypeCatalogPlugin from "../plugins/ui/type-catalog/src/browser.tsx";
 import { createCatalog } from "../plugins/page/catalog/src/index.ts";
 import { createSettings } from "../plugins/page/settings/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -80,6 +85,11 @@ const WIDGETS = Object.entries({
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,
   "ui.alert": AlertPlugin,
+  "ui.collection-page": CollectionPagePlugin,
+  "ui.collection-tools": CollectionTools,
+  "ui.collection-actions": CollectionActions,
+  "ui.collection-message": CollectionMessage,
+  "ui.type-catalog": TypeCatalogPlugin,
   "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {

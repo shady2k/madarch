@@ -1,0 +1,22 @@
+{
+  "name": "@madarch/plugin-ui-collection-entry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-collection-entry",
+    "provides": [
+      {
+        "name": "ui.collection-entry",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

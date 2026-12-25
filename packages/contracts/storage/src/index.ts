@@ -17,7 +17,7 @@ interface EventLogQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
-  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
   readonly outcome?: "success" | "error" | "in-progress" | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;

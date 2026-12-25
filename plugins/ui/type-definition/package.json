@@ -1,0 +1,44 @@
+{
+  "name": "@madarch/plugin-ui-type-definition",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-type-definition",
+    "provides": [
+      {
+        "name": "ui.type-definition",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "ui.record-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.page-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.schema-view",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.inline-content",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.typography",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

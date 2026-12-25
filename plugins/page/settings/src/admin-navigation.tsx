@@ -74,11 +74,17 @@ function usePinnedRaw(scope: UiNavigationPinScope): string {
   return raw;
 }
 
-function NavigationUnavailable({ context }: { readonly context: UiComponentContext }): ReactElement {
+function NavigationUnavailable({
+  context,
+  headingId,
+}: {
+  readonly context: UiComponentContext;
+  readonly headingId: string;
+}): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <section className={SECTION_CLS}>
-      <PageHeader variant="section" title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
+      <PageHeader id={headingId} title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
       <p className="text-small text-muted">{t("navigation-unavailable")}</p>
     </section>
   );
@@ -129,6 +135,7 @@ type EditorProps = {
   readonly workspaceId: string;
   readonly counts?: ReadonlyMap<string, number>;
   readonly onSaved: () => void;
+  readonly headingId: string;
 };
 
 function pinnedViewOptions(
@@ -197,7 +204,7 @@ function NavigationEditor(props: EditorProps): ReactElement {
   const status: UiWorkspaceNavigationStatus | undefined = editor.state.feedback;
   return (
     <section className={SECTION_CLS}>
-      <PageHeader variant="section" title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
+      <PageHeader id={props.headingId} title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
       <Navigation
         pages={editor.options.pages}
         views={editor.options.views}
@@ -228,15 +235,19 @@ export function WorkspaceNavigationSection({
   workspaceId,
   counts,
   onSaved,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly workspaceId?: string;
   readonly counts?: ReadonlyMap<string, number>;
   readonly onSaved: () => void;
+  readonly headingId: string;
 }): ReactElement {
   const snapshot = context.navigation;
   const resolvedWorkspaceId = snapshot?.workspaceId || workspaceId;
-  if (!snapshot || !resolvedWorkspaceId) return <NavigationUnavailable context={context} />;
+  if (!snapshot || !resolvedWorkspaceId) {
+    return <NavigationUnavailable context={context} headingId={headingId} />;
+  }
   return (
     <NavigationEditor
       context={context}
@@ -244,6 +255,7 @@ export function WorkspaceNavigationSection({
       workspaceId={resolvedWorkspaceId}
       counts={counts ?? EMPTY_COUNTS}
       onSaved={onSaved}
+      headingId={headingId}
     />
   );
 }

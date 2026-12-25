@@ -4,7 +4,7 @@ import { localizationAssets, localizationAssetPath } from "@madarch/contract-loc
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import type { Operations } from "@madarch/contract-operations";
-import { auth } from "@madarch/contract-auth";
+import { auth, pairingResolved } from "@madarch/contract-auth";
 import { mcp as mcpToken } from "@madarch/contract-mcp";
 import type { McpRoute } from "./mcp-route.ts";
 import type { OAuthRoute } from "./oauth-route.ts";
@@ -100,7 +100,15 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
 
 function eventsCapability(host: WebHost) {
   return host.eventSubscriptions?.length
-    ? [{ ...platformEvents, extensions: host.eventSubscriptions.map(({ extension }) => extension) }]
+    ? [
+        {
+          ...platformEvents,
+          extensions: [
+            ...host.eventSubscriptions.map(({ extension }) => extension),
+            { slot: "event.subscription", id: pairingResolved.id, eventVersion: pairingResolved.eventVersion },
+          ],
+        },
+      ]
     : [];
 }
 
@@ -125,17 +133,42 @@ async function setupWeb(
   const origin = bindOrigin(host, hostname, host.port);
   const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
   const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
-  const serviceHost = {
-    ...host,
-    eventSource: () => (host.eventSubscriptions?.length ? ctx.get(platformEvents) : undefined),
-  };
+  serveWeb(
+    ctx,
+    host.port,
+    hostname,
+    origin,
+    ui,
+    handler(
+      withEventSource(host, ctx),
+      assets,
+      ops,
+      origin,
+      ui,
+      hasLocalization,
+      route,
+      oauthRoute,
+      () => ctx.get(auth),
+      ctx.withSpan,
+    ),
+  );
+}
+
+const withEventSource = (host: WebHost, ctx: PluginContext): WebHost => ({
+  ...host,
+  eventSource: () => (host.eventSubscriptions?.length ? ctx.get(platformEvents) : undefined),
+});
+
+function serveWeb(
+  ctx: PluginContext,
+  port: number,
+  hostname: string,
+  origin: string,
+  ui: ReturnType<typeof liveAssets>,
+  fetch: ReturnType<typeof handler>,
+) {
   ctx.effect(() => {
-    const server = Bun.serve({
-      port: host.port,
-      hostname,
-      maxRequestBodySize: 1024 * 1024,
-      fetch: handler(serviceHost, assets, ops, origin, ui, hasLocalization, route, oauthRoute, () => ctx.get(auth)),
-    });
+    const server = Bun.serve({ port, hostname, maxRequestBodySize: 1024 * 1024, fetch });
     ctx.log.log("web.listening", { origin });
     return () => {
       ui.close();

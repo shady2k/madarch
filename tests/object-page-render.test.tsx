@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentContext, UiComponentType, UiLayout } from "../packages/contracts/ui/src/index.ts";
 import ObjectPage from "../plugins/page/object/src/browser.tsx";
+import EntityPagePlugin from "../plugins/ui/entity-page/src/browser.tsx";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
 
@@ -56,6 +57,8 @@ function makeStubComponents(missing = new Set<string>()) {
     "ui.copy-key": copyKeyStub,
     "ui.badge": (p: Record<string, unknown>) => createElement("span", null, p.children as ReactElement),
     "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
+    "ui.entity-page": (p: Record<string, unknown>) =>
+      createElement(EntityPagePlugin as never, { context: { props: p } as never, props: p } as never),
   };
   return {
     hasReactComponent: (id: string) => !missing.has(id) && Object.hasOwn(map, id),
