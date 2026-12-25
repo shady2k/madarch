@@ -1057,6 +1057,7 @@
       "name": "@madarch/plugin-page-settings",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-auth": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
@@ -1299,6 +1300,7 @@
       "name": "@madarch/plugin-auth-storage",
       "dependencies": {
         "@madarch/contract-auth": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

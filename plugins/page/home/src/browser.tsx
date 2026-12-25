@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
   readerRole,
   record,
   resolveRole,
@@ -240,7 +242,7 @@ function useHomeData(context: UiComponentContext, config: ReturnType<typeof pars
       if (scoped.signal.aborted || current !== generation) return;
       save({ data: next, running: record(fill)?.running === true });
     }
-    const off = context.subscribeEvent?.("graph.counts.live", "1.0.0", (payload) => {
+    const off = context.subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
       const event = record(payload);
       if (typeof event?.revision !== "string") return;
       live = record(event.counts);

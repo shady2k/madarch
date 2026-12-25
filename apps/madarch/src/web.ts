@@ -3,7 +3,7 @@ import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import { mcp } from "@madarch/contract-mcp";
-import { auth } from "@madarch/contract-auth";
+import { auth, pairingResolved } from "@madarch/contract-auth";
 import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
@@ -31,26 +31,25 @@ function browserSubscriptions(plugins: ReturnType<typeof workspaceUiPlugins>["pl
   );
 }
 
-function workspaceWeb(
-  host: Pick<
-    Host,
-    | "health"
-    | "plugins"
-    | "prebuilt"
-    | "buildSha"
-    | "subscribeAccess"
-    | "subscribePlugins"
-    | "isUiSlotEnabled"
-    | "pairingIdentity"
-    | "ownerScope"
-    | "mcpScope"
-    | "isMcpEnabled"
-    | "eventWorkspace"
-    | "eventSubscriptions"
-  > &
-    ReturnType<typeof pairingOptions>,
-  mcp: boolean,
-) {
+type WorkspaceHost = Pick<
+  Host,
+  | "health"
+  | "plugins"
+  | "prebuilt"
+  | "buildSha"
+  | "subscribeAccess"
+  | "subscribePlugins"
+  | "isUiSlotEnabled"
+  | "pairingIdentity"
+  | "ownerScope"
+  | "mcpScope"
+  | "isMcpEnabled"
+  | "eventWorkspace"
+  | "eventSubscriptions"
+> &
+  ReturnType<typeof pairingOptions>;
+
+function workspaceWeb(host: WorkspaceHost, mcp: boolean) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
     {
@@ -69,15 +68,37 @@ function workspaceWeb(
     true,
     mcp,
   );
-  return { plugins: [...plugins, createI18n(), webPlugin], slots, grants: localizationGrants(grants, mcp) };
+  return {
+    plugins: [...plugins, createI18n(), webPlugin],
+    slots,
+    grants: localizationGrants(grants, mcp, browserSubscriptions(plugins)),
+  };
 }
 
-function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcpEnabled = false) {
+function localizationGrants(
+  grants: ReturnType<typeof workspaceUiPlugins>["grants"],
+  mcpEnabled = false,
+  subscriptions: ReturnType<typeof browserSubscriptions> = [],
+) {
   const mcpTokens = mcpEnabled ? [auth, mcp] : [auth];
   return {
     ...grants,
     i18n: { provide: [localizationAssets] },
-    web: { ...grants.web, read: [...grants.web.read, localizationAssets, platformEvents, ...mcpTokens] },
+    web: {
+      ...grants.web,
+      read: [
+        ...grants.web.read,
+        localizationAssets,
+        {
+          ...platformEvents,
+          extensions: [
+            ...subscriptions.map(({ extension }) => extension),
+            { slot: "event.subscription", id: pairingResolved.id, eventVersion: pairingResolved.eventVersion },
+          ],
+        },
+        ...mcpTokens,
+      ],
+    },
   };
 }
 

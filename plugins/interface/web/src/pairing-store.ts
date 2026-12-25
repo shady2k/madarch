@@ -52,15 +52,18 @@ export function pairingStore(identity: () => Identity | undefined, auth: Auth, s
     start: (adapter: "cli" | "mcp", previous: string, name?: string) =>
       auth.createPairing(signal, {
         adapter,
+        workspaceId,
         ...(previous && { previous }),
         ...(name?.trim() && { name: name.trim() }),
       }),
     approve: (code: string, principalId: string, types: readonly string[], name: string) =>
       auth.approvePairing(code, { principalId, workspaceId, name, actions, types }, signal),
-    reject: (code: string, principalId: string) => auth.rejectPairing(code, principalId, signal),
+    reject: (code: string, principalId: string) => auth.rejectPairing(code, principalId, signal, workspaceId),
     hint: async (code: string) => (await auth.pairingHint?.(code, signal)) ?? "",
     list: () => auth.listTokens(workspaceId, signal),
     revoke: (id: string) => auth.revokeToken(workspaceId, id, signal),
+    decision: (claim: string) => auth.pairingDecision?.(claim, workspaceId, signal),
+    workspaceId,
     claim: claimer(auth, signal, workspaceId),
     authenticate: authenticator(auth, signal, identity, current),
   };
