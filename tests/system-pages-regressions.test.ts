@@ -9,6 +9,7 @@ import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.ts
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
@@ -78,6 +79,9 @@ const WIDGETS = Object.entries({
   "ui.search": SearchPlugin,
   "ui.space-switcher": SpaceSwitcherPlugin,
   "nav.sidebar": SidebarPlugin,
+  "ui.navigation": NavigationUi,
+  "ui.navigation-heading": NavigationUi,
+  "ui.project-navigation": NavigationUi,
   "ui.sheet": SheetPlugin,
   "ui.dropdown-menu": DropdownMenuPlugin,
   "ui.tooltip": TooltipPlugin,

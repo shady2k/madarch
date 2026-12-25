@@ -150,6 +150,13 @@
       "status": "synced"
     },
     {
+      "plugin": "navigation",
+      "doopComponentId": "c7of08xccl",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/navigation",
+      "status": "synced"
+    },
+    {
       "plugin": "page-header",
       "doopComponentId": "c9m2xucyii",
       "approvedRevision": "2",

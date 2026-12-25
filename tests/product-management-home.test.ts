@@ -21,6 +21,7 @@ import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import HomeView from "../plugins/page/home/src/browser.tsx";
 import SidebarNavigation from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import CardComponent from "../plugins/ui/card/src/browser.tsx";
 import SearchComponent from "../plugins/ui/search/src/browser.tsx";
 import SpaceSwitcherComponent from "../plugins/ui/space-switcher/src/browser.tsx";
@@ -80,6 +81,9 @@ const lookupComponent = createComponentLookup(
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.navigation", { render: NavigationUi, framework: "react" }],
+    ["ui.navigation-heading", { render: NavigationUi, framework: "react" }],
+    ["ui.project-navigation", { render: NavigationUi, framework: "react" }],
     ["ui.search", { render: SearchComponent, framework: "react" }],
     ["ui.space-switcher", { render: SpaceSwitcherComponent, framework: "react" }],
     ["nav.sidebar", { render: SidebarNavigation, framework: "react" }],
