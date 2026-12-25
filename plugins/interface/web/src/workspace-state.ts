@@ -1,5 +1,7 @@
+import { parseNavigation } from "@madarch/contract-workspace-state";
+import { record, type UiNavigationSnapshot, type UiTabState } from "@madarch/contract-ui";
+import { invoke } from "./operations-client.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { UiTabState } from "@madarch/contract-ui";
 import { pageAllowed } from "./slot-routes.ts";
 import type { loadSlots } from "./slots.ts";
 import { translateNavPages } from "./translate-operations.ts";
@@ -11,7 +13,8 @@ export { useLegacyObjectNormalize, useShellScroll, useTabScrollSync } from "./wo
 export function useHashState() {
   const [hashState, setHashState] = useState<HashState>(() => parseWorkspaceHash(location.hash));
   const syncHash = useCallback(() => {
-    setHashState(parseWorkspaceHash(location.hash));
+    const rawHash = location.hash;
+    setHashState((prev) => (prev.rawHash === rawHash ? prev : parseWorkspaceHash(rawHash)));
   }, []);
   useEffect(() => {
     window.addEventListener("hashchange", syncHash);
@@ -119,4 +122,35 @@ export function useAllowedPages(
     );
     return translateNavPages(allowed);
   }, [slots, pagesVersion, language, operations, current]);
+}
+
+function parseNavigationSnapshot(raw: unknown): UiNavigationSnapshot | undefined {
+  const value = record(raw);
+  if (typeof value?.workspaceId !== "string" || typeof value.principalId !== "string") return undefined;
+  try {
+    const navigation = value.navigation === null ? null : parseNavigation(value.navigation);
+    return { workspaceId: value.workspaceId, principalId: value.principalId, navigation };
+  } catch {
+    return undefined;
+  }
+}
+
+export function useWorkspaceNavigation(
+  ops: ReturnType<typeof useWorkspaceOperations>,
+): UiNavigationSnapshot | undefined {
+  const { current, operations, signal } = ops;
+  const [result, setResult] = useState<{ signal: AbortSignal; navigation?: UiNavigationSnapshot }>();
+  useEffect(() => {
+    if (!current || !operations.some(({ name }) => name === "workspace.navigation")) return;
+    let active = true;
+    void invoke("workspace.navigation", {}, signal)
+      .then(parseNavigationSnapshot, () => undefined)
+      .then((navigation) => {
+        if (active && !signal.aborted) setResult({ signal, ...(navigation ? { navigation } : {}) });
+      });
+    return () => {
+      active = false;
+    };
+  }, [current, operations, signal]);
+  return current && result?.signal === signal ? result.navigation : undefined;
 }

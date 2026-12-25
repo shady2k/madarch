@@ -1,20 +1,63 @@
 import { t } from "./messages.ts";
 import { countActiveRelations } from "@madarch/entity-runtime";
-import type { OperationSchema } from "@madarch/contract-operations";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
-import {
-  asRecord,
-  assertAllowedKeys,
-  checkEntityId,
-  optEnum,
-  optInt,
-  optString,
-  reqString,
-  type JsonRecord,
-} from "./validators.ts";
-const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
+import { assertAllowedKeys, checkEntityId, optEnum, optString, reqString, type JsonRecord } from "./validators.ts";
+export const ADR_STATUSES = ["proposed", "accepted", "superseded", "deprecated", "rejected"] as const;
 export type AdrStatus = (typeof ADR_STATUSES)[number];
+const FIELDS = [
+  "title",
+  "summary",
+  "body",
+  "tags",
+  "status",
+  "context",
+  "decision",
+  "consequences",
+  "date",
+  "identifier",
+  "outcome",
+  "decision_reason",
+  "decided_at",
+] as const;
+export const ADR_FIELD_KEYS = Object.freeze({
+  identifier: "identifier",
+  title: FIELDS[0],
+  status: "status",
+  context: "context",
+  decision: "decision",
+  consequences: "consequences",
+  date: "date",
+  tags: "tags",
+} as const);
+export const ADR_MATCH_RULES = Object.freeze({
+  statuses: ADR_STATUSES,
+  defaultStatus: "proposed" as AdrStatus,
+  defaultTags: Object.freeze(["adr"] as const),
+  fields: ADR_FIELD_KEYS,
+  frontmatterKinds: Object.freeze(["adr"] as const),
+  pathPattern: /(^|\/)(adrs?|decisions)\/|\badr-\d+/i,
+  idPattern: /(?:^|\/)adr[-_ ]?(\d+)\.(?:md|mdx)$/i,
+  titlePrefixPattern: /^ADR[- ]\d+/i,
+  statusLinePattern: /^\s*\*\*\s*(?:статус|status)\s*:?\s*(?:\*\*)?\s*:?\s*([\p{L}-]+)/iu,
+  statusAliases: Object.freeze<Readonly<Record<string, AdrStatus>>>({
+    accepted: "accepted",
+    принято: "accepted",
+    proposed: "proposed",
+    предложено: "proposed",
+    superseded: "superseded",
+    заменено: "superseded",
+    deprecated: "deprecated",
+    устарело: "deprecated",
+    rejected: "rejected",
+    отклонено: "rejected",
+  }),
+  sectionPatterns: Object.freeze({
+    context: /^(context|контекст|problem|проблема)/i,
+    decision: /^(decision|решение)/i,
+    consequences: /^(consequences|последствия|trade-?offs)/i,
+  }),
+});
 export interface AdrEntity extends EntityBase {
   readonly entityType: "adr";
   readonly status: AdrStatus;
@@ -34,27 +77,18 @@ export interface AdrListInput {
   limit: number;
   offset: number;
 }
-const FIELDS = [
-  "title",
-  "summary",
-  "body",
-  "tags",
-  "status",
-  "context",
-  "decision",
-  "consequences",
-  "date",
-  "identifier",
-  "outcome",
-  "decision_reason",
-  "decided_at",
-] as const;
 const COMPAT_FIELDS = [
   ["identifier", false],
   ["outcome", true],
   ["decision_reason", true],
   ["decided_at", false],
 ] as const;
+const BODY_FIELDS = Object.freeze([
+  Object.freeze({ field: "context", format: "markdown" }),
+  Object.freeze({ field: "decision", format: "markdown" }),
+  Object.freeze({ field: "consequences", format: "markdown" }),
+  Object.freeze({ field: "body", format: "markdown" }),
+]);
 export const ADR_TYPE_RULE = Object.freeze({
   pluginId: "system.entity.adr",
   entityType: "adr",
@@ -63,11 +97,12 @@ export const ADR_TYPE_RULE = Object.freeze({
   owner: "adr",
   prefix: "adr",
   createIdPrefix: "adr-",
+  key: Object.freeze(["identifier"]),
   fields: FIELDS,
   statuses: ADR_STATUSES,
   relationTypes: RELATION_TYPES,
   relations: RELATION_RULES,
-  presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: Object.freeze([]), acceptsBlocks: true }),
+  presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: BODY_FIELDS, acceptsBlocks: true }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 function optCompat(
@@ -81,22 +116,6 @@ function optCompat(
   }
   return out;
 }
-export const listAdrsSchema: OperationSchema = {
-  parse(input: unknown): AdrListInput {
-    const obj = input === undefined ? {} : asRecord(input, "input");
-    assertAllowedKeys(obj, ["status", "identifier", "tag", "limit", "offset"], "input");
-    const status = optEnum(obj, "status", ADR_STATUSES);
-    const identifier = optString(obj, "identifier");
-    const tag = optString(obj, "tag");
-    return {
-      ...(status !== undefined ? { status } : {}),
-      ...(identifier !== undefined ? { identifier } : {}),
-      ...(tag !== undefined ? { tag } : {}),
-      limit: optInt(obj, "limit", 100, 1, 500),
-      offset: optInt(obj, "offset", 0, 0, 100000),
-    };
-  },
-};
 export function createAdr(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): AdrEntity {
   assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId"], "adr");
   const id = checkEntityId(explicitId ?? `adr-${crypto.randomUUID().slice(0, 8)}`);

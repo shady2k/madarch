@@ -2,12 +2,20 @@ import { graph } from "@madarch/contract-graph";
 import type { OperationSpec } from "@madarch/contract-operations";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { defineEntity } from "@madarch/entity-runtime";
+import {
+  dependentsInput,
+  invalidateInput,
+  orphansInput,
+  pageInput,
+  recheckSourceInput,
+} from "./statement.operation-schemas.ts";
 import { schema } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
 import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
+import { recheck } from "./recheck.ts";
 import { publicNode, record, type Access, type Data } from "./sources.ts";
-const base = defineEntity(schema);
+const base = defineEntity({ ...schema, batching: false });
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
 type Handler = (a: Access, i: Data) => Promise<unknown>;
@@ -21,21 +29,33 @@ const query =
     signal.throwIfAborted();
     return fn({ graph: backend, scope: o.resolveScope(context), signal, context, now: o.now ?? now }, record(input));
   };
+const STATEMENT_OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
+  page: ["List statement page", "Страница утверждений"],
+  orphans: ["List orphan statements", "Утверждения без связей"],
+  dependents: ["List dependent statements", "Зависимые утверждения"],
+  invalidate: ["Invalidate statements", "Отзыв утверждений"],
+  "recheck-source": ["Recheck statements from source", "Перепроверка утверждений по источнику"],
+};
 const custom = (
   ctx: PluginContext,
   o: Options,
   s: string,
   fn: Handler,
+  inputSchema: OperationSpec["inputSchema"],
   mode: "read" | "write" = "read",
-): OperationSpec => ({
-  name: `statement.${s}`,
-  description: s,
-  permission: `statement.${mode}`,
-  entityKind: schema.kind,
-  mode,
-  inputSchema: { parse: (v) => record(v ?? {}) },
-  handler: query(ctx, o, fn),
-});
+): OperationSpec => {
+  const [en, ru] = STATEMENT_OP_TITLES[s] ?? [s, s];
+  return {
+    name: `statement.${s}`,
+    description: s,
+    locales: { en: { title: en }, ru: { title: ru } },
+    permission: `statement.${mode}`,
+    entityKind: schema.kind,
+    mode,
+    inputSchema,
+    handler: query(ctx, o, fn),
+  };
+};
 const project = (v: unknown) => publicNode(record(v));
 async function simpleRead(op: OperationSpec, raw: unknown, c: Parameters<OperationSpec["handler"]>[1]) {
   const result = await op.handler(raw, c);
@@ -56,10 +76,11 @@ function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationS
 export function createEntityStatement(o: Options): Plugin {
   const plugin = base.create(o);
   const extra = (ctx: PluginContext) => [
-    custom(ctx, o, "page", page),
-    custom(ctx, o, "orphans", (a, i) => page(a, i, true)),
-    custom(ctx, o, "dependents", dependents),
-    custom(ctx, o, "invalidate-source", invalidate, "write"),
+    custom(ctx, o, "page", page, pageInput),
+    custom(ctx, o, "orphans", (a, i) => page(a, i, true), orphansInput),
+    custom(ctx, o, "dependents", dependents, dependentsInput),
+    custom(ctx, o, "invalidate-source", invalidate, invalidateInput, "write"),
+    custom(ctx, o, "recheck-source", recheck, recheckSourceInput, "write"),
   ];
   const wrap = (ctx: PluginContext, v: unknown) => {
     const p = v as NonNullable<typeof entityStatement.type>;

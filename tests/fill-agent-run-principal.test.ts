@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Ai, AiOpenInput } from "../packages/contracts/ai/src/index.ts";
-import type { FillAgentProducer } from "../packages/contracts/fill/src/index.ts";
+import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import type { OperationContext, Operations, RunPrincipal } from "../packages/contracts/operations/src/index.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
@@ -24,18 +24,22 @@ const makeAi = (capture: (i: AiOpenInput) => void): Ai => ({
     });
   },
 });
-const agentProducer: FillAgentProducer = {
+const agentProducer: FillProducer = {
   id: "agent",
   name: "Agent",
-  mode: "agent",
-  coverage: "full",
-  produces: [],
-  createSession: () =>
-    Promise.resolve({
-      task: { instructions: "g", initialMessage: "{}" },
-      handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
-      finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
-    }),
+  requiresAi: true,
+  coverage: "gaps",
+  produces: "*",
+  run: (_input, ctx) => {
+    if (!ctx.runAgentSession) return Promise.reject(new Error("missing runAgentSession"));
+    return ctx.runAgentSession(() =>
+      Promise.resolve({
+        task: { instructions: "g", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
+        finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
+      }),
+    );
+  },
 };
 const fakeOps: Operations = {
   list: () => ["graph.search"],
@@ -102,4 +106,92 @@ void test("fill.run rejects agent producer before ai.open() when scoped binding 
   };
   assert.equal(opened, 0);
   assert.equal(out.value.status, "failed");
+});
+
+const kindSchemas: Record<string, unknown> = {
+  "repository.schema": { keyEdge: undefined },
+  "directory.schema": { keyEdge: { relationType: "code.directory-repository", target: "repository", optional: true } },
+  "file.schema": { keyEdge: { relationType: "code.file-repository", target: "repository" } },
+  "symbol.schema": { keyEdge: { relationType: "code.symbol-file", target: "file" } },
+};
+const kindOps: Operations = {
+  list: () => [
+    "graph.search",
+    ...Object.keys(kindSchemas),
+    "repository.upsert",
+    "directory.upsert",
+    "file.upsert",
+    "symbol.upsert",
+  ],
+  describe: (name) => {
+    if (name === "graph.search") return { name, owner: "g", description: "s" };
+    const [owner, action] = name.split(".");
+    if (owner && action === "upsert") return { name, owner, entityKind: `code.${owner}`, description: name };
+    return owner && action === "schema" ? { name, owner, description: name } : undefined;
+  },
+  invoke: (name) => Promise.resolve(kindSchemas[name] ?? { items: [] }),
+};
+type CapturedKinds = { inputKinds: readonly string[]; allowed: string[]; schemas: string[] };
+const makeKindRunOp = (onSession: (c: CapturedKinds) => void) => {
+  const producer: FillProducer = {
+    ...agentProducer,
+    run: (_input, ctx) => {
+      if (!ctx.runAgentSession) return Promise.reject(new Error("missing runAgentSession"));
+      return ctx.runAgentSession((args) => {
+        const inputKinds = (args.input as { readonly kinds?: readonly string[] }).kinds ?? [];
+        onSession({
+          inputKinds,
+          allowed: [...args.allowedKinds].sort(),
+          schemas: args.schemas.map(([kind]) => kind).sort(),
+        });
+        return Promise.resolve({
+          task: { instructions: "g", initialMessage: "{}" },
+          handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
+          finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
+        });
+      });
+    },
+  };
+  const svc = createFillService({
+    ops: kindOps,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    now: () => new Date().toISOString(),
+    ai: makeAi(() => undefined),
+    readTools: [{ name: "graph.search", description: "s", mode: "read" }],
+  });
+  const runOp = buildFillProvider(svc).operations.find((o) => o.name === "fill.run");
+  assert.ok(runOp);
+  return runOp;
+};
+void test("ALX-5452: agent session receives single effective kinds set with transitive required owners", async () => {
+  const captured: CapturedKinds[] = [];
+  const runOp = makeKindRunOp((c) => captured.push(c));
+  const ctx: OperationContext = {
+    principal: { id: "local-test" },
+    workspaceId: "ws-1",
+    revision: "1",
+    opaque: {},
+    signal: new AbortController().signal,
+    runPrincipal: makeRp(),
+    scopedInvoke: (n, inp, sg) => kindOps.invoke(n, inp, sg),
+  };
+  const out = (await runOp.handler(
+    { source: { kind: "git-repo", path: "." }, producers: ["agent"], kinds: ["code.symbol"] },
+    ctx,
+  )) as { value: { status: string; problems: unknown[] } };
+  assert.equal(out.value.status, "completed", JSON.stringify(out.value.problems));
+  assert.equal(captured.length, 3);
+  assert.deepEqual(
+    captured.flatMap((c) => c.inputKinds),
+    ["code.repository", "code.file", "code.symbol"],
+  );
+  assert.deepEqual(
+    captured.flatMap((c) => c.allowed),
+    ["code.repository", "code.file", "code.symbol"],
+  );
+  assert.deepEqual(
+    captured.flatMap((c) => c.schemas),
+    ["code.repository", "code.file", "code.symbol"],
+  );
 });

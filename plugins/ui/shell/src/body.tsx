@@ -20,6 +20,12 @@ interface ShellBodyProps {
   readonly children?: unknown;
 }
 
+function resolveSidebarId(activePage: UiShellProps["activePage"], context: UiComponentContext): string {
+  const custom = activePage?.page.nav?.sidebar;
+  if (custom && (!context.hasReactComponent || context.hasReactComponent(custom))) return custom;
+  return "nav.sidebar";
+}
+
 function DesktopNav({
   context,
   labels,
@@ -28,7 +34,7 @@ function DesktopNav({
   activePage,
   collapsed,
 }: ShellBodyProps): ReactElement {
-  const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
+  const Sidebar = context.component<UiSidebarProps>(resolveSidebarId(activePage, context));
   return (
     <aside
       className="app-nav hidden w-[240px] wide:w-[260px] min-h-0 shrink-0 overflow-hidden bg-chrome md:flex"
@@ -59,7 +65,7 @@ function MobileNav({
   onMobileChange,
 }: ShellBodyProps): ReactElement {
   const Sheet = context.component<UiSheetProps>("ui.sheet");
-  const Sidebar = context.component<UiSidebarProps>("nav.sidebar");
+  const Sidebar = context.component<UiSidebarProps>(resolveSidebarId(activePage, context));
   return (
     <Sheet
       open={mobileOpen}
@@ -121,7 +127,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
     <div className="shell-row relative flex min-h-0 flex-1 overflow-hidden">
       <DesktopNav {...props} />
       <MobileNav {...props} />
-      <div className="shell-main flex min-w-0 flex-1 flex-col">
+      <div className="shell-main flex min-h-0 min-w-0 flex-1 flex-col">
         <OpenPageTabs {...tabProps(props)} />
         <div ref={scrollRef} className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
