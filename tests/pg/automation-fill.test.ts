@@ -25,14 +25,39 @@ async function queueFill(ops: Operations) {
     trigger: { topic: "manual" },
     enabled: true,
     operation: "fill.run",
-    input: { source: { kind: "git-repo" }, producers: ["agent"] },
+    input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["agent"] },
   })) as { value: { ruleId: string; revision: string } };
-  const queued = (await ops.invoke("automation.run.start", {
-    id: rule.value.ruleId,
-    revision: rule.value.revision,
-  })) as { value: AutomationRun };
+  const input = { id: rule.value.ruleId, revision: rule.value.revision };
+  await assert.rejects(() => ops.invoke("automation.run.start", { ...input, actor: { id: "forged" }, via: "mcp" }));
+  const queued = (await ops.invoke("automation.run.start", input)) as { value: AutomationRun };
   assert.equal(queued.value.status, "queued");
   return queued.value;
+}
+
+async function verifyManualAudit(ops: Operations, run: AutomationRun) {
+  type AuditView = {
+    actor: { id: string; name: string };
+    via: string;
+    causedBy?: { eventId: string };
+    effectivePrincipal?: unknown;
+  };
+  type Entry = { id: string; summary: string; audit?: AuditView };
+  const list = async (query: object) => (await ops.invoke("events.list", query)) as { items: Entry[] };
+  const {
+    items: [queued],
+  } = await list({ topic: "automation.queued", entityId: run.runId });
+  assert.ok(queued?.audit);
+  assert.equal(queued.audit.actor.name, "Fill");
+  assert.equal(queued.audit.via, "automation:manual");
+  assert.equal(queued.audit.effectivePrincipal, undefined);
+  const id = queued.audit.causedBy?.eventId;
+  assert.ok(id);
+  const {
+    items: [root],
+  } = await list({ id });
+  assert.ok(root?.audit);
+  assert.equal(root.audit.actor.id, "pg-auto-actor");
+  assert.equal(root.audit.via, "web");
 }
 
 function queueUnrelatedEvents(broker: Queue) {
@@ -58,19 +83,24 @@ void test(
         await k.use(queue, queueUnrelatedEvents);
         doc = await seedDoc(k);
         await k.use(operations, async (ops) => {
-          const run = await queueFill(ops);
+          const run = await queueFill(ops.forWeb?.() ?? ops);
+          await verifyManualAudit(ops, run);
           const detail = await waitForRun(ops, run.runId);
           assert.equal(detail.run.status, "completed");
           assert.deepEqual(detail.progress.find((event) => event.kind === "usage")?.value, {
             status: "complete",
             totalTokens: 12,
           });
+          const status = (await ops.invoke("fill.status", { runId: run.runId })) as {
+            report?: { status?: string };
+          };
+          assert.equal(status.report?.status, "completed");
           const { items } = (await ops.invoke("events.list", { topic: "operation.receipt" })) as {
             items: Array<{ payload: Record<string, unknown> }>;
           };
           const writes = items.filter(({ payload }) => payload.runId === run.runId).map(({ payload }) => payload);
           assert.ok(writes.some((item) => item.operation === "fill.run" && item.automationId === run.ruleId));
-          assert.ok(writes.some((item) => item.operation === "service.upsert" && item.outcome === "committed"));
+          assert.ok(writes.some((item) => item.operation === "service.upsert-batch" && item.outcome === "committed"));
         });
       } finally {
         await k.stop();
@@ -108,6 +138,10 @@ void test("PostgreSQL rules react to committed graph events and cron without a m
         await ops.invoke("service.upsert", { name: "Trigger fixture", requestId: "trigger-fixture" });
         const results = await waitForRuleRuns(ops, ids);
         assert.ok(results.every((run) => ids.includes(run.ruleId)));
+        const scheduled = results.find((run) => run.trigger?.kind === "schedule");
+        assert.ok(scheduled?.trigger?.kind === "schedule");
+        assert.equal(scheduled.trigger.timeZone, "UTC");
+        assert.ok(Date.parse(scheduled.startedAt) >= Date.parse(scheduled.trigger.scheduledAt));
         for (const id of ids) {
           const { rule } = (await ops.invoke("automation.rule.get", { id })) as { rule: { revision: string } };
           await ops.invoke("automation.rule.delete", { id, revision: rule.revision });

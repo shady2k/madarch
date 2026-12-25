@@ -1,6 +1,5 @@
 {
-  "about-type": "About type",
-  "about-type-label": "About type: {{name}}",
+  "schema-column-format": "Field type",
   "all-areas": "All areas",
   "area-other": "Other",
   "area-summary": "{{types}} · {{records}}",
@@ -8,6 +7,7 @@
   "close": "Close",
   "empty": "No entity types match the current filter.",
   "fields": "Fields",
+  "load-failed": "Could not load the entity catalog.",
   "no-fields": "No field schema available.",
   "no-relations": "No declared relations.",
   "open-count-records_one": "Open {{count}} record",
@@ -15,11 +15,19 @@
   "open-records": "Open records",
   "record-count_one": "{{count}} record",
   "record-count_other": "{{count}} records",
+  "records": "Records",
   "relations": "Relations",
+  "required-plugin": "Required by the workspace.",
   "search-placeholder": "Find type, field, or relation",
+  "service-types": "Service types",
   "settings": "Settings",
+  "status-active": "Active",
+  "status-all": "All",
+  "status-available": "Available",
+  "status-label": "Status",
   "title": "Entity catalog",
   "type-count_one": "{{count}} type",
   "type-count_other": "{{count}} types",
-  "unavailable": "No entity collections are available in this workspace."
+  "update-failed": "Could not update the type. Refresh the catalog and try again.",
+  "schema-diagram": "Type schema"
 }

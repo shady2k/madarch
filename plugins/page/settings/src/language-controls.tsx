@@ -12,23 +12,35 @@ import { t } from "./messages.ts";
 type Props = {
   readonly context: UiComponentContext;
   readonly saved: string;
-  readonly mode: "single" | "list";
+  readonly mode: "single" | "list" | "zone";
   readonly canEdit: boolean;
   readonly onSaved: () => void;
 };
 
 type Editor = ReturnType<typeof useEditor>;
 
-const languagePatch = (mode: Props["mode"], text: string) =>
-  mode === "single"
-    ? { contentLanguage: text }
-    : {
-        translationLanguages: text
-          .split(",")
-          .map((part) => part.trim())
-          .filter(Boolean),
-      };
+const languagePatch = (mode: Props["mode"], text: string) => {
+  if (mode === "single") return { contentLanguage: text };
+  if (mode === "zone") return { timeZone: text };
+  return {
+    translationLanguages: text
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
+  };
+};
+const labelKey = (mode: Props["mode"]) =>
+  mode === "single" ? "content-language" : mode === "zone" ? "time-zone" : "translation-languages";
+const helpKey = (mode: Props["mode"]) =>
+  mode === "single" ? "content-language-help" : mode === "zone" ? "time-zone-help" : "translation-languages-help";
+const placeholderKey = (mode: Props["mode"]) =>
+  mode === "single" ? "lang-code-placeholder" : mode === "zone" ? "time-zone-example" : "translation-languages-example";
 
+const canSave = (canEdit: boolean, saving: boolean, dirty: boolean) => canEdit && !saving && dirty;
+const saveStatus = (mode: Props["mode"], outcome: string) => {
+  if (mode === "zone") return outcome === "committed" ? t("time-zone-saved") : t("time-zone-save-failed");
+  return outcome === "committed" ? t("lang-saved") : t("lang-save-failed");
+};
 function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(saved);
@@ -41,12 +53,12 @@ function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   };
   const save = async () => {
     const text = input.current?.value ?? draft;
-    if (!canEdit || saving || text === saved) return;
+    if (!canSave(canEdit, saving, text !== saved)) return;
     const patch = languagePatch(mode, text);
     setSaving(true);
     const outcome = await invokeFormWrite(() => context.invoke("workspace.update-settings", patch, context.signal));
     setSaving(false);
-    setStatus(outcome === "committed" ? t("lang-saved") : t("lang-save-failed"));
+    setStatus(saveStatus(mode, outcome));
     if (outcome === "committed") onSaved();
   };
   return { input, draft, status, saving, dirty: draft !== saved, cancel, setDraft, save };
@@ -57,24 +69,23 @@ type FieldProps = { readonly p: Props; readonly helpId: string; readonly state: 
 function LanguageField({ p, helpId, state: s }: FieldProps): ReactElement {
   const Label = p.context.component<UiFieldLabelProps>("ui.field-label");
   const Input = p.context.component<UiInputProps>("ui.input");
-  const single = p.mode === "single";
   return (
     <div className="min-w-0">
       <Label stacked small>
-        {single ? t("content-language") : t("translation-languages")}
+        {t(labelKey(p.mode))}
         <Input
           ref={s.input}
           value={s.draft}
           disabled={!p.canEdit || s.saving}
           aria-describedby={helpId}
-          placeholder={single ? t("lang-code-placeholder") : t("translation-languages-example")}
+          placeholder={t(placeholderKey(p.mode))}
           onChange={(e) => {
             s.setDraft(e.target.value);
           }}
         />
       </Label>
       <p id={helpId} className="m-0 mt-1.5 text-small text-secondary [overflow-wrap:anywhere]">
-        {single ? t("content-language-help") : t("translation-languages-help")}
+        {t(helpKey(p.mode))}
       </p>
     </div>
   );

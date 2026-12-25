@@ -7,15 +7,26 @@ import type {
 import type { Delivery } from "@madarch/contract-queue";
 import type { ScopedOperations } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { CRON, RUN, TRANSLATION_RUN, dispatchTrigger, nextOccurrence, type Broker } from "./triggers.ts";
+import {
+  CRON,
+  DISPATCH,
+  RUN,
+  TRANSLATION_RUN,
+  dispatchTrigger,
+  inputFor,
+  nextOccurrence,
+  type Broker,
+} from "./triggers.ts";
 
+type Result = Pick<AutomationRun, "error" | "summary"> & { readonly status: AutomationOutcome };
+export type ExecutionOutcome = AutomationOutcome | Result;
 export type Execute = (
   rule: AutomationRule,
   run: AutomationRun,
   signal: AbortSignal,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
   scoped: ScopedOperations,
-) => Promise<AutomationOutcome>;
+) => Promise<ExecutionOutcome>;
 export type TranslateEvent = (
   event: Delivery["event"],
   signal: AbortSignal,
@@ -55,41 +66,76 @@ function monitor(
 
 const validRule = (rule: AutomationRule | undefined, run: AutomationRun): rule is AutomationRule =>
   rule?.enabled === true && rule.revision === run.ruleRevision && rule.principalId === run.principalId;
-const inputFor = (rule: AutomationRule, job: Delivery) =>
-  rule.input === undefined && job.event.payload !== null ? job.event.payload : rule.input;
-async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal: AbortSignal, stop: AbortController) {
+function ruleForRun(broker: Broker, run: AutomationRun, signal: AbortSignal) {
+  if (broker.workspaceEnabled?.(run.workspaceId) === false) return undefined;
+  return broker.store.getRule(run.workspaceId, run.ruleId, signal);
+}
+const eventAllowed = (broker: Broker, run: AutomationRun, workspaceId: string): boolean =>
+  run.trigger?.kind !== "event" || !broker.eventAvailable || broker.eventAvailable(run.trigger.topic, workspaceId);
+const errorMessage = (error: unknown): string | undefined => {
+  const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  return message || undefined;
+};
+const normalizeOutcome = (outcome: ExecutionOutcome): Result =>
+  typeof outcome === "string" ? { status: outcome } : outcome;
+const catchOutcome = (error: unknown, stop: AbortController): Result => {
+  if (stop.signal.aborted) return { status: "cancelled" };
+  const message = errorMessage(error);
+  return message ? { status: "failed", error: message } : { status: "failed" };
+};
+async function executeClaim(
+  w: Worker,
+  run: AutomationRun,
+  job: Delivery,
+  signal: AbortSignal,
+  stop: AbortController,
+): Promise<Result> {
   const execute = w.execute;
-  if (!execute) return "skipped";
+  if (!execute) return { status: "skipped" };
   const { store } = w.broker;
   const { workspaceId, runId } = run;
   const life = w.context.signal;
   let sequence = 0;
   try {
-    const rule = await store.getRule(workspaceId, run.ruleId, signal);
-    if (!validRule(rule, run)) return "skipped";
-    if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return "cancelled";
+    const rule = await ruleForRun(w.broker, run, signal);
+    if (!validRule(rule, run) || !eventAllowed(w.broker, run, workspaceId)) return { status: "skipped" };
+    if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return { status: "cancelled" };
     const input = inputFor(rule, job);
-    return await execute(
-      { ...rule, input },
-      run,
-      signal,
-      async (event) => {
-        if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
-          throw new Error("Automation progress was not persisted");
-      },
-      w.scoped,
+    return normalizeOutcome(
+      await execute(
+        { ...rule, input },
+        run,
+        signal,
+        async (event) => {
+          if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
+            throw new Error("Automation progress was not persisted");
+        },
+        w.scoped,
+      ),
     );
-  } catch {
-    return stop.signal.aborted ? "cancelled" : "unknown";
+  } catch (error) {
+    return catchOutcome(error, stop);
   }
 }
 
-function finish({ broker, context }: Worker, run: AutomationRun, status: AutomationOutcome) {
-  return broker.store.finishRun({ ...run, status, finishedAt: new Date().toISOString() }, context.signal);
+function finish({ broker, context }: Worker, run: AutomationRun, outcome: ExecutionOutcome) {
+  const { status, error, summary } = normalizeOutcome(outcome);
+  return broker.store.finishRun(
+    {
+      ...run,
+      status,
+      ...(error !== undefined ? { error } : {}),
+      ...(summary !== undefined ? { summary } : {}),
+      finishedAt: new Date().toISOString(),
+    },
+    context.signal,
+  );
 }
 
 async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal): Promise<void> {
   if (!w.translate) return;
+  const sourceTopic = job.event.sourceTopic;
+  if (w.broker.eventAvailable && (!sourceTopic || !w.broker.eventAvailable(sourceTopic, job.event.workspaceId))) return;
   await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
 }
 
@@ -124,14 +170,19 @@ async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt
 async function consume(w: Worker, job: Delivery, signal: AbortSignal, attempt: number) {
   if (job.subscriptionId === TRANSLATION_RUN && job.event.topic === TRANSLATION_RUN)
     return consumeTranslation(w, job, signal);
-  if (job.subscriptionId !== RUN || job.event.topic !== RUN) return dispatchTrigger(w.broker, job, signal);
+  if ((job.subscriptionId !== RUN && job.subscriptionId !== DISPATCH) || job.event.topic !== RUN) {
+    if (w.broker.workspaceEnabled?.(job.event.workspaceId) !== false) return dispatchTrigger(w.broker, job, signal);
+    return;
+  }
   return consumeRun(w, job, signal, attempt);
 }
 
 function discover(broker: Broker, signal: AbortSignal) {
   let known = new Set<string>();
   return async () => {
-    const rules = await broker.store.schedules("", signal);
+    const rules = (await broker.store.schedules("", signal)).filter(
+      (rule) => broker.workspaceEnabled?.(rule.workspaceId) !== false,
+    );
     const jobs = rules.flatMap((rule) => nextOccurrence(rule, rule.savedAt) ?? []);
     const fresh = jobs.filter(({ event }) => !known.has(JSON.stringify([event.workspaceId, event.id])));
     if (fresh.length) await broker.queue.enqueue(fresh, signal);

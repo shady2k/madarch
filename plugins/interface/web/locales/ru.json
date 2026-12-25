@@ -24,6 +24,9 @@
   "oauth-error-login-required": "Войдите, чтобы продолжить.",
   "oauth-error-title": "Ошибка авторизации",
   "oauth-graph": "Ресурс графа",
+  "owner-login-lead": "Введите секрет владельца этого экземпляра.",
+  "owner-login-unavailable": "Вход владельца не настроен. Обратитесь к администратору сервера.",
+  "owner-login-secret": "Секрет владельца",
   "oauth-login-code": "Код входа",
   "oauth-login-lead": "Введите одноразовый код входа для этого экземпляра.",
   "oauth-login-submit": "Войти",
@@ -32,7 +35,6 @@
   "oauth-request-title": "Запрашиваемый доступ",
   "oauth-types": "Запрашиваемые типы",
   "oauth-workspace": "Рабочее пространство",
-  "operations-browser-and-http-gateway": "Обозреватель операций и HTTP-шлюз",
   "page-unavailable": "Страница недоступна.",
   "title": "Рабочее пространство madarch"
 }

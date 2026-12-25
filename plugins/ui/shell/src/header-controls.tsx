@@ -3,7 +3,7 @@ import { t } from "./messages.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   colorTheme,
-  record,
+  fillTarget,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
@@ -21,7 +21,13 @@ function useSavedTheme(): void {
   }, []);
 }
 
-export function ToolbarActions({
+function RoleSwitcherSlot({ context }: { readonly context: UiComponentContext }): ReactElement | null {
+  if (!context.hasReactComponent?.("ui.reader-role-switcher")) return null;
+  const Switcher = context.component("ui.reader-role-switcher");
+  return <Switcher />;
+}
+
+function UtilityActions({
   context,
   labels,
 }: {
@@ -30,11 +36,9 @@ export function ToolbarActions({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  const LanguageSwitcher = context.component("ui.language-switcher");
   useSavedTheme();
   return (
-    <span className="shell-actions">
-      <FillAction context={context} />
+    <>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -57,37 +61,38 @@ export function ToolbarActions({
       >
         <Icon name="sun-moon" size={16} />
       </Button>
+    </>
+  );
+}
+
+export function ToolbarActions({
+  context,
+  labels,
+}: {
+  readonly context: UiComponentContext;
+  readonly labels: ResolvedShellLabels;
+}): ReactElement {
+  const LanguageSwitcher = context.component("ui.language-switcher");
+  return (
+    <span className="shell-actions">
+      <FillAction context={context} />
+      <UtilityActions context={context} labels={labels} />
+      <RoleSwitcherSlot context={context} />
       <LanguageSwitcher />
     </span>
   );
-}
-
-function startOp(props: Readonly<Record<string, unknown>> | undefined): string | undefined {
-  const value = record(record(record(props?.automations)?.operations)?.run)?.start;
-  return typeof value === "string" ? value : undefined;
-}
-
-function fillTarget(context: UiComponentContext): string | undefined {
-  const available = new Set(context.operations.map(({ name }) => name));
-  const page = (context.pages ?? []).find((entry) =>
-    entry.page.nodes.some((node) => available.has(startOp(node.props) ?? "")),
-  );
-  return page?.href;
 }
 
 function FillAction({ context }: { readonly context: UiComponentContext }): ReactElement | null {
   const href = fillTarget(context);
   if (!href) return null;
   const Icon = context.component<UiIconProps>("ui.icon");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <a
-      href={href}
-      className="inline-flex h-7 items-center gap-1 rounded px-2 bg-action-bg text-action-ink no-underline"
-      aria-label={t("fill-action")}
-    >
+    <Button href={href} size="sm" aria-label={t("fill-action")} className="shell-action-compact">
       <Icon name="play" size={14} />
-      <span className="hidden sm:inline">{t("fill-action")}</span>
-    </a>
+      <span className="shell-action-label">{t("fill-action")}</span>
+    </Button>
   );
 }
 
@@ -144,6 +149,7 @@ export function SearchBox({ context, labels }: SearchBoxProps): ReactElement {
         <Search
           {...searchProps(context)}
           shellSearch
+          commandsOpen={searchOpen}
           label={labels.search}
           placeholder={labels.searchPlaceholder}
           onNavigate={() => {

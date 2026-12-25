@@ -6,28 +6,43 @@ export interface ParsedSection {
   readonly body: string;
 }
 
-export interface ParsedGlossaryTerm {
-  readonly name: string;
-  readonly definition: string;
-  readonly lineStart: number;
-  readonly lineEnd: number;
+export interface MarkdownAdrRules {
+  readonly statuses: readonly string[];
+  readonly defaultStatus: string;
+  readonly defaultTags: readonly string[];
+  readonly fields: {
+    readonly identifier: string;
+    readonly title: string;
+    readonly status: string;
+    readonly context: string;
+    readonly decision: string;
+    readonly consequences: string;
+    readonly date: string;
+    readonly tags: string;
+  };
+  readonly frontmatterKinds: readonly string[];
+  readonly pathPattern: RegExp;
+  readonly idPattern: RegExp;
+  readonly titlePrefixPattern: RegExp;
+  readonly statusLinePattern: RegExp;
+  readonly statusAliases: Readonly<Record<string, string>>;
+  readonly sectionPatterns: {
+    readonly context: RegExp;
+    readonly decision: RegExp;
+    readonly consequences: RegExp;
+  };
 }
 
 export interface ParsedMarkdown {
   readonly frontmatter: Readonly<Record<string, string>>;
+  readonly identifier?: string;
+  readonly status?: string;
   readonly title: string;
   readonly sections: readonly ParsedSection[];
   readonly body: string;
   readonly bodyStartLine: number;
   readonly isAdr: boolean;
-  readonly glossaryTerms: readonly ParsedGlossaryTerm[];
 }
-
-const ADR_PATH_RE = /(^|\/)(adrs?|decisions)\/|\badr-\d+/i;
-const GLOSSARY_PATH_RE = /(^|\/)glossary([./-]|$)/i;
-const GLOSSARY_HEAD_RE = /^(glossary|глоссарий|термины)\b/i;
-const BULLET_TERM_RE = /^[-*]\s+\*\*([^*]+)\*\*\s*(?:[:—–-]\s+)(.+)$/;
-const TABLE_ROW_RE = /^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$/;
 
 function parseFmLine(data: Record<string, string>, trimmed: string): void {
   const colon = trimmed.indexOf(":");
@@ -71,78 +86,81 @@ function parseSections(lines: readonly string[], startIdx: number): ParsedSectio
   });
 }
 
-function parseBulletTerm(trimmed: string, lineNo: number): ParsedGlossaryTerm | null {
-  const hit = BULLET_TERM_RE.exec(trimmed);
-  return hit?.[1] && hit[2]
-    ? { name: hit[1].trim(), definition: hit[2].trim(), lineStart: lineNo, lineEnd: lineNo }
-    : null;
-}
-
-function parseTableTerm(trimmed: string, lineNo: number): ParsedGlossaryTerm | null {
-  const row = TABLE_ROW_RE.exec(trimmed);
-  if (!row?.[1] || !row[2]) return null;
-  const name = row[1].replace(/\*\*/g, "").trim();
-  const definition = row[2].trim();
-  const skip = !name || !definition || /^(term|термин)$/i.test(name) || /^:?-{2,}:?$/.test(name);
-  return skip ? null : { name, definition, lineStart: lineNo, lineEnd: lineNo };
-}
-
-const parseTermLine = (trimmed: string, lineNo: number): ParsedGlossaryTerm | null =>
-  parseBulletTerm(trimmed, lineNo) ?? parseTableTerm(trimmed, lineNo);
-
-function extractLineTerms(lines: readonly string[], startIdx: number, endIdx: number): ParsedGlossaryTerm[] {
-  const out: ParsedGlossaryTerm[] = [];
-  for (let i = startIdx; i < endIdx; i += 1) {
-    const term = parseTermLine((lines[i] ?? "").trim(), i + 1);
-    if (term) out.push(term);
-  }
-  return out;
-}
-
-function headingTerm(section: ParsedSection): ParsedGlossaryTerm | null {
-  if (section.level < 2 || GLOSSARY_HEAD_RE.test(section.heading)) return null;
-  const firstPara = section.body.split(/\n\s*\n/)[0]?.trim() ?? "";
-  if (!firstPara || firstPara.startsWith("|") || firstPara.startsWith("- **")) return null;
-  return { name: section.heading, definition: firstPara, lineStart: section.lineStart, lineEnd: section.lineEnd };
-}
-
-function extractGlossaryTerms(
-  relPath: string,
-  fm: Readonly<Record<string, string>>,
-  lines: readonly string[],
-  bodyStart: number,
-  sections: readonly ParsedSection[],
-): ParsedGlossaryTerm[] {
-  const isDoc = GLOSSARY_PATH_RE.test(relPath) || fm.kind === "glossary" || fm.type === "glossary";
-  const fromHeadings = sections.flatMap((s) => {
-    const hit = headingTerm(s);
-    return hit ? [hit] : [];
-  });
-  const fromDoc = isDoc ? [...extractLineTerms(lines, bodyStart, lines.length), ...fromHeadings] : [];
-  const fromSec = sections
-    .filter((s) => GLOSSARY_HEAD_RE.test(s.heading))
-    .flatMap((s) => extractLineTerms(lines, s.lineStart, s.lineEnd));
-  const seen = new Set<string>();
-  return [...fromDoc, ...fromSec].filter((t) => {
-    const key = t.name.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 function baseTitle(relPath: string): string {
   return (relPath.split("/").pop() ?? relPath).replace(/\.(md|mdx)$/i, "");
 }
 
-export function parseMarkdown(relPath: string, content: string): ParsedMarkdown {
+function adrIdentifier(relPath: string, rules: MarkdownAdrRules): string | undefined {
+  const hit = rules.idPattern.exec(relPath);
+  return hit?.[1] ? `ADR-${hit[1].padStart(4, "0")}` : undefined;
+}
+
+function codeFenceMarker(line: string): string | undefined {
+  return /^\s*(```|~~~)/.exec(line)?.[1];
+}
+
+function statusWord(line: string, rules: MarkdownAdrRules): string | undefined {
+  const word = rules.statusLinePattern.exec(line)?.[1]?.toLowerCase();
+  return word && Object.hasOwn(rules.statusAliases, word) ? rules.statusAliases[word] : undefined;
+}
+
+function parseStatusLine(lines: readonly string[], rules: MarkdownAdrRules): string | undefined {
+  let fence: string | undefined;
+  for (const line of lines) {
+    const marker = codeFenceMarker(line);
+    if (marker) {
+      fence = fence === marker ? undefined : (fence ?? marker);
+      continue;
+    }
+    if (fence) continue;
+    const status = statusWord(line, rules);
+    if (status) return status;
+  }
+  return undefined;
+}
+
+function adrIdentity(
+  frontmatter: Readonly<Record<string, string>>,
+  relPath: string,
+  isAdr: boolean,
+  lines: readonly string[],
+  rules: MarkdownAdrRules,
+): Pick<ParsedMarkdown, "identifier" | "status"> {
+  if (!isAdr) return {};
+  const identifier = frontmatter.identifier ?? adrIdentifier(relPath, rules);
+  const status = frontmatter.status ?? parseStatusLine(lines, rules);
+  return { ...(identifier ? { identifier } : {}), ...(status ? { status } : {}) };
+}
+
+function matchesAdr(
+  frontmatter: Readonly<Record<string, string>>,
+  relPath: string,
+  title: string,
+  rules: MarkdownAdrRules,
+): boolean {
+  const fmKinds = new Set(rules.frontmatterKinds.map((value) => value.toLowerCase()));
+  return (
+    (frontmatter.kind !== undefined && fmKinds.has(frontmatter.kind.toLowerCase())) ||
+    (frontmatter.type !== undefined && fmKinds.has(frontmatter.type.toLowerCase())) ||
+    rules.pathPattern.test(relPath) ||
+    rules.titlePrefixPattern.test(title)
+  );
+}
+
+export function parseMarkdown(relPath: string, content: string, adrRules?: MarkdownAdrRules): ParsedMarkdown {
   const lines = content.split("\n");
   const { data: frontmatter, bodyStart } = parseFrontmatter(lines);
   const sections = parseSections(lines, bodyStart);
   const title = frontmatter.title ?? sections.find((s) => s.level === 1)?.heading ?? baseTitle(relPath);
   const body = lines.slice(bodyStart).join("\n").trim();
-  const isAdr =
-    frontmatter.kind === "adr" || frontmatter.type === "adr" || ADR_PATH_RE.test(relPath) || /^ADR[- ]\d+/i.test(title);
-  const glossaryTerms = extractGlossaryTerms(relPath, frontmatter, lines, bodyStart, sections);
-  return { frontmatter, title, sections, body, bodyStartLine: bodyStart + 1, isAdr, glossaryTerms };
+  const isAdr = adrRules ? matchesAdr(frontmatter, relPath, title, adrRules) : false;
+  return {
+    frontmatter,
+    ...(adrRules ? adrIdentity(frontmatter, relPath, isAdr, lines, adrRules) : {}),
+    title,
+    sections,
+    body,
+    bodyStartLine: bodyStart + 1,
+    isAdr,
+  };
 }

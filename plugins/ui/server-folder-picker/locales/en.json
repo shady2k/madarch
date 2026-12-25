@@ -1,0 +1,17 @@
+{
+  "trigger": "Choose folder…",
+  "title": "Choose a folder on the server",
+  "subtitle": "Open the folder you need and confirm your choice.",
+  "close": "Close",
+  "roots": "Allowed server folders",
+  "loading": "Loading folders…",
+  "empty": "No subfolders here.",
+  "empty-hidden": "Only hidden folders are here.",
+  "up": "Up one level",
+  "show-hidden": "Show hidden",
+  "hide-hidden": "Hide hidden",
+  "git": "Git",
+  "path": "Server path",
+  "cancel": "Cancel",
+  "select": "Choose this folder"
+}

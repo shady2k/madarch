@@ -12,6 +12,7 @@ export const schema = {
   fields: {
     uid: {
       type: "text",
+      technical: true,
     },
     name: {
       type: "text",
@@ -54,7 +55,18 @@ export const schema = {
       "authored",
       "decides",
       "work-executor",
+      "belongsTo",
+      "maintainedBy",
     ],
+    endpoints: {
+      belongsTo: [["account"], ["person"]],
+      maintainedBy: [["account"], ["person"]],
+      authoredBy: [["deployment", "document"], ["person"]],
+    },
+    endpointValues: {
+      belongsTo: { from: { kind: ["user"] } },
+      maintainedBy: { from: { kind: ["bot", "service"] } },
+    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
