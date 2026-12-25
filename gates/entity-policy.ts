@@ -171,6 +171,15 @@ const PLUGIN_MANAGEMENT_SPECS = (ui: string, react: { react: string }) => {
   ] as const;
 };
 
+const inlineContentSpec = (ui: string, react: { react: string }) =>
+  [
+    "plugins/ui/inline-content",
+    "@madarch/plugin-ui-inline-content",
+    "createInlineContent,inlineContentUi",
+    ui,
+    { marked: "16.4.1", ...react },
+  ] as const;
+
 export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
   const react = { react: "19.3.0" };
   const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
@@ -208,13 +217,7 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
     ...COMPOSITE_UI_PLUGINS.filter(([d]) => d !== "inline-content").map(
       ([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const,
     ),
-    [
-      "plugins/ui/inline-content",
-      "@madarch/plugin-ui-inline-content",
-      "createInlineContent,inlineContentUi",
-      ui,
-      { marked: "16.4.1", ...react },
-    ],
+    inlineContentSpec(ui, react),
   ] as const;
 }
 
