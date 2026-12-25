@@ -12,6 +12,7 @@ import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
+import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
@@ -21,6 +22,7 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectoryPlugin from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitchPlugin from "../plugins/ui/plugin-switch/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import StackPlugin from "../plugins/ui/stack/src/browser.tsx";
 import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
@@ -39,6 +41,7 @@ const ADMIN_OPS: readonly OperationDescriptor[] = [
   op("workspace.navigation", "workspace"),
   op("template.state", "product-management"),
   op("marketplace.list", "marketplace"),
+  op("workspace.plugins", "workspace"),
   op("pairing.approve", "auth"),
   op("graph.counts", "graph"),
 ];
@@ -56,6 +59,7 @@ const DATA: Readonly<Record<string, unknown>> = {
   },
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": { sources: [] },
+  "workspace.plugins": { plugins: [] },
   "graph.counts": {},
 };
 
@@ -65,6 +69,7 @@ const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
   "ui.collection-view": CollectionViewPlugin,
+  "ui.definition-list": DefinitionListPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
   "ui.form-actions": FormPlugin,
@@ -78,6 +83,7 @@ const WIDGETS = Object.entries({
   "ui.plugin-directory": PluginDirectoryPlugin,
   "ui.plugin-switch": PluginSwitchPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.stack": StackPlugin,
   "ui.table": TablePlugin,
   "ui.textarea": TextareaPlugin,
   "page.settings": SettingsView,
@@ -104,13 +110,16 @@ async function flush() {
   }
 }
 
-async function mountSettings(onTitle: (key: string, title: string) => void) {
+async function mountSettings(
+  onTitle: (key: string, title: string) => void,
+  invokeOverride?: (name: string) => Promise<unknown>,
+) {
   installLocalization(makeI18n());
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
     WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
   );
-  const invoke = (name: string) => Promise.resolve(DATA[name] ?? {});
+  const invoke = invokeOverride ?? ((name: string) => Promise.resolve(DATA[name] ?? {}));
   const ctx = buildRootContext(
     slots,
     "page.settings",
@@ -158,48 +167,93 @@ function assertPairingHeader(host: HTMLElement): HTMLElement {
 }
 
 function assertPairingSteps(host: HTMLElement): HTMLElement {
-  const steps = [...host.querySelectorAll<HTMLElement>("[data-pairing-step]")];
+  const steps = host.querySelector<HTMLElement>('[data-testid="pairing-steps"]');
+  assert.ok(steps);
+  assert.equal(steps.tagName, "OL");
+  assert.ok(steps.classList.contains("ui-stack-steps"));
+  const items = [...steps.querySelectorAll<HTMLElement>(":scope > li.ui-stack-step")];
+  assert.equal(items.length, 3);
   assert.deepEqual(
-    steps.map((step) => step.getAttribute("data-pairing-step")),
+    items.map((step) => step.querySelector(".ui-stack-step-number")?.textContent.trim()),
     ["01", "02", "03"],
   );
-  for (const step of steps) {
-    assert.ok(step.className.includes("border-b") && step.className.includes("border-line"));
-  }
-  const first = steps[0];
+  for (const step of items) assert.ok(step.querySelector(".ui-stack-step-content"));
+  const first = items[0];
   assert.ok(first);
   return first;
 }
 
-function setupRow(first: HTMLElement, label: string): HTMLElement {
-  const found = [...first.querySelectorAll("span")].find((el) => el.textContent.trim() === label);
-  assert.ok(found);
-  const row = found.parentElement;
-  assert.ok(row);
-  assert.ok(row.className.includes("min-[561px]:grid-cols-[minmax(128px,26%)_minmax(0,1fr)]"));
-  return row;
-}
-
-function assertPairingSetup(section: HTMLElement, first: HTMLElement): void {
-  const channelRow = setupRow(first, "Способ подключения");
-  assert.ok(channelRow.textContent.includes("CLI"));
-  const addressRow = setupRow(first, "Адрес пространства");
+function assertPairingRows(first: HTMLElement): void {
+  const list = first.querySelector<HTMLElement>('dl.ui-definition-list-ruled[data-variant="ruled"]');
+  assert.ok(list);
+  const rows = [...list.querySelectorAll<HTMLElement>(":scope > .ui-definition-row")];
+  assert.equal(rows.length, 2);
+  const channelRow = rows[0];
+  const addressRow = rows[1];
+  assert.ok(channelRow && addressRow);
+  assert.equal(channelRow.getAttribute("data-align"), "center");
+  assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
+  assert.ok(channelRow.querySelector("dd")?.textContent.includes("CLI"));
+  assert.equal(addressRow.getAttribute("data-align"), "start");
+  assert.equal(addressRow.querySelector("dt")?.textContent.trim(), "Адрес пространства");
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin"]'));
   assert.ok(addressRow.querySelector('[data-testid^="pairing-command-"]'));
+}
+
+function assertPairingForm(section: HTMLElement): void {
   const layout = section.querySelector<HTMLElement>(".ui-form-layout");
   assert.ok(layout);
-  assert.ok(layout.className.includes("min-[561px]:!grid-cols-[minmax(0,1fr)_auto]"));
+  assert.equal(layout.getAttribute("data-variant"), "field-action");
+  assert.equal(layout.className.includes("min-[561px]"), false);
+  const form = section.querySelector<HTMLFormElement>("form.ui-form");
+  assert.ok(form?.classList.contains("ui-form-embedded"));
   const field = layout.querySelector<HTMLElement>(".ui-form-field");
   const actions = layout.querySelector<HTMLElement>(".ui-form-actions");
   assert.ok(field && actions);
   assert.equal(field.parentElement, layout);
   assert.equal(actions.parentElement, layout);
-  assert.ok(actions.className.includes("min-[561px]:pt-6"));
   const submit = actions.querySelector<HTMLButtonElement>('button[type="submit"]');
   assert.ok(submit);
   assert.equal(submit.textContent.trim(), "Проверить код");
-  assert.ok(submit.className.includes("!h-[var(--control-page)]"));
+  assert.equal(submit.getAttribute("data-size"), "field");
+  assert.equal(submit.className.includes("!h-[var(--control-page)]"), false);
 }
+
+function assertPairingSetup(section: HTMLElement, first: HTMLElement): void {
+  assertPairingRows(first);
+  assertPairingForm(section);
+}
+
+async function assertLoadingHeading(section: string, title: string, pendingOp: string): Promise<void> {
+  location.hash = `#settings?section=${section}`;
+  const never = new Promise<unknown>(() => undefined);
+  const view = await mountSettings(
+    () => undefined,
+    (name) => (name === pendingOp ? never : Promise.resolve(DATA[name] ?? {})),
+  );
+  try {
+    const container = view.host.querySelector<HTMLElement>(`[data-settings-section="${section}"]`);
+    assert.ok(container);
+    const labelledBy = container.getAttribute("aria-labelledby");
+    assert.ok(labelledBy);
+    const heading = view.host.querySelector<HTMLElement>(`h1[id="${labelledBy}"]`);
+    assert.ok(heading);
+    assert.equal(heading.textContent, title);
+    assert.ok(container.querySelector('[role="status"] .ui-skeleton'));
+  } finally {
+    await view.dispose();
+  }
+}
+
+void test("settings sections keep their accessible heading while cold data loads", async () => {
+  const cases = [
+    ["space", "Пространство", "workspace.current"],
+    ["navigation", "Навигация пространства", "workspace.current"],
+    ["plugins", "Плагины пространства", "workspace.plugins"],
+    ["catalogs", "Каталоги плагинов", "marketplace.list"],
+  ] as const;
+  for (const [section, title, pendingOp] of cases) await assertLoadingHeading(section, title, pendingOp);
+});
 
 void test("pairing settings omit the common heading, promote the section title, and align controls to the mockup", async () => {
   location.hash = "#settings?section=pairing";

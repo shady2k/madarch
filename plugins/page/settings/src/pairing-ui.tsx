@@ -141,17 +141,15 @@ function PairingCodeField({
 function PairingSubmit({
   context,
   label,
-  className,
 }: {
   readonly context: UiComponentContext;
   readonly label: string;
-  readonly className?: string;
 }): ReactElement {
   const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Actions {...(className ? { className } : {})}>
-      <Button type="submit" size="sm" fit className="!h-[var(--control-page)] whitespace-nowrap">
+    <Actions>
+      <Button type="submit" size="field">
         {label}
       </Button>
     </Actions>
@@ -175,15 +173,15 @@ export function PairingCodeForm({
   const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
   return (
     <Form
-      className="!my-0"
+      embedded
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
       }}
     >
-      <Layout className="!grid-cols-1 !items-start !gap-3 min-[561px]:!grid-cols-[minmax(0,1fr)_auto]">
+      <Layout variant="field-action">
         <PairingCodeField context={context} code={code} error={error} onCode={onCode} />
-        <PairingSubmit context={context} label={t("pairing-continue")} className="min-[561px]:pt-6" />
+        <PairingSubmit context={context} label={t("pairing-continue")} />
       </Layout>
     </Form>
   );

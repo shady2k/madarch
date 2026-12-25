@@ -342,6 +342,34 @@ function MobileBackLink({ context }: { readonly context: UiComponentContext }): 
   );
 }
 
+function SectionLoading({
+  context,
+  headingId,
+  title,
+  description,
+  className,
+}: {
+  readonly context: UiComponentContext;
+  readonly headingId: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly className?: string;
+}): ReactElement {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Skeleton = context.component("ui.skeleton");
+  return (
+    <>
+      <PageHeader
+        id={headingId}
+        title={title}
+        {...(description !== undefined ? { description } : {})}
+        {...(className !== undefined ? { className } : {})}
+      />
+      <Skeleton label={t("loading")} />
+    </>
+  );
+}
+
 function SpaceSectionView({
   context,
   space,
@@ -353,8 +381,16 @@ function SpaceSectionView({
   readonly onSaved: () => void;
   readonly headingId: string;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
-  if (!space) return <Skeleton label={t("loading")} />;
+  if (!space)
+    return (
+      <SectionLoading
+        context={context}
+        headingId={headingId}
+        title={t("space")}
+        description={t("admin-scope")}
+        className="mb-2.5"
+      />
+    );
   return (
     <WorkspaceSection
       context={context}
@@ -377,8 +413,16 @@ function NavigationSectionView({
   readonly onSaved: () => void;
   readonly headingId: string;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
-  if (!slices.space || !slices.counts) return <Skeleton label={t("loading")} />;
+  if (!slices.space || !slices.counts)
+    return (
+      <SectionLoading
+        context={context}
+        headingId={headingId}
+        title={t("navigation")}
+        description={t("navigation-desc")}
+        className="mb-2.5"
+      />
+    );
   return (
     <WorkspaceNavigationSection
       context={context}
@@ -403,12 +447,20 @@ function PluginsOrCatalogsView({
   readonly onPluginsSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
   readonly headingId: string;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
   if (section === "plugins") {
-    if (slices.plugins === undefined) return <Skeleton label={t("loading")} />;
+    if (slices.plugins === undefined)
+      return (
+        <SectionLoading
+          context={context}
+          headingId={headingId}
+          title={t("plugins")}
+          description={t("plugins-desc")}
+          className="mb-3"
+        />
+      );
     return <PluginsSection context={context} plugins={slices.plugins} onSaved={onPluginsSaved} headingId={headingId} />;
   }
-  if (!slices.catalogs) return <Skeleton label={t("loading")} />;
+  if (!slices.catalogs) return <SectionLoading context={context} headingId={headingId} title={t("catalogs")} />;
   return (
     <CatalogsAside
       context={context}
