@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { JsonValue, UiComponentContext } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext, UiInlineContentProps, UiStackProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export function safeText(value: JsonValue): string {
@@ -15,7 +15,36 @@ function renderReading(context: UiComponentContext, format: string, source: stri
     const ReadingContent = context.component("ui.reading-content");
     return <ReadingContent source={source} format={format} />;
   }
+  if (context.hasReactComponent?.("ui.inline-content")) {
+    const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
+    return <InlineContent source={source} size="body" as="p" className="whitespace-pre-wrap text-ink" />;
+  }
   return <p className="m-0 whitespace-pre-wrap text-body text-ink">{source}</p>;
+}
+
+function renderMarkdown(
+  context: UiComponentContext,
+  format: string,
+  source: string,
+  title: string | undefined,
+): ReactElement {
+  const reading = renderReading(context, format, source);
+  if (!title || (context.hasReactComponent && !context.hasReactComponent("ui.page-header"))) return reading;
+  const PageHeader = context.component("ui.page-header");
+  const Stack = context.hasReactComponent?.("ui.stack") ? context.component<UiStackProps>("ui.stack") : undefined;
+  if (Stack)
+    return (
+      <Stack gap={1.5}>
+        <PageHeader variant="section" title={title} />
+        {reading}
+      </Stack>
+    );
+  return (
+    <section className="flex flex-col gap-1.5">
+      <PageHeader variant="section" title={title} />
+      {reading}
+    </section>
+  );
 }
 
 function checkComponent(
@@ -59,5 +88,6 @@ export function FormatValue({
     const SequenceView = context.component("ui.sequence-view");
     return <SequenceView source={source} />;
   }
+  if (format === "markdown") return renderMarkdown(context, format, source, title);
   return renderReading(context, format, source);
 }

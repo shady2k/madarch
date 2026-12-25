@@ -9,7 +9,12 @@ import {
 } from "@madarch/contract-ui";
 
 const INPUT_CLASS =
-  "ui-input h-[var(--control-page)] w-full rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 text-small text-ink outline-none placeholder:text-muted placeholder:opacity-100 aria-invalid:border-ink aria-invalid:ring-2 aria-invalid:ring-ink/30 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-50";
+  "ui-input w-full rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 text-ink outline-none placeholder:text-muted placeholder:opacity-100 aria-invalid:border-[var(--facet-risk)] aria-invalid:ring-2 aria-invalid:ring-[var(--facet-risk-line)] focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-50";
+
+const INPUT_SIZE_CLASS = {
+  default: "h-[var(--control-page)] text-small",
+  lg: "h-12 text-[16px]",
+} as const;
 
 interface NativeInputState {
   readonly type: UiInputType;
@@ -28,7 +33,7 @@ export default function InputPlugin({ context, props }: UiReactComponentProps<Ui
   const shellSearch = Boolean(raw.shellSearch);
   const disabled = Boolean(raw.disabled);
   const readOnly = Boolean(raw.readOnly);
-  const { shellSearch: _ss, className, ref: _ref, id, ...rest } = raw;
+  const { size = "default", shellSearch: _ss, className, ref: _ref, id, ...rest } = raw;
   void [_ss, _ref];
 
   return (
@@ -37,11 +42,16 @@ export default function InputPlugin({ context, props }: UiReactComponentProps<Ui
       id={id ?? fallbackId}
       type={type}
       data-type={type}
+      data-size={size}
       data-shell-search={String(shellSearch)}
       data-disabled={String(disabled)}
       data-read-only={String(readOnly)}
       data-aria-invalid={String(invalid)}
-      className={cn(INPUT_CLASS, shellSearch && "shell-search-input h-[34px] rounded-[var(--radius-card)]", className)}
+      className={cn(
+        type === "checkbox" ? "size-4 accent-ink" : cn(INPUT_CLASS, INPUT_SIZE_CLASS[size]),
+        shellSearch && "shell-search-input h-[34px] rounded-[var(--radius-card)]",
+        className,
+      )}
       {...(rest as InputHTMLAttributes<HTMLInputElement>)}
     />
   );

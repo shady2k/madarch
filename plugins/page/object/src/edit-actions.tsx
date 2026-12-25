@@ -1,5 +1,13 @@
 import type { ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
+import {
+  catalogTypeLocation,
+  type UiActionBindingProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiDialogProps,
+  type UiIconProps,
+  type UiPageHeaderProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
 import { ObjectEditForm } from "./object-edit.tsx";
@@ -18,6 +26,103 @@ export interface ObjectEditActions {
   readonly onChanged: () => void;
 }
 
+function EditDialogBody({
+  context,
+  actions,
+}: {
+  readonly context: UiComponentContext;
+  readonly actions: ObjectEditActions;
+}): ReactElement {
+  const Section = context.component<UiPageHeaderProps>("ui.page-header");
+  const { loaded, onCloseEdit, onChanged } = actions;
+  const finish = () => {
+    onCloseEdit();
+    onChanged();
+  };
+  const lang = loaded.translation.targetLang ?? "";
+  return (
+    <div className="flex flex-col gap-4">
+      {actions.canEditObject ? (
+        <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} plain />
+      ) : null}
+      {actions.canWriteTranslation ? (
+        <>
+          {actions.canEditObject ? <Section variant="section" title={t("edit-translation", { lang })} /> : null}
+          <TranslationEditForm context={context} loaded={loaded} onSaved={finish} plain />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function EditDialog({
+  context,
+  actions,
+}: {
+  readonly context: UiComponentContext;
+  readonly actions: ObjectEditActions;
+}): ReactElement | null {
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const lang = actions.loaded.translation.targetLang ?? "";
+  const title = actions.canEditObject ? t("edit-object") : t("edit-translation", { lang });
+  const trigger = (
+    <Button type="button" variant="outline" size="sm" fit>
+      {t("edit")}
+    </Button>
+  );
+  return (
+    <Dialog
+      title={title}
+      closeLabel={t("close")}
+      trigger={trigger}
+      open={actions.editing}
+      onOpenChange={(open: boolean) => {
+        if (open) actions.onToggleEdit();
+        else actions.onCloseEdit();
+      }}
+      size="wide"
+    >
+      <EditDialogBody context={context} actions={actions} />
+    </Dialog>
+  );
+}
+
+function AboutTypeAction({
+  context,
+  href,
+}: {
+  readonly context: UiComponentContext;
+  readonly href: string;
+}): ReactElement {
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const label = (
+    <>
+      <Icon name="info" size={16} />
+      {t("about-type")}
+    </>
+  );
+  if (context.hasReactComponent?.("ui.action-binding") === true) {
+    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
+    return <ActionBinding href={href} variant="ghost" size="sm" label={label} />;
+  }
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="ghost" size="sm">
+      {label}
+    </Button>
+  );
+}
+
+function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const href = returnHref(context);
+  if (context.hasReactComponent?.("ui.action-binding") === true) {
+    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
+    return <ActionBinding href={href} variant="link" size="sm" label={t("back-to-list")} />;
+  }
+  return <a href={href}>{t("back-to-list")}</a>;
+}
+
 export function TitleActions({
   context,
   actions,
@@ -25,15 +130,12 @@ export function TitleActions({
   readonly context: UiComponentContext;
   readonly actions?: ObjectEditActions;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
+  const catalog = actions ? catalogTypeLocation(context.pages, actions.loaded.binding.listOperation) : undefined;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {actions?.canEdit ? (
-        <Button type="button" variant="outline" size="sm" fit onClick={actions.onToggleEdit}>
-          {actions.editing ? t("close-edit") : t("edit")}
-        </Button>
-      ) : null}
-      <a href={returnHref(context)}>{t("back-to-list")}</a>
+      {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
+      {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
+      <BackToListAction context={context} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 {
   "commit": "Commit:",
   "source": "Source:",
-  "unknown": "unknown",
+  "unknown-value": "unknown",
   "verified": "Verified:"
 }

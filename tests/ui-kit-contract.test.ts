@@ -9,6 +9,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { AreaMenu } from "../plugins/page/catalog/src/parts.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -20,6 +21,9 @@ const lookup = createComponentLookup(
     ["ui.button", { render: ButtonPlugin as UiReactComponent, framework: "react" }],
     ["ui.card", { render: CardPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
+    ["ui.navigation", { render: NavigationUi, framework: "react" }],
+    ["ui.navigation-heading", { render: NavigationUi, framework: "react" }],
+    ["ui.project-navigation", { render: NavigationUi, framework: "react" }],
   ]),
 );
 

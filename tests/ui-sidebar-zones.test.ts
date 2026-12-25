@@ -5,6 +5,7 @@ import type { OperationDescriptor } from "../packages/contracts/operations/src/i
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
@@ -40,6 +41,20 @@ const OPS: OperationDescriptor[] = [
   { name: "events.list", owner: "events", description: "Events" },
   { name: "automation.rule.list", owner: "auto", description: "Automations" },
   { name: "graph.counts", owner: "graph", description: "Counts" },
+  {
+    name: "fixture-query.list",
+    owner: "fixture-query",
+    description: "Queries",
+    entityKind: "fixture.query",
+    collection: { space: "Internal", label: "Queries", columns: ["title"] },
+  },
+  {
+    name: "fixture-query.rows",
+    owner: "fixture-query",
+    description: "Rows",
+    entityKind: "fixture.query",
+    objectRole: "rows",
+  },
 ];
 
 const PAGES: NonNullable<UiComponentContext["pages"]> = [
@@ -111,6 +126,9 @@ function makeSlots() {
     { ...react, url: "/ui/5.js", componentId: "ui.search", render: SearchPlugin },
     { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/navigation.js", componentId: "ui.navigation", render: NavigationUi },
+    { ...react, url: "/ui/navigation-heading.js", componentId: "ui.navigation-heading", render: NavigationUi },
+    { ...react, url: "/ui/project-navigation.js", componentId: "ui.project-navigation", render: NavigationUi },
     { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: SheetPlugin },
     { ...react, url: "/ui/9.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
   ]);
@@ -149,6 +167,16 @@ function assertZones(sidebar: Element | null): void {
   );
 }
 
+function invokeSidebarFixture(op: string) {
+  return Promise.resolve(
+    op === "graph.counts"
+      ? { "task.list": 2, "service.list": 1 }
+      : {
+          items: ["task.list", "service.list"].map((name) => ({ id: name, sourceOperation: name })),
+        },
+  );
+}
+
 void test("shell desktop and mobile nav lock outer scroll and pin all 6 sidebar links around scrollable groups", async () => {
   const slots = makeSlots();
   let el: HTMLElement | undefined;
@@ -156,7 +184,7 @@ void test("shell desktop and mobile nav lock outer scroll and pin all 6 sidebar 
     el = await slots.renderComponent(
       { componentId: "ui.shell", instanceId: "sh-zones" },
       OPS,
-      () => Promise.resolve({}),
+      invokeSidebarFixture,
       new AbortController().signal,
       { pages: PAGES },
     );

@@ -46,6 +46,7 @@ export const schema = {
     endpoints: {
       deploysRelease: [["deployment"], ["release"]],
       deploysCommit: [["deployment"], ["commit"]],
+      authoredBy: [["deployment"], ["person"]],
     },
     in: ["authored", "owns", "executes", "partOf", "contains", "describes", "documents"],
   },

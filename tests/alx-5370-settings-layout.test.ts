@@ -1,22 +1,32 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
+import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
+import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import PluginDirectoryPlugin from "../plugins/ui/plugin-directory/src/browser.tsx";
+import PluginSwitchPlugin from "../plugins/ui/plugin-switch/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
+import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
+import SettingsSidebar from "../plugins/page/settings/src/sidebar.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,13 +36,17 @@ const { createRoot } = __modules["react-dom/client"] as {
 };
 
 const op = (name: string, owner: string): OperationDescriptor => ({ name, owner, description: name });
-const OPS = [
+const ADMIN_OPS: readonly OperationDescriptor[] = [
   op("workspace.current", "workspace"),
   op("workspace.update-settings", "workspace"),
+  op("workspace.navigation", "workspace"),
   op("template.state", "product-management"),
   op("marketplace.list", "marketplace"),
   op("pairing.approve", "auth"),
+  op("graph.counts", "graph"),
 ];
+const NON_ADMIN_OPS: readonly OperationDescriptor[] = [op("workspace.current", "workspace")];
+
 const DATA: Readonly<Record<string, unknown>> = {
   "workspace.current": {
     workspace: {
@@ -41,26 +55,42 @@ const DATA: Readonly<Record<string, unknown>> = {
       template: "product-management",
       contentLanguage: "en",
       translationLanguages: ["en"],
+      plugins: [],
     },
   },
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": {
-    plugins: [{ id: "system.entity.adr", title: "ADRs", category: "entity" }],
     sources: [{ id: "team", label: "Team", url: "https://catalog.example/team" }],
   },
+  "graph.counts": {},
 };
+
 const WIDGETS = Object.entries({
+  "ui.alert": AlertPlugin,
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
+  "ui.collection-view": CollectionViewPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
+  "ui.form-actions": FormPlugin,
+  "ui.form-layout": FormPlugin,
+  "ui.form-field": FormPlugin,
+  "ui.filter-bar": FilterBarPlugin,
   "ui.form": FormPlugin,
+  "ui.icon": IconPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
+  "ui.plugin-directory": PluginDirectoryPlugin,
+  "ui.plugin-switch": PluginSwitchPlugin,
   "ui.skeleton": SkeletonPlugin,
-  "ui.tabs": TabsPlugin,
+  "ui.table": TablePlugin,
   "ui.textarea": TextareaPlugin,
   "page.settings": SettingsView,
+  "page.settings.sidebar": SettingsSidebar,
+  "ui.navigation": NavigationUi,
+  "ui.navigation-heading": NavigationUi,
+  "ui.project-navigation": NavigationUi,
 });
 
 function makeI18n(): Localization {
@@ -76,116 +106,430 @@ function makeI18n(): Localization {
   };
 }
 
-async function mountAdmin() {
+async function flush() {
+  for (let i = 0; i < 6; i += 1) {
+    await SharedReact.act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+function buildMountedContext(
+  componentId: string,
+  ops: readonly OperationDescriptor[],
+  invoke?: (name: string, input: unknown) => Promise<unknown>,
+) {
   installLocalization(makeI18n());
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
-    WIDGETS.map(([componentId, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId, render })),
+    WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
   );
-  const invoke = (name: string) => Promise.resolve(DATA[name] ?? {});
+  const runInvoke = invoke ?? ((name: string) => Promise.resolve(DATA[name] ?? {}));
   const extra = { route: ["settings"], pages: [], reload: () => undefined };
   const ctx = buildRootContext(
     slots,
-    "page.settings",
-    { operations: OPS, signal: new AbortController().signal },
-    invoke,
+    componentId,
+    { operations: ops, signal: new AbortController().signal },
+    runInvoke,
     extra,
   );
+  return { slots, ctx };
+}
+
+async function mountComponent(
+  componentId: string,
+  ops: readonly OperationDescriptor[],
+  invoke?: (name: string, input: unknown) => Promise<unknown>,
+) {
+  const { slots, ctx } = buildMountedContext(componentId, ops, invoke);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  await SharedReact.act(async () => {
-    root.render(
-      SharedReact.createElement(
-        UiRuntimeContext.Provider,
-        { value: ctx },
-        SharedReact.createElement(slots.component("page.settings"), { context: ctx }),
-      ),
+  const renderWith = async (nextCtx: typeof ctx) => {
+    const view = SharedReact.createElement(
+      UiRuntimeContext.Provider,
+      { value: nextCtx },
+      SharedReact.createElement(slots.component(componentId), { context: nextCtx }),
     );
-    await new Promise((r) => setTimeout(r, 15));
-  });
-  const stop = async () => {
     await SharedReact.act(() => {
-      root.unmount();
+      root.render(view);
     });
-    host.remove();
-    installLocalization(undefined);
+    await flush();
   };
-  return { host, stop };
+  await renderWith(ctx);
+  return {
+    host,
+    slots,
+    ctx,
+    renderWith,
+    text: () => host.textContent,
+    dispose: async () => {
+      await SharedReact.act(() => {
+        root.unmount();
+      });
+      host.remove();
+    },
+  };
 }
 
-function sectionByTitle(host: HTMLElement, title: string): HTMLElement {
-  const found = [...host.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent.trim() === title);
-  assert.ok(found, `missing section ${title}`);
-  return found;
-}
-
-void test("admin settings render in one ordered column", async () => {
-  location.hash = "#settings?tab=admin";
-  const view = await mountAdmin();
+void test("settings sidebar replaces left menu with back link, personal and admin groups", async () => {
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings.sidebar", ADMIN_OPS);
   try {
-    const panel = view.host.querySelector<HTMLElement>('[role="tabpanel"]');
-    assert.ok(panel);
-    assert.ok(!panel.className.includes("grid-cols") && !panel.querySelector(".contents"));
-    const headings = [...view.host.querySelectorAll("h2")].map((h) => h.textContent.trim());
-    assert.deepEqual(headings, [
-      "Пространство",
-      "Языки",
-      "Подключение CLI / MCP",
-      "Плагины сущностей",
-      "Каталоги плагинов",
-    ]);
-  } finally {
-    location.hash = "";
-    await view.stop();
-  }
-});
-
-void test("pairing section has a title, a visible field label and a compact button", async () => {
-  location.hash = "#settings?tab=admin";
-  const view = await mountAdmin();
-  try {
-    const section = sectionByTitle(view.host, "Подключение CLI / MCP");
-    assert.equal(section.querySelector("h2")?.textContent.trim(), "Подключение CLI / MCP");
-    assert.equal(section.querySelector("label")?.textContent.trim(), "Код подключения из терминала");
-    const buttons = [...section.querySelectorAll("button")].map((b) => b.textContent.trim());
-    assert.deepEqual(buttons, ["Подтвердить"]);
-    assert.ok(section.querySelector("input")?.getAttribute("aria-describedby") === null);
-  } finally {
-    location.hash = "";
-    await view.stop();
-  }
-});
-
-void test("language hints are plain text and save/cancel appear only for a dirty field", async () => {
-  location.hash = "#settings?tab=admin";
-  const view = await mountAdmin();
-  try {
-    const lang = sectionByTitle(view.host, "Языки");
-    const forms = [...lang.querySelectorAll("form")];
-    assert.equal(forms.length, 2);
-    for (const form of forms) {
-      assert.equal(form.querySelector(".ui-badge"), null);
-      assert.equal(form.querySelector("p[id]")?.tagName, "P");
-      assert.equal(form.querySelectorAll("button").length, 0);
-    }
-    const first = forms[0];
-    assert.ok(first);
-    const input = first.querySelector("input");
-    assert.ok(input instanceof HTMLInputElement);
-    input.focus();
-    await SharedReact.act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "ru");
-      input.dispatchEvent(new Event("keyup", { bubbles: true }));
-    });
-    const buttons = [...first.querySelectorAll("button")];
-    assert.deepEqual(
-      buttons.map((b) => b.textContent.trim()),
-      ["Сохранить", "Отменить"],
+    const back = view.host.querySelector<HTMLAnchorElement>(`[data-testid="settings-back-to-space"]`);
+    assert.ok(back);
+    assert.equal(back.getAttribute("href"), "#");
+    assert.equal(back.textContent.trim(), "Назад к пространству");
+    const personal = [...view.host.querySelectorAll(`[data-settings-group="personal"] [data-settings-nav]`)].map((el) =>
+      el.textContent.trim(),
     );
-    assert.equal(buttons[0]?.parentElement, buttons[1]?.parentElement);
-    assert.equal(forms[1]?.querySelectorAll("button").length, 0);
+    const admin = [...view.host.querySelectorAll(`[data-settings-group="admin"] [data-settings-nav]`)].map((el) =>
+      el.textContent.trim(),
+    );
+    assert.deepEqual(personal, ["Интерфейс"]);
+    assert.deepEqual(admin, ["Пространство", "Навигация", "Подключение", "Плагины", "Каталоги плагинов"]);
+    const active = view.host.querySelector(`[data-settings-nav="plugins"]`);
+    assert.equal(active?.getAttribute("aria-current"), "page");
   } finally {
-    location.hash = "";
-    await view.stop();
+    await view.dispose();
+  }
+});
+
+void test("settings sidebar hides admin group for non-admin users", async () => {
+  location.hash = "#settings?section=space";
+  const view = await mountComponent("page.settings.sidebar", NON_ADMIN_OPS);
+  try {
+    assert.equal(view.host.querySelector(`[data-settings-group="admin"]`), null);
+    const active = view.host.querySelector(`[data-settings-nav="interface"]`);
+    assert.equal(active?.getAttribute("aria-current"), "page");
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("settings view uses a named section without tabpanel role and hides header entity catalog button", async () => {
+  location.hash = "#settings?section=space";
+  const view = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    assert.equal(view.host.querySelector('[role="tabpanel"]'), null);
+    const section = view.host.querySelector<HTMLElement>('[data-settings-section="space"]');
+    assert.ok(section);
+    const labelledBy = section.getAttribute("aria-labelledby");
+    assert.ok(labelledBy);
+    assert.ok(view.host.querySelector(`[id="${labelledBy}"]`));
+    assert.equal(view.host.querySelector(`a[href="#catalog"]`), null);
+    assert.equal(view.host.querySelector(".pref-side"), null);
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("mobile index renders ui.card map links with UI Kit focus ring", async () => {
+  location.hash = "#settings";
+  const view = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    const mobile = view.host.querySelector(`[data-testid="settings-mobile-index"]`);
+    assert.ok(mobile);
+    const links = [...mobile.querySelectorAll("a[href^='#settings?section=']")];
+    assert.equal(links.length, 6);
+    for (const link of links) {
+      assert.ok(link.className.includes("focus-visible:ring-2"), `missing focus ring: ${link.className}`);
+    }
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("catalogs section deduplicates in-flight marketplace.list requests across switches", async () => {
+  let calls = 0;
+  let resolve!: (value: unknown) => void;
+  const pending = new Promise<unknown>((r) => {
+    resolve = r;
+  });
+  location.hash = "#settings?section=catalogs";
+  const view = await mountComponent("page.settings", ADMIN_OPS, async (name) => {
+    if (name === "marketplace.list") {
+      calls += 1;
+      return pending;
+    }
+    return DATA[name] ?? {};
+  });
+  try {
+    assert.equal(calls, 1);
+    await SharedReact.act(() => {
+      location.hash = "#settings?section=pairing";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await flush();
+    await SharedReact.act(() => {
+      location.hash = "#settings?section=catalogs";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await flush();
+    assert.equal(calls, 1, "in-flight marketplace.list request should be reused");
+    resolve({ sources: [{ id: "delayed", label: "Delayed", url: "https://catalog.example/delayed" }] });
+    await flush();
+    assert.ok(view.text().includes("Delayed"));
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("catalogs section distinguishes errors from empty results and allows retry", async () => {
+  let attempt = 0;
+  location.hash = "#settings?section=catalogs";
+  const view = await mountComponent("page.settings", ADMIN_OPS, (name) => {
+    if (name === "marketplace.list") {
+      attempt += 1;
+      if (attempt === 1) return Promise.reject(new Error("network down"));
+      return Promise.resolve({
+        sources: [{ id: "recovered", label: "Recovered", url: "https://catalog.example/recovered" }],
+      });
+    }
+    return Promise.resolve(DATA[name] ?? {});
+  });
+  try {
+    assert.equal(attempt, 1);
+    assert.ok(view.text().includes("Не удалось загрузить внешние каталоги плагинов."));
+    const retry = [...view.host.querySelectorAll("button")].find((b) => b.textContent.trim() === "Повторить");
+    assert.ok(retry, "retry button should be rendered");
+    await SharedReact.act(() => {
+      retry.click();
+    });
+    await flush();
+    assert.equal(attempt, 2);
+    assert.ok(view.text().includes("Recovered"));
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("plugins section re-reads plugins when context changes (e.g. locale switch)", async () => {
+  let pluginReads = 0;
+  const invoke = (name: string) => {
+    if (name === "workspace.plugins") {
+      pluginReads += 1;
+      return Promise.resolve({ plugins: [] });
+    }
+    return Promise.resolve(DATA[name] ?? {});
+  };
+  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace")];
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings", ops, invoke);
+  try {
+    assert.equal(pluginReads, 1);
+    const nextCtx = buildRootContext(
+      view.slots,
+      "page.settings",
+      { operations: ops, signal: new AbortController().signal },
+      invoke,
+      { route: ["settings"], pages: [], reload: () => undefined },
+    );
+    await view.renderWith(nextCtx);
+    assert.equal(pluginReads, 2, "plugins should be re-read when context changes");
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("madarch connect CLI link opens the pairing approval form", async () => {
+  const clientSrc = readFileSync(new URL("../apps/madarch/src/client.ts", import.meta.url), "utf8");
+  const match = /Open \$\{origin\}\/(#settings\?[^ ]+) and approve this pairing code/.exec(clientSrc);
+  assert.ok(match?.[1], "CLI pairing prompt should print a settings hash link");
+  assert.equal(match[1], "#settings?section=pairing");
+  location.hash = match[1];
+  const view = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    assert.ok(view.host.querySelector(`[data-settings-section="pairing"]`), "pairing section should be active");
+    assert.ok(view.host.querySelector("form"), "pairing approval form should be rendered");
+  } finally {
+    await view.dispose();
+  }
+});
+
+function makeContext(
+  view: Awaited<ReturnType<typeof mountComponent>>,
+  ops: readonly OperationDescriptor[],
+  signal: AbortSignal,
+  invoke: (name: string, input: unknown) => Promise<unknown>,
+) {
+  return buildRootContext(view.slots, "page.settings", { operations: ops, signal }, invoke, {
+    route: ["settings"],
+    pages: [],
+    reload: () => undefined,
+  });
+}
+
+void test("aborted space request is neither cached nor reused after returning", async () => {
+  let spaceCalls = 0;
+  let rejectFirst!: (err: unknown) => void;
+  const invoke = (name: string) => {
+    if (name !== "workspace.current") return Promise.resolve(DATA[name] ?? {});
+    spaceCalls += 1;
+    return spaceCalls === 1
+      ? new Promise((_, reject) => {
+          rejectFirst = reject;
+        })
+      : Promise.resolve(DATA["workspace.current"]);
+  };
+  location.hash = "#settings?section=interface";
+  const firstController = new AbortController();
+  const view = await mountComponent("page.settings", ADMIN_OPS, invoke);
+  try {
+    await view.renderWith(makeContext(view, ADMIN_OPS, firstController.signal, invoke));
+    await SharedReact.act(() => {
+      location.hash = "#settings?section=space";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await flush();
+    assert.equal(spaceCalls, 1, "initial space read should start");
+    firstController.abort();
+    rejectFirst(new DOMException("Aborted", "AbortError"));
+    await flush();
+    await view.renderWith(makeContext(view, ADMIN_OPS, new AbortController().signal, invoke));
+    assert.equal(spaceCalls, 2, "fresh context should re-read space after aborted request");
+    assert.ok(view.text().includes("madarch"), "recovered space data should be rendered");
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("mobile settings index shows descriptions and uses shell md breakpoint", async () => {
+  location.hash = "#settings";
+  const view = await mountComponent("page.settings", ADMIN_OPS);
+  try {
+    const index = view.host.querySelector(`[data-testid="settings-mobile-index"]`);
+    assert.ok(index, "mobile index should render");
+    const wrapper = index.parentElement;
+    assert.ok(wrapper?.className.includes("md:hidden"), "mobile index should use md:hidden to match ui.shell");
+    assert.ok(!wrapper?.className.includes("min-[901px]:hidden"), "old 901px breakpoint should not be used");
+    assert.ok(
+      view.text().includes("Язык интерфейса") || view.text().includes("Interface language"),
+      "mobile section cards should render description text",
+    );
+  } finally {
+    await view.dispose();
+  }
+});
+
+async function typeSearch(input: HTMLInputElement, value: string) {
+  await SharedReact.act(() => {
+    input.value = value;
+    const propsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+    const props = propsKey ? (Reflect.get(input, propsKey) as Record<string, unknown> | undefined) : undefined;
+    const onChange = props?.onChange as
+      | ((event: { target: HTMLInputElement; currentTarget: HTMLInputElement }) => void)
+      | undefined;
+    if (onChange) onChange({ target: input, currentTarget: input });
+    else input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await flush();
+}
+
+const PLUGIN_FIXTURE = {
+  plugins: [
+    {
+      id: "alpha",
+      title: "Alpha Plugin",
+      description: "First test plugin",
+      category: "entities",
+      available: true,
+      enabled: true,
+      required: false,
+      enables: [],
+      dependents: [],
+    },
+    {
+      id: "beta",
+      title: "Beta Plugin",
+      description: "Second test plugin",
+      category: "entities",
+      available: true,
+      enabled: false,
+      required: false,
+      enables: [],
+      dependents: [],
+    },
+  ],
+};
+
+async function clickPluginDisable(host: HTMLElement) {
+  const toggle = host.querySelector<HTMLButtonElement>(`[data-settings-section="plugins"] button[role="switch"]`);
+  assert.ok(toggle, "plugin switch should exist");
+  await SharedReact.act(() => {
+    toggle.click();
+  });
+  await flush();
+  const confirm = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent.trim() === "Выключить",
+  );
+  if (confirm) {
+    await SharedReact.act(() => {
+      confirm.click();
+    });
+    await flush();
+  }
+}
+
+void test("plugin toggle failure preserves search filter, error alert, and avoids duplicate read", async () => {
+  let pluginReads = 0;
+  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace"), op("workspace.update-plugins", "workspace")];
+  const invoke = (name: string) => {
+    if (name === "workspace.plugins") {
+      pluginReads += 1;
+      return Promise.resolve(PLUGIN_FIXTURE);
+    }
+    return name === "workspace.update-plugins"
+      ? Promise.reject(new Error("write failed"))
+      : Promise.resolve(DATA[name] ?? {});
+  };
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings", ops, invoke);
+  try {
+    const input = view.host.querySelector("input");
+    assert.ok(input, "search input should exist");
+    await typeSearch(input, "Alpha");
+    assert.equal(view.host.querySelectorAll(`button[role="switch"]`).length, 1, "search should filter plugin list");
+    await clickPluginDisable(view.host);
+    assert.equal(pluginReads, 2, "toggle should re-read plugins once, not twice");
+    assert.equal(view.host.querySelector("input")?.value, "Alpha", "search query should be preserved after toggle");
+    assert.ok(view.host.querySelector(`[role="alert"]`), "error alert should stay visible after failed toggle");
+  } finally {
+    await view.dispose();
+  }
+});
+
+void test("plugins slice keeps list when workspaceId resolves undefined to actual and reloads on switch", async () => {
+  let pluginReads = 0;
+  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace")];
+  const invoke = (name: string) => {
+    if (name === "workspace.plugins") pluginReads += 1;
+    return Promise.resolve(name === "workspace.plugins" ? PLUGIN_FIXTURE : (DATA[name] ?? {}));
+  };
+  location.hash = "#settings?section=plugins";
+  const view = await mountComponent("page.settings", ops, invoke);
+  try {
+    const baseCtx = makeContext(view, ops, new AbortController().signal, invoke);
+    await view.renderWith(baseCtx);
+    await flush();
+    const input = view.host.querySelector("input");
+    assert.ok(input, "search input should exist");
+    await typeSearch(input, "Alpha");
+    const navWs1 = {
+      principalId: baseCtx.navigation?.principalId ?? "test-principal",
+      navigation: null,
+      ...baseCtx.navigation,
+      workspaceId: "ws-1",
+    };
+    Reflect.set(baseCtx, "navigation", navWs1);
+    await view.renderWith(baseCtx);
+    await flush();
+    const readsAtWs1 = pluginReads;
+    assert.equal(view.host.querySelector("input")?.value, "Alpha", "search input should stay mounted");
+    assert.ok(view.text().includes("Alpha Plugin"), "plugin list should stay visible without skeleton");
+    await view.renderWith({ ...baseCtx, navigation: { ...navWs1, workspaceId: "ws-2" } });
+    await flush();
+    assert.equal(pluginReads, readsAtWs1 + 1, "switching ws-1 -> ws-2 should trigger a fresh read");
+  } finally {
+    await view.dispose();
   }
 });

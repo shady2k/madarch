@@ -15,10 +15,11 @@ export interface UiTextareaProps extends UiHtmlProps {
 export interface UiChoiceMenuOption {
   readonly value: string;
   readonly label: string;
+  readonly description?: string;
   readonly separatorBefore?: boolean;
 }
 
-export interface UiChoiceMenuProps {
+export interface UiChoiceMenuProps extends UiHtmlProps {
   readonly label: string;
   readonly value: string;
   readonly options: readonly UiChoiceMenuOption[];
@@ -34,13 +35,33 @@ export interface UiChoiceMenuProps {
 }
 
 export interface UiFormProps extends UiHtmlProps {
+  readonly focusInvalid?: boolean;
   readonly dialog?: boolean;
+  readonly stacked?: boolean;
   readonly onSubmit?: (event: { preventDefault: () => void }) => void;
+  readonly children?: unknown;
+}
+
+export interface UiFormActionsProps extends UiHtmlProps {
+  readonly children?: unknown;
+}
+
+export interface UiFormLayoutProps extends UiHtmlProps {
+  readonly children?: unknown;
+}
+
+export interface UiFormFieldProps extends UiHtmlProps {
+  readonly label: string;
+  readonly placeholder?: string;
+  readonly hint?: string;
+  readonly error?: string;
+  readonly required?: boolean;
   readonly children?: unknown;
 }
 
 export interface UiFieldLabelProps extends UiHtmlProps {
   readonly htmlFor?: string;
+  readonly error?: { readonly id: string; readonly message: string };
   readonly stacked?: boolean;
   readonly inline?: boolean;
   readonly block?: boolean;

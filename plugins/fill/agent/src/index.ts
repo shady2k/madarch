@@ -1,14 +1,14 @@
-import type { FillAgentProducer, FillIntent, FillProblem } from "@madarch/contract-fill";
+import type { FillAgentSessionInput, FillIntent, FillProblem, FillProducer } from "@madarch/contract-fill";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { verifyEvidence } from "./evidence.ts";
 import { buildAgentTask } from "./prompt.ts";
 import { MAX_PROPOSALS_PER_TURN, MAX_PROPOSALS_TOTAL, parseProposal, parseResponse, record } from "./validate.ts";
 
-export const fillAgent: ServiceToken<FillAgentProducer> = { name: "fill.agent", version: "1.0.0" };
+export const fillAgent: ServiceToken<FillProducer> = { name: "fill.agent", version: "1.0.0" };
 
 const PRODUCER_ID = "agent";
 const REJECT_MSG = "Rejected proposal without matching source evidence or installed owner";
-type SessionIn = Parameters<FillAgentProducer["createSession"]>[0];
+type SessionIn = FillAgentSessionInput;
 
 function buildInventory(observedRaw: unknown, schemas: SessionIn["schemas"]) {
   const observed = record(observedRaw);
@@ -84,17 +84,23 @@ async function createSession(s: SessionIn) {
 
 export function createFillAgent(): Plugin {
   return {
-    manifest: { id: "fill.agent", requires: [], provides: [fillAgent.name] },
+    manifest: { version: "1.0.0", id: "fill.agent", requires: [], provides: [fillAgent] },
     setup(ctx) {
       ctx.provide(
         fillAgent,
-        Object.freeze<FillAgentProducer>({
+        Object.freeze<FillProducer>({
           id: PRODUCER_ID,
           name: "Agent gap fill",
-          mode: "agent",
           coverage: "gaps",
+          capabilities: Object.freeze(["ai", "graph.read"]),
+          requiresAi: true,
           produces: "*",
-          createSession,
+          run(input, runCtx) {
+            if (!runCtx.runAgentSession) {
+              return Promise.reject(new Error("Agent fill producer requires AI session runtime"));
+            }
+            return runCtx.runAgentSession((s) => createSession({ ...s, input }));
+          },
         }),
       );
     },

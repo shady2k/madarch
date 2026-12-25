@@ -4,7 +4,7 @@ import { createBlockListByOwnerOp } from "./list-by-owner.ts";
 import { createBlockPlacementOps } from "./placement.ts";
 import { schema } from "./schema.ts";
 
-const base = defineEntity(schema);
+const base = defineEntity({ ...schema, batching: false });
 export const entityBlock = base.token;
 type Options = Parameters<typeof base.create>[0];
 const REPLACED = new Set(["block.relation.link", "block.relation.unlink"]);

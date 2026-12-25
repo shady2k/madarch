@@ -9,12 +9,13 @@ const importMapJson = JSON.stringify({ imports: PLATFORM_IMPORT_MAP });
 
 export const importMapHash = new Bun.CryptoHasher("sha256").update(importMapJson).digest("base64");
 
-export const shell = (localized = false, title = t("title")) => `
+export const shell = (localized = false, title = t("title"), ownerSession = false) => `
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    ${ownerSession ? '<meta name="madarch-owner-session" content="required" />' : ""}
     <title>${title}</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/web.css" />

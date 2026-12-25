@@ -6,42 +6,52 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
-import Sheet from "../plugins/ui/sheet/src/browser.tsx";
+import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const COMPONENTS = {
+  "ui.alert": Alert,
+  "ui.confirmation-panel": ConfirmationPanel,
+  "ui.badge": Badge,
+  "ui.button": Button,
+  "ui.collection-view": CollectionView,
+  "ui.field-label": Form,
+  "ui.form-actions": Form,
+  "ui.form-layout": Form,
+  "ui.form-field": Form,
+  "ui.filter-bar": FilterBar,
+  "ui.form": Form,
+  "ui.input": (wp: Parameters<typeof Input>[0]) => {
+    const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
+    return Input({
+      ...wp,
+      props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]>,
+    });
+  },
+  "ui.page-header": Header,
+  "ui.dialog": Dialog,
+  "ui.skeleton": Skeleton,
+  "ui.table": Table,
+  "ui.tabs": Tabs,
+};
+
 function context(invoke: UiComponentContext["invoke"]): UiComponentContext {
-  const components = {
-    "ui.alert": Alert,
-    "ui.badge": Badge,
-    "ui.button": Button,
-    "ui.field-label": Form,
-    "ui.filter-bar": FilterBar,
-    "ui.form": Form,
-    "ui.input": (wp: Parameters<typeof Input>[0]) => {
-      const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
-      return Input({
-        ...wp,
-        props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]>,
-      });
-    },
-    "ui.page-header": Header,
-    "ui.sheet": Sheet,
-    "ui.skeleton": Skeleton,
-    "ui.tabs": Tabs,
-  };
   const component = createComponentLookup(
-    new Map(Object.entries(components).map(([id, render]) => [id, { render, framework: "react" as const }])),
+    new Map(Object.entries(COMPONENTS).map(([id, render]) => [id, { render, framework: "react" as const }])),
   );
   return {
     component,
@@ -103,6 +113,9 @@ void test("automation rule editor catches invalid JSON, shows save error, and re
     });
     const { form, jsonInput, saveBtn } = await openCreateForm(root);
     await setInput(jsonInput, "{");
+    assert.equal(document.activeElement, jsonInput);
+    assert.equal(jsonInput.getAttribute("aria-invalid"), "true");
+    assert.match(document.body.textContent, /valid JSON|корректным JSON/);
     await submitForm(form);
     assert.equal(calls.filter((c) => c.op === "automation.rule.create").length, 0);
     assert.equal(saveBtn.disabled, false);

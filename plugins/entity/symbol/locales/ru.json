@@ -26,6 +26,14 @@
   "rel-code.references:inverse": "Ссылается на",
   "rel-code.symbol-file:forward": "Символ в файле",
   "rel-code.symbol-file:inverse": "Входящая: Символ в файле",
+  "rel-code.writes-table:forward": "Пишет в таблицу",
+  "rel-code.writes-table:inverse": "Записывается из",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в",
+  "rel-defines:forward": "Определяет",
+  "rel-defines:inverse": "Определяется",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
   "title": "Символ"
 }
