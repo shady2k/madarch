@@ -43,5 +43,8 @@ export const schema = {
   relations: {
     out: ["contains", "authoredBy", "commit"],
     in: ["partOf"],
+    endpoints: {
+      authoredBy: [["commit"], ["account"]],
+    },
   },
 } as const;

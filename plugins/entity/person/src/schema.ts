@@ -61,6 +61,7 @@ export const schema = {
     endpoints: {
       belongsTo: [["account"], ["person"]],
       maintainedBy: [["account"], ["person"]],
+      authoredBy: [["deployment", "document"], ["person"]],
     },
     endpointValues: {
       belongsTo: { from: { kind: ["user"] } },
