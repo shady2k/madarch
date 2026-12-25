@@ -2531,7 +2531,7 @@
         "export": null
       },
       "replacement": null,
-      "note": "Manifest synced (ccbpi0wqb1 r1, ALX-5520); `ui.action-binding` связывает действие/вкладку с командой и HTML-кнопкой через `ui.button`, а объявленную команду выполняет через `context.invoke` после проверки доступности в `context.operations`; page/object TitleActions и page/catalog OpenRecordsAction переведены на `ui.action-binding`.",
+      "note": "Manifest synced (ccbpi0wqb1 r1, ALX-5520); `ui.action-binding` связывает действие/вкладку с командой и HTML-кнопкой через `ui.button`, выполняет объявленную команду через `context.invoke` после проверки доступности в `context.operations`, а отказ выполнения сообщает через `ui.toast` (`showToast`); page/object TitleActions и page/catalog OpenRecordsAction переведены на `ui.action-binding`.",
       "wave": "wave1",
       "manifest": {
         "plugin": "action-binding",

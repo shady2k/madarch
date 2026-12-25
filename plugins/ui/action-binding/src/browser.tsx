@@ -1,11 +1,13 @@
 import type { ReactElement, ReactNode } from "react";
 import {
+  showToast,
   type UiActionBindingProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiComponentType,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
@@ -26,7 +28,9 @@ function boundClick(context: UiComponentContext, raw: UiActionBindingProps): ((e
   return (event) => {
     if (raw.disabled === true) return;
     if (command) {
-      void context.invoke(command, raw.input ?? {}, context.signal).catch(() => undefined);
+      void context.invoke(command, raw.input ?? {}, context.signal).catch(() => {
+        if (!context.signal.aborted) showToast({ variant: "alert", message: t("action-failed") });
+      });
     }
     raw.onClick?.(event);
   };
