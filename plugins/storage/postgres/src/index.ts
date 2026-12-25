@@ -1,8 +1,11 @@
 import { eventLog } from "@madarch/contract-event-log";
 import { Pool } from "pg";
 import { storage } from "@madarch/contract-storage";
-import type { Plugin, PluginContext } from "@madarch/plugin-api";
+import { contractReference, type Plugin, type PluginContext } from "@madarch/plugin-api";
 import { createStorage } from "./storage.ts";
+
+// Host grant metadata carries no storage service methods.
+export const storageGrant = Object.freeze(contractReference(storage));
 
 interface PostgresConfig {
   readonly connectionString: string;
@@ -30,9 +33,10 @@ function createPool(config: PostgresConfig): Pool {
 export function createPostgres(config: PostgresConfig): Plugin {
   return {
     manifest: {
+      version: "0.1.0",
       id: "postgres",
       requires: [],
-      provides: [storage.name, ...(config.eventLog ? [eventLog.name] : [])],
+      provides: [storage, ...(config.eventLog ? [eventLog] : [])],
     },
     async setup(ctx: PluginContext): Promise<void> {
       const pool = createPool(config);

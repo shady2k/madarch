@@ -31,14 +31,154 @@ function isRawFact(checker: ts.TypeChecker, name: string | undefined, value: ts.
   return name === "kind" && knownStrings(checker, value).some((kind) => kind === "node" || kind === "edge");
 }
 
-function checkProperty(ctx: Context, node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment): void {
+const isNonEntityPluginPath = (file: string): boolean => /^plugins\/(?!entity\/)[^/]+\/[^/]+\//.test(file);
+
+const DOMAIN_ENTITY_FIELD_KEYS = new Set(["name", "context", "decision", "consequences", "constraint", "schema"]);
+const DOMAIN_RULE_PROPERTIES = new Set([
+  "statusAliases",
+  "sectionPatterns",
+  "pathPattern",
+  "idPattern",
+  "titlePrefixPattern",
+  "statusLinePattern",
+  "frontmatterKinds",
+]);
+const SEMANTIC_PROP_NAMES = new Set(["produces", "entityKind", "relationType", "fields", ...DOMAIN_RULE_PROPERTIES]);
+
+function checkProperty(
+  ctx: Context,
+  node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment,
+  scope: ScanScope,
+): void {
   const name = propertyName(ctx.checker, node.name);
   const value = ts.isPropertyAssignment(node) ? node.initializer : node.name;
-  if (isRawFact(ctx.checker, name, value)) ctx.report(node, "raw graph fact; submit an entity operation");
-  if ((name === "requires" || name === "optional") && refersToGraph(ctx.checker, value))
-    ctx.report(node, "manifest cannot request graph");
+  if (scope === "fill") {
+    if (isRawFact(ctx.checker, name, value)) ctx.report(node, "raw graph fact; submit an entity operation");
+    if ((name === "requires" || name === "optional") && refersToGraph(ctx.checker, value))
+      ctx.report(node, "manifest cannot request graph");
+  }
+  checkSemanticProperty(ctx, node, name, value, scope);
+}
+
+function checkSemanticProperty(
+  ctx: Context,
+  node: ts.Node,
+  name: string | undefined,
+  value: ts.Expression,
+  scope: ScanScope,
+): void {
   if (name === "produces") checkProduces(ctx, node, value);
-  if (name === "entityKind") checkEntityKind(ctx, node, value);
+  if (name === "entityKind") checkEntityKind(ctx, node, value, scope);
+  if (name === "relationType") checkRelationType(ctx, node, value);
+  if (name === "fields" && isEntityIntent(node.parent)) checkEntityFields(ctx, value);
+  if (name && DOMAIN_RULE_PROPERTIES.has(name)) checkDomainRule(ctx, node, name, value);
+}
+
+function isLocalRuleValue(expr: ts.Expression): boolean {
+  const cur = unwrapExpr(expr);
+  if (ts.isRegularExpressionLiteral(cur)) return true;
+  if (ts.isObjectLiteralExpression(cur)) return cur.properties.length > 0;
+  if (ts.isArrayLiteralExpression(cur)) return cur.elements.length > 0;
+  if (ts.isCallExpression(cur) && cur.expression.getText() === "Object.freeze" && cur.arguments[0]) {
+    return isLocalRuleValue(cur.arguments[0]);
+  }
+  return false;
+}
+
+function checkDomainRule(ctx: Context, node: ts.Node, name: string, value: ts.Expression): void {
+  if (hasOwnerKinds(ctx.checker, ctx.root, value, new Set(), ctx.program)) return;
+  const resolved = unwrapExpr(value);
+  if (isLocalRuleValue(resolved)) {
+    ctx.report(node, `domain rule ${name} must use public entity metadata`);
+    return;
+  }
+  for (const init of initializers(ctx.checker, resolved)) {
+    if (isLocalRuleValue(init)) {
+      ctx.report(node, `domain rule ${name} must use public entity metadata`);
+      return;
+    }
+  }
+}
+
+function checkRelationType(ctx: Context, node: ts.Node, value: ts.Expression): void {
+  const values = knownStrings(ctx.checker, value);
+  if (values.length && !hasOwnerKinds(ctx.checker, ctx.root, value, new Set(), ctx.program)) {
+    ctx.report(node, `relationType must use public entity metadata: ${values.join(", ")}`);
+  }
+}
+
+function isEntityIntent(parent: ts.Node): boolean {
+  if (!ts.isObjectLiteralExpression(parent)) return false;
+  return parent.properties.some(
+    (prop) =>
+      ts.isPropertyAssignment(prop) &&
+      prop.name.getText().replace(/^["']|["']$/g, "") === "intent" &&
+      ts.isStringLiteralLike(prop.initializer) &&
+      prop.initializer.text === "entity",
+  );
+}
+
+function unwrapExpr(expr: ts.Expression): ts.Expression {
+  let cur = expr;
+  while (
+    ts.isParenthesizedExpression(cur) ||
+    ts.isAsExpression(cur) ||
+    ts.isSatisfiesExpression(cur) ||
+    ts.isTypeAssertionExpression(cur) ||
+    ts.isNonNullExpression(cur)
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+function checkEntityFieldEntry(ctx: Context, prop: ts.ObjectLiteralElementLike, seen: Set<ts.Node>): void {
+  if (ts.isPropertyAssignment(prop)) checkEntityFieldProp(ctx, prop, prop.name, prop.initializer);
+  else if (ts.isShorthandPropertyAssignment(prop)) checkEntityFieldProp(ctx, prop, prop.name, prop.name);
+  else if (ts.isSpreadAssignment(prop)) checkEntityFields(ctx, prop.expression, seen);
+}
+
+function freezeArgument(expr: ts.Expression): ts.Expression | undefined {
+  return ts.isCallExpression(expr) && expr.expression.getText() === "Object.freeze" ? expr.arguments[0] : undefined;
+}
+
+function checkEntityFields(ctx: Context, fieldsExpr: ts.Expression, seen = new Set<ts.Node>()): void {
+  const obj = unwrapExpr(fieldsExpr);
+  if (seen.has(obj)) return;
+  seen.add(obj);
+  if (ts.isObjectLiteralExpression(obj)) {
+    for (const prop of obj.properties) checkEntityFieldEntry(ctx, prop, seen);
+    return;
+  }
+  const frozen = freezeArgument(obj);
+  if (frozen) {
+    checkEntityFields(ctx, frozen, seen);
+    return;
+  }
+  for (const init of initializers(ctx.checker, obj)) checkEntityFields(ctx, init, seen);
+}
+
+function checkEntityFieldValue(ctx: Context, node: ts.Node, key: string, valueExpr: ts.Expression): void {
+  if (key !== "tags" && key !== "status") return;
+  if (hasOwnerKinds(ctx.checker, ctx.root, valueExpr, new Set(), ctx.program)) return;
+  const literals = knownStrings(ctx.checker, valueExpr);
+  if (literals.length) ctx.report(node, `entity fields.${key} must not hardcode values: ${literals.join(", ")}`);
+}
+
+function checkEntityFieldProp(ctx: Context, node: ts.Node, nameNode: ts.PropertyName, valueExpr: ts.Expression): void {
+  const key = propertyName(ctx.checker, nameNode);
+  if (!key) return;
+  if (!ts.isComputedPropertyName(nameNode) && DOMAIN_ENTITY_FIELD_KEYS.has(key)) {
+    ctx.report(node, `entity fields.${key} must use public entity field metadata`);
+  }
+  checkEntityFieldValue(ctx, node, key, valueExpr);
+}
+
+function checkAddRelationCall(ctx: Context, node: ts.CallExpression): void {
+  if (!ts.isIdentifier(node.expression) || node.expression.text !== "addRelation") return;
+  const arg = node.arguments[1];
+  if (!arg || ts.isObjectLiteralExpression(unwrapExpr(arg))) return;
+  checkRelationType(ctx, arg, arg);
 }
 
 function checkProduces(ctx: Context, node: ts.Node, value: ts.Expression): void {
@@ -54,10 +194,12 @@ function isProducer(checker: ts.TypeChecker, node: ts.Node): boolean {
   return ts.isObjectLiteralExpression(node) && !!checker.getTypeAtLocation(node).getProperty("run");
 }
 
-function checkEntityKind(ctx: Context, node: ts.Node, value: ts.Expression): void {
+function checkEntityKind(ctx: Context, node: ts.Node, value: ts.Expression, scope: ScanScope): void {
   const kinds = knownStrings(ctx.checker, value);
-  checkKinds(ctx, node, kinds);
-  if (kinds.length && !hasOwnerKinds(ctx.checker, ctx.root, value, new Set(), ctx.program))
+  const relevant =
+    scope === "plugin" ? kinds.filter((kind) => /^[\w-]+(?:\.[\w-]+)+$/.test(kind) || ctx.kinds.has(kind)) : kinds;
+  checkKinds(ctx, node, relevant);
+  if (relevant.length && !hasOwnerKinds(ctx.checker, ctx.root, value, new Set(), ctx.program))
     ctx.report(node, "entityKind must use public entity metadata");
 }
 
@@ -100,11 +242,17 @@ function graphInSource(checker: ts.TypeChecker, node: ts.Node, visited: Set<ts.N
   return ts.forEachChild(node, (child) => refersToGraph(checker, child, visited) || undefined) ?? false;
 }
 
-function checkGraphUse(ctx: Context, node: ts.Node): void {
-  if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) checkProperty(ctx, node);
-  if (ts.isCallExpression(node) && node.arguments.some((arg) => refersToGraph(ctx.checker, arg)))
-    ctx.report(node, "graph access; use operations");
-  if (isGraphMethod(ctx.checker, node)) ctx.report(node, "direct graph method access; use operations");
+type ScanScope = "fill" | "composition" | "plugin";
+
+function checkDomainUse(ctx: Context, node: ts.Node, scope: ScanScope): void {
+  if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) checkProperty(ctx, node, scope);
+  if (ts.isCallExpression(node)) {
+    checkAddRelationCall(ctx, node);
+    if (scope === "fill" && node.arguments.some((arg) => refersToGraph(ctx.checker, arg)))
+      ctx.report(node, "graph access; use operations");
+  }
+  if (scope === "fill" && isGraphMethod(ctx.checker, node))
+    ctx.report(node, "direct graph method access; use operations");
 }
 
 function isGraphMethod(checker: ts.TypeChecker, node: ts.Node): boolean {
@@ -116,12 +264,12 @@ function isGraphMethod(checker: ts.TypeChecker, node: ts.Node): boolean {
     .some((sig) => sig.declaration && isGraphDependency(sig.declaration.getSourceFile().fileName));
 }
 
-function scanFile(ctx: Context, sf: ts.SourceFile, fill: boolean): void {
+function scanFile(ctx: Context, sf: ts.SourceFile, scope: ScanScope): void {
   const visit = (node: ts.Node): void => {
-    if (isIdDeclaration(node) || hasEntityIdShape(ctx.checker, node))
+    if (scope !== "plugin" && (isIdDeclaration(node) || hasEntityIdShape(ctx.checker, node)))
       ctx.report(node, "entity ID belongs to the owning entity plugin");
-    if (fill) checkGraphUse(ctx, node);
-    checkCopiedMetadata(ctx, node, fill);
+    checkDomainUse(ctx, node, scope);
+    checkCopiedMetadata(ctx, node, scope === "fill");
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -129,17 +277,26 @@ function scanFile(ctx: Context, sf: ts.SourceFile, fill: boolean): void {
 
 function checkCopiedMetadata(ctx: Context, node: ts.Node, fill: boolean): void {
   if (!ts.isStringLiteralLike(node)) return;
-  if (ctx.relations.has(node.text)) ctx.report(node, `relation must use public entity metadata: ${node.text}`);
+  const isNamespaced = /^[\w-]+(?:\.[\w-]+)+$/.test(node.text);
+  if (isNamespaced && ctx.relations.has(node.text))
+    ctx.report(node, `relation must use public entity metadata: ${node.text}`);
   if (!fill && ctx.kinds.has(node.text)) ctx.report(node, `kind must use public entity metadata: ${node.text}`);
 }
 
 const isNamespacedLiteral = (node: ts.Node): boolean =>
   ts.isStringLiteralLike(node) && /^[\w-]+(?:\.[\w-]+)+$/.test(node.text);
 
+function isSemanticNode(node: ts.Node): boolean {
+  if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && node.expression.text === "addRelation";
+  if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
+    return SEMANTIC_PROP_NAMES.has(node.name.getText().replace(/^["']|["']$/g, ""));
+  }
+  return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+}
+
 function needsTypeCheck(node: ts.Node): boolean {
   if (isIdDeclaration(node) || ts.isTemplateExpression(node) || isJoinCall(node)) return true;
-  if (isNamespacedLiteral(node)) return true;
-  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) return true;
+  if (isNamespacedLiteral(node) || isSemanticNode(node)) return true;
   return ts.forEachChild(node, (child) => needsTypeCheck(child) || undefined) ?? false;
 }
 
@@ -158,7 +315,7 @@ export function runFillBoundary(root: string, files: readonly string[]): Violati
   const out: Violation[] = [];
   const opts = { ...loadTsOptions(root), allowJs: true, noEmit: true };
   const targets = files.filter(
-    (file) => (isFillPath(file) || isCompositionPath(file)) && scanImports(root, file, opts, out),
+    (file) => (isNonEntityPluginPath(file) || isCompositionPath(file)) && scanImports(root, file, opts, out),
   );
   if (targets.length === 0) return out;
   const program = ts.createProgram(
@@ -174,7 +331,8 @@ export function runFillBoundary(root: string, files: readonly string[]): Violati
     const report = (node: ts.Node, message: string): void => {
       add(out, "G2/no-foreign-entity-hardcode", file, lineOf(sf, node.getStart(sf)), message);
     };
-    scanFile({ checker, kinds, program, report, root, relations }, sf, isFillPath(file));
+    const scope: ScanScope = isFillPath(file) ? "fill" : isCompositionPath(file) ? "composition" : "plugin";
+    scanFile({ checker, kinds, program, report, root, relations }, sf, scope);
   }
   return out;
 }

@@ -5,8 +5,16 @@
   "field-schema": "Схема",
   "field-unsupported": "Не поддерживается",
   "menu": "Таблицы",
+  "rel-code.reads-table:forward": "Читает таблицу",
+  "rel-code.reads-table:inverse": "Входящая: Читает таблицу",
   "rel-code.table-database:forward": "Таблица в базе данных",
   "rel-code.table-database:inverse": "Входящая: Таблица в базе данных",
+  "rel-code.writes-table:forward": "Пишет в таблицу",
+  "rel-code.writes-table:inverse": "Записывается из",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
   "title": "Таблица"
 }

@@ -46,6 +46,15 @@ function replayKeyAndExpiry(route: InboundWebhookRoute, deliveryId: string, nowM
 
 function buildVerifiedEvent(route: InboundWebhookRoute, verified: Verified, nowMs: number): VerifiedWebhookEvent {
   return Object.freeze({
+    audit: Object.freeze({
+      via: "webhook" as const,
+      actor: Object.freeze({ kind: "system" as const, id: route.sourceId, name: route.sourceId }),
+      effectivePrincipal: Object.freeze({
+        id: route.sourceId,
+        revision: "signed-source",
+        scope: Object.freeze({ permissions: Object.freeze(["webhook.inbound.receive"]) }),
+      }),
+    }),
     sourceId: route.sourceId,
     workspaceId: route.workspaceId,
     deliveryId: verified.deliveryId,

@@ -15,7 +15,10 @@
   "madarch": {
     "id": "statement",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ]
   }
 }

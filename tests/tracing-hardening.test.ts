@@ -15,12 +15,12 @@ void test("wrapped service tracks replaced methods and preserves object transpar
     },
   };
   const plugin: Plugin = {
-    manifest: { id: "dyn", requires: [], provides: [dynTok.name] },
+    manifest: { version: "0.1.0", id: "dyn", requires: [], provides: [dynTok] },
     setup(ctx) {
       ctx.provide(dynTok, impl);
     },
   };
-  const kernel = createKernel({ plugins: [plugin], grants: { dyn: { provide: [dynTok.name] } } });
+  const kernel = createKernel({ plugins: [plugin], grants: { dyn: { provide: [dynTok] } } });
   await kernel.start();
   assert.equal(await kernel.use(dynTok, (s) => s.run()), "v1");
   impl.run = () => "v2";
@@ -87,12 +87,12 @@ void test("frozen service traces calls via own property descriptor", async () =>
   const frozen = Object.freeze({ run: () => "frozen-ok", label: "const" });
   const tok: ServiceToken<typeof frozen> = { name: "frozen", version: "1.0.0" };
   const plugin: Plugin = {
-    manifest: { id: "frz", requires: [], provides: [tok.name] },
+    manifest: { version: "0.1.0", id: "frz", requires: [], provides: [tok] },
     setup(ctx) {
       ctx.provide(tok, frozen);
     },
   };
-  const kernel = createKernel({ plugins: [plugin], grants: { frz: { provide: [tok.name] } } });
+  const kernel = createKernel({ plugins: [plugin], grants: { frz: { provide: [tok] } } });
   await kernel.start();
   const result = await kernel.use(tok, (svc) => {
     assert.equal(Object.isFrozen(svc), true);
@@ -129,7 +129,7 @@ void test("error with throwing getters preserves original exception and emits sp
   type HostileSvc = { syncFail(): never; asyncFail(): Promise<never> };
   const tok: ServiceToken<HostileSvc> = { name: "hostile", version: "1.0.0" };
   const plugin: Plugin = {
-    manifest: { id: "hst", requires: [], provides: [tok.name] },
+    manifest: { version: "0.1.0", id: "hst", requires: [], provides: [tok] },
     setup(ctx) {
       ctx.provide(tok, {
         syncFail: () => {
@@ -139,7 +139,7 @@ void test("error with throwing getters preserves original exception and emits sp
       });
     },
   };
-  const kernel = createKernel({ plugins: [plugin], grants: { hst: { provide: [tok.name] } } });
+  const kernel = createKernel({ plugins: [plugin], grants: { hst: { provide: [tok] } } });
   await kernel.start();
   await assert.rejects(
     kernel.use(tok, (s) => s.syncFail()),

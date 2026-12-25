@@ -2,9 +2,13 @@
   "backlinks": "Backlinks",
   "delete": "Delete",
   "incoming-links": "Incoming relations",
+  "previous-page": "Previous page",
+  "next-page": "Next page",
   "no-links": "No links.",
   "outgoing-links": "Outgoing relations",
   "related-loading": "Loading linked record…",
   "related-unavailable": "Linked record unavailable",
-  "relations": "Relations"
+  "relations": "Relations",
+  "retry-links": "Retry loading related records",
+  "show-more": "Show more"
 }

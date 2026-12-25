@@ -16,9 +16,17 @@ export function createFillRepo(options: FillRepoOptions): Plugin {
   const producer: FillProducer = {
     id: "repo",
     name: "Repository & Code Extractor",
-    mode: "deterministic",
+    capabilities: Object.freeze(["snapshot"]),
     coverage: "full",
-    produces: Object.freeze([kinds.repository, kinds.directory, kinds.file, kinds.module, kinds.symbol, kinds.person]),
+    produces: Object.freeze([
+      kinds.repository,
+      kinds.directory,
+      kinds.file,
+      kinds.module,
+      kinds.symbol,
+      kinds.account,
+      kinds.commit,
+    ]),
     run(input, ctx) {
       ctx.signal.throwIfAborted();
       const meta = repoMeta(ctx.snapshot, maxCommits);
@@ -28,7 +36,7 @@ export function createFillRepo(options: FillRepoOptions): Plugin {
   };
   Object.freeze(producer);
   return {
-    manifest: { id: "fill.repo", requires: [], provides: [fillRepo.name] },
+    manifest: { version: "0.1.0", id: "fill.repo", requires: [], provides: [fillRepo] },
     setup(ctx) {
       ctx.provide(fillRepo, producer);
     },
