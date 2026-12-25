@@ -74,20 +74,23 @@ function LoginCard({
   onLogin,
   owner,
   configured = true,
-}: Parameters<typeof LoginForm>[0] & { configured?: boolean }) {
+  requiresSecret = true,
+}: Parameters<typeof LoginForm>[0] & { configured?: boolean; requiresSecret?: boolean }) {
   const Card = context.component("ui.card");
-  const lead = !configured ? "owner-login-unavailable" : owner ? "owner-login-lead" : "oauth-login-lead";
-  return (
-    <Card
-      title={t("oauth-login-title")}
-      content={
-        <>
-          <p>{t(lead)}</p>
-          {configured && <LoginForm context={context} busy={busy} onLogin={onLogin} owner={Boolean(owner)} />}
-        </>
-      }
-    />
+  const Button = context.component<UiButtonProps>("ui.button");
+  const content = !configured ? (
+    <p>{t("owner-login-unavailable")}</p>
+  ) : requiresSecret ? (
+    <>
+      <p>{t(owner ? "owner-login-lead" : "oauth-login-lead")}</p>
+      <LoginForm context={context} busy={busy} onLogin={onLogin} owner={Boolean(owner)} />
+    </>
+  ) : (
+    <Button type="button" disabled={busy} onClick={() => onLogin?.("")}>
+      {t(busy ? "loading" : "oauth-login-submit")}
+    </Button>
   );
+  return <Card title={t("oauth-login-title")} content={content} />;
 }
 
 function ConsentView({
@@ -167,12 +170,22 @@ export function OAuthConsentRoot({ slots }: { readonly slots: Slots }): ReactEle
   );
 }
 
+function requestOwnerSession(secret: string | undefined) {
+  return fetch("/api/auth/local", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(secret === undefined ? {} : { secret }),
+  });
+}
+
 export function OwnerLoginRoot({
   slots,
   configured,
+  requiresSecret,
 }: {
   readonly slots: Slots;
   readonly configured: boolean;
+  readonly requiresSecret: boolean;
 }): ReactElement {
   const context = consentContext(slots);
   const Alert = context.component<UiAlertProps>("ui.alert");
@@ -181,23 +194,21 @@ export function OwnerLoginRoot({
   const login = (secret: string) => {
     setBusy(true);
     setFailed(false);
-    void fetch("/api/auth/local", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ secret }),
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error("Login failed");
-        location.reload();
-      })
-      .catch(() => {
-        setFailed(true);
-        setBusy(false);
-      });
+    void requestOwnerSession(requiresSecret ? secret : undefined).catch(() => {
+      setFailed(true);
+      setBusy(false);
+    });
   };
   return (
     <UiRuntimeContext.Provider value={context}>
-      <LoginCard context={context} busy={busy} onLogin={login} owner configured={configured} />
+      <LoginCard
+        context={context}
+        busy={busy}
+        onLogin={login}
+        owner
+        configured={configured}
+        requiresSecret={requiresSecret}
+      />
       {failed ? (
         <Alert variant="problem" title={t("oauth-error-title")}>
           {t("oauth-error-login")}

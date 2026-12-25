@@ -42,13 +42,13 @@ function workspaceWeb(
     | "subscribePlugins"
     | "isUiSlotEnabled"
     | "pairingIdentity"
-    | "pairingApproval"
     | "ownerScope"
     | "mcpScope"
     | "isMcpEnabled"
     | "eventWorkspace"
     | "eventSubscriptions"
-  >,
+  > &
+    ReturnType<typeof pairingOptions>,
   mcp: boolean,
 ) {
   const { plugins, slots, grants } = workspaceUiPlugins();
@@ -167,12 +167,24 @@ function pairingIdentity(host: AppHost) {
   return { workspaceId: a.workspaceId, revision: a.revision, ownerId: a.principal.id };
 }
 
+function pairingOrigin() {
+  return new URL(process.env.MADARCH_WEB_ORIGIN ?? "http://127.0.0.1");
+}
+
+function localListener() {
+  return allowsHttp(process.env.MADARCH_WEB_HOST ?? "127.0.0.1");
+}
+
 function pairingOptions(access: AppHost | undefined) {
   const approval = process.env.MADARCH_PAIRING_APPROVAL;
-  if (approval === undefined || !access) return {};
-  if (!/^[!-~]{32,256}$/.test(approval)) throw new Error("Invalid pairing approval configuration");
-  const origin = process.env.MADARCH_WEB_ORIGIN;
-  if (origin?.startsWith("http://") && !allowsHttp(new URL(origin).hostname))
-    throw new Error("Pairing requires HTTPS outside loopback");
-  return { pairingApproval: approval, pairingIdentity: () => pairingIdentity(access) };
+  if (!access) return {};
+  if (approval !== undefined && !/^[!-~]{32,256}$/.test(approval))
+    throw new Error("Invalid pairing approval configuration");
+  const url = pairingOrigin();
+  const local = allowsHttp(url.hostname);
+  if (url.protocol === "http:" && !local) throw new Error("Pairing requires HTTPS outside loopback");
+  return {
+    ...(approval === undefined ? { allowLocalOwnerLogin: localListener() && local } : { pairingApproval: approval }),
+    pairingIdentity: () => pairingIdentity(access),
+  };
 }

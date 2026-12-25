@@ -191,10 +191,19 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   );
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
 }
-async function ownerLogin(approval: string, post: Post) {
+async function ownerLogin(approval: string | undefined, post: Post) {
   await waitFor(async () => ((await fetch(origin + "/health").catch(() => undefined))?.ok ? true : undefined));
+  const state = await fetch(origin + "/api/auth/local");
+  assert.deepEqual(await state.json(), {
+    configured: true,
+    requiresSecret: approval !== undefined,
+    authenticated: false,
+  });
+  if (approval) assert.equal((await post("/api/auth/local", {}, { origin })).status, 401);
+  assert.equal((await post("/api/auth/local", { secret: approval })).status, 403);
   const session = await post("/api/auth/local", { secret: approval }, { origin });
   assert.equal(session.status, 204);
+  assert.match(session.headers.get("set-cookie") ?? "", /; HttpOnly; SameSite=Lax/);
   const auth = session.headers.get("set-cookie")?.split(";")[0];
   assert.ok(auth);
   assert.equal(
@@ -208,15 +217,16 @@ async function ownerLogin(approval: string, post: Post) {
   );
   return auth;
 }
-void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db, timeout: 60_000 }, async () => {
+async function verifyPairing(approval: string | undefined) {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
-  const approval = crypto.randomUUID();
   const env = {
     ...process.env,
     MADARCH_HOME: root,
     XDG_CONFIG_HOME: root,
     MADARCH_WEB_PORT: String(port),
     MADARCH_PAIRING_APPROVAL: approval,
+    MADARCH_WEB_HOST: "127.0.0.1",
+    MADARCH_WEB_ORIGIN: origin,
   };
   const server = Bun.spawn([binary, "serve", "--no-open"], {
     env: { ...env, MADARCH_PG_URL: db },
@@ -231,10 +241,20 @@ void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db
     });
   try {
     const auth = await ownerLogin(approval, post);
-    await verifyServer(env, auth, post);
+    if (approval === undefined) await verifyServer(env, auth, post);
   } finally {
     server.kill();
     await server.exited;
     rmSync(root, { recursive: true, force: true });
   }
-});
+}
+
+for (const approval of [undefined, crypto.randomUUID()]) {
+  void test(
+    approval
+      ? "compiled server requires the configured owner secret"
+      : "compiled CLI and MCP pair after one-click owner sign-in",
+    { skip: !db, timeout: 60_000 },
+    () => verifyPairing(approval),
+  );
+}
