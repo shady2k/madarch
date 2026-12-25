@@ -18,9 +18,20 @@ export interface OperationContext {
   readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
 }
 type DispatchChoice = { readonly value: string; readonly label: string };
-export type DispatchField = { readonly path: readonly [string, ...string[]]; readonly label: string } & (
+type DispatchCondition = { readonly path: readonly [string, ...string[]]; readonly contains: string };
+export type DispatchField = {
+  readonly path: readonly [string, ...string[]];
+  readonly label: string;
+  readonly when?: DispatchCondition;
+} & (
   | { readonly type: "string"; readonly required?: boolean }
+  | { readonly type: "number"; readonly min?: number; readonly max?: number }
   | { readonly type: "choice"; readonly options: readonly DispatchChoice[] }
+  | {
+      readonly type: "choice-list";
+      readonly options: readonly DispatchChoice[];
+      readonly defaultValue?: readonly string[];
+    }
   | { readonly type: "entity-kinds" }
 );
 export interface OperationDispatch {
@@ -28,6 +39,14 @@ export interface OperationDispatch {
     readonly operation: string;
     readonly page: string;
     readonly path: readonly [string, ...string[]];
+  };
+  readonly availability?: {
+    readonly operation: string;
+    readonly when?: DispatchCondition;
+    readonly forward?: readonly (readonly [string, ...string[]])[];
+    readonly problemPath: readonly [string, ...string[]];
+    readonly hint: string;
+    readonly action?: { readonly label: string; readonly href: string };
   };
   readonly fields: readonly DispatchField[];
   readonly locales: Readonly<Record<string, Readonly<Record<string, string>>>>;

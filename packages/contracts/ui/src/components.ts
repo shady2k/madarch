@@ -124,6 +124,8 @@ export interface UiInputProps extends UiHtmlProps {
   readonly readOnly?: boolean;
   readonly autoFocus?: boolean;
   readonly autoComplete?: string;
+  readonly min?: number;
+  readonly max?: number;
   readonly shellSearch?: boolean;
   readonly onChange?: (event: UiInputChangeEvent) => void;
   readonly onKeyDown?: (event: { readonly key: string; preventDefault: () => void }) => void;

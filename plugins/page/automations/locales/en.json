@@ -173,6 +173,7 @@
   "plan-reason-gap": "General agent fallback",
   "plan-reason-dependency": "Required dependency",
   "plan-reason-split": "Split step",
+  "field-positive-int": "{{label}} must be a positive whole number within the allowed limit",
   "via-web": "Web",
   "via-cli": "Command line",
   "via-mcp": "MCP",

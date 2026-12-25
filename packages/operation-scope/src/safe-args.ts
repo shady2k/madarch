@@ -47,8 +47,13 @@ const get = (value: unknown, key: string): unknown => {
   const row = object(value);
   return row && Object.hasOwn(row, key) ? row[key] : undefined;
 };
-const validField = (type: OperationDispatch["fields"][number]["type"], raw: unknown) =>
-  type === "entity-kinds" ? Array.isArray(raw) && raw.every((v) => typeof v === "string") : typeof raw === "string";
+const stringList = (raw: unknown) => Array.isArray(raw) && raw.every((v) => typeof v === "string");
+const validField = (field: OperationDispatch["fields"][number], raw: unknown) =>
+  field.type === "entity-kinds" || field.type === "choice-list"
+    ? stringList(raw)
+    : field.type === "number"
+      ? typeof raw === "number" && Number.isFinite(raw)
+      : typeof raw === "string";
 function set(out: Record<string, SafeJson>, path: readonly string[], raw: SafeJson) {
   const last = path.at(-1);
   if (last === undefined) return;
@@ -61,10 +66,11 @@ function set(out: Record<string, SafeJson>, path: readonly string[], raw: SafeJs
 }
 function fromDispatch(dispatch: OperationDispatch | undefined, value: unknown): SafeJson {
   const out: Record<string, SafeJson> = {};
-  for (const { path, type } of dispatch?.fields ?? []) {
+  for (const field of dispatch?.fields ?? []) {
+    const { path } = field;
     if (!path.every(safeKey)) continue;
     const raw = path.reduce(get, value);
-    if (validField(type, raw)) set(out, path, redactAuditValue(raw));
+    if (validField(field, raw)) set(out, path, redactAuditValue(raw));
   }
   return Object.keys(out).length ? out : null;
 }

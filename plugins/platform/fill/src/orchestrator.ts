@@ -162,6 +162,8 @@ export function assertAiMutationAllowed(startedWithAi: boolean, node: F.FillPlan
   if (!startedWithAi && node.requiresAi)
     throw new Error(`Dynamic plan change cannot introduce AI-requiring step "${node.id}" in a run started without AI`);
 }
+const deterministicProducers = (producers: readonly FP.AnyProducer[]): readonly FP.AnyProducer[] =>
+  producers.filter((p) => p.coverage !== "gaps" && !requiresAiProducer(p));
 async function preparePlan(
   rt: FillRt,
   s: RunState,
@@ -171,14 +173,17 @@ async function preparePlan(
   source: F.FillSource | undefined,
   assignments?: Readonly<Record<string, string>>,
 ) {
-  const producers = workspaceProducers(rt, workspaceId);
+  const requested = workspaceProducers(rt, workspaceId);
+  const deterministic = producerIds !== undefined && producerIds.length === 0;
+  const producers = deterministic ? deterministicProducers(requested) : requested;
   const active = new Set(s.catalog.writable.keys());
-  const selectedForPlan = FP.selectProducers(producers, producerIds).selected;
+  const planIds = deterministic ? undefined : producerIds;
+  const selectedForPlan = FP.selectProducers(producers, planIds).selected;
   const requiredOwners = await resolveRequiredOwners(s, selectedForPlan, kinds);
   const aiAvailable = await checkAiAvailable(rt, workspaceId, s.signal);
   const unit = sourceUnit(source);
   const plan = FP.buildDagPlan(producers, active, {
-    ...(producerIds ? { producerIds } : {}),
+    ...(planIds ? { producerIds: planIds } : {}),
     ...(kinds ? { kinds } : {}),
     ...(assignments ? { assignments } : {}),
     requiredOwners,
