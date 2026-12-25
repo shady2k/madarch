@@ -5603,3 +5603,84 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-code-frame-content {
   min-width: 0;
 }
+
+.ui-trace-track {
+  display: flex;
+  min-height: 0.5rem;
+}
+.ui-trace-track > span {
+  flex: none;
+  width: 0;
+}
+.ui-trace-track > [data-role],
+.ui-trace-swatch {
+  background: var(--text-muted);
+}
+.ui-trace-swatch {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+:is(.ui-trace-track > span, .ui-trace-swatch)[data-role="root"] {
+  background: var(--text);
+}
+:is(.ui-trace-track > span, .ui-trace-swatch)[data-role="error"] {
+  background: var(--facet-risk);
+}
+
+.ui-trace-track > [data-tens="1"] {
+  width: 10%;
+}
+.ui-trace-track > [data-tens="2"] {
+  width: 20%;
+}
+.ui-trace-track > [data-tens="3"] {
+  width: 30%;
+}
+.ui-trace-track > [data-tens="4"] {
+  width: 40%;
+}
+.ui-trace-track > [data-tens="5"] {
+  width: 50%;
+}
+.ui-trace-track > [data-tens="6"] {
+  width: 60%;
+}
+.ui-trace-track > [data-tens="7"] {
+  width: 70%;
+}
+.ui-trace-track > [data-tens="8"] {
+  width: 80%;
+}
+.ui-trace-track > [data-tens="9"] {
+  width: 90%;
+}
+.ui-trace-track > [data-tens="10"] {
+  width: 100%;
+}
+.ui-trace-track > [data-units="1"] {
+  width: 1%;
+}
+.ui-trace-track > [data-units="2"] {
+  width: 2%;
+}
+.ui-trace-track > [data-units="3"] {
+  width: 3%;
+}
+.ui-trace-track > [data-units="4"] {
+  width: 4%;
+}
+.ui-trace-track > [data-units="5"] {
+  width: 5%;
+}
+.ui-trace-track > [data-units="6"] {
+  width: 6%;
+}
+.ui-trace-track > [data-units="7"] {
+  width: 7%;
+}
+.ui-trace-track > [data-units="8"] {
+  width: 8%;
+}
+.ui-trace-track > [data-units="9"] {
+  width: 9%;
+}

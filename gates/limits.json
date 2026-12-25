@@ -122,6 +122,7 @@
     "plugins/ui/syntax-token": ["react@19.3.0"],
     "plugins/ui/technical-text": ["react@19.3.0"],
     "plugins/ui/code-frame": ["react@19.3.0"],
+    "plugins/ui/trace-tree": ["react@19.3.0"],
     "plugins/ui/statement-link": ["react@19.3.0"],
     "plugins/ui/evidence-panel": ["react@19.3.0"],
     "plugins/ui/skeleton": ["react@19.3.0"],

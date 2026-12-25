@@ -124,9 +124,9 @@ function errorMeta(error: unknown): Fields {
 function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): T {
   const { span, base } = makeSpan(env.storage.getStore(), name, meta);
   const start = performance.now();
-  env.telemetry.emit("span.start", base);
+  env.telemetry.emit("span.start", { ...base, startedAt: start });
   const finish = (status: "ok" | "error", error?: unknown): void => {
-    const end = { ...base, status, durationMs: performance.now() - start };
+    const end = { ...base, startedAt: start, status, durationMs: performance.now() - start };
     env.telemetry.emit("span.end", status === "ok" ? end : { ...end, ...errorMeta(error) });
   };
   try {
@@ -159,6 +159,7 @@ export function createTracing(telemetry: SpanEnv["telemetry"], intercept?: Bound
       wrapValue({ plugin, token, run: runSpan, intercept }, value),
     loggerFor: (plugin: string): Logger => ({
       log(message, fields = {}) {
+        if (message === "span.start" || message === "span.end") return;
         const ctx = env.storage.getStore() ?? { traceId: "none", spanId: "none" };
         telemetry.emit(message, { ...fields, plugin, ...ctx });
       },

@@ -129,7 +129,7 @@ function buildGraphWiring(
       ...sw.grants,
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       "graph-operations": { read: [graph], provide: [graphOperations] },
-      "events-operations": { read: [graph, operationRegistry, translation], provide: [] },
+      "events-operations": { read: [graph, operationRegistry, translation], provide: [], observeLogs: true },
       ...entities.grants,
       ...fill.grants,
     },
