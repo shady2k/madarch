@@ -99,6 +99,7 @@ export type {
 } from "./components.ts";
 
 export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
+export type { UiConfirmationPanelProps, UiOfflineActionProps, UiPageLoadingProps } from "./feedback-components.ts";
 export type {
   UiSearchProps,
   UiShellLabels,
