@@ -57,6 +57,14 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/view-selector": ["ui.view-selector"],
   "plugins/ui/view-tools": ["ui.view-tools"],
   "plugins/ui/workspace-navigation": ["ui.workspace-navigation"],
+  "plugins/ui/stack": ["ui.stack"],
+  "plugins/ui/text": ["ui.text"],
+  "plugins/ui/typography": ["ui.typography"],
+  "plugins/ui/inline-content": ["ui.inline-content"],
+  "plugins/ui/metadata-line": ["ui.metadata-line"],
+  "plugins/ui/syntax-token": ["ui.syntax-token"],
+  "plugins/ui/technical-text": ["ui.technical-text"],
+  "plugins/ui/code-frame": ["ui.code-frame"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {

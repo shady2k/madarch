@@ -128,7 +128,7 @@ export function startPluginSpecs(api: string, ui: string, co: string) {
 }
 
 const COMPOSITE_UI_NAMES =
-  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-description view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker confirmation-panel page-loading".split(
+  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-description view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker confirmation-panel page-loading stack text typography inline-content metadata-line syntax-token technical-text code-frame".split(
     " ",
   );
 const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c.toUpperCase());
@@ -189,6 +189,15 @@ const I18N_UI_SPECS = (ui: string, react: { react: string }) =>
     ],
   ] as const;
 
+const inlineContentSpec = (ui: string, react: { react: string }) =>
+  [
+    "plugins/ui/inline-content",
+    "@madarch/plugin-ui-inline-content",
+    "createInlineContent,inlineContentUi",
+    ui,
+    { marked: "16.4.1", ...react },
+  ] as const;
+
 export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
   const react = { react: "19.3.0" };
   const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
@@ -218,14 +227,15 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
     ...PLUGIN_MANAGEMENT_SPECS(ui, react),
     ...I18N_UI_SPECS(ui, react),
     ["plugins/ui/toast", "@madarch/plugin-ui-toast", "createToast,toastUi", `${ui},packages/contracts/i18n`, react],
-    ...COMPOSITE_UI_PLUGINS.map(
+    ...COMPOSITE_UI_PLUGINS.filter(([d]) => d !== "inline-content").map(
       ([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const,
     ),
+    inlineContentSpec(ui, react),
   ] as const;
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/copy-key,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/page-loading,plugins/ui/confirmation-panel,plugins/ui/offline-action,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/navigation,plugins/ui/reader-role-switcher";
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/copy-key,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/page-loading,plugins/ui/confirmation-panel,plugins/ui/offline-action,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/navigation,plugins/ui/reader-role-switcher,plugins/ui/stack,plugins/ui/text,plugins/ui/typography,plugins/ui/inline-content,plugins/ui/metadata-line,plugins/ui/syntax-token,plugins/ui/technical-text,plugins/ui/code-frame";
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
   "plugins/renderer/archify",

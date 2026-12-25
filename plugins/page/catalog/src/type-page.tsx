@@ -8,7 +8,9 @@ import {
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiDiagramFrameProps,
+  type UiInlineContentProps,
   type UiPageHeaderProps,
+  type UiTypographyProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, type CatalogEntry } from "./model.ts";
@@ -111,10 +113,23 @@ export function CatalogTypePage({
   readonly entry: CatalogEntry;
 }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const Typography = context.hasReactComponent?.("ui.typography")
+    ? context.component<UiTypographyProps>("ui.typography")
+    : undefined;
+  const InlineContent = context.hasReactComponent?.("ui.inline-content")
+    ? context.component<UiInlineContentProps>("ui.inline-content")
+    : undefined;
+  const about = InlineContent ? <InlineContent source={entry.about} inline /> : entry.about;
   return (
     <section className="cat-preview min-w-0 text-body text-ink" data-testid="catalog-type-page">
       <TypeHeader context={context} entry={entry} />
-      <p className="m-0 mt-3 max-w-[var(--prose)] text-body text-secondary">{entry.about}</p>
+      {Typography ? (
+        <Typography variant="paragraph" tone="secondary" className="mt-3 max-w-[var(--prose)]">
+          {about}
+        </Typography>
+      ) : (
+        <p className="m-0 mt-3 max-w-[var(--prose)] text-body text-secondary">{entry.about}</p>
+      )}
       <div className="mt-5 grid min-w-0 grid-cols-1 gap-5 min-[741px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section className="flex min-w-0 flex-col gap-2">
           <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />

@@ -38,6 +38,14 @@ import { createButton, buttonUi } from "@madarch/plugin-ui-button";
 import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
 import { createInput, inputUi } from "@madarch/plugin-ui-input";
 import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
+import { createStack, stackUi } from "@madarch/plugin-ui-stack";
+import { createText, textUi } from "@madarch/plugin-ui-text";
+import { createTypography, typographyUi } from "@madarch/plugin-ui-typography";
+import { createInlineContent, inlineContentUi } from "@madarch/plugin-ui-inline-content";
+import { createMetadataLine, metadataLineUi } from "@madarch/plugin-ui-metadata-line";
+import { createSyntaxToken, syntaxTokenUi } from "@madarch/plugin-ui-syntax-token";
+import { createTechnicalText, technicalTextUi } from "@madarch/plugin-ui-technical-text";
+import { createCodeFrame, codeFrameUi } from "@madarch/plugin-ui-code-frame";
 import { createForm, formUi } from "@madarch/plugin-ui-form";
 import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plugin-directory";
 import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
@@ -137,6 +145,14 @@ const UI_ENTRIES = [
   [badgeUi, createBadge],
   [inputUi, createInput],
   [textareaUi, createTextarea],
+  [stackUi, createStack],
+  [textUi, createText],
+  [typographyUi, createTypography],
+  [inlineContentUi, createInlineContent],
+  [metadataLineUi, createMetadataLine],
+  [syntaxTokenUi, createSyntaxToken],
+  [technicalTextUi, createTechnicalText],
+  [codeFrameUi, createCodeFrame],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
   [copyKeyUi, createCopyKey],
@@ -252,6 +268,14 @@ const DOTTED_UI_IDS = new Set(
     disclosureUi,
     relationsUi,
     serverFolderPickerUi,
+    stackUi,
+    textUi,
+    typographyUi,
+    inlineContentUi,
+    metadataLineUi,
+    syntaxTokenUi,
+    technicalTextUi,
+    codeFrameUi,
   ].map(({ name }) => name),
 );
 export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));
