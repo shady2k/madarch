@@ -149,6 +149,9 @@ function buildExtensionInspector(
     return entityNames.has(name) ? entityExtensions : undefined;
   };
 }
+const authProviderOption = (enabled: boolean) =>
+  enabled ? { authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" } } : {};
+
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -156,6 +159,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const runtimeOptions = {
     ...BUILTIN_CATALOG_OPT,
     ...seed.options,
+    ...authProviderOption(Boolean(pgUrl) && serve),
     initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
     eventRegistry: () => getKernel().events(),
   };
@@ -178,7 +182,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...rendererGrants,
       ...(serve ? { mcp: { read: [], provide: [mcp] } } : {}),
       operations: {
-        read: [...g.opReads, ...start.opReads],
+        read: [...g.opReads, ...start.opReads, ...(runtimeOptions.authProvider ? [authOperations] : [])],
         provide: opProvides,
       },
       ...(pgUrl ? postgresGrants(serve) : {}),
