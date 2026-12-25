@@ -85,10 +85,9 @@ const grantsOf = (act: (typeof ENT)[number][], entPlugins: readonly Plugin[]) =>
   },
   operations: { read: act.map(([, t]) => t), provide: [operations, operationRegistry] },
 });
-function makeK(opts: { skip?: string[]; extra?: FillProducer[]; document?: string } = {}) {
-  const act = ENT.filter(([p]) => !opts.skip?.includes(p));
+function fixtureHost(act: readonly (typeof ENT)[number][]) {
   const perms = ["graph.read", "fill.read", "fill.write", ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
-  const host = {
+  return {
     current: () => ({
       principal: { id: "alice" },
       workspaceId: "g-fill",
@@ -99,6 +98,10 @@ function makeK(opts: { skip?: string[]; extra?: FillProducer[]; document?: strin
     }),
     subscribe: () => () => {},
   };
+}
+function makeK(opts: { skip?: string[]; extra?: FillProducer[]; document?: string } = {}) {
+  const act = ENT.filter(([p]) => !opts.skip?.includes(p));
+  const host = fixtureHost(act);
   const now = () => "2026-12-20T00:00:00.000Z";
   const entPlugins = act.map(([, , cr]) => cr({ resolveScope: scopeOf, now }));
   return createKernel({
@@ -260,6 +263,146 @@ void test("fill.run skips disabled entity plugins fail-closed without orphan nod
       items.some((i) => i.kind === "node" && i.value.entityType === "document") &&
         !items.some((i) => i.kind === "node" && i.value.entityType === "glossary-term"),
     );
+  } finally {
+    await k.stop();
+    fx.cleanup();
+  }
+});
+function makeSchemaFixture(name: string) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-schema-"));
+  const dir = path.join(root, name);
+  fs.mkdirSync(path.join(dir, "db"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "db/schema.sql"), "CREATE TABLE widgets (id INT PRIMARY KEY, name TEXT);\n");
+  const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
+  git("init");
+  git("config", "user.name", "Alice");
+  git("config", "user.email", "alice@example.com");
+  git("add", ".");
+  git("commit", "-m", "schema");
+  return {
+    dir,
+    name,
+    cleanup: () => {
+      fs.rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+type GItem = { kind: string; value: Record<string, unknown> };
+async function graphItems(k: ReturnType<typeof makeK>): Promise<GItem[]> {
+  return k.use(
+    graph,
+    async (s) =>
+      (await s.read({ graphId: "g-fill", subject: "alice", revision: "1" }, {}, new AbortController().signal))
+        .items as GItem[],
+  );
+}
+const nodeOf = (items: readonly GItem[], type: string) =>
+  items.find((i) => i.kind === "node" && i.value.entityType === type)?.value as
+    | { id: string; name?: string }
+    | undefined;
+const nodesOf = (items: readonly GItem[], type: string) =>
+  items
+    .filter((i) => i.kind === "node" && i.value.entityType === type)
+    .map((i) => ({ id: String(i.value.id), name: i.value.name as string | undefined }));
+const hasEdge = (items: readonly GItem[], rel: string, fromId: string, toId: string) =>
+  items.some(
+    (i) => i.kind === "edge" && i.value.relationType === rel && i.value.fromId === fromId && i.value.toId === toId,
+  );
+void test("fill kinds=[table] expands repository -> database -> table chain without a pre-existing repository", async () => {
+  const fx = makeSchemaFixture("schema-chain-repo");
+  const k = makeK();
+  await k.start();
+  try {
+    const res = (await k.use(operations, (o) =>
+      o.invoke("fill.run", {
+        source: { kind: "git-repo", path: fx.dir },
+        kinds: [tableKind],
+        requestId: "db-chain",
+      }),
+    )) as { outcome: string; value: { status: string; problems: unknown[]; skippedKinds: string[] } };
+    assert.deepEqual(
+      [res.outcome, res.value.status, res.value.problems, res.value.skippedKinds],
+      ["committed", "completed", [], []],
+    );
+    const items = await graphItems(k);
+    const [repo, db, table] = ["repository", "database", "table"].map((t) => nodeOf(items, t));
+    assert.ok(repo && db && table, `expected repository, database and table nodes: ${JSON.stringify(items)}`);
+    assert.ok(items.some((i) => i.kind === "node" && i.value.entityType === "database" && i.value.name === fx.name));
+    assert.ok(
+      hasEdge(items, "code.database-repository", db.id, repo.id),
+      "database must be linked to expanded owner repository",
+    );
+    assert.ok(hasEdge(items, "code.table-database", table.id, db.id), "table must be linked to database");
+  } finally {
+    await k.stop();
+    fx.cleanup();
+  }
+});
+void test("fill kinds=[table] with db-schema only and no repository reports missing owner without orphan database", async () => {
+  const fx = makeSchemaFixture("schema-no-repo");
+  const k = makeK();
+  await k.start();
+  try {
+    const res = (await k.use(operations, (o) =>
+      o.invoke("fill.run", {
+        source: { kind: "git-repo", path: fx.dir },
+        producers: ["db-schema"],
+        kinds: [tableKind],
+        requestId: "db-no-repo",
+      }),
+    )) as {
+      outcome: string;
+      value: { status: string; problems: unknown[]; diagnostics?: unknown[] };
+    };
+    const items = await graphItems(k);
+    assert.ok(
+      !items.some((i) => i.kind === "node" && (i.value.entityType === "database" || i.value.entityType === "table")),
+      "must not create database or table without its repository owner",
+    );
+    assert.notEqual(res.value.status, "completed");
+    assert.ok(
+      res.value.problems.length > 0 || (res.value.diagnostics ?? []).length > 0,
+      `expected honest diagnostic: ${JSON.stringify(res)}`,
+    );
+  } finally {
+    await k.stop();
+    fx.cleanup();
+  }
+});
+void test("fill kinds=[table] with an existing repository attaches database and table to it", async () => {
+  const fx = makeSchemaFixture("schema-ready-repo");
+  const k = makeK();
+  await k.start();
+  try {
+    await k.use(operations, (o) =>
+      o.invoke("repository.upsert", { requestId: "ready-repo-1", name: fx.name, url: null, default_branch: null }),
+    );
+    const res = (await k.use(operations, (o) =>
+      o.invoke("fill.run", {
+        source: { kind: "git-repo", path: fx.dir },
+        producers: ["repo", "db-schema"],
+        kinds: [tableKind],
+        requestId: "db-ready-repo",
+      }),
+    )) as { outcome: string; value: { status: string; problems: unknown[]; skippedKinds: string[] } };
+    assert.deepEqual(
+      [res.outcome, res.value.status, res.value.problems, res.value.skippedKinds],
+      ["committed", "completed", [], []],
+    );
+    const items = await graphItems(k);
+    const repos = nodesOf(items, "repository");
+    const dbs = nodesOf(items, "database");
+    const tables = nodesOf(items, "table");
+    const [repo, db, table] = [repos[0], dbs[0], tables[0]];
+    assert.equal(repos.length, 1);
+    assert.equal(dbs.length, 1);
+    assert.equal(tables.length, 1);
+    assert.ok(repo && db && table, "expected existing repository plus database and table");
+    assert.ok(
+      hasEdge(items, "code.database-repository", db.id, repo.id),
+      "database must attach to existing repository",
+    );
+    assert.ok(hasEdge(items, "code.table-database", table.id, db.id), "table must attach to the database");
   } finally {
     await k.stop();
     fx.cleanup();

@@ -100,9 +100,13 @@ async function resolveRequiredOwners(
   const kindByPrefix = new Map([...s.catalog.writable.entries()].map(([k, pf]) => [pf, k]));
   const owners: Record<string, string> = {};
   const hasWildcard = !requestedKinds && producers.some((p) => p.produces === "*");
-  const queue = hasWildcard
-    ? [...s.catalog.writable.keys()]
-    : [...new Set(requestedKinds ?? producers.flatMap((p) => (p.produces === "*" ? [] : [...p.produces])))];
+  const baseKinds = new Set(
+    requestedKinds ??
+      (hasWildcard
+        ? [...s.catalog.writable.keys()]
+        : producers.flatMap((p) => (p.produces === "*" ? [] : [...p.produces]))),
+  );
+  const queue = [...baseKinds];
   const visited = new Set<string>();
   while (queue.length > 0) {
     const kind = queue.shift()!;
@@ -113,7 +117,14 @@ async function resolveRequiredOwners(
     const sc = await loadSchema(s, prefix);
     const target = sc?.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) ? sc.keyEdge.target : undefined;
     const ownerKind = target ? kindByPrefix.get(target) : undefined;
-    if (ownerKind) {
+    // An optional owner required for fill joins the plan only when explicitly requested or already produced by the selected set;
+    // otherwise the executor may resolve an existing owner or report a missing owner.
+    const requiredOwner =
+      sc?.keyEdge &&
+      ownerKind &&
+      (!sc.keyEdge.optional ||
+        (sc.keyEdge.requiredForFill && (requestedKinds !== undefined || baseKinds.has(ownerKind))));
+    if (requiredOwner && ownerKind) {
       owners[kind] = ownerKind;
       if (!visited.has(ownerKind)) queue.push(ownerKind);
     }
