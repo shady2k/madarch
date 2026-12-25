@@ -3,6 +3,7 @@ import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
+  UiFormActionsProps,
   UiFormProps,
   UiPageHeaderProps,
 } from "@madarch/contract-ui";
@@ -39,6 +40,7 @@ function ConsentActions({
   readonly onDeny?: (() => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form
@@ -47,7 +49,7 @@ function ConsentActions({
         if (!busy) onApprove?.();
       }}
     >
-      <div className="flex flex-wrap gap-2">
+      <Actions>
         <Button type="submit" disabled={busy}>
           {busy ? t("loading") : t("oauth-approve")}
         </Button>
@@ -61,7 +63,7 @@ function ConsentActions({
         >
           {t("oauth-deny")}
         </Button>
-      </div>
+      </Actions>
     </Form>
   );
 }

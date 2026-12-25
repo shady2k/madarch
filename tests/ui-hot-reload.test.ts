@@ -99,7 +99,6 @@ async function assertFirstServeInvalidates(
     () => [compSlot("ui.a", "ui.a", files.compA2, "1.0.1"), slotB, theme],
     [],
     prebuilt,
-    0,
     uiInputStamp,
   );
   const firstA = findComp(replaced.list(), "ui.a");
@@ -118,7 +117,7 @@ void test("prebuilt invalidates on first-serve mismatch, disk/import edits with 
     await assertFirstServeInvalidates(files, slotB, theme, prebuilt);
 
     const slots = [slotA, slotB, theme];
-    const ui = uiAssets(() => slots, [], prebuilt, 0, uiInputStamp);
+    const ui = uiAssets(() => slots, [], prebuilt, uiInputStamp);
     const [a1, b1] = [findComp(ui.list(), "ui.a"), findComp(ui.list(), "ui.b")];
     assert.match(a1.url, /^\/ui\/[0-9a-f]{12}\.js\?v=[0-9a-f]{12}$/);
     const blobB1 = await ui.asset(b1.url);
@@ -142,7 +141,7 @@ void test("SSE ready carries full snapshot and JS-only edit with unchanged theme
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-sse-"));
   const files = writeModuleFiles(dir);
   const slots = [compSlot("ui.a", "ui.a", files.compA), themeSlot(".a { color: red; }")];
-  const ui = uiAssets(() => slots, [], undefined, 30, uiInputStamp);
+  const ui = uiAssets(() => slots, [], undefined, uiInputStamp);
   const server = startSseServer(ui);
   const abort = new AbortController();
   try {
@@ -187,15 +186,10 @@ void test("stable URLs on slot removal, O(1) workspaceItems read, and shared ent
       compSlot("ui.b", "ui.b", files.compB),
       compSlot("ui.c", "ui.c", files.compB),
     ];
-    const ui = uiAssets(
-      () => {
-        reads += 1;
-        return slots;
-      },
-      [],
-      undefined,
-      0,
-    );
+    const ui = uiAssets(() => {
+      reads += 1;
+      return slots;
+    });
     const ws = await ui.workspaceItems();
     assert.equal(reads, 1);
     const [a, b, c] = [findComp(ws, "ui.a"), findComp(ws, "ui.b"), findComp(ws, "ui.c")];
@@ -215,7 +209,7 @@ void test("idle UI refreshes reuse bundles and an imported edit rebuilds only it
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-idle-bundles-"));
   const files = writeModuleFiles(dir);
   const slots = [compSlot("ui.a", "ui.a", files.compA), compSlot("ui.b", "ui.b", files.compB)];
-  const ui = uiAssets(() => slots, [], undefined, 0, uiInputStamp);
+  const ui = uiAssets(() => slots, [], undefined, uiInputStamp);
   const build = Bun.build;
   const built: string[] = [];
   Bun.build = (async (config) => {
@@ -223,7 +217,7 @@ void test("idle UI refreshes reuse bundles and an imported edit rebuilds only it
     return build(config);
   }) as typeof Bun.build;
   try {
-    await ui.prepare?.();
+    await ui.prepare();
     assert.deepEqual(built.sort(), [files.compA, files.compB]);
     built.length = 0;
     for (let tick = 0; tick < 3; tick++) assert.equal(await ui.check(), undefined);

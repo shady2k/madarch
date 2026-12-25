@@ -1,3 +1,6 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -23,7 +26,7 @@ const PERMS = ["task", "adr", "component", "service", "repository", "file"].flat
 
 type ListOut = { items: Array<{ id: string; relationType: string }>; total: number };
 type EntityOut = { outcome: string; value?: { entity: { id: string } } };
-type Grant = { read: readonly string[]; provide: readonly string[] };
+type Grant = { read: Plugin["manifest"]["provides"]; provide: Plugin["manifest"]["provides"] };
 
 async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
   const graphHarness = createMemoryGraph();
@@ -36,18 +39,24 @@ async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
     ["repository", entityRepository, () => createEntityRepository({ resolveScope })],
     ["file", entityFile, () => createEntityFile({ resolveScope })],
   ] as const;
+  const entityPlugins = plugins.map(([, , make]) => make());
   const grantEntries: Array<readonly [string, Grant]> = [
-    ["memory-graph", { read: [], provide: [graph.name] }],
-    ...plugins.map(([p, token]) => [`system.entity.${p}`, { read: [graph.name], provide: [token.name] }] as const),
-    ["operations", { read: plugins.map(([, token]) => token.name), provide: [operations.name] }],
+    ["memory-graph", { read: [], provide: [graph] }],
+    ...entityPlugins.map(({ manifest }) => [manifest.id, { read: [graph], provide: manifest.provides }] as const),
+    ["operations", { read: plugins.map(([, token]) => token), provide: [operations] }],
   ];
   const kernel = createKernel({
     plugins: [
       graphHarness.plugin,
-      ...plugins.map(([, , make]) => make()),
-      createOperations({ host, providers: plugins.map(([p, token]) => ({ token, owner: p, prefix: p })) }),
+      ...entityPlugins,
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: plugins.map(([p, token]) => ({ token, owner: p, prefix: p })),
+      }),
     ],
     grants: Object.fromEntries(grantEntries),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>
@@ -140,7 +149,7 @@ async function assertRequestId(): Promise<void> {
             toId: "tsk-1",
             note: "same",
           }),
-        /Operation failed/,
+        /Invalid input/,
       );
     }
   } finally {
@@ -164,9 +173,25 @@ function assertEndpoints(): void {
   assert.doesNotThrow(() => validateSchema(baseSchema({ "x.y": [["a"], ["b"]] })));
 }
 
+function assertRequiredTargets(): void {
+  const withRequired = (target: unknown): EntitySchema => {
+    const base = baseSchema({ "x.y": [["widget"], ["a", "b"]] });
+    return {
+      ...base,
+      relations: { ...base.relations, required: { "x.y": { target: target as string, count: 1 } } },
+    };
+  };
+  for (const bad of ["", "   ", [], ["a", "a"], ["a", ""]]) {
+    assert.throws(() => validateSchema(withRequired(bad)));
+  }
+  assert.doesNotThrow(() => validateSchema(withRequired("a")));
+  assert.doesNotThrow(() => validateSchema(withRequired(["a", "b"])));
+}
+
 void describe("ALX-4810 review regressions", () => {
   void it("filters relation.list({}) by declared types on a mixed graph", assertMixedList);
   void it("forwards plugin maxPages and pageSize to relation.list", assertPaging);
   void it("rejects repeated link without valid requestId before unchanged branch", assertRequestId);
   void it("rejects malformed endpoints declarations in validateSchema", assertEndpoints);
+  void it("validates single and multiple required relation targets", assertRequiredTargets);
 });

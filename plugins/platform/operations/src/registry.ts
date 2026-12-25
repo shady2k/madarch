@@ -1,8 +1,9 @@
 import type { ServiceToken } from "@madarch/plugin-api";
-import type { OperationProvider as Prov } from "@madarch/contract-operations";
+import type { OperationRegistry, OperationProvider as Prov } from "@madarch/contract-operations";
 import { assertBindingId, compileSpec, type CompiledOperation, type OperationBase } from "@madarch/operation-spec";
 export type { CompiledOperation };
 export type ProviderBinding = { token: ServiceToken<Prov>; owner: string; prefix: string };
+type Compile = Parameters<typeof compileSpec>[2];
 export type OperationTable = Map<string, CompiledOperation>;
 export function validateBindings(bs: readonly ProviderBinding[]): readonly ProviderBinding[] {
   const seen = new Set<string>();
@@ -15,9 +16,9 @@ export function validateBindings(bs: readonly ProviderBinding[]): readonly Provi
   }
   return Object.freeze(bs.map((b) => Object.freeze({ ...b })));
 }
-function addProvider(table: OperationTable, b: OperationBase, p: Prov): CompiledOperation[] {
+function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): CompiledOperation[] {
   if (p.owner !== b.owner || p.prefix !== b.prefix) throw new Error(`Provider binding mismatch: ${p.owner}`);
-  const [added, seen] = [p.operations.map((s) => compileSpec(b, s)), new Set(table.keys())];
+  const [added, seen] = [p.operations.map((s) => compileSpec(b, s, compile)), new Set(table.keys())];
   for (const c of added) {
     if (seen.has(c.descriptor.name)) throw new Error(`Duplicate operation: ${c.descriptor.name}`);
     seen.add(c.descriptor.name);
@@ -25,19 +26,31 @@ function addProvider(table: OperationTable, b: OperationBase, p: Prov): Compiled
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }
-export function registerProvider(table: OperationTable, b: OperationBase, p: Prov): () => void {
+function registerProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): () => void {
   assertBindingId(b);
-  const added = addProvider(table, b, p);
+  const added = addProvider(table, b, p, compile);
   return () => {
     for (const c of added) if (table.get(c.descriptor.name) === c) table.delete(c.descriptor.name);
   };
 }
-export function buildTable(bs: readonly ProviderBinding[], resolve: (t: ServiceToken<Prov>) => Prov | undefined) {
+export function registryApi(table: OperationTable, check: () => void, compile: Compile): OperationRegistry {
+  return Object.freeze({
+    register(provider: Prov, binding: OperationBase) {
+      check();
+      return registerProvider(table, binding, provider, compile);
+    },
+  });
+}
+export function buildTable(
+  bs: readonly ProviderBinding[],
+  resolve: (t: ServiceToken<Prov>) => Prov | undefined,
+  compile: Compile,
+) {
   const table: OperationTable = new Map();
   for (const b of bs) {
     const p = resolve(b.token);
     if (!p) throw new Error(`Missing operation provider: ${b.owner}`);
-    addProvider(table, b, p);
+    addProvider(table, b, p, compile);
   }
   return table;
 }
@@ -45,8 +58,12 @@ export const readOutcome = (r: unknown) => {
   const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;
   return o === "committed" || o === "rolled_back" || o === "unknown" ? o : undefined;
 };
+const committedCount = (out: string, n: unknown) =>
+  out === "committed" && typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 const abortReceipt = (out: "committed" | "rolled_back", res: unknown) => {
   const v = (res as { value?: unknown }).value as Record<string, unknown> | undefined;
+  const n = committedCount(out, v?.["changedCount"]);
+  if (n !== undefined) return Object.freeze({ outcome: out, changedCount: n });
   const has = out === "committed" && Boolean(v && Object.hasOwn(v, "unchanged") && typeof v.unchanged === "boolean");
   return Object.freeze(has ? { outcome: out, unchanged: v?.unchanged } : { outcome: out });
 };

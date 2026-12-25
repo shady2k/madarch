@@ -1,22 +1,41 @@
+import { platformEvents } from "@madarch/contract-queue";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
-import { fill, type FillAgentProducer, type FillProducer, type FillSource } from "@madarch/contract-fill";
-import { operationRegistry, operations } from "@madarch/contract-operations";
-import { gitSource, type SourceSnapshot } from "@madarch/contract-source";
+import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
+import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
+import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
 import { createFillService } from "./orchestrator.ts";
+import { createConnections, type ConnectionOptions } from "./connections.ts";
 import type { AnyProducer } from "@madarch/fill-plan";
 const AGENT_AI = aiFor("fill.agent");
-type ResolveSrc = (source: FillSource, signal: AbortSignal, consumers: readonly string[]) => Promise<SourceSnapshot>;
+type ResolveSrc = (
+  source: FillSource,
+  signal: AbortSignal,
+  consumers: readonly string[],
+  workspace: string,
+) => Promise<SourceSnapshot>;
+const fillChanged = {
+  slot: "event",
+  id: "fill.changed",
+  locales: { en: { title: "Fill status changed" }, ru: { title: "Статус Fill изменился" } },
+  eventVersion: "1.0.0",
+  triggerable: false,
+  payloadSchema: { type: "object", properties: {}, additionalProperties: false },
+} as const;
 type Opts = {
+  live?: boolean;
+  onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
   sourceRoot?: string;
+  connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
   resolveSource?: ResolveSrc;
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
-  agentToken?: ServiceToken<FillAgentProducer>;
+  agentToken?: ServiceToken<FillProducer>;
   producers?: readonly AnyProducer[];
   now?: () => string;
+  producerEnabled?: (workspaceId: string, producerId: string) => boolean;
   resolveContentLanguage?: (ws: string) => string | undefined;
 };
 function sourceResolver(o: Opts, ctx: PluginContext): ResolveSrc | undefined {
@@ -30,29 +49,100 @@ function collectProducers(o: Opts, ctx: PluginContext): AnyProducer[] {
   const agent = o.agentToken ? ctx.get(o.agentToken) : undefined;
   return [...toks.flatMap((t) => ctx.get(t) ?? []), ...(agent ? [agent] : []), ...(o.producers ?? [])];
 }
+function connectionsFor(o: Opts, ctx: PluginContext) {
+  if (!o.connections) return undefined;
+  const git = ctx.get(gitSource);
+  const folder = ctx.get(worktreeSource);
+  if (!git || !folder) throw new Error("Missing source connectors");
+  return createConnections(
+    o.connections,
+    new Map([
+      [gitSource.name, git],
+      [worktreeSource.name, folder],
+    ]),
+  );
+}
+type Connections = ReturnType<typeof connectionsFor>;
+function resolver(legacy: ResolveSrc | undefined, connections: Connections): ResolveSrc | undefined {
+  if (!connections) return legacy;
+  return (source, signal, consumers, ws) => {
+    if (source.connectionId) return connections.snapshot(ws, source.connectionId, { ...source, consumers }, signal);
+    return legacy
+      ? legacy(source, signal, consumers, ws)
+      : Promise.reject(new Error("Connect and select a source first"));
+  };
+}
+function register(
+  ctx: PluginContext,
+  reg: OperationRegistry,
+  svc: ReturnType<typeof createFillService>,
+  root: string | undefined,
+  connections: Connections,
+  ac: AbortController,
+) {
+  const off = reg.register(buildFillProvider(svc, root, Boolean(connections)), { owner: "fill", prefix: "fill" });
+  const offConnections =
+    connections && reg.register(connections.provider, { owner: "connections", prefix: "connections" });
+  ctx.effect(() => () => {
+    if (offConnections) offConnections();
+    ac.abort(new Error("Fill plugin stopped"));
+    off();
+  });
+}
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
-  const requires = [operations.name, operationRegistry.name, ...req.map((t) => t.name)];
-  if (o.sourceRoot) requires.push(gitSource.name);
-  const optional = toks.map((t) => t.name);
-  if (ag) optional.push(ag.name, AGENT_AI.name);
+  const requires: ServiceToken<unknown>[] = [operations, operationRegistry, ...req];
+  if (o.sourceRoot || o.connections) requires.push(gitSource);
+  if (o.connections) requires.push(worktreeSource);
+  const optional: ServiceToken<unknown>[] = [...toks];
+  if (ag) optional.push(ag, AGENT_AI);
+  optional.push(...liveRequirements(o.live));
   return {
-    manifest: { id: "platform.fill", requires, optional, provides: [fill.name] },
-    setup(ctx) {
-      const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
-      if (!ops || !reg) throw new Error("Missing operations");
-      const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
-      const now = o.now ?? (() => new Date().toISOString());
-      const producers = collectProducers(o, ctx);
-      const resolveSource = sourceResolver(o, ctx);
-      const [lang, readTools] = [o.resolveContentLanguage, o.readTools ?? []];
-      const svc = createFillService({ ops, producers, lifecycle: ac.signal, now, ai, readTools, lang, resolveSource });
-      const off = reg.register(buildFillProvider(svc, o.sourceRoot), { owner: "fill", prefix: "fill" });
-      ctx.effect(() => () => {
-        ac.abort(new Error("Fill plugin stopped"));
-        off();
-      });
-      ctx.provide(fill, svc);
+    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fillToken(o.live)] },
+    setup: (ctx) => {
+      setupFill(o, ctx);
     },
   };
+}
+
+const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
+const fillToken = (live?: boolean) => (live ? { ...fill, extensions: [fillChanged] } : fill);
+function setupFill(o: Opts, ctx: PluginContext) {
+  const ag = o.agentToken;
+  const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
+  if (!ops || !reg) throw new Error("Missing operations");
+  const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
+  const now = o.now ?? (() => new Date().toISOString());
+  const producers = collectProducers(o, ctx);
+  const connections = connectionsFor(o, ctx);
+  const resolveSource = resolver(sourceResolver(o, ctx), connections);
+  const [lang, readTools] = [o.resolveContentLanguage, o.readTools ?? []];
+  const events = o.live ? ctx.get(platformEvents) : undefined;
+  const svc = createFillService({
+    changed: events
+      ? (workspaceId) =>
+          events.emit(
+            {
+              id: crypto.randomUUID(),
+              workspaceId,
+              topic: fillChanged.id,
+              version: fillChanged.eventVersion,
+              payload: {},
+            },
+            ac.signal,
+          )
+      : undefined,
+    ops,
+    producers,
+    lifecycle: ac.signal,
+    now,
+    ai,
+    readTools,
+    lang,
+    resolveSource,
+    onProgress: o.onProgress,
+    producerEnabled: o.producerEnabled,
+  });
+  register(ctx, reg, svc, o.sourceRoot, connections, ac);
+  ctx.provide(fill, svc);
 }

@@ -10,7 +10,8 @@
     "@madarch/contract-operations": "workspace:*",
     "@madarch/contract-operation-receipt": "workspace:*",
     "@madarch/operation-spec": "workspace:*",
-    "@madarch/operation-scope": "workspace:*"
+    "@madarch/operation-scope": "workspace:*",
+    "@madarch/contract-audit": "workspace:*"
   },
   "madarch": {
     "id": "operations"

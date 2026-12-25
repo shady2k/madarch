@@ -8,6 +8,6 @@
   "dependencies": {
     "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
-    "zod": "4.6.7"
+    "@madarch/plugin-api": "workspace:*"
   }
 }
