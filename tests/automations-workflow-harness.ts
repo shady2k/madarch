@@ -115,10 +115,12 @@ const ops: OperationDescriptor[] = [
   { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
   { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
   { name: "automation.run.get", owner: "automation-operations", description: "Read run" },
+  { name: "automation.run.cancel", owner: "automation-operations", description: "Cancel run" },
   { name: "automation.run.start", owner: "automation-operations", description: "Start" },
   { name: "automation.rule.update", owner: "automation-operations", description: "Update" },
   { name: "automation.schedule.preview", owner: "automation-operations", description: "Preview" },
   { name: "connections.list", owner: "fill", description: "Connections" },
+  { name: "fill.status", owner: "fill", description: "Fill status" },
   { name: "workspace.current", owner: "workspace", description: "Workspace" },
   fillOp,
   kindOp,
@@ -126,10 +128,14 @@ const ops: OperationDescriptor[] = [
 export function makeRule(trigger: unknown, name = "Fill from sources", ruleId = "fill-from-sources") {
   return { ruleId, revision: "r1", name, enabled: true, trigger, operation: "fill.run" };
 }
-export function makeContext(route: string[], invoke: UiComponentContext["invoke"]): UiComponentContext {
+export function makeContext(
+  route: string[],
+  invoke: UiComponentContext["invoke"],
+  operationNames?: readonly string[],
+): UiComponentContext {
   return {
     component: lookup,
-    operations: ops,
+    operations: operationNames ? ops.filter((op) => operationNames.includes(op.name)) : ops,
     props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
     componentId: "page.automations",
     instanceId: "automations-test",

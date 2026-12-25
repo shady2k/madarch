@@ -11,6 +11,7 @@ import {
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 const wait = async (ms: number) => {
   await SharedReact.act(async () => {

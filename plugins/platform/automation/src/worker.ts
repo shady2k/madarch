@@ -159,7 +159,7 @@ async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt
     () => undefined,
   );
   try {
-    const status = await executeClaim(w, run, job, combined);
+    const status = await executeClaim(w, run, job, combined, stop);
     await finish(w, run, status);
   } finally {
     stop.abort();
