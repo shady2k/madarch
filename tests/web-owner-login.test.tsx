@@ -1,5 +1,6 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { spyOn, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -162,7 +163,7 @@ function submit(form: HTMLFormElement): void {
 
 function assertOwnerComposition(host: HTMLElement): void {
   const main = query(host, '[data-testid="owner-login"]');
-  assert.ok(main.className.includes("bg-ground"));
+  assert.ok(main.className.includes("owner-login"));
   assert.equal(host.querySelector(".ui-card"), null);
   assert.equal(text(host, '[data-testid="owner-login-brand-mark"]'), "m·");
   assert.equal(text(host, '[data-testid="owner-login-brand"]'), "m·madarch");
@@ -182,8 +183,7 @@ function assertOwnerComposition(host: HTMLElement): void {
   assert.ok(button.className.includes("rounded-[calc(var(--radius-control)_+_2px)]"));
   const panel = button.parentElement;
   assert.ok(panel);
-  assert.ok(panel.className.includes("w-full"));
-  assert.ok(panel.className.includes("sm:w-[320px]"));
+  assert.ok(panel.className.includes("owner-login-panel"));
   const epigraph = query(host, '[data-testid="owner-login-epigraph"]');
   const version = query(host, '[data-testid="owner-login-version"]');
   assert.equal(query(host, "footer").contains(version), true);
@@ -197,8 +197,7 @@ function assertOneClickLoading(host: HTMLElement): void {
   assert.equal(host.querySelector("button"), null);
   const loading = query(host, '[data-testid="owner-login-loading"]');
   assert.equal(loading.getAttribute("role"), "status");
-  assert.ok(loading.className.includes("h-12"));
-  assert.ok(loading.className.includes("w-full"));
+  assert.ok(loading.className.includes("owner-login-loading"));
   assert.ok(loading.querySelector('.page-loading-strip [data-state="indeterminate"]'));
   assert.equal(attribute(host, '[data-testid="owner-login"]', "aria-busy"), "true");
 }
@@ -387,4 +386,24 @@ test("password owner login reports HTTP failure by toast, then reloads", async (
     reload.restore();
     mounted.cleanup();
   }
+});
+
+test("owner login screen classes are backed by the default theme", () => {
+  const css = readFileSync(new URL("../plugins/ui/theme-default/src/styles/index.css", import.meta.url), "utf8");
+  for (const selector of [
+    ".owner-login {",
+    ".owner-login-brand-mark {",
+    ".owner-login-brand-name {",
+    ".owner-login-caption {",
+    ".owner-login-panel {",
+    ".owner-login-loading {",
+    ".owner-login-footer {",
+    ".owner-login-epigraph {",
+    ".owner-login-version {",
+    ".owner-login-toast .ui-toast-viewport",
+  ]) {
+    assert.ok(css.includes(selector), `theme CSS missing ${selector}`);
+  }
+  assert.ok(css.includes("inline-size: 320px;"));
+  assert.ok(css.includes("block-size: 48px;"));
 });

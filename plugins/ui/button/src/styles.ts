@@ -24,7 +24,7 @@ const LINK_VARIANT_CLASSES: Readonly<Record<Exclude<UiButtonVariant, "ghost">, s
 const SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
   default: "h-7 px-3 text-small",
   sm: "h-7 px-2 text-small",
-  lg: "h-12 px-4 !text-body !font-semibold",
+  lg: "h-12 px-4 !text-[16px] !font-semibold",
   content: "h-auto p-0 text-left text-small",
   icon: "size-7 p-0",
   "icon-sm": "size-6 p-0",
@@ -33,7 +33,7 @@ const SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
 const NAV_SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
   default: "h-auto px-[10px] py-[9px] text-left text-small font-normal",
   sm: "h-auto px-[10px] py-[7px] text-left text-small",
-  lg: "h-auto px-[10px] py-[9px] text-left !text-body font-normal",
+  lg: "h-auto px-[10px] py-[9px] text-left !text-[16px] font-normal",
   content: "h-auto px-[10px] py-[7px] text-left text-small",
   icon: "size-7 p-0",
   "icon-sm": "size-6 p-0",

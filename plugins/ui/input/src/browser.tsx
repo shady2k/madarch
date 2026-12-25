@@ -13,7 +13,7 @@ const INPUT_CLASS =
 
 const INPUT_SIZE_CLASS = {
   default: "h-[var(--control-page)] text-small",
-  lg: "h-12 text-body",
+  lg: "h-12 text-[16px]",
 } as const;
 
 interface NativeInputState {

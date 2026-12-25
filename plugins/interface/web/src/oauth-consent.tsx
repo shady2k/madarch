@@ -202,32 +202,22 @@ function shortBuildSha(value: string | undefined): string | undefined {
   return trimmed && /^[0-9a-f]{7,40}$/i.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
 }
 
-const OWNER_PANEL_WIDTH = "w-full sm:w-[320px]";
+const OWNER_PANEL_WIDTH = "owner-login-panel";
 
 function OwnerBrandMark(): ReactElement {
   return (
-    <div className="flex flex-col items-center gap-4 text-center" data-testid="owner-login-brand">
-      <span
-        aria-hidden="true"
-        data-testid="owner-login-brand-mark"
-        className="flex size-16 shrink-0 items-center justify-center rounded-[var(--radius-card)] bg-action-bg text-[32px] font-bold leading-none text-action-ink"
-      >
+    <div className="owner-login-brand" data-testid="owner-login-brand">
+      <span aria-hidden="true" data-testid="owner-login-brand-mark" className="owner-login-brand-mark">
         {t("owner-login-brand-mark")}
       </span>
-      <span className="text-[40px] font-semibold leading-none tracking-[-0.04em] text-ink">
-        {t("owner-login-brand")}
-      </span>
+      <span className="owner-login-brand-name">{t("owner-login-brand")}</span>
     </div>
   );
 }
 
 function OwnerLoginLoading({ label }: { readonly label: string }): ReactElement {
   return (
-    <div
-      role="status"
-      data-testid="owner-login-loading"
-      className="relative h-12 w-full overflow-hidden rounded-[calc(var(--radius-control)_+_2px)]"
-    >
+    <div role="status" data-testid="owner-login-loading" className="owner-login-loading">
       <div className="page-loading-strip" aria-hidden="true">
         <div data-state="indeterminate" />
       </div>
@@ -320,7 +310,7 @@ function OwnerLoginForm({
   return (
     <Form
       stacked
-      className={`!m-0 ${OWNER_PANEL_WIDTH}`}
+      className={`${OWNER_PANEL_WIDTH} owner-login-form`}
       onSubmit={(event) => {
         event.preventDefault();
         if (loading) return;
@@ -334,7 +324,7 @@ function OwnerLoginForm({
       }}
     >
       <OwnerLoginField context={context} value={secret} error={error} loading={loading} onValue={change} />
-      <Actions className="w-full">
+      <Actions className="owner-login-actions">
         {loading ? <OwnerLoginLoading label={t("loading")} /> : <OwnerLoginSubmit context={context} />}
       </Actions>
     </Form>
@@ -351,7 +341,7 @@ function OwnerLoginToastSlot({
   if (!available) return null;
   const Toast = context.component("ui.toast");
   return (
-    <div className="[&_.ui-toast-viewport]:max-sm:!top-4 [&_.ui-toast-viewport]:max-sm:!right-4 [&_.ui-toast-viewport]:max-sm:!bottom-auto [&_.ui-toast-viewport]:max-sm:!left-auto">
+    <div className="owner-login-toast">
       <Toast />
     </div>
   );
@@ -374,7 +364,7 @@ function OwnerLoginPanel({
   if (!configured)
     return (
       <div data-testid="owner-login-unavailable" className={OWNER_PANEL_WIDTH}>
-        <Alert variant="warning" title={t("owner-login-unavailable-title")} className="w-full">
+        <Alert variant="warning" title={t("owner-login-unavailable-title")}>
           {t("owner-login-unavailable-body")}
         </Alert>
       </div>
@@ -413,14 +403,11 @@ function useOwnerLogin(requiresSecret: boolean): {
 
 function OwnerLoginFooter({ sha }: { readonly sha: string | undefined }): ReactElement {
   return (
-    <footer className="flex flex-col items-center gap-3 text-center">
-      <p
-        data-testid="owner-login-epigraph"
-        className="m-0 max-w-[420px] text-body italic text-secondary [font-family:var(--font-serif)]"
-      >
+    <footer className="owner-login-footer">
+      <p data-testid="owner-login-epigraph" className="owner-login-epigraph">
         {t("owner-login-epigraph")}
       </p>
-      <p className="m-0 font-mono text-meta text-muted" data-testid="owner-login-version">
+      <p className="owner-login-version" data-testid="owner-login-version">
         <bdi>{t("owner-login-version")}</bdi>
         {sha ? <bdi>{` · ${sha}`}</bdi> : null}
       </p>
@@ -445,15 +432,15 @@ function OwnerLoginScreen({
 }): ReactElement {
   return (
     <main
-      className="flex min-h-dvh flex-col bg-ground px-6 py-8 text-ink"
+      className="owner-login"
       data-testid="owner-login"
       {...(sha ? { "data-build-sha": sha } : {})}
       aria-busy={loading || undefined}
     >
-      <div className="flex flex-1 flex-col items-center justify-center gap-8 py-8">
+      <div className="owner-login-center">
         <OwnerBrandMark />
-        <div className="flex w-full flex-col items-center gap-6">
-          <h1 className="m-0 text-body font-normal text-secondary">{t("owner-login-caption")}</h1>
+        <div className="owner-login-main">
+          <h1 className="owner-login-caption">{t("owner-login-caption")}</h1>
           <OwnerLoginPanel
             context={context}
             configured={configured}
