@@ -175,6 +175,9 @@ async function openFolderPicker(page: CdpPage, server: MemoryServer): Promise<vo
 }
 
 async function clickFolderItem(page: CdpPage, label: string): Promise<void> {
+  await page.waitFor(
+    `[...document.querySelectorAll(${JSON.stringify(FOLDER_ITEM)})].some((el) => el.textContent === ${JSON.stringify(label)})`,
+  );
   const missing = await page.evalJs<string>(`(() => {
     const item = [...document.querySelectorAll(${JSON.stringify(FOLDER_ITEM)})].find((el) => el.textContent === ${JSON.stringify(label)});
     if (!item) return "missing";
