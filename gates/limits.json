@@ -127,6 +127,7 @@
     "plugins/ui/view-inspector": ["react@19.3.0"],
     "plugins/ui/view-options": ["react@19.3.0"],
     "plugins/ui/collection-view": ["react@19.3.0"],
+    "plugins/ui/dependency-view": ["react@19.3.0"],
     "packages/plugin-api": [],
     "packages/contracts/*": [],
     "packages/contracts/storage": [],

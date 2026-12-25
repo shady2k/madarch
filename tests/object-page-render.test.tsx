@@ -20,7 +20,12 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 function makeStubComponents(missing = new Set<string>()) {
   const map: Record<string, UiComponentType> = {
     "ui.page-header": (p: Record<string, unknown>) =>
-      createElement("header", { "data-testid": "header" }, createElement("h1", null, str(p.title))),
+      createElement(
+        "header",
+        { "data-testid": "header" },
+        createElement("h1", null, str(p.title)),
+        p.badge ? createElement("span", { "data-testid": "header-badge" }, p.badge as ReactElement) : null,
+      ),
     "ui.breadcrumb": () => createElement("nav", null, "bc"),
     "ui.definition-list": (p: Record<string, unknown>) =>
       createElement(
@@ -171,6 +176,7 @@ test("plugins/page/object renders base layout with ordered blocks and #object/ r
   expect(host.textContent).toContain("Related to");
   expect(host.textContent).toContain("Widget Beta");
   expect(host.textContent).toContain("Status:Active");
+  expect(host.querySelector("[data-testid='header-badge']")?.textContent).toBe("Active");
   expect(host.textContent).toContain("First block");
   expect(host.textContent).toContain("Second block");
   expect(host.querySelector("a[href='#object/custom.widget/w-2']")).not.toBeNull();

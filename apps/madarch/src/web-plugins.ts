@@ -22,6 +22,7 @@ import { createComponentInspector, componentInspectorUi } from "@madarch/plugin-
 import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
+import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
 import { createHome, homeUi } from "@madarch/plugin-page-home";
@@ -164,6 +165,7 @@ const UI_ENTRIES = [
   [componentInspectorUi, createComponentInspector],
   [viewOptionsUi, createViewOptions],
   [collectionViewUi, createCollectionView],
+  [dependencyViewUi, createDependencyView],
 ] as const;
 
 const UI_SLOTS = UI_ENTRIES.map(([slot]) => slot);

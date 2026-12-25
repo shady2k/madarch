@@ -1,0 +1,16 @@
+{
+  "diagram": "Диаграмма",
+  "list": "Список",
+  "views": "Вид зависимостей",
+  "empty": "Зависимостей нет.",
+  "depends-on": "Зависит от: {{ids}}",
+  "reason-selected": "Выбран",
+  "reason-dependency": "Зависимость",
+  "reason-gap": "Пробел",
+  "status-pending": "Ожидает",
+  "status-waiting": "Ждёт",
+  "status-running": "Выполняется",
+  "status-done": "Готово",
+  "status-skipped": "Пропущено",
+  "status-failed": "Ошибка"
+}

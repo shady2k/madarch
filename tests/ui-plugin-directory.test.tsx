@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
+import type { UiComponentContext, UiDependencyNode, UiPluginSwitchProps } from "../packages/contracts/ui/src/index.ts";
+import { Details, readState, t } from "../plugins/ui/plugin-switch/src/details.tsx";
 import { DirectoryFixture, directoryContext } from "./fixtures/plugin-directory/view.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -64,6 +66,75 @@ test("variant B has independent navigation and preserves data behind an explicit
       root.unmount();
     });
     host.remove();
+  }
+});
+
+function dependencyContext(seen: UiDependencyNode[][]): UiComponentContext {
+  return {
+    ...directoryContext,
+    hasReactComponent: (id) => id === "ui.dependency-view",
+    component: ((id: string) => (props: Record<string, unknown>) => {
+      if (id === "ui.dependency-view") seen.push(props.nodes as UiDependencyNode[]);
+      return null;
+    }) as UiComponentContext["component"],
+  };
+}
+
+function switchProps(props: Partial<UiPluginSwitchProps>): UiPluginSwitchProps {
+  return { label: "Sample plugin", state: { status: "enabled" }, onChange: () => {}, ...props };
+}
+
+function renderPlan(root: ReturnType<typeof createRoot>, context: UiComponentContext, props: UiPluginSwitchProps) {
+  const details = readState(props);
+  act(() => {
+    root.render(<Details id="plan" context={context} label={props.label} state={props.state} details={details} />);
+  });
+}
+
+function unmount(root: ReturnType<typeof createRoot>, host: HTMLElement): void {
+  act(() => {
+    root.unmount();
+  });
+  host.remove();
+}
+
+test("dependency plan keeps plan messages, current states, and missing contracts", () => {
+  const seen: UiDependencyNode[][] = [];
+  const context = dependencyContext(seen);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    renderPlan(
+      root,
+      context,
+      switchProps({
+        dependents: { mode: "blocking", plugins: [{ id: "consumer", label: "Consumer", contracts: ["graph@1"] }] },
+      }),
+    );
+    expect(host.textContent).toContain(t("disable-blocked"));
+    const blocked = seen.at(-1) ?? [];
+    expect(blocked.map((node) => [node.id, node.reason, node.status])).toEqual([
+      ["selected", "selected", "done"],
+      ["consumer", "dependency", "done"],
+    ]);
+    expect(blocked[1]?.summary).toBe(t("missing-contracts", { contracts: "graph@1" }));
+    renderPlan(
+      root,
+      context,
+      switchProps({
+        state: { status: "disabled" },
+        dependenciesToEnable: [{ id: "graph", label: "Graph", contracts: ["store@1"] }],
+      }),
+    );
+    expect(host.textContent).toContain(t("enable-dependencies"));
+    const waiting = seen.at(-1) ?? [];
+    expect(waiting.map((node) => [node.id, node.reason, node.status])).toEqual([
+      ["selected", "selected", "pending"],
+      ["graph", "dependency", "waiting"],
+    ]);
+    expect(waiting[1]?.summary).toBe(t("missing-contracts", { contracts: "store@1" }));
+  } finally {
+    unmount(root, host);
   }
 });
 

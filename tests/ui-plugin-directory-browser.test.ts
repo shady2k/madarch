@@ -67,7 +67,16 @@ for (const width of [1440, 390]) {
         assert.equal(await page.evalJs("document.documentElement.scrollWidth <= innerWidth"), true);
         assert.equal(
           await page.evalJs(`getComputedStyle((${records}).closest('li')).gridTemplateColumns.split(' ').length`),
-          width > 700 ? 5 : 2,
+          width > 700 ? 6 : 3,
+        );
+        assert.equal(
+          await page.evalJs(`(() => {
+            const row = (${records}).closest('li');
+            const switchRect = row.querySelector('[role="switch"]').getBoundingClientRect();
+            const chevronRect = row.querySelector('[data-testid="plugin-row-chevron"]').getBoundingClientRect();
+            return chevronRect.left >= switchRect.right;
+          })()`),
+          true,
         );
         await page.evalJs(`(${records}).click()`);
         assert.equal(await page.evalJs("location.hash"), "#records");
