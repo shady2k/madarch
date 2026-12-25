@@ -23,6 +23,12 @@ import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-in
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createViewDescription, viewDescriptionUi } from "@madarch/plugin-ui-view-description";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
+import { createCollectionTools, collectionToolsUi } from "@madarch/plugin-ui-collection-tools";
+import { createEntityRow, entityRowUi } from "@madarch/plugin-ui-entity-row";
+import { createCollectionEntry, collectionEntryUi } from "@madarch/plugin-ui-collection-entry";
+import { createCollectionActions, collectionActionsUi } from "@madarch/plugin-ui-collection-actions";
+import { createCollectionMessage, collectionMessageUi } from "@madarch/plugin-ui-collection-message";
+import { createRecordPicker, recordPickerUi } from "@madarch/plugin-ui-record-picker";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
@@ -243,6 +249,12 @@ const UI_ENTRIES = [
   [viewOptionsUi, createViewOptions],
   [viewDescriptionUi, createViewDescription],
   [collectionViewUi, createCollectionView],
+  [collectionToolsUi, createCollectionTools],
+  [entityRowUi, createEntityRow],
+  [collectionEntryUi, createCollectionEntry],
+  [collectionActionsUi, createCollectionActions],
+  [collectionMessageUi, createCollectionMessage],
+  [recordPickerUi, createRecordPicker],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],
 ] as const;
