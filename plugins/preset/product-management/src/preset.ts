@@ -16,6 +16,7 @@ const ENTITIES = Object.freeze([
   entityEntry("adr", t("section-adr")),
   entityEntry("open-question", t("section-open-question")),
   entityEntry("rule", t("section-rule")),
+  entityEntry("rule-check", t("section-rule-check")),
   entityEntry("diagram", t("section-diagram")),
   entityEntry("component", t("section-component")),
   entityEntry("glossary-term", t("section-glossary-term")),

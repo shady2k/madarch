@@ -1,5 +1,5 @@
 const extendedEntities =
-  "SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation StateMachine State Transition StateEvent RuntimeScenario ScenarioStep ExternalSystem Technology AcceptanceCriterion Commit TestCase TestResult Defect Release CiWorkflow CiJob Incident KnownIssue".split(
+  "SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation StateMachine State Transition StateEvent RuntimeScenario ScenarioStep ExternalSystem Technology AcceptanceCriterion Commit TestCase TestResult Defect Release CiWorkflow CiJob Incident KnownIssue RuleCheck".split(
     " ",
   );
 const entityDir = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();

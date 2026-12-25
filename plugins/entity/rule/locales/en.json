@@ -11,6 +11,8 @@
   "rel-based-on:inverse": "Incoming: Based on",
   "rel-enforced-by:forward": "Enforced by",
   "rel-enforced-by:inverse": "Incoming: Enforced by",
+  "rel-rule-check-rule:forward": "Check of rule",
+  "rel-rule-check-rule:inverse": "Rule checks",
   "space": "Entities",
   "title": "Architectural Rule",
   "value-active": "Active",

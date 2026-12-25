@@ -11,6 +11,8 @@
   "rel-based-on:inverse": "Входящая: Основано на",
   "rel-enforced-by:forward": "Обеспечивается",
   "rel-enforced-by:inverse": "Входящая: Обеспечивается",
+  "rel-rule-check-rule:forward": "Проверка правила",
+  "rel-rule-check-rule:inverse": "Проверки правила",
   "space": "Сущности",
   "title": "Архитектурное правило",
   "value-active": "Активно",

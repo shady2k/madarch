@@ -1,6 +1,7 @@
 import { ADR_TYPE_RULE, createEntityAdr, entityAdr } from "@madarch/plugin-adr";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
+import { createEntityRuleCheck, entityRuleCheck } from "@madarch/plugin-rule-check";
 import { createEntityComponent, entityComponent } from "@madarch/plugin-component";
 import { DEV_WORKSPACE_PRESET, createDevWorkspace, devWorkspace } from "@madarch/plugin-dev-workspace";
 import { createEntityDiagram, entityDiagram } from "@madarch/plugin-diagram";
@@ -64,6 +65,7 @@ const ENTITY_REGISTRY = {
   adr: { token: entityAdr, create: createEntityAdr },
   "open-question": { token: entityOpenQuestion, create: createEntityOpenQuestion },
   rule: { token: entityRule, create: createEntityRule },
+  "rule-check": { token: entityRuleCheck, create: createEntityRuleCheck },
   diagram: { token: entityDiagram, create: createEntityDiagram },
   component: { token: entityComponent, create: createEntityComponent },
   "glossary-term": { token: entityGlossaryTerm, create: createEntityGlossaryTerm },

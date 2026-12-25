@@ -6,6 +6,7 @@ import { schema } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
 import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
+import { recheck, recheckInput } from "./recheck.ts";
 import { publicNode, record, type Access, type Data } from "./sources.ts";
 const base = defineEntity(schema);
 export const entityStatement = base.token;
@@ -27,13 +28,14 @@ const custom = (
   s: string,
   fn: Handler,
   mode: "read" | "write" = "read",
+  parse: (v: unknown) => unknown = (v) => record(v ?? {}),
 ): OperationSpec => ({
   name: `statement.${s}`,
   description: s,
   permission: `statement.${mode}`,
   entityKind: schema.kind,
   mode,
-  inputSchema: { parse: (v) => record(v ?? {}) },
+  inputSchema: { parse },
   handler: query(ctx, o, fn),
 });
 const project = (v: unknown) => publicNode(record(v));
@@ -60,6 +62,7 @@ export function createEntityStatement(o: Options): Plugin {
     custom(ctx, o, "orphans", (a, i) => page(a, i, true)),
     custom(ctx, o, "dependents", dependents),
     custom(ctx, o, "invalidate-source", invalidate, "write"),
+    custom(ctx, o, "recheck-source", recheck, "write", recheckInput),
   ];
   const wrap = (ctx: PluginContext, v: unknown) => {
     const p = v as NonNullable<typeof entityStatement.type>;

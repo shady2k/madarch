@@ -123,6 +123,7 @@
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
         "@madarch/plugin-rule": "workspace:*",
+        "@madarch/plugin-rule-check": "workspace:*",
         "@madarch/plugin-runtime-scenario": "workspace:*",
         "@madarch/plugin-scenario-step": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
@@ -671,6 +672,13 @@
     },
     "plugins/entity/rule": {
       "name": "@madarch/plugin-rule",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/rule-check": {
+      "name": "@madarch/plugin-rule-check",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -1930,6 +1938,8 @@
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
 
     "@madarch/plugin-rule": ["@madarch/plugin-rule@workspace:plugins/entity/rule"],
+
+    "@madarch/plugin-rule-check": ["@madarch/plugin-rule-check@workspace:plugins/entity/rule-check"],
 
     "@madarch/plugin-runtime-scenario": ["@madarch/plugin-runtime-scenario@workspace:plugins/entity/runtime-scenario"],
 

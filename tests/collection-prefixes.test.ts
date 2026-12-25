@@ -28,6 +28,7 @@ import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/i
 import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createEntityRule, entityRule } from "../plugins/entity/rule/src/index.ts";
+import { createEntityRuleCheck, entityRuleCheck } from "../plugins/entity/rule-check/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
@@ -85,6 +86,7 @@ const cases = [
   ["repository", entityRepository, createEntityRepository],
   ["requirement", entityRequirement, createEntityRequirement],
   ["rule", entityRule, createEntityRule],
+  ["rule-check", entityRuleCheck, createEntityRuleCheck],
   ["service", entityService, createEntityService],
   ["software-system", entitySoftwareSystem, createEntitySoftwareSystem],
   ["statement", entityStatement, createEntityStatement],
@@ -118,7 +120,7 @@ const resolveScope = (context: OperationContext) => ({
   subject: context.principal.id,
 });
 
-void it("publishes distinct ID prefixes for all 48 entity collections", async () => {
+void it("publishes distinct ID prefixes for all 49 entity collections", async () => {
   const providers = cases.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost(
     "reader",
@@ -144,7 +146,7 @@ void it("publishes distinct ID prefixes for all 48 entity collections", async ()
     await kernel.use(operations, (api) => {
       const ids = providers.map((p) => api.describe(p.prefix + ".list")?.collection?.idPrefix);
       for (const id of ids) assert.ok(id?.endsWith("-"));
-      assert.equal(new Set(ids).size, 48);
+      assert.equal(new Set(ids).size, 49);
     });
   } finally {
     await kernel.stop();
