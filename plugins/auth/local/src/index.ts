@@ -105,7 +105,10 @@ const pairOps = (svc: Auth): OperationSpec[] => [
     "read",
     rejectSchema,
     (i) => stringField(i, "code"),
-    async (code, ctx) => ({ name: (await svc.pairingHint?.(code, ctx.signal)) ?? "" }),
+    async (code, ctx) => {
+      const name = await svc.pairingHint?.(code, ctx.signal);
+      return { name: name ?? "", pending: name !== undefined };
+    },
   ),
 ];
 function provider(svc: Auth): OperationProvider {

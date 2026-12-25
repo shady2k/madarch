@@ -68,8 +68,9 @@ function pairingStore(
   return {
     createPairing: createPairing(run, publish),
     pairingName: async (code, s) => {
-      const name = (await run(s, undefined, SQL.PAIR_NAME, code))[0]?.name;
-      return typeof name === "string" && name.length > 0 ? name : undefined;
+      const rows = await run(s, undefined, SQL.PAIR_NAME, code);
+      const name = rows[0]?.name;
+      return rows.length ? (typeof name === "string" ? name : "") : undefined;
     },
     approvePairing: async (code, d, s, requestCode) =>
       (await run(s, resolved(publish, d.workspaceId, requestCode, "approved"), SQL.APPROVE, code, ...bind(d))).length >
@@ -108,7 +109,7 @@ function createPairing(run: StoreRun, publish: Publisher): AuthStore["createPair
             s,
             async (handle, rows) => {
               const expiresAt = rows[0]?.expires_at;
-              if (agent.workspaceId && requestCode && expiresAt instanceof Date)
+              if (agent.workspaceId && requestCode)
                 await publish(handle, pairingRequested, agent.workspaceId, {
                   code: requestCode,
                   adapter: agent.adapter,

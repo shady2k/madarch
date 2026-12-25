@@ -184,7 +184,7 @@ function streamEvents(
   server: Parameters<typeof createUiEventsResponse>[3],
   auth?: Auth,
 ) {
-  const domain = ops && subscribeDomain(host, ops);
+  const domain = ops && subscribeDomain(host, ops, auth && (() => browserGrant(request, auth).then(Boolean)));
   return createUiEventsResponse(
     request,
     ui,

@@ -67,17 +67,23 @@ async function connect(explicit?: string, adapter: Adapter = "cli", name?: strin
 // The server sends one terminal SSE frame and closes; reconnect once after interruption.
 async function awaitPairing(origin: string, claim: string, signal: AbortSignal) {
   for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetchApi(origin, "/api/pairing/wait", { ...post({ claim }), signal }).catch(() => undefined);
+    if (!response) continue;
+    if (!response.ok) throw new Error(`Pairing decision unavailable (HTTP ${String(response.status)}).`);
     try {
-      const response = await fetchApi(origin, "/api/pairing/wait", { ...post({ claim }), signal });
-      if (!response.ok) return undefined;
       const frame = await response.text();
-      if (frame === "data: approved\n\n") return "approved";
-      if (frame === "data: rejected\n\n") return "rejected";
-      if (frame) return undefined;
+      if (frame) return parsePairingFrame(frame);
     } catch (error) {
+      signal.throwIfAborted();
       if (attempt === 1) throw error;
     }
   }
+  return undefined;
+}
+
+function parsePairingFrame(frame: string) {
+  if (frame === "data: approved\n\n") return "approved";
+  if (frame === "data: rejected\n\n") return "rejected";
   return undefined;
 }
 
