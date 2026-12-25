@@ -1,5 +1,5 @@
 import { runCli } from "@madarch/plugin-cli";
-import type { OperationDescriptor } from "@madarch/contract-operations";
+import { readOperationErrorCode, PublicOperationError, type OperationDescriptor } from "@madarch/contract-operations";
 import { readProfile, saveProfile, serverOrigin } from "./cli-profile.ts";
 import { runMcpApp } from "./mcp.ts";
 import { resolveServerUrl } from "./start-flow.ts";
@@ -128,7 +128,11 @@ export async function runClient(args: readonly string[]) {
   process.exitCode = result.exitCode;
 }
 
-function checked(res: Response) {
+async function checked(res: Response) {
+  if (res.status === 422) {
+    const code = readOperationErrorCode(await res.json().catch(() => undefined));
+    if (code) throw new PublicOperationError(code);
+  }
   if (res.status === 401) throw new Error("Connection required. Run madarch connect.");
   if (!res.ok) throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
   return res;

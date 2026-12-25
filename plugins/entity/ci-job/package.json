@@ -15,6 +15,10 @@
       {
         "name": "graph",
         "version": "1.0.0"
+      },
+      {
+        "name": "entity.ci-workflow",
+        "version": "1.0.0"
       }
     ]
   }
