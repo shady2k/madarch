@@ -26,7 +26,7 @@ const EXPECTED_CODE_ONLY_TOKENS = [
   "--shadow-low",
   "--shadow-medium",
 ];
-const EXPECTED_DRAFT_PLUGINS = ["charts"];
+const EXPECTED_DRAFT_PLUGINS: string[] = [];
 const EXPECTED_UNLINKED_PLUGINS = [
   "code-frame",
   "collection-view",
@@ -83,7 +83,7 @@ test("committed Doop snapshot, manifest, and tokens have zero token/binding/revi
   expect(report.components.missingInSnapshot).toEqual([]);
   expect(report.components.revisionMismatches).toEqual([]);
   expect(report.components.revisionWarnings).toEqual([]);
-  expect(report.components.synced.length).toBe(51);
+  expect(report.components.synced.length).toBe(52);
   expect(report.components.draft.map((c) => c.plugin).sort()).toEqual(EXPECTED_DRAFT_PLUGINS);
   expect(report.components.unlinkedPlugins).toEqual(EXPECTED_UNLINKED_PLUGINS);
 });

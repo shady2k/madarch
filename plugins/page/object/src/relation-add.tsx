@@ -292,7 +292,6 @@ function RelationTargetPicker({ p }: { readonly p: TargetFieldProps }): ReactEle
       searchLabel={t("target-id")}
       searchPlaceholder={p.draft.targets.searchable ? t("target-search") : t("target-id")}
       total={p.draft.targets.total}
-      countLabel="{{count}}"
       prevLabel={t("page-prev")}
       nextLabel={t("page-next")}
       page={{

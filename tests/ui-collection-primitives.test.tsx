@@ -193,7 +193,7 @@ test("EntityRow and CollectionEntry render row metadata and stage", () => {
   expect(row).toContain('data-selected="true"');
   const entry = renderWith(
     CollectionEntry as never,
-    { label: "Beta", stage: "draft", stageLabel: "Draft", selected: true, onSelect: () => undefined },
+    { label: "Beta", stage: "draft", stageLabel: "Draft", selected: true, role: "option", onSelect: () => undefined },
     ["ui.entity-row", "ui.badge"],
   );
   expect(entry).toContain('role="option"');

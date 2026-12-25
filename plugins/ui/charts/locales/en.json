@@ -1,4 +1,11 @@
 {
   "chart": "Chart",
-  "no-chart-data-available": "No chart data available."
+  "no-chart-data-available": "No chart data available.",
+  "no-activity-to-draw": "No activity to draw.",
+  "missing-values": "Missing values: {{labels}}",
+  "calendar-window-limit": "The calendar grid supports up to {{limit}} calendar days. Select a shorter period to see the grid.",
+  "calendar-summary": "{{title}}: {{total}} events over {{days}} days ({{from}} to {{to}})",
+  "calendar-less": "Less",
+  "calendar-more": "More",
+  "open-link": "Open"
 }

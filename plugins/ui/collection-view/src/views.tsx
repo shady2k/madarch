@@ -6,7 +6,6 @@ import {
   type ObjectRef,
   type RowsResult,
   type UiButtonProps,
-  type UiCollectionEntryProps,
   type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
@@ -35,16 +34,6 @@ function groupRows(rows: readonly Row[], groupField: string): readonly (readonly
     map.set(k, bucket);
   }
   return [...map.entries()];
-}
-
-function CollectionEntryRow(p: {
-  readonly context: UiComponentContext;
-  readonly label: string;
-  readonly openable: boolean;
-  readonly open: () => void;
-}): ReactElement {
-  const Entry = p.context.component<UiCollectionEntryProps>("ui.collection-entry");
-  return <Entry label={p.label} {...(p.openable ? { onSelect: p.open, onOpen: p.open } : {})} />;
 }
 
 function EmptyCopy({ context }: { readonly context: UiComponentContext }): ReactElement {
@@ -142,27 +131,10 @@ function BoardView(p: GroupedProps): ReactElement {
 }
 
 function TreeRow({ p, row }: { readonly p: GroupedProps; readonly row: Row }): ReactElement {
-  const ref = rowRef(row, p.data);
-  const label = rowLabel(row, p.data, p.columns);
-  const openable = Boolean(ref && p.canOpen);
-  const open = () => {
-    if (ref) p.onOpen(ref);
-  };
   const gap = p.density === "compact" ? "py-0.5" : "py-1.5";
   return (
     <li className={gap}>
-      {p.context.hasReactComponent?.("ui.collection-entry") ? (
-        <CollectionEntryRow context={p.context} label={label} openable={openable} open={open} />
-      ) : (
-        <RowLink
-          context={p.context}
-          row={row}
-          data={p.data}
-          columns={p.columns}
-          canOpen={p.canOpen}
-          onOpen={p.onOpen}
-        />
-      )}
+      <RowLink context={p.context} row={row} data={p.data} columns={p.columns} canOpen={p.canOpen} onOpen={p.onOpen} />
     </li>
   );
 }

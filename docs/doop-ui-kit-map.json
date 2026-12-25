@@ -11,7 +11,7 @@
     "liveOnlyUnidentified": 1,
     "repoPlugins": 78,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@6d880be17 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5521 collection primitives (6)",
+    "comparisonRef": "origin/main@0d3f59031 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5524 charts + ALX-5521 collection primitives (6)",
     "manifestEntries": 58,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
@@ -46,6 +46,7 @@
       "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38.",
       "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged with origin/main ALX-5519 W2-3 text/layout plugins (repoPlugins 66, manifestEntries 46).",
       "Updated by ALX-5520: record primitives ActionBinding, CriteriaList, FieldHeading, RecordHeader, RecordSummary, RecordTrail synced; repoPlugins 72, manifestEntries 52.",
+      "Updated by ALX-5524: Chart Bar synced (cp5bd5a4zj r2, manifest synced); Activity Calendar, Fact Chart, Chart Calendar/Heatmap/Sparkline/Stacked Bar/Sunburst/Treemap/Progress are mapped_subpart in `ui.charts` (+ `plugins/renderer/charts`).",
       "Updated by ALX-5521: collection primitives CollectionTools, EntityRow, CollectionEntry, CollectionActions, CollectionMessage, RecordPicker synced; repoPlugins 78, manifestEntries 58."
     ]
   },
@@ -60,20 +61,20 @@
   },
   "statusCounts": {
     "components": {
-      "missing": 35,
-      "synced_1to1": 68,
-      "drift": 3,
-      "mapped_subpart": 30,
+      "mapped_subpart": 37,
+      "synced_1to1": 69,
+      "missing": 28,
+      "drift": 2,
       "in_progress": 2,
       "blocked_doop_regression": 2
     },
     "plugins": {
-      "synced_1to1": 66,
-      "drift": 3,
+      "synced_1to1": 67,
       "in_progress": 2,
       "mapped_subpart": 2,
       "local_only": 4,
-      "blocked_doop_regression": 1
+      "blocked_doop_regression": 1,
+      "drift": 2
     },
     "totalComponents": 140,
     "totalPlugins": 78
@@ -170,7 +171,7 @@
             "RecordPicker"
           ],
           "dependsOn": ["W1-6", "W1-7"],
-          "outcome": "Done (ALX-5521): synced `ui.collection-tools`, `ui.entity-row`, `ui.collection-entry`, `ui.collection-actions`, `ui.collection-message`, `ui.record-picker`; page/catalog использует CollectionTools/CollectionMessage/CollectionActions, collection-view — EntityRow/CollectionEntry/CollectionMessage/CollectionActions, page/object relation-add — RecordPicker; опирается на synced ui.collection-view/ui.view-*."
+          "outcome": "Done (ALX-5521): synced `ui.collection-tools`, `ui.entity-row`, `ui.collection-entry`, `ui.collection-actions`, `ui.collection-message`, `ui.record-picker`; page/catalog использует CollectionTools/CollectionMessage/CollectionActions, collection-view — EntityRow/CollectionMessage/CollectionActions, page/object relation-add — RecordPicker; опирается на synced ui.collection-view/ui.view-*."
         }
       ]
     },
@@ -188,21 +189,13 @@
     "wave3": {
       "title": "Композитные шаблоны и графики",
       "entries": [
-        "Activity Calendar",
         "AutomationWorkspace",
-        "Chart Bar",
-        "Chart Calendar",
-        "Chart Heatmap",
-        "Chart Sparkline",
-        "Chart Sunburst",
-        "Chart Treemap",
         "CollectionPage",
         "CollectionProjection",
         "DetailInspector",
         "EntityPage",
         "EntityWorkspace",
         "EventFeed",
-        "Fact Chart",
         "FrameJump",
         "ProgressBreakdown",
         "ProgressSummary",
@@ -220,12 +213,12 @@
         "WorkspaceSettings"
       ],
       "order": [
-        "W3-1 Графики: Activity Calendar, Fact Chart, Chart Bar (drift), Chart Calendar, Chart Heatmap, Chart Sparkline, Chart Sunburst, Chart Treemap — независимо от шаблонов",
+        "W3-1 Графики (ALX-5524): Activity Calendar, Fact Chart, Chart Bar (synced), Chart Calendar, Chart Heatmap, Chart Sparkline, Chart Sunburst, Chart Treemap — выполнено (ui.charts + plugins/renderer/charts)",
         "W3-2 Шаблоны коллекции/записи: CollectionPage, EntityPage, EntityWorkspace, TypeDefinition, SchemaView, TypeCatalog",
         "W3-3 Рабочие пространства: WorkspaceSettings, AutomationWorkspace, EventFeed, WorkView, WorkCollection, ProgressSummary, ProgressBreakdown, StageItem, StageList, RecordInspector, DetailInspector",
         "W3-4 Чтение: ReadingRoute, ReadingPage, ReadingWorkspace, CollectionProjection, FrameJump (решить, нужен ли продуктовый аналог)"
       ],
-      "dependencies": "После W1-7/W1-8 (заголовок/коллекция/запись) и W2-1/W2-3 (формы/текст); графики можно начинать независимо. PluginDirectory и WorkflowSettings в волны не входят до снятия blocked_doop_regression."
+      "dependencies": "После W1-7/W1-8 (заголовок/коллекция/запись) и W2-1/W2-3 (формы/текст); W3-1 графики выполнен независимо (ALX-5524). PluginDirectory и WorkflowSettings в волны не входят до снятия blocked_doop_regression."
     }
   },
   "plugins": [
@@ -288,9 +281,9 @@
       "package": "@madarch/plugin-ui-charts",
       "componentIds": ["ui.charts"],
       "slot": "component",
-      "status": "drift",
+      "status": "synced_1to1",
       "availability": "baseline",
-      "notes": "Локальный плагин; manifest draft (cp5bd5a4zj r2). Покрывает Chart Stacked Bar и Progress (mapped_subpart), Chart Bar — drift; Chart Calendar/Heatmap/Sparkline/Sunburst/Treemap, Activity Calendar, Fact Chart отсутствуют."
+      "notes": "Doop Chart Bar (cp5bd5a4zj r2), manifest synced (ALX-5524); ui.charts kinds покрывают Chart Stacked Bar, Progress, Calendar, Activity, Heatmap, Sparkline, Sunburst, Treemap и Fact Chart (mapped_subpart); SVG-марки рисует plugins/renderer/charts."
     },
     {
       "directory": "checkbox",
@@ -344,7 +337,7 @@
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5521",
-      "notes": "Doop CollectionEntry (car2tj8xq3 r1), manifest synced (ALX-5521); Строка выбора записи с поддержкой открытия с клавиатуры; `ui.collection-entry` опирается на `ui.entity-row` и `ui.badge`, используется в collection-view и RecordPicker."
+      "notes": "Doop CollectionEntry (car2tj8xq3 r1), manifest synced (ALX-5521); Строка выбора записи с поддержкой открытия с клавиатуры; `ui.collection-entry` опирается на `ui.entity-row` и `ui.badge`, используется в RecordPicker."
     },
     {
       "directory": "collection-message",
@@ -940,11 +933,17 @@
       "revision": 1,
       "sourcePath": "src/components/ui/charts.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; календарных активностей UI Kit пока не рендерит",
-      "note": "График активности; в `ui.charts` нет kind для календаря.",
-      "wave": "wave3"
+      "status": "mapped_subpart",
+      "repo": {
+        "plugin": "charts",
+        "package": "@madarch/plugin-ui-charts",
+        "componentId": "ui.charts",
+        "export": "`ChartsComponent` kind=\"activity\" (`CalendarChart`) + `plugins/renderer/charts`, `ui.charts`"
+      },
+      "replacement": null,
+      "note": "Покрыт внутри `ui.charts` (kind=\"activity\", ALX-5524) + SVG-рендер `plugins/renderer/charts`; отдельного публичного компонента нет.",
+      "wave": "wave3",
+      "manifest": null
     },
     {
       "index": 2,
@@ -999,7 +998,7 @@
       "revision": 2,
       "sourcePath": "src/components/ui/charts.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "drift",
+      "status": "synced_1to1",
       "repo": {
         "plugin": "charts",
         "package": "@madarch/plugin-ui-charts",
@@ -1007,11 +1006,11 @@
         "export": null
       },
       "replacement": null,
-      "note": "Manifest draft (cp5bd5a4zj r2); `ChartsComponent`/`BarRows` (kind=\"bar\") есть, но имя/визуал не подтверждены как 1:1.",
+      "note": "Manifest synced (cp5bd5a4zj r2, ALX-5524); `ChartsComponent` kind=\"bar\" (`BarRows`) выровнен с Doop Chart Bar; остальные графики покрыты внутри `ui.charts` как mapped_subpart.",
       "wave": "wave3",
       "manifest": {
         "plugin": "charts",
-        "status": "draft",
+        "status": "synced",
         "approvedRevision": "2"
       }
     },
@@ -1022,11 +1021,17 @@
       "revision": 1,
       "sourcePath": "src/components/ui/charts.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; `ui.charts` поддерживает только bar/progress/stacked",
-      "note": "Календарная диаграмма; отдельного kind нет.",
-      "wave": "wave3"
+      "status": "mapped_subpart",
+      "repo": {
+        "plugin": "charts",
+        "package": "@madarch/plugin-ui-charts",
+        "componentId": "ui.charts",
+        "export": "`ChartsComponent` kind=\"calendar\" (`CalendarChart`) + `plugins/renderer/charts`, `ui.charts`"
+      },
+      "replacement": null,
+      "note": "Покрыт внутри `ui.charts` (kind=\"calendar\", ALX-5524) + SVG-рендер `plugins/renderer/charts`; отдельного публичного компонента нет.",
+      "wave": "wave3",
+      "manifest": null
     },
     {
       "index": 6,
@@ -1035,11 +1040,17 @@
       "revision": 1,
       "sourcePath": "src/components/ui/charts.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; `ui.charts` поддерживает только bar/progress/stacked",
-      "note": "Тепловая карта; отдельного kind нет.",
-      "wave": "wave3"
+      "status": "mapped_subpart",
+      "repo": {
+        "plugin": "charts",
+        "package": "@madarch/plugin-ui-charts",
+        "componentId": "ui.charts",
+        "export": "`ChartsComponent` kind=\"heatmap\" (`HeatmapChart`) + `plugins/renderer/charts`, `ui.charts`"
+      },
+      "replacement": null,
+      "note": "Покрыт внутри `ui.charts` (kind=\"heatmap\", ALX-5524) + SVG-рендер `plugins/renderer/charts`; отдельного публичного компонента нет.",
+      "wave": "wave3",
+      "manifest": null
     },
     {
       "index": 7,
@@ -1048,11 +1059,17 @@
       "revision": 1,
       "sourcePath": "src/components/ui/charts.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; `ui.charts` поддерживает только bar/progress/stacked",
-      "note": "Спарклайн; отдельного kind нет.",
-      "wave": "wave3"
+      "status": "mapped_subpart",
+      "repo": {
+        "plugin": "charts",
+        "package": "@madarch/plugin-ui-charts",
+        "componentId": "ui.charts",
+        "export": "`ChartsComponent` kind=\"sparkline\" (`SparklineChart`) + `plugins/renderer/charts`, `ui.charts`"
+      },
+      "replacement": null,
+      "note": "Покрыт внутри `ui.charts` (kind=\"sparkline\", ALX-5524) + SVG-рендер `plugins/renderer/charts`; отдельного публичного компонента нет.",
+      "wave": "wave3",
+      "manifest": null
     },
     {
       "index": 8,
@@ -1069,7 +1086,7 @@
         "export": "`ChartsComponent` kind=\"stacked\" (internal `StackedChart`), `ui.charts`"
       },
       "replacement": null,
-      "note": "Manifest draft; покрыт внутри charts, отдельного публичного компонента нет.",
+      "note": "Manifest synced (cp5bd5a4zj r2, ALX-5524); покрыт внутри ui.charts kind=\"stacked\" (`StackedChart`), отдельного публичного компонента нет.",
       "wave": null
     },
     {
@@ -1079,11 +1096,17 @@
       "revision": 1,
       "sourcePath": "src/components/ui/charts.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; `ui.charts` поддерживает только bar/progress/stacked",
-      "note": "Sunburst; отдельного kind нет.",
-      "wave": "wave3"
+      "status": "mapped_subpart",
+      "repo": {
+        "plugin": "charts",
+        "package": "@madarch/plugin-ui-charts",
+        "componentId": "ui.charts",
+        "export": "`ChartsComponent` kind=\"sunburst\" (`TreeChart`) + `plugins/renderer/charts`, `ui.charts`"
+      },
+      "replacement": null,
+      "note": "Покрыт внутри `ui.charts` (kind=\"sunburst\", ALX-5524) + SVG-рендер `plugins/renderer/charts`; отдельного публичного компонента нет.",
+      "wave": "wave3",
+      "manifest": null
     },
     {
       "index": 10,
@@ -1092,11 +1115,17 @@
       "revision": 2,
       "sourcePath": "src/components/ui/charts.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; `ui.charts` поддерживает только bar/progress/stacked",
-      "note": "Treemap; отдельного kind нет.",
-      "wave": "wave3"
+      "status": "mapped_subpart",
+      "repo": {
+        "plugin": "charts",
+        "package": "@madarch/plugin-ui-charts",
+        "componentId": "ui.charts",
+        "export": "`ChartsComponent` kind=\"treemap\" (`TreeChart`) + `plugins/renderer/charts`, `ui.charts`"
+      },
+      "replacement": null,
+      "note": "Покрыт внутри `ui.charts` (kind=\"treemap\", ALX-5524) + SVG-рендер `plugins/renderer/charts`; отдельного публичного компонента нет.",
+      "wave": "wave3",
+      "manifest": null
     },
     {
       "index": 11,
@@ -1315,11 +1344,17 @@
       "revision": 2,
       "sourcePath": "src/components/ui/fact-chart.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; сводные числа рисуются в `plugins/page/catalog/src/list-parts.tsx` и `plugins/page/automations/src/run-progress.tsx` (partial)",
-      "note": "Факт-диаграмма; отдельного компонента нет.",
-      "wave": "wave3"
+      "status": "mapped_subpart",
+      "repo": {
+        "plugin": "charts",
+        "package": "@madarch/plugin-ui-charts",
+        "componentId": "ui.charts",
+        "export": "`ChartsComponent` kind=\"fact\" (`FactChart`) + `ui.table`, `ui.charts`"
+      },
+      "replacement": null,
+      "note": "Покрыт внутри `ui.charts` (kind=\"fact\", ALX-5524): визуал bar/treemap/timeline + доступная таблица `ui.table`; отдельного публичного компонента нет.",
+      "wave": "wave3",
+      "manifest": null
     },
     {
       "index": 22,
@@ -1605,7 +1640,7 @@
         "export": "`BarRows` role=\"progressbar\" (kind=\"progress\"), `ui.charts`"
       },
       "replacement": null,
-      "note": "Отдельного ui.progress нет; шкала прогресса покрыта charts kind=\"progress\".",
+      "note": "Отдельного ui.progress нет; шкала прогресса покрыта ui.charts kind=\"progress\" (`BarRows` role=\"progressbar\", ALX-5524).",
       "wave": null
     },
     {
@@ -2868,7 +2903,7 @@
         "export": null
       },
       "replacement": null,
-      "note": "Manifest synced (car2tj8xq3 r1, ALX-5521); Строка выбора записи с поддержкой открытия с клавиатуры; `ui.collection-entry` опирается на `ui.entity-row` и `ui.badge`, используется в collection-view и RecordPicker.",
+      "note": "Manifest synced (car2tj8xq3 r1, ALX-5521); строка выбора записи; используется в RecordPicker (`ui.record-picker`).",
       "wave": "wave1",
       "manifest": {
         "plugin": "collection-entry",

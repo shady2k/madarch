@@ -390,6 +390,7 @@ function entryPropsOf(
     label: item.label,
     selected,
     disabled: item.disabled === true,
+    role: "option",
     testId: `${testId}-item`,
     ...itemMetaProps(item),
     ...itemHandlerProps(raw, item),

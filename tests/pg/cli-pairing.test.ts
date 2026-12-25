@@ -44,7 +44,7 @@ async function pair(
     (await post("/api/pairing/approve", { code }, { origin: "https://foreign.invalid", cookie: auth })).status,
     403,
   );
-  assert.equal((await post("/api/pairing/approve", { code }, { origin, cookie: auth })).status, 200);
+  assert.equal((await post("/api/pairing/approve", { code, name: "Test CLI" }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
 async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {

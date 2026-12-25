@@ -60,7 +60,18 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
 
 const SECTION_IDS = new Set<string>(SETTINGS_SECTIONS.map((s) => s.id));
 
-const ADMIN_OPS = new Set<string>(["workspace.update-settings", "template.configure", "pairing.approve"]);
+const ADMIN_OPS = new Set<string>([
+  "workspace.update-settings",
+  "template.configure",
+  "pairing.approve",
+  "pairing.reject",
+  "pairing.clients",
+  "pairing.revoke",
+  "auth.pairing.approve",
+  "auth.pairing.reject",
+  "auth.tokens.list",
+  "auth.tokens.revoke",
+]);
 
 export function canAccessAdmin(operations: UiComponentContext["operations"]): boolean {
   return operations.some(({ name }) => ADMIN_OPS.has(name));

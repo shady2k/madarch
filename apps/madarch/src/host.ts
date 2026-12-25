@@ -20,6 +20,7 @@ export interface Host {
 const PLATFORM_PERMISSIONS = [
   "workspace.read",
   "workspace.write",
+  "auth.manage",
   "marketplace.read",
   "marketplace.write",
   "graph.read",

@@ -70,10 +70,20 @@ function rowBaseProps(raw: UiCollectionEntryProps, testId: string): UiEntityRowP
   };
 }
 
-function rowLinkProps(raw: UiCollectionEntryProps): Partial<UiEntityRowProps> {
+function rowTrailing(raw: UiCollectionEntryProps, stage: ReactNode): ReactNode {
+  if (!stage) return raw.trailing as ReactNode;
+  return (
+    <span className="flex items-center gap-1.5">
+      {raw.trailing as ReactNode}
+      {stage}
+    </span>
+  );
+}
+
+function rowLinkProps(raw: UiCollectionEntryProps, stage: ReactNode): Partial<UiEntityRowProps> {
   return {
     ...(raw.leading !== undefined ? { leading: raw.leading } : {}),
-    ...(raw.trailing !== undefined ? { trailing: raw.trailing } : {}),
+    ...(raw.trailing !== undefined || stage ? { trailing: rowTrailing(raw, stage) } : {}),
     ...(raw.actions !== undefined ? { actions: raw.actions } : {}),
     ...(raw.href ? { href: raw.href } : {}),
     ...(raw.disabled !== undefined ? { disabled: raw.disabled } : {}),
@@ -123,8 +133,8 @@ function EntryFallback({
 
 interface EntryDomProps {
   readonly id?: string;
-  readonly role: "option";
-  readonly tabIndex: number;
+  readonly role?: string;
+  readonly tabIndex?: number;
   readonly "aria-selected": boolean;
   readonly "aria-disabled": boolean;
   readonly "data-stage"?: string;
@@ -140,11 +150,18 @@ function pickEntityRow(context: UiComponentContext): UiComponentType<UiEntityRow
     : undefined;
 }
 
+function entryTabIndex(raw: UiCollectionEntryProps, interactive: boolean): number | undefined {
+  if (raw.disabled) return raw.tabIndex ?? -1;
+  if (interactive) return raw.tabIndex ?? 0;
+  return raw.tabIndex;
+}
+
 function entryDomProps(raw: UiCollectionEntryProps, interactive: boolean, testId: string): EntryDomProps {
+  const tabIndex = entryTabIndex(raw, interactive);
   return {
     ...(raw.id !== undefined ? { id: raw.id } : {}),
-    role: "option",
-    tabIndex: raw.disabled ? -1 : (raw.tabIndex ?? 0),
+    ...(raw.role !== undefined ? { role: raw.role } : {}),
+    ...(tabIndex !== undefined ? { tabIndex } : {}),
     "aria-selected": raw.selected === true,
     "aria-disabled": raw.disabled === true,
     ...(raw.stage ? { "data-stage": raw.stage } : {}),
@@ -172,10 +189,7 @@ export default function CollectionEntry({
   return (
     <div {...entryDomProps(raw, interactive, testId)}>
       {EntityRow ? (
-        <>
-          <EntityRow {...rowBaseProps(raw, testId)} {...rowLinkProps(raw)} />
-          {stage}
-        </>
+        <EntityRow {...rowBaseProps(raw, testId)} {...rowLinkProps(raw, stage)} />
       ) : (
         <EntryFallback raw={raw} label={label} stage={stage} />
       )}
