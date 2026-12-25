@@ -10,6 +10,7 @@ export default function LivePairing({ context }: UiReactComponentProps) {
   const [channel, setChannel] = useState<PairingChannel>("cli");
   const flow = usePairingFlow(context, () => {});
   const generation = useRef(0);
+  const canReadPending = context.operations.some(({ name }) => name === pendingPairingOperation);
   const requested = useEffectEvent((payload: unknown) => {
     const input = pendingRequest(payload);
     if (signal.aborted || !input) return;
@@ -24,13 +25,14 @@ export default function LivePairing({ context }: UiReactComponentProps) {
   });
   const reconcile = useEffectEvent(async () => {
     const current = ++generation.current;
-    if (!context.operations.some(({ name }) => name === pendingPairingOperation)) return;
+    if (!canReadPending) return;
     const snapshot = await context.invoke(pendingPairingOperation, {}, signal).catch(() => undefined);
     if (generation.current !== current) return;
     if (snapshot === null) flow.dismiss();
     else requested(snapshot);
   });
   useEffect(() => {
+    if (!canReadPending) return undefined;
     const offRequest = subscribeEvent?.(pairingRequested.id, pairingRequested.eventVersion, requested);
     const offResolve = subscribeEvent?.(pairingResolved.id, pairingResolved.eventVersion, resolved, () => {
       void reconcile();
@@ -39,7 +41,7 @@ export default function LivePairing({ context }: UiReactComponentProps) {
       offRequest?.();
       offResolve?.();
     };
-  }, [subscribeEvent]);
+  }, [canReadPending, subscribeEvent]);
   return <LiveConsent context={context} channel={channel} flow={flow} />;
 }
 
