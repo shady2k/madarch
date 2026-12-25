@@ -1,5 +1,5 @@
 import { renderOutlines } from "./inspection-outlines.tsx";
-import { readComponents, watchInspection } from "./inspection-snapshot.ts";
+import { pickComponent, readComponents, watchInspection } from "./inspection-snapshot.ts";
 import type { UiInspectorProps } from "@madarch/contract-ui";
 import {
   useAllowedPages,
@@ -163,6 +163,7 @@ function WorkspaceInspector({ slots, buildSha }: { readonly slots: Slots; readon
       renderOutlines={renderOutlines}
       read={readComponents}
       watch={watchInspection}
+      pick={pickComponent}
       {...(buildSha ? { buildSha } : {})}
     />
   );
