@@ -78,6 +78,9 @@ function SectionHeader(raw: UiPageHeaderProps): ReactElement {
         </div>
         {raw.actions ? <div className="flex flex-wrap items-center gap-2">{raw.actions as ReactNode}</div> : null}
       </div>
+      {raw.metadata ? (
+        <div className="page-header-metadata flex flex-wrap items-center gap-2">{raw.metadata as ReactNode}</div>
+      ) : null}
       {raw.description ? <p className="m-0 text-body text-secondary">{raw.description}</p> : null}
       {raw.children ? (raw.children as ReactNode) : null}
     </header>
@@ -97,6 +100,9 @@ function DefaultPageHeader(raw: UiPageHeaderProps): ReactElement {
     { className: headerClass } as HTMLAttributes<HTMLElement>,
     <HeaderMeta raw={raw} badgeAbove={badgeAbove} />,
     <PageHeadline raw={raw} inlineBadge={!badgeAbove} />,
+    raw.metadata ? (
+      <div className="page-header-metadata flex flex-wrap items-center gap-2">{raw.metadata as ReactNode}</div>
+    ) : null,
     raw.lead ? (
       <div className="page-header-lead m-0 max-w-[var(--prose)] text-body leading-[1.6] text-ink [overflow-wrap:anywhere]">
         {raw.lead as ReactNode}

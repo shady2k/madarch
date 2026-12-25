@@ -193,6 +193,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly lead?: unknown;
   readonly description?: string;
   readonly badge?: unknown;
+  readonly metadata?: unknown;
   readonly breadcrumbs?: unknown;
   readonly actions?: unknown;
   readonly children?: unknown;
