@@ -6,8 +6,11 @@ import {
   type ObjectRef,
   type RowsResult,
   type UiButtonProps,
+  type UiCollectionEntryProps,
+  type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiEntityRowProps,
   type ViewDensity,
   type ViewSpec,
 } from "@madarch/contract-ui";
@@ -34,6 +37,47 @@ function groupRows(rows: readonly Row[], groupField: string): readonly (readonly
   return [...map.entries()];
 }
 
+function CollectionEntryRow(p: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly openable: boolean;
+  readonly open: () => void;
+}): ReactElement {
+  const Entry = p.context.component<UiCollectionEntryProps>("ui.collection-entry");
+  return <Entry label={p.label} {...(p.openable ? { onSelect: p.open, onOpen: p.open } : {})} />;
+}
+
+function EmptyCopy({ context }: { readonly context: UiComponentContext }): ReactElement {
+  if (context.hasReactComponent?.("ui.collection-message")) {
+    const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+    return <Message kind="empty" text={t("empty")} />;
+  }
+  return <p className="m-0 text-small text-muted">{t("empty")}</p>;
+}
+
+function RowEntityLink(p: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly openable: boolean;
+  readonly open: () => void;
+}): ReactElement {
+  const EntityRow = p.context.component<UiEntityRowProps>("ui.entity-row");
+  return <EntityRow label={p.label} {...(p.openable ? { onOpen: p.open } : {})} />;
+}
+
+function RowButtonLink(p: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly open: () => void;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button type="button" variant="link" size="content" className="text-left text-small text-ink" onClick={p.open}>
+      {p.label}
+    </Button>
+  );
+}
+
 function RowLink(p: {
   readonly context: UiComponentContext;
   readonly row: Row;
@@ -44,20 +88,17 @@ function RowLink(p: {
 }): ReactElement {
   const ref = rowRef(p.row, p.data);
   const label = rowLabel(p.row, p.data, p.columns);
-  if (!ref || !p.canOpen) return <span className="text-small text-ink">{label}</span>;
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  return (
-    <Button
-      type="button"
-      variant="link"
-      size="content"
-      className="text-left text-small text-ink"
-      onClick={() => {
-        p.onOpen(ref);
-      }}
-    >
-      {label}
-    </Button>
+  const openable = Boolean(ref && p.canOpen);
+  const open = () => {
+    if (ref) p.onOpen(ref);
+  };
+  if (p.context.hasReactComponent?.("ui.entity-row")) {
+    return <RowEntityLink context={p.context} label={label} openable={openable} open={open} />;
+  }
+  return openable ? (
+    <RowButtonLink context={p.context} label={label} open={open} />
+  ) : (
+    <span className="text-small text-ink">{label}</span>
   );
 }
 
@@ -72,7 +113,7 @@ interface GroupedProps {
 }
 
 function BoardView(p: GroupedProps): ReactElement {
-  if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
+  if (!p.data.rows.length) return <EmptyCopy context={p.context} />;
   const pad = p.density === "compact" ? "p-2" : "p-3";
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3" data-testid="collection-board" data-density={p.density}>
@@ -100,9 +141,34 @@ function BoardView(p: GroupedProps): ReactElement {
   );
 }
 
-function TreeView(p: GroupedProps): ReactElement {
-  if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
+function TreeRow({ p, row }: { readonly p: GroupedProps; readonly row: Row }): ReactElement {
+  const ref = rowRef(row, p.data);
+  const label = rowLabel(row, p.data, p.columns);
+  const openable = Boolean(ref && p.canOpen);
+  const open = () => {
+    if (ref) p.onOpen(ref);
+  };
   const gap = p.density === "compact" ? "py-0.5" : "py-1.5";
+  return (
+    <li className={gap}>
+      {p.context.hasReactComponent?.("ui.collection-entry") ? (
+        <CollectionEntryRow context={p.context} label={label} openable={openable} open={open} />
+      ) : (
+        <RowLink
+          context={p.context}
+          row={row}
+          data={p.data}
+          columns={p.columns}
+          canOpen={p.canOpen}
+          onOpen={p.onOpen}
+        />
+      )}
+    </li>
+  );
+}
+
+function TreeView(p: GroupedProps): ReactElement {
+  if (!p.data.rows.length) return <EmptyCopy context={p.context} />;
   return (
     <div
       className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line p-3"
@@ -114,16 +180,7 @@ function TreeView(p: GroupedProps): ReactElement {
           <div className="text-meta font-semibold text-muted">{`${group} (${String(rows.length)})`}</div>
           <ul className="m-0 list-none space-y-0.5 pl-4">
             {rows.map((row, idx) => (
-              <li key={String(idx)} className={gap}>
-                <RowLink
-                  context={p.context}
-                  row={row}
-                  data={p.data}
-                  columns={p.columns}
-                  canOpen={p.canOpen}
-                  onOpen={p.onOpen}
-                />
-              </li>
+              <TreeRow key={String(idx)} p={p} row={row} />
             ))}
           </ul>
         </div>

@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 72,
+    "repoPlugins": 78,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@5cbf0e186 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6 plugins)",
-    "manifestEntries": 52,
+    "comparisonRef": "origin/main@6d880be17 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5521 collection primitives (6)",
+    "manifestEntries": 58,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -45,7 +45,8 @@
       "Updated by ALX-5523: ViewDescription synced to `@madarch/plugin-ui-view-description` / `ui.view-description`; repoPlugins 49, manifestEntries 36.",
       "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38.",
       "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged with origin/main ALX-5519 W2-3 text/layout plugins (repoPlugins 66, manifestEntries 46).",
-      "Updated by ALX-5520: record primitives ActionBinding, CriteriaList, FieldHeading, RecordHeader, RecordSummary, RecordTrail synced; repoPlugins 72, manifestEntries 52."
+      "Updated by ALX-5520: record primitives ActionBinding, CriteriaList, FieldHeading, RecordHeader, RecordSummary, RecordTrail synced; repoPlugins 72, manifestEntries 52.",
+      "Updated by ALX-5521: collection primitives CollectionTools, EntityRow, CollectionEntry, CollectionActions, CollectionMessage, RecordPicker synced; repoPlugins 78, manifestEntries 58."
     ]
   },
   "statuses": {
@@ -59,15 +60,15 @@
   },
   "statusCounts": {
     "components": {
-      "missing": 41,
-      "synced_1to1": 62,
+      "missing": 35,
+      "synced_1to1": 68,
       "drift": 3,
       "mapped_subpart": 30,
       "in_progress": 2,
       "blocked_doop_regression": 2
     },
     "plugins": {
-      "synced_1to1": 60,
+      "synced_1to1": 66,
       "drift": 3,
       "in_progress": 2,
       "mapped_subpart": 2,
@@ -75,7 +76,7 @@
       "blocked_doop_regression": 1
     },
     "totalComponents": 140,
-    "totalPlugins": 72
+    "totalPlugins": 78
   },
   "waves": {
     "preflight": {
@@ -169,7 +170,7 @@
             "RecordPicker"
           ],
           "dependsOn": ["W1-6", "W1-7"],
-          "outcome": "page/catalog и page/object используют UI Kit для строк, инструментов, сообщений и выбора записи; опирается на synced ui.collection-view/ui.view-*."
+          "outcome": "Done (ALX-5521): synced `ui.collection-tools`, `ui.entity-row`, `ui.collection-entry`, `ui.collection-actions`, `ui.collection-message`, `ui.record-picker`; page/catalog использует CollectionTools/CollectionMessage/CollectionActions, collection-view — EntityRow/CollectionEntry/CollectionMessage/CollectionActions, page/object relation-add — RecordPicker; опирается на synced ui.collection-view/ui.view-*."
         }
       ]
     },
@@ -328,6 +329,42 @@
       "notes": "Doop CodeFrame (ccrwn8hkvx r1); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
     },
     {
+      "directory": "collection-actions",
+      "package": "@madarch/plugin-ui-collection-actions",
+      "componentIds": ["ui.collection-actions"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5521",
+      "notes": "Doop CollectionActions (cmfsp511ra r1), manifest synced (ALX-5521); Группа действий для панели инструментов, сброса условий или отбора записей; `ui.collection-actions` рендерит действия через `ui.button`/`ui.icon`, используется в catalog и collection-view."
+    },
+    {
+      "directory": "collection-entry",
+      "package": "@madarch/plugin-ui-collection-entry",
+      "componentIds": ["ui.collection-entry"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5521",
+      "notes": "Doop CollectionEntry (car2tj8xq3 r1), manifest synced (ALX-5521); Строка выбора записи с поддержкой открытия с клавиатуры; `ui.collection-entry` опирается на `ui.entity-row` и `ui.badge`, используется в collection-view и RecordPicker."
+    },
+    {
+      "directory": "collection-message",
+      "package": "@madarch/plugin-ui-collection-message",
+      "componentIds": ["ui.collection-message"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5521",
+      "notes": "Doop CollectionMessage (c57rrn4yzd r1), manifest synced (ALX-5521); Счётчик, сообщение о фильтре или пустой выборке; `ui.collection-message` поддерживает count/filter/empty/message и используется в catalog и collection-view."
+    },
+    {
+      "directory": "collection-tools",
+      "package": "@madarch/plugin-ui-collection-tools",
+      "componentIds": ["ui.collection-tools"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5521",
+      "notes": "Doop CollectionTools (cliittzysp r2), manifest synced (ALX-5521); Поиск, фильтры и число выбранных записей; `ui.collection-tools` собирает `ui.input`, фильтры и действия, используется в catalog."
+    },
+    {
       "directory": "collection-view",
       "package": "@madarch/plugin-ui-collection-view",
       "componentIds": ["ui.collection-view"],
@@ -425,6 +462,15 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Disclosure (cfmu9rp1v1 r4), manifest synced; покрывает PropertyDisclosure."
+    },
+    {
+      "directory": "entity-row",
+      "package": "@madarch/plugin-ui-entity-row",
+      "componentIds": ["ui.entity-row"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5521",
+      "notes": "Doop EntityRow (cce8bgrlby r2), manifest synced (ALX-5521); Запись любого вида: метка, контекст и источник; `ui.entity-row` используется в collection-view и CollectionEntry."
     },
     {
       "directory": "evidence-panel",
@@ -605,6 +651,15 @@
       "status": "synced_1to1",
       "availability": "ALX-5520",
       "notes": "Doop RecordHeader (ct0ke2nmmp r3), manifest synced (ALX-5520); `ui.record-header` собирает заголовок записи; используется в TitleRegion и ListHeader."
+    },
+    {
+      "directory": "record-picker",
+      "package": "@madarch/plugin-ui-record-picker",
+      "componentIds": ["ui.record-picker"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5521",
+      "notes": "Doop RecordPicker (c9692pz6lo r1), manifest synced (ALX-5521); Список записей с выбором представления, поиском и переходом к текущей записи; `ui.record-picker` используется в page/object relation-add."
     },
     {
       "directory": "record-summary",
@@ -2332,11 +2387,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/list-parts.tsx` (`CatalogToolbar`), `plugins/page/home/src/browser.tsx`",
-      "note": "Doop draft (cliittzysp r2); поиск/фильтры/счётчик собраны вручную на страницах.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "collection-tools",
+        "package": "@madarch/plugin-ui-collection-tools",
+        "componentId": "ui.collection-tools",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cliittzysp r2, ALX-5521); Поиск, фильтры и число выбранных записей; `ui.collection-tools` собирает `ui.input`, фильтры и действия, используется в catalog.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "collection-tools",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 76,
@@ -2345,11 +2410,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/list-parts.tsx` (`directoryItem`/`CatalogDirectory`), `plugins/page/object/src/list-title.tsx`",
-      "note": "Doop draft (cce8bgrlby r2); строка записи собирается на страницах.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "entity-row",
+        "package": "@madarch/plugin-ui-entity-row",
+        "componentId": "ui.entity-row",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cce8bgrlby r2, ALX-5521); Запись любого вида: метка, контекст и источник; `ui.entity-row` используется в collection-view и CollectionEntry.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "entity-row",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 77,
@@ -2698,11 +2773,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/ui/collection-view` (partial empty/count) + текст в `plugins/page/catalog/src/list-parts.tsx`",
-      "note": "Счётчик/сообщение о пустой выборке; отдельного компонента нет.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "collection-message",
+        "package": "@madarch/plugin-ui-collection-message",
+        "componentId": "ui.collection-message",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c57rrn4yzd r1, ALX-5521); Счётчик, сообщение о фильтре или пустой выборке; `ui.collection-message` поддерживает count/filter/empty/message и используется в catalog и collection-view.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "collection-message",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 98,
@@ -2711,11 +2796,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/relation-add.tsx` (поиск/выбор записи через input/choice-menu)",
-      "note": "Выбор записи; реализован в relation-add вручную.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "record-picker",
+        "package": "@madarch/plugin-ui-record-picker",
+        "componentId": "ui.record-picker",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c9692pz6lo r1, ALX-5521); Список записей с выбором представления, поиском и переходом к текущей записи; `ui.record-picker` используется в page/object relation-add.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "record-picker",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 99,
@@ -2765,11 +2860,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/list-parts.tsx` (`directoryItem`) + row renderer `ui.collection-view` (partial)",
-      "note": "Строка выбора записи; отдельного компонента нет.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "collection-entry",
+        "package": "@madarch/plugin-ui-collection-entry",
+        "componentId": "ui.collection-entry",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (car2tj8xq3 r1, ALX-5521); Строка выбора записи с поддержкой открытия с клавиатуры; `ui.collection-entry` опирается на `ui.entity-row` и `ui.badge`, используется в collection-view и RecordPicker.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "collection-entry",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 102,
@@ -2778,11 +2883,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/list-parts.tsx` (`CatalogToolbar`), `plugins/ui/collection-view/src/header.tsx` (`CollectionHeader` partial)",
-      "note": "Группа действий панели инструментов; собирается вручную.",
-      "wave": "wave1"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "collection-actions",
+        "package": "@madarch/plugin-ui-collection-actions",
+        "componentId": "ui.collection-actions",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cmfsp511ra r1, ALX-5521); Группа действий для панели инструментов, сброса условий или отбора записей; `ui.collection-actions` рендерит действия через `ui.button`/`ui.icon`, используется в catalog и collection-view.",
+      "wave": "wave1",
+      "manifest": {
+        "plugin": "collection-actions",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 103,

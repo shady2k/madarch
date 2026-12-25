@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, type Dispatch, type ReactElement, type SetStateAction } from "react";
 import {
   createRequestId,
   invokeFormWrite,
@@ -7,7 +7,10 @@ import {
   type UiButtonProps,
   type UiChoiceMenuProps,
   type UiComponentContext,
+  type UiComponentType,
   type UiInputProps,
+  type UiRecordPickerItem,
+  type UiRecordPickerProps,
 } from "@madarch/contract-ui";
 import { relationLabel, t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
@@ -16,6 +19,28 @@ import type { RelationEndpointMap } from "./schema-edit.ts";
 interface TargetOption {
   readonly value: string;
   readonly label: string;
+}
+
+interface TargetState {
+  readonly loading: boolean;
+  readonly options: readonly TargetOption[];
+  readonly total: number;
+}
+
+interface TargetOptionsResult extends TargetState {
+  readonly available: boolean;
+  readonly searchable: boolean;
+}
+
+interface TargetQuery {
+  readonly query: string;
+  readonly excludeId: string;
+  readonly offset: number;
+}
+
+interface TargetGroup {
+  readonly options: readonly TargetOption[];
+  readonly total: number;
 }
 
 const PAGE_SIZE = 50;
@@ -36,35 +61,61 @@ function labelForTarget(item: Readonly<Record<string, unknown>>, fallbackId: str
   );
 }
 
-interface TargetState {
-  readonly loading: boolean;
-  readonly options: readonly TargetOption[];
-  readonly total: number;
+function parseTargetItems(rawItems: readonly unknown[], excludeId: string): TargetOption[] {
+  const out: TargetOption[] = [];
+  for (const raw of rawItems) {
+    const item = record(raw);
+    const id = strOf(item, "id");
+    if (id && id !== excludeId) out.push({ value: id, label: labelForTarget(item ?? {}, id) });
+  }
+  return out;
 }
 
-function useTargetOptions(
+function totalOf(res: Readonly<Record<string, unknown>> | undefined, fallback: number): number {
+  const rawTotal = res?.total;
+  if (typeof rawTotal !== "number") return fallback;
+  return Number.isFinite(rawTotal) ? rawTotal : fallback;
+}
+
+async function fetchPrefixOptions(
   context: UiComponentContext,
-  targetPrefixes: readonly string[],
+  prefix: string,
+  q: TargetQuery,
+  signal: AbortSignal,
+): Promise<TargetGroup> {
+  const useSearch = q.query.length > 0 && hasOp(context, `${prefix}.search`);
+  const rawRes = useSearch
+    ? await context.invoke(`${prefix}.search`, { query: q.query, offset: q.offset, limit: PAGE_SIZE }, signal)
+    : await context.invoke(`${prefix}.list`, { offset: q.offset, limit: PAGE_SIZE }, signal);
+  const res = record(rawRes);
+  const rawItems: readonly unknown[] = Array.isArray(res?.items) ? res.items : [];
+  return {
+    options: parseTargetItems(rawItems, q.excludeId),
+    total: totalOf(res, rawItems.length),
+  };
+}
+
+async function fetchTargetGroups(
+  context: UiComponentContext,
+  key: string,
+  q: TargetQuery,
+  signal: AbortSignal,
+): Promise<TargetGroup> {
+  const groups = await Promise.all(key.split(",").map((prefix) => fetchPrefixOptions(context, prefix, q, signal)));
+  return {
+    options: groups.flatMap((group) => group.options),
+    total: groups.reduce((max, group) => Math.max(max, group.total), 0),
+  };
+}
+
+function useTargetEffect(
+  context: UiComponentContext,
+  key: string,
   excludeId: string,
   query: string,
   offset: number,
-): {
-  readonly loading: boolean;
-  readonly options: readonly TargetOption[];
-  readonly total: number;
-  readonly available: boolean;
-  readonly searchable: boolean;
-} {
-  const listable = targetPrefixes.filter((prefix) => hasOp(context, `${prefix}.list`));
-  const searchable = listable.some((prefix) => hasOp(context, `${prefix}.search`));
-  const key = listable.join(",");
-  const trimmedQuery = query.trim();
-  const [state, setState] = useState<TargetState>({
-    loading: listable.length > 0,
-    options: [],
-    total: 0,
-  });
-
+  setState: Dispatch<SetStateAction<TargetState>>,
+): void {
   useEffect(() => {
     if (!key) {
       setState({ loading: false, options: [], total: 0 });
@@ -76,34 +127,9 @@ function useTargetOptions(
     };
     context.signal.addEventListener("abort", abort, { once: true });
     setState((prev) => ({ ...prev, loading: true }));
-    const prefixes = key.split(",");
-    void Promise.all(
-      prefixes.map(async (prefix) => {
-        const useSearch = trimmedQuery.length > 0 && hasOp(context, `${prefix}.search`);
-        const rawRes = useSearch
-          ? await context.invoke(`${prefix}.search`, { query: trimmedQuery, offset, limit: PAGE_SIZE }, ctrl.signal)
-          : await context.invoke(`${prefix}.list`, { offset, limit: PAGE_SIZE }, ctrl.signal);
-        const res = record(rawRes);
-        const items = Array.isArray(res?.items) ? res.items : [];
-        const total = typeof res?.total === "number" && Number.isFinite(res.total) ? res.total : items.length;
-        const out: TargetOption[] = [];
-        for (const raw of items) {
-          const item = record(raw);
-          const id = strOf(item, "id");
-          if (!id || id === excludeId) continue;
-          out.push({ value: id, label: labelForTarget(item ?? {}, id) });
-        }
-        return { out, total };
-      }),
-    ).then(
+    fetchTargetGroups(context, key, { query, excludeId, offset }, ctrl.signal).then(
       (groups) => {
-        if (!ctrl.signal.aborted) {
-          setState({
-            loading: false,
-            options: groups.flatMap((g) => g.out),
-            total: groups.reduce((max, g) => Math.max(max, g.total), 0),
-          });
-        }
+        if (!ctrl.signal.aborted) setState({ loading: false, options: groups.options, total: groups.total });
       },
       () => {
         if (!ctrl.signal.aborted) setState({ loading: false, options: [], total: 0 });
@@ -113,8 +139,22 @@ function useTargetOptions(
       ctrl.abort();
       context.signal.removeEventListener("abort", abort);
     };
-  }, [context, key, excludeId, trimmedQuery, offset]);
+  }, [context, key, excludeId, query, offset, setState]);
+}
 
+function useTargetOptions(
+  context: UiComponentContext,
+  targetPrefixes: readonly string[],
+  excludeId: string,
+  query: string,
+  offset: number,
+): TargetOptionsResult {
+  const listable = targetPrefixes.filter((prefix) => hasOp(context, `${prefix}.list`));
+  const searchable = listable.some((prefix) => hasOp(context, `${prefix}.search`));
+  const key = listable.join(",");
+  const trimmedQuery = query.trim();
+  const [state, setState] = useState<TargetState>({ loading: listable.length > 0, options: [], total: 0 });
+  useTargetEffect(context, key, excludeId, trimmedQuery, offset, setState);
   return {
     loading: state.loading,
     options: state.options,
@@ -145,7 +185,7 @@ function useLinkAction(p: {
   return { busy, error, link };
 }
 
-function AddRelationBox(p: {
+interface AddRelationBoxProps {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
   readonly prefix: string;
@@ -154,114 +194,291 @@ function AddRelationBox(p: {
   readonly endpoints: RelationEndpointMap;
   readonly onLinked: () => void;
   readonly onCancel: () => void;
-}): ReactElement {
+}
+
+interface RelationDraft {
+  readonly relType: string;
+  readonly setRelType: Dispatch<SetStateAction<string>>;
+  readonly targetId: string;
+  readonly setTargetId: Dispatch<SetStateAction<string>>;
+  readonly query: string;
+  readonly setQuery: Dispatch<SetStateAction<string>>;
+  readonly offset: number;
+  readonly setOffset: Dispatch<SetStateAction<number>>;
+  readonly activeRelType: string;
+  readonly targets: TargetOptionsResult;
+  readonly selectedTarget: string;
+  readonly changeQuery: (value: string) => void;
+  readonly changePage: (offset: number) => void;
+}
+
+function activeRelTypeOf(types: readonly string[], relType: string): string {
+  return types.includes(relType) ? relType : (types[0] ?? "");
+}
+
+function selectedTargetOf(targets: TargetOptionsResult, targetId: string, query: string): string {
+  if (!targets.available || !targets.options.length) return targetId || query.trim();
+  if (targets.options.some((opt) => opt.value === targetId)) return targetId;
+  return targets.options[0]?.value ?? "";
+}
+
+function useRelationDraft(p: Pick<AddRelationBoxProps, "context" | "entityId" | "types" | "endpoints">): RelationDraft {
   const [relType, setRelType] = useState(p.types[0] ?? "");
   const [targetId, setTargetId] = useState("");
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
-  const { busy, error, link } = useLinkAction(p);
-  const activeRelType = p.types.includes(relType) ? relType : (p.types[0] ?? "");
+  const activeRelType = activeRelTypeOf(p.types, relType);
   const targetPrefixes = p.endpoints[activeRelType]?.[1] ?? [];
   const targets = useTargetOptions(p.context, targetPrefixes, p.entityId, query, offset);
-  const hasPrev = offset > 0;
-  const hasNext = offset + PAGE_SIZE < targets.total;
-  const selectedTarget =
-    targets.available && targets.options.length > 0
-      ? targets.options.some((opt) => opt.value === targetId)
-        ? targetId
-        : (targets.options[0]?.value ?? "")
-      : targetId || query.trim();
-  const [Choice, Input, Button, Alert] = [
-    p.context.component<UiChoiceMenuProps>("ui.choice-menu"),
-    p.context.component<UiInputProps>("ui.input"),
-    p.context.component<UiButtonProps>("ui.button"),
-    p.context.component<UiAlertProps>("ui.alert"),
-  ];
-  const ownerSource = p.loaded.binding.collection.locales
-    ? { namespace: `entity.${p.loaded.binding.owner}`, locales: p.loaded.binding.collection.locales }
+  const selectedTarget = selectedTargetOf(targets, targetId, query);
+  const changeQuery = (value: string) => {
+    setQuery(value);
+    setTargetId("");
+    setOffset(0);
+  };
+  const changePage = (value: number) => {
+    setOffset(value);
+    setTargetId("");
+  };
+  return {
+    relType,
+    setRelType,
+    targetId,
+    setTargetId,
+    query,
+    setQuery,
+    offset,
+    setOffset,
+    activeRelType,
+    targets,
+    selectedTarget,
+    changeQuery,
+    changePage,
+  };
+}
+
+function resetTargets(draft: RelationDraft, clearQuery: boolean): void {
+  draft.setTargetId("");
+  draft.setOffset(0);
+  if (clearQuery) draft.setQuery("");
+}
+
+function relationOptions(types: readonly string[], loaded: LoadedObjectModel) {
+  const ownerSource = loaded.binding.collection.locales
+    ? { namespace: `entity.${loaded.binding.owner}`, locales: loaded.binding.collection.locales }
     : undefined;
-  const sources = new Map(p.types.map((v) => [`rel-${encodeURIComponent(v)}:forward`, ownerSource]));
-  const opts = p.types.map((v) => ({ value: v, label: relationLabel(v, "forward", sources) }));
+  const sources = new Map(types.map((value) => [`rel-${encodeURIComponent(value)}:forward`, ownerSource]));
+  return types.map((value) => ({ value, label: relationLabel(value, "forward", sources) }));
+}
+
+interface TargetFieldProps {
+  readonly context: UiComponentContext;
+  readonly draft: RelationDraft;
+  readonly Picker: UiComponentType<UiRecordPickerProps> | undefined;
+  readonly items: readonly UiRecordPickerItem[];
+}
+
+function RelationTargetPicker({ p }: { readonly p: TargetFieldProps }): ReactElement | null {
+  const Picker = p.Picker;
+  if (!Picker) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {error ? <Alert variant="problem">{error}</Alert> : null}
-      <Choice
-        label={t("relation-type")}
-        value={activeRelType}
-        options={opts}
-        onChange={(next) => {
-          setRelType(next);
-          setTargetId("");
-          setQuery("");
-          setOffset(0);
+    <Picker
+      items={p.items}
+      selectedId={p.draft.selectedTarget}
+      query={p.draft.query}
+      onQueryChange={p.draft.changeQuery}
+      onSelect={p.draft.setTargetId}
+      loading={p.draft.targets.loading}
+      searchLabel={t("target-id")}
+      searchPlaceholder={p.draft.targets.searchable ? t("target-search") : t("target-id")}
+      total={p.draft.targets.total}
+      countLabel="{{count}}"
+      prevLabel={t("page-prev")}
+      nextLabel={t("page-next")}
+      page={{
+        offset: p.draft.offset,
+        limit: PAGE_SIZE,
+        total: p.draft.targets.total,
+        loading: p.draft.targets.loading,
+        onPage: p.draft.changePage,
+      }}
+      testId="relation-picker"
+    />
+  );
+}
+
+function LegacyPageButton(p: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button type="button" variant="outline" size="sm" disabled={p.disabled} onClick={p.onClick}>
+      {p.label}
+    </Button>
+  );
+}
+
+function LegacyPager(p: {
+  readonly context: UiComponentContext;
+  readonly busy: boolean;
+  readonly hasPrev: boolean;
+  readonly hasNext: boolean;
+  readonly onPrev: () => void;
+  readonly onNext: () => void;
+}): ReactElement | null {
+  if (!p.hasPrev && !p.hasNext) return null;
+  return (
+    <>
+      <LegacyPageButton context={p.context} label={t("page-prev")} disabled={p.busy || !p.hasPrev} onClick={p.onPrev} />
+      <LegacyPageButton context={p.context} label={t("page-next")} disabled={p.busy || !p.hasNext} onClick={p.onNext} />
+    </>
+  );
+}
+
+function RelationTargetFallback({ p }: { readonly p: TargetFieldProps }): ReactElement {
+  const Input = p.context.component<UiInputProps>("ui.input");
+  const Choice = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const targets = p.draft.targets;
+  return (
+    <>
+      <Input
+        type="text"
+        value={p.draft.query}
+        placeholder={targets.searchable ? t("target-search") : t("target-id")}
+        onChange={(event) => {
+          p.draft.changeQuery(event.target.value);
         }}
       />
-      {targets.available ? (
-        <>
-          <Input
-            type="text"
-            value={query}
-            placeholder={targets.searchable ? t("target-search") : t("target-id")}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setTargetId("");
-              setOffset(0);
-            }}
-          />
-          {targets.options.length > 0 ? (
-            <Choice label={t("target-id")} value={selectedTarget} options={targets.options} onChange={setTargetId} />
-          ) : null}
-          {hasPrev || hasNext ? (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={targets.loading || !hasPrev}
-                onClick={() => {
-                  setOffset((prev) => Math.max(0, prev - PAGE_SIZE));
-                  setTargetId("");
-                }}
-              >
-                {t("page-prev")}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={targets.loading || !hasNext}
-                onClick={() => {
-                  setOffset((prev) => prev + PAGE_SIZE);
-                  setTargetId("");
-                }}
-              >
-                {t("page-next")}
-              </Button>
-            </>
-          ) : null}
-        </>
-      ) : (
-        <Input
-          type="text"
-          value={targetId}
-          placeholder={t("target-id")}
-          onChange={(e) => {
-            setTargetId(e.target.value);
-          }}
+      {targets.options.length > 0 ? (
+        <Choice
+          label={t("target-id")}
+          value={p.draft.selectedTarget}
+          options={targets.options}
+          onChange={p.draft.setTargetId}
         />
-      )}
-      <Button
-        type="button"
-        size="sm"
-        disabled={busy || targets.loading || !selectedTarget.trim()}
-        onClick={() => void link(activeRelType, selectedTarget)}
-      >
+      ) : null}
+      <LegacyPager
+        context={p.context}
+        busy={targets.loading}
+        hasPrev={p.draft.offset > 0}
+        hasNext={p.draft.offset + PAGE_SIZE < targets.total}
+        onPrev={() => {
+          p.draft.changePage(Math.max(0, p.draft.offset - PAGE_SIZE));
+        }}
+        onNext={() => {
+          p.draft.changePage(p.draft.offset + PAGE_SIZE);
+        }}
+      />
+    </>
+  );
+}
+
+function RawTargetInput(p: {
+  readonly context: UiComponentContext;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+}): ReactElement {
+  const Input = p.context.component<UiInputProps>("ui.input");
+  return (
+    <Input
+      type="text"
+      value={p.value}
+      placeholder={t("target-id")}
+      onChange={(event) => {
+        p.onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+function RelationTargetField(p: TargetFieldProps): ReactElement {
+  if (!p.draft.targets.available) {
+    return <RawTargetInput context={p.context} value={p.draft.targetId} onChange={p.draft.setTargetId} />;
+  }
+  if (p.Picker) return <RelationTargetPicker p={p} />;
+  return <RelationTargetFallback p={p} />;
+}
+
+function RelationTypeChoice(p: {
+  readonly context: UiComponentContext;
+  readonly types: readonly string[];
+  readonly loaded: LoadedObjectModel;
+  readonly draft: RelationDraft;
+}): ReactElement {
+  const Choice = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
+  return (
+    <Choice
+      label={t("relation-type")}
+      value={p.draft.activeRelType}
+      options={relationOptions(p.types, p.loaded)}
+      onChange={(next) => {
+        p.draft.setRelType(next);
+        resetTargets(p.draft, true);
+      }}
+    />
+  );
+}
+
+function AddRelationActions(p: {
+  readonly context: UiComponentContext;
+  readonly draft: RelationDraft;
+  readonly busy: boolean;
+  readonly onAdd: () => void;
+  readonly onCancel: () => void;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const disabled = p.busy || p.draft.targets.loading || !p.draft.selectedTarget.trim();
+  return (
+    <>
+      <Button type="button" size="sm" disabled={disabled} onClick={p.onAdd}>
         {t("add-relation")}
       </Button>
       <Button type="button" variant="outline" size="sm" onClick={p.onCancel}>
         {t("cancel")}
       </Button>
+    </>
+  );
+}
+
+function pickerItemsOf(options: readonly TargetOption[]): readonly UiRecordPickerItem[] {
+  return options.map((opt) => ({ id: opt.value, label: opt.label }));
+}
+
+function AddRelationBox(p: AddRelationBoxProps): ReactElement {
+  const draft = useRelationDraft(p);
+  const { busy, error, link } = useLinkAction(p);
+  const Picker = p.context.hasReactComponent?.("ui.record-picker")
+    ? p.context.component<UiRecordPickerProps>("ui.record-picker")
+    : undefined;
+  const items = pickerItemsOf(draft.targets.options);
+  const Alert = p.context.component<UiAlertProps>("ui.alert");
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {error ? <Alert variant="problem">{error}</Alert> : null}
+      <RelationTypeChoice context={p.context} types={p.types} loaded={p.loaded} draft={draft} />
+      <RelationTargetField context={p.context} draft={draft} Picker={Picker} items={items} />
+      <AddRelationActions
+        context={p.context}
+        draft={draft}
+        busy={busy}
+        onAdd={() => {
+          void link(draft.activeRelType, draft.selectedTarget);
+        }}
+        onCancel={p.onCancel}
+      />
     </div>
+  );
+}
+
+function AddRelationTrigger(p: { readonly context: UiComponentContext; readonly onClick: () => void }): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <Button type="button" variant="outline" size="sm" fit onClick={p.onClick}>
+      {t("add-relation")}
+    </Button>
   );
 }
 
@@ -274,19 +491,13 @@ export function AddRelationControls(p: {
 }): ReactElement {
   const [adding, setAdding] = useState(false);
   if (!adding) {
-    const Button = p.context.component<UiButtonProps>("ui.button");
     return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        fit
+      <AddRelationTrigger
+        context={p.context}
         onClick={() => {
           setAdding(true);
         }}
-      >
-        {t("add-relation")}
-      </Button>
+      />
     );
   }
   return (

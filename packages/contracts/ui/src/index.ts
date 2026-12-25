@@ -270,6 +270,19 @@ export type {
   UiServerFolderPickerProps,
 } from "./server-folder-picker.ts";
 export type {
+  UiCollectionActionItem,
+  UiCollectionActionsProps,
+  UiCollectionEntryProps,
+  UiCollectionMessageKind,
+  UiCollectionMessageProps,
+  UiCollectionToolsProps,
+  UiEntityRowProps,
+  UiRecordPickerItem,
+  UiRecordPickerPage,
+  UiRecordPickerProps,
+  UiRecordPickerView,
+} from "./collection-primitives.ts";
+export type {
   UiCollectionRowControls,
   UiCollectionViewProps,
   UiIntent,
