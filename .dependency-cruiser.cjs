@@ -34,7 +34,7 @@ const CONTRACTS = [
   ["localization", C("i18n")],
 ];
 const UI_OWN =
-  "icon:lucide-react,sheet:@radix-ui/react-dialog,dialog:@radix-ui/react-dialog,choice-menu:@radix-ui/react-dropdown-menu,dropdown-menu:@radix-ui/react-dropdown-menu,tooltip:@radix-ui/react-tooltip"
+  "icon:lucide-react,sheet:@radix-ui/react-dialog,dialog:@radix-ui/react-dialog,choice-menu:@radix-ui/react-dropdown-menu,dropdown-menu:@radix-ui/react-dropdown-menu,tooltip:@radix-ui/react-tooltip,inline-content:marked"
     .split(",")
     .map((r) => r.split(":"));
 const APP_OK = [
@@ -170,7 +170,7 @@ module.exports = {
     ),
     b(
       "ui-view-boundary",
-      "^plugins/(page/(?!object/)[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|dialog|choice-menu|dropdown-menu|tooltip)/)[^/]+)/",
+      "^plugins/(page/(?!object/)[^/]+|nav/[^/]+|ui/(?!(?:icon|sheet|dialog|choice-menu|dropdown-menu|tooltip|inline-content)/)[^/]+)/",
       `^(${own("plugins/$1")}|${UI}|${C("audit")}|${NM}react($|/))`,
     ),
     ...UI_OWN.map(([n, d]) => pb(`ui-${n}-boundary`, `plugins/ui/${n}`, `${UI}|${NM}(react|${d})($|/)`)),
