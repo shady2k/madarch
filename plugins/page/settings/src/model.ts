@@ -1,4 +1,4 @@
-import { record, roleSetFromState, type UiComponentContext, type UiRoleSet } from "@madarch/contract-ui";
+import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 export interface WorkspaceInfo {
   readonly id: string;
@@ -29,7 +29,6 @@ export interface SettingsData {
   readonly template: TemplateInfo | null;
   readonly plugins: readonly PluginEntry[];
   readonly sources: readonly CatalogSource[];
-  readonly roles?: UiRoleSet;
 }
 const optStr = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -102,13 +101,11 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
     readOp(context, "template.state", {}),
     readOp(context, "marketplace.list", { kind: "plugins" }),
   ]);
-  const roles = roleSetFromState(tplRaw);
   return {
     workspace: parseWorkspace(wsRaw),
     template: parseTemplate(tplRaw),
     plugins: parsePlugins(context, catRaw),
     sources: parseSources(catRaw),
-    ...(roles ? { roles } : {}),
   };
 }
 const templateLabels = new Map([

@@ -4,8 +4,7 @@ import { afterEach, test } from "node:test";
 import type { UiChoiceMenuProps, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
 import { readerRole, roleSetFromState } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
-import { loadSettingsData } from "../plugins/page/settings/src/model.ts";
-import { PersonalSettings } from "../plugins/page/settings/src/personal.tsx";
+import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-management/src/index.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
@@ -121,42 +120,16 @@ function StubButton({ props }: { readonly props?: Record<string, unknown> }) {
   );
 }
 
-async function loadRoles(applied: boolean): Promise<ReturnType<typeof activeRoles>> {
-  const result = await loadSettingsData({
-    instanceId: "settings-probe",
-    componentId: "page.settings",
-    operations: ["template.state", "workspace.current", "marketplace.list"].map((name) => ({
-      name,
-      owner: name.split(".")[0] ?? name,
-      description: name,
-    })),
-    invoke: (name) =>
-      Promise.resolve(
-        name === "template.state" ? { applied, preset: { views: PM.views }, state: applied ? {} : null } : {},
-      ),
-    signal: new AbortController().signal,
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-    component: () => () => null,
-  });
-  return result.roles;
+function StubTabs() {
+  return null;
 }
 
 async function mountSettings(withRoles: boolean): Promise<HTMLElement> {
-  const roleSet = await loadRoles(withRoles);
   const slots = loadSlots([
-    {
-      ...react,
-      url: "/ui/settings.js",
-      componentId: "page.settings",
-      render: ({ context }: UiReactComponentProps) =>
-        SharedReact.createElement(PersonalSettings, {
-          context,
-          ...(roleSet ? { roles: roleSet } : {}),
-        }),
-    },
+    { ...react, url: "/ui/settings.js", componentId: "page.settings", render: SettingsView },
     { ...react, url: "/ui/header.js", componentId: "ui.page-header", render: StubHeader },
     { ...react, url: "/ui/button.js", componentId: "ui.button", render: StubButton },
+    { ...react, url: "/ui/tabs.js", componentId: "ui.tabs", render: StubTabs },
   ]);
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -166,19 +139,18 @@ async function mountSettings(withRoles: boolean): Promise<HTMLElement> {
         instanceId: "settings-1",
       },
       [],
-      () => Promise.resolve({}),
+      (name) =>
+        Promise.resolve(name === "template.state" ? { applied: true, preset: { views: PM.views }, state: null } : {}),
       new AbortController().signal,
+      withRoles ? { roles: activeRoles() } : {},
     );
   });
   assert.ok(el);
   return el;
 }
 
-void test("personal settings shows a role choice only when roles are declared and saves the pick", async () => {
+void test("personal settings reads roles from the workspace context, not template state", async () => {
   resetRole();
-  assert.equal(await loadRoles(false), undefined);
-  const loaded = await loadRoles(true);
-  assert.deepEqual(loaded, activeRoles());
   const without = await mountSettings(false);
   assert.equal(without.textContent.includes("Reading role"), false);
   assert.equal(
