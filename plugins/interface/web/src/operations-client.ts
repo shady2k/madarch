@@ -17,10 +17,14 @@ const PAIRING_ROUTES: Readonly<Record<string, string>> = {
   "pairing.approve": "/api/pairing/approve",
   "pairing.reject": "/api/pairing/reject",
   "pairing.revoke": "/api/pairing/revoke",
+  "auth.pairing.approve": "/api/pairing/approve",
+  "auth.pairing.reject": "/api/pairing/reject",
+  "auth.tokens.revoke": "/api/pairing/revoke",
 };
+const PAIRING_LISTS = new Set(["pairing.clients", "auth.tokens.list"]);
 
 export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<unknown> {
-  if (operation === "pairing.clients") {
+  if (PAIRING_LISTS.has(operation)) {
     return json<unknown>("/api/pairing/clients", { signal });
   }
   const pairingPath = PAIRING_ROUTES[operation];

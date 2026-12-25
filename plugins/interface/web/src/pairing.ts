@@ -37,7 +37,7 @@ async function listPairing(request: Request, store: Pairing, operator: string | 
 }
 async function approveDecision(store: Pairing, operator: string, types: readonly string[], body: Body) {
   if (!types.length) return json({ error: "No available entity types" }, 409);
-  const name = field(body, "name") || "Paired agent";
+  const name = field(body, "name") || field(body, "code");
   return (await store.approve(field(body, "code"), operator, types, name))
     ? json({}, 200)
     : json({ error: "Invalid code" }, 404);

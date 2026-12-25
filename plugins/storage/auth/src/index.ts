@@ -26,7 +26,7 @@ const grant = (row?: Row): AuthGrant | undefined => {
   };
 };
 const optionalDate = (v: unknown) => (v === null ? null : date(v));
-const token = (r: Row) => {
+const token = (r: Row): Awaited<ReturnType<AuthStore["listTokens"]>>[number] => {
   const adapter = adapterOf(r.adapter);
   return {
     id: String(r.id),

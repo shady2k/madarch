@@ -254,6 +254,12 @@ function OAuthConsentApp({
   );
 }
 
+function usePreloadedError(error: string | undefined, toastAvailable: boolean) {
+  useEffect(() => {
+    if (error && toastAvailable) showToast({ variant: "alert", message: errorText(error) });
+  }, [error, toastAvailable]);
+}
+
 export interface OAuthConsentProps {
   readonly slots: Slots;
   readonly flow?: "authorize" | "device";
@@ -281,6 +287,7 @@ export function OAuthConsent({
 }: OAuthConsentProps): ReactElement {
   const context = consentContext(slots);
   const toastAvailable = slots.components.has("ui.toast");
+  usePreloadedError(error, toastAvailable);
   const content = data ? (
     <ConsentView
       context={context}

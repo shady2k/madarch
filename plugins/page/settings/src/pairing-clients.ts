@@ -1,32 +1,33 @@
 import { useEffect, useState } from "react";
 import { showToast, type UiComponentContext } from "@madarch/contract-ui";
 import { loadPairingClients, pairingErrorMessage, type PairingClient } from "./pairing-model.ts";
+import { hasPairingOperations } from "./pairing-ops.ts";
+
+function pullClients(
+  context: UiComponentContext,
+  onClients: (clients: readonly PairingClient[]) => void,
+  onError: (error: unknown) => void,
+  active: () => boolean = () => true,
+) {
+  void loadPairingClients(context).then(
+    (next) => {
+      if (active()) onClients(next);
+    },
+    (error: unknown) => {
+      if (active()) onError(error);
+    },
+  );
+}
 
 export function usePairingClients(context: UiComponentContext) {
   const [clients, setClients] = useState<readonly PairingClient[]>([]);
   const notifyError = (error: unknown) => {
     showToast({ variant: "alert", message: pairingErrorMessage(error) });
   };
-  const load = (active: () => boolean = () => true) => {
-    void loadPairingClients(context).then(
-      (next) => {
-        if (active()) setClients(next);
-      },
-      (error: unknown) => {
-        if (active()) notifyError(error);
-      },
-    );
-  };
   useEffect(() => {
+    if (context.operations.length > 0 && !hasPairingOperations(context)) return undefined;
     let active = true;
-    void loadPairingClients(context).then(
-      (next) => {
-        if (active) setClients(next);
-      },
-      (error: unknown) => {
-        if (active) notifyError(error);
-      },
-    );
+    pullClients(context, setClients, notifyError, () => active);
     return () => {
       active = false;
     };
@@ -34,7 +35,7 @@ export function usePairingClients(context: UiComponentContext) {
   return {
     clients,
     reload: () => {
-      load();
+      pullClients(context, setClients, notifyError);
     },
     remove: (id: string) => {
       setClients((current) => current.filter((entry) => entry.id !== id));

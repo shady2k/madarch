@@ -73,7 +73,8 @@ function addConnectCommands(program: Command, rt: CliRuntime, sink: ParseSink, u
       .description(description)
       .option("--name <name>", "Suggested client name")
       .action(async (opts: { name?: string }) => {
-        sink.result = ok(await rt.connect?.(url(), adapter, opts.name));
+        const result = opts.name ? await rt.connect?.(url(), adapter, opts.name) : await rt.connect?.(url(), adapter);
+        sink.result = ok(result);
       });
   add("connect", "Pair CLI with the server", "cli");
   add("connect-mcp", "Pair the stdio MCP adapter with the server", "mcp");

@@ -44,12 +44,7 @@ function PairingScreen({ view }: { readonly view: PairingView }): ReactElement {
   const { context, channel, flow } = view;
   const open = flow.phase === "confirm" || flow.phase === "error";
   return (
-    <section
-      className="min-w-0 max-w-[980px]"
-      data-settings-section="pairing"
-      data-state={flow.phase}
-      data-channel={channel}
-    >
+    <section className="min-w-0 max-w-[980px]" data-state={flow.phase} data-channel={channel}>
       <PairingSectionHeader context={context} state={flow.phase} channel={channel} />
       <PairingBody {...view} />
       <PairingConsentModal
