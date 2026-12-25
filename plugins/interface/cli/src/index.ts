@@ -12,6 +12,7 @@ const SAFE_ERRORS = new Set([
   "Operations service unavailable",
   "Cannot reach the madarch server",
   "Connection required. Run madarch connect.",
+  "Invalid CLI profile. Run madarch connect again.",
   "Pairing timed out. Run madarch connect again.",
   "Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.",
   "Operation not found",
@@ -64,6 +65,19 @@ function configureIo(program: Command, sink: ParseSink): Command {
   const writeErr = (chunk: string) => (sink.err += chunk);
   return program.exitOverride().showHelpAfterError("(run --help for usage)").configureOutput({ writeOut, writeErr });
 }
+function addConnectCommands(program: Command, rt: CliRuntime, sink: ParseSink, url: () => string | undefined) {
+  if (!rt.connect || !rt.mcp) return;
+  const add = (name: string, description: string, adapter: "cli" | "mcp") =>
+    program
+      .command(name)
+      .description(description)
+      .option("--name <name>", "Suggested client name")
+      .action(async (opts: { name?: string }) => {
+        sink.result = ok(await rt.connect?.(url(), adapter, opts.name));
+      });
+  add("connect", "Pair CLI with the server", "cli");
+  add("connect-mcp", "Pair the stdio MCP adapter with the server", "mcp");
+}
 function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?: AbortSignal) {
   program.option("--api-url <origin>", "Use the running server at this origin");
   const url = () => program.opts<{ apiUrl?: string }>().apiUrl;
@@ -83,10 +97,12 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   add("invoke <operation> [json]", "Invoke an operation with JSON", (name = "", raw = "{}") =>
     handleInvoke(name, raw, ops(), signal),
   );
-  if (rt.connect && rt.mcp) {
-    add("connect", "Pair CLI with the server", async () => ok(await rt.connect?.(url())));
-    add("connect-mcp", "Pair the stdio MCP adapter with the server", async () => ok(await rt.connect?.(url(), "mcp")));
-    add("mcp", "Serve newline-delimited MCP over stdio", async () => (await rt.mcp?.(url()), ok(undefined)));
+  addConnectCommands(program, rt, sink, url);
+  if (rt.mcp) {
+    add("mcp", "Serve newline-delimited MCP over stdio", async () => {
+      await rt.mcp?.(url());
+      return ok(undefined);
+    });
   }
   addGraphCommands(program, async (name, input, json) => {
     const result = await ops().invoke(name, input, signal);

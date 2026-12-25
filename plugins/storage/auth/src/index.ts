@@ -9,30 +9,40 @@ type Row = Readonly<Record<string, unknown>>;
 const date = (v: unknown) => (v as Date).toISOString();
 const id = (row?: Row) => (typeof row?.id === "string" ? row.id : undefined);
 const bind = (d: Delegation) => [d.principalId, d.workspaceId, d.name, d.actions, d.types, d.expiresAt ?? null];
-const grant = (row?: Row): AuthGrant | undefined =>
-  row && {
+const adapterOf = (v: unknown): "cli" | "mcp" | "oauth" | undefined =>
+  v === "cli" || v === "mcp" || v === "oauth" ? v : undefined;
+const grant = (row?: Row): AuthGrant | undefined => {
+  if (!row) return undefined;
+  const adapter = adapterOf(row.adapter);
+  return {
     grantId: String(row.id),
     principalId: String(row.principal_id),
     workspaceId: (row.workspace_id as string | undefined) ?? null,
     actions: (row.actions as AuthGrant["actions"] | undefined) ?? [],
     types: (row.types as AuthGrant["types"] | undefined) ?? [],
     expiresAt: date(row.expires_at),
-    ...(typeof row.agent_id === "string" && { agentId: row.agent_id }),
-    ...((row.adapter === "cli" || row.adapter === "mcp") && { adapter: row.adapter }),
+    ...(typeof row.agent_id === "string" ? { agentId: row.agent_id } : {}),
+    ...(adapter === "cli" || adapter === "mcp" ? { adapter } : {}),
   };
+};
 const optionalDate = (v: unknown) => (v === null ? null : date(v));
-const token = (r: Row) => ({
-  id: String(r.id),
-  principalId: String(r.principalId),
-  workspaceId: String(r.workspaceId),
-  name: String(r.name),
-  actions: r.actions as Delegation["actions"],
-  types: r.types as Delegation["types"],
-  createdAt: date(r.createdAt),
-  expiresAt: date(r.expiresAt),
-  lastUsedAt: optionalDate(r.lastUsedAt),
-  revokedAt: optionalDate(r.revokedAt),
-});
+const token = (r: Row) => {
+  const adapter = adapterOf(r.adapter);
+  return {
+    id: String(r.id),
+    principalId: String(r.principalId),
+    workspaceId: String(r.workspaceId),
+    name: String(r.name),
+    actions: r.actions as Delegation["actions"],
+    types: r.types as Delegation["types"],
+    createdAt: date(r.createdAt),
+    expiresAt: date(r.expiresAt),
+    lastUsedAt: optionalDate(r.lastUsedAt),
+    revokedAt: optionalDate(r.revokedAt),
+    ...(adapter !== undefined ? { adapter } : {}),
+    ...(typeof r.agentId === "string" ? { agentId: r.agentId } : {}),
+  };
+};
 function store(db: Storage): AuthStore {
   const run = async (sig: AbortSignal, sql: string, ...p: unknown[]) => {
     const result = await db.transaction(sig, (tx) => tx.query(sql, p));
@@ -62,7 +72,7 @@ function store(db: Storage): AuthStore {
     createPairing: async (code, claim, s, agent) =>
       date(
         (agent
-          ? await run(s, SQL.AGENT_PAIR, code, claim, agent.adapter, agent.previous ?? null)
+          ? await run(s, SQL.AGENT_PAIR, code, claim, agent.adapter, agent.previous ?? null, agent.name ?? null)
           : await run(s, SQL.PAIR, code, claim))[0]?.expires_at,
       ),
     approvePairing: async (code, d, s) => Boolean((await run(s, SQL.APPROVE, code, ...bind(d))).length),

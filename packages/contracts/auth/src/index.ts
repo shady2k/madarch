@@ -20,7 +20,7 @@ export type AuthGrant = Readonly<
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
-export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string }>;
+export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string; name?: string }>;
 type Pairing = Readonly<{ code: string; claim: string; expiresAt: string }>;
 type Token = Omit<Delegation, "expiresAt"> & {
   readonly id: string;
@@ -28,6 +28,8 @@ type Token = Omit<Delegation, "expiresAt"> & {
   readonly expiresAt: string;
   readonly lastUsedAt: string | null;
   readonly revokedAt: string | null;
+  readonly adapter?: "cli" | "mcp" | "oauth";
+  readonly agentId?: string;
 };
 export type OAuthClientInput = Readonly<{ name: string; redirectUris: readonly string[] }>;
 export type OAuthClient = OAuthClientInput & Readonly<{ id: string; createdAt: string }>;

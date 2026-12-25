@@ -45,5 +45,6 @@
   "owner-login-unavailable-title": "Sign-in is not configured",
   "owner-login-version": "v2",
   "page-unavailable": "Page unavailable.",
-  "title": "madarch Workspace"
+  "title": "madarch Workspace",
+  "oauth-close": "Close"
 }

@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
   showToast,
   type UiAlertProps,
@@ -99,33 +99,89 @@ function LoginCard({
   return <Card title={t("oauth-login-title")} content={content} />;
 }
 
+export function CloseButton({
+  context,
+  label,
+  onClose,
+}: {
+  readonly context: UiComponentContext;
+  readonly label?: string;
+  readonly onClose?: (() => void) | undefined;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={label ?? t("oauth-close")}
+      onClick={() => onClose?.()}
+    >
+      ×
+    </Button>
+  );
+}
+
+function ConsentHeading({
+  context,
+  data,
+  surface,
+  onClose,
+}: {
+  readonly context: UiComponentContext;
+  readonly data: OAuthConsentData;
+  readonly surface: "page" | "modal";
+  readonly onClose?: (() => void) | undefined;
+}): ReactElement {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <PageHeader title={t("oauth-consent-title")} description={t("oauth-consent-lead", { client: data.clientName })} />
+      {surface === "modal" ? <CloseButton context={context} onClose={onClose} /> : null}
+    </div>
+  );
+}
+function ConsentError({
+  context,
+  error,
+}: {
+  readonly context: UiComponentContext;
+  readonly error: string;
+}): ReactElement {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return (
+    <Alert variant="problem" title={t("oauth-error-title")}>
+      {errorText(error)}
+    </Alert>
+  );
+}
 function ConsentView({
   context,
   data,
   busy,
   error,
+  toastAvailable,
+  surface = "page",
   onLogin,
   onApprove,
   onDeny,
+  onClose,
 }: {
   readonly context: UiComponentContext;
   readonly data: OAuthConsentData;
   readonly busy: boolean;
   readonly error: string | undefined;
+  readonly toastAvailable?: boolean;
+  readonly surface?: "page" | "modal";
   readonly onLogin: (code: string) => void;
   readonly onApprove: () => void;
   readonly onDeny: () => void;
+  readonly onClose?: (() => void) | undefined;
 }): ReactElement {
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Alert = context.component<UiAlertProps>("ui.alert");
   return (
-    <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-4 p-6">
-      <PageHeader title={t("oauth-consent-title")} description={t("oauth-consent-lead", { client: data.clientName })} />
-      {error ? (
-        <Alert variant="problem" title={t("oauth-error-title")}>
-          {errorText(error)}
-        </Alert>
-      ) : null}
+    <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-4 p-6" data-surface={surface}>
+      <ConsentHeading context={context} data={data} surface={surface} onClose={onClose} />
+      {error && !toastAvailable ? <ConsentError context={context} error={error} /> : null}
       <ConsentDetails context={context} data={data} />
       {data.authenticated ? (
         <ConsentActions context={context} busy={busy} onApprove={onApprove} onDeny={onDeny} />
@@ -136,24 +192,55 @@ function ConsentView({
   );
 }
 
-function LoadingConsent({ error }: { readonly error: string | undefined }): ReactElement {
+function LoadingConsent({
+  error,
+  toastAvailable,
+}: {
+  readonly error: string | undefined;
+  readonly toastAvailable?: boolean;
+}): ReactElement {
   return (
     <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-2 p-6">
-      {error ? <p role="alert">{errorText(error)}</p> : <p role="status">{t("loading")}</p>}
+      {error && !toastAvailable ? <p role="alert">{errorText(error)}</p> : <p role="status">{t("loading")}</p>}
     </main>
   );
 }
 
-function OAuthConsentApp({ context }: { readonly context: UiComponentContext }): ReactElement {
+function ConsentToast({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const Toast = context.component("ui.toast");
+  return (
+    <div className="owner-login-toast">
+      <Toast />
+    </div>
+  );
+}
+
+function OAuthConsentApp({
+  context,
+  toastAvailable,
+  surface,
+  onClose,
+}: {
+  readonly context: UiComponentContext;
+  readonly toastAvailable: boolean;
+  readonly surface: "page" | "modal";
+  readonly onClose?: (() => void) | undefined;
+}): ReactElement {
   const { state, setState, load } = useConsentState();
   const run = useConsentRun(setState, load);
-  if (!state.data) return <LoadingConsent error={state.error} />;
+  useEffect(() => {
+    if (state.error && toastAvailable) showToast({ variant: "alert", message: errorText(state.error) });
+  }, [state.error, toastAvailable]);
+  if (!state.data) return <LoadingConsent error={state.error} toastAvailable={toastAvailable} />;
   return (
     <ConsentView
       context={context}
       data={state.data}
       busy={state.busy}
       error={state.error}
+      toastAvailable={toastAvailable}
+      surface={surface}
+      onClose={onClose}
       onLogin={(value) => {
         void run({ login_code: value });
       }}
@@ -167,13 +254,61 @@ function OAuthConsentApp({ context }: { readonly context: UiComponentContext }):
   );
 }
 
-export function OAuthConsentRoot({ slots }: { readonly slots: Slots }): ReactElement {
+export interface OAuthConsentProps {
+  readonly slots: Slots;
+  readonly flow?: "authorize" | "device";
+  readonly surface?: "page" | "modal";
+  readonly data?: OAuthConsentData;
+  readonly busy?: boolean;
+  readonly error?: string;
+  readonly onLogin?: (code: string) => void;
+  readonly onApprove?: () => void;
+  readonly onDeny?: () => void;
+  readonly onClose?: () => void;
+}
+
+export function OAuthConsent({
+  slots,
+  flow = "authorize",
+  surface = "page",
+  data,
+  busy = false,
+  error,
+  onLogin,
+  onApprove,
+  onDeny,
+  onClose,
+}: OAuthConsentProps): ReactElement {
   const context = consentContext(slots);
+  const toastAvailable = slots.components.has("ui.toast");
+  const content = data ? (
+    <ConsentView
+      context={context}
+      data={data}
+      busy={busy}
+      error={error}
+      toastAvailable={toastAvailable}
+      surface={surface}
+      onClose={onClose}
+      onLogin={(value) => onLogin?.(value)}
+      onApprove={() => onApprove?.()}
+      onDeny={() => onDeny?.()}
+    />
+  ) : (
+    <OAuthConsentApp context={context} toastAvailable={toastAvailable} surface={surface} onClose={onClose} />
+  );
   return (
     <UiRuntimeContext.Provider value={context}>
-      <OAuthConsentApp context={context} />
+      <div data-flow={flow} data-surface={surface}>
+        {content}
+        {toastAvailable ? <ConsentToast context={context} /> : null}
+      </div>
     </UiRuntimeContext.Provider>
   );
+}
+
+export function OAuthConsentRoot({ slots }: { readonly slots: Slots }): ReactElement {
+  return <OAuthConsent slots={slots} flow="authorize" surface="page" />;
 }
 
 class OwnerLoginRequestError extends Error {

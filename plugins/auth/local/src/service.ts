@@ -6,6 +6,15 @@ const secret = (kind: string) => `${kind}.${randomBytes(32).toString("base64url"
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const matches = (value: string, kind: string) =>
   value.startsWith(`${kind}.`) && /^[A-Za-z0-9_-]{43}$/.test(value.slice(kind.length + 1));
+const PAIR_CODE_RE = /^[A-Z]{4}-[0-9]{4}$/;
+const validPairCode = (value: string) => PAIR_CODE_RE.test(value) || matches(value, "pair");
+const pairCode = () => {
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const chars = [...randomBytes(8)].map((byte, index) =>
+    index < 4 ? letters[byte % letters.length] : String(byte % 10),
+  );
+  return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
+};
 async function authenticate(store: AuthStore, raw: string, audience: string, signal: AbortSignal) {
   try {
     if (audience === "browser") return await browserGrant(store, raw, signal);
@@ -63,7 +72,7 @@ export function createService(s: AuthStore): Auth {
   return {
     ...sessions(s),
     async createPairing(sig, agent) {
-      const [code, claim] = [secret("pair"), secret("claim")];
+      const [code, claim] = [pairCode(), secret("claim")];
       return {
         code,
         claim,
@@ -76,9 +85,9 @@ export function createService(s: AuthStore): Auth {
       };
     },
     approvePairing: async (code, d, sig) =>
-      matches(code, "pair") && s.approvePairing(hash(code), validateDelegation(d), sig),
+      validPairCode(code) && s.approvePairing(hash(code), validateDelegation(d), sig),
     rejectPairing: async (code, principal, sig) =>
-      matches(code, "pair") && text(principal) && s.rejectPairing(hash(code), principal, sig),
+      validPairCode(code) && text(principal) && s.rejectPairing(hash(code), principal, sig),
     async claimPairing(claim, sig, workspaceId) {
       if (!matches(claim, "claim")) return undefined;
       const raw = secret("client");
