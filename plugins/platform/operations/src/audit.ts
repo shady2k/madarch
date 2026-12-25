@@ -66,8 +66,9 @@ export function append(
   mode: OperationReceipt["mode"],
   outcome: OperationReceipt["outcome"],
   args: unknown,
-  e?: CompiledOperation,
-  result: unknown = null,
+  e: CompiledOperation | undefined,
+  response: NonNullable<OperationReceipt["response"]>,
+  result: unknown = response,
 ) {
   const { receiptSink, log } = ic.state;
   if (!receiptSink || !context.workspaceId || (operation === "events.list" && outcome === "committed")) return;
@@ -82,6 +83,7 @@ export function append(
       operation,
       mode,
       outcome,
+      response,
       safeArgs: safeFor(e, args),
       ...(binding && { runId: binding.runId, automationId: binding.ruleId }),
     },
@@ -91,7 +93,16 @@ export function append(
 }
 const deniedEntry = (ic: InvokeCtx, name: string, context: JournalContext) => {
   const entry = ic.state.table.get(name);
-  return append(ic, context, entry?.descriptor.name ?? "unknown", entry?.mode ?? "read", "denied", undefined);
+  return append(
+    ic,
+    context,
+    entry?.descriptor.name ?? "unknown",
+    entry?.mode ?? "read",
+    "denied",
+    undefined,
+    undefined,
+    { kind: "denied" },
+  );
 };
 export async function noteDenied(ic: InvokeCtx, name: string, eventId = `op-receipt:${crypto.randomUUID()}`) {
   try {

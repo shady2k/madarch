@@ -1,5 +1,10 @@
 import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+/** Closed vocabulary only: no handler text, keys or values belong in the journal. */
+type ReceiptResponse = {
+  readonly kind: "aborted" | "validation" | "denied" | "internal" | "object" | "array" | "value" | "empty";
+};
+
 export interface OperationReceipt {
   readonly id: string;
   readonly workspaceId: string;
@@ -8,8 +13,9 @@ export interface OperationReceipt {
   readonly automationId?: string;
   readonly operation: string;
   readonly mode: "read" | "write";
-  readonly outcome: "committed" | "rolled_back" | "unknown" | "denied" | "failed";
+  readonly outcome: "committed" | "rolled_back" | "unknown" | "denied" | "failed" | "aborted";
   readonly safeArgs: SafeJson;
+  readonly response?: ReceiptResponse;
   readonly resultDigest: string;
   readonly occurredAt: string;
 }

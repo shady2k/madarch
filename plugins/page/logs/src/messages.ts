@@ -1,3 +1,4 @@
+import { record } from "@madarch/contract-ui";
 import type { Via } from "@madarch/contract-audit";
 import { messages, missingLabel } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
@@ -27,6 +28,7 @@ export const actorKindLabel = (value: string): string => {
 };
 
 const outcomeLabels = {
+  aborted: () => t("outcome-aborted"),
   committed: () => t("outcome-committed"),
   failed: () => t("outcome-failed"),
   denied: () => t("outcome-denied"),
@@ -47,3 +49,21 @@ export const outcomeLabel = (value: string): string =>
   Object.hasOwn(outcomeLabels, value)
     ? outcomeLabels[value as keyof typeof outcomeLabels]()
     : missingLabel("page.logs", `outcome-${value}`);
+
+const responseLabels = {
+  aborted: () => t("outcome-aborted"),
+  validation: () => t("response-validation"),
+  denied: () => t("response-denied"),
+  internal: () => t("response-internal"),
+  object: () => t("response-object"),
+  array: () => t("response-array"),
+  value: () => t("response-value"),
+  empty: () => t("response-empty"),
+};
+export function receiptResponseLabel(event: { topic: string; payload?: unknown }): string | undefined {
+  if (event.topic !== "operation.receipt") return undefined;
+  const kind = record(record(event.payload)?.response)?.kind;
+  return typeof kind === "string" && Object.hasOwn(responseLabels, kind)
+    ? responseLabels[kind as keyof typeof responseLabels]()
+    : undefined;
+}
