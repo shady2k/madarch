@@ -3,7 +3,12 @@ import {
   catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
+  type UiCollectionActionItem,
+  type UiCollectionActionsProps,
+  type UiCollectionMessageProps,
+  type UiCollectionToolsProps,
   type UiComponentContext,
+  type UiComponentType,
   type UiDropdownMenuProps,
   type UiInputProps,
   type UiPluginDirectoryItem,
@@ -147,6 +152,145 @@ function CatalogSummary({
   );
 }
 
+function serviceAction(state: CatalogState): UiCollectionActionItem {
+  return {
+    id: "service",
+    label: t("service-types"),
+    variant: "outline",
+    size: "sm",
+    pressed: state.showingService,
+    testId: "catalog-service",
+    onClick: state.toggleService,
+  };
+}
+
+function StatusDropdown({ context, state }: { readonly context: UiComponentContext; readonly state: CatalogState }) {
+  const Dropdown = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
+  return (
+    <Dropdown
+      label={t("status-label")}
+      labelled
+      testId="catalog-status"
+      value={state.selected}
+      items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
+      onSelect={state.pickStatus}
+    />
+  );
+}
+
+function serviceNode(
+  context: UiComponentContext,
+  state: CatalogState,
+  show: boolean,
+  Actions: UiComponentType<UiCollectionActionsProps> | undefined,
+): ReactElement | null {
+  if (!show) return null;
+  if (Actions) return <Actions actions={[serviceAction(state)]} />;
+  return <ServiceFilter context={context} state={state} />;
+}
+
+function summaryNode(
+  context: UiComponentContext,
+  Message: UiComponentType<UiCollectionMessageProps> | undefined,
+  summary: string,
+): ReactElement {
+  if (!Message) return <CatalogSummary context={context} summary={summary} />;
+  return (
+    <Message
+      kind="count"
+      text={summary}
+      className="ml-auto whitespace-nowrap text-small text-secondary"
+      testId="catalog-summary"
+    />
+  );
+}
+
+function toolbarActions(
+  serviceNode: ReactElement | null,
+  message: ReactElement | undefined,
+  summary: ReactElement | undefined,
+) {
+  return (
+    <>
+      {serviceNode}
+      {message ? null : summary}
+    </>
+  );
+}
+
+function CatalogToolbarLegacy(p: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+  readonly showServiceFilter: boolean;
+  readonly Actions: UiComponentType<UiCollectionActionsProps> | undefined;
+  readonly summary: string;
+}): ReactElement {
+  const Input = p.context.component<UiInputProps>("ui.input");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <Input
+        type="search"
+        aria-label={t("search-placeholder")}
+        placeholder={t("search-placeholder")}
+        value={p.state.query}
+        className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
+        onChange={(event) => {
+          p.state.setQuery(event.target.value);
+        }}
+      />
+      <StatusDropdown context={p.context} state={p.state} />
+      {serviceNode(p.context, p.state, p.showServiceFilter, p.Actions)}
+      <CatalogSummary context={p.context} summary={p.summary} />
+    </div>
+  );
+}
+
+function CatalogToolsBar(p: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+  readonly showServiceFilter: boolean;
+  readonly Tools: UiComponentType<UiCollectionToolsProps>;
+  readonly Actions: UiComponentType<UiCollectionActionsProps> | undefined;
+  readonly Message: UiComponentType<UiCollectionMessageProps> | undefined;
+}): ReactElement {
+  const summary = formatAreaCounts(p.state.visible);
+  const service = serviceNode(p.context, p.state, p.showServiceFilter, p.Actions);
+  const messageNode = p.Message ? summaryNode(p.context, p.Message, summary) : undefined;
+  const fallbackSummary = p.Message ? undefined : summaryNode(p.context, undefined, summary);
+  const Tools = p.Tools;
+  return (
+    <Tools
+      search={p.state.query}
+      onSearch={p.state.setQuery}
+      searchLabel={t("search-placeholder")}
+      searchPlaceholder={t("search-placeholder")}
+      inputClassName="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
+      filters={<StatusDropdown context={p.context} state={p.state} />}
+      actions={toolbarActions(service, messageNode, fallbackSummary)}
+      {...(messageNode ? { message: messageNode } : {})}
+    />
+  );
+}
+
+interface ToolParts {
+  readonly Tools: UiComponentType<UiCollectionToolsProps> | undefined;
+  readonly Actions: UiComponentType<UiCollectionActionsProps> | undefined;
+  readonly Message: UiComponentType<UiCollectionMessageProps> | undefined;
+}
+
+function resolveToolParts(context: UiComponentContext): ToolParts {
+  const Tools = context.hasReactComponent?.("ui.collection-tools")
+    ? context.component<UiCollectionToolsProps>("ui.collection-tools")
+    : undefined;
+  const Actions = context.hasReactComponent?.("ui.collection-actions")
+    ? context.component<UiCollectionActionsProps>("ui.collection-actions")
+    : undefined;
+  const Message = context.hasReactComponent?.("ui.collection-message")
+    ? context.component<UiCollectionMessageProps>("ui.collection-message")
+    : undefined;
+  return { Tools, Actions, Message };
+}
+
 export function CatalogToolbar({
   context,
   state,
@@ -156,30 +300,27 @@ export function CatalogToolbar({
   readonly state: CatalogState;
   readonly showServiceFilter: boolean;
 }): ReactElement {
-  const Input = context.component<UiInputProps>("ui.input");
-  const Dropdown = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
+  const { Tools, Actions, Message } = resolveToolParts(context);
+  const summary = formatAreaCounts(state.visible);
+  if (!Tools) {
+    return (
+      <CatalogToolbarLegacy
+        context={context}
+        state={state}
+        showServiceFilter={showServiceFilter}
+        Actions={Actions}
+        summary={summary}
+      />
+    );
+  }
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-      <Input
-        type="search"
-        aria-label={t("search-placeholder")}
-        placeholder={t("search-placeholder")}
-        value={state.query}
-        className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
-        onChange={(event) => {
-          state.setQuery(event.target.value);
-        }}
-      />
-      <Dropdown
-        label={t("status-label")}
-        labelled
-        testId="catalog-status"
-        value={state.selected}
-        items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
-        onSelect={state.pickStatus}
-      />
-      {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
-      <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
-    </div>
+    <CatalogToolsBar
+      context={context}
+      state={state}
+      showServiceFilter={showServiceFilter}
+      Tools={Tools}
+      Actions={Actions}
+      Message={Message}
+    />
   );
 }
