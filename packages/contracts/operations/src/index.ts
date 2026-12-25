@@ -177,6 +177,7 @@ export const operationRegistry: ServiceToken<OperationRegistry> = {
 
 const publicErrorCodes = [
   "validation",
+  "owner_id_required",
   "source_absolute_path_required",
   "source_git_url_invalid",
   "access_denied",

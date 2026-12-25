@@ -23,6 +23,12 @@ import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-in
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createViewDescription, viewDescriptionUi } from "@madarch/plugin-ui-view-description";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
+import { createCollectionTools, collectionToolsUi } from "@madarch/plugin-ui-collection-tools";
+import { createEntityRow, entityRowUi } from "@madarch/plugin-ui-entity-row";
+import { createCollectionEntry, collectionEntryUi } from "@madarch/plugin-ui-collection-entry";
+import { createCollectionActions, collectionActionsUi } from "@madarch/plugin-ui-collection-actions";
+import { createCollectionMessage, collectionMessageUi } from "@madarch/plugin-ui-collection-message";
+import { createRecordPicker, recordPickerUi } from "@madarch/plugin-ui-record-picker";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
@@ -66,6 +72,17 @@ import { createFieldHeading, fieldHeadingUi } from "@madarch/plugin-ui-field-hea
 import { createRecordHeader, recordHeaderUi } from "@madarch/plugin-ui-record-header";
 import { createRecordSummary, recordSummaryUi } from "@madarch/plugin-ui-record-summary";
 import { createRecordTrail, recordTrailUi } from "@madarch/plugin-ui-record-trail";
+import { createProgressSummary, progressSummaryUi } from "@madarch/plugin-ui-progress-summary";
+import { createProgressBreakdown, progressBreakdownUi } from "@madarch/plugin-ui-progress-breakdown";
+import { createStageItem, stageItemUi } from "@madarch/plugin-ui-stage-item";
+import { createStageList, stageListUi } from "@madarch/plugin-ui-stage-list";
+import { createWorkView, workViewUi } from "@madarch/plugin-ui-work-view";
+import { createWorkCollection, workCollectionUi } from "@madarch/plugin-ui-work-collection";
+import { createEventFeed, eventFeedUi } from "@madarch/plugin-ui-event-feed";
+import { createRecordInspector, recordInspectorUi } from "@madarch/plugin-ui-record-inspector";
+import { createDetailInspector, detailInspectorUi } from "@madarch/plugin-ui-detail-inspector";
+import { createWorkspaceSettings, workspaceSettingsUi } from "@madarch/plugin-ui-workspace-settings";
+import { createAutomationWorkspace, automationWorkspaceUi } from "@madarch/plugin-ui-automation-workspace";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
 import { createNavigation, navigationUi } from "@madarch/plugin-ui-navigation";
@@ -85,6 +102,10 @@ import { createMasterDetail, masterDetailUi } from "@madarch/plugin-ui-master-de
 import { createCharts, chartsUi } from "@madarch/plugin-ui-charts";
 import { createChartsRenderer, chartsRendererUi } from "@madarch/plugin-renderer-charts";
 import { createReadingContent, readingContentUi } from "@madarch/plugin-ui-reading-content";
+import { createReadingRoute, readingRouteUi } from "@madarch/plugin-ui-reading-route";
+import { createReadingPage, readingPageUi } from "@madarch/plugin-ui-reading-page";
+import { createReadingWorkspace, readingWorkspaceUi } from "@madarch/plugin-ui-reading-workspace";
+import { createCollectionProjection, collectionProjectionUi } from "@madarch/plugin-ui-collection-projection";
 import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
 import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
 import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
@@ -177,6 +198,17 @@ const UI_ENTRIES = [
   [recordHeaderUi, createRecordHeader],
   [recordSummaryUi, createRecordSummary],
   [recordTrailUi, createRecordTrail],
+  [progressSummaryUi, createProgressSummary],
+  [progressBreakdownUi, createProgressBreakdown],
+  [stageItemUi, createStageItem],
+  [stageListUi, createStageList],
+  [workViewUi, createWorkView],
+  [workCollectionUi, createWorkCollection],
+  [eventFeedUi, createEventFeed],
+  [recordInspectorUi, createRecordInspector],
+  [detailInspectorUi, createDetailInspector],
+  [workspaceSettingsUi, createWorkspaceSettings],
+  [automationWorkspaceUi, createAutomationWorkspace],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
   [checkboxUi, createCheckbox],
@@ -209,6 +241,10 @@ const UI_ENTRIES = [
   [chartsUi, createCharts],
   [chartsRendererUi, createChartsRenderer],
   [readingContentUi, createReadingContent],
+  [readingRouteUi, createReadingRoute],
+  [readingPageUi, createReadingPage],
+  [readingWorkspaceUi, createReadingWorkspace],
+  [collectionProjectionUi, createCollectionProjection],
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
@@ -243,6 +279,12 @@ const UI_ENTRIES = [
   [viewOptionsUi, createViewOptions],
   [viewDescriptionUi, createViewDescription],
   [collectionViewUi, createCollectionView],
+  [collectionToolsUi, createCollectionTools],
+  [entityRowUi, createEntityRow],
+  [collectionEntryUi, createCollectionEntry],
+  [collectionActionsUi, createCollectionActions],
+  [collectionMessageUi, createCollectionMessage],
+  [recordPickerUi, createRecordPicker],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],
 ] as const;
@@ -271,6 +313,21 @@ const UI_IDS = new Map<string, string>([
     recordHeaderUi,
     recordSummaryUi,
     recordTrailUi,
+    progressSummaryUi,
+    progressBreakdownUi,
+    stageItemUi,
+    stageListUi,
+    workViewUi,
+    workCollectionUi,
+    eventFeedUi,
+    recordInspectorUi,
+    detailInspectorUi,
+    workspaceSettingsUi,
+    automationWorkspaceUi,
+    readingRouteUi,
+    readingPageUi,
+    readingWorkspaceUi,
+    collectionProjectionUi,
     dropdownMenuUi,
     tooltipUi,
     navigationUi,

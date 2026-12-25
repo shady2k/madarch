@@ -21,6 +21,7 @@ export interface UiStackProps extends UiHtmlProps {
     | "text"
     | "contents"
     | "navigation"
+    | "steps"
     | "shell";
   readonly unstyled?: boolean;
   readonly row?: boolean;

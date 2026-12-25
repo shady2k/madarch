@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
   readerRole,
   record,
   resolveRole,
-  staticCollection,
-  text,
   type UiAlertProps,
   type UiBadgeProps,
-  type UiCollectionViewProps,
   type UiComponentContext,
   type UiDisclosureProps,
   type UiEventsProps,
@@ -128,23 +127,15 @@ function ActivityCollection({
   title: string;
   items: readonly GroupItem[];
 }) {
-  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const Header = context.component("ui.page-header");
-  const rows = items.map(({ label, href, description }, index) => ({
-    id: `${href}:${String(index)}`,
-    label,
-    href,
-    description: description ?? "",
-  }));
+  const Projection = context.component("ui.collection-projection");
   return (
-    <>
-      <Header variant="section" title={title} />
-      <Collection
-        {...staticCollection({ entityKind: "page", id: "home" }, rows, [{ key: "label", label: title }])}
-        empty={{ title: t("empty-section") }}
-        rowControls={(row) => ({ href: text(row.href), subtitle: text(row.description) })}
-      />
-    </>
+    <Projection
+      title={title}
+      source={{ entityKind: "page", id: "home" }}
+      items={items}
+      fields={[{ key: "label", label: title }]}
+      empty={{ title: t("empty-section") }}
+    />
   );
 }
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
@@ -251,7 +242,7 @@ function useHomeData(context: UiComponentContext, config: ReturnType<typeof pars
       if (scoped.signal.aborted || current !== generation) return;
       save({ data: next, running: record(fill)?.running === true });
     }
-    const off = context.subscribeEvent?.("graph.counts.live", "1.0.0", (payload) => {
+    const off = context.subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
       const event = record(payload);
       if (typeof event?.revision !== "string") return;
       live = record(event.counts);

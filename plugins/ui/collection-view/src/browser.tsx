@@ -2,6 +2,7 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import {
   type QuerySort,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiReactComponentProps,
@@ -97,6 +98,31 @@ interface BodyProps {
   readonly onClose: () => void;
 }
 
+function MessageEmpty({
+  context,
+  empty,
+}: {
+  readonly context: UiComponentContext;
+  readonly empty: NonNullable<UiCollectionViewProps["empty"]>;
+}): ReactElement {
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const action = empty.reset ? (
+    <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
+      {t("reset-filters")}
+    </Button>
+  ) : undefined;
+  return (
+    <Message
+      kind="empty"
+      title={empty.title}
+      {...(empty.description ? { description: empty.description } : {})}
+      testId={empty.testId ?? "collection-empty"}
+      {...(action ? { action } : {})}
+    />
+  );
+}
+
 function CollectionEmpty({
   context,
   empty,
@@ -105,6 +131,9 @@ function CollectionEmpty({
   empty: NonNullable<UiCollectionViewProps["empty"]>;
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
+  if (context.hasReactComponent?.("ui.collection-message")) {
+    return <MessageEmpty context={context} empty={empty} />;
+  }
   return (
     <div
       role="status"
