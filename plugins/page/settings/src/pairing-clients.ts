@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { showToast, type UiComponentContext } from "@madarch/contract-ui";
 import { loadPairingClients, pairingErrorMessage, type PairingClient } from "./pairing-model.ts";
-import { hasPairingOperations } from "./pairing-ops.ts";
+import { hasPairingClients, hasPairingOperations } from "./pairing-ops.ts";
 
 function pullClients(
   context: UiComponentContext,
@@ -26,6 +26,7 @@ export function usePairingClients(context: UiComponentContext) {
   };
   useEffect(() => {
     if (context.operations.length > 0 && !hasPairingOperations(context)) return undefined;
+    if (context.operations.length > 0 && !hasPairingClients(context)) return undefined;
     let active = true;
     pullClients(context, setClients, notifyError, () => active);
     return () => {

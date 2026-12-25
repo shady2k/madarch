@@ -6,13 +6,28 @@ import { join } from "node:path";
 const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "madarch", "cli-profiles");
 type Profile = { origin: string; token: string; expiresAt: string };
 
+const INVALID_PROFILE = "Invalid CLI profile. Run madarch connect again.";
+async function readJson(file: ReturnType<typeof Bun.file>): Promise<Partial<Profile> | null> {
+  try {
+    return (await file.json()) as Partial<Profile> | null;
+  } catch {
+    throw new Error(INVALID_PROFILE);
+  }
+}
+function parseProfile(value: Partial<Profile> | null): Profile {
+  const { origin, token, expiresAt } = value ?? {};
+  if (typeof origin !== "string" || typeof token !== "string" || typeof expiresAt !== "string")
+    throw new Error(INVALID_PROFILE);
+  try {
+    return { origin: serverOrigin(origin), token, expiresAt };
+  } catch {
+    throw new Error(INVALID_PROFILE);
+  }
+}
 export async function readProfile(adapter: "cli" | "mcp" = "cli"): Promise<Profile | undefined> {
   const file = Bun.file(join(configDir(), adapter === "cli" ? "active.json" : "mcp.json"));
   if (!(await file.exists())) return undefined;
-  const value = (await file.json()) as Partial<Profile> | null;
-  if (typeof value?.origin !== "string" || typeof value.token !== "string" || typeof value.expiresAt !== "string")
-    throw new Error("Invalid CLI profile. Run madarch connect again.");
-  return { origin: serverOrigin(value.origin), token: value.token, expiresAt: value.expiresAt };
+  return parseProfile(await readJson(file));
 }
 
 export async function saveProfile(profile: Profile, adapter: "cli" | "mcp" = "cli") {

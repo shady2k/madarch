@@ -42,7 +42,7 @@ function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: P
 
 function PairingScreen({ view }: { readonly view: PairingView }): ReactElement {
   const { context, channel, flow } = view;
-  const open = flow.phase === "confirm" || flow.phase === "error";
+  const open = flow.phase === "confirm";
   return (
     <section className="min-w-0 max-w-[980px]" data-state={flow.phase} data-channel={channel}>
       <PairingSectionHeader context={context} state={flow.phase} channel={channel} />

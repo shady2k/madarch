@@ -18,6 +18,10 @@ export function pairingOperation(context: UiComponentContext, kind: PairingOpera
   return hasOperation(context, authName) ? authName : localName;
 }
 
+export function hasPairingClients(context: UiComponentContext): boolean {
+  return hasOperation(context, "auth.tokens.list") || hasOperation(context, "pairing.clients");
+}
+
 export function hasPairingOperations(context: UiComponentContext): boolean {
   return Object.values(OPERATIONS).some((names) => names.some((name) => hasOperation(context, name)));
 }

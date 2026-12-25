@@ -179,7 +179,11 @@ function ConsentView({
   readonly onClose?: (() => void) | undefined;
 }): ReactElement {
   return (
-    <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-4 p-6" data-surface={surface}>
+    <main
+      className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-4 p-6"
+      data-surface={surface}
+      {...(surface === "modal" ? { role: "dialog", "aria-modal": true } : {})}
+    >
       <ConsentHeading context={context} data={data} surface={surface} onClose={onClose} />
       {error && !toastAvailable ? <ConsentError context={context} error={error} /> : null}
       <ConsentDetails context={context} data={data} />
@@ -260,6 +264,13 @@ function usePreloadedError(error: string | undefined, toastAvailable: boolean) {
   }, [error, toastAvailable]);
 }
 
+function useConsentEffects(error: string | undefined, toastAvailable: boolean) {
+  useEffect(() => {
+    if (typeof document !== "undefined") document.title = t("oauth-consent-page-title");
+  }, []);
+  usePreloadedError(error, toastAvailable);
+}
+
 export interface OAuthConsentProps {
   readonly slots: Slots;
   readonly flow?: "authorize" | "device";
@@ -287,7 +298,7 @@ export function OAuthConsent({
 }: OAuthConsentProps): ReactElement {
   const context = consentContext(slots);
   const toastAvailable = slots.components.has("ui.toast");
-  usePreloadedError(error, toastAvailable);
+  useConsentEffects(error, toastAvailable);
   const content = data ? (
     <ConsentView
       context={context}

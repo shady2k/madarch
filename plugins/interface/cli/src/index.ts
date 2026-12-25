@@ -13,6 +13,7 @@ const SAFE_ERRORS = new Set([
   "Cannot reach the madarch server",
   "Connection required. Run madarch connect.",
   "Invalid CLI profile. Run madarch connect again.",
+  "Pairing claim failed",
   "Pairing timed out. Run madarch connect again.",
   "Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.",
   "Operation not found",

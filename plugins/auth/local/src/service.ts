@@ -8,6 +8,7 @@ const matches = (value: string, kind: string) =>
   value.startsWith(`${kind}.`) && /^[A-Za-z0-9_-]{43}$/.test(value.slice(kind.length + 1));
 const PAIR_CODE_RE = /^[A-Z]{4}-[0-9]{4}$/;
 const validPairCode = (value: string) => PAIR_CODE_RE.test(value) || matches(value, "pair");
+const canonicalPairCode = (value: string) => (/^[a-z]{4}-[0-9]{4}$/i.test(value) ? value.toUpperCase() : value);
 const pairCode = () => {
   const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const chars = [...randomBytes(8)].map((byte, index) =>
@@ -84,10 +85,14 @@ export function createService(s: AuthStore): Auth {
         ),
       };
     },
-    approvePairing: async (code, d, sig) =>
-      validPairCode(code) && s.approvePairing(hash(code), validateDelegation(d), sig),
-    rejectPairing: async (code, principal, sig) =>
-      validPairCode(code) && text(principal) && s.rejectPairing(hash(code), principal, sig),
+    approvePairing: async (code, d, sig) => {
+      const canonical = canonicalPairCode(code);
+      return validPairCode(canonical) && s.approvePairing(hash(canonical), validateDelegation(d), sig);
+    },
+    rejectPairing: async (code, principal, sig) => {
+      const canonical = canonicalPairCode(code);
+      return validPairCode(canonical) && text(principal) && s.rejectPairing(hash(canonical), principal, sig);
+    },
     async claimPairing(claim, sig, workspaceId) {
       if (!matches(claim, "claim")) return undefined;
       const raw = secret("client");
