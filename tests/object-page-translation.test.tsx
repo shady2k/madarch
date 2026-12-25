@@ -32,7 +32,8 @@ const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? St
 
 function makeStubs(): Record<string, (p: Record<string, unknown>) => unknown> {
   return {
-    "ui.page-header": (p) => createElement("header", null, str(p.title), p.badge as never, p.actions as never),
+    "ui.page-header": (p) =>
+      createElement("header", null, str(p.title), (p.metadata ?? p.badge) as never, p.actions as never),
     "ui.breadcrumb": () => createElement("nav", null, "bc"),
     "ui.provenance-badge": () => createElement("span", { "data-prov": "1" }),
     "ui.badge": (p) => createElement("span", { "data-badge": str(p.variant) }, str(p.children)),
