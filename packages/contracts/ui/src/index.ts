@@ -124,6 +124,22 @@ export type {
   UiSheetSide,
 } from "./components.ts";
 
+export type {
+  UiCollectionProjectionField,
+  UiCollectionProjectionItem,
+  UiCollectionProjectionProps,
+  UiReadingHistoryItem,
+  UiReadingPageProps,
+  UiReadingRecord,
+  UiReadingRouteItem,
+  UiReadingRouteProps,
+  UiReadingTocItem,
+  UiReadingWorkspaceLabels,
+  UiReadingWorkspacePage,
+  UiReadingWorkspaceProps,
+  UiReadingWorkspaceTab,
+} from "./reading-components.ts";
+
 export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
 export type { UiConfirmationPanelProps, UiOfflineActionProps, UiPageLoadingProps } from "./feedback-components.ts";
 export type {
@@ -269,6 +285,19 @@ export type {
   UiServerFolderPickerListing,
   UiServerFolderPickerProps,
 } from "./server-folder-picker.ts";
+export type {
+  UiCollectionActionItem,
+  UiCollectionActionsProps,
+  UiCollectionEntryProps,
+  UiCollectionMessageKind,
+  UiCollectionMessageProps,
+  UiCollectionToolsProps,
+  UiEntityRowProps,
+  UiRecordPickerItem,
+  UiRecordPickerPage,
+  UiRecordPickerProps,
+  UiRecordPickerView,
+} from "./collection-primitives.ts";
 export type {
   UiCollectionRowControls,
   UiCollectionViewProps,

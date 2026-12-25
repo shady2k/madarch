@@ -8,6 +8,9 @@
   "ui.reading-content": {
     "reason": "Available for configuring reading views."
   },
+  "ui.reading-workspace": {
+    "reason": "Available for composing reading workspaces with tabs, search and history."
+  },
   "ui.file-card": {
     "reason": "Available for configuring file previews."
   },

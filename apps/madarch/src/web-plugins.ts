@@ -23,6 +23,12 @@ import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-in
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createViewDescription, viewDescriptionUi } from "@madarch/plugin-ui-view-description";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
+import { createCollectionTools, collectionToolsUi } from "@madarch/plugin-ui-collection-tools";
+import { createEntityRow, entityRowUi } from "@madarch/plugin-ui-entity-row";
+import { createCollectionEntry, collectionEntryUi } from "@madarch/plugin-ui-collection-entry";
+import { createCollectionActions, collectionActionsUi } from "@madarch/plugin-ui-collection-actions";
+import { createCollectionMessage, collectionMessageUi } from "@madarch/plugin-ui-collection-message";
+import { createRecordPicker, recordPickerUi } from "@madarch/plugin-ui-record-picker";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
@@ -96,6 +102,10 @@ import { createMasterDetail, masterDetailUi } from "@madarch/plugin-ui-master-de
 import { createCharts, chartsUi } from "@madarch/plugin-ui-charts";
 import { createChartsRenderer, chartsRendererUi } from "@madarch/plugin-renderer-charts";
 import { createReadingContent, readingContentUi } from "@madarch/plugin-ui-reading-content";
+import { createReadingRoute, readingRouteUi } from "@madarch/plugin-ui-reading-route";
+import { createReadingPage, readingPageUi } from "@madarch/plugin-ui-reading-page";
+import { createReadingWorkspace, readingWorkspaceUi } from "@madarch/plugin-ui-reading-workspace";
+import { createCollectionProjection, collectionProjectionUi } from "@madarch/plugin-ui-collection-projection";
 import { createBreadcrumb, breadcrumbUi } from "@madarch/plugin-ui-breadcrumb";
 import { createFileCard, fileCardUi } from "@madarch/plugin-ui-file-card";
 import { createLogViewer, logViewerUi } from "@madarch/plugin-ui-log-viewer";
@@ -231,6 +241,10 @@ const UI_ENTRIES = [
   [chartsUi, createCharts],
   [chartsRendererUi, createChartsRenderer],
   [readingContentUi, createReadingContent],
+  [readingRouteUi, createReadingRoute],
+  [readingPageUi, createReadingPage],
+  [readingWorkspaceUi, createReadingWorkspace],
+  [collectionProjectionUi, createCollectionProjection],
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
@@ -265,6 +279,12 @@ const UI_ENTRIES = [
   [viewOptionsUi, createViewOptions],
   [viewDescriptionUi, createViewDescription],
   [collectionViewUi, createCollectionView],
+  [collectionToolsUi, createCollectionTools],
+  [entityRowUi, createEntityRow],
+  [collectionEntryUi, createCollectionEntry],
+  [collectionActionsUi, createCollectionActions],
+  [collectionMessageUi, createCollectionMessage],
+  [recordPickerUi, createRecordPicker],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],
 ] as const;
@@ -304,6 +324,10 @@ const UI_IDS = new Map<string, string>([
     detailInspectorUi,
     workspaceSettingsUi,
     automationWorkspaceUi,
+    readingRouteUi,
+    readingPageUi,
+    readingWorkspaceUi,
+    collectionProjectionUi,
     dropdownMenuUi,
     tooltipUi,
     navigationUi,

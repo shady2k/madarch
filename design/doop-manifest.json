@@ -80,6 +80,41 @@
       "status": "synced"
     },
     {
+      "plugin": "collection-actions",
+      "doopComponentId": "cmfsp511ra",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/collection-actions",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-entry",
+      "doopComponentId": "car2tj8xq3",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/collection-entry",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-message",
+      "doopComponentId": "c57rrn4yzd",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/collection-message",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-projection",
+      "doopComponentId": "cfvfx0w69d",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/collection-projection",
+      "status": "synced"
+    },
+    {
+      "plugin": "collection-tools",
+      "doopComponentId": "cliittzysp",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/collection-tools",
+      "status": "synced"
+    },
+    {
       "plugin": "copy-key",
       "doopComponentId": "ctu5el6zts",
       "approvedRevision": "2",
@@ -140,6 +175,13 @@
       "doopComponentId": "cfmu9rp1v1",
       "approvedRevision": "4",
       "sourcePath": "plugins/ui/disclosure",
+      "status": "synced"
+    },
+    {
+      "plugin": "entity-row",
+      "doopComponentId": "cce8bgrlby",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/entity-row",
       "status": "synced"
     },
     {
@@ -276,6 +318,27 @@
       "status": "synced"
     },
     {
+      "plugin": "reading-page",
+      "doopComponentId": "cg6ade52lk",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/reading-page",
+      "status": "synced"
+    },
+    {
+      "plugin": "reading-route",
+      "doopComponentId": "cvgatewfec",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/reading-route",
+      "status": "synced"
+    },
+    {
+      "plugin": "reading-workspace",
+      "doopComponentId": "cvbneke4op",
+      "approvedRevision": "14",
+      "sourcePath": "plugins/ui/reading-workspace",
+      "status": "synced"
+    },
+    {
       "plugin": "record-header",
       "doopComponentId": "ct0ke2nmmp",
       "approvedRevision": "3",
@@ -287,6 +350,13 @@
       "doopComponentId": "cxcxfifqw0",
       "approvedRevision": "1",
       "sourcePath": "plugins/ui/record-inspector",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-picker",
+      "doopComponentId": "c9692pz6lo",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/record-picker",
       "status": "synced"
     },
     {

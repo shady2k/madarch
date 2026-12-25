@@ -99,13 +99,15 @@ export default function WorkspaceSettingsPlugin({
       data-testid={raw.testId ?? "workspace-settings"}
       className={cn("ui-workspace-settings pref-page min-w-0", raw.className)}
     >
-      <div className="mb-3" id={headingId}>
-        <PageHeader
-          title={raw.title}
-          {...(raw.description ? { description: raw.description } : {})}
-          {...(raw.actions ? { actions: raw.actions } : {})}
-        />
-      </div>
+      {raw.showingSection === true ? null : (
+        <div className="mb-3" id={headingId}>
+          <PageHeader
+            title={raw.title}
+            {...(raw.description ? { description: raw.description } : {})}
+            {...(raw.actions ? { actions: raw.actions } : {})}
+          />
+        </div>
+      )}
       <SettingsBody context={context} raw={raw} />
     </article>
   );

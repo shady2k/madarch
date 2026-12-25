@@ -128,12 +128,13 @@ export function startPluginSpecs(api: string, ui: string, co: string) {
 }
 
 const COMPOSITE_UI_NAMES =
-  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker action-binding criteria-list field-heading record-header record-summary record-trail view-description confirmation-panel page-loading stack text typography inline-content metadata-line syntax-token technical-text code-frame progress-summary progress-breakdown stage-item stage-list work-view work-collection event-feed record-inspector detail-inspector workspace-settings automation-workspace".split(
+  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker action-binding criteria-list field-heading record-header record-summary record-trail view-description confirmation-panel page-loading stack text typography inline-content metadata-line syntax-token technical-text code-frame progress-summary progress-breakdown stage-item stage-list work-view work-collection event-feed record-inspector detail-inspector workspace-settings automation-workspace reading-route reading-page reading-workspace collection-projection collection-tools entity-row collection-entry collection-actions collection-message record-picker".split(
     " ",
   );
 const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c.toUpperCase());
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 const COMPOSITE_UI_PLUGINS = COMPOSITE_UI_NAMES.map((dir) => [dir, pascal(dir), `${camel(dir)}Ui`] as const);
+const COLLECTION_I18N_UI: ReadonlySet<string> = new Set(["collection-message", "record-picker"]);
 
 const PAGE_SPECS = (ui: string, cob: string, co: string, react: { react: string }) =>
   [
@@ -279,14 +280,21 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
     ...I18N_UI_SPECS(ui, react),
     ["plugins/ui/toast", "@madarch/plugin-ui-toast", "createToast,toastUi", `${ui},packages/contracts/i18n`, react],
     ...COMPOSITE_UI_PLUGINS.filter(([d]) => d !== "inline-content").map(
-      ([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const,
+      ([d, p, tok]) =>
+        [
+          `plugins/ui/${d}`,
+          `@madarch/plugin-ui-${d}`,
+          `create${p},${tok}`,
+          COLLECTION_I18N_UI.has(d) ? `${ui},packages/contracts/i18n` : ui,
+          react,
+        ] as const,
     ),
     inlineContentSpec(ui, react),
   ] as const;
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/copy-key,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/page-loading,plugins/ui/confirmation-panel,plugins/ui/offline-action,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/navigation,plugins/ui/reader-role-switcher,plugins/ui/stack,plugins/ui/text,plugins/ui/typography,plugins/ui/inline-content,plugins/ui/metadata-line,plugins/ui/syntax-token,plugins/ui/technical-text,plugins/ui/code-frame,plugins/ui/checkbox,plugins/ui/choice-card,plugins/ui/date-time-field,plugins/ui/date-time-panel,plugins/ui/radio-group,plugins/ui/segmented-bar,plugins/ui/segmented-choice,plugins/ui/toggle,plugins/ui/action-binding,plugins/ui/criteria-list,plugins/ui/field-heading,plugins/ui/record-header,plugins/ui/record-summary,plugins/ui/record-trail,plugins/ui/progress-summary,plugins/ui/progress-breakdown,plugins/ui/stage-item,plugins/ui/stage-list,plugins/ui/work-view,plugins/ui/work-collection,plugins/ui/event-feed,plugins/ui/record-inspector,plugins/ui/detail-inspector,plugins/ui/workspace-settings,plugins/ui/automation-workspace";
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/copy-key,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/page-loading,plugins/ui/confirmation-panel,plugins/ui/offline-action,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/navigation,plugins/ui/reader-role-switcher,plugins/ui/stack,plugins/ui/text,plugins/ui/typography,plugins/ui/inline-content,plugins/ui/metadata-line,plugins/ui/syntax-token,plugins/ui/technical-text,plugins/ui/code-frame,plugins/ui/checkbox,plugins/ui/choice-card,plugins/ui/date-time-field,plugins/ui/date-time-panel,plugins/ui/radio-group,plugins/ui/segmented-bar,plugins/ui/segmented-choice,plugins/ui/toggle,plugins/ui/action-binding,plugins/ui/criteria-list,plugins/ui/field-heading,plugins/ui/record-header,plugins/ui/record-summary,plugins/ui/record-trail,plugins/ui/progress-summary,plugins/ui/progress-breakdown,plugins/ui/stage-item,plugins/ui/stage-list,plugins/ui/work-view,plugins/ui/work-collection,plugins/ui/event-feed,plugins/ui/record-inspector,plugins/ui/detail-inspector,plugins/ui/workspace-settings,plugins/ui/automation-workspace,plugins/ui/collection-tools,plugins/ui/entity-row,plugins/ui/collection-entry,plugins/ui/collection-actions,plugins/ui/collection-message,plugins/ui/record-picker,plugins/ui/reading-route,plugins/ui/reading-page,plugins/ui/reading-workspace,plugins/ui/collection-projection";
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
   "plugins/renderer/archify",
