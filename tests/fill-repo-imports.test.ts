@@ -9,7 +9,8 @@ const kinds = {
   file: "file",
   module: "module",
   symbol: "symbol",
-  person: "person",
+  account: "account",
+  commit: "commit",
 };
 const now = "2026-12-22T00:00:00.000Z";
 
@@ -59,7 +60,13 @@ void test("repo fill links workspace exports and relative imports without invent
   const batch = buildRepoBatch(
     { name: "example", commitSha: "example-sha", defaultBranch: null, url: null, files, commits: [] },
     kinds,
-    { moduleFolder: "module-folder" },
+    {
+      moduleFolder: "module-folder",
+      contains: "contains",
+      imports: "imports",
+      authoredBy: "authoredBy",
+      commit: "commit",
+    },
     now,
     now,
     new AbortController().signal,

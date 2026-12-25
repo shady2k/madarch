@@ -11,15 +11,11 @@ const assertUpsertReceipt = (rows: { topic: string; payload: unknown }[], runId:
   const pl = rec.payload as {
     runId: string;
     automationId: string;
-    actorId: string;
     mode: string;
     resultDigest: string;
     outcome: string;
   };
-  assert.deepEqual(
-    [pl.runId, pl.automationId, pl.actorId, pl.mode, pl.outcome],
-    [runId, "rule-accept", "auto-actor", "write", "committed"],
-  );
+  assert.deepEqual([pl.runId, pl.automationId, pl.mode, pl.outcome], [runId, "rule-accept", "write", "committed"]);
   assert.match(pl.resultDigest, /^[a-f0-9]{64}$/);
 };
 const runChunkedReceipt = async () => {

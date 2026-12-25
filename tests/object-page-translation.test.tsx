@@ -32,7 +32,8 @@ const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? St
 
 function makeStubs(): Record<string, (p: Record<string, unknown>) => unknown> {
   return {
-    "ui.page-header": (p) => createElement("header", null, str(p.title), p.badge as never, p.actions as never),
+    "ui.page-header": (p) =>
+      createElement("header", null, str(p.title), (p.metadata ?? p.badge) as never, p.actions as never),
     "ui.breadcrumb": () => createElement("nav", null, "bc"),
     "ui.provenance-badge": () => createElement("span", { "data-prov": "1" }),
     "ui.badge": (p) => createElement("span", { "data-badge": str(p.variant) }, str(p.children)),
@@ -41,6 +42,9 @@ function makeStubs(): Record<string, (p: Record<string, unknown>) => unknown> {
     "ui.form": (p) => createElement("form", null, p.children as never),
     "ui.alert": (p) => createElement("div", { role: "alert" }, str(p.children)),
     "ui.field-label": (p) => createElement("label", null, p.children as never),
+    "ui.form-actions": (p) => createElement("div", { className: "ui-form-actions" }, p.children as never),
+    "ui.form-layout": (p) => createElement("div", { className: "ui-form-layout" }, p.children as never),
+    "ui.form-field": (p) => createElement("div", { className: "ui-form-field" }, p.children as never),
     "ui.input": (p) => createElement("input", { value: str(p.value), readOnly: true }),
     "ui.textarea": (p) => createElement("textarea", { defaultValue: str(p.value), readOnly: true }),
   };

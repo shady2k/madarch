@@ -12,7 +12,7 @@ const allow = (ps: readonly Plugin[]) =>
     ps.map(({ manifest: m }) => [m.id, { read: [...m.requires, ...(m.optional ?? [])], provide: m.provides }]),
   );
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
-  return { manifest: { id, requires: [], provides: [] }, setup };
+  return { manifest: { version: "0.1.0", id, requires: [], provides: [] }, setup };
 }
 function deferred() {
   let resolve = () => {};
@@ -61,9 +61,9 @@ void test("dependent startup settles and propagates errors", async () => {
   const provider = plugin("provider", (ctx) => {
     ctx.provide({ name: "service", version: "1.0.0" }, true);
   });
-  provider.manifest.provides = ["service"];
+  provider.manifest.provides = [{ name: "service", version: "1.0.0" }];
   const consumer = plugin("consumer", () => {});
-  consumer.manifest.requires = ["service"];
+  consumer.manifest.requires = [{ name: "service", version: "1.0.0" }];
   const kernel = createKernel({ plugins: [consumer, provider], grants: allow([consumer, provider]) });
   await kernel.start();
   assert.equal(kernel.health().ready, true);
@@ -73,7 +73,7 @@ void test("dependent startup settles and propagates errors", async () => {
   const bad = plugin("bad", () => {
     throw Error("consumer failure");
   });
-  bad.manifest.requires = ["service"];
+  bad.manifest.requires = [{ name: "service", version: "1.0.0" }];
   const failed = createKernel({ plugins: [bad, provider], grants: allow([bad, provider]) });
   await assert.rejects(failed.start(), /consumer failure/);
   await failed.stop();
@@ -85,7 +85,10 @@ void test("owner initiated cleanup is awaited externally", async () => {
   let remove: Disposable | undefined;
   let calls = 0;
   const kernel = createKernel({
-    grants: { a: { provide: ["service"] }, b: { read: ["service"] } },
+    grants: {
+      a: { provide: [{ name: "service", version: "1.0.0" }] },
+      b: { read: [{ name: "service", version: "1.0.0" }] },
+    },
     plugins: [
       plugin("a", (ctx) => {
         remove = ctx.effect(() => async () => {
@@ -118,14 +121,14 @@ void test("repeated service disposal waits for dependent cleanup", async () => {
   const provider = plugin("provider", (ctx) => {
     remove = ctx.provide({ name: "service", version: "1.0.0" }, true);
   });
-  provider.manifest.provides = ["service"];
+  provider.manifest.provides = [{ name: "service", version: "1.0.0" }];
   const consumer = plugin("consumer", (ctx) => {
     ctx.effect(() => async () => {
       entered.resolve();
       await gate.promise;
     });
   });
-  consumer.manifest.requires = ["service"];
+  consumer.manifest.requires = [{ name: "service", version: "1.0.0" }];
   const kernel = createKernel({ plugins: [provider, consumer], grants: allow([provider, consumer]) });
   await kernel.start();
   assert.ok(remove);
@@ -144,7 +147,10 @@ void test("repeated service disposal waits for dependent cleanup", async () => {
 
 void test("undeclared provision is rejected", async () => {
   const kernel = createKernel({
-    grants: { a: { provide: ["service"] }, b: { read: ["service"] } },
+    grants: {
+      a: { provide: [{ name: "service", version: "1.0.0" }] },
+      b: { read: [{ name: "service", version: "1.0.0" }] },
+    },
     plugins: [
       plugin("a", (ctx) => {
         ctx.provide({ name: "x", version: "1.0.0" }, true);
@@ -162,19 +168,19 @@ function reverseChain(cSetup: (ctx: PluginContext) => void | Promise<void>) {
     await gate.a.promise;
     ctx.provide({ name: "svcA", version: "1.0.0" }, true);
   });
-  a.manifest.provides = ["svcA"];
+  a.manifest.provides = [{ name: "svcA", version: "1.0.0" }];
   const b = plugin("b", async (ctx) => {
     entered.b.resolve();
     await gate.b.promise;
     ctx.provide({ name: "svcB", version: "1.0.0" }, true);
   });
-  b.manifest.requires = ["svcA"];
-  b.manifest.provides = ["svcB"];
+  b.manifest.requires = [{ name: "svcA", version: "1.0.0" }];
+  b.manifest.provides = [{ name: "svcB", version: "1.0.0" }];
   const c = plugin("c", async (ctx) => {
     entered.c.resolve();
     await cSetup(ctx);
   });
-  c.manifest.requires = ["svcB"];
+  c.manifest.requires = [{ name: "svcB", version: "1.0.0" }];
   return { kernel: createKernel({ plugins: [c, b, a], grants: allow([c, b, a]) }), entered, gate };
 }
 void test("async reverse dependency chain settles before start", async () => {

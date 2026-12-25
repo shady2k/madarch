@@ -46,7 +46,7 @@ const reserve = async (a: Active, resId: string, rSig: AbortSignal) => {
   const req = {
     workspaceId: a.snap.workspaceId,
     consumerId: a.cid,
-    requestId: a.i.runId,
+    requestId: a.i.sessionId ?? a.i.runId,
     reservationId: resId,
     tokens: a.budget.maxTokens,
     limitTokens: a.budget.maxTokens,

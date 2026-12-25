@@ -7,15 +7,19 @@ import {
 } from "../packages/contracts/operation-receipt/src/index.ts";
 import {
   operations,
+  PublicOperationError,
   scopedOperations,
   type OperationProvider,
   type RuleAuthority,
   type RunPrincipal,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { buildReceipt } from "../packages/operation-scope/src/index.ts";
+import { buildReceipt, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
+
+const testValidator = { compile: () => () => {}, assertInput: () => {} };
 
 const tok: ServiceToken<OperationProvider> = { name: "pol.ops", version: "1.0.0" };
 const makeAuth = (runId: string, over: Partial<RunPrincipal> = {}): RuleAuthority => {
@@ -42,8 +46,13 @@ const makeHost = (sig?: AbortSignal) => ({
   }),
   subscribe: () => () => {},
 });
+const readWithResponse: NonNullable<OperationProvider["operations"][number]["handler"]> = (input) => {
+  if (Object.hasOwn((input ?? {}) as object, "invalid"))
+    throw new PublicOperationError("validation", "SELECT secret FROM private_data");
+  return Promise.resolve({ ok: true, token: "private-response-token" });
+};
 const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugin => ({
-  manifest: { id: "pol-prov", requires: [], provides: [tok.name] },
+  manifest: { version: "0.1.0", id: "pol-prov", requires: [], provides: [tok] },
   setup: (ctx) =>
     void ctx.provide(tok, {
       owner: "pol",
@@ -54,15 +63,17 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           description: "read",
           permission: "pol.read",
           mode: "read",
-          inputSchema: { parse: (i) => i },
-          handler: () => Promise.resolve({ ok: true }),
+          inputSchema: emptySchema,
+          optionalInput: true,
+          handler: readWithResponse,
         },
         {
           name: "pol.write",
           description: "write",
           permission: "pol.write",
           mode: "write",
-          inputSchema: { parse: (i) => i },
+          inputSchema: emptySchema,
+          optionalInput: true,
           handler: () => (onWrite(), abortAfter?.abort(), Promise.resolve({ outcome: "committed", value: { ok: 1 } })),
         },
         {
@@ -70,18 +81,24 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           description: "fail",
           permission: "pol.write",
           mode: "write",
-          inputSchema: { parse: (i) => i },
+          inputSchema: emptySchema,
+          optionalInput: true,
           handler: () => Promise.reject(new Error("boom")),
         },
       ],
     }),
 });
-const makeKernel = (opsPlugin: Plugin, prov: Plugin, extra: Plugin[] = [], sinkGrant: string[] = []) =>
+const makeKernel = (
+  opsPlugin: Plugin,
+  prov: Plugin,
+  extra: Plugin[] = [],
+  sinkGrant: Plugin["manifest"]["provides"] = [],
+) =>
   createKernel({
     plugins: [prov, ...extra, opsPlugin],
     grants: {
-      "pol-prov": { read: [], provide: [tok.name] },
-      operations: { read: [tok.name, ...sinkGrant], provide: [operations.name, scopedOperations.name] },
+      "pol-prov": { read: [], provide: [tok] },
+      operations: { read: [tok, ...sinkGrant], provide: [operations, scopedOperations] },
     },
   });
 const scInvoke = (k: ReturnType<typeof makeKernel>, auth: RuleAuthority, op: string, inp: unknown, sig?: AbortSignal) =>
@@ -100,7 +117,7 @@ void test("createOperations rejects mutually exclusive receiptSinkToken and onRe
     createOperations({ host, ruleHost: () => host, receiptSinkToken: operationReceipts }),
     makeOpsPlugin(() => undefined),
     [],
-    [operationReceipts.name],
+    [operationReceipts],
   );
   try {
     await k.start();
@@ -125,7 +142,12 @@ void test("without sink, plain ops and scoped reads work while scoped writes fai
   let writes = 0;
   const host = makeHost();
   const k = makeKernel(
-    createOperations({ host, ruleHost: () => host, providers: [{ token: tok, owner: "pol", prefix: "pol" }] }),
+    createOperations({
+      host,
+      validator: testValidator,
+      ruleHost: () => host,
+      providers: [{ token: tok, owner: "pol", prefix: "pol" }],
+    }),
     makeOpsPlugin(() => (writes += 1)),
   );
   await k.start();
@@ -134,7 +156,10 @@ void test("without sink, plain ops and scoped reads work while scoped writes fai
       outcome: "committed",
       value: { ok: 1 },
     });
-    assert.deepEqual(await scInvoke(k, makeAuth("r-read"), "pol.read", {}), { ok: true });
+    assert.deepEqual(await scInvoke(k, makeAuth("r-read"), "pol.read", {}), {
+      ok: true,
+      token: "private-response-token",
+    });
     assert.equal(writes, 1);
     await assert.rejects(() => scInvoke(k, makeAuth("r-write"), "pol.write", {}), /Receipt sink required/);
     assert.equal(writes, 1);
@@ -156,6 +181,7 @@ void test("audit failure and post-commit abort preserve committed outcome, never
   const k = makeKernel(
     createOperations({
       host,
+      validator: testValidator,
       ruleHost: () => host,
       providers: [{ token: tok, owner: "pol", prefix: "pol" }],
       onReceipt: failingSink,
@@ -180,12 +206,13 @@ void test("audit failure and post-commit abort preserve committed outcome, never
   }
 });
 
-void test("failed handler emits rolled_back receipt with redacted secrets and preserved token counts", async () => {
+void test("failed handler emits rolled_back receipt without data from opaque parsers", async () => {
   const seen: OperationReceipt[] = [];
   const host = makeHost();
   const k = makeKernel(
     createOperations({
       host,
+      validator: testValidator,
       ruleHost: () => host,
       providers: [{ token: tok, owner: "pol", prefix: "pol" }],
       onReceipt: { append: (r) => void seen.push(r) },
@@ -200,25 +227,60 @@ void test("failed handler emits rolled_back receipt with redacted secrets and pr
     assert.deepEqual([seen.length, seen[0]?.outcome], [1, "rolled_back"]);
     const raw = JSON.stringify(seen[0]);
     assert.doesNotMatch(raw, /pw1|tok1/);
-    assert.match(raw, /"maxTokens":50/);
+    assert.equal(seen[0]?.safeArgs, null);
   } finally {
     await k.stop();
   }
 });
 
-void test("buildReceipt redacts nested JSON strings, Basic auth, and result secrets", async () => {
+void test("audit projects declared nested fields and drops secrets and unknown keys", async () => {
+  const schema = {
+    type: "object",
+    additionalProperties: false,
+    properties: { nested: { type: "object", properties: { api_key: { type: "string" }, note: { type: "string" } } } },
+  } as const;
+  const safeArgs = safeArgsFrom(schema, undefined, { nested: { api_key: "hidden", note: "ok", unknown: "omit" } });
+  assert.deepEqual(safeArgs, { nested: { note: "ok" } });
   const built = await buildReceipt(
-    makeAuth("r-redact"),
-    "pol.write",
-    {
-      nested: JSON.stringify({ api_key: "sk-1234567890abcdef", note: "ok", totalTokens: 7 }),
-      hdr: "Basic dXNlcjpwYXNz",
-    },
+    { id: "audit", workspaceId: "ws", operation: "pol.write", mode: "write", outcome: "committed", safeArgs },
     { secret: "res-secret" },
-    "committed",
   );
-  const s = JSON.stringify(built);
-  assert.doesNotMatch(s, /sk-1234567890abcdef|dXNlcjpwYXNz|res-secret/);
-  assert.match(s, /totalTokens/);
+  assert.doesNotMatch(JSON.stringify(built), /hidden|omit|res-secret/);
   assert.match(built.resultDigest, /^[a-f0-9]{64}$/);
+});
+
+void test("receipts retain only safe response summaries and distinguish client cancellation", async () => {
+  const seen: OperationReceipt[] = [];
+  const host = makeHost();
+  const k = makeKernel(
+    createOperations({
+      host,
+      validator: testValidator,
+      providers: [{ token: tok, owner: "pol", prefix: "pol" }],
+      onReceipt: { append: (r) => void seen.push(r) },
+    }),
+    makeOpsPlugin(() => undefined),
+  );
+  await k.start();
+  try {
+    await k.use(operations, async (o) => {
+      await assert.rejects(() => o.invoke("pol.read", {}, AbortSignal.abort()), /Aborted/);
+      await assert.rejects(() => o.invoke("pol.read", { invalid: true }), PublicOperationError);
+      await assert.rejects(() => o.invoke("pol.missing", {}), /Operation not found/);
+      await o.invoke("pol.read", {});
+    });
+    assert.deepEqual(
+      seen.map(({ outcome, response }) => [outcome, response]),
+      [
+        ["aborted", { kind: "aborted" }],
+        ["failed", { kind: "validation" }],
+        ["denied", { kind: "denied" }],
+        ["committed", { kind: "object" }],
+      ],
+    );
+    assert.doesNotMatch(JSON.stringify(seen), /private_data|private-response-token/);
+    assert.notEqual(seen[1]?.resultDigest, "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b");
+  } finally {
+    await k.stop();
+  }
 });
