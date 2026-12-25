@@ -1,4 +1,10 @@
-import { seedComponents, seedEdges, type WorkspaceEdge, type WorkspaceEntity } from "./seed-data.ts";
+import {
+  seedComponents,
+  seedEdges,
+  type SeedRelations,
+  type WorkspaceEdge,
+  type WorkspaceEntity,
+} from "./seed-data.ts";
 
 interface SeedDataset {
   readonly entities: readonly WorkspaceEntity[];
@@ -144,9 +150,9 @@ function seedTasks(): WorkspaceEntity[] {
   ];
 }
 
-export function buildSeedDataset(): SeedDataset {
+export function buildSeedDataset(relations: SeedRelations): SeedDataset {
   return {
     entities: [...seedComponents(), ...seedAdrs(), ...seedDiagrams(), ...seedTasks()],
-    edges: seedEdges(),
+    edges: seedEdges(relations),
   };
 }

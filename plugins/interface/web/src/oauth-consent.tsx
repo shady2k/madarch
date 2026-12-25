@@ -1,8 +1,9 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
   UiButtonProps,
   UiComponentContext,
+  UiFormActionsProps,
   UiFormProps,
   UiPageHeaderProps,
 } from "@madarch/contract-ui";
@@ -39,6 +40,7 @@ function ConsentActions({
   readonly onDeny?: (() => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form
@@ -47,7 +49,7 @@ function ConsentActions({
         if (!busy) onApprove?.();
       }}
     >
-      <div className="flex flex-wrap gap-2">
+      <Actions>
         <Button type="submit" disabled={busy}>
           {busy ? t("loading") : t("oauth-approve")}
         </Button>
@@ -61,9 +63,34 @@ function ConsentActions({
         >
           {t("oauth-deny")}
         </Button>
-      </div>
+      </Actions>
     </Form>
   );
+}
+
+function LoginCard({
+  context,
+  busy,
+  onLogin,
+  owner,
+  configured = true,
+  requiresSecret = true,
+}: Parameters<typeof LoginForm>[0] & { configured?: boolean; requiresSecret?: boolean }) {
+  const Card = context.component("ui.card");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const content = !configured ? (
+    <p>{t("owner-login-unavailable")}</p>
+  ) : requiresSecret ? (
+    <>
+      <p>{t(owner ? "owner-login-lead" : "oauth-login-lead")}</p>
+      <LoginForm context={context} busy={busy} onLogin={onLogin} owner={Boolean(owner)} />
+    </>
+  ) : (
+    <Button type="button" disabled={busy} onClick={() => onLogin?.("")}>
+      {t(busy ? "loading" : "oauth-login-submit")}
+    </Button>
+  );
+  return <Card title={t("oauth-login-title")} content={content} />;
 }
 
 function ConsentView({
@@ -85,7 +112,6 @@ function ConsentView({
 }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Alert = context.component<UiAlertProps>("ui.alert");
-  const Card = context.component("ui.card");
   return (
     <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-4 p-6">
       <PageHeader title={t("oauth-consent-title")} description={t("oauth-consent-lead", { client: data.clientName })} />
@@ -98,7 +124,7 @@ function ConsentView({
       {data.authenticated ? (
         <ConsentActions context={context} busy={busy} onApprove={onApprove} onDeny={onDeny} />
       ) : (
-        <Card title={t("oauth-login-title")} content={<LoginForm context={context} busy={busy} onLogin={onLogin} />} />
+        <LoginCard context={context} busy={busy} onLogin={onLogin} />
       )}
     </main>
   );
@@ -140,6 +166,56 @@ export function OAuthConsentRoot({ slots }: { readonly slots: Slots }): ReactEle
   return (
     <UiRuntimeContext.Provider value={context}>
       <OAuthConsentApp context={context} />
+    </UiRuntimeContext.Provider>
+  );
+}
+
+async function requestOwnerSession(secret: string | undefined) {
+  const response = await fetch("/api/auth/local", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(secret === undefined ? {} : { secret }),
+  });
+  if (!response.ok) throw new Error("Login failed");
+  location.reload();
+}
+
+export function OwnerLoginRoot({
+  slots,
+  configured,
+  requiresSecret,
+}: {
+  readonly slots: Slots;
+  readonly configured: boolean;
+  readonly requiresSecret: boolean;
+}): ReactElement {
+  const context = consentContext(slots);
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const login = (secret: string) => {
+    setBusy(true);
+    setFailed(false);
+    void requestOwnerSession(requiresSecret ? secret : undefined).catch(() => {
+      setFailed(true);
+      setBusy(false);
+    });
+  };
+  return (
+    <UiRuntimeContext.Provider value={context}>
+      <LoginCard
+        context={context}
+        busy={busy}
+        onLogin={login}
+        owner
+        configured={configured}
+        requiresSecret={requiresSecret}
+      />
+      {failed ? (
+        <Alert variant="problem" title={t("oauth-error-title")}>
+          {t("oauth-error-login")}
+        </Alert>
+      ) : null}
     </UiRuntimeContext.Provider>
   );
 }

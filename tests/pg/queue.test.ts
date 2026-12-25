@@ -1,8 +1,7 @@
-import { fixture, kernelFor } from "./queue-fixtures.ts";
+import { fixture, kernelFor, publisher } from "./queue-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  platformEvents,
   queue,
   type Delivery,
   type PlatformEvents,
@@ -99,7 +98,7 @@ void test(
   },
 );
 
-async function stageChanges(store: Storage, events: PlatformEvents, base: PlatformEvent): Promise<void> {
+async function stageChanges(store: Storage, events: Pick<PlatformEvents, "stage">, base: PlatformEvent): Promise<void> {
   const ids = [base.id, `${base.id}:rollback`];
   await store.transaction(NO_ABORT(), (tx) =>
     tx.query("CREATE TABLE IF NOT EXISTS queue_atomic_fixture (id text PRIMARY KEY)"),
@@ -129,39 +128,27 @@ void test(
   "event staging shares the domain transaction and a committed event is delivered after restart",
   { timeout: 20000 },
   async () => {
-    const kernel = kernelFor(true, true);
     const base = fixture().event;
     const sub = { id: base.id, workspaceId: base.workspaceId, topic: base.topic };
-    await kernel.start();
+    const kernel = kernelFor(true, (events) => {
+      events.subscribe(sub, () => Promise.reject(new Error("Receiver unavailable before restart")));
+    });
     try {
-      await kernel.use(platformEvents, async (events) => {
-        const unsubscribe = events.subscribe(sub, () =>
-          Promise.reject(new Error("Receiver unavailable before restart")),
-        );
-        try {
-          await kernel.use(storage, (store) => stageChanges(store, events, base));
-        } finally {
-          unsubscribe();
-        }
-      });
+      await kernel.start();
+      await kernel.use(publisher, (events) => kernel.use(storage, (store) => stageChanges(store, events, base)));
     } finally {
       await kernel.stop();
     }
     const received = Promise.withResolvers<string>();
-    const restarted = kernelFor(true, true);
-    await restarted.start();
-    try {
-      await restarted.use(platformEvents, async (events) => {
-        const off = events.subscribe(sub, async (event) => {
-          received.resolve(event.id);
-          await Promise.resolve();
-        });
-        try {
-          assert.equal(await received.promise, base.id);
-        } finally {
-          off();
-        }
+    const restarted = kernelFor(true, (events) => {
+      events.subscribe(sub, (event) => {
+        received.resolve(event.id);
+        return Promise.resolve();
       });
+    });
+    try {
+      await restarted.start();
+      assert.equal(await received.promise, base.id);
     } finally {
       await restarted.stop();
     }

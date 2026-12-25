@@ -1,6 +1,15 @@
 import { sourceInput } from "@madarch/contract-source";
 import type * as F from "@madarch/contract-fill";
 import type * as O from "@madarch/contract-operations";
+import {
+  emptySchema,
+  planSchema,
+  statusSchema,
+  runRootSchema,
+  runSchema,
+  runConnectedSchema,
+  runConfiguredSchema,
+} from "./fill.operation-schemas.ts";
 import type { createFillService } from "./orchestrator.ts";
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -13,60 +22,237 @@ const cList = (v: unknown, k: string) =>
 const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
 const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
   Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
-const emptyS: O.OperationSchema = {
-  parse: (i) => (i === undefined || (isRec(i) && !Object.keys(i).length) ? {} : bad("input")),
+const cMap = (v: unknown, k: string): Readonly<Record<string, string>> => {
+  if (!Array.isArray(v)) bad(k);
+  const out: Record<string, string> = {};
+  for (const item of v as unknown[]) {
+    if (!isRec(item)) return bad(k);
+    const entry = item;
+    const kind = cStr(entry.kind, k);
+    const producerId = cStr(entry.producerId, k);
+    if (out[kind] !== undefined) bad(k);
+    out[kind] = producerId;
+  }
+  return out;
 };
-const planS: O.OperationSchema = {
-  parse: (i) => (i === undefined ? {} : isRec(i) ? pick(i, ["producers"], cList) : bad("input")),
+const parsePlan = (
+  i: unknown,
+  sourceRoot?: string,
+): {
+  producers?: readonly string[];
+  kinds?: readonly string[];
+  assignments?: Readonly<Record<string, string>>;
+  source?: F.FillSource;
+} => {
+  if (i === undefined) return {};
+  if (!isRec(i)) bad("input");
+  const r = i as Rec;
+  return {
+    ...pick(r, ["producers", "kinds"], cList),
+    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
+    ...(r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
+  };
 };
-const runS = (sourceRoot?: string): O.OperationSchema => ({
-  parse(i) {
-    if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
-    const r = i as Rec;
-    const b = isRec(r.budget)
-      ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
-      : undefined;
-    return {
-      source: sourceInput(r.source, sourceRoot, cStr, cList),
-      ...pick(r, ["producers"], cList),
-      ...(b ? { budget: b } : {}),
-      ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
-    };
+function parseSource(source: unknown, root?: string): F.FillSource {
+  if (!isRec(source) || source.id === undefined) return sourceInput(source, root, cStr, cList);
+  return {
+    kind: "git-repo",
+    path: "",
+    connectionId: cStr(source.id, "source.id"),
+    ...pick(source, ["revision"], cStr),
+    ...pick(source, ["include", "exclude"], cList),
+  };
+}
+const parseRun = (i: unknown, sourceRoot?: string) => {
+  if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
+  const r = i as Rec;
+  const b = isRec(r.budget)
+    ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
+    : undefined;
+  return {
+    source: parseSource(r.source, sourceRoot),
+    ...pick(r, ["producers", "kinds"], cList),
+    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
+    ...(b ? { budget: b } : {}),
+    ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
+  };
+};
+const aiOnly = { path: ["producers"] as const, contains: "agent" };
+const dispatch: O.OperationDispatch = {
+  sourceSelection: { operation: "connections.list", page: "sources", path: ["source", "id"] },
+  availability: {
+    operation: "fill.plan",
+    when: aiOnly,
+    forward: [["producers"], ["kinds"], ["assignments"]],
+    problemPath: ["blockedByAi"],
+    hint: "ai-unavailable-hint",
+    action: { label: "ai-unavailable-action", href: "#settings?section=plugins" },
   },
-});
+  fields: [
+    { path: ["source", "revision"], label: "source", type: "string" },
+    {
+      path: ["producers"],
+      label: "producers",
+      type: "choice-list",
+      defaultValue: [],
+      options: [
+        { value: "", label: "producers-deterministic" },
+        { value: "agent", label: "producers-ai" },
+      ],
+    },
+    { path: ["kinds"], label: "kinds", type: "entity-kinds" },
+    { path: ["budget", "maxTurns"], label: "budget-max-turns", type: "number", min: 1, when: aiOnly },
+    { path: ["budget", "maxTokens"], label: "budget-max-tokens", type: "number", min: 1, when: aiOnly },
+    { path: ["budget", "timeoutMs"], label: "budget-timeout-ms", type: "number", min: 1, when: aiOnly },
+  ],
+  locales: {
+    en: {
+      source: "Git revision (optional)",
+      kinds: "Entity types",
+      producers: "Fill mode",
+      "producers-deterministic": "Deterministic (0 tokens)",
+      "producers-ai": "With AI (agent)",
+      "producers-hint":
+        "Deterministic extractors spend no tokens and skip uncovered types; AI runs the configured agent producer for gaps.",
+      "budget-max-turns": "AI turn limit",
+      "budget-max-turns-hint": "Optional positive whole number; leave empty to use the server AI budget defaults.",
+      "budget-max-tokens": "Token budget",
+      "budget-max-tokens-hint": "Optional positive token limit; leave empty to use the server AI budget defaults.",
+      "budget-timeout-ms": "AI timeout (ms)",
+      "budget-timeout-ms-hint":
+        "Optional positive timeout in milliseconds; leave empty to use the server AI budget defaults.",
+      "ai-unavailable-hint":
+        "AI mode is selected, but no AI profile is configured. Set MADARCH_AI_PROFILES and MADARCH_AI_POLICIES for the madarch server, or run the fill through an external agent (CLI/MCP).",
+      "ai-unavailable-action": "Open settings",
+    },
+    ru: {
+      source: "Ревизия Git (необязательно)",
+      kinds: "Типы сущностей",
+      producers: "Режим заполнения",
+      "producers-deterministic": "Детерминированно (0 токенов)",
+      "producers-ai": "С ИИ (агент)",
+      "producers-hint":
+        "Детерминированные экстракторы не тратят токены и пропускают непокрытые типы; ИИ запускает настроенного агента для пробелов.",
+      "budget-max-turns": "Лимит шагов ИИ",
+      "budget-max-turns-hint":
+        "Необязательное целое положительное число; оставьте пустым, чтобы использовать бюджет ИИ по умолчанию.",
+      "budget-max-tokens": "Лимит токенов",
+      "budget-max-tokens-hint":
+        "Необязательный положительный лимит токенов; оставьте пустым, чтобы использовать бюджет ИИ по умолчанию.",
+      "budget-timeout-ms": "Таймаут ИИ (мс)",
+      "budget-timeout-ms-hint":
+        "Необязательный положительный таймаут в миллисекундах; оставьте пустым, чтобы использовать бюджет ИИ по умолчанию.",
+      "ai-unavailable-hint":
+        "Выбран режим с ИИ, но AI-профиль не настроен. Укажите MADARCH_AI_PROFILES и MADARCH_AI_POLICIES для сервера madarch или запустите заполнение через внешний агент (CLI/MCP).",
+      "ai-unavailable-action": "Открыть настройки",
+    },
+  },
+};
 const scopeOf = (c: O.OperationContext) =>
   !c.workspaceId || !c.principal.id || !c.revision
     ? bad("Forbidden")
     : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
 type RdFn = (r: unknown, c: O.OperationContext) => unknown;
-const rd = (name: string, description: string, inputSchema: O.OperationSchema, h: RdFn) =>
+const rd = (
+  name: string,
+  description: string,
+  locales: O.OperationLocales,
+  inputSchema: O.OperationSchema,
+  h: RdFn,
+  optionalInput?: true,
+) =>
   Object.freeze<O.OperationSpec>({
     name,
     description,
+    locales,
     permission: "fill.read",
     inputSchema,
+    ...(optionalInput ? { optionalInput } : {}),
     handler: (r, c) => Promise.resolve(h(r, c)),
   });
-export function buildFillProvider(svc: ReturnType<typeof createFillService>, sourceRoot?: string): O.OperationProvider {
-  const runOp = Object.freeze<O.OperationSpec>({
+const FILL_LOC = {
+  producers: { en: { title: "List fill producers" }, ru: { title: "Список источников заполнения" } },
+  plan: { en: { title: "Build fill plan" }, ru: { title: "План заполнения" } },
+  run: { en: { title: "Run fill" }, ru: { title: "Запуск заполнения" } },
+  status: { en: { title: "Fill status" }, ru: { title: "Статус заполнения" } },
+};
+function buildRunOp(
+  svc: ReturnType<typeof createFillService>,
+  sourceRoot?: string,
+  connected = false,
+): O.OperationSpec {
+  return Object.freeze<O.OperationSpec>({
     name: "fill.run",
-    description: "Run deterministic or agent fill producers",
+    description: "Run fill DAG plan across configured producers",
+    locales: FILL_LOC.run,
     permission: "fill.write",
     mode: "write",
-    inputSchema: runS(sourceRoot),
-    inputDescription: "{ source: { revision?, include?, exclude? }, producers?, budget? }",
-    inputExample: { source: { revision: "HEAD" } },
+    inputSchema: connected
+      ? sourceRoot
+        ? runConfiguredSchema
+        : runConnectedSchema
+      : sourceRoot
+        ? runRootSchema
+        : runSchema,
+    ...(connected ? { dispatch } : {}),
+    validate: (input) => {
+      parseRun(input, sourceRoot);
+      return true;
+    },
+    inputDescription: "{ source: { revision?, include?, exclude? }, producers?, kinds?, budget? }",
+    inputExample: connected ? { source: { id: "connected-source-id" } } : { source: { path: "/path/to/source" } },
     async handler(r, c) {
-      const inp = { ...(r as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
-      const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke);
+      const inp = { ...(parseRun(r, sourceRoot) as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
+      const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke ?? c.invoke);
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },
   });
+}
+function buildPlanOp(svc: ReturnType<typeof createFillService>, sourceRoot?: string): O.OperationSpec {
+  return rd(
+    "fill.plan",
+    "Build DAG fill execution plan",
+    FILL_LOC.plan,
+    planSchema,
+    (r, c) => {
+      const p = parsePlan(r, sourceRoot);
+      return svc.planAsync(
+        p.producers,
+        c.workspaceId,
+        p.kinds,
+        p.source,
+        c.signal,
+        c.scopedInvoke ?? c.invoke,
+        p.assignments,
+      );
+    },
+    true,
+  );
+}
+export function buildFillProvider(
+  svc: ReturnType<typeof createFillService>,
+  sourceRoot?: string,
+  connected = false,
+): O.OperationProvider {
   const ops = [
-    rd("fill.producers", "List installed fill producers", emptyS, () => ({ items: svc.producers() })),
-    rd("fill.plan", "Build ordered fill execution plan", planS, (r) => svc.plan((r as Rec).producers as string[])),
-    runOp,
-    rd("fill.status", "Read fill status for current graph", emptyS, (_r, c) => svc.status(scopeOf(c).graphId)),
+    rd(
+      "fill.producers",
+      "List installed fill producers",
+      FILL_LOC.producers,
+      emptySchema,
+      (_r, c) => ({ items: svc.producers(c.workspaceId) }),
+      true,
+    ),
+    buildPlanOp(svc, sourceRoot),
+    buildRunOp(svc, sourceRoot, connected),
+    rd(
+      "fill.status",
+      "Read fill status for current graph",
+      FILL_LOC.status,
+      statusSchema,
+      (r, c) => svc.status(scopeOf(c).graphId, isRec(r) ? pick(r, ["runId"], cStr).runId : undefined),
+      true,
+    ),
   ];
   return Object.freeze({ owner: "fill", prefix: "fill", operations: Object.freeze(ops) });
 }

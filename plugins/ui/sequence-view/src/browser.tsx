@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import type { UiSheetProps, UiReactComponentProps, UiTabsProps } from "@madarch/contract-ui";
+import type { UiDialogProps, UiReactComponentProps, UiTabsProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { readSequence, type SequenceItem } from "./data.ts";
 import { InteractiveSequence, MermaidSequence, type SequenceProps } from "./diagram.tsx";
@@ -13,11 +13,10 @@ function Details({
   readonly context: SequenceProps["context"];
   readonly close: () => void;
 }): ReactElement {
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
   return (
-    <Sheet
+    <Dialog
       open
-      side="right"
       title={item.title ?? item.label}
       closeLabel={t("close")}
       onOpenChange={(open) => {
@@ -31,7 +30,7 @@ function Details({
           {t("open-target")}
         </a>
       )}
-    </Sheet>
+    </Dialog>
   );
 }
 

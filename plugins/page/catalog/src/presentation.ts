@@ -1,4 +1,4 @@
-import { messages } from "@madarch/contract-i18n";
+import { lookupLabel, missingLabel } from "@madarch/contract-i18n";
 import {
   ownerPresentation,
   record,
@@ -22,8 +22,7 @@ export function stringItems(value: unknown): string[] {
 }
 
 function lookup(source: UiPresentation, key: string): string | undefined {
-  const label = messages(source.namespace, source.locales)(key);
-  return label === key ? undefined : label;
+  return lookupLabel(source.namespace, source.locales, key);
 }
 
 export function translate(source: UiPresentation | undefined, key: string, fallback: string): string {
@@ -34,6 +33,7 @@ export function parseRelations(
   raw: Record<string, unknown>,
   sources: ReadonlyMap<string, UiPresentation | undefined>,
   preset?: UiPresentation,
+  owner?: string,
 ): readonly CatalogRelation[] {
   const rel = record(raw.relations) ?? record(raw.relationRules) ?? {};
   return (["out", "in"] as const).flatMap((side) => {
@@ -41,7 +41,13 @@ export function parseRelations(
     return [...new Set(stringItems(rel[side]))].map((id) => ({
       id,
       direction,
-      label: resolveRelationLabel(id, lookup, { direction, sources, ...(preset ? { preset } : {}) }),
+      label: resolveRelationLabel(id, lookup, {
+        direction,
+        sources,
+        missing: missingLabel,
+        ...(owner ? { owner } : {}),
+        ...(preset ? { preset } : {}),
+      }),
     }));
   });
 }

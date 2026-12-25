@@ -12,7 +12,7 @@ const allow = (ps: readonly Plugin[]) =>
     ps.map(({ manifest: m }) => [m.id, { read: [...m.requires, ...(m.optional ?? [])], provide: m.provides }]),
   );
 function plugin(id: string, setup: Plugin["setup"]): Plugin {
-  return { manifest: { id, requires: [], provides: [] }, setup };
+  return { manifest: { version: "0.1.0", id, requires: [], provides: [] }, setup };
 }
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve = () => {};
@@ -42,15 +42,18 @@ void test("effect registration fails during dependency unload", async () => {
   const provider = plugin("provider", (ctx) => {
     remove = ctx.provide({ name: "service", version: "1.0.0" }, true);
   });
-  provider.manifest.provides = ["service"];
+  provider.manifest.provides = [{ name: "service", version: "1.0.0" }];
   const consumer = plugin("consumer", (ctx) => {
     context = ctx;
     ctx.effect(() => async () => {
       await gate.promise;
     });
   });
-  consumer.manifest.requires = ["service"];
-  const g = freezeGrants({ provider: { provide: ["service"] }, consumer: { read: ["service"] } });
+  consumer.manifest.requires = [{ name: "service", version: "1.0.0" }];
+  const g = freezeGrants({
+    provider: { provide: [{ name: "service", version: "1.0.0" }] },
+    consumer: { read: [{ name: "service", version: "1.0.0" }] },
+  });
   await composition.start(admitPlugin(provider, g));
   await composition.start(admitPlugin(consumer, g));
   assert.ok(remove);
@@ -121,11 +124,11 @@ void test("declared service token succeeds while undeclared or missing token is 
   const prov = plugin("p", (ctx) => {
     ctx.provide(okTok, 42);
   });
-  prov.manifest.provides = ["ok"];
+  prov.manifest.provides = [{ name: "ok", version: "1.0.0" }];
   const cons = plugin("c", (ctx) => {
     seen = ctx.get<number>(okTok) ?? 0;
   });
-  cons.manifest.requires = ["ok"];
+  cons.manifest.requires = [{ name: "ok", version: "1.0.0" }];
   const good = createKernel({ plugins: [prov, cons], grants: allow([prov, cons]) });
   await good.start();
   assert.equal(seen, 42);
