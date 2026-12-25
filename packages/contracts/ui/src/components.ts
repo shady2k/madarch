@@ -154,8 +154,20 @@ export interface UiSheetProps {
   readonly children?: unknown;
 }
 
+export interface UiBreadcrumbItem {
+  readonly label: string;
+  readonly href?: string;
+  readonly path?: readonly string[];
+  readonly onSelect?: () => void;
+}
+
+export interface UiBreadcrumbProps {
+  readonly items: readonly UiBreadcrumbItem[];
+}
+
 export interface UiDialogProps {
   readonly title: string;
+  readonly subtitle?: string;
   readonly closeLabel?: string;
   readonly trigger?: ReactElement;
   readonly children?: unknown;
@@ -165,7 +177,7 @@ export interface UiDialogProps {
   readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly showCloseLabel?: boolean;
-  readonly size?: "default" | "wide";
+  readonly size?: "default" | "wide" | "picker";
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {

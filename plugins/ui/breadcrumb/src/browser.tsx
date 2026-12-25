@@ -1,24 +1,53 @@
 import { t } from "./messages.ts";
 import { Fragment, type ReactElement } from "react";
-import { hashHref, record, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  hashHref,
+  record,
+  type UiBreadcrumbProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
 
 interface Crumb {
   readonly label: string;
   readonly href?: string;
+  readonly onSelect?: () => void;
+}
+
+function crumbHref(row: { readonly href?: unknown; readonly path?: unknown }): string | undefined {
+  const path = Array.isArray(row.path) ? row.path.filter((p): p is string => typeof p === "string") : [];
+  if (path.length) return hashHref(...path);
+  return typeof row.href === "string" ? row.href : undefined;
 }
 
 function parseCrumb(raw: unknown): Crumb | undefined {
-  const row: Partial<Record<keyof Crumb | "path", unknown>> | undefined = record(raw);
+  const row = record(raw) as Partial<Record<keyof Crumb | "path", unknown>> | undefined;
   if (!row || typeof row.label !== "string" || !row.label.trim()) return undefined;
-  const path = Array.isArray(row.path) ? row.path.filter((p): p is string => typeof p === "string") : [];
-  const href = path.length ? hashHref(...path) : typeof row.href === "string" ? row.href : undefined;
-  return { label: row.label, ...(href ? { href } : {}) };
+  const href = crumbHref(row);
+  const onSelect = typeof row.onSelect === "function" ? (row.onSelect as () => void) : undefined;
+  return {
+    label: row.label,
+    ...(href ? { href } : {}),
+    ...(onSelect ? { onSelect } : {}),
+  };
 }
 
 const LINK_CLASS =
   "block truncate rounded-[var(--radius-control)] text-secondary no-underline outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ink";
 
-function CrumbItem({ item, idx, isLast }: { readonly item: Crumb; readonly idx: number; readonly isLast: boolean }) {
+function CrumbItem({
+  context,
+  item,
+  idx,
+  isLast,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: Crumb;
+  readonly idx: number;
+  readonly isLast: boolean;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Fragment>
       {idx > 0 ? (
@@ -27,7 +56,11 @@ function CrumbItem({ item, idx, isLast }: { readonly item: Crumb; readonly idx: 
         </li>
       ) : null}
       <li className="inline-flex min-w-0 items-center gap-1.5">
-        {!isLast && item.href ? (
+        {!isLast && item.onSelect ? (
+          <Button type="button" variant="ghost" size="content" className={LINK_CLASS} onClick={item.onSelect}>
+            {item.label}
+          </Button>
+        ) : !isLast && item.href ? (
           <a href={item.href} className={LINK_CLASS}>
             {item.label}
           </a>
@@ -41,16 +74,26 @@ function CrumbItem({ item, idx, isLast }: { readonly item: Crumb; readonly idx: 
   );
 }
 
-export default function BreadcrumbComponent({ context }: UiReactComponentProps): ReactElement | null {
-  const raw: unknown = context.props?.items ?? record(context.data)?.items ?? context.data;
-  const items = Array.isArray(raw) ? raw.map(parseCrumb).filter((c): c is Crumb => c !== undefined) : [];
+export default function BreadcrumbComponent({
+  context,
+  props,
+}: UiReactComponentProps<UiBreadcrumbProps>): ReactElement | null {
+  const typed = props ?? (record(context.props) as UiBreadcrumbProps | undefined);
+  const raw: unknown = typed?.items ?? record(context.data)?.items ?? context.data;
+  const items = Array.isArray(raw) ? raw.map(parseCrumb).filter((c): c is Crumb => c !== undefined) : ([] as Crumb[]);
   if (!items.length) return null;
 
   return (
     <nav aria-label={t("breadcrumb")} data-testid="trail" className="ui-breadcrumb page-trail">
       <ol className="m-0 flex list-none flex-wrap items-center gap-[var(--crumb-gap)] p-0 text-meta text-secondary">
         {items.map((item, idx) => (
-          <CrumbItem key={`${item.label}-${String(idx)}`} item={item} idx={idx} isLast={idx === items.length - 1} />
+          <CrumbItem
+            key={`${item.label}-${String(idx)}`}
+            context={context}
+            item={item}
+            idx={idx}
+            isLast={idx === items.length - 1}
+          />
         ))}
       </ol>
     </nav>

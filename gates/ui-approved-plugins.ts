@@ -32,6 +32,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/reading-content": ["ui.reading-content"],
   "plugins/ui/relations": ["ui.relations"],
   "plugins/ui/search": ["ui.search"],
+  "plugins/ui/server-folder-picker": ["ui.server-folder-picker"],
   "plugins/ui/sequence-view": ["ui.sequence-view"],
   "plugins/ui/sheet": ["ui.sheet"],
   "plugins/ui/shell": ["ui.shell"],
