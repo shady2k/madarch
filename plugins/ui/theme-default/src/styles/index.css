@@ -5010,7 +5010,8 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     padding: 12px 16px;
   }
 
-  .sf-footer-actions > .ui-button {
-    flex: 1;
+  .sf-footer-actions .ui-button {
+    flex: 1 1 0;
+    min-width: 0;
   }
 }

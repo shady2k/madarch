@@ -39,18 +39,18 @@ const LINK_CLASS =
 function CrumbItem({
   context,
   item,
-  idx,
+  separator,
   isLast,
 }: {
   readonly context: UiComponentContext;
   readonly item: Crumb;
-  readonly idx: number;
+  readonly separator: boolean;
   readonly isLast: boolean;
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Fragment>
-      {idx > 0 ? (
+      {separator ? (
         <li aria-hidden="true" role="presentation" className="inline-flex shrink-0 items-center text-muted">
           /
         </li>
@@ -86,15 +86,18 @@ export default function BreadcrumbComponent({
   return (
     <nav aria-label={t("breadcrumb")} data-testid="trail" className="ui-breadcrumb page-trail">
       <ol className="m-0 flex list-none flex-wrap items-center gap-[var(--crumb-gap)] p-0 text-meta text-secondary">
-        {items.map((item, idx) => (
-          <CrumbItem
-            key={`${item.label}-${String(idx)}`}
-            context={context}
-            item={item}
-            idx={idx}
-            isLast={idx === items.length - 1}
-          />
-        ))}
+        {items.map((item, idx) => {
+          const previous = idx > 0 ? items[idx - 1] : undefined;
+          return (
+            <CrumbItem
+              key={`${item.label}-${String(idx)}`}
+              context={context}
+              item={item}
+              separator={previous !== undefined && !previous.label.endsWith("/")}
+              isLast={idx === items.length - 1}
+            />
+          );
+        })}
       </ol>
     </nav>
   );
