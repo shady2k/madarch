@@ -65,12 +65,9 @@ export function PairingCommands({
     channel === "cli" ? [`madarch connect${suffix}`] : [`madarch connect-mcp${suffix}`, `madarch mcp${suffix}`];
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="pairing-command-row" data-channel={channel}>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 text-small text-secondary">
-        <span>{t("pairing-workspace-address")}</span>
-        <code className="min-w-0 break-all font-mono text-ink" data-testid="pairing-origin">
-          {origin || "—"}
-        </code>
-      </div>
+      <code className="min-w-0 break-all font-mono text-small text-ink" data-testid="pairing-origin">
+        {origin || "—"}
+      </code>
       {commands.map((command, index) => (
         <CopyCommand
           key={command}
@@ -152,7 +149,7 @@ function PairingSubmit({
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Actions>
-      <Button type="submit" size="sm" fit className="whitespace-nowrap">
+      <Button type="submit" size="field">
         {label}
       </Button>
     </Actions>
@@ -176,12 +173,13 @@ export function PairingCodeForm({
   const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
   return (
     <Form
+      embedded
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
       }}
     >
-      <Layout>
+      <Layout variant="field-action">
         <PairingCodeField context={context} code={code} error={error} onCode={onCode} />
         <PairingSubmit context={context} label={t("pairing-continue")} />
       </Layout>
@@ -472,15 +470,17 @@ export function PairingSectionHeader({
   context,
   state,
   channel,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly state: PairingState;
   readonly channel: PairingChannel;
+  readonly headingId: string;
 }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="min-w-0" data-state={state} data-channel={channel}>
-      <PageHeader variant="section" title={t("pairing-title")} description={t("pairing-desc")} />
+      <PageHeader id={headingId} title={t("pairing-title")} description={t("pairing-desc")} />
     </div>
   );
 }
