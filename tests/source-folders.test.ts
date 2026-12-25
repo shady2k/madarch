@@ -1,8 +1,8 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, parse } from "node:path";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
@@ -60,6 +60,47 @@ async function verifyFolderListing(root: string, inside: string): Promise<void> 
   assert.equal(nested.parent, canonicalRoot);
   assert.deepEqual(nested.items, [{ name: "nested", path: join(canonicalInside, "nested") }]);
 }
+
+void test("local source folder listing without configured roots opens home and accepts readable folders", async () => {
+  const base = mkdtempSync(join(tmpdir(), "madarch-source-unrestricted-"));
+  const child = join(base, "child");
+  const sibling = join(base, "sibling");
+  const file = join(base, "file.txt");
+  mkdirSync(child);
+  mkdirSync(sibling);
+  writeFileSync(file, "fixture");
+  try {
+    const folders = localSourceFolders([]);
+    const home = realpathSync(homedir());
+    const initial = await folders();
+    assert.equal(initial.path, home);
+    assert.equal(initial.parent, home === parse(home).root ? null : dirname(home));
+    assert.deepEqual(initial.roots, []);
+    assert.equal(await localSourcePolicy([])(base), realpathSync(base));
+    const canonicalBase = realpathSync(base);
+    const listing = await folders(base);
+    assert.equal(listing.path, canonicalBase);
+    assert.equal(listing.parent, dirname(canonicalBase));
+    assert.deepEqual(listing.roots, []);
+    assert.deepEqual(
+      listing.items.map((item) => item.name),
+      ["child", "sibling"],
+    );
+    const nested = await folders(child);
+    assert.equal(nested.path, realpathSync(child));
+    assert.equal(nested.parent, canonicalBase);
+    assert.deepEqual(nested.items, []);
+    const root = parse(canonicalBase).root;
+    const rootListing = await folders(root);
+    assert.equal(rootListing.path, root);
+    assert.equal(rootListing.parent, null);
+    await rejectsWithCode(folders(join(canonicalBase, "missing")), "source_location_unavailable");
+    await rejectsWithCode(folders(file), "source_location_unavailable");
+    await rejectsWithCode(folders("relative/path"), "source_absolute_path_required");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
 
 void test("local source policy and folder listing stay inside allowed canonical roots", async () => {
   const base = mkdtempSync(join(tmpdir(), "madarch-source-policy-"));

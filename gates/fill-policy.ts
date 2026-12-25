@@ -25,7 +25,7 @@ export const isFillDigestBuiltin = (file: string, spec: string): boolean =>
 
 const sourceBuiltins: Readonly<Record<string, readonly string[]>> = {
   [`${SG}/src/index.ts`]: ["node:path"],
-  [`${SG}/src/connection.ts`]: ["node:fs/promises", "node:path"],
+  [`${SG}/src/connection.ts`]: ["node:fs/promises", "node:os", "node:path"],
   [`${SG}/src/git-io.ts`]: ["node:child_process"],
   [`${SG}/src/blobs.ts`]: ["node:crypto"],
   [`${SW}/src/index.ts`]: ["node:fs", "node:crypto", "node:path"],
