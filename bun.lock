@@ -173,7 +173,12 @@
         "@madarch/plugin-ui-choice-card": "workspace:*",
         "@madarch/plugin-ui-choice-menu": "workspace:*",
         "@madarch/plugin-ui-code-frame": "workspace:*",
+        "@madarch/plugin-ui-collection-actions": "workspace:*",
+        "@madarch/plugin-ui-collection-entry": "workspace:*",
+        "@madarch/plugin-ui-collection-message": "workspace:*",
+        "@madarch/plugin-ui-collection-tools": "workspace:*",
         "@madarch/plugin-ui-collection-view": "workspace:*",
+        "@madarch/plugin-ui-entity-row": "workspace:*",
         "@madarch/plugin-ui-component-inspector": "workspace:*",
         "@madarch/plugin-ui-confirmation-panel": "workspace:*",
         "@madarch/plugin-ui-copy-key": "workspace:*",
@@ -183,6 +188,7 @@
         "@madarch/plugin-ui-criteria-list": "workspace:*",
         "@madarch/plugin-ui-field-heading": "workspace:*",
         "@madarch/plugin-ui-record-header": "workspace:*",
+        "@madarch/plugin-ui-record-picker": "workspace:*",
         "@madarch/plugin-ui-record-summary": "workspace:*",
         "@madarch/plugin-ui-record-trail": "workspace:*",
         "@madarch/plugin-ui-definition-list": "workspace:*",
@@ -210,6 +216,10 @@
         "@madarch/plugin-ui-radio-group": "workspace:*",
         "@madarch/plugin-ui-reader-role-switcher": "workspace:*",
         "@madarch/plugin-ui-reading-content": "workspace:*",
+        "@madarch/plugin-ui-reading-route": "workspace:*",
+        "@madarch/plugin-ui-reading-page": "workspace:*",
+        "@madarch/plugin-ui-reading-workspace": "workspace:*",
+        "@madarch/plugin-ui-collection-projection": "workspace:*",
         "@madarch/plugin-ui-relations": "workspace:*",
         "@madarch/plugin-ui-segmented-bar": "workspace:*",
         "@madarch/plugin-ui-segmented-choice": "workspace:*",
@@ -1425,11 +1435,52 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/collection-actions": {
+      "name": "@madarch/plugin-ui-collection-actions",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-entry": {
+      "name": "@madarch/plugin-ui-collection-entry",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-message": {
+      "name": "@madarch/plugin-ui-collection-message",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-tools": {
+      "name": "@madarch/plugin-ui-collection-tools",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/collection-view": {
       "name": "@madarch/plugin-ui-collection-view",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/entity-row": {
+      "name": "@madarch/plugin-ui-entity-row",
+      "version": "0.1.0",
+      "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1520,6 +1571,15 @@
     },
     "plugins/ui/reading-workspace": {
       "name": "@madarch/plugin-ui-reading-workspace",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/record-picker": {
+      "name": "@madarch/plugin-ui-record-picker",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -2482,7 +2542,12 @@
 
     "@madarch/plugin-ui-code-frame": ["@madarch/plugin-ui-code-frame@workspace:plugins/ui/code-frame"],
 
+    "@madarch/plugin-ui-collection-actions": ["@madarch/plugin-ui-collection-actions@workspace:plugins/ui/collection-actions"],
+    "@madarch/plugin-ui-collection-entry": ["@madarch/plugin-ui-collection-entry@workspace:plugins/ui/collection-entry"],
+    "@madarch/plugin-ui-collection-message": ["@madarch/plugin-ui-collection-message@workspace:plugins/ui/collection-message"],
+    "@madarch/plugin-ui-collection-tools": ["@madarch/plugin-ui-collection-tools@workspace:plugins/ui/collection-tools"],
     "@madarch/plugin-ui-collection-view": ["@madarch/plugin-ui-collection-view@workspace:plugins/ui/collection-view"],
+    "@madarch/plugin-ui-entity-row": ["@madarch/plugin-ui-entity-row@workspace:plugins/ui/entity-row"],
 
     "@madarch/plugin-ui-component-inspector": ["@madarch/plugin-ui-component-inspector@workspace:plugins/ui/component-inspector"],
     "@madarch/plugin-ui-action-binding": ["@madarch/plugin-ui-action-binding@workspace:plugins/ui/action-binding"],
@@ -2496,6 +2561,7 @@
     "@madarch/plugin-ui-record-summary": ["@madarch/plugin-ui-record-summary@workspace:plugins/ui/record-summary"],
 
     "@madarch/plugin-ui-record-trail": ["@madarch/plugin-ui-record-trail@workspace:plugins/ui/record-trail"],
+    "@madarch/plugin-ui-record-picker": ["@madarch/plugin-ui-record-picker@workspace:plugins/ui/record-picker"],
 
     "@madarch/plugin-ui-reading-route": ["@madarch/plugin-ui-reading-route@workspace:plugins/ui/reading-route"],
 

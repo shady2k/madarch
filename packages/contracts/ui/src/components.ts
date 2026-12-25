@@ -30,7 +30,7 @@ export interface UiHtmlProps {
 }
 
 export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
-export type UiButtonSize = "default" | "sm" | "lg" | "content" | "icon" | "icon-sm";
+export type UiButtonSize = "default" | "sm" | "lg" | "field" | "content" | "icon" | "icon-sm";
 
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
@@ -65,11 +65,12 @@ export interface UiDefinitionListItem {
   readonly label: unknown;
   readonly value: unknown;
   readonly mono?: boolean;
+  readonly align?: "start" | "center";
 }
 
 export interface UiDefinitionListProps extends UiHtmlProps {
   readonly items: readonly UiDefinitionListItem[];
-  readonly variant?: "default" | "compact" | "rows";
+  readonly variant?: "default" | "compact" | "rows" | "ruled";
 }
 
 export interface UiCopyKeyProps extends UiHtmlProps {
