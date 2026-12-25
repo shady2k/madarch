@@ -11,6 +11,7 @@ import type { ObjectEditActions } from "./edit-actions.tsx";
 import { BaseLayoutView, CustomLayoutView, LayoutErrorBoundary, PageFallbackAlert } from "./layout-renderer.tsx";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
+import { useReaderRole } from "./role-regions.tsx";
 import { computeAvailable, useObjectLoader, useReadingLanguage, useTitleSync } from "./use-object-model.ts";
 
 function layoutCacheKey(loaded: LoadedObjectModel, available: LayoutAvailable): string {
@@ -43,11 +44,14 @@ function LayoutSwitch(p: {
   readonly failedKey: string | null;
   readonly card: UiObjectCardContext;
   readonly actions: ObjectEditActions;
+  readonly role?: ReturnType<typeof useReaderRole>;
   readonly onFallback: () => void;
 }): ReactElement {
-  const { context, loaded, available, layoutKey, failedKey, card, actions, onFallback } = p;
+  const { context, loaded, available, layoutKey, failedKey, card, actions, role, onFallback } = p;
   const selection = useMemo(() => selectLayout(loaded.model.schema, available), [loaded.model.schema, available]);
-  const baseView = <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} />;
+  const baseView = (
+    <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} role={role} />
+  );
   if (selection.kind !== "custom" || failedKey === layoutKey) return baseView;
   return (
     <LayoutErrorBoundary resetKey={layoutKey} onError={onFallback} fallback={baseView}>
@@ -59,6 +63,7 @@ function LayoutSwitch(p: {
         binding={loaded.binding}
         card={card}
         actions={actions}
+        role={role}
         onFallback={onFallback}
       />
     </LayoutErrorBoundary>
@@ -105,20 +110,13 @@ function RenderedObject(p: {
   readonly onReload: () => void;
 }): ReactElement {
   const { context, loaded, onReload } = p;
-  const available = useMemo(
-    () => computeAvailable(context, loaded.model.ref.entityKind),
-    [context, loaded.model.ref.entityKind],
-  );
+  const [kind, ops] = [loaded.model.ref.entityKind, context.operations];
+  const available = useMemo(() => computeAvailable(context, kind), [context, kind]);
   const layoutKey = layoutCacheKey(loaded, available);
   const [failedKey, setFailedKey] = useState<string | null>(null);
-  const triggerFallback = useCallback(() => {
-    setFailedKey(layoutKey);
-  }, [layoutKey]);
-  const card = useMemo(
-    () => makeCardContext(loaded, context.operations, onReload),
-    [loaded, context.operations, onReload],
-  );
+  const card = useMemo(() => makeCardContext(loaded, ops, onReload), [loaded, ops, onReload]);
   const actions = useEditActions(context, loaded, onReload);
+  const role = useReaderRole(context);
   return (
     <LayoutErrorBoundary
       resetKey={`base:${layoutKey}`}
@@ -133,7 +131,10 @@ function RenderedObject(p: {
         failedKey={failedKey}
         card={card}
         actions={actions}
-        onFallback={triggerFallback}
+        role={role}
+        onFallback={() => {
+          setFailedKey(layoutKey);
+        }}
       />
     </LayoutErrorBoundary>
   );

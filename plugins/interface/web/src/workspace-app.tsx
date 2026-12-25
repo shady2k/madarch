@@ -1,5 +1,5 @@
 import { renderOutlines } from "./inspection-outlines.tsx";
-import { readComponents, watchInspection } from "./inspection-snapshot.ts";
+import { pickComponent, readComponents, watchInspection } from "./inspection-snapshot.ts";
 import type { UiInspectorProps } from "@madarch/contract-ui";
 import {
   useAllowedPages,
@@ -19,9 +19,13 @@ import { localization } from "@madarch/contract-i18n";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
+  roleSetFromState,
+  roleSourceFromPages,
   targetHref,
   targetKey,
   type UiActiveTab,
+  type UiRoleSet,
+  type UiRoleSource,
   type UiShellProps,
   type UiTarget,
 } from "@madarch/contract-ui";
@@ -45,6 +49,37 @@ function renderPageContent(pageState: RouteState, viewKey: string): ReactElement
     return <ActivePageView key={`${pageState.entry.pageId}:${viewKey}`} entry={pageState.entry} env={pageState.env} />;
   }
   return <p role="alert">{t("page-unavailable")}</p>;
+}
+
+type RoleOperations = ReturnType<typeof useWorkspaceOperations>;
+interface RoleState {
+  readonly operations: RoleOperations["operations"];
+  readonly source: UiRoleSource;
+  readonly roles?: UiRoleSet | undefined;
+}
+
+function useActiveRoles(slots: Slots, ops: RoleOperations, pagesVersion: number): UiRoleSet | undefined {
+  const pages = useMemo(() => [...slots.pages.values()].map((entry) => ({ page: entry.page })), [slots, pagesVersion]);
+  const source = useMemo(() => roleSourceFromPages(pages), [pages]);
+  const { operations, signal } = ops;
+  const hasOp = Boolean(source && operations.some(({ name }) => name === source.operation));
+  const [state, setState] = useState<RoleState>();
+  useEffect(() => {
+    if (!source || !hasOp) return;
+    let active = true;
+    void invoke(source.operation, source.input ?? {}, signal)
+      .then((raw) => {
+        if (active) setState({ operations, source, roles: roleSetFromState(raw) });
+      })
+      .catch(() => {
+        if (active) setState({ operations, source });
+      });
+    return () => {
+      active = false;
+    };
+  }, [source, hasOp, operations, signal]);
+  if (!source || !hasOp || state?.operations !== operations || state.source !== source) return undefined;
+  return state.roles;
 }
 
 function useWorkspaceLanguage(): string {
@@ -101,7 +136,18 @@ function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionB
   const pages = useAllowedPages(slots, opsState, pagesVersion, language);
   const navigation = useWorkspaceNavigation(opsState);
   const objectRouteAvailable = objectRouteAllowed(objectPage, opsState);
-  return { language, hashState, reload, accessKey, opsState, activeTarget, pages, navigation, objectRouteAvailable };
+  return {
+    language,
+    hashState,
+    reload,
+    accessKey,
+    opsState,
+    activeTarget,
+    pages,
+    pagesVersion,
+    navigation,
+    objectRouteAvailable,
+  };
 }
 
 function useTabCallbacks(clearPageTitle: (k: string) => void, clearTabState: (k: string) => void) {
@@ -131,6 +177,7 @@ function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersio
     [c.activeTarget, pageTitles, tabId],
   );
   const { onSelectTab, onCloseTab } = useTabCallbacks(clearPageTitle, clearTabState);
+  const roles = useActiveRoles(slots, c.opsState, c.pagesVersion);
   const extra = useWorkspaceExtra({
     route: c.hashState.route,
     activeTarget: c.activeTarget,
@@ -140,12 +187,13 @@ function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersio
     navigation: c.navigation,
     objectRouteAvailable: c.objectRouteAvailable,
     reload: c.reload,
+    ...(roles ? { roles } : {}),
     setPageTitle,
     clearPageTitle,
     scroll,
     discoveryCurrent: c.opsState.current,
   });
-  return { ...c, activeTab, pageTitles, onScrollContainer, onSelectTab, onCloseTab, tabId, extra };
+  return { ...c, activeTab, pageTitles, onScrollContainer, onSelectTab, onCloseTab, tabId, roles, extra };
 }
 
 interface WorkspaceAppProps {
@@ -163,6 +211,7 @@ function WorkspaceInspector({ slots, buildSha }: { readonly slots: Slots; readon
       renderOutlines={renderOutlines}
       read={readComponents}
       watch={watchInspection}
+      pick={pickComponent}
       {...(buildSha ? { buildSha } : {})}
     />
   );

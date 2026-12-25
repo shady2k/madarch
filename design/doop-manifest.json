@@ -157,6 +157,13 @@
       "status": "draft"
     },
     {
+      "plugin": "reader-role-switcher",
+      "doopComponentId": null,
+      "approvedRevision": null,
+      "sourcePath": "plugins/ui/reader-role-switcher",
+      "status": "unlinked"
+    },
+    {
       "plugin": "reading-content",
       "doopComponentId": "cxgvmj5irp",
       "approvedRevision": "1",

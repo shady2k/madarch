@@ -12,7 +12,11 @@ export interface UiInspection {
 
 export interface UiInspectorProps {
   readonly buildSha?: string;
-  readonly renderOutlines: (items: readonly UiInspection[]) => ReactElement;
+  readonly renderOutlines: (
+    items: readonly UiInspection[],
+    focus?: { readonly active?: string | undefined; readonly hover?: UiInspection | undefined },
+  ) => ReactElement;
   readonly read: () => UiInspection[];
   readonly watch: (refresh: () => void) => () => void;
+  readonly pick: (clientX: number, clientY: number) => UiInspection | undefined;
 }

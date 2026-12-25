@@ -1,6 +1,6 @@
 import { usePins } from "./pins.ts";
 import { messages } from "@madarch/contract-i18n";
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
   navLinkProps,
@@ -13,11 +13,14 @@ import {
   resolveNavigationViews,
   targetHref,
   facetForGroup,
+  readerRole,
+  resolveRole,
   type UiFacet,
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiReactComponentProps,
+  type UiReaderRoleState,
   type UiSidebarProps,
   type UiWorkspaceNavigationViewOption,
   type WorkspaceNavigation,
@@ -27,6 +30,7 @@ import { readSidebarConfig } from "./areas.ts";
 import { groupBySpace, useQueryHrefs, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
 const { itemActive: NAV_ACTIVE, itemIdle: NAV_IDLE } = SIDEBAR_CLASSES;
+const defaultRoleState = (): UiReaderRoleState => ({ role: null, chosen: true });
 
 function SpaceSectionRow(p: {
   readonly context: UiComponentContext;
@@ -211,7 +215,12 @@ function useSidebarViews(
 
 function useSidebarModel(context: UiComponentContext, raw: UiSidebarProps) {
   const sidebarConfig = useMemo(() => readSidebarConfig(context.pages), [context.pages]);
-  const groups = useMemo(() => groupBySpace(context.operations, sidebarConfig), [context.operations, sidebarConfig]);
+  const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
+  const activeRole = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
+  const groups = useMemo(
+    () => groupBySpace(context.operations, sidebarConfig, activeRole),
+    [context.operations, sidebarConfig, activeRole],
+  );
   const counts = useSectionCounts(context, groups, sidebarConfig);
   const queryHrefs = useQueryHrefs(context);
   const route = raw.route ?? context.route ?? [];
