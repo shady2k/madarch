@@ -5,7 +5,7 @@ import {
   text,
   type UiAlertProps,
   type UiCollectionViewProps,
-  type UiEventFeedProps,
+  type UiPageHeaderProps,
 } from "@madarch/contract-ui";
 import type { UiComponentContext, UiEventsProps, UiReactComponentProps } from "@madarch/contract-ui";
 import { parseEventCatalog, resultTone, toFeedItem, type EventCatalog, type FeedItem } from "./event-row.tsx";
@@ -69,7 +69,13 @@ function eventControls(item?: FeedItem) {
   return {
     testId: "event-row",
     href: item.runHref ?? hashHref("events", item.eventId),
-    subtitle: [item.progress ?? item.badge.label, item.tag].filter(Boolean).join(" · "),
+    subtitle: [
+      ...new Set(
+        [item.progress ?? item.mode ?? item.badge.label, item.duration, item.tag].filter(
+          (label) => label && label !== item.title,
+        ),
+      ),
+    ].join(" · "),
   };
 }
 function eventCollection({
@@ -113,24 +119,20 @@ function eventCollection({
 function EventFeedBody(p: BodyProps & { embedded: boolean }) {
   const { ctx, enabled, feed, embedded } = p;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  const EventFeed = ctx.component<UiEventFeedProps>("ui.event-feed");
+  const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
+  const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
   if (!enabled) return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
-  const collection = eventCollection(p);
   return (
-    <EventFeed
-      collection={{
-        ...collection,
-        ...(feed.state.status === "loading" && { empty: { title: t("loading") } }),
-        ...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } }),
-      }}
-      {...(!embedded && {
-        title: t("events-title"),
-        description: t("events-description"),
-        filters: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} />,
-      })}
-      {...(embedded && { embedded: true })}
-      {...(feed.state.status === "moreError" && { notice: <Alert>{t("events-more-error")}</Alert> })}
-    />
+    <>
+      {!embedded && <Header title={t("events-title")} description={t("events-description")} />}
+      {feed.state.status === "moreError" && <Alert>{t("events-more-error")}</Alert>}
+      <Collection
+        {...eventCollection(p)}
+        {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
+        {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
+        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} /> })}
+      />
+    </>
   );
 }
 

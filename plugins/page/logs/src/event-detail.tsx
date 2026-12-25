@@ -5,6 +5,10 @@ import {
   objectHrefForOperation,
   record,
   type UiAlertProps,
+  type UiBadgeProps,
+  type UiCopyKeyProps,
+  type UiDefinitionListProps,
+  type UiDetailInspectorProps,
   type UiButtonProps,
   type UiCodeFrameProps,
   type UiComponentContext,
@@ -15,7 +19,7 @@ import {
 } from "@madarch/contract-ui";
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-data.ts";
-import { receiptResponseLabel, t } from "./messages.ts";
+import { outcomeLabel, receiptResponseLabel, t, viaLabel } from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
 
 function useEvent(context: UiComponentContext, operation: string, id: string) {
@@ -135,13 +139,69 @@ function EventPayload({ context, event }: { context: UiComponentContext; event: 
   const source = JSON.stringify(event, null, 2);
   if (context.hasReactComponent?.("ui.code-frame")) {
     const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-    return <CodeFrame code={source} title={t("technical-json")} language="json" />;
+    return <CodeFrame code={source} language="json" />;
   }
   if (context.hasReactComponent?.("ui.technical-text")) {
     const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
     return <TechnicalText className="max-w-full p-3">{source}</TechnicalText>;
   }
   return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{source}</pre>;
+}
+
+function receiptContext(event: EventItem, payload: Record<string, unknown>) {
+  return {
+    [t("workspace")]: event.workspaceId,
+    [t("column-author")]: event.audit?.actor.name,
+    [t("column-via")]: toVia(event),
+    [t("principal")]: event.audit?.effectivePrincipal,
+    [t("cause-event")]: event.audit?.causedBy,
+    [t("run-id")]: event.audit?.runId ?? payload.runId,
+    [t("trace")]: payload.traceId ?? t("no-trace"),
+    [t("span")]: payload.spanId,
+    [t("parent-span")]: payload.parentSpanId,
+  };
+}
+const toVia = (event: EventItem) => (event.audit?.via ? viaLabel(event.audit.via) : undefined);
+
+function receiptSections(event: EventItem) {
+  const payload = event.topic === "operation.receipt" ? record(event.payload) : undefined;
+  if (!payload) return [];
+  return [
+    { id: "request", label: t("request"), fields: record(payload.args) ?? {} },
+    { id: "context", label: t("context"), fields: receiptContext(event, payload) },
+    {
+      id: "response",
+      label: t("response"),
+      fields: {
+        [t("column-result")]: typeof payload.outcome === "string" ? outcomeLabel(payload.outcome) : undefined,
+        [t("receipt-response")]: receiptResponseLabel(event),
+        [t("digest")]: payload.resultDigest,
+      },
+    },
+  ];
+}
+
+function ReceiptSections({ context, event }: { context: UiComponentContext; event: EventItem }) {
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  const Inspector = context.component<UiDetailInspectorProps>("ui.detail-inspector");
+  return (
+    <>
+      {receiptSections(event).map(({ id, label, fields }) => (
+        <Inspector key={id} title={label} items={[]}>
+          <List
+            variant="rows"
+            items={Object.entries(fields)
+              .filter(([, value]) => value != null)
+              .map(([key, value]) => ({
+                id: key,
+                label: key,
+                value: typeof value === "string" ? value : JSON.stringify(value),
+              }))}
+          />
+        </Inspector>
+      ))}
+    </>
+  );
 }
 
 function EventCard({
@@ -160,10 +220,23 @@ function EventCard({
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const item = toFeedItem(context, event, names, catalog);
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      <PageHeader title={item.title} description={item.progress ?? item.badge.label} actions={back} />
+      <PageHeader
+        title={item.title}
+        actions={back}
+        badge={
+          <>
+            {item.mode && <Badge>{item.mode}</Badge>}
+            {item.duration && <Badge>{item.duration}</Badge>}
+          </>
+        }
+        metadata={<CopyKey value={event.id} />}
+      />
       <EventSummary item={item} response={receiptResponseLabel(event)} />
+      <ReceiptSections context={context} event={event} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
         <EventPayload context={context} event={event} />
@@ -185,6 +258,12 @@ export function EventDetail({
 }) {
   const items = useEvent(context, operation, id);
   const names = useEntityNames(context, items ?? EMPTY, 0);
+  const event = items?.[0];
+  const title = event ? toFeedItem(context, event, names, catalog).title : undefined;
+  const tabKey = context.activeTab?.key;
+  useEffect(() => {
+    if (tabKey && title) context.setPageTitle?.(tabKey, title);
+  }, [context.setPageTitle, tabKey, title]);
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const Button = context.component<UiButtonProps>("ui.button");
@@ -195,7 +274,6 @@ export function EventDetail({
     </Button>
   );
   if (!items) return <Skeleton label={t("loading")} />;
-  const event = items[0];
   if (!event)
     return (
       <>

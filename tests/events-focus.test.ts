@@ -8,7 +8,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
-import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
@@ -23,7 +23,7 @@ const lookup = createComponentLookup(
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
-    ["ui.event-feed", { render: EventFeed, framework: "react" }],
+    ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.skeleton", { render: Skeleton, framework: "react" }],
     ["ui.page-header", { render: PageHeader, framework: "react" }],

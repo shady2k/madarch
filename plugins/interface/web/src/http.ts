@@ -8,7 +8,7 @@ import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import { PublicOperationError, isOperationErrorCode, type Operations } from "@madarch/contract-operations";
-import type { PluginManifest } from "@madarch/plugin-api";
+import type { PluginContext, PluginManifest } from "@madarch/plugin-api";
 import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
 import type { McpRoute } from "./mcp-route.ts";
@@ -120,6 +120,7 @@ export function handler(
   mcpRoute?: McpRoute,
   oauthRoute?: OAuthRoute,
   authService: () => Auth | undefined = () => oauthRoute?.auth(),
+  withSpan?: PluginContext["withSpan"],
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
@@ -133,7 +134,7 @@ export function handler(
     if (url.pathname === "/api/auth/local") return localLogin(request, origin, host, authService());
     pairStreamTimeout(url, request, server);
     const auth = authService();
-    const api = await routeOperations(request, url, ops, host, origin, auth);
+    const api = await routeOperations(request, url, ops, host, origin, auth, withSpan);
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
     return isUiEvents(url)
@@ -213,14 +214,25 @@ function streamEvents(
       }),
   );
 }
-function routeOperations(request: Request, url: URL, ops: Operations, host: WebHost, origin: string, auth?: Auth) {
+function routeOperations(
+  request: Request,
+  url: URL,
+  ops: Operations,
+  host: WebHost,
+  origin: string,
+  auth?: Auth,
+  withSpan?: PluginContext["withSpan"],
+) {
   const events = url.pathname === "/api/pairing/wait" ? host.eventSource?.() : undefined;
   return clientRoute(request, url, {
     ...(events && { events }),
     origin,
     pairing: auth && host.pairingIdentity ? pairingStore(host.pairingIdentity, auth, request.signal) : undefined,
     ops,
-    invoke,
+    invoke: withSpan
+      ? (req, target, selected) =>
+          withSpan("request.operation", () => invoke(req, target, selected), { requestId: crypto.randomUUID() })
+      : invoke,
     ...(auth && { session: { auth, scope: host.ownerScope } }),
   });
 }
