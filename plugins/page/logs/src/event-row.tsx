@@ -19,7 +19,8 @@ export type EventItem = {
   occurredAt: string;
   payload?: unknown;
   progress?: unknown;
-  audit?: Pick<Audit, "actor" | "via" | "causedBy" | "runId">;
+  audit?: Audit;
+  workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
 export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
   return (
@@ -57,7 +58,7 @@ const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);
-  return metadataTitle(op?.owner ?? "page.logs", opName, op?.locales);
+  return metadataTitle(`operation.${opName}`, opName, op?.locales);
 }
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string {
   if (entityType === "automation.run") return t("entity-automation-run");
@@ -95,7 +96,8 @@ function entityTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catal
   const relation = edgeTitle(i, names);
   if (relation) return relation;
   if (i.entityId) return eventRecordTitle(i.entityId, i.summary, names);
-  return topicTitle(i.topic, catalog);
+  const summary = nonEmpty(i.summary);
+  return summary ?? topicTitle(i.topic, catalog);
 }
 function runEventHref(item: EventItem): string | undefined {
   if (item.entityType !== "automation.run" || !item.entityId) return undefined;
@@ -136,7 +138,13 @@ function eventActor(item: EventItem) {
 function formatTime(iso: string) {
   const ms = Date.parse(iso);
   return Number.isFinite(ms)
-    ? new Intl.DateTimeFormat(localization()?.language() || undefined, { timeStyle: "short" }).format(ms)
+    ? new Intl.DateTimeFormat(localization()?.language() || undefined, {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }).format(ms)
     : iso;
 }
 function explicitOutcome(item: EventItem) {
@@ -167,13 +175,29 @@ function eventOrigin(item: EventItem) {
   return {
     causeId: item.audit?.causedBy?.eventId,
     author: eventActor(item) ?? "",
-    via: item.audit?.via ? viaLabel(item.audit.via) : "",
+    via: item.audit?.via ? viaLabel(item.audit.via) : t("via-unknown"),
   };
+}
+function durationLabel(ms: unknown) {
+  return typeof ms === "number" && Number.isFinite(ms) && ms >= 0
+    ? new Intl.NumberFormat(localization()?.language(), {
+        style: "unit",
+        unit: "millisecond",
+        maximumFractionDigits: 2,
+      }).format(ms)
+    : t("not-measured");
+}
+function operationTiming(item: EventItem) {
+  const payload = item.topic === "operation.receipt" ? record(item.payload) : undefined;
+  const duration = payload && durationLabel(payload.durationMs);
+  const mode = payload?.mode === "read" ? t("mode-read") : payload?.mode === "write" ? t("mode-write") : undefined;
+  return { mode, duration };
 }
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names, catalog?: EventCatalog) {
   const { chunk, runId, counters } = fillProgress(item);
   const title = chunk ? t("fill-progress-title") : entityTitle(ctx, item, names, catalog);
   return {
+    ...operationTiming(item),
     id: `${item.id}-${String(item.seq)}`,
     eventId: item.id,
     runId,

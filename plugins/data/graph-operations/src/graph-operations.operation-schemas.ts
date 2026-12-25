@@ -9,7 +9,7 @@ export const eventsListSchema = {
   properties: {
     id: nonEmpty,
     technical: { type: "boolean" },
-    category: { type: "string", enum: ["changes", "errors", "technical", "all"] },
+    category: { type: "string", enum: ["changes", "runs", "errors", "technical", "all"] },
     outcome: { type: "string", enum: ["success", "error", "in-progress"] },
     actor: nonEmpty,
     runId: nonEmpty,
@@ -108,7 +108,15 @@ export const nodesSchema = {
   },
 } as const;
 
+export const eventsTraceSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["eventId"],
+  properties: { eventId: { type: "string", minLength: 1, maxLength: 128 } },
+} as const;
+
 export const operationSchemas = [
+  eventsTraceSchema,
   eventsListSchema,
   eventsCatalogSchema,
   countsSchema,

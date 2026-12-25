@@ -8,7 +8,7 @@ import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import { PublicOperationError, isOperationErrorCode, type Operations } from "@madarch/contract-operations";
-import type { PluginManifest } from "@madarch/plugin-api";
+import type { PluginContext, PluginManifest } from "@madarch/plugin-api";
 import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
 import type { McpRoute } from "./mcp-route.ts";
@@ -120,6 +120,7 @@ export function handler(
   mcpRoute?: McpRoute,
   oauthRoute?: OAuthRoute,
   authService: () => Auth | undefined = () => oauthRoute?.auth(),
+  withSpan?: PluginContext["withSpan"],
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
@@ -131,11 +132,13 @@ export function handler(
     const routed = await webGateway(host, request, url, mcpRoute, oauthRoute, hasLocalization);
     if (routed) return routed;
     if (url.pathname === "/api/auth/local") return localLogin(request, origin, host, authService());
-    const api = await routeOperations(request, url, ops, host, origin, authService());
+    pairStreamTimeout(url, request, server);
+    const auth = authService();
+    const api = await routeOperations(request, url, ops, host, origin, auth, withSpan);
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
     return isUiEvents(url)
-      ? streamEvents(request, ui, host, api, server)
+      ? streamEvents(request, ui, host, api, server, auth)
       : read(url, host, api ?? ops, file, ui, hasLocalization);
   };
 }
@@ -171,21 +174,65 @@ async function openOwnerSession(request: Request, origin: string, approval: stri
     headers: { ...headers, "set-cookie": sessionCookie(request, session, origin) },
   });
 }
+function pairStreamTimeout(url: URL, request: Request, server: Parameters<typeof createUiEventsResponse>[3]) {
+  if (url.pathname === "/api/pairing/wait") server?.timeout(request, 0);
+}
 function streamEvents(
   request: Request,
   ui: ReturnType<typeof uiAssets>,
   host: WebHost,
   ops: Operations | undefined,
   server: Parameters<typeof createUiEventsResponse>[3],
+  auth?: Auth,
 ) {
-  return createUiEventsResponse(request, ui, headers, server, ops && subscribeDomain(host, ops));
+  const domain = ops && subscribeDomain(host, ops, auth && (() => browserGrant(request, auth).then(Boolean)));
+  return createUiEventsResponse(
+    request,
+    ui,
+    headers,
+    server,
+    domain &&
+      ((send, close) => {
+        let live = true;
+        let pending = Promise.resolve();
+        const stop = domain((frame) => {
+          pending = pending
+            .then(async () => {
+              if (!live || request.signal.aborted) return;
+              if (auth && !(await browserGrant(request, auth))) {
+                live = false;
+                close();
+              }
+              if (live) send(frame);
+            })
+            .catch(close);
+        }, close);
+        return () => {
+          live = false;
+          stop();
+        };
+      }),
+  );
 }
-function routeOperations(request: Request, url: URL, ops: Operations, host: WebHost, origin: string, auth?: Auth) {
+function routeOperations(
+  request: Request,
+  url: URL,
+  ops: Operations,
+  host: WebHost,
+  origin: string,
+  auth?: Auth,
+  withSpan?: PluginContext["withSpan"],
+) {
+  const events = url.pathname === "/api/pairing/wait" ? host.eventSource?.() : undefined;
   return clientRoute(request, url, {
+    ...(events && { events }),
     origin,
     pairing: auth && host.pairingIdentity ? pairingStore(host.pairingIdentity, auth, request.signal) : undefined,
     ops,
-    invoke,
+    invoke: withSpan
+      ? (req, target, selected) =>
+          withSpan("request.operation", () => invoke(req, target, selected), { requestId: crypto.randomUUID() })
+      : invoke,
     ...(auth && { session: { auth, scope: host.ownerScope } }),
   });
 }
