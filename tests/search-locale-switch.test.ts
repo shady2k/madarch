@@ -93,7 +93,7 @@ function makeCtx(calls: string[]): UiComponentContext {
   };
 }
 
-const heading = (el: HTMLElement, group: string) => el.querySelector(`[data-search-group="${group}"] h3`)?.textContent;
+const heading = (el: HTMLElement, group: string) => el.querySelector(`[data-search-group="${group}"] > p`)?.textContent;
 
 void test("Search re-translates default and custom group headings on language change without refetching", async () => {
   const prev = localization();
