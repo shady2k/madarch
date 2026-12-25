@@ -48,6 +48,16 @@ async function runReject(
   }
 }
 
+function liveActions(dispatch: (action: FlowAction) => void) {
+  return {
+    openCode(code: string) {
+      dispatch({ type: "open", code });
+    },
+    resolve(approved: boolean) {
+      dispatch({ type: approved ? "approved" : "rejected" });
+    },
+  };
+}
 export function usePairingFlow(context: UiComponentContext, onChanged: () => void) {
   const [flow, dispatch] = useReducer(pairingReducer, INITIAL);
   const open = () => {
@@ -78,6 +88,7 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
   return {
     ...flow,
     open,
+    ...liveActions(dispatch),
     approve,
     reject,
     close,

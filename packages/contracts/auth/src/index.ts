@@ -1,3 +1,4 @@
+export { pairingRequested, pairingResolved, tokensChanged } from "./pairing-events.ts";
 import type { ServiceToken } from "@madarch/plugin-api";
 type Audience = "browser" | "client";
 export type AuthAction = "read" | "create" | "update" | "delete";
@@ -20,7 +21,7 @@ export type AuthGrant = Readonly<
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
-export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string; name?: string }>;
+export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string; name?: string; workspaceId?: string }>;
 type Pairing = Readonly<{ code: string; claim: string; expiresAt: string }>;
 type Token = Omit<Delegation, "expiresAt"> & {
   readonly id: string;
@@ -74,7 +75,8 @@ export interface Auth {
   createPairing(signal: AbortSignal, agent?: AgentPairing): Promise<Pairing>;
   pairingHint?(code: string, signal: AbortSignal): Promise<string | undefined>;
   approvePairing(code: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
-  rejectPairing(code: string, principalId: string, signal: AbortSignal): Promise<boolean>;
+  rejectPairing(code: string, principalId: string, signal: AbortSignal, workspaceId?: string): Promise<boolean>;
+  pairingDecision?(claim: string, workspaceId: string, signal: AbortSignal): Promise<string | undefined>;
   claimPairing(claim: string, signal: AbortSignal, workspaceId?: string): Promise<Issued | undefined>;
   registerOAuthClient(input: OAuthClientInput, signal: AbortSignal): Promise<OAuthClient>;
   getOAuthClient(clientId: string, signal: AbortSignal): Promise<OAuthClient | undefined>;
@@ -98,10 +100,23 @@ export interface AuthStore {
   issueToken(hash: string, input: Delegation, signal: AbortSignal): Promise<string>;
   listTokens: Auth["listTokens"];
   revokeToken: Auth["revokeToken"];
-  createPairing(codeHash: string, claimHash: string, signal: AbortSignal, agent?: AgentPairing): Promise<string>;
+  createPairing(
+    codeHash: string,
+    claimHash: string,
+    signal: AbortSignal,
+    agent?: AgentPairing,
+    requestCode?: string,
+  ): Promise<string>;
   pairingName?(codeHash: string, signal: AbortSignal): Promise<string | undefined>;
-  approvePairing(hash: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
-  rejectPairing(hash: string, principalId: string, signal: AbortSignal): Promise<boolean>;
+  approvePairing(hash: string, input: Delegation, signal: AbortSignal, requestCode?: string): Promise<boolean>;
+  rejectPairing(
+    hash: string,
+    principalId: string,
+    signal: AbortSignal,
+    workspaceId?: string,
+    requestCode?: string,
+  ): Promise<boolean>;
+  pairingDecision?(claimHash: string, workspaceId: string, signal: AbortSignal): Promise<string | undefined>;
   claimPairing(
     claimHash: string,
     tokenHash: string,

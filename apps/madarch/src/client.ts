@@ -53,18 +53,32 @@ async function connect(explicit?: string, adapter: Adapter = "cli", name?: strin
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");
   const { code, claim } = (await started.json()) as { code: string; claim: string };
   console.error(`Open ${origin}/#settings?section=pairing and approve this pairing code: ${code}`);
-  const end = Date.now() + 5 * 60_000;
-  while (Date.now() < end) {
-    const response = await fetchApi(origin, "/api/pairing/claim", post({ claim }));
-    if (response.ok) {
-      const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
-      await saveProfile({ origin, token, expiresAt }, adapter);
-      return { connected: true, origin, expiresAt };
+  const signal = AbortSignal.timeout(300_000);
+  const decision = await awaitPairing(origin, claim, signal);
+  if (decision === "rejected") throw new Error("Pairing rejected.");
+  if (decision !== "approved") throw new Error("Pairing timed out. Run madarch connect again.");
+  const response = await fetchApi(origin, "/api/pairing/claim", { ...post({ claim }), signal });
+  if (!response.ok) throw new Error("Pairing claim failed");
+  const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
+  await saveProfile({ origin, token, expiresAt }, adapter);
+  return { connected: true, origin, expiresAt };
+}
+
+// The server sends one terminal SSE frame and closes; reconnect once after interruption.
+async function awaitPairing(origin: string, claim: string, signal: AbortSignal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetchApi(origin, "/api/pairing/wait", { ...post({ claim }), signal });
+      if (!response.ok) return undefined;
+      const frame = await response.text();
+      if (frame === "data: approved\n\n") return "approved";
+      if (frame === "data: rejected\n\n") return "rejected";
+      if (frame) return undefined;
+    } catch (error) {
+      if (attempt === 1) throw error;
     }
-    if (response.status !== 409) throw new Error("Pairing claim failed");
-    await Bun.sleep(1000);
   }
-  throw new Error("Pairing timed out. Run madarch connect again.");
+  return undefined;
 }
 
 function client(explicit?: string, adapter: Adapter = "cli") {

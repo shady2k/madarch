@@ -96,7 +96,8 @@ const pairOps = (svc: Auth): OperationSpec[] => [
     "write",
     rejectSchema,
     (i) => ({ pairingSecret: stringField(i, "code") }),
-    async ({ pairingSecret }, ctx) => committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal)),
+    async ({ pairingSecret }, ctx) =>
+      committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal, ctx.workspaceId)),
   ),
   op(
     "auth.pairing.hint",

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { platformEvents } from "@madarch/contract-queue";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
@@ -71,14 +72,14 @@ function optionalWiring(
 async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
 }
-const postgresGrants = {
+const postgresGrants = (live: boolean) => ({
   postgres: { read: [], provide: [storageGrant, eventLog] },
-  "auth-storage-postgres": { read: [storageGrant], provide: [authStore] },
+  "auth-storage-postgres": { read: [...(live ? [platformEvents] : []), storageGrant], provide: [authStore] },
   "auth-local": { read: [authStore], provide: [auth, authOperations] },
-};
-const postgresPlugins = (pgUrl: string | undefined) =>
+});
+const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
-    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
+    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(live), createLocalAuth()]
     : [];
 async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
@@ -108,7 +109,7 @@ function runtimePlugins(
     runtime.validator,
     ...rendererPlugins(),
     ...(serve ? [createMcp()] : []),
-    ...postgresPlugins(pgUrl),
+    ...postgresPlugins(pgUrl, serve),
   ];
 }
 function composeWeb(
@@ -177,7 +178,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
         read: [...g.opReads, ...start.opReads],
         provide: opProvides,
       },
-      ...(pgUrl ? postgresGrants : {}),
+      ...(pgUrl ? postgresGrants(serve) : {}),
     },
   });
   holder.kernel = kernel;

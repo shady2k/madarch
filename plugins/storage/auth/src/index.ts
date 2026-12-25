@@ -1,4 +1,13 @@
-import { authStore, type AuthGrant, type AuthStore, type Delegation } from "@madarch/contract-auth";
+import { platformEvents, type JsonValue, type PlatformEvents } from "@madarch/contract-queue";
+import {
+  authStore,
+  pairingRequested,
+  pairingResolved,
+  tokensChanged,
+  type AuthGrant,
+  type AuthStore,
+  type Delegation,
+} from "@madarch/contract-auth";
 import { storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import { createOAuthStore } from "./oauth.ts";
@@ -45,62 +54,148 @@ const token = (r: Row): Awaited<ReturnType<AuthStore["listTokens"]>>[number] => 
 };
 type StoreRun = (
   sig: AbortSignal,
+  changed: ((handle: symbol, rows: readonly Row[]) => Promise<void>) | undefined,
   sql: string,
   ...p: unknown[]
 ) => Promise<readonly Readonly<Record<string, unknown>>[]>;
 function pairingStore(
   run: StoreRun,
-): Pick<AuthStore, "createPairing" | "pairingName" | "approvePairing" | "rejectPairing" | "claimPairing"> {
+  publish: Publisher,
+): Pick<
+  AuthStore,
+  "createPairing" | "pairingName" | "approvePairing" | "rejectPairing" | "claimPairing" | "pairingDecision"
+> {
   return {
-    createPairing: async (code, claim, s, agent) =>
-      date(
-        (agent
-          ? await run(s, SQL.AGENT_PAIR, code, claim, agent.adapter, agent.previous ?? null, agent.name ?? null)
-          : await run(s, SQL.PAIR, code, claim))[0]?.expires_at,
-      ),
+    createPairing: createPairing(run, publish),
     pairingName: async (code, s) => {
-      const name = (await run(s, SQL.PAIR_NAME, code))[0]?.name;
+      const name = (await run(s, undefined, SQL.PAIR_NAME, code))[0]?.name;
       return typeof name === "string" && name.length > 0 ? name : undefined;
     },
-    approvePairing: async (code, d, s) => Boolean((await run(s, SQL.APPROVE, code, ...bind(d))).length),
-    rejectPairing: async (code, principal, s) => Boolean((await run(s, SQL.REJECT, code, principal)).length),
-    claimPairing: async (claim, key, s, workspaceId) =>
-      id((await run(s, SQL.CLAIM, claim, key, workspaceId ?? null))[0]),
+    approvePairing: async (code, d, s, requestCode) =>
+      (await run(s, resolved(publish, d.workspaceId, requestCode, "approved"), SQL.APPROVE, code, ...bind(d))).length >
+      0,
+    rejectPairing: async (code, principal, s, workspaceId, requestCode) =>
+      (
+        await run(
+          s,
+          resolved(publish, workspaceId, requestCode, "rejected"),
+          SQL.REJECT,
+          code,
+          principal,
+          workspaceId ?? null,
+        )
+      ).length > 0,
+    pairingDecision: async (claim, workspace, s) => {
+      const value = (await run(s, undefined, SQL.PAIR_DECISION, claim, workspace))[0]?.decision;
+      return typeof value === "string" ? value : undefined;
+    },
+    claimPairing: claimPairing(run, publish),
   };
 }
-function store(db: Storage): AuthStore {
-  const run = async (sig: AbortSignal, sql: string, ...p: unknown[]) => {
-    const result = await db.transaction(sig, (tx) => tx.query(sql, p));
+function claimPairing(run: StoreRun, publish: Publisher): AuthStore["claimPairing"] {
+  return async (claim, key, s, workspaceId) =>
+    id(
+      (
+        await run(s, publishChange(publish, tokensChanged, workspaceId, {}), SQL.CLAIM, claim, key, workspaceId ?? null)
+      )[0],
+    );
+}
+function createPairing(run: StoreRun, publish: Publisher): AuthStore["createPairing"] {
+  return async (code, claim, s, agent, requestCode) =>
+    date(
+      (agent
+        ? await run(
+            s,
+            async (handle, rows) => {
+              const expiresAt = rows[0]?.expires_at;
+              if (agent.workspaceId && requestCode && expiresAt instanceof Date)
+                await publish(handle, pairingRequested, agent.workspaceId, {
+                  code: requestCode,
+                  adapter: agent.adapter,
+                  expiresAt: date(expiresAt),
+                });
+            },
+            SQL.AGENT_PAIR,
+            code,
+            claim,
+            agent.adapter,
+            agent.previous ?? null,
+            agent.name ?? null,
+            agent.workspaceId ?? null,
+          )
+        : await run(s, undefined, SQL.PAIR, code, claim))[0]?.expires_at,
+    );
+}
+function resolved(publish: Publisher, workspace: string | undefined, code: string | undefined, decision: string) {
+  return code && !code.startsWith("pair.")
+    ? publishChange(publish, pairingResolved, workspace, { code, decision })
+    : undefined;
+}
+type Topic = typeof pairingRequested | typeof pairingResolved | typeof tokensChanged;
+type Publisher = (handle: symbol, topic: Topic, workspaceId: string, payload: JsonValue) => Promise<void>;
+function publishChange(publish: Publisher, topic: Topic, workspaceId: string | undefined, payload: JsonValue) {
+  return async (handle: symbol, rows: readonly Row[]) => {
+    if (workspaceId && rows.length) await publish(handle, topic, workspaceId, payload);
+  };
+}
+
+function publisher(events?: PlatformEvents): Publisher {
+  return async (handle, topic, workspaceId, payload) => {
+    await events?.stage(handle, {
+      id: crypto.randomUUID(),
+      topic: topic.id,
+      version: topic.eventVersion,
+      workspaceId,
+      payload,
+    });
+  };
+}
+function store(db: Storage, events?: PlatformEvents): AuthStore {
+  const publish = publisher(events);
+  const run: StoreRun = async (sig, changed, sql, ...p) => {
+    const result = await db.transaction(sig, async (tx, handle) => {
+      const { rows } = await tx.query(sql, p);
+      await changed?.(handle, rows);
+      return rows;
+    });
     if (result.outcome !== "committed") throw new Error(`Auth transaction ${result.outcome}`);
-    return result.value.rows;
+    return result.value;
   };
   return {
     createLoginCode: async (key, s) => {
-      await run(s, SQL.LOGIN_CODE, key);
+      await run(s, undefined, SQL.LOGIN_CODE, key);
     },
     createSession: async (key, s) => {
-      await run(s, SQL.LOCAL_SESSION, key);
+      await run(s, undefined, SQL.LOCAL_SESSION, key);
     },
-    consumeLoginCode: async (key, session, s) => Boolean((await run(s, SQL.LOGIN, key, session)).length),
+    consumeLoginCode: async (key, session, s) => Boolean((await run(s, undefined, SQL.LOGIN, key, session)).length),
     revokeSession: async (key, s) => {
-      await run(s, SQL.LOGOUT, key);
+      await run(s, undefined, SQL.LOGOUT, key);
     },
-    findSession: async (key, s) => grant((await run(s, SQL.SESSION, key))[0]),
-    findToken: async (key, s) => grant((await run(s, SQL.CLIENT, key))[0]),
+    findSession: async (key, s) => grant((await run(s, undefined, SQL.SESSION, key))[0]),
+    findToken: async (key, s) => grant((await run(s, undefined, SQL.CLIENT, key))[0]),
     async issueToken(key, d, s) {
-      const issued = id((await run(s, SQL.ISSUE, key, ...bind(d)))[0]);
+      const issued = id(
+        (await run(s, publishChange(publish, tokensChanged, d.workspaceId, {}), SQL.ISSUE, key, ...bind(d)))[0],
+      );
       if (!issued) throw new Error("Auth token missing after issuance");
       return issued;
     },
-    listTokens: async (ws, s) => (await run(s, SQL.LIST, ws)).map(token),
-    revokeToken: async (ws, token, s) => Boolean((await run(s, SQL.REVOKE, ws, token)).length),
-    ...pairingStore(run),
+    listTokens: async (ws, s) => (await run(s, undefined, SQL.LIST, ws)).map(token),
+    revokeToken: async (ws, token, s) =>
+      Boolean((await run(s, publishChange(publish, tokensChanged, ws, {}), SQL.REVOKE, ws, token)).length),
+    ...pairingStore(run, publish),
     ...createOAuthStore(db),
   };
 }
-export function createPostgresAuthStorage(): Plugin {
+export function createPostgresAuthStorage(live = false): Plugin {
   return {
-    manifest: { version: "0.1.0", id: "auth-storage-postgres", requires: [storage], provides: [authStore] },
+    manifest: {
+      version: "0.1.0",
+      id: "auth-storage-postgres",
+      requires: live ? [storage, platformEvents] : [storage],
+      provides: [live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged] } : authStore],
+    },
     async setup(ctx) {
       const db = ctx.get(storage);
       if (!db) throw new Error("Auth storage unavailable");
@@ -125,7 +220,7 @@ export function createPostgresAuthStorage(): Plugin {
           for (const statement of SQL.AGENT_DDL) await tx.query(statement);
         },
       );
-      ctx.provide(authStore, store(db));
+      ctx.provide(authStore, store(db, live ? ctx.get(platformEvents) : undefined));
     },
   };
 }

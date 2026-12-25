@@ -1,7 +1,8 @@
+import { pairingResolved, tokensChanged } from "@madarch/contract-auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { showToast, type UiComponentContext } from "@madarch/contract-ui";
 import { loadPairingClients, pairingErrorMessage, type PairingClient } from "./pairing-model.ts";
-import { hasPairingClients, hasPairingOperations } from "./pairing-ops.ts";
+import { hasPairingClients } from "./pairing-ops.ts";
 
 type ClientRequest = Pick<UiComponentContext, "operations" | "invoke" | "signal">;
 function pullClients(
@@ -29,15 +30,26 @@ export function usePairingClients(context: UiComponentContext) {
   const notifyError = useCallback((error: unknown) => {
     showToast({ variant: "alert", message: pairingErrorMessage(error) });
   }, []);
+  const { subscribeEvent } = context;
   useEffect(() => {
-    if (request.operations.length > 0 && !hasPairingOperations(request)) return undefined;
     if (request.operations.length > 0 && !hasPairingClients(request)) return undefined;
     let active = true;
-    pullClients(request, setClients, notifyError, () => active);
+    let generation = 0;
+    const refresh = () => {
+      const current = ++generation;
+      pullClients(request, setClients, notifyError, () => active && current === generation);
+    };
+    const offTokens = subscribeEvent?.(tokensChanged.id, tokensChanged.eventVersion, refresh, (source) => {
+      if (source === "stream") refresh();
+    });
+    const offResolved = subscribeEvent?.(pairingResolved.id, pairingResolved.eventVersion, refresh);
+    refresh();
     return () => {
       active = false;
+      offTokens?.();
+      offResolved?.();
     };
-  }, [request, notifyError]);
+  }, [request, notifyError, subscribeEvent]);
   return {
     clients,
     reload: () => {
