@@ -1,0 +1,17 @@
+{
+  "diagram": "Diagram",
+  "list": "List",
+  "views": "Dependency view",
+  "empty": "No dependencies.",
+  "depends-on": "Depends on: {{ids}}",
+  "reason-selected": "Selected",
+  "reason-dependency": "Dependency",
+  "reason-gap": "Gap",
+  "reason-split": "Split step",
+  "status-pending": "Pending",
+  "status-waiting": "Waiting",
+  "status-running": "Running",
+  "status-done": "Done",
+  "status-skipped": "Skipped",
+  "status-failed": "Failed"
+}

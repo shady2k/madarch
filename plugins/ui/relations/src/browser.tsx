@@ -1,3 +1,4 @@
+import { recordTitle } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { type ReactElement } from "react";
 import {
@@ -9,6 +10,7 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { EdgeRelationLists, type EdgeRecord } from "./edge-lists.tsx";
+import type { RelationsBindings } from "./messages.ts";
 
 interface RelationsViewProps {
   readonly owner?: string;
@@ -23,6 +25,7 @@ interface RelationsViewProps {
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
   readonly presentation?: unknown;
+  readonly bindings?: RelationsBindings;
 }
 
 function reference(value: unknown): RelationReference | undefined {
@@ -38,8 +41,8 @@ function reference(value: unknown): RelationReference | undefined {
 
 function toCardItem(entry: unknown, operations: UiComponentContext["operations"]) {
   const target = reference(entry);
-  if (!target) return { label: text(entry) };
-  const label = target.label ?? target.id;
+  if (!target) return { label: recordTitle("ui.relations", text(entry)) };
+  const label = recordTitle("ui.relations", target.label, target.id);
   const href = target.collection ? objectHrefForOperation(operations, target.collection, target.id) : undefined;
   const meta = target.relation ? `(${target.relation})` : undefined;
   return { label, ...(href ? { href } : {}), ...(meta ? { meta } : {}) };

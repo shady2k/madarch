@@ -19,6 +19,8 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import DropdownMenuPlugin from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import TooltipPlugin from "../plugins/ui/tooltip/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
@@ -66,6 +68,8 @@ const WIDGETS = Object.entries({
   "ui.icon": IconPlugin,
   "nav.sidebar": SidebarPlugin,
   "ui.sheet": SheetPlugin,
+  "ui.dropdown-menu": DropdownMenuPlugin,
+  "ui.tooltip": TooltipPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
   "ui.form": FormPlugin,

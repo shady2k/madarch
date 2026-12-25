@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import type { UiButtonProps, UiReactComponentProps, UiSheetProps } from "@madarch/contract-ui";
+import type { UiButtonProps, UiDialogProps, UiReactComponentProps } from "@madarch/contract-ui";
 import type { Source, Statement } from "./data.ts";
 import { SourceDetails, StatementDetails } from "./details.tsx";
 import { t, type Bindings } from "./messages.ts";
@@ -48,7 +48,7 @@ function PanelBody(p: PanelProps & { open?: Open | undefined; onBack: () => void
 export function Panel(props: PanelProps): ReactElement {
   const [open, setOpen] = useState<Open>();
   const restore = useFocus(open);
-  const Sheet = props.context.component<UiSheetProps>("ui.sheet");
+  const Dialog = props.context.component<UiDialogProps>("ui.dialog");
   const trigger = useRef<HTMLElement | null>(null);
   if (props.selected) trigger.current = props.selected.trigger;
   const onBack = () => {
@@ -67,9 +67,8 @@ export function Panel(props: PanelProps): ReactElement {
     trigger.current?.focus({ preventScroll: true });
   };
   return (
-    <Sheet
+    <Dialog
       open={Boolean(props.selected)}
-      side="right"
       title={t("title")}
       className="evidence-panel"
       closeLabel={t("return-to-text")}
@@ -78,6 +77,6 @@ export function Panel(props: PanelProps): ReactElement {
       onOpenChange={onOpenChange}
     >
       <PanelBody {...props} open={open} onBack={onBack} onOpen={setOpen} />
-    </Sheet>
+    </Dialog>
   );
 }

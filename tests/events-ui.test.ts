@@ -1,10 +1,11 @@
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { operations, operationRegistry } from "../packages/contracts/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -18,9 +19,11 @@ import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
-import LogViewerPlugin from "../plugins/ui/log-viewer/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
+import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
@@ -56,17 +59,27 @@ function makeKernel(host: ReturnType<typeof makeHost>) {
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,
       }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: ["graph.storage"] },
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
-      operations: { read: [graphOperations.name], provide: ["operations", "operations.registry"] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": {
+        read: [graphStorage],
+        provide: [{ ...graph, extensions: GRAPH_EVENTS }],
+      },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
+      "events-operations": {
+        read: [graph, operationRegistry],
+        provide: [],
+      },
+      operations: {
+        read: [graphOperations],
+        provide: [operations, operationRegistry],
+      },
     },
   });
 }
@@ -79,9 +92,11 @@ const lookup = createComponentLookup(
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
-    ["ui.log-viewer", { render: LogViewerPlugin, framework: "react" }],
+    ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
-    ["ui.sheet", { render: SheetPlugin, framework: "react" }],
+    ["ui.disclosure", { render: Disclosure, framework: "react" }],
+    ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["page.events", { render: EventsView, framework: "react" }],
@@ -89,8 +104,21 @@ const lookup = createComponentLookup(
 );
 const UI_OPS = [
   { name: "events.list", owner: "events-operations", description: "List events" },
-  { name: "task.list", owner: "entity.task", description: "List tasks" },
-  { name: "adr.list", owner: "entity.adr", description: "List ADRs" },
+  { name: "events.catalog", owner: "events-operations", description: "Event catalog" },
+  {
+    name: "task.list",
+    owner: "entity.task",
+    entityKind: "task",
+    description: "List tasks",
+    collection: { space: "Entities", label: "Tasks", columns: ["title"] },
+  },
+  {
+    name: "adr.list",
+    owner: "entity.adr",
+    entityKind: "adr",
+    description: "List ADRs",
+    collection: { space: "Entities", label: "ADRs", columns: ["title"] },
+  },
 ];
 type InvokeFn = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 async function mountView(
@@ -144,6 +172,27 @@ async function seedGraphChanges(kernel: ReturnType<typeof makeKernel>) {
   });
 }
 
+async function checkEventCollection(invoke: InvokeFn) {
+  const el = await mountView(EventsView, "events", invoke, { limit: 2 });
+  assert.ok(el.textContent.includes("Ship events v2"));
+  assert.deepEqual(
+    [...el.querySelectorAll("thead th")].slice(0, 5).map((header) => header.textContent.trim()),
+    ["Time", "Event", "Result", "Author", "Run via"],
+  );
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  await actClick(el, "Load more");
+  await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
+  assert.ok(el.textContent.includes("Ship 100% events"));
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.ok(![...el.querySelectorAll("button")].some((button) => button.textContent === "Load more"));
+  location.hash = "#?tab=changes";
+  const homeEl = await mountView(HomeView, "home", invoke);
+  assert.ok(homeEl.textContent.includes("Ship events v2"));
+  assert.ok(homeEl.querySelector('[data-testid="collection-view"]'));
+  assert.ok(homeEl.querySelector('a[href="#events"]'));
+  location.hash = "";
+}
+
 void test("events.list classifies created/updated, filters, paginates, isolates, and wires EventsView + HomeView", async () => {
   const host = makeHost("ws-ev-1");
   const kernel = makeKernel(host);
@@ -163,16 +212,7 @@ void test("events.list classifies created/updated, filters, paginates, isolates,
     );
     assert.equal(((await invoke("events.list", { search: "100%" })) as { items: unknown[] }).items.length, 1);
     await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
-    const el = await mountView(EventsView, "events", invoke, { limit: 2 });
-    assert.ok(el.textContent.includes("Ship events v2"));
-    await actClick(el, "Load more");
-    await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
-    assert.ok(el.textContent.includes("Ship 100% events"));
-    location.hash = "#?tab=changes";
-    const homeEl = await mountView(HomeView, "home", invoke);
-    assert.ok(homeEl.textContent.includes("Ship events v2"));
-    assert.ok(homeEl.querySelector('a[href="#events"]'));
-    location.hash = "";
+    await checkEventCollection(invoke);
     host.setWorkspace("ws-ev-2");
     assert.equal(((await invoke("events.list", {})) as { items: unknown[] }).items.length, 0);
   } finally {
@@ -208,23 +248,46 @@ const actResolve = (fn: ((v: unknown) => void) | undefined, val: unknown) =>
   });
 void test("EventsView guards double-click Load more and stale filter races", async () => {
   const pending: Array<(v: unknown) => void> = [];
-  const el = await mountView(EventsView, "events", () => new Promise((r) => void pending.push(r)));
+  const catalog = [
+    { topic: "entity.created", owner: "system.graph", triggerable: true, locales: { en: { title: "Created" } } },
+    { topic: "entity.updated", owner: "system.graph", triggerable: true, locales: { en: { title: "Updated" } } },
+  ];
+  const el = await mountView(EventsView, "events", (name) =>
+    name === "events.catalog" ? Promise.resolve({ items: catalog }) : new Promise((r) => void pending.push(r)),
+  );
   await actResolve(pending.shift(), { items: [] });
-  assert.ok(el.textContent.includes("No events yet") && !el.querySelector("input"));
-  await actClick(el, "Refresh");
+  assert.ok(el.textContent.includes("No events yet") && el.querySelector("input"));
+  await actClick(el, "All");
   await actResolve(pending.shift(), { items: [evItem("2", "First page")], cursor: "2" });
   await actClick(el, "Load more", "Load more");
   assert.equal(pending.length, 1);
   await actResolve(pending.shift(), { items: [evItem(2, "Repeated event"), evItem("1", "Second page")] });
   assert.match(el.textContent, /First page.*Second page/s);
   assert.doesNotMatch(el.textContent, /Repeated event/);
-  await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");
   const [staleReq, freshReq] = pending.splice(0, 2);
   await actResolve(freshReq, { items: [evItem(10, "Fresh match")] });
   await actResolve(staleReq, { items: [evItem(9, "Stale match")] });
   assert.ok(el.textContent.includes("Fresh match") && !el.textContent.includes("Stale match"));
+});
+void test("the collection honors the server cursor and retries failures", async () => {
+  const cursors: unknown[] = [];
+  const el = await mountView(EventsView, "events", (name, input) => {
+    if (name === "events.catalog") return Promise.resolve({ items: [] });
+    const cursor = (input as { cursor?: unknown }).cursor;
+    cursors.push(cursor);
+    if (!cursor) return Promise.resolve({ items: [], cursor: "3" });
+    if (cursors.length === 2) return Promise.reject(new Error("temporary failure"));
+    return Promise.resolve({ items: [{ ...evItem(2, "Older visible"), occurredAt: "2026-12-19T10:00:00Z" }] });
+  });
+  assert.doesNotMatch(el.textContent, /Hidden/);
+  await actClick(el, "Load more");
+  assert.match(el.textContent, /Could not load more events/);
+  await actClick(el, "Load more");
+  assert.match(el.textContent, /Older visible/);
+  assert.deepEqual(cursors, [undefined, "3", "3"]);
+  assert.ok(![...el.querySelectorAll("button")].some((button) => button.textContent === "Load more"));
 });
 void test("HomeView falls back to legacy summary when event log is empty on upgraded graph", async () => {
   location.hash = "#?tab=changes";
@@ -237,4 +300,65 @@ void test("HomeView falls back to legacy summary when event log is empty on upgr
   const homeEl = await mountView(HomeView, "home", emptyInvoke);
   assert.ok(homeEl.textContent.includes("Legacy ADR"));
   location.hash = "";
+});
+
+async function seedFillHistory(kernel: ReturnType<typeof makeKernel>, host: ReturnType<typeof makeHost>) {
+  const scope = { graphId: "fill-events", subject: "alice", revision: "1" };
+  const actor = { kind: "user" as const, id: "alice", name: "Alice" };
+  const audit = {
+    actor,
+    via: "web" as const,
+    effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } },
+  };
+  const base = { workspaceId: scope.graphId, occurredAt: "2026-12-23T10:00:00Z" };
+  await kernel.use(graphStorage, (store) =>
+    store.transaction(scope, host.current().signal, async (tx) => {
+      await tx.record("fill-history", "ok", [
+        {
+          ...base,
+          id: "chunk",
+          topic: "fill.chunk.completed",
+          entityId: "run",
+          payload: { runId: "run", processed: 3, total: 5 },
+          audit: { ...audit, causedBy: { eventId: "complete", actor, via: "web" } },
+        },
+        {
+          ...base,
+          id: "complete",
+          topic: "operation.receipt",
+          payload: { operation: "fill.run", outcome: "committed" },
+          audit,
+        },
+      ]);
+    }),
+  );
+}
+
+void test("memory events attach fill progress to the receipt before filtering", async () => {
+  const host = makeHost("fill-events");
+  const kernel = makeKernel(host);
+  await kernel.start();
+  try {
+    await seedFillHistory(kernel, host);
+    const list = (input: object) =>
+      kernel.use(
+        operations,
+        (ops) => ops.invoke("events.list", input) as Promise<{ items: Array<{ id: string; progress?: unknown }> }>,
+      );
+    assert.deepEqual(
+      (await list({})).items.map(({ id }) => id),
+      ["complete"],
+    );
+    assert.deepEqual((await list({ runId: "run", outcome: "success" })).items[0]?.progress, {
+      runId: "run",
+      processed: 3,
+      total: 5,
+    });
+    assert.deepEqual(
+      (await list({ category: "technical" })).items.map(({ id }) => id),
+      ["chunk"],
+    );
+  } finally {
+    await kernel.stop();
+  }
 });

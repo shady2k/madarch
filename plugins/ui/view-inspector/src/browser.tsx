@@ -12,13 +12,14 @@ import { t } from "./messages.ts";
 
 function InspectorHeader(p: {
   readonly context: UiComponentContext;
+  readonly title: string;
   readonly onReset: () => void;
   readonly onClose: () => void;
 }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="text-small font-semibold text-ink">{t("columns")}</span>
+      <span className="text-small font-semibold text-ink">{p.title}</span>
       <div className="flex items-center gap-1">
         <Button type="button" variant="ghost" size="sm" data-testid="inspector-reset" onClick={p.onReset}>
           {t("reset")}
@@ -61,21 +62,17 @@ function ColumnList(p: {
   );
 }
 
-export default function ViewInspectorComponent({
+function InspectorColumns({
   context,
-  props,
-}: UiReactComponentProps<UiViewInspectorProps>): ReactElement {
-  const raw = (props ?? context.props) as UiViewInspectorProps;
+  raw,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewInspectorProps;
+}) {
   const [query, setQuery] = useState("");
   const Input = context.component<UiInputProps>("ui.input");
-  const ViewOptions = context.component<UiViewOptionsProps>("ui.view-options");
   return (
-    <aside
-      aria-label={t("title")}
-      className="ui-view-inspector flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 md:w-[322px]"
-      data-testid="view-inspector"
-    >
-      <InspectorHeader context={context} onReset={raw.onReset} onClose={raw.onClose} />
+    <>
       <Input
         type="search"
         aria-label={t("search-fields")}
@@ -87,14 +84,41 @@ export default function ViewInspectorComponent({
         }}
       />
       <ColumnList context={context} raw={raw} needle={query.trim().toLowerCase()} />
-      <div className="border-t border-line pt-3">
-        <ViewOptions
-          display={raw.display}
-          density={raw.density}
-          onDisplayChange={raw.onDisplayChange}
-          onDensityChange={raw.onDensityChange}
-        />
-      </div>
+    </>
+  );
+}
+
+export default function ViewInspectorComponent({
+  context,
+  props,
+}: UiReactComponentProps<UiViewInspectorProps>): ReactElement {
+  const raw = (props ?? context.props) as UiViewInspectorProps;
+  const ViewOptions = context.component<UiViewOptionsProps>("ui.view-options");
+  const showColumns = raw.section !== "view";
+  const showView = raw.section !== "columns";
+  return (
+    <aside
+      aria-label={t("title")}
+      className="ui-view-inspector flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 md:w-[322px]"
+      data-testid="view-inspector"
+    >
+      <InspectorHeader
+        context={context}
+        title={t(showColumns ? "columns" : "title")}
+        onReset={raw.onReset}
+        onClose={raw.onClose}
+      />
+      {showColumns ? <InspectorColumns context={context} raw={raw} /> : null}
+      {showView ? (
+        <div className={showColumns ? "border-t border-line pt-3" : undefined}>
+          <ViewOptions
+            display={raw.display}
+            density={raw.density}
+            onDisplayChange={raw.onDisplayChange}
+            onDensityChange={raw.onDensityChange}
+          />
+        </div>
+      ) : null}
     </aside>
   );
 }

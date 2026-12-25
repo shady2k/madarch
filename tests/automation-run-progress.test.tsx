@@ -1,0 +1,122 @@
+import { expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
+import type { UiDependencyViewProps } from "../packages/contracts/ui/src/index.ts";
+import { RunProgress } from "../plugins/page/automations/src/run-progress.tsx";
+import type { RunProgressSnapshot } from "../plugins/page/automations/src/run-progress-model.ts";
+import { makeContext, repliesInvoke } from "./automations-workflow-harness.ts";
+
+const context = makeContext([], repliesInvoke({}));
+const plan = {
+  title: "Populate workspace",
+  sources: ["Source snapshot"],
+  selectedTypes: ["Architecture"],
+  nodes: [
+    {
+      id: "check-gap",
+      title: "Check missing links",
+      kind: "Architecture",
+      unit: "Services",
+      pluginId: "checker",
+      pluginName: "Link checker",
+      dependsOn: ["scan"],
+      reason: "gap",
+      status: "waiting",
+      counters: {},
+    },
+  ],
+} satisfies RunProgressSnapshot;
+
+const running = {
+  ...plan,
+  run: {
+    runId: "run-42",
+    status: "running",
+    ruleRevision: "r7",
+    initiator: "Operator",
+    trigger: "manual",
+    queuedAt: "2026-12-24T20:00:00Z",
+  },
+  usage: [
+    {
+      provider: "Example provider",
+      model: "Example model",
+      inputTokens: 0,
+      outputTokens: 4,
+      cacheReadTokens: null,
+      cacheWriteTokens: 0,
+      totalTokens: 4,
+    },
+  ],
+  logs: [{ id: "entry", at: "22:15", level: "info", source: "Link checker", message: "Input ready" }],
+} satisfies RunProgressSnapshot;
+
+const noop = () => undefined;
+
+function renderProgress(props: Parameters<typeof RunProgress>[0]): string {
+  return renderToStaticMarkup(
+    <UiRuntimeContext.Provider value={props.context}>
+      <RunProgress {...props} />
+    </UiRuntimeContext.Provider>,
+  );
+}
+
+test("shows the plan without completed-run actions or a fabricated run status", () => {
+  const html = renderProgress({ context: context, snapshot: plan, runsHref: "#/runs", onStart: noop });
+  expect(html).toContain("Check missing links");
+  expect(html).toContain("Source snapshot");
+  expect(html).toContain("All runs");
+  expect(html).not.toContain("Run again");
+  expect(html).not.toContain("Stop");
+});
+
+test("shows active metadata, all usage columns, missing and zero values, and expanded logs", () => {
+  const html = renderProgress({ context: context, snapshot: running, runsHref: "#/runs", onStop: noop });
+  for (const value of [
+    "run-42",
+    "Operator",
+    "r7",
+    "Source snapshot",
+    "Stop",
+    "Cache write",
+    "No data",
+    ">0<",
+    "Input ready",
+    "Copy log entry",
+    "group-focus-within:opacity-100",
+  ]) {
+    expect(html).toContain(value);
+  }
+  expect(html).toContain(new Date(running.run.queuedAt).toLocaleString("en", { timeZone: "Europe/Moscow" }));
+  expect(html).not.toContain("Token limit");
+  expect(html).not.toContain("<details");
+});
+
+test("shows terminal counters, restart and configured budget", () => {
+  const snapshot = {
+    ...running,
+    run: { ...running.run, status: "partial", error: "Dependency failed" },
+    budget: { maxTokens: 500 },
+    counters: { created: 2, updated: 1, deleted: 0, fresh: 4, skipped: 0, failed: 1 },
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context: context, snapshot: snapshot, runsHref: "#/runs", onRestart: noop });
+  for (const value of ["Run again", "Dependency failed", "500", "Created", "Up to date", "grid-cols-2"]) {
+    expect(html).toContain(value);
+  }
+  expect(html).not.toContain(">Stop<");
+});
+
+test("passes unchanged dependency data to the registered UI Kit component", () => {
+  const dependencyContext: typeof context = {
+    ...context,
+    hasReactComponent: (id) => id === "ui.dependency-view",
+    component: (id) => {
+      if (id !== "ui.dependency-view") return context.component(id);
+      return (props) => {
+        expect(props as UiDependencyViewProps).toEqual({ nodes: plan.nodes, defaultView: "responsive" });
+        return null;
+      };
+    },
+  };
+  renderProgress({ context: dependencyContext, snapshot: plan, runsHref: "#/runs" });
+});

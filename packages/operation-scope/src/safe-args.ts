@@ -1,0 +1,84 @@
+import type { SafeJson } from "@madarch/contract-audit";
+import type { OperationDispatch, OperationSchema } from "@madarch/contract-operations";
+import { redactAuditValue } from "./redact.ts";
+
+const object = (v: unknown): Record<string, unknown> | undefined =>
+  v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+const safeKey = (key: string) =>
+  !/password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant|headers?|raw[_-]?(?:body|webhook)/i.test(
+    key,
+  ) && !["__proto__", "constructor", "prototype"].includes(key);
+
+function objectFields(properties: unknown, value: unknown, depth: number) {
+  const declared = object(properties);
+  const fields = object(value);
+  if (!declared || !fields) return undefined;
+  return Object.fromEntries(
+    Object.entries(declared).flatMap(([key, field]) => {
+      if (!safeKey(key) || !Object.hasOwn(fields, key)) return [];
+      const item = project(field, fields[key], depth + 1);
+      return item === undefined ? [] : [[key, item]];
+    }),
+  );
+}
+function scalar(types: unknown[], value: unknown): SafeJson | undefined {
+  if (value === null) return types.includes("null") ? null : undefined;
+  if (types.includes("integer") && Number.isInteger(value)) return redactAuditValue(value);
+  const kind = typeof value;
+  return types.includes(kind) && ["string", "boolean", "number"].includes(kind) ? redactAuditValue(value) : undefined;
+}
+function alternatives(branches: unknown[], value: unknown, depth: number) {
+  const choices = branches.map((branch) => project(branch, value, depth + 1)).filter((item) => item !== undefined);
+  return choices.length === 1 ? choices[0] : undefined;
+}
+const schemaAt = (raw: unknown, depth: number) => (depth <= 24 ? object(raw) : undefined);
+function project(raw: unknown, value: unknown, depth = 0): SafeJson | undefined {
+  const schema = schemaAt(raw, depth);
+  if (!schema) return undefined;
+  if (Array.isArray(schema.anyOf)) return alternatives(schema.anyOf, value, depth);
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (value === null) return scalar(types, value);
+  if (types.includes("object")) return objectFields(schema.properties, value, depth);
+  return types.includes("array") ? projectArray(schema.items, value, depth) : scalar(types, value);
+}
+const projectArray = (items: unknown, value: unknown, depth: number) =>
+  Array.isArray(value) ? value.map((item) => project(items, item, depth + 1) ?? null) : undefined;
+const get = (value: unknown, key: string): unknown => {
+  const row = object(value);
+  return row && Object.hasOwn(row, key) ? row[key] : undefined;
+};
+const stringList = (raw: unknown) => Array.isArray(raw) && raw.every((v) => typeof v === "string");
+const validField = (field: OperationDispatch["fields"][number], raw: unknown) =>
+  field.type === "entity-kinds" || field.type === "choice-list"
+    ? stringList(raw)
+    : field.type === "number"
+      ? typeof raw === "number" && Number.isFinite(raw)
+      : typeof raw === "string";
+function set(out: Record<string, SafeJson>, path: readonly string[], raw: SafeJson) {
+  const last = path.at(-1);
+  if (last === undefined) return;
+  let target = out;
+  for (const key of path.slice(0, -1)) {
+    const child = object(target[key]);
+    target = (child ?? (target[key] = {})) as Record<string, SafeJson>;
+  }
+  target[last] = raw;
+}
+function fromDispatch(dispatch: OperationDispatch | undefined, value: unknown): SafeJson {
+  const out: Record<string, SafeJson> = {};
+  for (const field of dispatch?.fields ?? []) {
+    const { path } = field;
+    if (!path.every(safeKey)) continue;
+    const raw = path.reduce(get, value);
+    if (validField(field, raw)) set(out, path, redactAuditValue(raw));
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+export function safeArgsFrom(
+  schema: OperationSchema,
+  dispatch: OperationDispatch | undefined,
+  value: unknown,
+): SafeJson {
+  return "parse" in schema ? fromDispatch(dispatch, value) : (project(schema, value) ?? null);
+}

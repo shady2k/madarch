@@ -17,8 +17,11 @@ import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
+import DropdownMenuPlugin from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import TooltipPlugin from "../plugins/ui/tooltip/src/browser.tsx";
 import ShellPlugin from "../plugins/ui/shell/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
@@ -76,7 +79,10 @@ const WIDGETS = Object.entries({
   "ui.space-switcher": SpaceSwitcherPlugin,
   "nav.sidebar": SidebarPlugin,
   "ui.sheet": SheetPlugin,
+  "ui.dropdown-menu": DropdownMenuPlugin,
+  "ui.tooltip": TooltipPlugin,
   "ui.tabs": TabsPlugin,
+  "ui.plugin-directory": PluginDirectory,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
   "ui.form": FormPlugin,
@@ -213,7 +219,8 @@ void test("catalog lists types without a permanent detail column on desktop and 
       await SharedReact.act(() => {
         aboutBtn.click();
       });
-      assert.ok(document.querySelector('[role="dialog"] a[href="#glossary"]'));
+      assert.ok(document.querySelector('[data-testid="catalog-type-page"]'));
+      assert.equal(document.querySelector('[role="dialog"]'), null);
     } finally {
       restore();
       await view.stop();

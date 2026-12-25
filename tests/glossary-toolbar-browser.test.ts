@@ -174,8 +174,8 @@ async function assertTermCodeOnOneLine(page: CdpPage): Promise<void> {
 
 async function verifySettingsDeeplink(page: CdpPage, url: string): Promise<void> {
   await page.navigate(`${url}/#settings`);
-  await page.waitFor(`document.querySelector('[data-active-tab="personal"]') !== null`);
-  await page.evalJs(`location.hash = "#settings?tab=admin"; void 0`);
+  await page.waitFor(`document.querySelector('[data-settings-section="interface"]') !== null`);
+  await page.evalJs(`location.hash = "#settings?section=catalogs"; void 0`);
   await page.waitFor(`document.querySelector(".pref-side button:disabled") !== null`);
   const reason = await page.evalJs<{ hint: number; button: number }>(`(() => {
     const button = document.querySelector(".pref-side button:disabled");

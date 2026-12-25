@@ -1,5 +1,20 @@
 import { locales, t } from "./messages.ts";
 
+const verifiableTargets = [
+  "requirement",
+  "use-case",
+  "rule",
+  "statement",
+  "adr",
+  "task",
+  "milestone",
+  "component",
+  "contract",
+  "api-operation",
+  "service",
+  "module",
+] as const;
+
 export const schema = {
   prefix: "acceptance-criterion",
   catalogId: "istqb.acceptance-criterion",
@@ -25,5 +40,11 @@ export const schema = {
   relations: {
     out: ["verifies"],
     in: ["verifies"],
+    required: {
+      verifies: { target: verifiableTargets, count: 1 },
+    },
+    endpoints: {
+      verifies: [["acceptance-criterion"], [...verifiableTargets]],
+    },
   },
 } as const;
