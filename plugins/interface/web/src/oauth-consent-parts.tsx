@@ -1,5 +1,11 @@
 import { useState, type ReactElement } from "react";
-import type { UiButtonProps, UiComponentContext, UiFormProps, UiInputProps } from "@madarch/contract-ui";
+import type {
+  UiButtonProps,
+  UiComponentContext,
+  UiFormActionsProps,
+  UiFormProps,
+  UiInputProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export interface OAuthConsentData {
@@ -68,12 +74,15 @@ export function LoginForm({
   context,
   busy,
   onLogin,
+  owner = false,
 }: {
   readonly context: UiComponentContext;
   readonly busy: boolean;
+  readonly owner?: boolean;
   readonly onLogin?: ((code: string) => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Input = context.component<UiInputProps>("ui.input");
   const Button = context.component<UiButtonProps>("ui.button");
   const [code, setCode] = useState("");
@@ -83,19 +92,21 @@ export function LoginForm({
   };
   return (
     <Form onSubmit={submit}>
-      <p className="m-0 text-small text-secondary">{t("oauth-login-lead")}</p>
       <Input
+        type={owner ? "password" : "text"}
         value={code}
         onChange={(event) => {
           setCode(event.target.value);
         }}
-        aria-label={t("oauth-login-code")}
-        placeholder={t("oauth-login-code")}
+        aria-label={t(owner ? "owner-login-secret" : "oauth-login-code")}
+        placeholder={t(owner ? "owner-login-secret" : "oauth-login-code")}
         autoComplete="off"
       />
-      <Button type="submit" disabled={busy || !code.trim()}>
-        {busy ? t("loading") : t("oauth-login-submit")}
-      </Button>
+      <Actions>
+        <Button type="submit" disabled={busy || !code.trim()}>
+          {busy ? t("loading") : t("oauth-login-submit")}
+        </Button>
+      </Actions>
     </Form>
   );
 }

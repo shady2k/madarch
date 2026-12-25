@@ -1,7 +1,14 @@
 import { t } from "./messages.ts";
-import { useState, type ReactElement } from "react";
-import type { UiBadgeProps, UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
-import { extractProvenance, lookupGlossaryTerm, shortCommit } from "./provenance.ts";
+import { Fragment, useState, type ReactElement } from "react";
+import type { UiButtonProps, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  extractProvenance,
+  extractProvenanceParts,
+  formatVerifiedAt,
+  lookupGlossaryTerm,
+  shortCommit,
+  type ProvenancePart,
+} from "./provenance.ts";
 
 function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: string) {
   const [open, setOpen] = useState(false);
@@ -17,7 +24,7 @@ function useGlossaryState(ctx: UiComponentContext, term: string, initialDef?: st
       setDefinition(def);
     });
   };
-  return { open, definition: definition || t("unknown"), show };
+  return { open, definition: definition || t("unknown-value"), show };
 }
 
 function makeGlossaryHandlers(open: boolean, show: (next: boolean) => void) {
@@ -82,36 +89,60 @@ function GlossaryControl({
 }
 
 function provenanceLabel(value: string): string {
-  return value || t("unknown");
+  return value || t("unknown-value");
+}
+
+function provenanceParts(info: ReturnType<typeof extractProvenance>): readonly ProvenancePart[] {
+  return [
+    { label: `${t("source")} ${provenanceLabel(info.source)}`, hint: provenanceLabel(info.source) },
+    { label: `${t("commit")} ${provenanceLabel(shortCommit(info.commit))}`, hint: provenanceLabel(info.commit) },
+    {
+      label: `${t("verified")} ${provenanceLabel(formatVerifiedAt(info.verifiedAt))}`,
+      hint: provenanceLabel(info.verifiedAt),
+    },
+  ];
+}
+
+function renderPart(context: UiComponentContext, part: ProvenancePart): ReactElement {
+  const title = part.hint ?? part.label;
+  if (part.href !== undefined) {
+    const Link = context.component<UiButtonProps>("ui.button");
+    return (
+      <Link
+        href={part.href}
+        variant="link"
+        size="content"
+        className="min-w-0 truncate rounded-[var(--radius-row)] focus-visible:outline-2"
+        title={title}
+      >
+        {part.label}
+      </Link>
+    );
+  }
+  return (
+    <span className="min-w-0 truncate" title={title}>
+      {part.label}
+    </span>
+  );
 }
 
 export default function ProvenanceBadgeComponent({ context }: UiReactComponentProps): ReactElement {
   const info = extractProvenance(context);
-  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const parts = extractProvenanceParts(context) ?? provenanceParts(info);
   return (
     <span
-      className="ui-provenance-badge provenance-line inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-1.5 text-meta text-muted"
+      data-testid="provenance-chip"
+      className="ui-provenance-badge provenance-line inline-flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 text-meta text-muted"
       data-freshness={info.freshness}
       data-commit={info.commit}
       data-verified-at={info.verifiedAt}
     >
-      <span className="inline-flex flex-wrap items-center gap-1">
-        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.source)}>
-          <span>
-            {t("source")} {provenanceLabel(info.source)}
-          </span>
-        </Badge>
-        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.commit)}>
-          <span>
-            {t("commit")} {provenanceLabel(shortCommit(info.commit))}
-          </span>
-        </Badge>
-        <Badge variant="outline" className="ui-provenance-chip" title={provenanceLabel(info.verifiedAt)}>
-          <span>
-            {t("verified")} {provenanceLabel(info.verifiedAt)}
-          </span>
-        </Badge>
-      </span>
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index === 0 ? null : <span aria-hidden="true">·</span>}
+          {renderPart(context, part)}
+        </Fragment>
+      ))}
       {info.term ? (
         <GlossaryControl
           ctx={context}

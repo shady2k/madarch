@@ -12,7 +12,10 @@
   "madarch": {
     "id": "bounded-context",
     "requires": [
-      "graph"
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
     ]
   }
 }

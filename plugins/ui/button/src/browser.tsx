@@ -1,7 +1,17 @@
-import { useId, type AnchorHTMLAttributes, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type AnchorHTMLAttributes,
+  type ButtonHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   type UiButtonProps,
   type UiButtonSize,
+  type UiIconProps,
+  type UiInputProps,
   type UiButtonVariant,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
@@ -9,9 +19,13 @@ import { buildButtonClassName, isCurrentAria } from "./styles.ts";
 
 function stripCustomProps(raw: UiButtonProps) {
   const {
+    copyValue: _copy,
     variant: _v,
     size: _s,
     fit: _f,
+    icon: _icon,
+    iconTone: _iconTone,
+    trailing: _trailing,
     disabled: _d,
     disabledReason: _dr,
     className: _c,
@@ -25,7 +39,7 @@ function stripCustomProps(raw: UiButtonProps) {
     ref: _ref,
     ...rest
   } = raw;
-  void [_v, _s, _f, _d, _dr, _c, _t, _ad, _href, _ref];
+  void [_copy, _v, _s, _f, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
   return { children, type, target, rel, rest };
 }
 
@@ -71,8 +85,14 @@ function sharedAttrs(state: ButtonState) {
   };
 }
 
-function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButtonProps): ReactElement {
+function renderControl(
+  context: UiReactComponentProps<UiButtonProps>["context"],
+  state: ButtonState,
+  stripped: StrippedProps,
+  raw: UiButtonProps,
+): ReactElement {
   const shared = sharedAttrs(state);
+  const content = renderButtonChildren(context, raw, stripped.children);
   if (raw.href !== undefined) {
     return (
       <a
@@ -85,7 +105,7 @@ function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButto
         {...(state.disabled ? { tabIndex: -1 } : {})}
         {...shared}
       >
-        {stripped.children as ReactNode}
+        {content}
       </a>
     );
   }
@@ -97,19 +117,102 @@ function renderControl(state: ButtonState, stripped: StrippedProps, raw: UiButto
       {...(stripped.rest as Omit<ButtonHTMLAttributes<HTMLButtonElement>, "disabled">)}
       {...shared}
     >
-      {stripped.children as ReactNode}
+      {content}
     </button>
+  );
+}
+
+function renderButtonChildren(
+  context: UiReactComponentProps<UiButtonProps>["context"],
+  raw: UiButtonProps,
+  children: unknown,
+): ReactNode {
+  if (raw.icon === undefined) return children as ReactNode;
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const iconClass = raw.iconTone === "default" ? "shrink-0" : "shrink-0 text-muted";
+  return (
+    <>
+      <Icon name={raw.icon} size={16} className={iconClass} />
+      <span className="min-w-0 flex-1 truncate">{children as ReactNode}</span>
+      {raw.trailing as ReactNode}
+    </>
+  );
+}
+
+async function writeClipboard(value: string, field: HTMLInputElement | null): Promise<boolean> {
+  const clipboard = (navigator as { readonly clipboard?: Clipboard }).clipboard;
+  if (clipboard) {
+    try {
+      await clipboard.writeText(value);
+      return true;
+    } catch {
+      // Plain HTTP or denied Clipboard API: try selection-based copy.
+    }
+  }
+  return field !== null && copySelection(field);
+}
+
+function copySelection(field: HTMLInputElement): boolean {
+  const focused = document.activeElement;
+  const legacy: { execCommand?: (command: "copy") => boolean } = document;
+  try {
+    field.select();
+    return legacy.execCommand?.("copy") ?? false;
+  } catch {
+    return false;
+  } finally {
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }
+}
+
+function CopyButton({
+  context,
+  raw,
+}: {
+  readonly context: UiReactComponentProps<UiButtonProps>["context"];
+  readonly raw: UiButtonProps & { readonly copyValue: string };
+}): ReactElement {
+  const reasonId = useId();
+  const [copied, setCopied] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  const Icon = context.component<UiIconProps>("ui.icon");
+  const glyph = <Icon name={copied === raw.copyValue ? "check" : "copy"} size={12} />;
+  const children =
+    raw.children === undefined ? (
+      glyph
+    ) : (
+      <>
+        {glyph}
+        <span>{raw.children as ReactNode}</span>
+      </>
+    );
+  const props = {
+    ...raw,
+    children,
+    onClick: () => {
+      void writeClipboard(raw.copyValue, field.current).then((ok) => {
+        setCopied(ok ? raw.copyValue : undefined);
+      });
+    },
+  };
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <>
+      {renderControl(context, resolveState(props, reasonId), stripCustomProps(props), props)}
+      <Input ref={field} className="sr-only" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
+    </>
   );
 }
 
 export default function ButtonPlugin({ context, props }: UiReactComponentProps<UiButtonProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiButtonProps;
   const reasonId = useId();
+  if (raw.copyValue !== undefined) return <CopyButton context={context} raw={{ ...raw, copyValue: raw.copyValue }} />;
   const state = resolveState(raw, reasonId);
   const stripped = stripCustomProps(raw);
   return (
     <>
-      {renderControl(state, stripped, raw)}
+      {renderControl(context, state, stripped, raw)}
       {state.reason !== "" ? (
         <span id={reasonId} className={state.iconOnly ? "ui-visually-hidden" : "text-small text-muted"}>
           {state.reason}
