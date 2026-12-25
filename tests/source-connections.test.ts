@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, parse } from "node:path";
 import { test } from "node:test";
 import { callApp, withAppServer } from "../test-support/app-server.ts";
 
@@ -20,6 +20,35 @@ async function checkDeniedConnection(origin: string, location: string) {
 }
 
 type Invoke = (name: string, data?: unknown) => Promise<{ status: number; output: unknown }>;
+
+async function checkUnrestrictedFolderListing(invoke: Invoke, folder: string) {
+  const home = realpathSync(homedir());
+  const initial = await invoke("connections.folders", {});
+  assert.equal(initial.status, 0, JSON.stringify(initial.output));
+  assert.equal((initial.output as { path: string }).path, home);
+  assert.equal((initial.output as { parent: string | null }).parent, home === parse(home).root ? null : dirname(home));
+  assert.deepEqual((initial.output as { roots: string[] }).roots, []);
+  const canonicalFolder = realpathSync(folder);
+  const listed = await invoke("connections.folders", { path: folder });
+  assert.equal(listed.status, 0, JSON.stringify(listed.output));
+  assert.equal((listed.output as { path: string }).path, canonicalFolder);
+  assert.equal((listed.output as { parent: string | null }).parent, dirname(canonicalFolder));
+  assert.deepEqual(
+    (listed.output as { items: { name: string; path: string }[] }).items.map((item) => item.name),
+    ["nested"],
+  );
+  const root = parse(canonicalFolder).root;
+  const rootListing = await invoke("connections.folders", { path: root });
+  assert.equal(rootListing.status, 0, JSON.stringify(rootListing.output));
+  assert.equal((rootListing.output as { path: string }).path, root);
+  assert.equal((rootListing.output as { parent: string | null }).parent, null);
+  const missing = await invoke("connections.folders", { path: join(folder, "missing") });
+  assert.equal(missing.status, 1);
+  assert.equal((missing.output as { code: string }).code, "source_location_unavailable");
+  const relative = await invoke("connections.folders", { path: "relative/path" });
+  assert.equal(relative.status, 1);
+  assert.equal((relative.output as { code: string }).code, "source_absolute_path_required");
+}
 
 async function checkFolderListing(invoke: Invoke, root: string) {
   const listed = await invoke("connections.folders", { path: root });
@@ -67,6 +96,39 @@ async function checkConnections(origin: string, root: string, repo: string, sha:
   assert.equal((await invoke("connections.remove", { id: source.id })).status, 0);
   assert.equal((await invoke("fill.run", payload)).status, 1);
 }
+
+void test(
+  "real server lists folders without configured roots and keeps configured roots strict",
+  { timeout: 90_000 },
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), "madarch-folders-unrestricted-"));
+    mkdirSync(join(folder, "nested"));
+    try {
+      const id = "source-folders-unrestricted";
+      const access = JSON.stringify({
+        principal: { id: "fixture" },
+        workspaceId: id,
+        revision: "1",
+        permissions: ["workspace.read", "workspace.write"],
+      });
+      await withAppServer(
+        {
+          MADARCH_GRAPH: "memory",
+          MADARCH_HOST_ACCESS: access,
+          MADARCH_SOURCE_LOCAL_ROOTS: "",
+          MADARCH_FILL_DISABLED: "agent",
+        },
+        async ({ origin }) => {
+          const invoke = (name: string, data: unknown = {}) => callApp(origin, ["invoke", name, JSON.stringify(data)]);
+          await checkUnrestrictedFolderListing(invoke, folder);
+        },
+        { compiled: process.env.MADARCH_SOURCE_TEST_COMPILED === "1", workspace: { id, plugins: ["graph"] } },
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
 
 void test(
   "real server requires a workspace source, detects Git, and checks access again for fill",
