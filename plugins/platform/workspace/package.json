@@ -12,6 +12,12 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "workspace"
+    "id": "workspace",
+    "provides": [
+      {
+        "name": "operations.provider.workspace",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

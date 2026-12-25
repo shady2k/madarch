@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -44,15 +45,15 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
       createMemoryGraphStorage(),
       createGraph(),
       ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
-      "system.entity.milestone": { read: [graph.name], provide: [entityMilestone.name] },
-      "system.entity.block": { read: [graph.name], provide: [entityBlock.name] },
-      "system.entity.statement": { read: [graph.name], provide: [entityStatement.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
+      "system.entity.block": { read: [graph], provide: [entityBlock] },
+      "system.entity.statement": { read: [graph], provide: [entityStatement] },
     },
   });
   await kernel.start();
@@ -149,6 +150,12 @@ test("block.list-by-owner distinguishes missing owner from empty owner", async (
       owner: { entityKind: "milestone", id: emptyMs.value.entity.id },
     });
     expect(res).toEqual({ items: [], blocks: [] });
+    await expectRejects(
+      call("block.list-by-owner", {
+        owner: { entityKind: "milestone", id: emptyMs.value.entity.id, unexpected: true },
+      }),
+      /Invalid input/,
+    );
   } finally {
     await kernel.stop();
   }

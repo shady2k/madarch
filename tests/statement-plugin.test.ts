@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { seedWikiStatements } from "./statement-seed.ts";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -62,16 +64,22 @@ async function boot() {
     prefix: token.name.slice(7),
   }));
   const storage = sourceStorage(workspace);
-  const registry = createOperations({ host, providers });
-  const plugins = [storage, createGraph(), createEntityStatement(opts), createEntityFile(opts), registry];
+  const registry = createOperations({ host, providers, validator: createContractValidator() });
+  const entities = [createEntityStatement(opts), createEntityFile(opts)];
+  const plugins = [storage, createGraph(), ...entities, registry];
   const grants = {
-    "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-    "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-    "system.entity.statement": { read: [graph.name], provide: [entityStatement.name] },
-    "system.entity.file": { read: [graph.name], provide: [entityFile.name] },
-    operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+    "graph-storage-memory": { read: [], provide: [graphStorage] },
+    "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+    ...Object.fromEntries(
+      entities.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+    ),
+    operations: { read: providers.map(({ token }) => token), provide: [operations] },
   };
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins,
+    grants,
+  });
   await kernel.start();
   const invoke = <T>(name: string, input: unknown): Promise<T> =>
     kernel.use(operations, (o) => o.invoke(name, input)) as Promise<T>;
@@ -219,6 +227,7 @@ void test("seeds real Git anchors without accepting any proposals; replay does n
   const files = [source, "file-control", "file-gate"] as const;
   const ids = await seedWikiStatements(call, files);
   const read = () => invoke<{ items: Detail[] }>("statement.page", { page: "home", section: "kernel", language: "ru" });
+  await assert.rejects(invoke("statement.page", { page: "home", unexpected: true }), /Invalid input/);
   const before = await read();
   assert.deepEqual(
     before.items.map(({ entity }) => entity.id),

@@ -1,16 +1,25 @@
+import { unpackCreate } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { checkExternalKey } from "./external-key.ts";
-import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import {
+  createSchema,
+  emptySchema,
+  idSchema,
+  searchSchema,
+  updateSchema,
+  listTasksSchema,
+} from "./input.operation-schemas.ts";
 import { buildTaskSummary, listTasks, searchTasks } from "./query.ts";
-import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, listTasksSchema, patchTask } from "./spec.ts";
-import type { TaskEntity, TaskListInput } from "./spec.ts";
+import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, normalizeTaskList, patchTask } from "./spec.ts";
+import type { TaskEntity } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function schemaOp(): OperationSpec {
   return {
     name: "task.schema",
     description: "Return task entity type descriptor, allowed fields, enums, and relation rules",
+    locales: { en: { title: "Task schema" }, ru: { title: "Схема задачи" } },
     permission: "task.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -21,6 +30,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.get",
     description: "Get one task entity with outgoing and incoming graph relations",
+    locales: { en: { title: "Read task" }, ru: { title: "Чтение задачи" } },
     permission: "task.read",
     inputSchema: idSchema,
     mode: "read",
@@ -42,11 +52,13 @@ function listOp(rt: EntityRuntime): OperationSpec {
     name: "task.list",
     description:
       "List tasks filtered by fields, tag, or outgoing relation (relatedTo and relationType, partOf, or milestone)",
+    locales: { en: { title: "List tasks" }, ru: { title: "Список задач" } },
     permission: "task.read",
     inputSchema: listTasksSchema,
     inputExample: { partOf: "milestone-id", limit: 20, offset: 0 },
     mode: "read",
     collection: {
+      enumFields: ["status", "priority"],
       schemaOperation: "task.schema",
       titleField: "title",
       idPrefix: TASK_TYPE_RULE.createIdPrefix,
@@ -66,19 +78,24 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
       fields: { summary: "markdown" },
     },
-    handler: (raw, ctx) => listTasks(rt, ctx, raw as TaskListInput),
+    validate: (raw) => {
+      normalizeTaskList(raw);
+      return true;
+    },
+    handler: (raw, ctx) => listTasks(rt, ctx, normalizeTaskList(raw)),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.search",
     description: "Search tasks by case-insensitive substring match",
+    locales: { en: { title: "Search tasks" }, ru: { title: "Поиск задач" } },
     permission: "task.read",
     inputSchema: searchSchema,
     mode: "read",
     handler: async (raw, ctx) => {
-      const { query, limit } = raw as { query: string; limit: number };
-      return searchTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, query, limit);
+      const { query, limit } = raw as { query: string; limit?: number };
+      return searchTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, query, limit ?? 50);
     },
   };
 }
@@ -86,6 +103,7 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.summary",
     description: "Summarize Tasks counts and active relations touching them",
+    locales: { en: { title: "Task summary" }, ru: { title: "Сводка задач" } },
     permission: "task.read",
     inputSchema: emptySchema,
     mode: "read",
@@ -97,11 +115,12 @@ function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.create",
     description: "Create a new task entity in the current graph",
+    locales: { en: { title: "Create task" }, ru: { title: "Создание задачи" } },
     permission: "task.write",
     inputSchema: createSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const input = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+      const input = unpackCreate(raw);
       checkedScope(rt, ctx);
       const entity = createTask(input.data, input.id, ctx.principal.id, rt.now());
       const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
@@ -116,6 +135,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.update",
     description: "Update fields of an existing task entity while preserving identity and history",
+    locales: { en: { title: "Update task" }, ru: { title: "Изменение задачи" } },
     permission: "task.write",
     inputSchema: updateSchema,
     mode: "write",

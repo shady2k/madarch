@@ -93,6 +93,7 @@ export interface AiToolGateway {
 type RunBase = { readonly runId: string; readonly goal: string; readonly tools: readonly AiTool[] };
 export type AiOpenInput = RunBase &
   Opt<{
+    sessionId: string;
     automationId: string;
     context: Rec;
     budget: Partial<AiBudget>;
@@ -111,6 +112,7 @@ export interface AiSession extends AiProviderSession {
 }
 export interface Ai {
   open(input: AiOpenInput, signal: AbortSignal): Promise<AiSession>;
+  isAvailable?(workspaceId: string, signal: AbortSignal): Promise<boolean>;
 }
 export type AiProviderOpenInput = RunBase & { readonly profileId: string; readonly context: Rec } & Opt<{
     budget: AiBudget;

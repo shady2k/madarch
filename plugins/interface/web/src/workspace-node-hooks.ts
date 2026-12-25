@@ -1,3 +1,4 @@
+import { subscribeEvent } from "./event-client.ts";
 import { useEffect, useState } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
@@ -13,6 +14,8 @@ function pickDefined<T extends object>(source: T, keys: readonly (keyof T)[]): R
 }
 
 const ROOT_OPT_KEYS = [
+  "navigation",
+  "objectRouteAvailable",
   "activeTarget",
   "activeTab",
   "tabState",
@@ -24,6 +27,8 @@ const ROOT_OPT_KEYS = [
 ] as const;
 
 const EXT_CTX_KEYS = [
+  "navigation",
+  "objectRouteAvailable",
   "activeTarget",
   "activeTab",
   "tabState",
@@ -43,6 +48,8 @@ type RootExtra = {
   readonly activeTab?: UiComponentContext["activeTab"] | undefined;
   readonly tabState?: UiComponentContext["tabState"] | undefined;
   readonly setTabState?: UiComponentContext["setTabState"] | undefined;
+  readonly navigation?: UiComponentContext["navigation"];
+  readonly objectRouteAvailable?: boolean | undefined;
   readonly pages: NonNullable<UiComponentContext["pages"]>;
   readonly reload: () => void;
   readonly setPageTitle?: UiComponentContext["setPageTitle"] | undefined;
@@ -66,9 +73,11 @@ export function buildRootContext(
     operations: ops.operations,
     invoke,
     signal: ops.signal,
+    subscribeEvent,
     renderBlock: slots.renderBlock,
     renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, base),
     component: slots.component,
+    hasReactComponent: (id) => slots.components.get(id)?.framework === "react",
     ...base,
   };
 }
@@ -88,6 +97,7 @@ export function buildNodeContext(
     operations: env.operations,
     invoke: env.invoke,
     signal: env.signal,
+    subscribeEvent,
     renderBlock: env.renderBlock,
     renderComponent: (child, sig) => renderNode(child, env, sig ?? env.signal, depth + 1, next),
     component: env.component,

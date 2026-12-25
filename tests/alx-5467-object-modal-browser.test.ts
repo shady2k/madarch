@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
+
+async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
+  const pt = await page.evalJs<{ x: number; y: number } | null>(`(async () => {
+    const el = ${selectorJs};
+    if (!el) return null;
+    el.scrollIntoView({ block: "center" });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
+  })()`);
+  assert.ok(pt, `clickable element not found: ${selectorJs}`);
+  await page.clickPoint(pt.x, pt.y);
+}
+
+const buttonByText = (text: string) =>
+  `[...document.querySelectorAll("button, a.ui-button")].find((b) => (b.textContent || "").trim() === ${JSON.stringify(text)})`;
+
+async function openEditor(page: CdpPage): Promise<void> {
+  await clickCenter(page, buttonByText("Edit"));
+  await page.waitFor(`Boolean(document.querySelector("[role='dialog']"))`);
+}
+
+async function assertModalLayout(page: CdpPage): Promise<void> {
+  const opened = await page.evalJs<{
+    title: string;
+    width: number;
+    cardVisible: boolean;
+    hasStatement: boolean;
+    buttonTexts: string[];
+  }>(`(() => {
+    const dialog = document.querySelector("[role='dialog']");
+    const card = document.querySelector("[data-region='properties']");
+    return {
+      title: dialog.textContent || "",
+      width: dialog.getBoundingClientRect().width,
+      cardVisible: Boolean(card && card.getBoundingClientRect().height > 0),
+      hasStatement: [...dialog.querySelectorAll("label")].some((l) => (l.textContent || "").includes("Statement")),
+      buttonTexts: [...dialog.querySelectorAll("button")].map((b) => (b.textContent || "").trim()),
+    };
+  })()`);
+  assert.ok(opened.title.includes("Edit object"), opened.title);
+  assert.ok(opened.width >= 420 && opened.width <= 760, `dialog width ${String(opened.width)}`);
+  assert.equal(opened.cardVisible, true, "card stays rendered behind the modal");
+  assert.equal(opened.hasStatement, true, "edit fields render inside the modal");
+  assert.ok(opened.buttonTexts.includes("Save changes"), opened.buttonTexts.join(","));
+}
+
+async function editStatement(page: CdpPage): Promise<void> {
+  await clickCenter(page, buttonByText("Edit"));
+  await page.waitFor(`Boolean(document.querySelector("[role='dialog'] input"))`);
+  const changed = await page.evalJs<boolean>(`(() => {
+    const dialog = document.querySelector("[role='dialog']");
+    const labels = [...dialog.querySelectorAll("label")];
+    const label = labels.find((l) => (l.textContent || "").includes("Statement"));
+    const input = label?.querySelector("input");
+    if (!input) return false;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Updated in modal");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  assert.equal(changed, true, "statement input found in modal");
+  await clickCenter(page, buttonByText("Save changes"));
+  await page.waitFor(`!document.querySelector("[role='dialog']")`);
+  await page.waitFor(`document.body.textContent.includes("Updated in modal")`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='properties']"))`), true);
+}
+
+async function assertAboutTypePage(page: CdpPage): Promise<void> {
+  await clickCenter(page, buttonByText("About type"));
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="catalog-type-page"]'))`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog']"))`), false);
+  assert.equal(await page.evalJs(`location.hash.includes("type=requirement.list")`), true);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`), true);
+}
+
+void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type page", { timeout: 45_000 }, async () => {
+  const server = await startMemoryWebServer();
+  const page = await launchCdpPage();
+  try {
+    await server.invoke("workspace.create", {
+      name: "Object modal",
+      template: "product-management",
+      contentLanguage: "en",
+    });
+    const created = await server.invoke("requirement.create", {
+      requestId: "req-modal-1",
+      identifier: "REQ-MODAL",
+      statement: "Original statement",
+      type: "functional",
+      priority: "must",
+      status: "draft",
+    });
+    const entity = (created.value as { readonly entity?: { readonly id?: string } }).entity ?? {};
+    assert.ok(entity.id, "created requirement must have an id");
+    await page.navigate(
+      `${server.url}/?testLanguage=en#object/${encodeURIComponent("doc.requirement")}/${encodeURIComponent(entity.id)}`,
+    );
+    await page.waitFor(`Boolean(document.querySelector("[data-region='properties']"))`);
+    await page.waitFor(`document.body.textContent.includes("Original statement")`);
+    await openEditor(page);
+    await assertModalLayout(page);
+    await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label='Close']")`);
+    await page.waitFor(`!document.querySelector("[role='dialog']")`);
+    assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='properties']"))`), true);
+    await editStatement(page);
+    await assertAboutTypePage(page);
+  } finally {
+    await page.close();
+    await server.stop();
+  }
+});

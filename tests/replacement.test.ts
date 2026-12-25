@@ -15,7 +15,7 @@ function product(prefix: string, offset = 0) {
     cleaned = 0;
   const listeners = new Set<() => void>();
   const provider = (version: number, setup: Plugin["setup"] = () => {}): Plugin => ({
-    manifest: { id: "provider", requires: [], provides: [source.name] },
+    manifest: { version: "0.1.0", id: "provider", requires: [], provides: [source] },
     setup(ctx) {
       ctx.provide(source, offset + version);
       ctx.effect(() => {
@@ -29,7 +29,7 @@ function product(prefix: string, offset = 0) {
     },
   });
   const consumer: Plugin = {
-    manifest: { id: "consumer", requires: [], optional: [source.name], provides: [] },
+    manifest: { version: "0.1.0", id: "consumer", requires: [], optional: [source], provides: [] },
     setup(ctx) {
       ctx.effect(() => {
         const listener = () => {};
@@ -72,13 +72,13 @@ function requests(kernel: ReturnType<typeof createKernel>, output: { name: strin
   };
   return { request, verify };
 }
-const grantsOf = (prefix: string) => ({
-  provider: { provide: [`${prefix}.source`] },
-  consumer: { read: [`${prefix}.source`] },
+const grantsOf = (source: ReturnType<typeof product>["source"]) => ({
+  provider: { provide: [source] },
+  consumer: { read: [source] },
 });
 function session(prefix: string, offset: number) {
   const p = product(prefix, offset);
-  const kernel = createKernel({ plugins: [p.provider(0), p.consumer], grants: grantsOf(prefix) });
+  const kernel = createKernel({ plugins: [p.provider(0), p.consumer], grants: grantsOf(p.source) });
   const { request, verify } = requests(kernel, p.source);
   return { p, kernel, request, verify, value: (version: number) => offset + version };
 }
@@ -168,7 +168,7 @@ function verifyFailedCandidate(kernel: ReturnType<typeof createKernel>): void {
 }
 void test("failed candidate is cleaned while old generation serves", async () => {
   const p = product("failure");
-  const kernel = createKernel({ plugins: [p.provider(1), p.consumer], grants: grantsOf("failure") });
+  const kernel = createKernel({ plugins: [p.provider(1), p.consumer], grants: grantsOf(p.source) });
   await kernel.start();
   const [entered, release] = [deferred(), deferred()];
   const subscriptions = new Set<() => void>();
@@ -204,7 +204,7 @@ void test("failed candidate is cleaned while old generation serves", async () =>
 });
 void test("stop prevents a candidate from being published", async () => {
   const p = product("stop");
-  const kernel = createKernel({ plugins: [p.provider(1), p.consumer], grants: grantsOf("stop") });
+  const kernel = createKernel({ plugins: [p.provider(1), p.consumer], grants: grantsOf(p.source) });
   await kernel.start();
   const [entered, release] = [deferred(), deferred()];
   const next = kernel.replace(

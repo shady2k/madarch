@@ -22,6 +22,9 @@ const slots = loadSlots([
   { ...react, componentId: "ui.button", url: "/ui/button.js", render: ButtonPlugin },
   { ...react, componentId: "ui.card", url: "/ui/card.js", render: CardPlugin },
   { ...react, componentId: "ui.form", url: "/ui/form.js", render: FormPlugin },
+  { ...react, componentId: "ui.form-actions", url: "/ui/form-actions.js", render: FormPlugin },
+  { ...react, componentId: "ui.form-layout", url: "/ui/form-layout.js", render: FormPlugin },
+  { ...react, componentId: "ui.form-field", url: "/ui/form-field.js", render: FormPlugin },
   { ...react, componentId: "ui.input", url: "/ui/input.js", render: InputPlugin },
   { ...react, componentId: "ui.page-header", url: "/ui/page-header.js", render: PageHeaderPlugin },
 ]);

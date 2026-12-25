@@ -1,5 +1,9 @@
+import { renderOutlines } from "./inspection-outlines.tsx";
+import { pickComponent, readComponents, watchInspection } from "./inspection-snapshot.ts";
+import type { UiInspectorProps } from "@madarch/contract-ui";
 import {
   useAllowedPages,
+  useWorkspaceNavigation,
   useHashState,
   useLegacyObjectNormalize,
   usePageTitles,
@@ -26,6 +30,7 @@ import { UiRuntimeContext, type createVersionBus } from "./react-registry.tsx";
 import type { loadSlots } from "./slots.ts";
 import { ActivePageView } from "./workspace-page.tsx";
 import { buildRootContext } from "./workspace-node-hooks.ts";
+import { pageAllowed } from "./slot-routes.ts";
 import { useActiveRoute, type RouteState } from "./workspace-route.ts";
 
 type Slots = ReturnType<typeof loadSlots>;
@@ -74,6 +79,10 @@ function useActivePage(pageState: RouteState, language: string) {
   }, [pageState.entry, pageState.loading, pageState.route, language]);
 }
 
+function objectRouteAllowed(page: ReturnType<Slots["pages"]["get"]>, ops: ReturnType<typeof useWorkspaceOperations>) {
+  return Boolean(page && !page.page.route && ops.current && pageAllowed(page, ops.operations));
+}
+
 function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionBus> | undefined) {
   const language = useWorkspaceLanguage();
   const { hashState, syncHash } = useHashState();
@@ -90,7 +99,9 @@ function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionB
   const legacyTarget = useLegacyObjectNormalize(hashState.route, opsState, syncHash, canNormalize);
   const activeTarget = hashState.target ?? legacyTarget;
   const pages = useAllowedPages(slots, opsState, pagesVersion, language);
-  return { language, hashState, reload, accessKey, opsState, activeTarget, pages };
+  const navigation = useWorkspaceNavigation(opsState);
+  const objectRouteAvailable = objectRouteAllowed(objectPage, opsState);
+  return { language, hashState, reload, accessKey, opsState, activeTarget, pages, navigation, objectRouteAvailable };
 }
 
 function useTabCallbacks(clearPageTitle: (k: string) => void, clearTabState: (k: string) => void) {
@@ -123,10 +134,11 @@ function useWorkspaceBundle(slots: Slots, access: ReturnType<typeof createVersio
   const extra = useWorkspaceExtra({
     route: c.hashState.route,
     activeTarget: c.activeTarget,
-    activeTab,
     tabState,
     setTabState,
     pages: c.pages,
+    navigation: c.navigation,
+    objectRouteAvailable: c.objectRouteAvailable,
     reload: c.reload,
     setPageTitle,
     clearPageTitle,
@@ -143,11 +155,25 @@ interface WorkspaceAppProps {
   readonly buildSha?: string;
 }
 
+function WorkspaceInspector({ slots, buildSha }: { readonly slots: Slots; readonly buildSha: string | undefined }) {
+  if (slots.components.get("ui.component-inspector")?.framework !== "react") return null;
+  const Inspector = slots.component<UiInspectorProps>("ui.component-inspector");
+  return (
+    <Inspector
+      renderOutlines={renderOutlines}
+      read={readComponents}
+      watch={watchInspection}
+      pick={pickComponent}
+      {...(buildSha ? { buildSha } : {})}
+    />
+  );
+}
+
 export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {
   const s = useWorkspaceBundle(slots, access);
-  const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed);
+  const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed, s.activeTab);
   const activePage = useActivePage(pageState, s.language);
-  const rootCtx = buildRootContext(slots, rootComponentId, s.opsState, invoke, s.extra);
+  const rootCtx = buildRootContext(slots, rootComponentId, s.opsState, invoke, { ...s.extra, activeTab: s.activeTab });
   const Root = slots.component<UiShellProps>(rootComponentId);
   const rootProps: UiShellProps = {
     route: s.hashState.route,
@@ -162,7 +188,8 @@ export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: Works
   };
   return (
     <UiRuntimeContext.Provider value={rootCtx}>
-      <Root {...rootProps}>{renderPageContent(pageState, s.tabId)}</Root>
+      <Root {...rootProps}>{renderPageContent(pageState, JSON.stringify([s.tabId, s.activeTarget?.view]))}</Root>
+      <WorkspaceInspector slots={slots} buildSha={buildSha} />
     </UiRuntimeContext.Provider>
   );
 }

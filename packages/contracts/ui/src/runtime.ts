@@ -1,7 +1,15 @@
 import type { ReactElement } from "react";
+export type { ReactElement } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiActiveTab, UiTabState, UiTarget } from "./target.ts";
-import type { UiComponentNode, UiObjectCardContext, UiObjectExtension, UiPageDefinition } from "./page.ts";
+import type {
+  UiComponentNode,
+  UiObjectCardContext,
+  UiObjectExtension,
+  UiPageDefinition,
+  UiNavigationSnapshot,
+  UiNavPage,
+} from "./page.ts";
 
 type Invoke = (operation: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
 export interface UiRenderOptions {
@@ -27,6 +35,12 @@ export interface UiComponentContext {
   readonly operations: readonly OperationDescriptor[];
   readonly invoke: Invoke;
   readonly signal: AbortSignal;
+  readonly subscribeEvent?: (
+    topic: string,
+    version: string,
+    listener: (payload: unknown) => void,
+    onReady?: (source: "snapshot" | "stream") => void,
+  ) => () => void;
   readonly renderBlock: Renderer;
   readonly renderComponent: (node: UiComponentNode, signal?: AbortSignal) => Promise<HTMLElement>;
   readonly component: <P extends object = Readonly<Record<string, unknown>>>(componentId: string) => UiComponentType<P>;
@@ -35,7 +49,9 @@ export interface UiComponentContext {
   readonly activeTab?: UiActiveTab;
   readonly tabState?: UiTabState;
   readonly setTabState?: (patch: Partial<UiTabState>) => void;
-  readonly pages?: readonly { readonly pageId: string; readonly href: string; readonly page: UiPageDefinition }[];
+  readonly navigation?: UiNavigationSnapshot;
+  readonly objectRouteAvailable?: boolean;
+  readonly pages?: readonly UiNavPage[];
   readonly reload?: () => void;
   readonly setPageTitle?: (routeKey: string, title: string) => void;
   readonly clearPageTitle?: (routeKey: string) => void;
