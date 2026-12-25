@@ -63,6 +63,153 @@ async function hoverAndPick(page: CdpPage) {
   );
 }
 
+interface RectBox {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+async function checkOverlay(page: CdpPage) {
+  const overlay = await page.evalJs<{
+    readonly viewportWidth: number;
+    readonly viewportHeight: number;
+    readonly svgWidth: number;
+    readonly svgHeight: number;
+    readonly zIndex: number;
+  }>(`(() => {
+    const svg = document.querySelector('[data-testid="component-inspector"] svg');
+    const rect = svg.getBoundingClientRect();
+    return {
+      viewportWidth: innerWidth,
+      viewportHeight: innerHeight,
+      svgWidth: rect.width,
+      svgHeight: rect.height,
+      zIndex: Number(getComputedStyle(svg).zIndex),
+    };
+  })()`);
+  assert.equal(overlay.svgWidth, overlay.viewportWidth);
+  assert.equal(overlay.svgHeight, overlay.viewportHeight);
+  assert.equal(overlay.zIndex, 69);
+}
+
+async function checkMetaLine(page: CdpPage) {
+  const meta = await page.evalJs<{
+    readonly fontSize: string;
+    readonly lineCount: number;
+    readonly lineWidth: number;
+    readonly contentWidth: number;
+  }>(`(() => {
+    const pre = document.querySelector('[data-testid="component-inspector"] pre');
+    const text = pre.firstChild;
+    const raw = text.textContent ?? '';
+    const newline = raw.indexOf('\\n');
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, newline > 0 ? newline : raw.length);
+    const style = getComputedStyle(pre);
+    return {
+      fontSize: style.fontSize,
+      lineCount: range.getClientRects().length,
+      lineWidth: range.getBoundingClientRect().width,
+      contentWidth:
+        pre.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+    };
+  })()`);
+  assert.equal(meta.fontSize, "12px");
+  assert.equal(meta.lineCount, 1);
+  assert.ok(meta.lineWidth <= meta.contentWidth + 0.5, "discussion meta line must fit without wrapping");
+}
+
+async function checkTreeScroll(page: CdpPage) {
+  await page.setViewport(1440, 600);
+  await page.evalJs(
+    `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`,
+  );
+  const before = await page.evalJs<{ readonly found: boolean; readonly scrollTop: number }>(`(() => {
+    const section = document.querySelector('[data-testid="component-inspector-columns"] > section');
+    const box = section.getBoundingClientRect();
+    const rows = [...section.querySelectorAll('ul li button')];
+    const row = rows.find((candidate) => candidate.getBoundingClientRect().bottom > box.bottom + 1);
+    if (!row) return { found: false, scrollTop: section.scrollTop };
+    const scrollTop = section.scrollTop;
+    row.click();
+    return { found: true, scrollTop };
+  })()`);
+  assert.ok(before.found, "expected a tree row below the visible tree viewport");
+  await page.waitFor(`(() => {
+    const section = document.querySelector('[data-testid="component-inspector-columns"] > section');
+    const active = section.querySelector('[aria-current="true"]');
+    if (!active) return false;
+    const box = section.getBoundingClientRect();
+    const rect = active.getBoundingClientRect();
+    return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+  })()`);
+  assert.ok(
+    (await page.evalJs<number>(
+      `document.querySelector('[data-testid="component-inspector-columns"] > section').scrollTop`,
+    )) > before.scrollTop,
+  );
+}
+
+async function checkMobileHeader(page: CdpPage) {
+  const layout = await page.evalJs<{
+    readonly hintDisplay: string;
+    readonly headerHeight: number;
+    readonly title: RectBox;
+    readonly exit: RectBox;
+    readonly outlines: RectBox;
+    readonly collapse: RectBox;
+  }>(`(() => {
+    const header = document.querySelector('[data-testid="component-inspector-panel"] header');
+    const rect = (el) => {
+      const box = el.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height };
+    };
+    const button = (text) => [...header.querySelectorAll('button')].find((el) => el.textContent.trim() === text);
+    const hint = [...header.querySelectorAll('p')][1];
+    return {
+      hintDisplay: getComputedStyle(hint).display,
+      headerHeight: header.getBoundingClientRect().height,
+      title: rect(header.children[0]),
+      exit: rect(button("Exit")),
+      outlines: rect(button("All outlines")),
+      collapse: rect(button("Collapse")),
+    };
+  })()`);
+  assert.equal(layout.hintDisplay, "none");
+  assert.ok(layout.headerHeight < 100, "mobile header must fit two compact rows");
+  assert.ok(Math.abs(layout.exit.top - layout.title.top) <= 2, "Exit stays on the title row");
+  assert.ok(layout.outlines.top >= layout.title.bottom + 4, "action buttons move to the second row");
+  assert.ok(Math.abs(layout.collapse.top - layout.outlines.top) <= 2, "second-row buttons stay aligned");
+  assert.ok(layout.collapse.left - layout.outlines.right >= 7.5, "mobile action buttons keep an 8px gap");
+}
+
+async function checkActiveTabSpacing(page: CdpPage) {
+  const spacing = await page.evalJs<{
+    readonly tabBottom: number;
+    readonly headingTop: number;
+    readonly paddingTop: string;
+  }>(
+    `(() => {
+      const panel = document.querySelector('[data-testid="component-inspector"]');
+      const tabs = panel.querySelector('[role="tablist"]');
+      const sections = [...panel.querySelectorAll('[data-testid="component-inspector-columns"] > section')];
+      const active = sections.find((section) => getComputedStyle(section).display !== 'none');
+      const heading = active.querySelector('h2');
+      return {
+        tabBottom: tabs.getBoundingClientRect().bottom,
+        headingTop: heading.getBoundingClientRect().top,
+        paddingTop: getComputedStyle(active).paddingTop,
+      };
+    })()`,
+  );
+  assert.equal(spacing.paddingTop, "12px");
+  assert.ok(spacing.headingTop - spacing.tabBottom >= 11.5 && spacing.headingTop - spacing.tabBottom <= 12.5);
+}
+
 async function desktop(page: CdpPage, url: string) {
   await page.setViewport(1440, 850);
   await page.navigate(url);
@@ -76,10 +223,13 @@ async function desktop(page: CdpPage, url: string) {
     ),
     3,
   );
+  await checkOverlay(page);
   const copy = await page.evalJs<string>(`document.querySelector('${panel} pre').textContent`);
   assert.match(copy, /madarch · .* · 1440 × 850/);
   assert.match(copy, /Path: ui\./);
   assert.doesNotMatch(copy, /Private record text 5489/);
+  await checkMetaLine(page);
+  await checkTreeScroll(page);
   await page.evalJs(`(${button("All outlines", panel)}).click()`);
   await page.waitFor(`document.querySelectorAll('[data-testid="component-inspector-outline"]').length > 1`);
   await page.evalJs(key("Escape"));
@@ -107,8 +257,11 @@ async function mobile(page: CdpPage) {
     ),
     1,
   );
+  await checkMobileHeader(page);
+  await checkActiveTabSpacing(page);
   await page.evalJs(`document.querySelector('${panel} [data-tab-id="description"]').click()`);
   await page.waitFor(`document.querySelector('${panel} pre').getBoundingClientRect().width > 0`);
+  await checkActiveTabSpacing(page);
   await page.evalJs(`(${button("Exit", panel)}).click()`);
   await page.waitFor(`!${exists}`);
 }

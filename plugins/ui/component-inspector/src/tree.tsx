@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   cn,
   type UiButtonProps,
@@ -46,15 +46,19 @@ interface TreeRowProps {
 
 function TreeRow({ Button, item, active, repeat, select }: TreeRowProps): ReactElement {
   const current = active === item.path;
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (current) rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [current]);
   return (
-    <li className={indent(item.path)}>
+    <li ref={rowRef} className={indent(item.path)}>
       <Button
         variant="nav"
         size="sm"
         title={item.path}
         {...(current ? { "aria-current": "true" as const } : {})}
         className={cn(
-          "min-w-0 text-left",
+          "!py-[3px] min-w-0 text-left",
           current &&
             "!bg-[var(--facet-arch-soft)] !text-[var(--facet-arch)] hover:!bg-[var(--facet-arch-soft)] hover:!text-[var(--facet-arch)]",
         )}

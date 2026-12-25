@@ -15,6 +15,7 @@ import { shell } from "./shell.ts";
 import { jsBlob } from "./prebuilt-assets.ts";
 import { uiAssets } from "./ui-assets.ts";
 import { bundle } from "./bundle-store.ts";
+import { OUTLINE_LABEL_CLASSES, OUTLINE_LAYER_CLASSES } from "./inspection-classes.ts";
 import { buildPrebuiltUiAssets } from "./build-prebuilt.ts";
 
 const SHELL_ENTRY = new URL("./browser.ts", import.meta.url).pathname;
@@ -169,7 +170,7 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
   const available = () => slotValues().filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true);
   return uiAssets(
     available,
-    [...Object.values(FACET_CLASSES), ...Object.values(SIDEBAR_CLASSES)],
+    [...Object.values(FACET_CLASSES), ...Object.values(SIDEBAR_CLASSES), OUTLINE_LAYER_CLASSES, OUTLINE_LABEL_CLASSES],
     host.prebuilt,
     host.uiInputStamp,
     host.subscribeAccess,
