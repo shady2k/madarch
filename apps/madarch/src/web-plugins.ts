@@ -21,6 +21,7 @@ import { createViewTools, viewToolsUi } from "@madarch/plugin-ui-view-tools";
 import { createComponentInspector, componentInspectorUi } from "@madarch/plugin-ui-component-inspector";
 import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
+import { createViewDescription, viewDescriptionUi } from "@madarch/plugin-ui-view-description";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
@@ -202,6 +203,7 @@ const UI_ENTRIES = [
   [viewInspectorUi, createViewInspector],
   [componentInspectorUi, createComponentInspector],
   [viewOptionsUi, createViewOptions],
+  [viewDescriptionUi, createViewDescription],
   [collectionViewUi, createCollectionView],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],

@@ -47,6 +47,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/theme-default": [],
   "plugins/ui/tooltip": ["ui.tooltip"],
   "plugins/ui/component-inspector": ["ui.component-inspector"],
+  "plugins/ui/view-description": ["ui.view-description"],
   "plugins/ui/view-inspector": ["ui.view-inspector"],
   "plugins/ui/view-options": ["ui.view-options"],
   "plugins/ui/view-selector": ["ui.view-selector"],

@@ -131,6 +131,7 @@
     "plugins/ui/plugin-switch": ["react@19.3.0"],
     "plugins/ui/toast": ["react@19.3.0"],
     "plugins/ui/workspace-navigation": ["react@19.3.0"],
+    "plugins/ui/view-description": ["react@19.3.0"],
     "plugins/ui/view-selector": ["react@19.3.0"],
     "plugins/ui/view-tools": ["react@19.3.0"],
     "plugins/ui/component-inspector": ["react@19.3.0"],

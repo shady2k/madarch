@@ -91,11 +91,11 @@ function embedIntent(
 
 function embedViews(p: LoadedRowsProps): Pick<UiCollectionViewProps, "views" | "active"> {
   const { query, views } = p.state;
-  const items = views.map(({ ref, title }) => ({ ref, title }));
+  const items = views.map(({ ref, title, isDefault }) => ({ ref, title, isDefault }));
   if (!p.listTitle) return { views: items, ...(query.active ? { active: query.active } : {}) };
   const savedDefault = views.find((view) => view.isDefault && !p.initialSettings);
   if (!savedDefault) {
-    items.unshift({ ref: p.item.ref.source, title: p.initialTitle ?? t("default-view") });
+    items.unshift({ ref: p.item.ref.source, title: p.initialTitle ?? t("default-view"), isDefault: false });
   }
   return { views: items, active: query.active ?? savedDefault?.ref ?? p.item.ref.source };
 }
