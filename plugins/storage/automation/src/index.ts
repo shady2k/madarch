@@ -23,6 +23,25 @@ function queueRun(svc: Storage): AutomationStore["queueRun"] {
         !(await tx.query(SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)])).rows.length
       )
         return true;
+      if (run.audit)
+        await svc.eventLog?.append(handle, [
+          {
+            id: `automation-queued:${run.runId}`,
+            workspaceId: run.workspaceId,
+            topic: "automation.queued",
+            entityType: "automation.run",
+            entityId: run.runId,
+            summary: run.name,
+            audit: run.audit,
+            payload: {
+              ruleId: run.ruleId,
+              ruleRevision: run.ruleRevision,
+              trigger: run.trigger,
+              safeParams: run.safeParams,
+            },
+            occurredAt: run.queuedAt ?? run.startedAt,
+          },
+        ]);
       await stage(handle);
       return true;
     });
@@ -31,6 +50,16 @@ function queueRun(svc: Storage): AutomationStore["queueRun"] {
   };
 }
 
+function finishParams(run: Parameters<AutomationStore["finishRun"]>[0]) {
+  return [
+    run.workspaceId,
+    run.runId,
+    run.finishedAt,
+    run.status,
+    run.error ?? null,
+    JSON.stringify(run.summary ?? null),
+  ];
+}
 function createStore(svc: Storage): AutomationStore {
   const query = async (signal: AbortSignal, statement: string, params: readonly unknown[]) => {
     const result = await svc.transaction(signal, (tx) => tx.query(statement, params));
@@ -63,16 +92,34 @@ function createStore(svc: Storage): AutomationStore {
     queueRun: queueRun(svc),
     claimRun: async (ws, id, signal) => (await records<AutomationRun>(signal, SQL.claimRun, ws, id))[0],
     cancelQueuedRun: (ws, id, at, signal) => changed(signal, SQL.cancelQueuedRun, ws, id, at),
-    finishRun: (run, signal) => changed(signal, SQL.finishRun, run.workspaceId, run.runId, run.finishedAt, run.status),
+    finishRun: (run, signal) => changed(signal, SQL.finishRun, ...finishParams(run)),
     appendProgress: (ws, id, event, signal) =>
       changed(signal, SQL.appendProgress, ws, id, event.sequence, JSON.stringify(event)),
     listProgress: (ws, id, signal) => records<AutomationProgress>(signal, SQL.listProgress, ws, id),
   };
 }
 
+const AUTOMATION_EVENTS = [
+  {
+    slot: "event",
+    id: "automation.queued",
+    description: "An automation run was queued for execution",
+    triggerable: false,
+    locales: {
+      en: { title: "Run queued", description: "An automation run was queued for execution" },
+      ru: { title: "Запуск поставлен в очередь" },
+    },
+  },
+] as const;
+
 export function createPostgresAutomationStorage(): Plugin {
   return {
-    manifest: { id: "automation-storage-postgres", requires: [storage.name], provides: [automationStore.name] },
+    manifest: {
+      version: "0.1.0",
+      id: "automation-storage-postgres",
+      requires: [storage],
+      provides: [{ ...automationStore, extensions: AUTOMATION_EVENTS }],
+    },
     async setup(ctx) {
       const svc = ctx.get(storage);
       if (!svc) throw new Error("Storage service unavailable");

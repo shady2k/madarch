@@ -69,7 +69,7 @@ export function PersonalSettings({ context }: { readonly context: UiComponentCon
     colorTheme.set(code === "dark" ? "dark" : "light");
   };
   return (
-    <div role="tabpanel" className="pref-personal mt-5 max-w-[630px]">
+    <div className="pref-personal max-w-[630px]">
       <PageHeader variant="section" title={t("interface")} description={t("personal-note")} className="mb-2.5" />
       <ChoiceRow
         context={context}

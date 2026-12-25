@@ -40,6 +40,7 @@
   --text-body: var(--fs-body);
   --text-title: var(--fs-h1);
   --text-h2: var(--fs-h2);
+  --text-h3: var(--fs-h3);
   --text-small: var(--fs-small);
   --text-meta: var(--fs-meta);
   --text-code: var(--fs-code);
@@ -222,6 +223,34 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/* The plugin directory keeps its switch on the trailing axis while details and confirmation use the full row below. */
+.reading main li.ui-plugin-directory-row,
+li.ui-plugin-directory-row {
+  margin-block: 0;
+}
+
+.ui-plugin-directory-row > [data-state] {
+  display: contents;
+}
+
+.ui-plugin-directory-row > [data-state] > [role="switch"] {
+  grid-column: 5;
+  grid-row: 1;
+  align-self: center;
+}
+
+.ui-plugin-directory-row > [data-state] > :not([role="switch"]) {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+
+@media (width < 700px) {
+  .ui-plugin-directory-row > [data-state] > [role="switch"] {
+    grid-column: 2;
+    align-self: start;
+  }
 }
 
 .shell-toolbar {
@@ -444,8 +473,8 @@
   }
 
   .shell-product-switcher {
-    min-inline-size: 96px;
-    flex: 1 1 136px;
+    min-inline-size: 0;
+    flex: 1 1 0;
   }
 
   .shell-product-switcher button {
@@ -1413,6 +1442,7 @@ main .footnotes {
  * dialogs and popovers take this layer in case a diagram renderer portals one of them to the body. */
 :root {
   --layer-modal: 10000;
+  --layer-toast: 11000;
 }
 
 .wiki-modal-layer {
@@ -1520,7 +1550,7 @@ main .footnotes {
   }
 }
 
-:focus-visible:not(button):not(input) {
+:focus-visible:not(button):not(input):not(.ui-tabs-trigger) {
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
   border-radius: var(--radius-row);
@@ -4656,4 +4686,32 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .diagram-mermaid-browser [data-et][data-diagram-id]:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+.ui-toast-viewport {
+  position: fixed;
+  z-index: var(--layer-toast);
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+  max-inline-size: min(32rem, calc(100% - 2rem));
+}
+
+.ui-toast {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  overflow-wrap: anywhere;
+  background: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  color: var(--text-ink, var(--text));
+}
+
+@media (max-width: 639px) {
+  .ui-toast-viewport {
+    inset-block-start: auto;
+    inset-block-end: max(1rem, env(safe-area-inset-bottom));
+    inset-inline-start: 1rem;
+  }
 }

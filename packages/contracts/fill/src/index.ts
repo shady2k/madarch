@@ -11,6 +11,7 @@ type Ev = { readonly evidence: FillEvidence; readonly validFrom: string };
 export interface FillSource {
   readonly kind: "git-repo" | "directory";
   readonly path: string;
+  readonly connectionId?: string;
   readonly revision?: string;
   readonly commitSha?: string;
   readonly repository?: string;
@@ -132,7 +133,12 @@ export interface FillProducerReport {
   readonly problems: readonly FillProblem[];
   readonly error?: string;
 }
-export type FillRunInput = FillProducerInput & { readonly scope: FillScope; readonly producers?: Ss };
+export type FillRunInput = FillProducerInput & {
+  readonly scope: FillScope;
+  readonly producers?: Ss;
+  readonly mode?: FillMode;
+  readonly kinds?: Ss;
+};
 export interface FillRunReport {
   readonly usage?: { readonly status: "complete" | "partial" | "unknown"; readonly totalTokens: number | null };
   readonly runId: string;
@@ -147,7 +153,12 @@ export interface FillRunReport {
   readonly producers: readonly FillProducerReport[];
   readonly problems: readonly FillProblem[];
 }
-export type FillStatus = { readonly running: boolean; readonly runs: number; readonly lastRun?: FillRunReport };
+export type FillStatus = {
+  readonly running: boolean;
+  readonly runs: number;
+  readonly lastRun?: FillRunReport;
+  readonly reports: Readonly<Record<string, FillRunReport>>;
+};
 export interface FillService {
   producers(): readonly FillProducerDescriptor[];
   plan(producerIds?: Ss): FillPlan;

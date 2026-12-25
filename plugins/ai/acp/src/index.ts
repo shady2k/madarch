@@ -28,7 +28,7 @@ export function createAcpProvider(options: AcpOptions): Plugin {
     },
   });
   return {
-    manifest: { id: `ai.${driverId}`, requires: [], provides: [token.name] },
+    manifest: { version: "1.0.0", id: `ai.${driverId}`, requires: [], provides: [token] },
     setup(ctx) {
       ctx.provide(token, provider);
     },

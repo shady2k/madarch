@@ -1,14 +1,21 @@
+import { unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { preservesDet } from "./meta.ts";
-import { createSchema, emptySchema, idSchema, searchSchema, updateSchema } from "./schemas.ts";
+import {
+  createSchema,
+  emptySchema,
+  idSchema,
+  searchSchema,
+  updateSchema,
+  listAdrsSchema,
+} from "./input.operation-schemas.ts";
 import {
   ADR_TYPE_RULE,
   buildAdrSummary,
   createAdr,
   filterAdrs,
-  listAdrsSchema,
   patchAdr,
   searchAdrs,
   type AdrEntity,
@@ -20,6 +27,7 @@ import { relationId } from "./relation-id.ts";
 const schemaOp = (): OperationSpec => ({
   name: "adr.schema",
   description: "Return adr schema",
+  locales: { en: { title: "ADR schema" }, ru: { title: "Схема ADR" } },
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
@@ -28,6 +36,7 @@ const schemaOp = (): OperationSpec => ({
 const getOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.get",
   description: "Get adr",
+  locales: { en: { title: "Read ADR" }, ru: { title: "Чтение ADR" } },
   permission: "adr.read",
   inputSchema: idSchema,
   mode: "read",
@@ -46,10 +55,12 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
 const listOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.list",
   description: "List adrs filtered by type-specific fields or tag",
+  locales: { en: { title: "List ADRs" }, ru: { title: "Список ADR" } },
   permission: "adr.read",
   inputSchema: listAdrsSchema,
   mode: "read",
   collection: {
+    enumFields: ["status"],
     schemaOperation: "adr.schema",
     titleField: "title",
     idPrefix: ADR_TYPE_RULE.createIdPrefix,
@@ -57,7 +68,9 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     locales,
     space: t("space"),
     label: t("label"),
-    columns: ["title", "status", "date"],
+    keyField: "identifier",
+    badgeColumns: ["status"],
+    columns: ["identifier", "title", "status", "date"],
     detail: {
       operation: "adr.get",
       idField: "id",
@@ -70,11 +83,12 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
   },
   handler: async (raw, ctx) =>
-    filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, raw as AdrListInput),
+    filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, withPage(raw as Partial<AdrListInput>)),
 });
 const searchOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.search",
   description: "Search adrs",
+  locales: { en: { title: "Search ADRs" }, ru: { title: "Поиск ADR" } },
   permission: "adr.read",
   inputSchema: searchSchema,
   mode: "read",
@@ -82,12 +96,13 @@ const searchOp = (rt: EntityRuntime): OperationSpec => ({
     searchAdrs(
       (await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot,
       (raw as { query: string }).query,
-      (raw as { limit: number }).limit,
+      (raw as { limit?: number }).limit ?? 50,
     ),
 });
 const summaryOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.summary",
   description: "Summarize ADRs",
+  locales: { en: { title: "ADR summary" }, ru: { title: "Сводка ADR" } },
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
@@ -97,11 +112,12 @@ function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.create",
     description: "Create adr",
+    locales: { en: { title: "Create ADR" }, ru: { title: "Создание ADR" } },
     permission: "adr.write",
     inputSchema: createSchema,
     mode: "write",
     handler: async (raw, ctx) => {
-      const i = raw as { requestId: string; id?: string; data: Readonly<Record<string, unknown>> };
+      const i = unpackCreate(raw);
       checkedScope(rt, ctx);
       const entity = createAdr(i.data, i.id, ctx.principal.id, rt.now());
       const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
@@ -117,6 +133,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.update",
     description: "Update adr",
+    locales: { en: { title: "Update ADR" }, ru: { title: "Изменение ADR" } },
     permission: "adr.write",
     inputSchema: updateSchema,
     mode: "write",
