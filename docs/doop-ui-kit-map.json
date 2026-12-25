@@ -55,19 +55,19 @@
   "statusCounts": {
     "components": {
       "blocked_doop_regression": 2,
-      "drift": 4,
+      "drift": 3,
       "in_progress": 2,
       "mapped_subpart": 30,
       "missing": 68,
-      "synced_1to1": 34
+      "synced_1to1": 35
     },
     "plugins": {
       "blocked_doop_regression": 1,
-      "drift": 4,
+      "drift": 3,
       "in_progress": 2,
       "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 34
+      "synced_1to1": 35
     },
     "totalComponents": 140,
     "totalPlugins": 47
@@ -89,7 +89,6 @@
         "CopyKey",
         "CriteriaList",
         "Dropdown Menu",
-        "EntityHeading",
         "EntityRow",
         "FieldHeading",
         "Offline Action",
@@ -110,7 +109,7 @@
           "title": "Выровнять drift EntityHeading в ui.page-header",
           "covers": ["EntityHeading"],
           "dependsOn": [],
-          "outcome": "ui.page-header соответствует Doop EntityHeading (c9m2xucyii r2); page/object TitleRegion перестаёт собирать заголовок вручную."
+          "outcome": "ui.page-header соответствует Doop EntityHeading (c9m2xucyii r2, manifest synced); page/object TitleRegion передаёт breadcrumbs/titleControl/actions/metadata через слоты ui.page-header без ручной разметки."
         },
         {
           "id": "W1-2",
@@ -458,9 +457,9 @@
       "package": "@madarch/plugin-ui-page-header",
       "componentIds": ["ui.page-header"],
       "slot": "component",
-      "status": "drift",
+      "status": "synced_1to1",
       "availability": "baseline",
-      "notes": "Локальное имя; Doop EntityHeading (c9m2xucyii r2), manifest draft. Визуал/контракт заголовка разошёлся; покрывает PageTitle/SectionTitle."
+      "notes": "Doop EntityHeading (c9m2xucyii r2), manifest synced (ALX-5510); покрывает PageTitle/SectionTitle и заголовок записи через слоты breadcrumbs/titleControl/actions/metadata."
     },
     {
       "directory": "plugin-directory",
@@ -1962,7 +1961,7 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "drift",
+      "status": "synced_1to1",
       "repo": {
         "plugin": "page-header",
         "package": "@madarch/plugin-ui-page-header",
@@ -1970,11 +1969,11 @@
         "export": null
       },
       "replacement": null,
-      "note": "Manifest draft (c9m2xucyii r2); `ui.page-header` есть, но контракт/визуал EntityHeading не совпадает; `plugins/page/object/src/regions.tsx` TitleRegion собирает заголовок вручную.",
+      "note": "Manifest synced (c9m2xucyii r2, ALX-5510); `ui.page-header` variant=\"entity\" покрывает крошки, ключ, название, команды и metadata; `plugins/page/object/src/regions.tsx` TitleRegion собирает заголовок только через слоты `ui.page-header`.",
       "wave": "wave1",
       "manifest": {
         "plugin": "page-header",
-        "status": "draft",
+        "status": "synced",
         "approvedRevision": "2"
       }
     },

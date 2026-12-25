@@ -230,6 +230,7 @@ async function seedFilterHistory(kernel: ReturnType<typeof createPgEventsKernel>
         audit: { actor, via: "web", effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } } },
       },
       event("error", { mode: "read", operation: "workspace.current", outcome: "failed" }),
+      event("aborted", { mode: "read", operation: "events.list", outcome: "aborted", response: { kind: "aborted" } }),
       progress("chunk-a1", "a", 10),
       progress("chunk-a2", "a", 30),
       progress("chunk-b", "b", 80),
@@ -289,8 +290,9 @@ void test("events.list filters the full history and pages one fill progress row 
       (await list({ category: "errors", outcome: "error" })).items.map(({ id }) => id),
       ["error"],
     );
-    assert.equal((await list({ category: "technical", limit: 200 })).items.length, 64);
-    assert.equal((await list({ category: "all", limit: 200 })).items.length, 65);
+    assert.equal((await list({ category: "technical", limit: 200 })).items.length, 65);
+    assert.equal((await list({ category: "all", limit: 200 })).items.length, 66);
+    assert.ok((await list({ category: "all", limit: 200 })).items.some(({ id }) => id === "aborted"));
     assert.equal((await list({ id: "read-59" })).items[0]?.id, "read-59");
     await checkFieldFilters(list, occurredAt);
   } finally {

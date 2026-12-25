@@ -13,7 +13,7 @@ import {
 } from "@madarch/contract-ui";
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-data.ts";
-import { t } from "./messages.ts";
+import { receiptResponseLabel, t } from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
 
 function useEvent(context: UiComponentContext, operation: string, id: string) {
@@ -66,10 +66,11 @@ function RelatedRecord({ context, id, label }: { context: UiComponentContext; id
 }
 
 const EMPTY: readonly EventItem[] = [];
-function EventSummary({ item }: { item: FeedItem }) {
+function EventSummary({ item, response }: { item: FeedItem; response: string | undefined }) {
   const when = new Date(item.occurredAt);
   const fields = [
     [t("column-result"), item.result],
+    [t("receipt-response"), response],
     [t("column-author"), item.author],
     [t("column-via"), item.via],
     [
@@ -147,7 +148,7 @@ function EventCard({
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <PageHeader title={item.title} description={item.progress ?? item.badge.label} actions={back} />
-      <EventSummary item={item} />
+      <EventSummary item={item} response={receiptResponseLabel(event)} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
         <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{JSON.stringify(event, null, 2)}</pre>

@@ -18,6 +18,7 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import { receiptResponseLabel, outcomeLabel } from "../plugins/page/logs/src/messages.ts";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -245,5 +246,25 @@ void test("EventsView localizes receipts, outcomes, actors, system types and fil
     document.documentElement.lang = lang;
     if (pref === null) localStorage.removeItem("madarch.language");
     else localStorage.setItem("madarch.language", pref);
+  }
+});
+
+void test("client cancellation labels are localized in EN and RU", async () => {
+  const prior = localization();
+  try {
+    await bootLocalization({});
+    const i18n = localization();
+    assert.ok(i18n);
+    const receipt = { topic: "operation.receipt", payload: { response: { kind: "aborted" } } };
+    for (const [lang, expected] of [
+      ["en", "Cancelled by client"],
+      ["ru", "Отменено клиентом"],
+    ] as const) {
+      i18n.select(lang);
+      assert.equal(outcomeLabel("aborted"), expected);
+      assert.equal(receiptResponseLabel(receipt), expected);
+    }
+  } finally {
+    installLocalization(prior);
   }
 });

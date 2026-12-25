@@ -113,9 +113,26 @@ function operationContext(
     ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: invoke }),
   });
 }
-function failure(error: unknown, began: boolean, mode: "read" | "write") {
-  if (error instanceof Error && error.message === A.ERR_NOT_FOUND) return "denied";
-  return began && mode === "write" ? "rolled_back" : "failed";
+const hasMessage = (error: unknown, message: string) => error instanceof Error && error.message === message;
+
+const publicCode = (error: unknown) =>
+  error instanceof O.PublicOperationError ? O.readOperationErrorCode(error) : undefined;
+const wasAborted = (error: unknown, signal?: AbortSignal) => signal?.aborted && hasMessage(error, A.ERR_ABORTED);
+
+function failure(error: unknown, began: boolean, mode: "read" | "write", signal?: AbortSignal) {
+  const code = publicCode(error);
+  if (hasMessage(error, A.ERR_NOT_FOUND) || code === "access_denied")
+    return { outcome: "denied", kind: "denied" } as const;
+  if (wasAborted(error, signal)) return { outcome: "aborted", kind: "aborted" } as const;
+  return {
+    outcome: began && mode === "write" ? "rolled_back" : "failed",
+    kind: code ? "validation" : "internal",
+  } as const;
+}
+function responseKind(value: unknown) {
+  if (value == null) return "empty";
+  if (Array.isArray(value)) return "array";
+  return typeof value === "object" ? "object" : "value";
 }
 async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, input: unknown, call: Call) {
   const journal = { workspaceId: access.workspaceId, audit: auditFor(ic, access), eventId: call.eventId };
@@ -139,10 +156,13 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
       throw new Error(A.ERR_FAILED);
     }
     const settled = e.mode === "write" ? R.settleWrite(raw, verify, call.signal) : (check(), raw);
-    await append(ic, journal, name, e.mode, R.readOutcome(settled) ?? "committed", parsed, e, settled);
+    const outcome = R.readOutcome(settled) ?? "committed";
+    const kind = outcome === "committed" ? responseKind(settled) : "internal";
+    await append(ic, journal, name, e.mode, outcome, parsed, e, { kind }, settled);
     return settled;
   } catch (error) {
-    await append(ic, journal, name, e.mode, failure(error, began, e.mode), parsed, e);
+    const { outcome, kind } = failure(error, began, e.mode, call.signal);
+    await append(ic, journal, name, e.mode, outcome, parsed, e, { kind });
     throw error;
   }
 }

@@ -65,40 +65,38 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
-function renderHeaderBadge(
+function renderHeaderMetadata(
   context: UiComponentContext,
   binding: UiObjectBinding,
   model: UiObjectModel,
   actions?: ObjectEditActions,
-): ReactElement | undefined {
+): ReactNode {
   const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
   const trBadge = renderTranslationBadge(context, actions);
   const statusBadge = renderStatusBadge(context, model, binding);
-  if (!prov) {
-    if (!statusBadge) return trBadge;
-    return (
-      <div className="flex flex-wrap items-center gap-1.5">
+  if (!prov)
+    return statusBadge && trBadge ? (
+      <>
         {statusBadge}
         {trBadge}
-      </div>
+      </>
+    ) : (
+      (statusBadge ?? trBadge)
     );
-  }
   const Provenance = context.component("ui.provenance-badge");
-  const extras = [statusBadge, trBadge].filter(Boolean);
-  if (!extras.length) return <Provenance {...prov} />;
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <>
       {statusBadge}
       <Provenance {...prov} />
       {trBadge}
-    </div>
+    </>
   );
 }
 
 export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
-  const badge = renderHeaderBadge(context, binding, model, actions);
+  const metadata = renderHeaderMetadata(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
@@ -107,7 +105,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         variant="entity"
         title={model.title}
         breadcrumbs={<Breadcrumb items={crumbs} />}
-        {...(badge ? { badge } : {})}
+        {...(metadata ? { metadata } : {})}
         {...(titleControl ? { titleControl } : {})}
         actions={<TitleActions context={context} {...(actions ? { actions } : {})} />}
       />

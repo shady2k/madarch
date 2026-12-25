@@ -147,14 +147,14 @@
       "doopComponentId": "c9m2xucyii",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/page-header",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "provenance-badge",
       "doopComponentId": "cki7jq3jhz",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/provenance-badge",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "reader-role-switcher",
