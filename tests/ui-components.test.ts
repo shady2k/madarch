@@ -23,12 +23,14 @@ const OPS: OperationDescriptor[] = [
     name: "fixture.entities",
     owner: "fixture",
     description: "Entities",
+    entityKind: "entity",
     collection: { space: "Core", label: "Entities", columns: ["title"] },
   },
   {
     name: "fixture.glossary",
     owner: "fixture",
     description: "Glossary",
+    entityKind: "glossary-term",
     collection: { space: "Docs", label: "Glossary", columns: ["term"], titleField: "term", summaryField: "definition" },
   },
 ];
@@ -120,10 +122,25 @@ void test("renders two instances of the same UI component with distinct bound da
   assert.ok(entitySearch && glossarySearch);
   assert.match(entitySearch.textContent, /Kernel Core/);
   assert.doesNotMatch(entitySearch.textContent, /Provenance/);
-  assert.equal(glossarySearch.querySelector("a")?.textContent, "Provenance");
+  const glossaryLink = glossarySearch.querySelector<HTMLAnchorElement>(".ui-search-results a");
+  assert.match(glossaryLink?.textContent ?? "", /^Provenance/);
+  assert.ok(glossaryLink);
+  assert.match(glossaryLink.className, /text-secondary/);
+  assert.match(glossaryLink.className, /hover:bg-\[var\(--surface-hover\)\]/);
+  assert.doesNotMatch(glossaryLink.className, /bg-\[var\(--surface-active\)\]/);
+  const glossaryInput = glossarySearch.querySelector<HTMLInputElement>("input[data-testid='top-search']");
+  assert.ok(glossaryInput);
+  document.body.appendChild(glossarySearch);
+  glossaryInput.focus();
+  await SharedReact.act(() => {
+    glossaryInput.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  assert.match(glossaryLink.className, /bg-\[var\(--surface-active\)\]/);
+  assert.equal(glossaryLink.getAttribute("aria-current"), "true");
+  glossarySearch.remove();
   assert.match(glossarySearch.textContent, /Verifiable origin/);
   assert.doesNotMatch(glossarySearch.textContent, /Kernel Core/);
-  assert.ok(glossarySearch.querySelector("[data-search-group='glossary']"));
+  assert.ok(glossarySearch.querySelector("[data-search-group='glossary'] > p"));
   assert.equal(rendered.querySelectorAll(".ui-space-switcher").length, 2);
   assert.equal(rendered.querySelectorAll("[role='tab']").length, 2);
   assert.ok(rendered.querySelector("[data-instance-id='main-tabs'] [role='tablist']"));

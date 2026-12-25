@@ -175,7 +175,7 @@
       "doopComponentId": "cc6fss64lx",
       "approvedRevision": "4",
       "sourcePath": "plugins/ui/search",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "sequence-view",
