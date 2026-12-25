@@ -13,7 +13,7 @@ export function Discussion({
   return (
     <>
       <h2 className="m-0 text-small font-semibold text-ink">{t("discussion")}</h2>
-      <pre className="m-0 mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-line bg-[var(--surface-code)] p-3 font-mono text-code text-ink">
+      <pre className="m-0 mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-line bg-[var(--surface-code)] p-3 font-mono text-meta text-ink">
         {copy}
       </pre>
       <p className="m-0 mt-2 text-meta text-muted">{t("privacy")}</p>

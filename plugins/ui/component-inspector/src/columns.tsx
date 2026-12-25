@@ -29,7 +29,7 @@ export function Columns({ context, items, active, select, info }: ColumnsProps):
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const [tab, setTab] = useState<Tab>("tree");
   const copy = copyText(info, active);
-  const section = "min-h-0 min-w-0 overflow-auto";
+  const section = "min-h-0 min-w-0 overflow-auto pt-3 min-[841px]:pt-0";
   return (
     <div className="mt-4 flex min-h-0 flex-1 flex-col max-[520px]:mt-2">
       <div className="min-[841px]:hidden">

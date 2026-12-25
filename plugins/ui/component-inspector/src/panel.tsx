@@ -52,7 +52,7 @@ function PanelTitle({ context }: { readonly context: UiComponentContext }): Reac
           <span className="max-[520px]:hidden">{t("title")}</span>
           <span className="min-[521px]:hidden">{t("title-short")}</span>
         </p>
-        <p className="m-0 text-meta text-muted">{t("hint")}</p>
+        <p className="m-0 text-meta text-muted max-[520px]:hidden">{t("hint")}</p>
       </div>
     </div>
   );
@@ -61,9 +61,9 @@ function PanelTitle({ context }: { readonly context: UiComponentContext }): Reac
 function PanelHeader({ context, collapsed, outlines, close, setCollapsed, setOutlines }: HeaderProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] px-3 py-2.5 max-[520px]:px-2 max-[520px]:py-2">
+    <header className="flex flex-wrap items-center justify-between gap-x-1 gap-y-2 border-b border-line bg-[var(--surface-soft)] px-3 py-2.5 max-[520px]:gap-2 max-[520px]:px-2 max-[520px]:py-2">
       <PanelTitle context={context} />
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex items-center gap-1 max-[520px]:order-3 max-[520px]:w-full max-[520px]:gap-2 min-[521px]:order-none min-[521px]:ml-1">
         <Button
           variant="ghost"
           size="sm"
@@ -88,10 +88,10 @@ function PanelHeader({ context, collapsed, outlines, close, setCollapsed, setOut
         >
           {t(collapsed ? "expand" : "collapse")}
         </Button>
-        <Button variant="outline" size="sm" onClick={close}>
-          {t("exit")}
-        </Button>
       </div>
+      <Button variant="outline" size="sm" className="max-[520px]:order-2 min-[521px]:order-none" onClick={close}>
+        {t("exit")}
+      </Button>
     </header>
   );
 }
