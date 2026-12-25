@@ -15,8 +15,100 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 
+type NavigationComponentProps<T> = {
+  readonly context: UiComponentContext;
+  readonly props?: T;
+};
+
+const NAVIGATION_OMIT = [
+  "label",
+  "text",
+  "children",
+  "icon",
+  "iconTone",
+  "href",
+  "active",
+  "current",
+  "empty",
+  "depth",
+  "count",
+  "total",
+  "countVariant",
+  "facet",
+  "pending",
+  "trailing",
+  "size",
+  "variant",
+  "target",
+  "rel",
+  "disabled",
+  "disabledReason",
+  "fit",
+  "onNavigate",
+  "onClick",
+  "aria-current",
+  "className",
+] as const;
+
+const BUTTON_KEYS = ["href", "target", "rel", "disabled", "disabledReason", "fit", "icon", "iconTone"] as const;
+const HEADING_OMIT = ["label", "children", "action", "level", "className"] as const;
+const PROJECT_OMIT = [
+  "label",
+  "children",
+  "top",
+  "bottom",
+  "scrollClassName",
+  "items",
+  "groups",
+  "route",
+  "activeId",
+  "onNavigate",
+  "className",
+] as const;
+const ITEM_KEYS = [
+  "href",
+  "icon",
+  "iconTone",
+  "empty",
+  "depth",
+  "count",
+  "countVariant",
+  "facet",
+  "pending",
+  "data-testid",
+] as const;
+
+function componentProps<T>(context: UiComponentContext, props: T | undefined): T {
+  return (props ?? context.props ?? {}) as T;
+}
+
+function recordOf(value: object): Record<string, unknown> {
+  return value as Record<string, unknown>;
+}
+
+function omitKeys(raw: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!keys.includes(key)) out[key] = value;
+  }
+  return out;
+}
+
+function pickDefined(raw: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    const value = raw[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
 function isAriaCurrent(value: UiNavigationProps["aria-current"]): boolean {
   return value !== undefined && value !== false && value !== "false";
+}
+
+function navigationActive(raw: UiNavigationProps): boolean {
+  return raw.active ?? raw.current ?? isAriaCurrent(raw["aria-current"]);
 }
 
 function navigationDepth(raw: UiNavigationProps): UiNavigationDepth {
@@ -40,6 +132,11 @@ function navigationText(raw: UiNavigationProps): ReactNode {
   );
 }
 
+function navigationTrailing(context: UiComponentContext, raw: UiNavigationProps): ReactNode {
+  if (raw.trailing !== undefined) return raw.trailing as ReactNode;
+  return countBadge(context, raw);
+}
+
 function countBadge(
   context: UiComponentContext,
   raw: Pick<UiNavigationProps, "count" | "total" | "countVariant" | "facet">,
@@ -56,162 +153,105 @@ function countBadge(
 }
 
 function navigationRest(raw: UiNavigationProps): Record<string, unknown> {
-  const {
-    label: _label,
-    text: _text,
-    children: _children,
-    icon: _icon,
-    iconTone: _iconTone,
-    href: _href,
-    active: _active,
-    current: _current,
-    empty: _empty,
-    depth: _depth,
-    count: _count,
-    total: _total,
-    countVariant: _countVariant,
-    facet: _facet,
-    pending: _pending,
-    trailing: _trailing,
-    size: _size,
-    variant: _variant,
-    target: _target,
-    rel: _rel,
-    disabled: _disabled,
-    disabledReason: _disabledReason,
-    fit: _fit,
-    onNavigate: _onNavigate,
-    onClick: _onClick,
-    "aria-current": _ariaCurrent,
-    className: _className,
-    ...rest
-  } = raw as UiNavigationProps & Record<string, unknown>;
-  void [
-    _label,
-    _text,
-    _children,
-    _icon,
-    _iconTone,
-    _href,
-    _active,
-    _current,
-    _empty,
-    _depth,
-    _count,
-    _total,
-    _countVariant,
-    _facet,
-    _pending,
-    _trailing,
-    _size,
-    _variant,
-    _target,
-    _rel,
-    _disabled,
-    _disabledReason,
-    _fit,
-    _onNavigate,
-    _onClick,
-    _ariaCurrent,
-    _className,
-  ];
-  return rest;
+  return omitKeys(recordOf(raw), NAVIGATION_OMIT);
 }
 
-function NavigationPlugin({
-  context,
-  props,
-}: {
-  readonly context: UiReactComponentProps["context"];
-  readonly props: UiNavigationProps;
-}): ReactElement {
-  const raw = (props ?? context.props ?? {}) as UiNavigationProps;
-  const Button = context.component<UiButtonProps>("ui.button");
-  const active = Boolean(raw.active ?? raw.current ?? isAriaCurrent(raw["aria-current"]));
-  const depth = navigationDepth(raw);
-  const empty = Boolean(raw.empty) && !active;
+function navigationClassName(
+  raw: UiNavigationProps,
+  active: boolean,
+  depth: UiNavigationDepth,
+  empty: boolean,
+): string {
+  const state = active
+    ? depth > 0
+      ? SIDEBAR_CLASSES.itemActive
+      : SIDEBAR_CLASSES.linkActive
+    : depth > 0
+      ? SIDEBAR_CLASSES.itemIdle
+      : SIDEBAR_CLASSES.linkIdle;
+  return cn(state, depthClass(depth), empty && "text-muted", raw.className);
+}
+
+function navigationClickProps(raw: UiNavigationProps): { readonly onClick?: UiButtonProps["onClick"] } {
+  if (raw.onClick !== undefined) return { onClick: raw.onClick };
+  if (raw.onNavigate === undefined) return {};
+  const onNavigate = raw.onNavigate;
+  return {
+    onClick: () => {
+      onNavigate();
+    },
+  };
+}
+
+function navigationButtonProps(
+  raw: UiNavigationProps,
+  active: boolean,
+  depth: UiNavigationDepth,
+  empty: boolean,
+  trailing: ReactNode,
+): UiButtonProps {
+  const record = recordOf(raw);
   const size = raw.size ?? (depth > 0 ? "sm" : "default");
-  const className = cn(
-    depth > 0
-      ? active
-        ? SIDEBAR_CLASSES.itemActive
-        : SIDEBAR_CLASSES.itemIdle
-      : active
-        ? SIDEBAR_CLASSES.linkActive
-        : SIDEBAR_CLASSES.linkIdle,
-    depthClass(depth),
-    empty && "text-muted",
-    raw.className,
-  );
-  const trailing = raw.trailing ?? countBadge(context, raw);
-  const buttonProps: UiButtonProps = {
+  return {
     ...navigationRest(raw),
+    ...pickDefined(record, BUTTON_KEYS),
     variant: raw.variant ?? "nav",
     size,
-    className,
-    ...(raw.href !== undefined ? { href: raw.href } : {}),
-    ...(raw.target !== undefined ? { target: raw.target } : {}),
-    ...(raw.rel !== undefined ? { rel: raw.rel } : {}),
-    ...(raw.disabled !== undefined ? { disabled: raw.disabled } : {}),
-    ...(raw.disabledReason !== undefined ? { disabledReason: raw.disabledReason } : {}),
-    ...(raw.fit !== undefined ? { fit: raw.fit } : {}),
-    ...(raw.icon !== undefined ? { icon: raw.icon } : {}),
-    ...(raw.iconTone !== undefined ? { iconTone: raw.iconTone } : {}),
+    className: navigationClassName(raw, active, depth, empty),
     ...(trailing !== undefined ? { trailing } : {}),
     ...(active ? { "aria-current": "page" as const } : {}),
-    ...(raw.onClick !== undefined
-      ? { onClick: raw.onClick }
-      : raw.onNavigate !== undefined
-        ? { onClick: () => raw.onNavigate?.() }
-        : {}),
+    ...navigationClickProps(raw),
   } as UiButtonProps;
-  return <Button {...buttonProps}>{navigationText(raw)}</Button>;
 }
 
-function headingText(raw: UiNavigationHeadingProps): unknown {
-  return raw.label ?? raw.children ?? "";
+function navigationChildren(raw: UiNavigationProps, trailing: ReactNode): ReactNode {
+  const content = navigationText(raw);
+  if (raw.icon !== undefined || trailing === undefined) return content;
+  return (
+    <>
+      {content}
+      {trailing}
+    </>
+  );
+}
+
+function NavigationPlugin({ context, props }: NavigationComponentProps<UiNavigationProps>): ReactElement {
+  const raw = componentProps(context, props);
+  const Button = context.component<UiButtonProps>("ui.button");
+  const active = navigationActive(raw);
+  const depth = navigationDepth(raw);
+  const empty = raw.empty === true && !active;
+  const trailing = navigationTrailing(context, raw);
+  return (
+    <Button {...navigationButtonProps(raw, active, depth, empty, trailing)}>{navigationChildren(raw, trailing)}</Button>
+  );
+}
+
+function headingText(raw: UiNavigationHeadingProps): ReactNode {
+  return (raw.label ?? raw.children ?? "") as ReactNode;
 }
 
 function headingRest(raw: UiNavigationHeadingProps): Record<string, unknown> {
-  const {
-    label: _label,
-    children: _children,
-    action: _action,
-    level: _level,
-    className: _className,
-    ...rest
-  } = raw as UiNavigationHeadingProps & Record<string, unknown>;
-  void [_label, _children, _action, _level, _className];
-  return rest;
+  return omitKeys(recordOf(raw), HEADING_OMIT);
 }
 
-function NavigationHeadingPlugin({
-  context,
-  props,
-}: {
-  readonly context: UiReactComponentProps["context"];
-  readonly props: UiNavigationHeadingProps;
-}): ReactElement {
-  const raw = (props ?? context.props ?? {}) as UiNavigationHeadingProps;
+function NavigationHeadingPlugin({ context, props }: NavigationComponentProps<UiNavigationHeadingProps>): ReactElement {
+  const raw = componentProps(context, props);
   const level = raw.level ?? 2;
   const className = cn(
     "m-0 px-2.5 pb-1 text-badge font-semibold uppercase tracking-[0.04em] text-muted",
     raw.className,
   );
   const rest = headingRest(raw);
-  const text = headingText(raw) as ReactNode;
-  if (raw.action === undefined) {
-    return (
-      <p className={className} role="heading" aria-level={level} data-level={level} {...rest}>
-        {text}
-      </p>
-    );
-  }
+  const heading = (
+    <p className={className} role="heading" aria-level={level} data-level={level} {...rest}>
+      {headingText(raw)}
+    </p>
+  );
+  if (raw.action === undefined) return heading;
   return (
     <div className="flex items-center justify-between gap-2">
-      <p className={className} role="heading" aria-level={level} data-level={level} {...rest}>
-        {text}
-      </p>
+      {heading}
       {raw.action as ReactNode}
     </div>
   );
@@ -230,6 +270,34 @@ function activeItem(
   return routeHash !== undefined && item.href === routeHash;
 }
 
+function itemClickProps(
+  item: UiProjectNavigationItem,
+  onNavigate: UiProjectNavigationProps["onNavigate"],
+): Pick<UiNavigationProps, "onNavigate"> {
+  if (item.onNavigate !== undefined) return { onNavigate: item.onNavigate };
+  if (onNavigate === undefined) return {};
+  return {
+    onNavigate: () => {
+      onNavigate(item);
+    },
+  };
+}
+
+function itemLinkProps(
+  item: UiProjectNavigationItem,
+  active: boolean,
+  onNavigate: UiProjectNavigationProps["onNavigate"],
+): UiNavigationProps {
+  return {
+    label: item.label,
+    text: item.label,
+    id: item.id,
+    active,
+    ...pickDefined(recordOf(item), ITEM_KEYS),
+    ...itemClickProps(item, onNavigate),
+  } as UiNavigationProps;
+}
+
 function renderNavigationItem(
   context: UiComponentContext,
   item: UiProjectNavigationItem,
@@ -237,53 +305,7 @@ function renderNavigationItem(
   onNavigate: UiProjectNavigationProps["onNavigate"],
 ): ReactElement {
   const Nav = context.component<UiNavigationProps>("ui.navigation");
-  const navProps: UiNavigationProps = {
-    label: item.label,
-    text: item.label,
-    id: item.id,
-    active,
-    ...(item.href !== undefined ? { href: item.href } : {}),
-    ...(item.icon !== undefined ? { icon: item.icon } : {}),
-    ...(item.iconTone !== undefined ? { iconTone: item.iconTone } : {}),
-    ...(item.empty !== undefined ? { empty: item.empty } : {}),
-    ...(item.depth !== undefined ? { depth: item.depth } : {}),
-    ...(item.count !== undefined ? { count: item.count } : {}),
-    ...(item.countVariant !== undefined ? { countVariant: item.countVariant } : {}),
-    ...(item.facet !== undefined ? { facet: item.facet } : {}),
-    ...(item.pending !== undefined ? { pending: item.pending } : {}),
-    ...(item["data-testid"] !== undefined ? { "data-testid": item["data-testid"] } : {}),
-    ...(item.onNavigate !== undefined
-      ? { onNavigate: item.onNavigate }
-      : onNavigate !== undefined
-        ? { onNavigate: () => onNavigate(item) }
-        : {}),
-  };
-  return <Nav {...navProps} />;
-}
-
-function renderGroup(
-  context: UiComponentContext,
-  group: UiProjectNavigationGroup,
-  index: number,
-  raw: UiProjectNavigationProps,
-  routeHash: string | undefined,
-  homeRoute: boolean,
-): ReactElement {
-  const Heading = context.component<UiNavigationHeadingProps>("ui.navigation-heading");
-  const heading = group.heading ?? group.label;
-  const groupKey = group.id ?? heading ?? String(index);
-  return (
-    <section key={groupKey} className="flex flex-col gap-0.5" data-navigation-group={group.id ?? groupKey}>
-      {heading !== undefined ? <Heading label={heading} /> : null}
-      <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-        {group.items.map((item) => (
-          <li key={item.id}>
-            {renderNavigationItem(context, item, activeItem(item, raw, routeHash, homeRoute), raw.onNavigate)}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+  return <Nav {...itemLinkProps(item, active, onNavigate)} />;
 }
 
 function renderItemList(
@@ -304,73 +326,123 @@ function renderItemList(
   );
 }
 
-const ROOT_CLASS = SIDEBAR_CLASSES.root;
+function renderGroup(
+  context: UiComponentContext,
+  group: UiProjectNavigationGroup,
+  index: number,
+  raw: UiProjectNavigationProps,
+  routeHash: string | undefined,
+  homeRoute: boolean,
+): ReactElement {
+  const Heading = context.component<UiNavigationHeadingProps>("ui.navigation-heading");
+  const heading = group.heading ?? group.label;
+  const groupKey = group.id ?? heading ?? String(index);
+  return (
+    <section key={groupKey} className="flex flex-col gap-0.5" data-navigation-group={group.id ?? groupKey}>
+      {heading !== undefined ? <Heading label={heading} /> : null}
+      {renderItemList(context, group.items, raw, routeHash, homeRoute)}
+    </section>
+  );
+}
 
-function ProjectNavigationPlugin({
-  context,
-  props,
-}: {
-  readonly context: UiReactComponentProps["context"];
-  readonly props: UiProjectNavigationProps;
-}): ReactElement {
-  const raw = (props ?? context.props ?? {}) as UiProjectNavigationProps;
-  const route = raw.route ?? context.route ?? [];
-  const homeRoute = route.length === 0 || route[0] === undefined || route[0] === "";
-  const routeHash = route.length > 0 ? hashHref(...route) : undefined;
+function projectGroupBody(
+  context: UiComponentContext,
+  groups: readonly UiProjectNavigationGroup[],
+  raw: UiProjectNavigationProps,
+  routeHash: string | undefined,
+  homeRoute: boolean,
+): ReactNode {
+  if (!groups.length) return undefined;
+  return groups.map((group, index) => renderGroup(context, group, index, raw, routeHash, homeRoute));
+}
+
+function projectBody(
+  context: UiComponentContext,
+  raw: UiProjectNavigationProps,
+  routeHash: string | undefined,
+  homeRoute: boolean,
+): ReactNode {
+  if (raw.children !== undefined) return raw.children as ReactNode;
+  return projectGroupBody(context, raw.groups ?? [], raw, routeHash, homeRoute);
+}
+
+function zoneOrList(
+  explicit: unknown,
+  items: readonly UiProjectNavigationItem[],
+  context: UiComponentContext,
+  raw: UiProjectNavigationProps,
+  routeHash: string | undefined,
+  homeRoute: boolean,
+): ReactNode {
+  if (explicit !== undefined) return explicit as ReactNode;
+  if (!items.length) return undefined;
+  return renderItemList(context, items, raw, routeHash, homeRoute);
+}
+
+function projectZones(
+  context: UiComponentContext,
+  raw: UiProjectNavigationProps,
+  routeHash: string | undefined,
+  homeRoute: boolean,
+): { readonly top: ReactNode; readonly body: ReactNode; readonly bottom: ReactNode } {
   const items = raw.items ?? [];
   const topItems = items.filter((item) => item.section !== "bottom");
   const bottomItems = items.filter((item) => item.section === "bottom");
-  const groups = raw.groups ?? [];
-  const top =
-    raw.top !== undefined
-      ? (raw.top as ReactNode)
-      : topItems.length > 0
-        ? renderItemList(context, topItems, raw, routeHash, homeRoute)
-        : undefined;
-  const bottom =
-    raw.bottom !== undefined
-      ? (raw.bottom as ReactNode)
-      : bottomItems.length > 0
-        ? renderItemList(context, bottomItems, raw, routeHash, homeRoute)
-        : undefined;
-  const body =
-    raw.children !== undefined
-      ? (raw.children as ReactNode)
-      : groups.length > 0
-        ? groups.map((group, index) => renderGroup(context, group, index, raw, routeHash, homeRoute))
-        : undefined;
-  const {
-    label,
-    children: _children,
-    top: _top,
-    bottom: _bottom,
-    scrollClassName,
-    items: _items,
-    groups: _groups,
-    route: _route,
-    activeId: _activeId,
-    onNavigate: _onNavigate,
-    className,
-    ...rest
-  } = raw as UiProjectNavigationProps & Record<string, unknown>;
-  void [_children, _top, _bottom, _items, _groups, _route, _activeId, _onNavigate];
+  return {
+    top: zoneOrList(raw.top, topItems, context, raw, routeHash, homeRoute),
+    body: projectBody(context, raw, routeHash, homeRoute),
+    bottom: zoneOrList(raw.bottom, bottomItems, context, raw, routeHash, homeRoute),
+  };
+}
+
+function routeHashFor(route: readonly string[]): string | undefined {
+  return route.length > 0 ? hashHref(...route) : undefined;
+}
+
+function isHomeRoute(route: readonly string[]): boolean {
+  return route.length === 0 || route[0] === undefined || route[0] === "";
+}
+
+function projectRest(raw: UiProjectNavigationProps): Record<string, unknown> {
+  return omitKeys(recordOf(raw), PROJECT_OMIT);
+}
+
+function NavigationZone({
+  className,
+  section,
+  content,
+}: {
+  readonly className: string;
+  readonly section: "top" | "groups" | "bottom";
+  readonly content: ReactNode;
+}): ReactElement | null {
+  if (content === undefined) return null;
   return (
-    <div className={cn(ROOT_CLASS, className)} {...(label !== undefined ? { "aria-label": label } : {})} {...rest}>
-      {top !== undefined ? (
-        <div className={SIDEBAR_CLASSES.top} data-section="top">
-          {top}
-        </div>
-      ) : null}
-      {body !== undefined ? (
-        <div className={cn(SIDEBAR_CLASSES.scroll, scrollClassName)} data-section="groups">
-          {body}
-        </div>
-      ) : null}
-      {bottom !== undefined ? (
-        <div className={SIDEBAR_CLASSES.bottom} data-section="bottom">
-          {bottom}
-        </div>
-      ) : null}
+    <div className={className} data-section={section}>
+      {content}
+    </div>
+  );
+}
+
+const ROOT_CLASS = SIDEBAR_CLASSES.root;
+
+function ProjectNavigationPlugin({ context, props }: NavigationComponentProps<UiProjectNavigationProps>): ReactElement {
+  const raw = componentProps(context, props);
+  const route = raw.route ?? context.route ?? [];
+  const zones = projectZones(context, raw, routeHashFor(route), isHomeRoute(route));
+  return (
+    <div
+      className={cn(ROOT_CLASS, raw.className)}
+      {...(raw.label !== undefined ? { "aria-label": raw.label } : {})}
+      {...projectRest(raw)}
+    >
+      <NavigationZone className={SIDEBAR_CLASSES.top} section="top" content={zones.top} />
+      <NavigationZone
+        className={cn(SIDEBAR_CLASSES.scroll, raw.scrollClassName)}
+        section="groups"
+        content={zones.body}
+      />
+      <NavigationZone className={SIDEBAR_CLASSES.bottom} section="bottom" content={zones.bottom} />
     </div>
   );
 }

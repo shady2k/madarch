@@ -9,7 +9,7 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 48,
+    "repoPlugins": 49,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
     "comparisonRef": "origin/main@57c742a6b (2026-12-25T10:36:01+03:00) + ALX-5499 worktree for server-folder-picker",
     "manifestEntries": 35,
@@ -41,7 +41,8 @@
       "No mass code rewriting, no live Doop layout edits, no new blocking CI gates.",
       "Machine-readable map lives under docs/ (not gates/) because gates/g5.ts treats any gates/* file except limits.json as trust-contour.",
       "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only.",
-      "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35."
+      "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35.",
+      "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 49."
     ]
   },
   "statuses": {
@@ -59,8 +60,8 @@
       "drift": 3,
       "in_progress": 2,
       "mapped_subpart": 30,
-      "missing": 67,
-      "synced_1to1": 36
+      "missing": 64,
+      "synced_1to1": 39
     },
     "plugins": {
       "blocked_doop_regression": 1,
@@ -68,10 +69,10 @@
       "in_progress": 2,
       "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 36
+      "synced_1to1": 37
     },
     "totalComponents": 140,
-    "totalPlugins": 48
+    "totalPlugins": 49
   },
   "waves": {
     "preflight": {
@@ -179,9 +180,6 @@
         "Date Time Panel",
         "Inline Content",
         "Metadata Line",
-        "Navigation",
-        "NavigationHeading",
-        "ProjectNavigation",
         "Radio Group",
         "Segmented Bar",
         "SegmentedChoice",
@@ -460,6 +458,15 @@
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Master Detail (c6r8oh2dqr r3), manifest synced; покрывает MasterDetailItem."
+    },
+    {
+      "directory": "navigation",
+      "package": "@madarch/plugin-ui-navigation",
+      "componentIds": ["ui.navigation", "ui.navigation-heading", "ui.project-navigation"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5522",
+      "notes": "Doop Navigation (c7of08xccl r3), NavigationHeading (ctu8e6sut3 r1), ProjectNavigation (cvzu705pzu r5); мигрированы `plugins/nav/sidebar` и `plugins/page/settings/src/sidebar.tsx`."
     },
     {
       "directory": "page-header",
@@ -1244,10 +1251,10 @@
       "revision": 3,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Пункт навигации реализован в nav/sidebar и слоте shell, не в UI Kit.",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.navigation",
+      "replacement": "`plugins/ui/navigation` (`ui.navigation`), потребители: `plugins/nav/sidebar`",
+      "note": "Пункт навигации вынесен в UI Kit поверх `ui.button` (variant=\"nav\") и `ui.badge`; мигрирован `plugins/nav/sidebar`.",
       "wave": "wave2"
     },
     {
@@ -1720,10 +1727,10 @@
       "revision": 1,
       "sourcePath": "src/components/ui/navigation.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/settings/src/sidebar.tsx` (`SidebarSectionGroup`), `plugins/nav/sidebar` (не plugins/page)",
-      "note": "Заголовок группы навигации; в настройках собран вручную.",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.navigation-heading",
+      "replacement": "`plugins/ui/navigation` (`ui.navigation-heading`), потребители: `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Заголовок группы навигации вынесен в UI Kit; `page/settings` использует `ui.navigation-heading` с role=\"heading\".",
       "wave": "wave2"
     },
     {
@@ -2714,10 +2721,10 @@
       "revision": 5,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/nav/sidebar` + слот `navigation` в `plugins/ui/shell` (не plugins/page)",
-      "note": "Меню всех страниц; реализовано в nav/sidebar и shell, но не как UI Kit-компонент (не путать с новым workspace-navigation редактором настроек).",
+      "status": "synced_1to1",
+      "repo": "@madarch/plugin-ui-navigation / ui.project-navigation",
+      "replacement": "`plugins/ui/navigation` (`ui.project-navigation`), потребители: `plugins/nav/sidebar`, `plugins/page/settings/src/sidebar.tsx`",
+      "note": "Меню всех страниц вынесено в UI Kit (top/groups/bottom зоны через `nav.sidebar`/settings); не путать с редактором настроек workspace-navigation.",
       "wave": "wave2"
     },
     {

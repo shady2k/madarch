@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   cn,
   navLinkProps,
@@ -20,6 +20,58 @@ import {
   type SettingsSectionMeta,
 } from "./sections.ts";
 
+function settingsRest(props: UiNavigationProps & { readonly "data-settings-nav"?: string }): Record<string, unknown> {
+  return {
+    ...(props["data-testid"] !== undefined ? { "data-testid": props["data-testid"] } : {}),
+    ...(props["data-settings-nav"] !== undefined ? { "data-settings-nav": props["data-settings-nav"] } : {}),
+  };
+}
+
+function isAriaCurrent(value: UiNavigationProps["aria-current"]): boolean {
+  return value !== undefined && value !== false && value !== "false";
+}
+
+function settingsActive(props: UiNavigationProps): boolean {
+  return props.active ?? props.current ?? isAriaCurrent(props["aria-current"]);
+}
+
+function settingsStateClass(depth: number, active: boolean): string {
+  if (depth > 0) return active ? SIDEBAR_CLASSES.itemActive : SIDEBAR_CLASSES.itemIdle;
+  return active ? SIDEBAR_CLASSES.linkActive : SIDEBAR_CLASSES.linkIdle;
+}
+
+function settingsClass(props: UiNavigationProps, active: boolean): string {
+  const depth = props.depth ?? 0;
+  return cn(
+    settingsStateClass(depth, active),
+    depth === 1 && "pl-[30px]",
+    depth === 2 && "pl-[42px]",
+    props.empty && !active && "text-muted",
+    props.className,
+  );
+}
+
+function settingsLinkProps(props: UiNavigationProps, active: boolean): UiButtonProps {
+  const link = navLinkProps(
+    props.href ?? "#",
+    active,
+    props.size ?? "sm",
+    settingsClass(props, active),
+    props.onNavigate,
+  );
+  return {
+    ...link,
+    ...settingsRest(props),
+    ...(props.icon !== undefined ? { icon: props.icon } : {}),
+    ...(props.iconTone !== undefined ? { iconTone: props.iconTone } : {}),
+    ...(active ? { "aria-current": "page" as const } : {}),
+  } as UiButtonProps;
+}
+
+function settingsChildren(props: UiNavigationProps): ReactNode {
+  return (props.text ?? props.label ?? props.children ?? "") as ReactNode;
+}
+
 function LegacySettingsNavigationLink({
   context,
   props,
@@ -28,85 +80,7 @@ function LegacySettingsNavigationLink({
   readonly props: UiNavigationProps;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const {
-    label,
-    text,
-    children,
-    icon,
-    iconTone,
-    href,
-    active,
-    current,
-    empty: _empty,
-    depth: _depth,
-    count: _count,
-    total: _total,
-    countVariant: _countVariant,
-    facet: _facet,
-    pending: _pending,
-    trailing: _trailing,
-    size,
-    variant: _variant,
-    target: _target,
-    rel: _rel,
-    disabled: _disabled,
-    disabledReason: _disabledReason,
-    fit: _fit,
-    onNavigate,
-    onClick: _onClick,
-    onAuxClick: _onAuxClick,
-    onMouseEnter: _onMouseEnter,
-    onMouseLeave: _onMouseLeave,
-    onFocus: _onFocus,
-    onBlur: _onBlur,
-    onKeyDown: _onKeyDown,
-    "aria-current": ariaCurrent,
-    className,
-    ...rest
-  } = props;
-  void [
-    _empty,
-    _depth,
-    _count,
-    _total,
-    _countVariant,
-    _facet,
-    _pending,
-    _trailing,
-    _variant,
-    _target,
-    _rel,
-    _disabled,
-    _disabledReason,
-    _fit,
-    _onClick,
-    _onAuxClick,
-    _onMouseEnter,
-    _onMouseLeave,
-    _onFocus,
-    _onBlur,
-    _onKeyDown,
-  ];
-  const isActive = Boolean(
-    active ?? current ?? (ariaCurrent !== undefined && ariaCurrent !== false && ariaCurrent !== "false"),
-  );
-  const link = navLinkProps(
-    href ?? "#",
-    isActive,
-    size ?? "sm",
-    isActive ? SIDEBAR_CLASSES.itemActive : SIDEBAR_CLASSES.itemIdle,
-    onNavigate,
-  );
-  const buttonProps = {
-    ...link,
-    ...(rest as Record<string, unknown>),
-    variant: "nav",
-    className: cn(link.className, className),
-    ...(icon !== undefined ? { icon } : {}),
-    ...(iconTone !== undefined ? { iconTone } : {}),
-    ...(isActive ? { "aria-current": "page" as const } : {}),
-  } as UiButtonProps;
-  return <Button {...buttonProps}>{(text ?? label ?? children ?? "") as ReactElement}</Button>;
+  return <Button {...settingsLinkProps(props, settingsActive(props))}>{settingsChildren(props)}</Button>;
 }
 
 function SettingsNavigationLink({
@@ -215,14 +189,15 @@ function SidebarSectionGroup({
   );
 }
 
-export default function SettingsSidebar({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
-  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
-  const { active, adminAllowed } = useSettingsSection(context.operations);
-  const personal = SETTINGS_SECTIONS.filter((s) => s.group === "personal");
-  const admin = SETTINGS_SECTIONS.filter((s) => s.group === "admin");
-  const ProjectNavigation = context.component<UiProjectNavigationProps>("ui.project-navigation");
-  const top = <BackToWorkspaceLink context={context} onNavigate={raw.onNavigate} />;
-  const groups = (
+function settingsGroups(
+  context: UiComponentContext,
+  active: SettingsSectionId,
+  adminAllowed: boolean,
+  onNavigate: (() => void) | undefined,
+): ReactElement {
+  const personal = SETTINGS_SECTIONS.filter((section) => section.group === "personal");
+  const admin = SETTINGS_SECTIONS.filter((section) => section.group === "admin");
+  return (
     <>
       <SidebarSectionGroup
         context={context}
@@ -230,7 +205,7 @@ export default function SettingsSidebar({ context, props }: UiReactComponentProp
         title={t("tab-personal")}
         items={personal}
         active={active}
-        onNavigate={raw.onNavigate}
+        onNavigate={onNavigate}
       />
       {adminAllowed ? (
         <SidebarSectionGroup
@@ -239,12 +214,15 @@ export default function SettingsSidebar({ context, props }: UiReactComponentProp
           title={t("tab-admin")}
           items={admin}
           active={active}
-          onNavigate={raw.onNavigate}
+          onNavigate={onNavigate}
         />
       ) : null}
     </>
   );
-  const legacy = (
+}
+
+function SettingsLegacy({ top, groups }: { readonly top: ReactNode; readonly groups: ReactNode }): ReactElement {
+  return (
     <div className={cn(SIDEBAR_CLASSES.root, "settings-sidebar")} data-testid="settings-sidebar">
       <div className={SIDEBAR_CLASSES.top} data-section="top">
         {top}
@@ -254,13 +232,21 @@ export default function SettingsSidebar({ context, props }: UiReactComponentProp
       </div>
     </div>
   );
+}
+
+export default function SettingsSidebar({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
+  const { active, adminAllowed } = useSettingsSection(context.operations);
+  const ProjectNavigation = context.component<UiProjectNavigationProps>("ui.project-navigation");
+  const top = <BackToWorkspaceLink context={context} onNavigate={raw.onNavigate} />;
+  const groups = settingsGroups(context, active, adminAllowed, raw.onNavigate);
   const navProps = {
     className: "settings-sidebar",
     "data-testid": "settings-sidebar",
     top,
     children: groups,
     scrollClassName: "gap-4 pt-2",
-    fallback: () => legacy,
+    fallback: () => <SettingsLegacy top={top} groups={groups} />,
   } as UiProjectNavigationProps;
   return <ProjectNavigation {...navProps} />;
 }

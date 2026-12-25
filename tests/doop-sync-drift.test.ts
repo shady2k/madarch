@@ -35,6 +35,7 @@ const EXPECTED_UNLINKED_PLUGINS = [
   "form",
   "icon",
   "language-switcher",
+  "navigation",
   "plugin-directory",
   "plugin-switch",
   "reader-role-switcher",

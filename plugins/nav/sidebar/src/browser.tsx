@@ -23,7 +23,7 @@ import {
   type UiWorkspaceNavigationViewOption,
   type WorkspaceNavigation,
 } from "@madarch/contract-ui";
-import { GroupToggle, NavigationLink, PageLinks } from "./nav-controls.tsx";
+import { GroupToggle, hasPageLinks, NavigationLink, PageLinks } from "./nav-controls.tsx";
 import { readSidebarConfig } from "./areas.ts";
 import { groupBySpace, useQueryHrefs, useSectionCounts, type SpaceGroup, type SpaceItem } from "./spaces.ts";
 
@@ -222,50 +222,80 @@ function useSidebarModel(context: UiComponentContext, raw: UiSidebarProps) {
   return { route, isHome, activeHref, pageCountOps: sidebarConfig.pageCountOps, counts, visible };
 }
 
-export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
-  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
-  const { route, isHome, activeHref, pageCountOps, counts, visible } = useSidebarModel(context, raw);
-  const { navExtra, pageLinksExtra } = sidebarExtras(raw, activeHref);
-  const ProjectNavigation = context.component<UiProjectNavigationProps>("ui.project-navigation");
-  const top = (
+type SidebarModel = ReturnType<typeof useSidebarModel>;
+type SidebarExtras = ReturnType<typeof sidebarExtras>;
+
+function SidebarPageLinks({
+  context,
+  section,
+  model,
+  raw,
+  wrapSection,
+}: {
+  readonly context: UiComponentContext;
+  readonly section: "top" | "bottom";
+  readonly model: SidebarModel;
+  readonly raw: UiSidebarProps;
+  readonly wrapSection: boolean;
+}): ReactElement | null {
+  const topProps =
+    section === "top" ? { counts: model.counts, pageCountOps: model.pageCountOps, isHome: model.isHome } : {};
+  const activePage = raw.activePage;
+  return (
     <PageLinks
       context={context}
-      section="top"
-      route={route}
-      counts={counts}
-      pageCountOps={pageCountOps}
-      isHome={isHome}
+      section={section}
+      route={model.route}
       onNavigate={raw.onNavigate}
-      {...pageLinksExtra}
+      wrapSection={wrapSection}
+      {...topProps}
+      {...(activePage !== undefined ? { activePage } : {})}
     />
   );
-  const groups = visible.map((g) => (
-    <SpaceSection key={g.key} context={context} group={g} counts={counts} {...navExtra} />
-  ));
-  const bottom = (
-    <PageLinks context={context} section="bottom" route={route} onNavigate={raw.onNavigate} {...pageLinksExtra} />
-  );
-  const legacy = (
+}
+
+function SidebarLegacy({
+  context,
+  model,
+  raw,
+  navExtra,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: SidebarModel;
+  readonly raw: UiSidebarProps;
+  readonly navExtra: SidebarExtras["navExtra"];
+}): ReactElement {
+  return (
     <div className={SIDEBAR_CLASSES.root}>
-      <div className={SIDEBAR_CLASSES.top} data-section="top">
-        {top}
-      </div>
+      <SidebarPageLinks context={context} section="top" model={model} raw={raw} wrapSection />
       <div className={SIDEBAR_CLASSES.scroll} data-section="groups">
-        {groups}
+        {model.visible.map((group) => (
+          <SpaceSection key={group.key} context={context} group={group} counts={model.counts} {...navExtra} />
+        ))}
       </div>
-      {bottom ? (
-        <div className={SIDEBAR_CLASSES.bottom} data-section="bottom">
-          {bottom}
-        </div>
-      ) : null}
+      <SidebarPageLinks context={context} section="bottom" model={model} raw={raw} wrapSection />
     </div>
   );
+}
+
+export default function SidebarNavigation({ context, props }: UiReactComponentProps<UiSidebarProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSidebarProps;
+  const model = useSidebarModel(context, raw);
+  const extras = sidebarExtras(raw, model.activeHref);
+  const ProjectNavigation = context.component<UiProjectNavigationProps>("ui.project-navigation");
+  const top = <SidebarPageLinks context={context} section="top" model={model} raw={raw} wrapSection={false} />;
+  const groups = model.visible.map((group) => (
+    <SpaceSection key={group.key} context={context} group={group} counts={model.counts} {...extras.navExtra} />
+  ));
+  const bottom = hasPageLinks(context, "bottom") ? (
+    <SidebarPageLinks context={context} section="bottom" model={model} raw={raw} wrapSection={false} />
+  ) : undefined;
   const navProps = {
-    route,
+    route: model.route,
     top,
     children: groups,
-    ...(bottom ? { bottom } : {}),
-    fallback: () => legacy,
+    ...(bottom !== undefined ? { bottom } : {}),
+    fallback: () => <SidebarLegacy context={context} model={model} raw={raw} navExtra={extras.navExtra} />,
   } as UiProjectNavigationProps;
   return <ProjectNavigation {...navProps} />;
 }
