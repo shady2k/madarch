@@ -11,7 +11,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 function plugin(setup: Plugin["setup"]): Plugin {
-  return { manifest: { id: "one", requires: [], provides: [] }, setup };
+  return { manifest: { version: "0.1.0", id: "one", requires: [], provides: [] }, setup };
 }
 void test("watchdog registers once and re-arms after each successful recovery", async () => {
   const signals = [deferred(), deferred(), deferred()];

@@ -11,6 +11,16 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "source-excerpt"
+    "id": "source-excerpt",
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "source.git",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

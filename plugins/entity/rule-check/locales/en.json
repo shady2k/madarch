@@ -1,0 +1,17 @@
+{
+  "description": "Result of checking a rule at a specific rule version",
+  "field-checkedAt": "Checked at",
+  "field-checkerRevision": "Checker revision",
+  "field-details": "Details",
+  "field-outcome": "Outcome",
+  "field-ruleVersion": "Rule version",
+  "menu": "Rule checks",
+  "rel-rule-check-rule:forward": "Check of rule",
+  "rel-rule-check-rule:inverse": "Rule checks",
+  "space": "Entities",
+  "title": "Rule check",
+  "value-error": "Error",
+  "value-failed": "Failed",
+  "value-passed": "Passed",
+  "value-skipped": "Skipped"
+}

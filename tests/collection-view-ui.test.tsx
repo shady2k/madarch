@@ -122,6 +122,55 @@ const ALL_ALLOWED: UiCollectionViewProps["allowed"] = [
   "about",
 ];
 
+function stubDesktop(desktop: boolean): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = (query) => Object.defineProperty(original.call(window, query), "matches", { value: desktop });
+  return () => {
+    window.matchMedia = original;
+  };
+}
+
+for (const desktop of [true, false]) {
+  test(`collection table opens a record only when allowed (${desktop ? "desktop" : "mobile"})`, () => {
+    const restore = stubDesktop(desktop);
+    try {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      roots.push(root);
+      const ctx = makeContext();
+      const intents: UiIntent[] = [];
+      const onIntent = (intent: UiIntent) => {
+        intents.push(intent);
+      };
+      const render = (allowed: UiCollectionViewProps["allowed"]) => {
+        act(() => {
+          root.render(<CollectionViewComponent context={ctx} props={{ ...BASE_PROPS, allowed, onIntent }} />);
+        });
+        const records = host.querySelector(desktop ? "table tbody" : '[data-testid="mobile-record-list"]');
+        assert.ok(records);
+        return records;
+      };
+      const controls = (records: Element) => [...records.querySelectorAll("button, a[href]")];
+      const entry = controls(render(["open"])).find((control) => control.textContent === "Alpha");
+      assert.ok(entry instanceof HTMLButtonElement, "a record title should be actionable");
+      act(() => {
+        entry.click();
+      });
+      assert.deepEqual(intents, [{ kind: "open", ref: { entityKind: "task", id: "t-1" } }]);
+      const readOnly = render([]);
+      assert.match(readOnly.textContent, /Alpha/);
+      assert.equal(
+        controls(readOnly).some((control) => control.textContent === "Alpha"),
+        false,
+      );
+      assert.equal(intents.length, 1);
+    } finally {
+      restore();
+    }
+  });
+}
+
 function mountTwoInstances(intentsA: UiIntent[], intentsB: UiIntent[]) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -166,6 +215,9 @@ test("collection-view renders selector, tools, inspector, sortable table, and is
   assert.ok(instA.querySelector('[data-testid="view-inspector"]'));
   assert.equal(instB.querySelector('[data-testid="view-inspector"]'), null);
   act(() => {
+    (instA.querySelector('[data-testid="view-tool-view"]') as HTMLElement).click();
+  });
+  act(() => {
     (instA.querySelector('[data-testid="view-mode-board"]') as HTMLElement).click();
     (instA.querySelector('[data-testid="table-sort-title"]') as HTMLElement).click();
   });
@@ -178,4 +230,64 @@ test("collection-view renders selector, tools, inspector, sortable table, and is
     true,
   );
   assert.equal(intentsB.length, 0);
+});
+
+function toggleRowProps(toggled: boolean[], opened: string[]): UiCollectionViewProps {
+  return {
+    ...BASE_PROPS,
+    allowed: [],
+    onIntent: () => {},
+    hideChrome: true,
+    compact: true,
+    rowControls: (row) => {
+      const id = typeof row.id === "string" ? row.id : "";
+      const title = typeof row.title === "string" ? row.title : "";
+      return {
+        testId: `row-${id}`,
+        toggle: {
+          checked: false,
+          label: title,
+          onChange: (next) => {
+            toggled.push(next);
+          },
+        },
+        onOpen: () => {
+          opened.push(id);
+        },
+        actions: [{ id: "run", label: "Run", disabled: true, title: "Enable first", onClick: () => {} }],
+      };
+    },
+  };
+}
+
+test("collection-view supports rowControls toggle, disabled action tooltip, hideChrome, and compact width", () => {
+  const [toggled, opened]: [boolean[], string[]] = [[], []];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(<CollectionViewComponent context={ctx} props={toggleRowProps(toggled, opened)} />);
+  });
+  assert.equal(host.querySelector('[data-testid="view-save-as"]'), null);
+  const row = host.querySelector('[data-testid="row-t-1"]');
+  assert.ok(row);
+  const sw = row.querySelector<HTMLButtonElement>('button[role="switch"]');
+  assert.ok(sw);
+  assert.equal(sw.getAttribute("aria-checked"), "false");
+  act(() => {
+    sw.click();
+  });
+  assert.deepEqual(toggled, [true]);
+  const runBtn = [...row.querySelectorAll("button")].find((b) => b.textContent === "Run");
+  assert.ok(runBtn);
+  assert.equal(runBtn.disabled, true);
+  const describedBy = runBtn.getAttribute("aria-describedby");
+  assert.ok(describedBy);
+  const reasonEl = row.querySelector<HTMLElement>(`#${CSS.escape(describedBy)}`);
+  assert.ok(reasonEl);
+  assert.equal(reasonEl.textContent, "Enable first");
+  assert.equal(reasonEl.tabIndex, 0);
+  assert.ok(host.querySelector(".ui-table-wrap")?.className.includes("max-w-[760px]"));
 });

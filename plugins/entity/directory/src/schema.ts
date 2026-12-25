@@ -20,6 +20,7 @@ export const schema = {
     side: "from",
     target: "repository",
     optional: true,
+    requiredForFill: true,
   },
   relations: {
     out: ["contains", "code.directory.contains", "code.contains", "code.directory-repository"],

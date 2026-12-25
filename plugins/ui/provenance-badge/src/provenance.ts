@@ -33,6 +33,13 @@ export function shortCommit(commit: string): string {
   return commit.length <= 12 ? commit : commit.slice(0, 12);
 }
 
+export function formatVerifiedAt(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
 function rowMatches(row: Record<string, unknown>, term: string, titleField: string | undefined, idField: string) {
   return row.term === term || (titleField !== undefined && row[titleField] === term) || row[idField] === term;
 }

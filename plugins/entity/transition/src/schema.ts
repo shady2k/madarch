@@ -29,6 +29,10 @@ export const schema = {
   relations: {
     out: ["partOf", "triggers", "transition-machine", "transition-from", "transition-to", "transition-event"],
     in: ["partOf"],
+    required: {
+      "transition-from": { target: "state", count: 1, targetOwnerRelation: "state-belongs-to-machine" },
+      "transition-to": { target: "state", count: 1, targetOwnerRelation: "state-belongs-to-machine" },
+    },
     endpoints: {
       "transition-machine": [["transition"], ["state-machine"]],
       "transition-from": [["transition"], ["state"]],

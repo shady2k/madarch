@@ -82,10 +82,16 @@ interface MemoryWebServer {
   stop(): Promise<void>;
 }
 
-export async function startMemoryWebServer(): Promise<MemoryWebServer> {
-  const port = await getFreePort();
-  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-browser-"));
-  const url = `http://127.0.0.1:${String(port)}`;
+export function startMemoryWebServer(extraEnv?: Readonly<Record<string, string>>): Promise<MemoryWebServer> {
+  return startBrowserServer(undefined, extraEnv);
+}
+
+function serverEnv(
+  port: number,
+  homeDir: string,
+  pgUrl: string | undefined,
+  extraEnv: Readonly<Record<string, string>> | undefined,
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MADARCH_GRAPH: "memory",
@@ -93,11 +99,25 @@ export async function startMemoryWebServer(): Promise<MemoryWebServer> {
     MADARCH_WEB_PORT: String(port),
     MADARCH_NO_OPEN: "1",
     MADARCH_HOME: homeDir,
+    ...extraEnv,
   };
-  delete env.MADARCH_PG_URL;
+  if (pgUrl) {
+    env.MADARCH_PG_URL = pgUrl;
+    delete env.MADARCH_GRAPH;
+  } else delete env.MADARCH_PG_URL;
   delete env.MADARCH_HOST_ACCESS;
+  return env;
+}
+
+export async function startBrowserServer(
+  pgUrl?: string,
+  extraEnv?: Readonly<Record<string, string>>,
+): Promise<MemoryWebServer> {
+  const port = await getFreePort();
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-browser-"));
+  const url = `http://127.0.0.1:${String(port)}`;
   const proc = spawn(process.execPath, ["apps/madarch/src/main.ts", "serve", "--no-open"], {
-    env,
+    env: serverEnv(port, homeDir, pgUrl, extraEnv),
     stdio: ["ignore", "pipe", "pipe"],
   });
   await waitForHealth(url, Date.now() + 25_000);
@@ -124,7 +144,7 @@ export interface CdpPage {
   navigate(url: string): Promise<void>;
   evalJs<T>(expression: string): Promise<T>;
   waitFor(predicateJs: string, timeoutMs?: number): Promise<void>;
-  pressKey(key: "Enter" | " "): Promise<void>;
+  pressKey(key: "Enter" | " " | "Tab"): Promise<void>;
   clickPoint(x: number, y: number): Promise<void>;
   close(): Promise<void>;
 }
@@ -202,7 +222,8 @@ function buildCdpPage(
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     },
     pressKey: async (key) => {
-      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key });
+      const extra = key === "Tab" ? { code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 } : {};
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, ...extra });
     },
     close,
   };
