@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiFieldLabelProps, UiInputProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiFieldLabelProps, UiInputProps, UiTabsProps } from "@madarch/contract-ui";
 import { topicFacets, type EventCatalog } from "./event-row.tsx";
 import type { EventFilters } from "./feed-data.ts";
 import { t } from "./messages.ts";
@@ -15,16 +15,6 @@ const fields = [
 
 function eventFacets(catalog: EventCatalog) {
   return [
-    {
-      id: "category",
-      label: t("filter-category"),
-      options: [
-        { value: "changes", label: t("category-changes") },
-        { value: "errors", label: t("category-errors") },
-        { value: "technical", label: t("category-technical") },
-        { value: "all", label: t("category-all") },
-      ],
-    },
     {
       id: "outcome",
       label: t("column-result"),
@@ -67,6 +57,24 @@ function MetadataInputs({
   );
 }
 
+function CategoryTabs({
+  ctx,
+  category,
+  select,
+}: {
+  ctx: UiComponentContext;
+  category: string;
+  select: (id: string) => void;
+}) {
+  const Tabs = ctx.component<UiTabsProps>("ui.tabs");
+  const items = (["changes", "runs", "errors", "technical", "all"] as const).map((id) => ({
+    id,
+    label: t(`category-${id}`),
+    active: category === id,
+  }));
+  return <Tabs items={items} activeId={category} label={t("filter-category")} onSelect={select} />;
+}
+
 export function EventFiltersPanel({
   ctx,
   catalog,
@@ -82,8 +90,16 @@ export function EventFiltersPanel({
   };
 }) {
   const FilterBar = ctx.component("ui.filter-bar");
+  const category = feed.filters.category || "changes";
   return (
     <>
+      <CategoryTabs
+        ctx={ctx}
+        category={category}
+        select={(id) => {
+          feed.setFilters({ ...feed.filters, category: id });
+        }}
+      />
       <FilterBar
         placeholder={t("search-placeholder")}
         facets={eventFacets(catalog)}
@@ -91,7 +107,7 @@ export function EventFiltersPanel({
         selected={feed.filters}
         onChange={({ query, facets }: { query: string; facets: EventFilters }) => {
           feed.setQuery(query);
-          feed.setFilters({ ...facets, category: facets.category || "changes" });
+          feed.setFilters({ ...facets, category });
         }}
       />
       <MetadataInputs ctx={ctx} filters={feed.filters} onChange={feed.setFilters} />

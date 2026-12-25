@@ -60,6 +60,7 @@ const SEL = `
     AND ($13::text IS NULL OR status.result = $13)
     AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId', progress.value->>'runId'))
     AND CASE $14::text
+      WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId', progress.value->>'runId') IS NOT NULL
       WHEN 'errors' THEN status.result = 'error'
       WHEN 'technical' THEN state.reading OR e.topic = 'fill.chunk.completed'
         OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')

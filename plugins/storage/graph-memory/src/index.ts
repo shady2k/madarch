@@ -36,12 +36,13 @@ function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
 const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
+const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
+const isTechnical = (e: EventRecord) => isRead(e) || isSystemReceipt(e);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
-  const technical = isRead(e) || isSystemReceipt(e);
-  const chunk = e.topic === CHUNK;
+  const technical = isTechnical(e);
   if (category === "errors") return outcome(e) === "error";
-  if (category === "technical") return technical || chunk;
-  if (category !== "changes") return true;
+  if (category === "technical") return technical || e.topic === CHUNK;
+  if (category !== "changes") return category === "runs" ? isRunEvent(e) : true;
   return (!technical || outcome(e) === "error") && latestOrRegular(e, latest);
 }
 const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
