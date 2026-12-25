@@ -5,6 +5,8 @@ import { usePairingFlow } from "./pairing-flow.ts";
 import { PairingConsentModal } from "./pairing-ui.tsx";
 import type { PairingChannel } from "./pairing-model.ts";
 
+const isAborted = (abort: AbortSignal) => abort.aborted;
+
 export default function LivePairing({ context }: UiReactComponentProps) {
   const { subscribeEvent, signal } = context;
   const [channel, setChannel] = useState<PairingChannel>("cli");
@@ -24,10 +26,10 @@ export default function LivePairing({ context }: UiReactComponentProps) {
     if (!signal.aborted && input?.code === flow.code) flow.resolve(input.decision === "approved");
   });
   const reconcile = useEffectEvent(async () => {
+    if (!canReadPending || signal.aborted) return;
     const current = ++generation.current;
-    if (!canReadPending) return;
     const snapshot = await context.invoke(pendingPairingOperation, {}, signal).catch(() => undefined);
-    if (generation.current !== current) return;
+    if (isAborted(signal) || generation.current !== current) return;
     if (snapshot === null) flow.dismiss();
     else requested(snapshot);
   });
@@ -41,7 +43,7 @@ export default function LivePairing({ context }: UiReactComponentProps) {
       offRequest?.();
       offResolve?.();
     };
-  }, [canReadPending, subscribeEvent]);
+  }, [canReadPending, subscribeEvent, context.operations, context.invoke, signal]);
   return <LiveConsent context={context} channel={channel} flow={flow} />;
 }
 
