@@ -29,6 +29,7 @@ export interface UiDateTimeLabels {
   readonly previous: string;
   readonly next: string;
   readonly close: string;
+  readonly invalid: string;
 }
 
 export interface UiDateTimePanelProps extends UiHtmlProps {

@@ -5229,17 +5229,69 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   font-weight: 500;
   color: var(--text);
 }
+.ui-date-time-calendar {
+  display: block;
+}
+.ui-date-time-months,
+.ui-date-time-month-panel {
+  display: block;
+}
 .ui-date-time-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
 .ui-date-time-weekday {
-  padding-block: 4px;
+  padding: 4px 0;
   text-align: center;
   font-size: var(--fs-meta);
+  font-weight: 500;
   text-transform: uppercase;
   color: var(--text-muted);
+}
+.ui-date-time-weekdays,
+.ui-date-time-week {
+  display: table-row;
+}
+.ui-date-time-weeks {
+  display: table-row-group;
+}
+.ui-date-time-day {
+  padding: 2px 0;
+  text-align: center;
+}
+.ui-date-time-day-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+.ui-date-time-day-button:hover {
+  background: var(--surface-hover);
+}
+.ui-date-time-day-button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.ui-date-time-day-today .ui-date-time-day-button {
+  border-color: var(--border-strong);
+}
+.ui-date-time-day-selected .ui-date-time-day-button {
+  border-color: var(--action-bg);
+  background: var(--action-bg);
+  color: var(--action-ink);
+}
+.ui-date-time-error {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--facet-risk);
 }
 .ui-date-time-time {
   display: flex;

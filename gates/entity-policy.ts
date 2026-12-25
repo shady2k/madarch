@@ -221,6 +221,7 @@ function choiceFormSpecs(ui: string) {
 
 function dateTimeSpecs(ui: string) {
   const react = { react: "19.3.0" };
+  const panel = { "react-day-picker": "10.0.3", ...react };
   const i18n = `${ui},packages/contracts/i18n`;
   return [
     [
@@ -235,7 +236,7 @@ function dateTimeSpecs(ui: string) {
       "@madarch/plugin-ui-date-time-panel",
       "createDateTimePanel,dateTimePanelUi",
       i18n,
-      react,
+      panel,
     ],
     ["plugins/ui/segmented-bar", "@madarch/plugin-ui-segmented-bar", "createSegmentedBar,segmentedBarUi", i18n, react],
   ] as const;

@@ -13,6 +13,7 @@ function defaultLabels(): UiDateTimeLabels {
     previous: t("previous"),
     next: t("next"),
     close: t("close"),
+    invalid: t("invalid"),
   };
 }
 

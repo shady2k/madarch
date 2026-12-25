@@ -12,11 +12,6 @@ export interface DateTimeMonth {
   readonly month: number;
 }
 
-interface MonthGrid {
-  readonly offset: number;
-  readonly days: number;
-}
-
 function validDate(value: string): Date {
   const held = value === "" ? new Date() : new Date(value);
   return Number.isNaN(held.getTime()) ? new Date() : held;
@@ -34,17 +29,6 @@ export function partsOf(value: string): DateTimeParts {
   };
 }
 
-export function monthGrid(year: number, month: number): MonthGrid {
-  const first = new Date(year, month, 1);
-  return { offset: (first.getDay() + 6) % 7, days: new Date(year, month + 1, 0).getDate() };
-}
-
-export function weekdays(locale: string): readonly string[] {
-  return Array.from({ length: 7 }, (_, index) =>
-    new Intl.DateTimeFormat(locale, { weekday: "short" }).format(new Date(2024, 0, 1 + index)),
-  );
-}
-
 export function shiftMonth(month: DateTimeMonth, delta: number): DateTimeMonth {
   const at = new Date(month.year, month.month + delta, 1);
   return { year: at.getFullYear(), month: at.getMonth() };
@@ -56,13 +40,20 @@ export function monthTitle(month: DateTimeMonth, locale: string): string {
   );
 }
 
-export function dayLabel(year: number, month: number, day: number, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(year, month, day));
+function sameParts(at: Date, parts: DateTimeParts): boolean {
+  return (
+    at.getFullYear() === parts.year &&
+    at.getMonth() === parts.month &&
+    at.getDate() === parts.day &&
+    at.getHours() === parts.hour &&
+    at.getMinutes() === parts.minute &&
+    at.getSeconds() === parts.second
+  );
 }
 
-export function commitIso(parts: DateTimeParts): string {
+export function commitIso(parts: DateTimeParts): string | undefined {
   const at = new Date(parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second);
-  return Number.isNaN(at.getTime()) ? "" : at.toISOString();
+  return Number.isNaN(at.getTime()) || !sameParts(at, parts) ? undefined : at.toISOString();
 }
 
 export function parseUnit(text: string, max: number): number | undefined {

@@ -40,6 +40,65 @@ void test("ui.date-time-panel navigates months and commits the selected ISO valu
   }
 });
 
+void test("ui.date-time-panel exposes a calendar grid and moves day focus with arrow keys", async () => {
+  const view = await render(DateTimePanelPlugin, {
+    value: "2026-12-25T15:45:30",
+    locale: "en",
+    testId: "panel-grid",
+    onCommit: () => undefined,
+  } satisfies UiDateTimePanelProps);
+  try {
+    const panel = document.querySelector<HTMLElement>("[data-testid=panel-grid]");
+    assert.ok(panel);
+    const grid = panel.querySelector("[role=grid]");
+    assert.ok(grid);
+    assert.ok(grid.querySelector("[role=gridcell]"));
+    const day = grid.querySelector<HTMLButtonElement>("[data-day='2026-12-25'] button");
+    assert.ok(day);
+    await SharedReact.act(async () => {
+      day.focus();
+      await Promise.resolve();
+    });
+    await SharedReact.act(async () => {
+      day.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await Promise.resolve();
+    });
+    const next = grid.querySelector<HTMLButtonElement>("[data-day='2026-12-26'] button");
+    assert.ok(next);
+    assert.equal(document.activeElement, next);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+void test("ui.date-time-panel rejects a local time skipped by a DST change", async () => {
+  const previousTz = process.env.TZ;
+  process.env.TZ = "Europe/Berlin";
+  const committed: string[] = [];
+  const view = await render(DateTimePanelPlugin, {
+    value: "2027-03-27T02:30:00",
+    locale: "en",
+    testId: "panel-dst",
+    onCommit: (next: string) => committed.push(next),
+  } satisfies UiDateTimePanelProps);
+  try {
+    const panel = document.querySelector<HTMLElement>("[data-testid=panel-dst]");
+    assert.ok(panel);
+    const hour = panel.querySelector<HTMLInputElement>("[data-testid=date-time-hour]");
+    assert.equal(hour?.value, "02");
+    await view.click(panel.querySelector("[data-day='2027-03-28'] button"));
+    await view.click(panel.querySelector("[data-testid=date-time-done]"));
+    assert.equal(committed.length, 0);
+    const alert = panel.querySelector("[role=alert]");
+    assert.ok(alert);
+    assert.match(alert.textContent, /does not exist/);
+  } finally {
+    await view.cleanup();
+    if (previousTz === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTz;
+  }
+});
+
 void test("ui.date-time-field opens its dialog panel and propagates committed value", async () => {
   const changed: string[] = [];
   const view = await render(DateTimeFieldPlugin, {
