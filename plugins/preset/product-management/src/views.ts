@@ -1,10 +1,16 @@
 import { catalogAreas } from "./catalog.ts";
 import { presentation } from "./messages.ts";
-import { automations, evidencePanel, glossary } from "./profiles.ts";
+import { automations, evidencePanel, glossary, relations } from "./profiles.ts";
 
 const repository = { operation: "repository.list", titleField: "name" };
 const glossaryOperation = glossary.operations.list;
+const taskOperation = "task.list";
+const taskViews = [
+  { key: "default", labelKey: "navigation-task-list", settings: { display: "table" } },
+  { key: "board", labelKey: "navigation-task-board", settings: { display: "board", groupBy: "status" } },
+] as const;
 const collections = {
+  [taskOperation]: { navigation: { views: taskViews } },
   [glossaryOperation]: {
     navigation: { searchGroup: { key: "glossary", labelKey: "glossary" } },
   },
@@ -35,13 +41,28 @@ const sections = [
   { key: "files", labelKey: "files", items: [{ ...list("file.list"), input: { limit: 5 } }] },
 ] as const;
 
+const navigation = {
+  pages: ["home", "catalog", "sources", "automations", "events", "settings"],
+  views: catalogAreas.flatMap(({ sections }) =>
+    Object.values(sections).flatMap((ops): { operation: string; view: string }[] =>
+      ops.flatMap((operation) =>
+        operation === taskOperation
+          ? taskViews.map(({ key }) => ({ operation, view: key }))
+          : [{ operation, view: "default" }],
+      ),
+    ),
+  ),
+};
+
 export const views = {
+  navigation,
   collections,
   catalog: { areas: catalogAreas, presentation, collections },
   glossaryOperation,
   automations,
   automationsPage: { nav: { anyOperation: [automations.operations.rule.list] } },
   evidencePanel,
+  relations,
   home: {
     evidencePanel,
     template: { operation: "template.state", titleField: "title" },

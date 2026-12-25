@@ -10,6 +10,12 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "graph-memory"
+    "id": "graph-memory",
+    "provides": [
+      {
+        "name": "graph.storage",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

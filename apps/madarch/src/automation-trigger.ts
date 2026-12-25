@@ -48,7 +48,14 @@ export function createTranslationTrigger(host: Host, entityPrefixes: readonly st
     const access = triggerAccess(host, event);
     if (!access) return "skipped";
     const revoked = new AbortController();
-    const authority = translationAuthority(access.workspaceId, access.principalId, event.id, allowed, writes);
+    const authority = {
+      ...translationAuthority(access.workspaceId, access.principalId, event.id, allowed, writes),
+      audit: {
+        actor: { kind: "automation" as const, id: "translation", name: "Translation" },
+        via: "automation:event" as const,
+        ...(event.cause && { causedBy: event.cause }),
+      },
+    };
     const combined = AbortSignal.any([signal, AbortSignal.timeout(RUN_TTL_MS)]);
     try {
       const result = await scoped.invoke(
@@ -87,5 +94,42 @@ export function statusOf(result: unknown, revoked: boolean, aborted: boolean): S
 export function failureStatus(error: unknown, revoked: boolean, aborted: boolean): Status {
   if (revoked) return "revoked";
   if (aborted) return "cancelled";
-  return error instanceof Error && error.message === "Operation not found" ? "denied" : "unknown";
+  return error instanceof Error && error.message === "Operation not found" ? "denied" : "failed";
+}
+export type FillSourceContract = {
+  readonly connected?: boolean;
+  readonly sourceRootConfigured?: boolean;
+};
+const nonBlank = (value: unknown): boolean => typeof value === "string" && value.trim().length > 0;
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+const hasSourceRef = (source: Record<string, unknown>, contract?: FillSourceContract): boolean => {
+  if (contract?.connected) {
+    return nonBlank(source.id) || Boolean(contract.sourceRootConfigured && nonBlank(source.revision));
+  }
+  if (contract?.sourceRootConfigured) return nonBlank(source.revision);
+  return nonBlank(source.id) || nonBlank(source.path);
+};
+function missingFillSourceReason(input: unknown, contract?: FillSourceContract): string | undefined {
+  const source = asRecord(asRecord(input)?.source);
+  return source && hasSourceRef(source, contract) ? undefined : "Invalid input: missing source";
+}
+function describeFailure(
+  message: string,
+  context?: { readonly operation?: string; readonly input?: unknown; readonly fillSource?: FillSourceContract },
+): string | undefined {
+  if (message === "Invalid input" && context?.operation === "fill.run")
+    return missingFillSourceReason(context.input, context.fillSource) ?? message;
+  return message || undefined;
+}
+export function failureOutcome(
+  error: unknown,
+  revoked: boolean,
+  aborted: boolean,
+  context?: { readonly operation?: string; readonly input?: unknown; readonly fillSource?: FillSourceContract },
+): { readonly status: Status; readonly error?: string } {
+  const status = failureStatus(error, revoked, aborted);
+  const raw = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  const message = status === "failed" ? describeFailure(raw, context) : raw || undefined;
+  return message ? { status, error: message } : { status };
 }

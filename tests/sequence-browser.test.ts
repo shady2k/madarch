@@ -111,18 +111,37 @@ async function verifyControls(page: CdpPage, scope: string, activations: Activat
   }
 }
 
+const hasDialogTitle = (title: string) =>
+  `[...document.querySelectorAll(".ui-dialog h2")].some((h) => h.textContent === ${JSON.stringify(title)})`;
+
+async function clickDialogClose(page: CdpPage, title: string): Promise<void> {
+  const point = await page.evalJs<{ x: number; y: number }>(`(async () => {
+    const dialog = [...document.querySelectorAll(".ui-dialog")].find(
+      (el) => el.querySelector("h2")?.textContent === ${JSON.stringify(title)},
+    );
+    const button = dialog?.querySelector('button[aria-label="Close"]');
+    if (!button) throw new Error("close button not found for " + ${JSON.stringify(title)});
+    const anims = [...dialog.getAnimations(), ...button.getAnimations()];
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const rect = button.getBoundingClientRect();
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+  })()`);
+  await page.clickPoint(point.x, point.y);
+}
+
 async function verifySequenceView(page: CdpPage): Promise<void> {
   await clickSelector(page, '.ui-dialog button[aria-label="Close diagram"]');
   await page.waitFor('!document.querySelector(".ui-dialog")');
   await clickSelector(page, "#open-sequence");
   await clickSelector(page, '[role="tab"]:last-child');
   await clickSelector(page, controlFor("main", "participant"));
-  await page.waitFor('document.querySelector(".sheet-drawer h2")?.textContent === "Caller"');
-  await clickSelector(page, '.sheet-drawer button[aria-label="Close"]');
-  await page.waitFor('!document.querySelector(".sheet-drawer")');
+  await page.waitFor(hasDialogTitle("Caller"));
+  await clickDialogClose(page, "Caller");
+  await page.waitFor(`!(${hasDialogTitle("Caller")})`);
   await clickSelector(page, ".diagram-frame button:not([aria-label])");
   await clickSelector(page, controlFor(".ui-dialog", "message"));
-  await page.waitFor('document.querySelector(".sheet-drawer h2")?.textContent === "Request"');
+  await page.waitFor(hasDialogTitle("Request"));
 }
 
 async function verifyCompactReading(page: CdpPage): Promise<void> {
