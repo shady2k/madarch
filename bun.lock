@@ -184,6 +184,7 @@
         "@madarch/plugin-ui-input": "workspace:*",
         "@madarch/plugin-ui-log-viewer": "workspace:*",
         "@madarch/plugin-ui-master-detail": "workspace:*",
+        "@madarch/plugin-ui-navigation": "workspace:*",
         "@madarch/plugin-ui-page-header": "workspace:*",
         "@madarch/plugin-ui-plugin-directory": "workspace:*",
         "@madarch/plugin-ui-plugin-switch": "workspace:*",
@@ -1520,6 +1521,14 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/navigation": {
+      "name": "@madarch/plugin-ui-navigation",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/page-header": {
       "name": "@madarch/plugin-ui-page-header",
       "version": "0.1.0",
@@ -2212,6 +2221,8 @@
     "@madarch/plugin-ui-log-viewer": ["@madarch/plugin-ui-log-viewer@workspace:plugins/ui/log-viewer"],
 
     "@madarch/plugin-ui-master-detail": ["@madarch/plugin-ui-master-detail@workspace:plugins/ui/master-detail"],
+
+    "@madarch/plugin-ui-navigation": ["@madarch/plugin-ui-navigation@workspace:plugins/ui/navigation"],
 
     "@madarch/plugin-ui-page-header": ["@madarch/plugin-ui-page-header@workspace:plugins/ui/page-header"],
 

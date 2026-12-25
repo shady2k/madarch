@@ -101,6 +101,14 @@ export type {
 
 export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
 export type {
+  UiNavigationDepth,
+  UiNavigationHeadingProps,
+  UiNavigationProps,
+  UiProjectNavigationGroup,
+  UiProjectNavigationItem,
+  UiProjectNavigationProps,
+} from "./navigation-components.ts";
+export type {
   UiSearchProps,
   UiShellLabels,
   UiShellProps,

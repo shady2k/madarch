@@ -11,6 +11,7 @@ import { boot } from "../plugins/interface/web/src/browser.ts";
 import { loadSlots, type BrowserContribution } from "../plugins/interface/web/src/slots.ts";
 import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-loader.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
@@ -45,6 +46,9 @@ function contributions(): readonly BrowserContribution[] {
     { ...react, url: "/ui/5.js", componentId: "ui.search", render: SearchPlugin },
     { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/navigation.js", componentId: "ui.navigation", render: NavigationUi },
+    { ...react, url: "/ui/navigation-heading.js", componentId: "ui.navigation-heading", render: NavigationUi },
+    { ...react, url: "/ui/project-navigation.js", componentId: "ui.project-navigation", render: NavigationUi },
     { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: SheetPlugin },
     { ...react, url: "/ui/9.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
   ];
