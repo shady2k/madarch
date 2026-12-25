@@ -96,6 +96,7 @@ const operationStore: Partial<AuthStore> = {
   revokeToken: (_ws, id) => Promise.resolve(id === "token-id"),
   approvePairing: () => Promise.resolve(true),
   rejectPairing: () => Promise.resolve(true),
+  pairingName: () => Promise.resolve("Test"),
   createPairing: () => Promise.resolve("2099-01-01"),
 };
 function authInputs(code: string) {
@@ -104,6 +105,7 @@ function authInputs(code: string) {
     {},
     { id: "token-id" },
     { code, name: "Test", types: ["note"], actions: ["read"] },
+    { code },
     { code },
   ];
 }
@@ -140,11 +142,15 @@ test("auth operations delegate only for a direct principal and validate expiry d
         "auth.tokens.revoke",
         "auth.pairing.approve",
         "auth.pairing.reject",
+        "auth.pairing.hint",
       ]);
       const outputs = [
         { outcome: "committed", value: { id: "owner" } },
         [],
-        ...Array.from({ length: 3 }, () => ({ outcome: "committed", value: true })),
+        { outcome: "committed", value: true },
+        { outcome: "committed", value: true },
+        { outcome: "committed", value: true },
+        { name: "Test" },
       ];
       for (const [i, op] of operations.entries()) {
         const input = inputs[i];

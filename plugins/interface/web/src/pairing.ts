@@ -4,12 +4,17 @@ import type { pairingStore } from "./pairing-store.ts";
 type Pairing = NonNullable<ReturnType<typeof pairingStore>>;
 const json = (data: unknown, status: number) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
-async function field(request: Request, name: string) {
+type Body = Readonly<Record<string, unknown>>;
+async function readBody(request: Request): Promise<Body> {
   const body: unknown = await request.json().catch(() => null);
-  if (typeof body !== "object" || body === null || !Object.hasOwn(body, name)) return "";
-  const value: unknown = Reflect.get(body, name);
-  return typeof value === "string" && value.length <= 256 ? value : "";
+  return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Body) : {};
 }
+const field = (body: Body, name: string) => {
+  const value = body[name];
+  return typeof value === "string" && value.length <= 256 ? value.trim() : "";
+};
+const ADMIN_PATHS = new Set(["approve", "reject", "revoke", "hint"].map((name) => `/api/pairing/${name}`));
+const LIST_PATHS = new Set(["/api/pairing/clients", "/api/pairing/tokens"]);
 async function pairRequest(
   request: Request,
   path: string,
@@ -17,13 +22,34 @@ async function pairRequest(
   operator: string | undefined,
   types: readonly string[],
 ) {
+  if (LIST_PATHS.has(path)) return listPairing(request, store, operator);
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (request.headers.get("content-type") !== "application/json") return json({ error: "Expected JSON" }, 415);
-  if (path === "/api/pairing/approve" || path === "/api/pairing/revoke")
-    return decidePairing(request, path, store, operator, types);
+  if (ADMIN_PATHS.has(path)) return decidePairing(request, path, store, operator, types);
   if (request.headers.has("origin") || request.headers.has("authorization"))
     return json({ error: "Expected uncredentialed client" }, 403);
   return clientPairing(request, path, store);
+}
+async function listPairing(request: Request, store: Pairing, operator: string | undefined) {
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  if (!operator) return json({ error: "Owner session required" }, 403);
+  return json(await store.list(), 200);
+}
+async function approveDecision(store: Pairing, operator: string, types: readonly string[], body: Body) {
+  if (!types.length) return json({ error: "No available entity types" }, 409);
+  const name = field(body, "name");
+  if (!name) return json({ error: "Client name required" }, 400);
+  return (await store.approve(field(body, "code"), operator, types, name))
+    ? json({}, 200)
+    : json({ error: "Invalid code" }, 404);
+}
+async function rejectDecision(store: Pairing, operator: string, body: Body) {
+  return (await store.reject(field(body, "code"), operator)) ? json({}, 200) : json({ error: "Invalid code" }, 404);
+}
+async function revokeDecision(store: Pairing, body: Body) {
+  return (await store.revoke(field(body, "actorId") || field(body, "id")))
+    ? json({}, 200)
+    : json({ error: "Agent not found" }, 404);
 }
 async function decidePairing(
   request: Request,
@@ -33,26 +59,25 @@ async function decidePairing(
   types: readonly string[],
 ) {
   if (!operator) return json({ error: "Owner session required" }, 403);
-  if (path === "/api/pairing/approve") {
-    if (!types.length) return json({ error: "No available entity types" }, 409);
-    return (await store.approve(await field(request, "code"), operator, types))
-      ? json({}, 200)
-      : json({ error: "Invalid code" }, 404);
-  }
-  return (await store.revoke(await field(request, "actorId")))
-    ? json({}, 200)
-    : json({ error: "Agent not found" }, 404);
+  const body = await readBody(request);
+  if (path === "/api/pairing/approve") return approveDecision(store, operator, types, body);
+  if (path === "/api/pairing/reject") return rejectDecision(store, operator, body);
+  if (path === "/api/pairing/hint") return json({ name: await store.hint(field(body, "code")) }, 200);
+  return revokeDecision(store, body);
 }
 async function clientPairing(request: Request, path: string, store: Pairing) {
   if (path === "/api/pairing/requests" || path === "/api/pairing/mcp/requests") {
+    const body = await readBody(request);
     const started = await store.start(
       path === "/api/pairing/mcp/requests" ? "mcp" : "cli",
-      await field(request, "previousToken"),
+      field(body, "previousToken"),
+      field(body, "name"),
     );
     return json(started, 201);
   }
   if (path !== "/api/pairing/claim") return json({ error: "Not found" }, 404);
-  const claimed = await store.claim(await field(request, "claim"));
+  const body = await readBody(request);
+  const claimed = await store.claim(field(body, "claim"));
   return claimed ? json(claimed, 200) : json({ error: "Pairing not approved or expired" }, 409);
 }
 async function sessionOperations(ops: Operations, request: Request, session: RouteOptions["session"]) {
@@ -121,8 +146,9 @@ export async function clientRoute(request: Request, url: URL, { origin, pairing,
 async function routePairing(request: Request, path: string, options: RouteOptions) {
   const { pairing, session, origin, ops } = options;
   if (!pairing) return json({ error: "Pairing unavailable" }, 404);
+  const originOk = request.headers.get("origin") === origin;
   const operator =
-    session && request.headers.get("origin") === origin ? await browserGrant(request, session.auth) : undefined;
+    session && (LIST_PATHS.has(path) || originOk) ? await browserGrant(request, session.auth) : undefined;
   return pairRequest(request, path, pairing, operator?.principalId, operator ? pairingTypes(ops) : []);
 }
 function pairingTypes(ops: Operations) {
@@ -137,7 +163,6 @@ function pairingTypes(ops: Operations) {
 }
 const operationPath = (path: string) => path.startsWith("/api/operations") || path === "/api/ui/events";
 const isInvocation = (request: Request, path: string) => path === "/api/operations/invoke" && request.method === "POST";
-
 const bearer = (raw: string | null) => /^Bearer ([^\s]+)$/.exec(raw ?? "")?.[1];
 
 const scopeOperations = (ops: Operations, grant: Awaited<ReturnType<Pairing["authenticate"]>>) =>
