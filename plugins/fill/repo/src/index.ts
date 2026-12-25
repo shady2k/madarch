@@ -16,7 +16,7 @@ export function createFillRepo(options: FillRepoOptions): Plugin {
   const producer: FillProducer = {
     id: "repo",
     name: "Repository & Code Extractor",
-    mode: "deterministic",
+    capabilities: Object.freeze(["snapshot"]),
     coverage: "full",
     produces: Object.freeze([
       kinds.repository,

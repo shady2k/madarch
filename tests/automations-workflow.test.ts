@@ -11,7 +11,6 @@ import {
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 const wait = async (ms: number) => {
   await SharedReact.act(async () => {
@@ -452,3 +451,61 @@ void test("run details reports missing runs and unavailable operations", async (
     unavailable.remove();
   }
 });
+
+async function openRunsTab(host: HTMLElement) {
+  const tab = host.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+  assert.ok(tab);
+  await SharedReact.act(() => {
+    tab.click();
+  });
+}
+
+function assertRunDetailsHeader(host: HTMLElement) {
+  assert.match(host.querySelector("h1")?.textContent ?? "", /run details/i);
+  assert.ok(host.querySelector('a[href="#automations/fill-from-sources"]'));
+}
+
+for (const route of [
+  ["automations"],
+  ["automations", "fill-from-sources"],
+  ["automations", "fill-from-sources", "runs", "run-7"],
+]) {
+  void test(`shared run events refresh ${route.join("/")}`, async () => {
+    let status = "running";
+    const run = () => ({ runId: "run-7", ruleId: "fill-from-sources", name: "Fill from sources", status });
+    const listeners = new Map<string, ((payload: unknown) => void)[]>();
+    const invoke: ReturnType<typeof repliesInvoke> = (name) => {
+      if (name === "automation.run.list") return Promise.resolve({ items: [run()] });
+      if (name === "automation.run.get") return Promise.resolve({ run: run(), progress: [] });
+      if (name === "automation.rule.list") return Promise.resolve({ items: [makeRule({ manual: true })] });
+      return Promise.resolve({});
+    };
+    const host = await mountAutomations({
+      ...makeContext(route, invoke),
+      subscribeEvent: (topic, version, callback) => {
+        assert.equal(version, "1.0.0");
+        const callbacks = listeners.get(topic) ?? [];
+        callbacks.push(callback);
+        listeners.set(topic, callbacks);
+        return () => callbacks.splice(callbacks.indexOf(callback), 1);
+      },
+    });
+    try {
+      if (route.length === 1) await openRunsTab(host);
+      await flush();
+      if (route.length === 4) assertRunDetailsHeader(host);
+      assert.match(host.textContent, /running/i);
+      if (route.length !== 4) assert.ok(host.querySelector('a[href="#automations/fill-from-sources/runs/run-7"]'));
+      await SharedReact.act(() => {
+        status = "completed";
+        listeners.get("automation.run.finished")?.forEach((listener) => {
+          listener({ runId: "run-7", status });
+        });
+      });
+      await flush();
+      assert.match(host.textContent, /completed/i);
+    } finally {
+      host.remove();
+    }
+  });
+}

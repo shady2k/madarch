@@ -1,3 +1,4 @@
+import { useRunEvents } from "./run-events.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   record,
@@ -338,52 +339,61 @@ function RunMeta(props: {
     />
   );
 }
-async function fetchFillReport(ctx: UiComponentContext, runId: string, signal: AbortSignal): Promise<Row | undefined> {
-  if (!available(ctx, "fill.status")) return undefined;
+async function fetchFillReport(
+  invoke: UiComponentContext["invoke"],
+  runId: string,
+  signal: AbortSignal,
+): Promise<Row | undefined> {
   try {
-    const status = await ctx.invoke("fill.status", {}, signal);
-    const reports = record(record(status)?.reports);
-    return reports ? record(reports[runId]) : undefined;
+    const status = await invoke("fill.status", { runId }, signal);
+    return record(record(status)?.report);
   } catch {
     return undefined;
   }
 }
+const loadError = (error: unknown) => (error instanceof Error ? error.message : "") || t("run-load-error");
 async function loadRunState(
-  ctx: UiComponentContext,
+  invoke: UiComponentContext["invoke"],
+  fillStatus: boolean,
   runGet: string,
   runId: string,
   signal: AbortSignal,
 ): Promise<RunState> {
   try {
-    const result = await ctx.invoke(runGet, { id: runId }, signal);
-    const run = record(record(result)?.run);
+    const result = await invoke(runGet, { id: runId }, signal);
+    const snapshot = record(result);
+    const run = record(snapshot?.run);
     if (!run) return { phase: "missing" };
-    const progress = rowsOf(record(result)?.progress);
-    const fill = await fetchFillReport(ctx, runId, signal);
-    return { phase: "ready", run, progress, ...(fill ? { fill } : {}) };
+    const progress = rowsOf(snapshot?.progress);
+    const fill = fillStatus ? await fetchFillReport(invoke, runId, signal) : undefined;
+    return { phase: "ready", run, progress, ...(fill && { fill }) };
   } catch (error) {
-    const message = error instanceof Error && error.message ? error.message : t("run-load-error");
+    const message = loadError(error);
     return { phase: "error", message };
   }
 }
 function useRunDetails(ctx: UiComponentContext, runGet: string | undefined, runId: string) {
   const [state, setState] = useState<RunState>({ phase: "loading" });
   const [reloadKey, reload] = useState(0);
+  const { invoke, signal: scope, subscribeEvent } = ctx;
+  const op = available(ctx, runGet) ? runGet : undefined;
+  const fillStatus = available(ctx, "fill.status");
+  useRunEvents(op ? subscribeEvent : undefined, scope, reload, runId);
   useEffect(() => {
-    if (!runId || !available(ctx, runGet)) {
+    if (!runId || !op) {
       setState({ phase: "error", message: t("run-unavailable") });
       return;
     }
     const controller = new AbortController();
-    const signal = AbortSignal.any([ctx.signal, controller.signal]);
+    const signal = AbortSignal.any([scope, controller.signal]);
     setState((current) => (current.phase === "ready" ? current : { phase: "loading" }));
-    void loadRunState(ctx, runGet, runId, signal).then((next) => {
+    void loadRunState(invoke, fillStatus, op, runId, signal).then((next) => {
       if (!isAborted(signal)) setState(next);
     });
     return () => {
       controller.abort();
     };
-  }, [ctx, runGet, runId, reloadKey]);
+  }, [invoke, scope, op, fillStatus, runId, reloadKey]);
   return { state, reload };
 }
 function RunContent(props: {

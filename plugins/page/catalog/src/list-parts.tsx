@@ -121,6 +121,9 @@ function ServiceFilter({ context, state }: { readonly context: UiComponentContex
   );
 }
 
+const statusLabel = (value: string) =>
+  t(value === "active" ? "status-active" : value === "available" ? "status-available" : "status-all");
+
 export function CatalogToolbar({
   context,
   state,
@@ -149,7 +152,7 @@ export function CatalogToolbar({
         labelled
         testId="catalog-status"
         value={state.selected}
-        options={state.statuses.map((value) => ({ value, label: t(`status-${value}`) }))}
+        options={state.statuses.map((value) => ({ value, label: statusLabel(value) }))}
         onChange={state.pickStatus}
       />
       {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}

@@ -1,25 +1,27 @@
 import { messages } from "@madarch/contract-i18n";
-import { useState, type ReactElement } from "react";
+import { useState, type ReactNode, type ReactElement } from "react";
 import {
   catalogTypeLocation,
   resolveObjectBinding,
+  type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
+  type UiDialogProps,
   type UiIconProps,
   type UiObjectBinding,
   type UiObjectModel,
   type UiPageHeaderProps,
-  type UiSheetProps,
+  type UiTabsProps,
 } from "@madarch/contract-ui";
 import { ObjectEditPanel, type ObjectEditActions } from "./edit-actions.tsx";
 import { CreateRecordForm } from "./list-create.tsx";
 import { t } from "./messages.ts";
 
-interface ListTitleProps {
+export interface ListTitleProps {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
-  readonly actions?: ObjectEditActions;
+  readonly actions?: ObjectEditActions | undefined;
 }
 
 type CatalogLocation = ReturnType<typeof catalogTypeLocation>;
@@ -52,61 +54,31 @@ function sourceDetails({ context, binding, actions }: ListTitleProps) {
   };
 }
 
-function ListActions({
+function ListSettingsDialog({
   context,
-  catalog,
   actions,
-  onCreate,
-}: {
-  readonly context: UiComponentContext;
-  readonly catalog: CatalogLocation;
-  readonly actions: ObjectEditActions | undefined;
-  readonly onCreate: (() => void) | undefined;
+  title,
+  close,
+}: Pick<ListTitleProps, "context" | "actions"> & {
+  readonly title: string;
+  readonly close: () => void;
 }) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const Icon = context.component<UiIconProps>("ui.icon");
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
   return (
-    <>
-      {onCreate ? (
-        <Button type="button" onClick={onCreate}>
-          {t("create")}
-        </Button>
-      ) : null}
-      {catalog ? (
-        <Button href={catalog.typeHref} variant="ghost">
-          <Icon name="info" size={16} />
-          {t("about-type")}
-        </Button>
-      ) : null}
-      {actions?.canEdit ? (
-        <Button type="button" variant="outline" onClick={actions.onToggleEdit}>
-          {t("query-settings")}
-        </Button>
-      ) : null}
-    </>
-  );
-}
-
-function ListSettingsSheet({ context, actions }: Pick<ListTitleProps, "context" | "actions">) {
-  if (!actions?.editing) return null;
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
-  return (
-    <Sheet
+    <Dialog
       open
-      side="right"
-      variant="detail"
-      title={t("query-settings")}
+      title={`${t("about-view")} · ${title}`}
       closeLabel={t("close")}
       onOpenChange={(open) => {
-        if (!open) actions.onCloseEdit();
+        if (!open) close();
       }}
     >
-      <ObjectEditPanel context={context} actions={actions} />
-    </Sheet>
+      {actions?.editing ? <ObjectEditPanel context={context} actions={actions} /> : null}
+    </Dialog>
   );
 }
 
-function CreateSheet({
+function CreateDialog({
   context,
   create,
   close,
@@ -117,12 +89,10 @@ function CreateSheet({
   readonly close: () => void;
   readonly onChanged: (() => void) | undefined;
 }) {
-  const Sheet = context.component<UiSheetProps>("ui.sheet");
+  const Dialog = context.component<UiDialogProps>("ui.dialog");
   return (
-    <Sheet
+    <Dialog
       open
-      side="right"
-      variant="detail"
       title={t("create")}
       closeLabel={t("close")}
       onOpenChange={(open) => {
@@ -138,39 +108,106 @@ function CreateSheet({
           onChanged?.();
         }}
       />
-    </Sheet>
+    </Dialog>
   );
 }
 
-export function ListTitleRegion(p: ListTitleProps): ReactElement {
-  const { context, model, actions } = p;
-  const [creating, setCreating] = useState(false);
-  const { create, catalog, area } = sourceDetails(p);
+interface ListWorkspaceProps extends ListTitleProps {
+  readonly total?: number | undefined;
+  readonly viewTitle?: string | undefined;
+  readonly renderBody?: (createAction?: ReactNode, onAbout?: () => void) => ReactNode;
+  readonly onCreated?: () => void;
+}
+
+function ListHeader({
+  context,
+  model,
+  total,
+  catalog,
+  area,
+}: Pick<ListWorkspaceProps, "context" | "model" | "total"> & {
+  readonly catalog: CatalogLocation;
+  readonly area: string;
+}) {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
   const Breadcrumb = context.component("ui.breadcrumb");
-  const open = () => {
-    setCreating(true);
-  };
-  const close = () => {
-    setCreating(false);
-  };
   const crumbs = [
     { label: t("home"), href: "#" },
     { label: area, ...(catalog ? { href: catalog.areaHref } : {}) },
   ];
   return (
+    <Header
+      title={model.title}
+      className="mb-0"
+      breadcrumbs={<Breadcrumb items={crumbs} />}
+      {...(total === undefined ? {} : { badge: <Badge variant="neutral">{String(total)}</Badge> })}
+      actions={
+        <Tabs
+          label={model.title}
+          activeId="records"
+          items={[
+            { id: "records", label: t("records") },
+            ...(catalog ? [{ id: "type", label: t("about-type"), href: catalog.typeHref }] : []),
+          ]}
+        />
+      }
+    />
+  );
+}
+
+function CreateAction({ context, open }: { readonly context: UiComponentContext; readonly open: () => void }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <Button type="button" size="sm" onClick={open}>
+      <Icon name="plus" size={14} />
+      {t("create")}
+    </Button>
+  );
+}
+
+function useListAbout(actions: ObjectEditActions | undefined) {
+  const [showAbout, setShowAbout] = useState(false);
+  const open = () => {
+    setShowAbout(true);
+    if (actions?.canEdit && !actions.editing) actions.onToggleEdit();
+  };
+  const close = () => {
+    setShowAbout(false);
+    actions?.onCloseEdit();
+  };
+  return { showAbout, open, close };
+}
+
+export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
+  const { context, model, actions } = p;
+  const [creating, setCreating] = useState(false);
+  const { create, catalog, area } = sourceDetails(p);
+  const about = useListAbout(actions);
+  const openCreate = () => {
+    setCreating(true);
+  };
+  const closeCreate = () => {
+    setCreating(false);
+  };
+  const createAction = create ? <CreateAction context={context} open={openCreate} /> : undefined;
+
+  return (
     <>
-      <Header
-        title={model.title}
-        className="mb-0"
-        breadcrumbs={<Breadcrumb items={crumbs} />}
-        actions={
-          <ListActions context={context} catalog={catalog} actions={actions} onCreate={create ? open : undefined} />
-        }
-      />
-      <ListSettingsSheet context={context} {...(actions ? { actions } : {})} />
-      {creating && create ? (
-        <CreateSheet context={context} create={create} close={close} onChanged={actions?.onChanged} />
+      <ListHeader context={context} model={model} total={p.total} catalog={catalog} area={area} />
+      {p.renderBody?.(createAction, about.open)}
+      {about.showAbout ? (
+        <ListSettingsDialog
+          context={context}
+          title={p.viewTitle ?? model.title}
+          close={about.close}
+          actions={actions}
+        />
+      ) : null}
+      {create && creating ? (
+        <CreateDialog context={context} create={create} close={closeCreate} onChanged={p.onCreated} />
       ) : null}
     </>
   );

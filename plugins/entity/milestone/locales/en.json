@@ -39,6 +39,7 @@
   "value-active": "Active",
   "value-cancelled": "Cancelled",
   "value-completed": "Completed",
+  "value-in_progress": "In progress",
   "value-planned": "Planned",
   "work-tab": "Work progress"
 }

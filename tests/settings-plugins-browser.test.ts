@@ -58,6 +58,14 @@ async function verifyMobile(page: CdpPage, url: string, task: string, graph: str
     ),
     true,
   );
+  assert.equal(
+    await page.evalJs(
+      `Array.from(document.querySelectorAll(${JSON.stringify(rows)})).every(
+        (el) => !/(Включён|Выключен|Системный)/.test(el.closest('li').innerText),
+      )`,
+    ),
+    true,
+  );
   await page.evalJs(`(${button("Включён")}).click()`);
   await page.waitFor(`Boolean(${toggle(task)})`);
   await page.evalJs(`(${toggle(task)}).click()`);

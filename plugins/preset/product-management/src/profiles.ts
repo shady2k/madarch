@@ -17,7 +17,7 @@ export const fillWorkflow = {
   name: "Fill from sources",
   titles: { en: "Fill from sources", ru: "Заполнение из источников" },
   operation: "fill.run",
-  input: { source: {}, mode: "deterministic" },
+  input: { source: {} },
 } as const;
 
 export const automations = {
@@ -43,6 +43,10 @@ export const automations = {
     variants: { completed: "code", partial: "key", failed: "attention", denied: "attention", revoked: "attention" },
     attention: ["partial", "failed", "denied", "revoked"],
   },
+} as const;
+
+export const relations = {
+  operations: { nodes: "graph.nodes" },
 } as const;
 
 export const evidencePanel = {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   fillTarget,
   record,
@@ -9,7 +9,9 @@ import {
   type UiButtonProps,
   type UiChoiceMenuProps,
   type UiComponentContext,
-  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
   type UiFormProps,
   type UiInputProps,
   type UiRowAction,
@@ -17,12 +19,14 @@ import {
 import { readOperationErrorCode } from "@madarch/contract-operations";
 import { localization } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
+import { ServerFolderPicker } from "./folder-picker.tsx";
 
 const actions = {
   list: "connections.list",
   types: "connections.types",
   connect: "connections.connect",
   remove: "connections.remove",
+  folders: "connections.folders",
 };
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const translated = (v: unknown) => {
@@ -225,6 +229,8 @@ function ConnectForm({ context, state, cancel, connect }: FormProps) {
   const { types, busy, fieldError, setFieldError } = state;
   const { type, id, value, changeLocation, changeType } = useConnectInput(state);
   const Form = context.component<UiFormProps>("ui.form");
+  const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Form
@@ -237,21 +243,25 @@ function ConnectForm({ context, state, cancel, connect }: FormProps) {
         else setFieldError(t("location-required"));
       }}
     >
-      <SourceTypeField {...{ context, types, busy, id }} change={changeType} />
-      {type && (
-        <Location
-          {...{ context, value, busy }}
-          field={translated(type.locationLabels)}
-          error={fieldError}
-          change={changeLocation}
-        />
-      )}
-      <Button type="submit" disabled={busy || !id}>
-        {t("connect")}
-      </Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
-        {t("cancel")}
-      </Button>
+      <Layout>
+        <SourceTypeField {...{ context, types, busy, id }} change={changeType} />
+        {type && (
+          <Location
+            {...{ context, value, busy }}
+            field={translated(type.locationLabels)}
+            error={fieldError}
+            change={changeLocation}
+          />
+        )}
+        <Actions>
+          <Button type="submit" disabled={busy || !id}>
+            {t("connect")}
+          </Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
+            {t("cancel")}
+          </Button>
+        </Actions>
+      </Layout>
     </Form>
   );
 }
@@ -267,17 +277,66 @@ function SourceTypeField({
   id: string;
   change: (value: string) => void;
 }) {
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
-    <Choice
-      label={t("type")}
-      labelled
-      className="sm:w-auto"
-      value={id}
-      options={types.map((item) => ({ value: text(item.id), label: translated(item.displayNames) }))}
-      onChange={change}
-      {...(busy ? { disabledReason: t("loading") } : {})}
-    />
+    <Field label={t("type")}>
+      <Choice
+        label={t("type")}
+        labelled
+        className="sm:w-auto"
+        value={id}
+        options={types.map((item) => ({ value: text(item.id), label: translated(item.displayNames) }))}
+        onChange={change}
+        {...(busy ? { disabledReason: t("loading") } : {})}
+      />
+    </Field>
+  );
+}
+
+type LocationControlProps = {
+  readonly context: UiComponentContext;
+  readonly id?: string;
+  readonly value: string;
+  readonly busy: boolean;
+  readonly placeholder?: string;
+  readonly "aria-invalid"?: boolean;
+  readonly "aria-describedby"?: string;
+  readonly change: (v: string) => void;
+};
+
+function LocationControl(p: LocationControlProps) {
+  const { context, busy, change } = p;
+  const Input = context.component<UiInputProps>("ui.input");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  return (
+    <div className="flex flex-wrap items-stretch gap-2">
+      <Input
+        {...(p.id !== undefined ? { id: p.id } : {})}
+        className="min-w-0 flex-1"
+        data-testid="source-location"
+        placeholder={p.placeholder ?? t("location-placeholder")}
+        value={p.value}
+        disabled={busy}
+        {...(p["aria-describedby"] !== undefined ? { "aria-describedby": p["aria-describedby"] } : {})}
+        {...(p["aria-invalid"] ? { "aria-invalid": true } : {})}
+        onChange={(e) => {
+          change(e.target.value);
+        }}
+      />
+      {has(context, actions.folders) ? (
+        <ServerFolderPicker
+          context={context}
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+          onSelect={(next) => {
+            change(next);
+            setPickerOpen(false);
+          }}
+          disabled={busy}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -296,20 +355,15 @@ function Location({
   error: string | undefined;
   change: (v: string) => void;
 }) {
-  const errorId = useId();
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
-  const Input = context.component<UiInputProps>("ui.input");
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
   return (
-    <Label stacked {...(error ? { error: { id: errorId, message: error } } : {})}>
-      {field}
-      <Input
-        value={value}
-        disabled={busy}
-        {...(error ? { "aria-invalid": true, "aria-describedby": errorId } : {})}
-        onChange={(e) => {
-          change(e.target.value);
-        }}
-      />
-    </Label>
+    <Field
+      label={field}
+      placeholder={t("location-placeholder")}
+      hint={t("location-hint")}
+      {...(error !== undefined ? { error } : {})}
+    >
+      <LocationControl {...{ context, value, busy, change }} />
+    </Field>
   );
 }

@@ -201,7 +201,7 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
     await flush();
   });
   assert.equal(el.querySelectorAll('[data-testid="event-row"]').length, 1);
-  assert.ok(el.textContent.includes("depends on: Task Entity → Graph Core"));
+  assert.ok(el.textContent.includes("Task Entity → Graph Core"));
   assert.ok(calls.some(([n, i]) => n === "events.list" && field(i, "search") === "cmp-entity-task"));
 }
 
@@ -217,10 +217,10 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, link
     assert.equal(ruEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("ru"));
     const [r0, r1] = ruEl.querySelectorAll('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child');
     assert.ok(r0 && r1);
-    assert.equal(r0.textContent, "depends on: Task Entity → Graph Core");
+    assert.equal(r0.textContent, "Task Entity → Graph Core");
     assert.equal(r1.textContent, "api:v1:beta");
     assert.ok(ruEl.textContent.includes("Компонент") && !ruEl.textContent.includes("[component]"));
-    assert.ok(ruEl.textContent.includes(RAW_REL));
+    assert.ok(!ruEl.textContent.includes(RAW_REL));
     assert.equal(ruEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("ru"));
     checkLinksAndFilters(ruEl);
     await checkSearch(ruEl, calls);
@@ -243,7 +243,7 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, link
 void test("EventsView retries name lookup after the page is reloaded", async () => {
   const [failRef, calls] = [{ fail: true }, [] as Array<[string, unknown]>];
   const el = await mountEvents(makeInvoke(calls, failRef));
-  assert.match(el.textContent, /cmp-entity-task → Graph Core/);
+  assert.match(el.textContent, /Label unavailable → Graph Core/);
   el.remove();
   failRef.fail = false;
   const reloaded = await mountEvents(makeInvoke(calls, failRef));

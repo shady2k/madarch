@@ -1,3 +1,4 @@
+import { requiresAiProducer } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import { noteProblem as note, recordWriteOutcome, type WriteTracker } from "@madarch/fill-plan";
@@ -30,7 +31,7 @@ const metaOf = (t: WriteTracker, { evidence, validFrom }: F.FillEntityIntent | F
   verifiedAt: evidence.verifiedAt,
   commitSha: evidence.commitSha,
   producerId: t.producer.id,
-  fillMode: t.producer.mode,
+  fillMode: requiresAiProducer(t.producer) ? "agent" : "deterministic",
 });
 const invOpt = (s: RunState, op: string, i: Row) =>
   s.ops.invoke(op, i, s.signal).catch((e: unknown) => {

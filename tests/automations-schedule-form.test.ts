@@ -108,7 +108,15 @@ void test("clearing all weekdays clears the cron schedule and disables save", as
       assert.ok(box);
       await click(box);
     }
-    assert.equal(cronInput(host)?.value, "");
+    const cron = cronInput(host);
+    assert.ok(cron);
+    assert.equal(cron.value, "");
+    assert.equal(cron.getAttribute("aria-invalid"), "true");
+    assert.equal(document.activeElement, cron);
+    const alert = host.querySelector('[role="alert"]');
+    assert.ok(alert);
+    assert.match(alert.textContent, /Enter a schedule/);
+    assert.match(host.textContent, /Example: 0 9 \* \* 1-5/);
     assert.equal(submitOf(host)?.disabled, true);
     assert.equal(previewOf(host), null);
     assert.equal(calls.filter((call) => call.op === "automation.schedule.preview").length, 0);

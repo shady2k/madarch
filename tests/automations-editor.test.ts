@@ -13,7 +13,7 @@ import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
-import Sheet from "../plugins/ui/sheet/src/browser.tsx";
+import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
@@ -28,6 +28,9 @@ const COMPONENTS = {
   "ui.button": Button,
   "ui.collection-view": CollectionView,
   "ui.field-label": Form,
+  "ui.form-actions": Form,
+  "ui.form-layout": Form,
+  "ui.form-field": Form,
   "ui.filter-bar": FilterBar,
   "ui.form": Form,
   "ui.input": (wp: Parameters<typeof Input>[0]) => {
@@ -38,7 +41,7 @@ const COMPONENTS = {
     });
   },
   "ui.page-header": Header,
-  "ui.sheet": Sheet,
+  "ui.dialog": Dialog,
   "ui.skeleton": Skeleton,
   "ui.table": Table,
   "ui.tabs": Tabs,
@@ -108,6 +111,9 @@ void test("automation rule editor catches invalid JSON, shows save error, and re
     });
     const { form, jsonInput, saveBtn } = await openCreateForm(root);
     await setInput(jsonInput, "{");
+    assert.equal(document.activeElement, jsonInput);
+    assert.equal(jsonInput.getAttribute("aria-invalid"), "true");
+    assert.match(document.body.textContent, /valid JSON|корректным JSON/);
     await submitForm(form);
     assert.equal(calls.filter((c) => c.op === "automation.rule.create").length, 0);
     assert.equal(saveBtn.disabled, false);

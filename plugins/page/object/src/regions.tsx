@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { declaredValueLabel } from "@madarch/contract-i18n";
+import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
   provenanceProps,
   type JsonValue,
@@ -13,6 +13,7 @@ import {
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
 import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
@@ -43,14 +44,51 @@ function renderTranslationBadge(context: UiComponentContext, actions?: ObjectEdi
   return <Badge variant={spec.variant}>{t(spec.key, { lang })}</Badge>;
 }
 
-function renderHeaderBadge(context: UiComponentContext, actions?: ObjectEditActions): ReactElement | undefined {
+function statusValue(
+  model: UiObjectModel,
+  binding: UiObjectBinding,
+): { readonly value: string; readonly label: string } | undefined {
+  const value = model.properties.status;
+  if (typeof value !== "string" || !value) return undefined;
+  const label = lookupLabel(`entity.${binding.owner}`, binding.collection.locales, `value-${value}`);
+  return label ? { value, label } : undefined;
+}
+
+function renderStatusBadge(
+  context: UiComponentContext,
+  model: UiObjectModel,
+  binding: UiObjectBinding,
+): ReactElement | undefined {
+  const status = statusValue(model, binding);
+  if (!status || context.hasReactComponent?.("ui.badge") === false) return undefined;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return <Badge variant="outline">{status.label}</Badge>;
+}
+
+function renderHeaderBadge(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  model: UiObjectModel,
+  actions?: ObjectEditActions,
+): ReactElement | undefined {
   const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
   const trBadge = renderTranslationBadge(context, actions);
-  if (!prov) return trBadge;
+  const statusBadge = renderStatusBadge(context, model, binding);
+  if (!prov) {
+    if (!statusBadge) return trBadge;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {statusBadge}
+        {trBadge}
+      </div>
+    );
+  }
   const Provenance = context.component("ui.provenance-badge");
-  if (!trBadge) return <Provenance {...prov} />;
+  const extras = [statusBadge, trBadge].filter(Boolean);
+  if (!extras.length) return <Provenance {...prov} />;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {statusBadge}
       <Provenance {...prov} />
       {trBadge}
     </div>
@@ -60,7 +98,7 @@ function renderHeaderBadge(context: UiComponentContext, actions?: ObjectEditActi
 export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
-  const badge = renderHeaderBadge(context, actions);
+  const badge = renderHeaderBadge(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
   return (
@@ -159,8 +197,8 @@ export function BodyRegion({
   context,
   model,
   binding,
-  list,
-}: Omit<RegionBaseProps, "actions"> & { readonly list?: boolean }): ReactElement {
+  listTitle,
+}: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
   return (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
@@ -170,7 +208,7 @@ export function BodyRegion({
             context={context}
             item={item}
             parentRef={model.ref}
-            list={list === true && item.id === "self-embed"}
+            listTitle={item.id === "self-embed" ? listTitle : undefined}
           />
         ) : (
           <div key={item.id} data-body-item={item.id}>

@@ -1,8 +1,9 @@
 import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
 import { MigrationChecksumMismatchError, storage, type Storage } from "@madarch/contract-storage";
-import { queue, type Queue } from "@madarch/contract-queue";
+import { platformEvents, queue, type PlatformEvents, type Queue } from "@madarch/contract-queue";
 import type { Plugin } from "@madarch/plugin-api";
 import { stageAutomationEvents } from "./automation-events.ts";
+import { graphCommitted, stageGraphCommit } from "./live-events.ts";
 import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
@@ -59,6 +60,13 @@ function createSnapshotReader(svc: Storage): GraphStorage["read"] {
     }
   };
 }
+async function readLiveEdges(tx: StorageTx, graphId: string, id: string, at: string) {
+  const time = Date.parse(at);
+  const { rows } = await tx.query(SQL.SELECT_ACTIVE_EDGES, [graphId, id]);
+  return rows
+    .filter((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time))
+    .map(toJustification);
+}
 function makeGraphTx(
   tx: StorageTx,
   handle: symbol,
@@ -66,13 +74,12 @@ function makeGraphTx(
   svc: Storage,
   broker?: Queue,
   isEventRegistered?: (topic: string) => boolean,
+  live?: PlatformEvents,
 ): GraphTransaction {
+  const liveEdges = (id: string, at: string) => readLiveEdges(tx, graphId, id, at);
   return {
-    async hasLiveEdges(id, at) {
-      const time = Date.parse(at);
-      const { rows } = await tx.query(SQL.SELECT_ACTIVE_EDGE_TIMES, [graphId, id]);
-      return rows.some((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time));
-    },
+    liveEdges,
+    hasLiveEdges: async (id, at) => (await liveEdges(id, at)).length > 0,
     orderedEdges: async (id, type, incoming) =>
       (await tx.query(SQL.selectOrderedEdges(incoming), [graphId, id, type])).rows.map(toJustification),
     getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
@@ -91,8 +98,10 @@ function makeGraphTx(
     },
     async record(requestId, payload, events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
-      if (events?.length) await svc.eventLog?.append(handle, events);
-      if (events?.length && broker) await stageAutomationEvents(broker, handle, events, isEventRegistered);
+      if (!events?.length) return;
+      await svc.eventLog?.append(handle, events);
+      if (live) await stageGraphCommit(live, handle, graphId, requestId);
+      if (broker) await stageAutomationEvents(broker, handle, events, isEventRegistered);
     },
   };
 }
@@ -106,16 +115,26 @@ async function query(svc: Storage, sig: AbortSignal, sql: string, params: unknow
   return res.value;
 }
 const createCounter =
-  (svc: Storage): NonNullable<GraphStorage["countNodes"]> =>
+  (svc: Storage): NonNullable<GraphStorage["countNodesWithRevision"]> =>
   async ({ graphId }, types, at, signal) => {
     const rows = await query(svc, signal, SQL.COUNT_NODES, [graphId, [...types], new Date(at).toISOString(), SQL_DATE]);
     if (rows.some((row) => row.fallback === true)) return undefined;
-    return new Map(rows.map(({ type, count }) => [String(type), Number(count)]));
+    const revision = rows[0]?.revision;
+    if (typeof revision !== "string") return undefined;
+    const counts = new Map(
+      rows.filter(({ type }) => typeof type === "string").map(({ type, count }) => [String(type), Number(count)]),
+    );
+    return { revision, counts };
   };
+function countMethods(svc: Storage): Pick<GraphStorage, "countNodes" | "countNodesWithRevision"> {
+  const count = createCounter(svc);
+  return { countNodesWithRevision: count, countNodes: async (...args) => (await count(...args))?.counts };
+}
 function createPgGraphStorage(
   svc: Storage,
   broker?: Queue,
   isEventRegistered?: (topic: string) => boolean,
+  live?: PlatformEvents,
 ): GraphStorage {
   const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
@@ -123,13 +142,13 @@ function createPgGraphStorage(
     async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx, handle) => {
         await tx.query(SQL.LOCK_GRAPH, ["madarch_graph", scope.graphId]);
-        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker, isEventRegistered));
+        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker, isEventRegistered, live));
       });
       if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
       return { outcome: res.outcome };
     },
     read: createSnapshotReader(svc),
-    countNodes: createCounter(svc),
+    ...countMethods(svc),
     readNodes({ graphId }, nodeType, signal, nodeFields) {
       const nf = nodeFields?.map((p) => ({
         f: p.field,
@@ -153,13 +172,14 @@ function createPgGraphStorage(
 export function createPostgresGraphStorage(
   automationEvents = false,
   isEventRegistered?: (topic: string) => boolean,
+  live = false,
 ): Plugin {
   return {
     manifest: {
       version: "0.1.0",
       id: "graph-storage-postgres",
-      requires: [storage, ...(automationEvents ? [queue] : [])],
-      provides: [graphStorage],
+      requires: [storage, ...(automationEvents ? [queue] : []), ...(live ? [platformEvents] : [])],
+      provides: [live ? { ...graphStorage, extensions: [graphCommitted] } : graphStorage],
     },
     async setup(ctx) {
       const svc = ctx.get(storage);
@@ -178,7 +198,12 @@ export function createPostgresGraphStorage(
       }
       ctx.provide(
         graphStorage,
-        createPgGraphStorage(svc, automationEvents ? ctx.get(queue) : undefined, isEventRegistered),
+        createPgGraphStorage(
+          svc,
+          automationEvents ? ctx.get(queue) : undefined,
+          isEventRegistered,
+          live ? ctx.get(platformEvents) : undefined,
+        ),
       );
     },
   };

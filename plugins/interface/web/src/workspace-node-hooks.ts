@@ -1,3 +1,4 @@
+import { subscribeEvent } from "./event-client.ts";
 import { useEffect, useState } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
@@ -72,6 +73,7 @@ export function buildRootContext(
     operations: ops.operations,
     invoke,
     signal: ops.signal,
+    subscribeEvent,
     renderBlock: slots.renderBlock,
     renderComponent: (node, sig) => slots.renderComponent(node, ops.operations, invoke, sig ?? ops.signal, base),
     component: slots.component,
@@ -95,6 +97,7 @@ export function buildNodeContext(
     operations: env.operations,
     invoke: env.invoke,
     signal: env.signal,
+    subscribeEvent,
     renderBlock: env.renderBlock,
     renderComponent: (child, sig) => renderNode(child, env, sig ?? env.signal, depth + 1, next),
     component: env.component,

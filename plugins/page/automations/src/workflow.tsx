@@ -9,15 +9,24 @@ import {
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { available, EmptyState, fText, isRuleEnabled, labelOf, workflowTitle, type Row } from "./rows.tsx";
-import { useRunsView } from "./table-view.ts";
+import {
+  available,
+  cancelRunError,
+  EmptyState,
+  fText,
+  isRuleEnabled,
+  labelOf,
+  workflowTitle,
+  type Row,
+} from "./rows.tsx";
 import { RunDetails } from "./run-details.tsx";
+import { useRunsView } from "./table-view.ts";
 import { WorkflowForm, type ViewProps } from "./workflow-form.tsx";
 
 type Mode = "overview" | "run" | "settings" | "details";
 const modeOf = (route?: readonly string[]): Mode => {
-  const [part, runId] = [route?.[2], route?.[3]];
-  if (part === "runs" && runId) return "details";
+  const part = route?.[2];
+  if (part === "runs" && route?.[3]) return "details";
   return part === "run" || part === "settings" ? part : "overview";
 };
 const fromOnboarding = () => new URLSearchParams(location.hash.split("?")[1] ?? "").get("onboarding") === "1";
@@ -27,7 +36,8 @@ function History({ ctx, b, page, id }: ViewProps) {
   const CollectionView = ctx.component<UiCollectionViewProps>("ui.collection-view");
   const runs = page.data?.runs.filter((run) => fText(run, b.runFields?.ruleId) === id) ?? [];
   const cancel = (row: Row) => {
-    void page.invoke(b.operations?.run?.cancel, { id: fText(row, b.runFields?.id) });
+    const runId = fText(row, b.runFields?.id);
+    void page.invoke(b.operations?.run?.cancel, { id: runId }, true, cancelRunError(b, runId));
   };
   const view = useRunsView(ctx, b, page, runs, cancel);
   return (
@@ -93,9 +103,17 @@ const doneFor = (props: ViewProps, mode: Mode) => {
     location.hash = fromOnboarding() ? hashHref() : hashHref(prefix, props.id);
   };
 };
-function FailureAlert({ ctx, failed }: { readonly ctx: ViewProps["ctx"]; readonly failed: boolean }) {
+function FailureAlert({
+  ctx,
+  failed,
+  reason,
+}: {
+  readonly ctx: ViewProps["ctx"];
+  readonly failed: boolean;
+  readonly reason?: string | undefined;
+}) {
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  return failed ? <Alert variant="problem">{t("write-error")}</Alert> : null;
+  return failed ? <Alert variant="problem">{reason ?? t("write-error")}</Alert> : null;
 }
 type LoadedProps = {
   readonly props: ViewProps;
@@ -109,14 +127,14 @@ function LoadedWorkflow({ props, rule, schema, operation, mode }: LoadedProps) {
   if (mode === "overview") {
     return (
       <>
-        <FailureAlert ctx={ctx} failed={page.failed} />
+        <FailureAlert ctx={ctx} failed={page.failed} reason={page.errorReason} />
         <Overview {...props} rule={rule} />
       </>
     );
   }
   return (
     <>
-      <FailureAlert ctx={ctx} failed={page.failed} />
+      <FailureAlert ctx={ctx} failed={page.failed} reason={page.errorReason} />
       <WorkflowForm
         key={`${id}:${fText(rule, props.b.ruleFields?.revision)}:${mode}`}
         {...props}
@@ -129,23 +147,16 @@ function LoadedWorkflow({ props, rule, schema, operation, mode }: LoadedProps) {
     </>
   );
 }
-function WorkflowReady({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
-  const { ctx, b } = props;
+function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
+  const { ctx, b, page } = props;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
+  if (page.data === undefined) return <Skeleton label={t("loading")} />;
+  if (page.data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   const operation = fText(rule, b.ruleFields?.operation);
   const schema: OperationDispatch | undefined = ctx.operations.find((op) => op.name === operation)?.dispatch;
   if (!rule || !schema) return <Alert variant="problem">{t("workflow-missing")}</Alert>;
   return <LoadedWorkflow props={props} rule={rule} schema={schema} operation={operation} mode={mode} />;
-}
-function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
-  const { ctx, b, page, id } = props;
-  const Alert = ctx.component<UiAlertProps>("ui.alert");
-  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
-  if (page.data === undefined) return <Skeleton label={t("loading")} />;
-  if (mode === "details")
-    return <RunDetails ctx={ctx} b={b} page={page} id={id} rule={rule} runId={ctx.route?.[3] ?? ""} />;
-  if (page.data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
-  return <WorkflowReady props={props} rule={rule} mode={mode} />;
 }
 const headerTitle = (title: string, mode: Mode) => {
   if (mode === "settings") return `${title} · ${t("settings")}`;
@@ -164,6 +175,7 @@ function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined;
     </Button>
   );
 }
+const workflowTabKey = (ctx: ViewProps["ctx"]) => ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
 export function WorkflowPage(props: ViewProps) {
   const { ctx, b, page, id } = props;
   const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
@@ -171,15 +183,20 @@ export function WorkflowPage(props: ViewProps) {
   const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
   const title = rule ? workflowTitle(rule, b) : t("title");
   const heading = headerTitle(title, mode);
-  const tabKey = ctx.activeTab?.key ?? hashHref(...(ctx.route ?? []));
+  const tabKey = workflowTabKey(ctx);
+  const hasRule = Boolean(rule);
   useEffect(() => {
-    if (!ctx.setPageTitle) return;
-    ctx.setPageTitle(tabKey, heading);
-  }, [ctx.setPageTitle, tabKey, heading]);
+    if (hasRule) ctx.setPageTitle?.(tabKey, heading);
+  }, [ctx.setPageTitle, tabKey, heading, hasRule]);
+  const runId = ctx.route?.[3];
   return (
     <>
       <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
-      <WorkflowContent props={props} rule={rule} mode={mode} />
+      {mode === "details" && runId ? (
+        <RunDetails key={runId} ctx={ctx} b={b} page={page} id={id} rule={rule} runId={runId} />
+      ) : (
+        <WorkflowContent props={props} rule={rule} mode={mode} />
+      )}
     </>
   );
 }

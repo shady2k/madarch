@@ -11,6 +11,7 @@ type Props = {
   readonly timeZone: string;
   readonly preview?: string | undefined;
   readonly disabled: boolean;
+  readonly error?: string | undefined;
   readonly change: (cron: string) => void;
 };
 function useScheduleState(cron: string, change: (cron: string) => void) {
@@ -32,14 +33,14 @@ function useScheduleState(cron: string, change: (cron: string) => void) {
   };
   return { time, days, updateDays, updateTime };
 }
-export function ScheduleHelper({ ctx, cron, timeZone, preview, disabled, change }: Props): ReactElement {
+export function ScheduleHelper({ ctx, cron, timeZone, preview, disabled, error, change }: Props): ReactElement {
   const state = useScheduleState(cron, change);
   return (
     <div className="grid min-w-0 gap-3">
       <SchedulePresets ctx={ctx} cron={cron} timeZone={timeZone} disabled={disabled} change={change} />
       <WeekdayPicker ctx={ctx} days={state.days} disabled={disabled} update={state.updateDays} />
       <TimeField ctx={ctx} time={state.time} disabled={disabled} update={state.updateTime} />
-      <CronField ctx={ctx} cron={cron} disabled={disabled} change={change} />
+      <CronField ctx={ctx} cron={cron} disabled={disabled} error={error} change={change} />
       {preview && available(ctx, preview) ? (
         <SchedulePreview ctx={ctx} op={preview} cron={cron} timeZone={timeZone} />
       ) : null}

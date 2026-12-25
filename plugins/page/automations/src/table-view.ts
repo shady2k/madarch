@@ -33,6 +33,8 @@ export function durationText(started: string, finished: string): string {
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
 }
+export const attentionVariants = (b: Bindings) =>
+  Object.fromEntries((b.runStatus?.attention ?? []).map((st) => [statusText(b, st).toLowerCase(), "attention"]));
 const countOf = (value: unknown, fallback = 0) => (typeof value === "number" ? value : fallback);
 const summaryOf = (b: Bindings, row: Row) => record(row[b.runFields?.summary ?? ""]);
 function runSummary(b: Bindings, row: Row): string {
@@ -170,6 +172,44 @@ function runTableRow(b: Bindings, row: Row, rulesById: ReadonlyMap<string, Row>)
     summary: runSummary(b, row),
   };
 }
+
+function runRows(
+  b: Bindings,
+  page: Page,
+  shown: readonly Row[],
+): {
+  readonly rows: readonly Record<string, string>[];
+  readonly byId: ReadonlyMap<string, Row>;
+} {
+  const rulesById = new Map((page.data?.rules ?? []).map((rule) => [fText(rule, b.ruleFields?.id), rule]));
+  return {
+    rows: shown.map((row) => runTableRow(b, row, rulesById)),
+    byId: new Map(shown.map((row) => [fText(row, b.runFields?.id), row])),
+  };
+}
+
+export function buildRunsView(
+  ctx: UiComponentContext,
+  b: Bindings,
+  page: Page,
+  shown: readonly Row[],
+  cancel: (row: Row) => void,
+): UiCollectionViewProps {
+  const { rows, byId } = runRows(b, page, shown);
+  const defaults = ["name", "status", "startedAt", "duration", "summary"] as const;
+  return automationTableProps(
+    b,
+    page,
+    "automation-runs",
+    "automation-run",
+    [...defaults, "finishedAt"],
+    rows,
+    runRowControls(ctx, b, page, byId, cancel),
+    "status",
+    defaults,
+  );
+}
+
 export function useRunsView(
   ctx: UiComponentContext,
   b: Bindings,
@@ -177,9 +217,7 @@ export function useRunsView(
   shown: readonly Row[],
   cancel: (row: Row) => void,
 ): UiCollectionViewProps {
-  const byId = new Map(shown.map((row) => [fText(row, b.runFields?.id), row]));
-  const rulesById = new Map((page.data?.rules ?? []).map((rule) => [fText(rule, b.ruleFields?.id), rule]));
-  const rows = shown.map((row) => runTableRow(b, row, rulesById));
+  const { rows, byId } = runRows(b, page, shown);
   const defaults = ["name", "status", "startedAt", "duration", "summary"];
   const [settings, setSettings] = useState<ViewSpec>({});
   const table = automationTableProps(

@@ -21,8 +21,5 @@
   "value": "Value",
   "load-more": "Load more",
   "reset-filters": "Reset filters",
-  "view-settings": "View settings",
-  "close": "Close",
-  "filters": "Filters",
-  "sort": "Sort"
+  "no-grouping": "No grouping"
 }

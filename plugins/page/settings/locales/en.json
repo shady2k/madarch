@@ -89,5 +89,6 @@
   "time-zone-help": "IANA time zone used for all schedules in this workspace, for example Europe/Moscow.",
   "time-zone-example": "Europe/Moscow",
   "time-zone-saved": "Workspace time zone updated.",
-  "time-zone-save-failed": "Could not update the workspace time zone."
+  "time-zone-save-failed": "Could not update the workspace time zone.",
+  "pairing-code-hint": "Enter the pairing code shown by the client device."
 }

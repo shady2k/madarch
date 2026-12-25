@@ -19,14 +19,14 @@ import {
 } from "./triggers.ts";
 
 type Result = Pick<AutomationRun, "error" | "summary"> & { readonly status: AutomationOutcome };
-
+export type ExecutionOutcome = AutomationOutcome | Result;
 export type Execute = (
   rule: AutomationRule,
   run: AutomationRun,
   signal: AbortSignal,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
   scoped: ScopedOperations,
-) => Promise<AutomationOutcome | Result>;
+) => Promise<ExecutionOutcome>;
 export type TranslateEvent = (
   event: Delivery["event"],
   signal: AbortSignal,
@@ -72,48 +72,64 @@ function ruleForRun(broker: Broker, run: AutomationRun, signal: AbortSignal) {
 }
 const eventAllowed = (broker: Broker, run: AutomationRun, workspaceId: string): boolean =>
   run.trigger?.kind !== "event" || !broker.eventAvailable || broker.eventAvailable(run.trigger.topic, workspaceId);
-class ProgressPersistenceError extends Error {
-  constructor() {
-    super("Automation progress was not persisted");
-  }
-}
-function executionFailure(error: unknown, signal: AbortSignal): "cancelled" | Result {
-  if (signal.aborted) return "cancelled";
-  return {
-    status: "failed",
-    error: error instanceof ProgressPersistenceError ? error.message : "Automation execution failed",
-  };
-}
-async function executeClaim(w: Worker, run: AutomationRun, job: Delivery, signal: AbortSignal) {
+const errorMessage = (error: unknown): string | undefined => {
+  const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  return message || undefined;
+};
+const normalizeOutcome = (outcome: ExecutionOutcome): Result =>
+  typeof outcome === "string" ? { status: outcome } : outcome;
+const catchOutcome = (error: unknown, stop: AbortController): Result => {
+  if (stop.signal.aborted) return { status: "cancelled" };
+  const message = errorMessage(error);
+  return message ? { status: "failed", error: message } : { status: "failed" };
+};
+async function executeClaim(
+  w: Worker,
+  run: AutomationRun,
+  job: Delivery,
+  signal: AbortSignal,
+  stop: AbortController,
+): Promise<Result> {
   const execute = w.execute;
-  if (!execute) return "skipped";
+  if (!execute) return { status: "skipped" };
   const { store } = w.broker;
   const { workspaceId, runId } = run;
   const life = w.context.signal;
   let sequence = 0;
   try {
     const rule = await ruleForRun(w.broker, run, signal);
-    if (!validRule(rule, run) || !eventAllowed(w.broker, run, workspaceId)) return "skipped";
-    if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return "cancelled";
+    if (!validRule(rule, run) || !eventAllowed(w.broker, run, workspaceId)) return { status: "skipped" };
+    if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return { status: "cancelled" };
     const input = inputFor(rule, job);
-    return await execute(
-      { ...rule, input },
-      run,
-      signal,
-      async (event) => {
-        if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
-          throw new ProgressPersistenceError();
-      },
-      w.scoped,
+    return normalizeOutcome(
+      await execute(
+        { ...rule, input },
+        run,
+        signal,
+        async (event) => {
+          if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
+            throw new Error("Automation progress was not persisted");
+        },
+        w.scoped,
+      ),
     );
   } catch (error) {
-    return executionFailure(error, signal);
+    return catchOutcome(error, stop);
   }
 }
 
-function finish({ broker, context }: Worker, run: AutomationRun, result: AutomationOutcome | Result) {
-  const outcome = typeof result === "string" ? { status: result } : result;
-  return broker.store.finishRun({ ...run, ...outcome, finishedAt: new Date().toISOString() }, context.signal);
+function finish({ broker, context }: Worker, run: AutomationRun, outcome: ExecutionOutcome) {
+  const { status, error, summary } = normalizeOutcome(outcome);
+  return broker.store.finishRun(
+    {
+      ...run,
+      status,
+      ...(error !== undefined ? { error } : {}),
+      ...(summary !== undefined ? { summary } : {}),
+      finishedAt: new Date().toISOString(),
+    },
+    context.signal,
+  );
 }
 
 async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal): Promise<void> {

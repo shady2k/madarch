@@ -82,19 +82,26 @@ void test("hot replacement preserves the listener and in-flight HTTP request", a
     plugins: [fixture.web, contribution("v1")],
     grants: { "fixture-web": { read: [slot] }, contribution: { provide: [slot] } },
   });
+  const publications: string[] = [];
+  kernel.observability.logs.subscribe(({ message }) => {
+    if (message === "kernel.plugins-published") publications.push(message);
+  });
   await kernel.start();
+  assert.equal(publications.length, 1);
   const original = fixture.server();
   assert.ok(original);
   const held = fetch(new URL("/hold", original.url));
   try {
     await fixture.entered;
     await kernel.replace(contribution("v2"));
+    assert.equal(publications.length, 2);
     assert.equal(fixture.server(), original);
     assert.deepEqual(fixture.counts(), [1, 0]);
     assert.equal(await (await fetch(original.url)).text(), "v2");
     fixture.release(undefined);
     assert.equal(await (await held).text(), "v1");
     await rejectedCandidate(kernel);
+    assert.equal(publications.length, 2);
     assert.equal(await (await fetch(original.url)).text(), "v2");
     await kernel.replace(contribution("v3"));
     assert.equal(await (await fetch(original.url)).text(), "v3");

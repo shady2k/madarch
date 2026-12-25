@@ -134,7 +134,14 @@ function SwitchControl({
         onClick={request.toggle}
       />
       {request.showDetails ? (
-        <Details id={descriptionId} state={props.state} details={details} showRetained={request.confirm} />
+        <Details
+          id={descriptionId}
+          state={props.state}
+          details={details}
+          showRetained={request.confirm}
+          context={context}
+          label={props.label}
+        />
       ) : null}
       {request.confirm ? <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} /> : null}
     </div>

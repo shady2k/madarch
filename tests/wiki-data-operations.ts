@@ -1,4 +1,5 @@
-import type { Scope } from "../packages/contracts/graph/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import type { Justification, Scope } from "../packages/contracts/graph/src/index.ts";
 import {
   operations,
   type OperationContext,
@@ -21,6 +22,7 @@ export const resolveScope = (context: OperationContext): Scope => ({
 export async function withOperations(
   entities: readonly (readonly [string, ServiceToken<OperationProvider>, Plugin])[],
   run: (invoke: <T = unknown>(name: string, input: unknown) => Promise<T>) => Promise<void>,
+  items?: readonly Justification[],
 ): Promise<void> {
   const host = createTestHost(
     "alice",
@@ -29,7 +31,7 @@ export async function withOperations(
   );
   const providers = entities.map(([prefix, token]) => ({ prefix, token, owner: prefix }));
   const plugins = [
-    createMemoryGraphStorage(),
+    createMemoryGraphStorage(items ? { graphId: "wiki-data", items } : undefined),
     createGraph(),
     ...entities.map(([, , plugin]) => plugin),
     createOperations({ host, providers, validator: createContractValidator() }),
@@ -37,7 +39,11 @@ export async function withOperations(
   const grants = Object.fromEntries(
     plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
   );
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({
+    plugins,
+    grants,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+  });
   await kernel.start();
   try {
     await run(

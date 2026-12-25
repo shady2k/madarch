@@ -17,17 +17,31 @@ type Listener = {
   handler: Parameters<PlatformEvents["subscribe"]>[1];
 };
 type Listeners = Map<string, Set<Listener>>;
+type Validate = (entry: NonNullable<ReturnType<ServiceConsumer["event"]>>, event: PlatformEvent) => void;
+type Compile = (schema: unknown) => (payload: unknown) => void;
+function validator(compile?: Compile): Validate {
+  const compiled = new WeakMap<object, ReturnType<Compile>>();
+  return ({ eventVersion, payloadSchema }, event) => {
+    if (eventVersion !== event.version) throw new Error("Invalid event version");
+    if (!payloadSchema) return;
+    if (!compile) throw new Error("Event contract validator unavailable");
+    const check = compiled.get(payloadSchema) ?? compile(payloadSchema);
+    compiled.set(payloadSchema, check);
+    check(event.payload);
+  };
+}
 
 function requireTopic<T>(topic: string, entry?: T): T {
   if (!entry) throw new Error(`Unregistered event topic: ${topic}`);
   return entry;
 }
 const active = (entry: Listener) => entry.binding.state() === "published";
-function ownedDeliveries(listeners: Listeners, binding: ServiceConsumer, event: PlatformEvent) {
+function ownedDeliveries(listeners: Listeners, binding: ServiceConsumer, event: PlatformEvent, validate: Validate) {
   if (!event.id || !event.workspaceId || !event.topic) throw new Error("Incomplete event identity");
   if (binding.state() !== "published") throw new Error("Event publisher is not active");
-  const { owner } = requireTopic(event.topic, binding.event(event.topic));
-  if (owner !== binding.callerId) throw new Error(`Event publication not declared: ${event.topic}`);
+  const contract = requireTopic(event.topic, binding.event(event.topic));
+  if (contract.owner !== binding.callerId) throw new Error(`Event publication not declared: ${event.topic}`);
+  validate(contract, event);
   return [...listeners.values()].flatMap((group) => {
     const entry = [...group].find(active);
     if (!entry || entry.subscription.workspaceId !== event.workspaceId || entry.subscription.topic !== event.topic)
@@ -39,8 +53,12 @@ function checkSubscription({ id, workspaceId, topic }: Subscription, binding: Se
   if (!id || !workspaceId || !topic) throw new Error("Incomplete subscription identity");
   const state = binding.state();
   if (state === "revoked") throw new Error("Event subscriber is not active");
-  requireTopic(topic, binding.event(topic));
-  if (!binding.extensions.some((ext) => ext.slot === "event.subscription" && ext.id === topic))
+  const contract = requireTopic(topic, binding.event(topic));
+  if (
+    !binding.extensions.some(
+      (ext) => ext.slot === "event.subscription" && ext.id === topic && ext.eventVersion === contract.eventVersion,
+    )
+  )
     throw new Error(`Event subscription not declared: ${topic}`);
   return state;
 }
@@ -70,15 +88,16 @@ function forPlugin(
   listeners: Listeners,
   listEvents: PlatformEvents["listEvents"],
   binding: ServiceConsumer,
+  validate: Validate,
 ): PlatformEvents {
   return {
     listEvents,
     async emit(event, signal) {
       const live = signal ? AbortSignal.any([binding.signal, signal]) : binding.signal;
-      await broker.enqueue(ownedDeliveries(listeners, binding, event), live);
+      await broker.enqueue(ownedDeliveries(listeners, binding, event, validate), live);
     },
     async stage(transaction, event) {
-      await broker.stage(transaction, ownedDeliveries(listeners, binding, event));
+      await broker.stage(transaction, ownedDeliveries(listeners, binding, event, validate));
     },
     subscribe: ({ id, workspaceId, topic }, handler) =>
       listen(listeners, { subscription: { id, workspaceId, topic }, handler, binding }),
@@ -88,28 +107,49 @@ function requirePlugin(): never {
   throw new Error("Event operation requires a declared plugin caller");
 }
 
+function deliveryHandler(
+  listeners: Listeners,
+  eventRegistry: PlatformEvents["listEvents"],
+  validate: Validate,
+): Parameters<Queue["consume"]>[1] {
+  return async ({ event, subscriptionId }, signal) => {
+    const contract = requireTopic(
+      event.topic,
+      eventRegistry().find((item) => item.topic === event.topic),
+    );
+    validate(contract, event);
+    const group = listeners.get(key({ workspaceId: event.workspaceId, id: subscriptionId }));
+    const entry = group && [...group].find(active);
+    if (
+      entry?.subscription.topic !== event.topic ||
+      !entry.binding.extensions.some(
+        (ext) =>
+          ext.slot === "event.subscription" && ext.id === event.topic && ext.eventVersion === contract.eventVersion,
+      )
+    )
+      throw new Error("Event subscription not available");
+    const live = AbortSignal.any([entry.binding.signal, signal]);
+    live.throwIfAborted();
+    await entry.handler(event, live);
+  };
+}
+
 /** @public */
-export function createEvents({ eventRegistry }: { eventRegistry: PlatformEvents["listEvents"] }): Plugin {
+export function createEvents({
+  eventRegistry,
+  compile,
+}: {
+  eventRegistry: PlatformEvents["listEvents"];
+  compile?: Compile;
+}): Plugin {
+  const validate = validator(compile);
   return {
     manifest: { version: "0.1.0", id: "events", requires: [queue], provides: [platformEvents] },
     setup(ctx) {
       const broker = ctx.get(queue);
       if (!broker) throw new Error("Missing queue service");
       const listeners: Listeners = new Map();
-      ctx.effect(() =>
-        broker.consume(channel, async ({ event, subscriptionId }, signal) => {
-          requireTopic(
-            event.topic,
-            eventRegistry().find((item) => item.topic === event.topic),
-          );
-          const group = listeners.get(key({ workspaceId: event.workspaceId, id: subscriptionId }));
-          const entry = group && [...group].find(active);
-          if (entry?.subscription.topic !== event.topic) throw new Error("Event subscription not available");
-          const live = AbortSignal.any([entry.binding.signal, signal]);
-          live.throwIfAborted();
-          await entry.handler(event, live);
-        }),
-      );
+      ctx.effect(() => broker.consume(channel, deliveryHandler(listeners, eventRegistry, validate)));
       ctx.provide(
         platformEvents,
         {
@@ -118,7 +158,7 @@ export function createEvents({ eventRegistry }: { eventRegistry: PlatformEvents[
           stage: () => Promise.reject(new Error("Event operation requires a declared plugin caller")),
           subscribe: requirePlugin,
         },
-        (binding) => forPlugin(broker, listeners, eventRegistry, binding),
+        (binding) => forPlugin(broker, listeners, eventRegistry, binding, validate),
       );
     },
   };

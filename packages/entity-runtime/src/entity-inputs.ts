@@ -69,6 +69,39 @@ function resolveInput(s: EntitySchema): OperationSchema {
   return s.legacyKey ? { anyOf: [current, byKey(s.legacyKey)] } : current;
 }
 
+function writeInput(s: EntitySchema, fields: Readonly<Record<string, OperationSchema>>) {
+  const required = Object.entries(s.relations.required ?? {});
+  const requiredRelations = closed(
+    Object.fromEntries(
+      required.map(([name, { count }]) => [
+        name,
+        {
+          type: "array",
+          items: nonBlank,
+          minItems: count,
+          maxItems: count,
+        },
+      ]),
+    ),
+    required.map(([name]) => name),
+  );
+  return closed(
+    {
+      ...provenanceInput,
+      ...fields,
+      requestId,
+      ...(required.length ? { requiredRelations } : {}),
+      ...(s.keyEdge ? { ownerId: nonBlank, ownerEvidence: evidenceInput } : {}),
+    },
+    [
+      "requestId",
+      ...(required.length ? ["requiredRelations"] : []),
+      ...Object.keys(s.fields).filter((k) => s.key.includes(k) || !s.fields[k]?.nullable),
+      ...(s.keyEdge && !s.keyEdge.optional ? ["ownerId"] : []),
+    ],
+  );
+}
+
 export function entityInputs(s: EntitySchema) {
   const fields = Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, fieldInput(f, s.key.includes(k))]));
   // Object.is compares scalar values; an input array or object cannot match a stored value by identity.
@@ -76,19 +109,7 @@ export function entityInputs(s: EntitySchema) {
     Object.entries(s.fields).map(([k, f]) => [k, f.type === "text-list" ? { type: "null" } : fieldInput(f, false)]),
   );
   const pagination = { ...pageInput, where: closed({ ...nodeMetadata, ...provenanceInput, ...filters }) };
-  const write = closed(
-    {
-      ...provenanceInput,
-      ...fields,
-      requestId,
-      ...(s.keyEdge ? { ownerId: nonBlank, ownerEvidence: evidenceInput } : {}),
-    },
-    [
-      "requestId",
-      ...Object.keys(s.fields).filter((k) => s.key.includes(k) || !s.fields[k]?.nullable),
-      ...(s.keyEdge && !s.keyEdge.optional ? ["ownerId"] : []),
-    ],
-  );
+  const write = writeInput(s, fields);
   const patch = closed({
     ...provenanceInput,
     ...Object.fromEntries(Object.entries(fields).filter(([k]) => s.legacyKey || !s.key.includes(k))),

@@ -82,6 +82,7 @@ const ITEMS = [
     entityId: "run-1",
     actor: "local",
     summary: "translation.run (committed)",
+    audit: { actor: { kind: "automation", id: "automation-1", name: "automation" }, via: "automation:manual" },
     occurredAt: "2026-12-23T10:00:00Z",
     payload: { operation: "translation.run", outcome: "committed", actorId: "local" },
   },
@@ -212,7 +213,8 @@ async function assertRussianFeed() {
   assert.ok(ru.textContent.includes("Локально"));
   assert.doesNotMatch(ru.textContent, /translation\.run \(committed\)/);
   assert.doesNotMatch(ru.textContent, /Запуск перевода \(выполнено\)/);
-  assert.doesNotMatch(ru.textContent, /operation\.receipt/);
+  assert.match(ru.textContent, /Ручной запуск автоматизации/);
+  assert.doesNotMatch(ru.textContent, /operation\.receipt|automation:manual/);
   assert.doesNotMatch(ru.textContent, /automation\.run/);
   await clickByText(ru, /^Только ошибки$/);
   assert.doesNotMatch(ru.textContent, /Visible Task/);

@@ -1,16 +1,15 @@
 import { WorkflowPage } from "./workflow.tsx";
 import {
   hashHref,
-  record,
   type JsonValue,
   type UiAlertProps,
+  type UiSkeletonProps,
   type UiButtonProps,
   type UiCollectionRowControls,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
-  type UiSkeletonProps,
   type UiTabsProps,
 } from "@madarch/contract-ui";
 import { RuleEditor } from "./editor.tsx";
@@ -19,6 +18,7 @@ import { filterLabelOf, latestRuns, visible } from "./list-model.ts";
 import { t } from "./messages.ts";
 import {
   available,
+  cancelRunError,
   EmptyState,
   fText,
   isRuleEnabled,
@@ -34,25 +34,25 @@ import {
 import { automationTableProps, useRunsView, formatDate } from "./table-view.ts";
 
 type ViewProps = { readonly ctx: UiComponentContext; readonly b: Bindings; readonly page: Page };
-function startedRunId(b: Bindings, response: unknown): string {
-  const run = record(record(response)?.value);
-  return run ? fText(run, b.runFields?.id ?? "runId") : "";
-}
-function openRun(ctx: UiComponentContext, b: Bindings, ruleId: string, response: unknown) {
-  const runId = startedRunId(b, response);
-  if (runId && ruleId) location.hash = hashHref(ctx.route?.[0] ?? "automations", ruleId, "runs", runId);
-}
+const hasDispatch = (ctx: UiComponentContext, op: string) =>
+  Boolean(op && ctx.operations.find((item) => item.name === op)?.dispatch);
+const dispatchHref = (ctx: UiComponentContext, b: Bindings, r: Row): string | undefined => {
+  const id = fText(r, b.ruleFields?.id);
+  const prefix = ctx.route?.[0];
+  if (!id || !prefix || !hasDispatch(ctx, fText(r, b.ruleFields?.operation))) return undefined;
+  return hashHref(prefix, id, "run");
+};
 const startRun = (ctx: UiComponentContext, b: Bindings, page: Page) => (r: Row) => {
+  const href = dispatchHref(ctx, b, r);
+  if (href) {
+    location.hash = href;
+    return;
+  }
   const rf = b.ruleFields;
-  const ruleId = rf ? fText(r, rf.id) : "";
-  void page
-    .invokeResult(b.operations?.run?.start, {
-      id: ruleId,
-      revision: rf ? r[rf.revision] : undefined,
-    })
-    .then((result) => {
-      if (result.ok) openRun(ctx, b, ruleId, result.response);
-    });
+  void page.invoke(b.operations?.run?.start, {
+    id: rf ? r[rf.id] : undefined,
+    revision: rf ? r[rf.revision] : undefined,
+  });
 };
 const toggleRule = (b: Bindings, page: Page) => (r: Row, next: boolean) => {
   const rf = b.ruleFields;
@@ -67,8 +67,8 @@ const toggleRule = (b: Bindings, page: Page) => (r: Row, next: boolean) => {
   );
 };
 const cancelRun = (b: Bindings, page: Page) => (r: Row) => {
-  const rf = b.runFields;
-  void page.invoke(b.operations?.run?.cancel, { id: rf ? r[rf.id] : undefined });
+  const id = fText(r, b.runFields?.id);
+  void page.invoke(b.operations?.run?.cancel, { id }, true, cancelRunError(b, id));
 };
 function ruleStartActions(canStart: boolean, on: boolean, pending: boolean, onStart: () => void) {
   if (!canStart) return {};

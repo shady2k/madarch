@@ -1,10 +1,10 @@
 import { graph } from "@madarch/contract-graph";
-import { ADR_TYPE_RULE, createEntityAdr, entityAdr } from "@madarch/plugin-adr";
+import { ADR_TYPE_RULE, createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
-import { createEntityComponent, entityComponent } from "@madarch/plugin-component";
+import { createEntityComponent, dependsOnRelation, entityComponent } from "@madarch/plugin-component";
 import { DEV_WORKSPACE_PRESET, createDevWorkspace, devWorkspace } from "@madarch/plugin-dev-workspace";
-import { createEntityDiagram, entityDiagram } from "@madarch/plugin-diagram";
+import { createEntityDiagram, describesRelation, entityDiagram } from "@madarch/plugin-diagram";
 import { createEntityMilestone, entityMilestone } from "@madarch/plugin-milestone";
 import {
   PRODUCT_MANAGEMENT_PRESET,
@@ -21,7 +21,7 @@ import { createEntityHost, entityHost } from "@madarch/plugin-host";
 import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
-import { createEntityTask, entityTask } from "@madarch/plugin-task";
+import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "@madarch/plugin-task";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
 import { createEntityContract, entityContract } from "@madarch/plugin-contract";
@@ -123,7 +123,17 @@ export function buildEntityWiring(
   );
   const entityPlugins = entries.map(({ create }) => create(opts));
   const entityProviders = entries.map(({ token, owner, prefix }) => ({ token, owner, prefix }));
-  const presetPlugin = template === "dev-workspace" ? createDevWorkspace(opts) : createProductManagement(opts);
+  const devSeedRelations = {
+    implements: implementsRelation,
+    blocks: blocksRelation,
+    decides: decidesRelation,
+    describes: describesRelation,
+    depends_on: dependsOnRelation,
+  };
+  const presetPlugin =
+    template === "dev-workspace"
+      ? createDevWorkspace({ ...opts, relations: devSeedRelations })
+      : createProductManagement(opts);
   const presetProvider =
     template === "dev-workspace"
       ? { token: devWorkspace, owner: "dev-workspace", prefix: "dev" }

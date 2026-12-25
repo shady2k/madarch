@@ -1,5 +1,7 @@
 {
   "copy-key": "Copy {{field}}",
+  "records": "Records",
+  "default-view": "List",
   "about-type": "About type",
   "add-relation": "Add relation",
   "around": "Around",
@@ -34,7 +36,7 @@
   "save-changes": "Save changes",
   "save-translation": "Save translation",
   "saving": "Saving…",
-  "show-more": "Show more ({{count}})",
+  "show-more": "Show more ({{remaining}})",
   "target-id": "Target ID",
   "target-search": "Search by name or ID",
   "page-prev": "Prev",
@@ -52,7 +54,6 @@
   "update-conflict": "Object was modified by another request. Reload and try again.",
   "update-failed": "Failed to save changes.",
   "create": "Create",
-  "query-settings": "Query settings",
   "create-failed": "Could not create the record. Check the fields and try again.",
   "about-view": "About view",
   "close": "Close"

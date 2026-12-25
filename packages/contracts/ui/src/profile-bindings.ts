@@ -59,8 +59,13 @@ type UiEvidencePanelBindings = Readonly<{
   markers?: Readonly<Record<"proposed" | "stale" | "missing" | "unknown", string>>;
 }>;
 
+type UiRelationsBindings = Readonly<{
+  operations?: Readonly<Partial<Record<"nodes", string>>>;
+}>;
+
 export interface UiProfileNodeProps {
   readonly glossary?: UiGlossaryBindings;
   readonly automations?: UiAutomationBindings;
   readonly evidencePanel?: UiEvidencePanelBindings;
+  readonly relations?: UiRelationsBindings;
 }

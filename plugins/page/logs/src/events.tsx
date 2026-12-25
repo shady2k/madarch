@@ -19,30 +19,33 @@ function EventHeader({ ctx, embedded }: { ctx: UiComponentContext; embedded: boo
     </a>
   );
 }
-function useEventCatalog(ctx: UiComponentContext): EventCatalog {
-  const [catalog, setCatalog] = useState<EventCatalog>({});
+function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
+  const [catalog, setCatalog] = useState<{ context: UiComponentContext; catalog: EventCatalog }>();
   useEffect(() => {
     if (!ctx.operations.some(({ name }) => name === "events.catalog")) return;
     const ctrl = new AbortController();
     const signal = AbortSignal.any([ctx.signal, ctrl.signal]);
     void ctx.invoke("events.catalog", {}, signal).then(
       (raw) => {
-        if (!signal.aborted) setCatalog(parseEventCatalog(raw));
+        if (!signal.aborted) setCatalog({ context: ctx, catalog: parseEventCatalog(raw) });
       },
-      () => undefined,
+      () => {
+        if (!signal.aborted) setCatalog({ context: ctx, catalog: {} });
+      },
     );
     return () => {
       ctrl.abort();
     };
   }, [ctx]);
-  return catalog;
+  if (!ctx.operations.some(({ name }) => name === "events.catalog")) return {};
+  return catalog?.context === ctx ? catalog.catalog : undefined;
 }
 type BodyProps = {
   ctx: UiComponentContext;
   enabled: boolean;
   feed: ReturnType<typeof useEventFeed>;
   names: Names;
-  catalog: EventCatalog;
+  catalog: EventCatalog | undefined;
 };
 const fields = () =>
   (
@@ -59,8 +62,8 @@ function eventControls(item?: FeedItem) {
   if (!item) return undefined;
   return {
     testId: "event-row",
-    href: item.href?.startsWith("#automations/") ? item.href : hashHref("events", item.eventId),
-    subtitle: [item.progress ?? item.badge.label, item.tag, item.raw].filter(Boolean).join(" · "),
+    href: item.runHref ?? hashHref("events", item.eventId),
+    subtitle: [item.progress ?? item.badge.label, item.tag].filter(Boolean).join(" · "),
   };
 }
 function eventCollection({
@@ -111,7 +114,7 @@ function EventFeedBody(p: BodyProps & { embedded: boolean }) {
     <>
       <Collection
         {...collection}
-        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog} feed={feed} /> })}
+        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} /> })}
         {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
         {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
       />
@@ -124,16 +127,17 @@ function EventFeed({
   context,
   opts,
   runId,
+  catalog,
 }: {
   context: UiComponentContext;
   opts: UiEventsProps;
   runId: string | undefined;
+  catalog: EventCatalog | undefined;
 }): ReactElement {
   const op = eventOperation(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef, runId);
-  const catalog = useEventCatalog(context);
   const names = useEntityNames(context, feed.state.items, 0);
   useEffect(() => {
     namesRef.current = names;
@@ -151,9 +155,12 @@ function eventRoute(context: UiComponentContext, opts: UiEventsProps): readonly 
 }
 export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
   const opts = (props ?? context.props ?? {}) as UiEventsProps;
+  const catalog = useEventCatalog(context);
   const [page, id, runId] = eventRoute(context, opts);
   if (page === "events" && id && !runId) {
-    return <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} />;
+    return (
+      <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />
+    );
   }
-  return <EventFeed key={runId ?? ""} context={context} opts={opts} runId={runId} />;
+  return <EventFeed key={runId ?? ""} context={context} opts={opts} runId={runId} catalog={catalog} />;
 }

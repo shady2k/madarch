@@ -3,11 +3,21 @@ import {
   useEffect,
   useRef,
   type FormHTMLAttributes,
+  type HTMLAttributes,
   type LabelHTMLAttributes,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { cn, type UiFieldLabelProps, type UiFormProps, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  cn,
+  type UiFieldLabelProps,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
+  type UiFormProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
+import { FormField, renderFormLayout } from "./form-parts.tsx";
 
 const LABEL_FLAGS: ReadonlyArray<readonly [keyof UiFieldLabelProps, string]> = [
   ["stacked", "grid gap-1"],
@@ -40,7 +50,7 @@ function renderFieldLabel(raw: UiFieldLabelProps): ReactElement {
     <label {...(classes !== "" ? { className: classes } : {})} {...(rest as LabelHTMLAttributes<HTMLLabelElement>)}>
       {children as ReactNode}
       {error && (
-        <span id={error.id} className="text-small text-ink">
+        <span id={error.id} role="alert" className="text-small text-ink">
           {error.message}
         </span>
       )}
@@ -48,14 +58,34 @@ function renderFieldLabel(raw: UiFieldLabelProps): ReactElement {
   );
 }
 
+export function renderFormActions(raw: UiFormActionsProps): ReactElement {
+  const { className, children, ...rest } = raw;
+  return (
+    <div className={cn("ui-form-actions", className)} {...(rest as HTMLAttributes<HTMLDivElement>)}>
+      {children as ReactNode}
+    </div>
+  );
+}
+
 export default function FormPlugin({
   context,
   props,
-}: UiReactComponentProps<UiFormProps | UiFieldLabelProps>): ReactElement {
-  if (context.componentId === "ui.field-label") {
-    return renderFieldLabel((props ?? context.props ?? {}) as UiFieldLabelProps);
+}: UiReactComponentProps<
+  UiFormProps | UiFieldLabelProps | UiFormActionsProps | UiFormLayoutProps | UiFormFieldProps
+>): ReactElement {
+  const raw = props ?? context.props ?? {};
+  switch (context.componentId) {
+    case "ui.field-label":
+      return renderFieldLabel(raw as UiFieldLabelProps);
+    case "ui.form-actions":
+      return renderFormActions(raw as UiFormActionsProps);
+    case "ui.form-layout":
+      return renderFormLayout(raw as UiFormLayoutProps);
+    case "ui.form-field":
+      return <FormField {...(raw as UiFormFieldProps)} />;
+    default:
+      return <Form {...(raw as UiFormProps)} />;
   }
-  return <Form {...((props ?? context.props ?? {}) as UiFormProps)} />;
 }
 
 function Form({ focusInvalid, dialog, stacked, className, children, ...rest }: UiFormProps): ReactElement {
@@ -71,7 +101,7 @@ function Form({ focusInvalid, dialog, stacked, className, children, ...rest }: U
     <form
       ref={form}
       onSubmitCapture={focusInvalid ? focusFirstInvalid : undefined}
-      className={cn(dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
+      className={cn("ui-form", dialog ? "flex min-h-0 flex-1 flex-col gap-0" : cn("my-4 max-w-2xl", layout), className)}
       {...(rest as FormHTMLAttributes<HTMLFormElement>)}
     >
       <Fragment>{children as ReactNode}</Fragment>

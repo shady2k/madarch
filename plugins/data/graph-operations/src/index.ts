@@ -4,7 +4,7 @@ import type { OperationContext, OperationProvider, OperationSpec } from "@madarc
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
-import { countsSchema, makeApplySchema, readSchema } from "./graph-operations.operation-schemas.ts";
+import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 type ReadInput = { cursor?: string; limit?: number; asOf?: string };
@@ -54,6 +54,24 @@ function countVisible(page: Awaited<ReturnType<Graph["read"]>>, types: readonly 
   }
   return new Map([...ids].map(([t, m]) => [t, m.size]));
 }
+async function countSnapshot(
+  backend: Graph,
+  scope: Scope,
+  types: readonly string[],
+  at: number,
+  signal: AbortSignal,
+  withRevision?: boolean,
+) {
+  if (withRevision) {
+    const snapshot = await backend.countNodesWithRevision?.(scope, types, at, signal);
+    if (!snapshot) throw new Error("Versioned graph counts unavailable");
+    return { totals: snapshot.counts, revision: snapshot.revision };
+  }
+  const totals =
+    (await backend.countNodes?.(scope, types, at, signal)) ??
+    countVisible(await backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+  return { totals };
+}
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   name: "graph.counts",
   description: "Count visible graph nodes for readable collections",
@@ -68,14 +86,57 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const readable = (ns: readonly string[]) =>
       (context.describeWorkspaceReads?.(ns) ?? []).filter((op) => op.collection).map((op) => op.name);
-    const names = readable([...new Set((raw as { collections: string[] }).collections)]);
-    if (!names.length) return {};
+    const { collections, withRevision } = raw as { collections: string[]; withRevision?: boolean };
+    const names = readable([...new Set(collections)]);
+    if (!names.length && !withRevision) return {};
     const [types, at] = [names.map((n) => n.slice(0, -5)), Date.now()];
-    const totals =
-      (await rt.backend.countNodes?.(scope, types, at, signal)) ??
-      countVisible(await rt.backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+    const { totals, revision } = await countSnapshot(rt.backend, scope, types, at, signal, withRevision);
     signal.throwIfAborted();
-    return Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+    const counts = Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+    return revision === undefined ? counts : { revision, counts };
+  },
+});
+const nodeTitle = (v: Record<string, unknown>, id: string): string => {
+  for (const key of ["title", "name", "path"]) {
+    const val = v[key];
+    if (typeof val === "string" && val.trim()) return val;
+  }
+  return id;
+};
+function nodeSummary(item: unknown) {
+  if (!isNodeFact(item)) return;
+  const value = (item as { value?: Record<string, unknown> }).value;
+  if (!value) return;
+  const { id, entityType } = value;
+  if (typeof id !== "string" || typeof entityType !== "string") return;
+  return { id, entityType, title: nodeTitle(value, id) };
+}
+function nodeSummaries(items: readonly unknown[], readable: ReadonlySet<string> | undefined) {
+  const out = new Map<string, NonNullable<ReturnType<typeof nodeSummary>>>();
+  for (const item of items) {
+    const summary = nodeSummary(item);
+    if (summary && (!readable || readable.has(summary.entityType))) out.set(summary.id, summary);
+  }
+  return Object.fromEntries(out);
+}
+const buildNodesOp = (rt: OpRuntime): OperationSpec => ({
+  name: "graph.nodes",
+  description: "Read metadata (id, entityType, title) for up to 200 visible graph nodes by id",
+  locales: { en: { title: "Read node summaries" }, ru: { title: "Чтение сводок узлов" } },
+  permission: "graph.read",
+  mode: "read",
+  inputSchema: nodesSchema,
+  inputDescription: "Object with a required ids array of up to 200 node ids; [] returns {}",
+  inputExample: { ids: [] },
+  async handler(raw, context) {
+    const { scope, signal } = readAccess(rt, context);
+    const ids = [...new Set((raw as { ids: string[] }).ids)];
+    if (!ids.length) return {};
+    const types = context.principal.types;
+    const allowAll = !types || types.includes("*");
+    const page = await rt.backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
+    signal.throwIfAborted();
+    return nodeSummaries(page.items, allowAll ? undefined : new Set(types));
   },
 });
 const buildReadOp = (rt: OpRuntime): OperationSpec =>
@@ -167,7 +228,13 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
         if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
         return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };
       }, rt.searchCursors);
-      const ops = Object.freeze([buildReadOp(rt), buildCountsOp(rt), buildApplyOp(rt, applySchema), ...reads]);
+      const ops = Object.freeze([
+        buildReadOp(rt),
+        buildCountsOp(rt),
+        buildNodesOp(rt),
+        buildApplyOp(rt, applySchema),
+        ...reads,
+      ]);
       ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
     },
   };

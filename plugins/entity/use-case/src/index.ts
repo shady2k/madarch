@@ -1,7 +1,6 @@
 import { defineEntity } from "@madarch/entity-runtime";
 import { validateDiagramFields } from "./diagram-fields.ts";
 import { schema } from "./schema.ts";
-import { createInput, updateSchema } from "./update.operation-schemas.ts";
 
 const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true, batching: false });
 export { entityUseCase };
@@ -9,7 +8,7 @@ export { entityUseCase };
 type Provider = NonNullable<typeof entityUseCase.type>;
 
 const DIAGRAM_INPUT =
-  "Optional participants and steps are JSON arrays encoded as text. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.";
+  "Participants and optional steps are JSON arrays encoded as text. The first participant is the primary actor. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.";
 
 function withDiagramValidation(operation: Provider["operations"][number]): Provider["operations"][number] {
   const { name } = operation;
@@ -18,7 +17,10 @@ function withDiagramValidation(operation: Provider["operations"][number]): Provi
   return Object.freeze({
     ...operation,
     inputDescription: DIAGRAM_INPUT,
-    inputSchema: update ? updateSchema : createInput,
+    handler(input, context) {
+      validateDiagramFields(input, update ? "patch" : undefined);
+      return operation.handler(input, context);
+    },
     validate(input: unknown) {
       validateDiagramFields(input, update ? "patch" : undefined);
       return true;

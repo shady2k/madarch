@@ -1,3 +1,6 @@
+import { localizedEvent } from "@madarch/contract-event-log";
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
 import {
   automationStore,
   type AutomationProgress,
@@ -7,6 +10,8 @@ import {
 } from "@madarch/contract-automation";
 import { storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
+import { platformEvents, type PlatformEvents } from "@madarch/contract-queue";
+import { persistedProgress, persistedTransition, runEvents } from "./run-events.ts";
 import * as SQL from "./statements.ts";
 
 function queueRun(svc: Storage): AutomationStore["queueRun"] {
@@ -60,7 +65,7 @@ function finishParams(run: Parameters<AutomationStore["finishRun"]>[0]) {
     JSON.stringify(run.summary ?? null),
   ];
 }
-function createStore(svc: Storage): AutomationStore {
+function storeQueries(svc: Storage) {
   const query = async (signal: AbortSignal, statement: string, params: readonly unknown[]) => {
     const result = await svc.transaction(signal, (tx) => tx.query(statement, params));
     if (result.outcome !== "committed")
@@ -71,6 +76,13 @@ function createStore(svc: Storage): AutomationStore {
     (await query(signal, statement, params)).map((row) => row.record as T);
   const changed = async (signal: AbortSignal, statement: string, ...params: readonly unknown[]) =>
     (await query(signal, statement, params)).length > 0;
+  return { records, changed };
+}
+
+function createStore(svc: Storage, events?: PlatformEvents): AutomationStore {
+  const transition = persistedTransition(svc, events);
+  const appendProgress = persistedProgress(svc, events);
+  const { records, changed } = storeQueries(svc);
   return {
     schedules: (ws, signal) =>
       records<Awaited<ReturnType<AutomationStore["schedules"]>>[number]>(signal, SQL.schedules, ws),
@@ -86,39 +98,26 @@ function createStore(svc: Storage): AutomationStore {
     deleteRule: (ws, id, revision, signal) => changed(signal, SQL.deleteRule, ws, id, revision),
     listRuns: (ws, signal) => records<AutomationRun>(signal, SQL.listRuns, ws),
     getRun: async (ws, id, signal) => (await records<AutomationRun>(signal, SQL.getRun, ws, id))[0],
-    async createRun(run, signal) {
-      await query(signal, SQL.createRun, [run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)]);
-    },
+    createRun: (run, signal) =>
+      transition(signal, SQL.createRun, run.workspaceId, run.runId, run.startedAt, JSON.stringify(run)).then(() => {}),
     queueRun: queueRun(svc),
-    claimRun: async (ws, id, signal) => (await records<AutomationRun>(signal, SQL.claimRun, ws, id))[0],
-    cancelQueuedRun: (ws, id, at, signal) => changed(signal, SQL.cancelQueuedRun, ws, id, at),
-    finishRun: (run, signal) => changed(signal, SQL.finishRun, ...finishParams(run)),
-    appendProgress: (ws, id, event, signal) =>
-      changed(signal, SQL.appendProgress, ws, id, event.sequence, JSON.stringify(event)),
+    claimRun: (ws, id, signal) => transition(signal, SQL.claimRun, ws, id),
+    cancelQueuedRun: async (ws, id, at, signal) => Boolean(await transition(signal, SQL.cancelQueuedRun, ws, id, at)),
+    finishRun: async (run, signal) => Boolean(await transition(signal, SQL.finishRun, ...finishParams(run))),
+    appendProgress: (ws, id, event, signal) => appendProgress(signal, SQL.appendProgress, ws, id, event),
     listProgress: (ws, id, signal) => records<AutomationProgress>(signal, SQL.listProgress, ws, id),
   };
 }
 
-const AUTOMATION_EVENTS = [
-  {
-    slot: "event",
-    id: "automation.queued",
-    description: "An automation run was queued for execution",
-    triggerable: false,
-    locales: {
-      en: { title: "Run queued", description: "An automation run was queued for execution" },
-      ru: { title: "Запуск поставлен в очередь" },
-    },
-  },
-] as const;
+const AUTOMATION_EVENTS = [localizedEvent("automation.queued", { en, ru }, false)] as const;
 
-export function createPostgresAutomationStorage(): Plugin {
+export function createPostgresAutomationStorage(live = false): Plugin {
   return {
     manifest: {
       version: "0.1.0",
       id: "automation-storage-postgres",
-      requires: [storage],
-      provides: [{ ...automationStore, extensions: AUTOMATION_EVENTS }],
+      requires: [storage, ...(live ? [platformEvents] : [])],
+      provides: [{ ...automationStore, extensions: live ? [...AUTOMATION_EVENTS, ...runEvents] : AUTOMATION_EVENTS }],
     },
     async setup(ctx) {
       const svc = ctx.get(storage);
@@ -129,7 +128,9 @@ export function createPostgresAutomationStorage(): Plugin {
       await svc.migrate("automation_triggers_v1", "automation-triggers-v1-20261221", async (tx) => {
         await tx.query(SQL.triggerMigration);
       });
-      ctx.provide(automationStore, createStore(svc));
+      const events = live ? ctx.get(platformEvents) : undefined;
+      if (live && !events) throw new Error("Event service unavailable");
+      ctx.provide(automationStore, createStore(svc, events));
     },
   };
 }

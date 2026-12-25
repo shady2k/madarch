@@ -1,5 +1,6 @@
+import { platformEvents } from "@madarch/contract-queue";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
-import { fill, type FillAgentProducer, type FillProducer, type FillSource } from "@madarch/contract-fill";
+import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
 import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
 import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
@@ -14,14 +15,24 @@ type ResolveSrc = (
   consumers: readonly string[],
   workspace: string,
 ) => Promise<SourceSnapshot>;
+const fillChanged = {
+  slot: "event",
+  id: "fill.changed",
+  locales: { en: { title: "Fill status changed" }, ru: { title: "Статус Fill изменился" } },
+  eventVersion: "1.0.0",
+  triggerable: false,
+  payloadSchema: { type: "object", properties: {}, additionalProperties: false },
+} as const;
 type Opts = {
+  live?: boolean;
+  onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
   sourceRoot?: string;
   connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
   resolveSource?: ResolveSrc;
   requiredProducerTokens?: readonly ServiceToken<FillProducer>[];
   producerTokens?: readonly ServiceToken<FillProducer>[];
-  agentToken?: ServiceToken<FillAgentProducer>;
+  agentToken?: ServiceToken<FillProducer>;
   producers?: readonly AnyProducer[];
   now?: () => string;
   producerEnabled?: (workspaceId: string, producerId: string) => boolean;
@@ -85,30 +96,53 @@ export function createFill(o: Opts = {}): Plugin {
   if (o.connections) requires.push(worktreeSource);
   const optional: ServiceToken<unknown>[] = [...toks];
   if (ag) optional.push(ag, AGENT_AI);
+  optional.push(...liveRequirements(o.live));
   return {
-    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fill] },
-    setup(ctx) {
-      const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
-      if (!ops || !reg) throw new Error("Missing operations");
-      const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
-      const now = o.now ?? (() => new Date().toISOString());
-      const producers = collectProducers(o, ctx);
-      const connections = connectionsFor(o, ctx);
-      const resolveSource = resolver(sourceResolver(o, ctx), connections);
-      const [lang, readTools] = [o.resolveContentLanguage, o.readTools ?? []];
-      const svc = createFillService({
-        ops,
-        producers,
-        lifecycle: ac.signal,
-        now,
-        ai,
-        readTools,
-        lang,
-        resolveSource,
-        producerEnabled: o.producerEnabled,
-      });
-      register(ctx, reg, svc, o.sourceRoot, connections, ac);
-      ctx.provide(fill, svc);
+    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fillToken(o.live)] },
+    setup: (ctx) => {
+      setupFill(o, ctx);
     },
   };
+}
+
+const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
+const fillToken = (live?: boolean) => (live ? { ...fill, extensions: [fillChanged] } : fill);
+function setupFill(o: Opts, ctx: PluginContext) {
+  const ag = o.agentToken;
+  const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
+  if (!ops || !reg) throw new Error("Missing operations");
+  const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
+  const now = o.now ?? (() => new Date().toISOString());
+  const producers = collectProducers(o, ctx);
+  const connections = connectionsFor(o, ctx);
+  const resolveSource = resolver(sourceResolver(o, ctx), connections);
+  const [lang, readTools] = [o.resolveContentLanguage, o.readTools ?? []];
+  const events = o.live ? ctx.get(platformEvents) : undefined;
+  const svc = createFillService({
+    changed: events
+      ? (workspaceId) =>
+          events.emit(
+            {
+              id: crypto.randomUUID(),
+              workspaceId,
+              topic: fillChanged.id,
+              version: fillChanged.eventVersion,
+              payload: {},
+            },
+            ac.signal,
+          )
+      : undefined,
+    ops,
+    producers,
+    lifecycle: ac.signal,
+    now,
+    ai,
+    readTools,
+    lang,
+    resolveSource,
+    onProgress: o.onProgress,
+    producerEnabled: o.producerEnabled,
+  });
+  register(ctx, reg, svc, o.sourceRoot, connections, ac);
+  ctx.provide(fill, svc);
 }

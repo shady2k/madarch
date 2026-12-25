@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { localization } from "@madarch/contract-i18n";
+import { localization, recordTitle } from "@madarch/contract-i18n";
 import {
   text,
   type JsonValue,
@@ -20,7 +20,7 @@ const rowRef = (row: Row, data: RowsResult): ObjectRef | undefined => {
   return typeof idVal === "string" && idVal && data.entityKind ? { entityKind: data.entityKind, id: idVal } : undefined;
 };
 const rowLabel = (row: Row, data: RowsResult, cols: readonly string[]): string =>
-  text(row[data.titleField ?? cols[0] ?? data.idField ?? "id"]) || text(row[data.idField ?? "id"]);
+  recordTitle("ui.collection-view", text(row[data.titleField ?? cols[0] ?? ""]), row[data.idField ?? "id"]);
 
 function groupRows(rows: readonly Row[], groupField: string): readonly (readonly [string, readonly Row[]])[] {
   const map = new Map<string, Row[]>();
@@ -178,6 +178,18 @@ function daySeparators(rows: readonly Row[], field: string): readonly (string | 
   });
 }
 
+function tableRows(raw: UiCollectionViewProps, groupBy?: string) {
+  const { rows } = raw.data;
+  if (groupBy) {
+    const groups = groupRows(rows, groupBy);
+    return {
+      rows: groups.flatMap(([, members]) => members),
+      separators: groups.flatMap(([name, members]) => members.map((_, index) => (index === 0 ? name : null))),
+    };
+  }
+  return { rows, separators: raw.groupByDay ? daySeparators(rows, raw.groupByDay) : undefined };
+}
+
 function TableSlot(p: ContentProps): ReactElement {
   const Table = p.context.component("ui.table");
   const { raw, settings } = p;
@@ -190,8 +202,8 @@ function TableSlot(p: ContentProps): ReactElement {
       : undefined;
   return (
     <Table
-      rows={raw.data.rows}
-      separators={raw.groupByDay ? daySeparators(raw.data.rows, raw.groupByDay) : undefined}
+      {...tableRows(raw, settings.groupBy)}
+      hideRecordCount={!raw.hideChrome}
       titleField={tableTitleField(titleField, p.columns)}
       onOpen={onOpen}
       columns={p.columns}
@@ -208,7 +220,7 @@ function TableSlot(p: ContentProps): ReactElement {
   );
 }
 
-export function ContentView(p: ContentProps): ReactElement {
+function RowsView(p: ContentProps): ReactElement {
   const display = p.settings.display;
   if (display !== "board" && display !== "tree") return <TableSlot {...p} />;
   const shared = {
@@ -223,4 +235,10 @@ export function ContentView(p: ContentProps): ReactElement {
     },
   };
   return display === "board" ? <BoardView {...shared} /> : <TreeView {...shared} />;
+}
+
+export function ContentView(p: ContentProps): ReactElement {
+  if (p.raw.presentation !== "log") return <RowsView {...p} />;
+  const LogViewer = p.context.component("ui.log-viewer");
+  return <LogViewer entries={p.raw.data.rows} />;
 }

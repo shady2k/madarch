@@ -44,7 +44,6 @@ const sourceWithRoot = {
 const runCommon = {
   producers: nonBlankList,
   kinds: nonBlankList,
-  mode: { type: "string", enum: ["deterministic", "agent"] },
   budget,
   requestId: nonBlank,
   validFrom: nonBlank,
@@ -56,10 +55,22 @@ export const emptySchema = {
   additionalProperties: false,
 } as const;
 
+export const statusSchema = { ...emptySchema, properties: { runId: nonBlank } } as const;
+
 export const planSchema = {
   type: "object",
   additionalProperties: false,
-  properties: { producers: nonBlankList },
+  properties: {
+    producers: nonBlankList,
+    kinds: nonBlankList,
+    source: {
+      anyOf: [
+        { type: "object", additionalProperties: false, properties: { id: nonBlank, ...sourceBase }, required: ["id"] },
+        sourceWithPath,
+        sourceWithRoot,
+      ],
+    },
+  },
 } as const;
 
 export const runSchema = {
@@ -90,12 +101,16 @@ export const connectSchema = {
   required: ["type", "location"],
 } as const;
 export const disconnectSchema = { ...emptySchema, properties: { id: connectionText }, required: ["id"] } as const;
+const folderPath = { type: "string", minLength: 1, maxLength: 4096 } as const;
+export const foldersSchema = { ...emptySchema, properties: { path: folderPath } } as const;
 
 export const operationSchemas = [
   connectSchema,
   disconnectSchema,
+  foldersSchema,
   emptySchema,
   planSchema,
+  statusSchema,
   runSchema,
   runRootSchema,
   runConnectedSchema,

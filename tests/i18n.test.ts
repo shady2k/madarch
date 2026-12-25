@@ -104,6 +104,7 @@ test("requires en/ru title locales in operation metadata (negative fixture)", ()
   expect(scan(valid)).toEqual([]);
   expect(scan(missing)).toEqual(["i18n/missing-operation-locales"]);
   expect(scan(partial)).toEqual(["i18n/missing-operation-locales"]);
+  expect(scan(valid.replace("Запуск примера", "sample.run"))).toEqual(["i18n/missing-operation-locales"]);
 });
 
 test("requires every entity label in both owner dictionaries, including keys missing from both", () => {
@@ -134,4 +135,37 @@ test("requires every entity label in both owner dictionaries, including keys mis
       "i18n/missing-entity-label",
     ]);
   }
+});
+
+test("rejects missing translations in non-entity plugin calls even when both dictionaries omit the key", () => {
+  const cases = ["via-automation:manual", "outcome-committed", "actor-kind-agent", "generic-page-label"];
+  for (const key of cases) {
+    expect(scan(`t(${JSON.stringify(key)});`, { en: {}, ru: {} }, "page")).toEqual([
+      "i18n/missing-key",
+      "i18n/missing-key",
+    ]);
+  }
+});
+
+test("requires both the topic title and description in the event owner's dictionaries", () => {
+  const source = `
+    import en from "../locales/en.json";
+    import ru from "../locales/ru.json";
+    localizedEvent("demo.updated", { en, ru });
+  `;
+  const locales = {
+    en: { "demo.updated.title": "Updated", "demo.updated.description": "A record changed" },
+    ru: { "demo.updated.title": "Изменено", "demo.updated.description": "Запись изменена" },
+  };
+  expect(scan(source, locales, "storage")).toEqual([]);
+  for (const field of ["title", "description"]) {
+    const key = `demo.updated.${field}`;
+    const missing = Object.fromEntries(
+      Object.entries(locales).map(([lang, entries]) => [lang, { ...entries, [key]: "" }]),
+    );
+    expect(scan(source, missing, "storage")).toContain("i18n/missing-event-locales");
+  }
+  expect(scan('const event = { slot: "event", id: "demo.updated" };', locales, "storage")).toContain(
+    "i18n/missing-event-locales",
+  );
 });

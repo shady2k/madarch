@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   hashHref,
   record,
@@ -6,8 +6,9 @@ import {
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
+  type UiFormActionsProps,
 } from "@madarch/contract-ui";
-import { fieldValue, menu, setField } from "./dispatch.tsx";
+import { fieldMenu, fieldValue, setField } from "./dispatch.tsx";
 import { t } from "./messages.ts";
 import { fText, type Row } from "./rows.tsx";
 
@@ -21,44 +22,52 @@ type ControlProps = {
   disabled: boolean;
 };
 function useSourceOptions(ctx: UiComponentContext, operation?: string) {
-  const [result, set] = useState<Row[] | null>();
+  const { invoke, signal } = ctx;
+  const scope = useMemo(() => ({ invoke, signal, operation }), [invoke, signal, operation]);
+  const [result, set] = useState<{ scope: typeof scope; rows: Row[] | null }>();
   useEffect(() => {
-    if (!operation) return;
+    if (!scope.operation) return;
     const ac = new AbortController();
-    const signal = AbortSignal.any([ac.signal, ctx.signal]);
-    void ctx.invoke(operation, {}, signal).then(
+    const signal = AbortSignal.any([ac.signal, scope.signal]);
+    void scope.invoke(scope.operation, {}, signal).then(
       (reply) => {
         const items = record(reply)?.items;
         if (!signal.aborted)
-          set(Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null);
+          set({
+            scope,
+            rows: Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null,
+          });
       },
       () => {
-        if (!signal.aborted) set(null);
+        if (!signal.aborted) set({ scope, rows: null });
       },
     );
     return () => {
       ac.abort();
     };
-  }, [ctx, operation]);
-  return result;
+  }, [scope]);
+  return result?.scope === scope ? result.rows : undefined;
 }
 export function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
   const Button = ctx.component<UiButtonProps>("ui.button");
+  const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   if (rows === undefined) return <Alert>{t("loading")}</Alert>;
   if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   if (!rows.length)
     return (
-      <Button
-        type="button"
-        onClick={() => {
-          location.hash = hashHref(selection.page, "connect");
-        }}
-      >
-        {t("connect-source")}
-      </Button>
+      <Actions>
+        <Button
+          type="button"
+          onClick={() => {
+            location.hash = hashHref(selection.page, "connect");
+          }}
+        >
+          {t("connect-source")}
+        </Button>
+      </Actions>
     );
-  return menu(
+  return fieldMenu(
     ctx,
     t("choose-source"),
     fText(selected, "id"),
@@ -68,6 +77,7 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
     ],
     change,
     disabled,
+    { hint: t("source-hint") },
   );
 }
 const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;

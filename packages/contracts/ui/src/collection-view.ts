@@ -69,6 +69,8 @@ export function staticCollection(
 }
 
 export interface UiCollectionViewProps {
+  /** Log presentation renders the collection rows as timestamped log entries. */
+  readonly presentation?: "log";
   readonly data: RowsResult;
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];
   readonly active?: ObjectRef;
@@ -94,13 +96,16 @@ export interface UiCollectionViewProps {
     readonly reset?: () => void;
   };
   readonly compact?: boolean;
-  readonly listPage?: boolean;
+  readonly viewActions?: unknown;
+  readonly showSingleView?: boolean;
   readonly hideChrome?: boolean;
 }
 
 export interface UiViewSelectorProps {
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string }[];
   readonly active?: ObjectRef;
+  readonly actions?: unknown;
+  readonly showSingleView?: boolean;
   readonly canSave: boolean;
   readonly canAbout: boolean;
   readonly busy?: boolean;
@@ -109,16 +114,18 @@ export interface UiViewSelectorProps {
   readonly onAbout: () => void;
 }
 
+export type UiViewToolPanel = "filters" | "sort" | "group" | "columns" | "view";
+
 export interface UiViewToolsProps {
   readonly search: string;
   readonly shownCount: number;
   readonly totalCount: number;
-  readonly activePanel?: "filters" | "sort" | "columns" | "view" | null;
-  readonly hideCommands?: boolean;
+  readonly activePanel?: UiViewToolPanel | null;
   readonly hasFilters?: boolean;
   readonly hasSort?: boolean;
+  readonly hasGroup?: boolean;
   readonly onSearch: (text: string) => void;
-  readonly onTogglePanel: (panel: "filters" | "sort" | "columns" | "view") => void;
+  readonly onTogglePanel: (panel: UiViewToolPanel) => void;
 }
 
 export interface UiViewOptionsProps {
@@ -129,6 +136,7 @@ export interface UiViewOptionsProps {
 }
 
 export interface UiViewInspectorProps {
+  readonly section?: "columns" | "view";
   readonly fields: readonly RowFieldMeta[];
   readonly visibleColumns: readonly string[];
   readonly display: ViewDisplayMode;

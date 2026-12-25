@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Ai, AiOpenInput } from "../packages/contracts/ai/src/index.ts";
-import type { FillAgentProducer } from "../packages/contracts/fill/src/index.ts";
+import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import {
   operations,
   scopedOperations,
@@ -65,18 +65,22 @@ const makeAi = (capture: (i: AiOpenInput) => void): Ai => ({
     });
   },
 });
-const agentProducer: FillAgentProducer = {
+const agentProducer: FillProducer = {
   id: "agent",
   name: "Agent",
-  mode: "agent",
+  requiresAi: true,
   coverage: "full",
   produces: [],
-  createSession: () =>
-    Promise.resolve({
-      task: { instructions: "g", initialMessage: "{}" },
-      handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
-      finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
-    }),
+  run: (_input, ctx) => {
+    if (!ctx.runAgentSession) return Promise.reject(new Error("missing runAgentSession"));
+    return ctx.runAgentSession(() =>
+      Promise.resolve({
+        task: { instructions: "g", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
+        finish: () => ({ producerId: "agent", commitSha: "", intents: [], skippedKinds: [], problems: [] }),
+      }),
+    );
+  },
 };
 const gDesc = { name: "graph.search", owner: "g", description: "s" };
 const fakeReadOps: Operations = {

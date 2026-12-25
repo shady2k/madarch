@@ -1,3 +1,4 @@
+export type { UiInspection, UiInspectorProps } from "./inspection.ts";
 export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {
   UiPluginDependency,
@@ -22,6 +23,7 @@ export type {
 } from "./runtime.ts";
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
+export { searchCommands } from "./search-commands.ts";
 export { showToast, subscribeToToasts, type UiToast } from "./toast.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
 import type { ExtensionDeclaration, Plugin } from "@madarch/plugin-api";
@@ -62,6 +64,9 @@ export type {
   UiChoiceMenuOption,
   UiChoiceMenuProps,
   UiFieldLabelProps,
+  UiFormActionsProps,
+  UiFormFieldProps,
+  UiFormLayoutProps,
   UiFormProps,
   UiTabItem,
   UiTabsProps,
@@ -84,6 +89,7 @@ export type {
   UiInputChangeEvent,
   UiInputProps,
   UiInputType,
+  UiDialogProps,
   UiPageHeaderProps,
   UiRef,
   UiSheetProps,
@@ -213,6 +219,7 @@ export type {
   UiViewInspectorProps,
   UiViewOptionsProps,
   UiViewSelectorProps,
+  UiViewToolPanel,
   UiViewToolsProps,
 } from "./collection-view.ts";
 export {
@@ -247,3 +254,4 @@ export { resolveObjectBinding } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";
 export type { LayoutAvailable } from "./layout.ts";
+export type { UiDependencyNode, UiDependencyViewProps } from "./dependency-view.ts";

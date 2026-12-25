@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -19,6 +19,21 @@ async function checkDeniedConnection(origin: string, location: string) {
   });
 }
 
+type Invoke = (name: string, data?: unknown) => Promise<{ status: number; output: unknown }>;
+
+async function checkFolderListing(invoke: Invoke, root: string) {
+  const listed = await invoke("connections.folders", { path: root });
+  assert.equal(listed.status, 0, JSON.stringify(listed.output));
+  assert.equal((listed.output as { path: string }).path, realpathSync(root));
+  assert.deepEqual(
+    (listed.output as { items: { name: string; path: string }[] }).items.map((item) => item.name),
+    ["repo"],
+  );
+  const denied = await invoke("connections.folders", { path: join(root, "outside") });
+  assert.equal(denied.status, 1);
+  assert.equal((denied.output as { code: string }).code, "source_root_not_allowed");
+}
+
 async function checkConnections(origin: string, root: string, repo: string, sha: string) {
   const invoke = (name: string, data: unknown = {}) => callApp(origin, ["invoke", name, JSON.stringify(data)]);
   assert.deepEqual((await invoke("connections.list")).output, { items: [] });
@@ -27,6 +42,7 @@ async function checkConnections(origin: string, root: string, repo: string, sha:
   assert.deepEqual(types.items.map((item) => item.id).sort(), ["source.git", "source.worktree"]);
   symlinkSync(tmpdir(), join(root, "outside"));
   await checkDeniedConnection(origin, join(root, "outside"));
+  await checkFolderListing(invoke, root);
   const folder = await invoke("connections.connect", { type: "source.worktree", location: root });
   assert.equal(folder.status, 0, JSON.stringify(folder.output));
   assert.deepEqual((folder.output as { value: { alternatives: string[] } }).value.alternatives, ["repo"]);
@@ -42,7 +58,7 @@ async function checkConnections(origin: string, root: string, repo: string, sha:
   assert.equal(source.supportsRevision, true);
   const listed = (await invoke("connections.list")).output as { items: { id: string; supportsRevision: boolean }[] };
   assert.equal(listed.items.find((item) => item.id === source.id)?.supportsRevision, true);
-  const payload = { source: { id: source.id }, mode: "deterministic" };
+  const payload = { source: { id: source.id } };
   const run = await invoke("fill.run", payload);
   assert.equal(run.status, 0, JSON.stringify(run.output));
   assert.equal((run.output as { value: { commitSha: string } }).value.commitSha, sha);

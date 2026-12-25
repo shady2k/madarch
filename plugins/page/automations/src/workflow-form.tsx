@@ -4,9 +4,11 @@ import {
   type OperationDispatch,
   type UiButtonProps,
   type UiComponentContext,
+  type UiFormActionsProps,
+  type UiFormLayoutProps,
   type UiFormProps,
 } from "@madarch/contract-ui";
-import { DispatchFields, fieldValue, menu, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
+import { DispatchFields, fieldMenu, fieldValue, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
 import { t, tKey } from "./messages.ts";
 import { useEventCatalog, useWorkspaceTimeZone, type EventOption, type Page } from "./model.ts";
 import { available, fText, isRuleEnabled, type Bindings, type Row } from "./rows.tsx";
@@ -87,35 +89,49 @@ type TriggerProps = {
 function topicOptions(eventOptions: readonly EventOption[], current: string): readonly EventOption[] {
   const value = current.trim();
   if (!value || eventOptions.some((option) => option.value === value)) return eventOptions;
-  return [{ value, label: value }, ...eventOptions];
+  return [{ value, label: t("event-unavailable") }, ...eventOptions];
 }
-function Trigger({ ctx, state, timeZone, eventOptions, preview, disabled }: TriggerProps) {
+function topicError(mode: string, topic: unknown): string | undefined {
+  return mode === "event" && !hasText(topic) ? t("topic-required") : undefined;
+}
+function cronError(mode: string, cron: unknown): string | undefined {
+  return mode === "schedule" && !hasText(cron) ? t("cron-required") : undefined;
+}
+type TopicFieldProps = Pick<TriggerProps, "ctx" | "state" | "eventOptions" | "disabled"> & {
+  readonly hasCatalog: boolean;
+};
+function TopicField({ ctx, state, eventOptions, disabled, hasCatalog }: TopicFieldProps) {
   const changeTopic = (value: unknown) => {
     if (typeof value === "string") state.setFields((fields) => ({ ...fields, topic: value }));
   };
-  const changeCron = (cron: string) => {
-    state.setFields((fields) => ({ ...fields, cron }));
+  const error = topicError(state.mode, state.fields.topic);
+  const meta = {
+    hint: t("topic-hint"),
+    placeholder: t("topic-placeholder"),
+    required: true,
+    ...(error !== undefined ? { error } : {}),
   };
+  if (!hasCatalog)
+    return textField({ ctx, label: t("topic"), value: state.fields.topic, change: changeTopic, disabled, ...meta });
+  const options = topicOptions(eventOptions, state.fields.topic);
+  return fieldMenu(ctx, t("topic"), state.fields.topic, options, changeTopic, disabled, meta);
+}
+function Trigger({ ctx, state, timeZone, eventOptions, preview, disabled }: TriggerProps) {
   const pickMode = (value: string) => {
     const mode = modes.find((item) => item === value);
     if (mode) state.setMode(mode);
   };
-  const hasCatalog = available(ctx, "events.catalog");
-  const options = topicOptions(eventOptions, state.fields.topic);
+  const changeCron = (cron: string) => {
+    state.setFields((fields) => ({ ...fields, cron }));
+  };
+  const hasCatalog = available(ctx, "events.catalog") && eventOptions.length > 0;
+  const modeItems = modes.map((value) => ({ value, label: tKey(value, value) }));
   return (
     <>
-      {menu(
-        ctx,
-        t("trigger"),
-        state.mode,
-        modes.map((value) => ({ value, label: tKey(value, value) })),
-        pickMode,
-        disabled,
+      {fieldMenu(ctx, t("trigger"), state.mode, modeItems, pickMode, disabled, { required: true })}
+      {state.mode === "event" && (
+        <TopicField ctx={ctx} state={state} eventOptions={eventOptions} disabled={disabled} hasCatalog={hasCatalog} />
       )}
-      {state.mode === "event" &&
-        (hasCatalog
-          ? menu(ctx, t("topic"), state.fields.topic, options, changeTopic, disabled)
-          : textField({ ctx, label: t("topic"), value: state.fields.topic, change: changeTopic, disabled }))}
       {state.mode === "schedule" && (
         <ScheduleHelper
           ctx={ctx}
@@ -123,6 +139,7 @@ function Trigger({ ctx, state, timeZone, eventOptions, preview, disabled }: Trig
           timeZone={timeZone}
           preview={preview}
           disabled={disabled}
+          error={cronError(state.mode, state.fields.cron)}
           change={changeCron}
         />
       )}
@@ -165,43 +182,90 @@ function submitForm(
     if (result.ok && !settings) onDone?.(result.run);
   });
 }
-export function WorkflowForm(props: FormProps) {
+function WorkflowActions({ ctx, label, ready }: { ctx: UiComponentContext; label: string; ready: boolean }) {
+  const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  return (
+    <Actions>
+      <Button type="submit" disabled={!ready}>
+        {label}
+      </Button>
+    </Actions>
+  );
+}
+
+function WorkflowSource({
+  ctx,
+  control,
+  disabled,
+}: {
+  ctx: UiComponentContext;
+  control: ReturnType<typeof useSourceField>["control"];
+  disabled: boolean;
+}) {
+  if (!control) return null;
+  return (
+    <div className="min-w-0" data-testid="workflow-source-block">
+      <SourceSection ctx={ctx} control={control} disabled={disabled} />
+    </div>
+  );
+}
+
+function useWorkflowView(props: FormProps) {
   const { ctx, schema, page, settings, b, rule } = props;
   const timeZone = useWorkspaceTimeZone(ctx);
   const eventOptions = useEventCatalog(ctx);
   const state = useWorkflowForm({ ...props, timeZone });
-  const Form = ctx.component<UiFormProps>("ui.form");
-  const Button = ctx.component<UiButtonProps>("ui.button");
   const source = useSourceField(ctx, schema, state, !settings);
   const disabled = formDisabled(page, settings, b, rule);
-  const ready = canSubmit(disabled, formInvalid(state, source));
+  const invalid = formInvalid(state, source);
+  const ready = canSubmit(disabled, invalid);
   const [label, formLabel] = formLabels(settings);
-  const action = (
-    <Button type="submit" disabled={!ready}>
-      {label}
-    </Button>
-  );
-  if (!available(ctx, state.op)) return null;
+  return { ctx, settings, b, timeZone, eventOptions, state, source, disabled, invalid, ready, label, formLabel };
+}
+
+type WorkflowView = ReturnType<typeof useWorkflowView>;
+
+function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefined }) {
+  const { ctx, settings, b, timeZone, eventOptions, state, source, disabled, invalid, ready, label, formLabel } = view;
+  const Form = ctx.component<UiFormProps>("ui.form");
+  const Layout = ctx.component<UiFormLayoutProps>("ui.form-layout");
+  const triggerProps = {
+    settings,
+    ctx,
+    state,
+    timeZone,
+    eventOptions,
+    preview: b.operations?.schedule?.preview,
+    disabled,
+  };
   return (
     <Form
       aria-label={formLabel}
+      focusInvalid={!disabled && invalid}
       onSubmit={(event) => {
-        submitForm(event, ready, state, settings, props.onDone);
+        submitForm(event, ready, state, settings, view.onDone);
       }}
     >
-      <TriggerSection
-        settings={settings}
-        ctx={ctx}
-        state={state}
-        timeZone={timeZone}
-        eventOptions={eventOptions}
-        preview={b.operations?.schedule?.preview}
-        disabled={disabled}
-      />
-      <SourceSection ctx={ctx} control={source.control} disabled={disabled} />
-      {!settings && action}
-      <DispatchFields ctx={ctx} schema={source.schema} input={state.input} change={state.change} disabled={disabled} />
-      {settings && action}
+      <Layout>
+        <TriggerSection {...triggerProps} />
+        <WorkflowSource ctx={ctx} control={source.control} disabled={disabled} />
+        {!settings && <WorkflowActions ctx={ctx} label={label} ready={ready} />}
+        <DispatchFields
+          ctx={ctx}
+          schema={source.schema}
+          input={state.input}
+          change={state.change}
+          disabled={disabled}
+        />
+        {settings && <WorkflowActions ctx={ctx} label={label} ready={ready} />}
+      </Layout>
     </Form>
   );
+}
+
+export function WorkflowForm(props: FormProps) {
+  const view = useWorkflowView(props);
+  if (!available(view.ctx, view.state.op)) return null;
+  return <WorkflowFormBody {...view} onDone={props.onDone} />;
 }

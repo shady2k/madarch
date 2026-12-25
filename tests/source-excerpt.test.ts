@@ -7,6 +7,7 @@ import { operations, operationRegistry, type OperationProvider } from "../packag
 import { gitSource } from "../packages/contracts/source/src/index.ts";
 import { createGitSource } from "../plugins/source/git/src/index.ts";
 import { createSourceExcerpt } from "../plugins/platform/source-excerpt/src/index.ts";
+import { fileKind } from "../plugins/entity/file/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
 import { idSchema } from "../plugins/entity/task/src/input.operation-schemas.ts";
@@ -39,7 +40,7 @@ async function start(git = createGitSource(process.cwd())) {
   const k = createKernel({
     plugins: [
       git,
-      createSourceExcerpt(),
+      createSourceExcerpt({ entityKind: fileKind }),
       createOperations({
         validator: createContractValidator(),
         host,

@@ -11,7 +11,7 @@ import {
   type UiObjectModel,
 } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
-import { ListTitleRegion } from "./list-title.tsx";
+import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
 
@@ -78,6 +78,7 @@ function collectHoistedFields(node: LayoutNode, out: Set<string>): void {
 interface CustomNodeProps extends LayoutSharedProps {
   readonly node: LayoutNode;
   readonly list: boolean;
+  readonly listTitle: ListTitleProps | undefined;
   readonly hoistedFields: ReadonlySet<string>;
   readonly card: UiObjectCardContext;
   readonly onFallback: (reason: string) => void;
@@ -106,14 +107,17 @@ function renderRegionNode(
 ): ReactElement {
   const { context, model, binding, hoistedFields, actions, region } = p;
   const extra = actions ? { actions } : {};
-  if (region === "title" && p.list)
-    return <ListTitleRegion context={context} model={model} binding={binding} {...extra} />;
-  if (region === "title") return <TitleRegion context={context} model={model} binding={binding} {...extra} />;
+  const listTitle = p.listTitle;
+  if (region === "title") {
+    if (listTitle) return <></>;
+    const Title = p.list ? ListTitleRegion : TitleRegion;
+    return <Title context={context} model={model} binding={binding} {...extra} />;
+  }
   if (region === "properties")
     return (
       <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
     );
-  if (region === "body") return <BodyRegion context={context} model={model} binding={binding} list={p.list} />;
+  if (region === "body") return <BodyRegion context={context} model={model} binding={binding} listTitle={listTitle} />;
   return <RelationsRegion context={context} model={model} {...extra} />;
 }
 
@@ -155,6 +159,12 @@ export function CustomLayoutView(
   if (!checked.ok) return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} {...extra} />;
   const hoistedFields = new Set<string>();
   collectHoistedFields(checked.layout.root, hoistedFields);
+  const list = checked.layout.mode === "list";
+  const { context, model, binding } = p;
+  const listTitle =
+    list && model.body.some((item) => item.kind === "embed" && item.id === "self-embed")
+      ? { context, model, binding, ...extra }
+      : undefined;
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
@@ -163,7 +173,8 @@ export function CustomLayoutView(
     >
       <CustomNodeView
         node={checked.layout.root}
-        list={checked.layout.mode === "list"}
+        list={list}
+        listTitle={listTitle}
         context={p.context}
         model={p.model}
         binding={p.binding}
