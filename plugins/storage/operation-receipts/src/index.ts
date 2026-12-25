@@ -17,6 +17,7 @@ const toEvent = (r: OperationReceipt) => ({
     operation: r.operation,
     mode: r.mode,
     args: r.safeArgs,
+    ...(r.response && { response: r.response }),
     resultDigest: r.resultDigest,
     outcome: r.outcome,
     timestamp: r.occurredAt,

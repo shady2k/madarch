@@ -175,6 +175,7 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
   const react = { react: "19.3.0" };
   const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
   const menu = { "@radix-ui/react-dropdown-menu": "2.1.25", ...react };
+  const tip = { "@radix-ui/react-tooltip": "1.2.16", ...react };
   return [
     ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", ui, react],
     ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", ui, react],
@@ -190,6 +191,8 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
     ["plugins/ui/icon", "@madarch/plugin-ui-icon", "createIcon,iconUi", ui, { "lucide-react": "1.55.0", ...react }],
     ["plugins/ui/sheet", "@madarch/plugin-ui-sheet", "createSheet,sheetUi", ui, dlg],
     ["plugins/ui/choice-menu", "@madarch/plugin-ui-choice-menu", "createChoiceMenu,choiceMenuUi", ui, menu],
+    ["plugins/ui/dropdown-menu", "@madarch/plugin-ui-dropdown-menu", "createDropdownMenu,dropdownMenuUi", ui, menu],
+    ["plugins/ui/tooltip", "@madarch/plugin-ui-tooltip", "createTooltip,tooltipUi", ui, tip],
     ["plugins/ui/dialog", "@madarch/plugin-ui-dialog", "createDialog,dialogUi", ui, dlg],
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
     ...PAGE_SPECS(ui, cob, co, react),
@@ -202,7 +205,7 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/reader-role-switcher";
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/reader-role-switcher";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
