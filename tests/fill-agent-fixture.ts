@@ -11,7 +11,7 @@ import {
 import { makeMdFixture } from "./fill-md-fixture.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 export { makeMdFixture };
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations, scopedOperations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -27,23 +27,16 @@ import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/e
 import { createEntityDirectory, directoryKind, entityDirectory } from "../plugins/entity/directory/src/index.ts";
 import { createEntityDocument, documentKind, entityDocument } from "../plugins/entity/document/src/index.ts";
 import { createEntityFile, entityFile, fileKind } from "../plugins/entity/file/src/index.ts";
-import {
-  createEntityGlossaryTerm,
-  entityGlossaryTerm,
-  glossaryTermKind,
-} from "../plugins/entity/glossary-term/src/index.ts";
-import {
-  createEntityModule,
-  entityModule,
-  moduleFolderRelation,
-  moduleKind,
-} from "../plugins/entity/module/src/index.ts";
-import { createEntityPerson, entityPerson, personKind } from "../plugins/entity/person/src/index.ts";
+import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
+import { createEntityModule, entityModule, moduleKind } from "../plugins/entity/module/src/index.ts";
+import { accountKind, createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { commitKind, createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
+import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
-import { createEntityTable, entityTable, tableKind, writesTableRelation } from "../plugins/entity/table/src/index.ts";
+import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createFillAgent, fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { createFillDbSchema, fillDbSchema } from "../plugins/fill/db-schema/src/index.ts";
@@ -51,6 +44,7 @@ import { createFillMarkdown, fillMarkdown } from "../plugins/fill/markdown/src/i
 import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createAiPlatform } from "../plugins/platform/ai/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { workspaceSlotGrants } from "../test-support/storage-fixture.ts";
@@ -68,9 +62,18 @@ const RK = {
   file: fileKind,
   module: moduleKind,
   symbol: symbolKind,
-  person: personKind,
+  account: accountKind,
+  commit: commitKind,
 };
-const MK = { document: documentKind, adr: adrKind, term: glossaryTermKind };
+import {
+  ADR_MATCH_RULES,
+  DB_SCHEMA_TABLE_FIELDS,
+  DB_SCHEMA_RELATIONS,
+  MARKDOWN_RELATIONS,
+  REPO_RELATIONS,
+  documentKindRules,
+} from "../apps/madarch/src/fill-kinds.ts";
+const MK = { document: documentKind, adr: adrKind };
 const DK = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 const act = [
   ["repository", entityRepository, createEntityRepository],
@@ -78,6 +81,8 @@ const act = [
   ["file", entityFile, createEntityFile],
   ["module", entityModule, createEntityModule],
   ["symbol", entitySymbol, createEntitySymbol],
+  ["account", entityAccount, createEntityAccount],
+  ["commit", entityCommit, createEntityCommit],
   ["person", entityPerson, createEntityPerson],
   ["document", entityDocument, createEntityDocument],
   ["adr", entityAdr, createEntityAdr],
@@ -108,38 +113,30 @@ function mockDriverPlugin(runFn: MockRunFn, close = () => Promise.resolve()): Pl
     },
   };
   return {
-    manifest: { id: "ai.mock", requires: [], provides: [MOCK_DRIVER.name] },
+    manifest: { version: "0.1.0", id: "ai.mock", requires: [], provides: [MOCK_DRIVER] },
     setup: (ctx) => void ctx.provide(MOCK_DRIVER, provider),
   };
 }
 const grantsOf = (hasWs: boolean) => ({
-  "graph-operations": { read: [graph.name], provide: [graphOperations.name] },
+  "graph-operations": { read: [graph], provide: [graphOperations] },
   ...(hasWs ? workspaceSlotGrants : {}),
-  "fill.agent": { read: [], provide: [fillAgent.name] },
-  "ai-storage-memory": { read: [], provide: [aiStore.name] },
-  "ai.mock": { read: [], provide: [MOCK_DRIVER.name] },
-  "platform.ai": { read: [aiStore.name, MOCK_DRIVER.name], provide: [AGENT_AI.name] },
-  "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-  "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph.name], provide: [t.name] }])),
-  "fill.repo": { read: [], provide: [fillRepo.name] },
-  "fill.markdown": { read: [], provide: [fillMarkdown.name] },
-  "fill.db-schema": { read: [], provide: [fillDbSchema.name] },
+  "fill.agent": { read: [], provide: [fillAgent] },
+  "ai-storage-memory": { read: [], provide: [aiStore] },
+  "ai.mock": { read: [], provide: [MOCK_DRIVER] },
+  "platform.ai": { read: [aiStore, MOCK_DRIVER], provide: [AGENT_AI] },
+  "graph-storage-memory": { read: [], provide: [graphStorage] },
+  "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  "fill.repo": { read: [], provide: [fillRepo] },
+  "fill.markdown": { read: [], provide: [fillMarkdown] },
+  "fill.db-schema": { read: [], provide: [fillDbSchema] },
   "platform.fill": {
-    read: [
-      operations.name,
-      operationRegistry.name,
-      fillRepo.name,
-      fillMarkdown.name,
-      fillDbSchema.name,
-      fillAgent.name,
-      AGENT_AI.name,
-    ],
-    provide: ["fill"],
+    read: [operations, operationRegistry, fillRepo, fillMarkdown, fillDbSchema, fillAgent, AGENT_AI],
+    provide: [{ name: "fill", version: "1.0.0" }],
   },
   operations: {
-    read: [graphOperations.name, ...(hasWs ? [workspaceOperations.name] : []), ...act.map(([, t]) => t.name)],
-    provide: [operations.name, operationRegistry.name, scopedOperations.name],
+    read: [graphOperations, ...(hasWs ? [workspaceOperations] : []), ...act.map(([, t]) => t)],
+    provide: [operations, operationRegistry, scopedOperations],
   },
 });
 function makeHost(opts?: { readonly permissions?: readonly string[] }) {
@@ -189,9 +186,14 @@ const makeWs = (file?: string) => {
   return { plugins: [storage.plugin, ws.plugin], providers, has: true, lang: ws.contentLanguage };
 };
 const fillPlugins = (lang?: (ws: string) => string | undefined, wrapAgent?: (plugin: Plugin) => Plugin) => [
-  createFillRepo({ kinds: RK, relations: { moduleFolder: moduleFolderRelation } }),
-  createFillMarkdown({ kinds: MK }),
-  createFillDbSchema({ kinds: DK, relations: { writesTable: writesTableRelation } }),
+  createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
+  createFillMarkdown({
+    kinds: MK,
+    relations: MARKDOWN_RELATIONS,
+    adrRules: ADR_MATCH_RULES,
+    docKindRules: documentKindRules,
+  }),
+  createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
   wrapAgent ? wrapAgent(createFillAgent()) : createFillAgent(),
   createFill({
     resolveSource: resolveFixtureSource,
@@ -222,6 +224,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
       ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService)),
       createOperations({
         host,
+        validator: createContractValidator(),
         ruleHost: () => host,
         onReceipt: { append: () => undefined },
         providers,

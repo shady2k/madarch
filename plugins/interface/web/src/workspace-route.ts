@@ -20,9 +20,10 @@ export interface RouteState {
 interface RouteExtra {
   readonly route: readonly string[];
   readonly activeTarget?: UiTarget | undefined;
-  readonly activeTab?: UiActiveTab | undefined;
   readonly tabState?: UiComponentContext["tabState"] | undefined;
   readonly setTabState?: UiComponentContext["setTabState"] | undefined;
+  readonly navigation?: UiComponentContext["navigation"];
+  readonly objectRouteAvailable?: boolean | undefined;
   readonly pages: NonNullable<UiComponentContext["pages"]>;
   readonly reload: () => void;
   readonly setPageTitle: UiComponentContext["setPageTitle"];
@@ -62,37 +63,15 @@ function visibleRoute(
 }
 
 function useRouteExtra(base: RouteExtra, discoveryCurrent: boolean) {
-  const { route, activeTarget, activeTab, tabState, setTabState, pages, reload, setPageTitle, clearPageTitle, scroll } =
-    base;
-  return useMemo(
-    () => ({
-      route,
-      activeTarget,
-      activeTab,
-      tabState,
-      setTabState,
-      pages,
-      reload,
-      setPageTitle,
-      clearPageTitle,
-      scroll,
-      discoveryCurrent,
-      invalidateDiscovery: reload,
-    }),
-    [
-      route,
-      activeTarget,
-      activeTab,
-      tabState,
-      setTabState,
-      pages,
-      reload,
-      setPageTitle,
-      clearPageTitle,
-      scroll,
-      discoveryCurrent,
-    ],
-  );
+  return useMemo(() => ({ ...base, discoveryCurrent, invalidateDiscovery: base.reload }), [base, discoveryCurrent]);
+}
+
+function usePageEnv(pageState: RouteState, routeKey: string, activeTab: UiActiveTab | undefined) {
+  // Tab labels can change while the same route is still loading data.
+  return useMemo(() => {
+    if (!pageState.env || pageState.route.join("/") !== routeKey || !activeTab) return pageState.env;
+    return { ...pageState.env, activeTab };
+  }, [pageState.env, pageState.route, routeKey, activeTab]);
 }
 
 export function useActiveRoute(
@@ -100,6 +79,7 @@ export function useActiveRoute(
   ops: ReturnType<typeof useWorkspaceOperations>,
   base: RouteExtra,
   malformed: boolean,
+  activeTab: UiActiveTab | undefined,
 ): RouteState {
   const { route: currentRoute } = base;
   const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
@@ -130,5 +110,6 @@ export function useActiveRoute(
       ctrl.abort();
     };
   }, [currentRoute, extra, malformed, ops.error, ops.loaded, ops.operations, routeKey, slots]);
-  return visibleRoute(pageState, slots, ops, currentRoute);
+  const env = usePageEnv(pageState, routeKey, activeTab);
+  return visibleRoute(env ? { ...pageState, env } : pageState, slots, ops, currentRoute);
 }

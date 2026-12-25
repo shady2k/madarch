@@ -1,8 +1,9 @@
-import { messages } from "@madarch/contract-i18n";
+import { lookupLabel, messages, missingLabel } from "@madarch/contract-i18n";
 import {
   readPresentation,
   relationSources,
   resolveRelationLabel,
+  type UiComponentContext,
   type UiPresentation,
   type UiRelationDirection,
   type UiRelationSourceMap,
@@ -14,12 +15,12 @@ export { readPresentation, relationSources };
 export type RelationPresentation = UiPresentation;
 export type RelationDirection = UiRelationDirection;
 export type RelationSourceMap = UiRelationSourceMap;
+export type RelationsBindings = NonNullable<NonNullable<UiComponentContext["props"]>["relations"]>;
 
 export const t = messages("ui.relations", { en, ru });
 
 function lookup(source: UiPresentation, key: string): string | undefined {
-  const label = messages(source.namespace, source.locales)(key);
-  return label === key ? undefined : label;
+  return lookupLabel(source.namespace, source.locales, key);
 }
 
 interface RelationLabelOptions {
@@ -30,7 +31,7 @@ interface RelationLabelOptions {
 }
 
 function relationLabel(type: string, opts: RelationLabelOptions = {}): string {
-  return resolveRelationLabel(type, lookup, opts);
+  return resolveRelationLabel(type, lookup, { ...opts, missing: missingLabel });
 }
 
 export function edgeLabel(type: string, opts: RelationLabelOptions & { owner?: string }, related?: string): string {
