@@ -202,6 +202,7 @@
         "@madarch/plugin-ui-toast": "workspace:*",
         "@madarch/plugin-ui-tooltip": "workspace:*",
         "@madarch/plugin-ui-view-inspector": "workspace:*",
+        "@madarch/plugin-ui-view-description": "workspace:*",
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
         "@madarch/plugin-ui-view-tools": "workspace:*",
@@ -1720,6 +1721,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/view-description": {
+      "name": "@madarch/plugin-ui-view-description",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/view-options": {
       "name": "@madarch/plugin-ui-view-options",
       "version": "0.1.0",
@@ -2245,6 +2255,8 @@
     "@madarch/plugin-ui-toast": ["@madarch/plugin-ui-toast@workspace:plugins/ui/toast"],
 
     "@madarch/plugin-ui-tooltip": ["@madarch/plugin-ui-tooltip@workspace:plugins/ui/tooltip"],
+
+    "@madarch/plugin-ui-view-description": ["@madarch/plugin-ui-view-description@workspace:plugins/ui/view-description"],
 
     "@madarch/plugin-ui-view-inspector": ["@madarch/plugin-ui-view-inspector@workspace:plugins/ui/view-inspector"],
 
