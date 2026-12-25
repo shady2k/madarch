@@ -54,6 +54,13 @@ export const HOME_PAGE: UiPageDefinition = {
       },
     },
     { componentId: "ui.provenance-badge", instanceId: "badge-unknown", props: {} },
+    {
+      componentId: "ui.provenance-badge",
+      instanceId: "badge-parts",
+      props: {
+        parts: [{ label: "Read from" }, { label: "src/db/schema.sql:12", href: "#source" }],
+      },
+    },
   ],
 };
 
