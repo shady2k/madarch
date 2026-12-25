@@ -276,6 +276,111 @@ void test(
   },
 );
 
+type PickerLayoutMetrics = {
+  crumbText: string;
+  separators: string[];
+  actions: { left: number; right: number; width: number };
+  buttons: Array<{ text: string; left: number; right: number; width: number }>;
+  viewportOverflow: boolean;
+};
+
+const PICKER_LAYOUT_SCRIPT = `(() => {
+  const trail = document.querySelector('.sf-nav .ui-breadcrumb');
+  const actions = document.querySelector('.sf-footer-actions');
+  if (!trail || !actions) throw new Error('missing picker chrome');
+  const rect = (el) => {
+    const box = el.getBoundingClientRect();
+    return { left: box.left, right: box.right, width: box.width };
+  };
+  return {
+    crumbText: trail.textContent ?? '',
+    separators: [...trail.querySelectorAll('li[role="presentation"]')].map((item) => item.textContent ?? ''),
+    actions: rect(actions),
+    buttons: [...actions.querySelectorAll('.ui-button')].map((button) => ({
+      text: button.textContent?.trim() ?? '',
+      ...rect(button),
+    })),
+    viewportOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+  };
+})()`;
+
+async function measurePickerLayout(page: CdpPage, server: MemoryServer, width: number, height: number) {
+  await page.setViewport(width, height);
+  await page.navigate(`${server.url}/#sources/connect`);
+  await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(PICKER_TRIGGER)}))`);
+  await page.evalJs(`document.querySelector(${JSON.stringify(PICKER_TRIGGER)}).click()`);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="source-folder-picker"]'))`);
+  await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(PICKER_CURRENT)}))`);
+  await page.waitFor(`Boolean(document.querySelector('.sf-nav .ui-breadcrumb'))`);
+  await page.waitFor(`document.querySelectorAll('.sf-footer-actions .ui-button').length === 2`);
+  await page.evalJs(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+  const metrics = await page.evalJs<PickerLayoutMetrics>(PICKER_LAYOUT_SCRIPT);
+  await page.evalJs(`document.querySelector(${JSON.stringify(PICKER_SELECT)}).click()`);
+  await page.waitFor(`document.querySelector('[data-testid="source-folder-picker"]') === null`);
+  return metrics;
+}
+
+function assertPickerCrumbs(metrics: PickerLayoutMetrics, width: number): void {
+  assert.equal(
+    metrics.crumbText.includes("//"),
+    false,
+    `${String(width)}px: single slash in crumbs (${metrics.crumbText})`,
+  );
+}
+
+function assertDesktopPicker(desktop: PickerLayoutMetrics): void {
+  assertPickerCrumbs(desktop, 1440);
+  assert.equal(desktop.crumbText.startsWith("/"), true, "desktop: crumbs start with the root crumb");
+  assert.equal(
+    desktop.separators.length,
+    desktop.crumbText.split("/").length - 2,
+    `desktop: one separator per segment after root (${desktop.separators.join(" ")})`,
+  );
+}
+
+function assertMobilePicker(mobile: PickerLayoutMetrics): void {
+  assertPickerCrumbs(mobile, 390);
+  assert.deepEqual(
+    mobile.buttons.map((button) => button.text),
+    ["Отмена", "Выбрать эту папку"],
+    "mobile: footer keeps cancel then select order",
+  );
+  const [cancelButton, selectButton] = mobile.buttons;
+  assert.ok(cancelButton, "mobile: footer has the cancel button");
+  assert.ok(selectButton, "mobile: footer has the select button");
+  assert.ok(
+    Math.abs(cancelButton.width - selectButton.width) <= 1,
+    `mobile: footer buttons share equal width (${String(cancelButton.width)} vs ${String(selectButton.width)})`,
+  );
+  assert.ok(
+    Math.abs(cancelButton.left - mobile.actions.left) <= 1,
+    `mobile: first button starts at footer actions edge (${String(cancelButton.left)} vs ${String(mobile.actions.left)})`,
+  );
+  assert.ok(
+    Math.abs(selectButton.right - mobile.actions.right) <= 1,
+    `mobile: select button ends at footer actions edge (${String(selectButton.right)} vs ${String(mobile.actions.right)})`,
+  );
+  assert.equal(mobile.viewportOverflow, false, "mobile: no horizontal overflow");
+}
+
+void test(
+  "source folder picker keeps single-slash crumbs and equal mobile footer buttons",
+  { timeout: 90_000 },
+  async () => {
+    const server = await startMemoryWebServer();
+    const page = await launchCdpPage();
+    try {
+      await createWorkspace(server);
+      await openRuSources(page, server);
+      assertDesktopPicker(await measurePickerLayout(page, server, 1440, 900));
+      assertMobilePicker(await measurePickerLayout(page, server, 390, 844));
+    } finally {
+      await page.close();
+      await server.stop();
+    }
+  },
+);
+
 void test(
   "source connect keeps the selected source type complete on desktop and mobile",
   { timeout: 90_000 },

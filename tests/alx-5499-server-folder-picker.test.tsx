@@ -71,10 +71,10 @@ void test("server folder crumbs keep a single slash when the allowed root is fil
   const rooted = folderCrumbs({ path: "/home", parent: "/", roots: ["/"], items: [] }, "Roots", (path) => {
     targets.push(path);
   });
-  assert.deepEqual(labels(rooted), ["Roots", "/", "home"]);
-  rooted[1]?.onSelect?.();
-  assert.deepEqual(targets, ["/"]);
-  assert.equal(rooted[2]?.onSelect, undefined);
+  assert.deepEqual(labels(rooted), ["Roots", "home"]);
+  rooted[0]?.onSelect?.();
+  assert.deepEqual(targets, [undefined]);
+  assert.equal(rooted[1]?.onSelect, undefined);
 });
 
 void test("server folder crumbs include a clickable root crumb for unrestricted paths", () => {
@@ -109,6 +109,29 @@ void test("server folder entries list regular folders before hidden ones", () =>
     folderEntries(items, true).visible.map((item) => item.name),
     ["work", ".config", ".git"],
   );
+});
+
+void test("folder crumbs render a single slash after the filesystem root crumb", async () => {
+  const listing: UiServerFolderPickerListing = {
+    path: "/home/dev/repos",
+    parent: "/home/dev",
+    roots: [],
+    items: [],
+  };
+  const host = await renderNav({
+    open: true,
+    onOpenChange: () => undefined,
+    onPath: () => undefined,
+    onSelect: () => undefined,
+    listing,
+  });
+  const trail = host.querySelector(".ui-breadcrumb");
+  assert.ok(trail);
+  assert.equal(trail.textContent, "/home/dev/repos");
+  assert.equal(trail.textContent.includes("//"), false);
+  const separators = [...trail.querySelectorAll('li[role="presentation"]')].map((item) => item.textContent);
+  assert.deepEqual(separators, ["/", "/"]);
+  host.remove();
 });
 
 void test("folder nav shows up button first when parent exists and hidden toggle at root", async () => {
