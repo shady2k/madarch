@@ -1,7 +1,6 @@
-import { useEffect, useEffectEvent, useState } from "react";
-import { pairingRequested, pairingResolved } from "@madarch/contract-auth";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { pairingRequested, pairingResolved, pendingPairingOperation } from "@madarch/contract-auth";
 import { record, type UiReactComponentProps } from "@madarch/contract-ui";
-import { pairingOperation } from "./pairing-ops.ts";
 import { usePairingFlow } from "./pairing-flow.ts";
 import { PairingConsentModal } from "./pairing-ui.tsx";
 import type { PairingChannel } from "./pairing-model.ts";
@@ -10,27 +9,31 @@ export default function LivePairing({ context }: UiReactComponentProps) {
   const { subscribeEvent, signal } = context;
   const [channel, setChannel] = useState<PairingChannel>("cli");
   const flow = usePairingFlow(context, () => {});
+  const generation = useRef(0);
   const requested = useEffectEvent((payload: unknown) => {
-    const input = record(payload);
-    if (signal.aborted || typeof input?.code !== "string" || typeof input.expiresAt !== "string") return;
-    if (!(Date.parse(input.expiresAt) > Date.now()) || (input.adapter !== "cli" && input.adapter !== "mcp")) return;
+    const input = pendingRequest(payload);
+    if (signal.aborted || !input) return;
+    generation.current++;
     setChannel(input.adapter);
     flow.openCode(input.code);
   });
   const resolved = useEffectEvent((payload: unknown) => {
+    generation.current++;
     const input = record(payload);
     if (!signal.aborted && input?.code === flow.code) flow.resolve(input.decision === "approved");
   });
   const reconcile = useEffectEvent(async () => {
-    const { code, phase } = flow;
-    if (!code || phase !== "confirm" || signal.aborted) return;
-    const value = await context.invoke(pairingOperation(context, "hint"), { code }, signal).catch(() => undefined);
-    if (record(value)?.pending === false) resolved({ code });
+    const current = ++generation.current;
+    if (!context.operations.some(({ name }) => name === pendingPairingOperation)) return;
+    const snapshot = await context.invoke(pendingPairingOperation, {}, signal).catch(() => undefined);
+    if (generation.current !== current) return;
+    if (snapshot === null) flow.dismiss();
+    else requested(snapshot);
   });
   useEffect(() => {
     const offRequest = subscribeEvent?.(pairingRequested.id, pairingRequested.eventVersion, requested);
-    const offResolve = subscribeEvent?.(pairingResolved.id, pairingResolved.eventVersion, resolved, (source) => {
-      if (source === "stream") void reconcile();
+    const offResolve = subscribeEvent?.(pairingResolved.id, pairingResolved.eventVersion, resolved, () => {
+      void reconcile();
     });
     return () => {
       offRequest?.();
@@ -38,6 +41,14 @@ export default function LivePairing({ context }: UiReactComponentProps) {
     };
   }, [subscribeEvent]);
   return <LiveConsent context={context} channel={channel} flow={flow} />;
+}
+
+function pendingRequest(payload: unknown) {
+  const input = record(payload);
+  if (typeof input?.code !== "string" || typeof input.expiresAt !== "string") return undefined;
+  if (!(Date.parse(input.expiresAt) > Date.now()) || (input.adapter !== "cli" && input.adapter !== "mcp"))
+    return undefined;
+  return { code: input.code, adapter: input.adapter } as const;
 }
 
 function LiveConsent({

@@ -1,4 +1,4 @@
-import { auth, authStore, type Auth, type Delegation } from "@madarch/contract-auth";
+import { auth, authStore, pendingPairingOperation, type Auth, type Delegation } from "@madarch/contract-auth";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { actions, expiry, text, types } from "./credentials.ts";
@@ -115,7 +115,18 @@ function provider(svc: Auth): OperationProvider {
   return {
     owner: "auth-local",
     prefix: "auth",
-    operations: [...tokenOps(svc), ...pairOps(svc)],
+    operations: [
+      ...tokenOps(svc),
+      ...pairOps(svc),
+      op(
+        pendingPairingOperation,
+        { en: { title: "Read pending pairing" }, ru: { title: "Ожидающий запрос подключения" } },
+        "read",
+        emptySchema,
+        () => null,
+        async (_, ctx) => (await svc.pendingPairing?.(ctx.workspaceId, ctx.signal)) ?? null,
+      ),
+    ],
   };
 }
 export function createLocalAuth(): Plugin {

@@ -112,6 +112,7 @@ export function createService(s: AuthStore): Auth {
   return {
     ...sessions(s),
     ...authPairing(s),
+    pendingPairing: async (workspace, signal) => s.pendingPairing?.(workspace, signal),
     async issueToken(d, sig) {
       const raw = secret("client");
       return { id: await s.issueToken(hash(raw), validateDelegation(d), sig), secret: raw };

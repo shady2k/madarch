@@ -114,6 +114,7 @@ test("a workspace pairing records one decision across concurrent confirmation an
       const pair = await svc.createPairing(signal, { adapter: "cli", workspaceId });
       const decide = () => svc.pairingDecision?.(pair.claim, workspaceId, signal);
       expect(await decide()).toBe("pending");
+      await assertPending(svc, workspaceId, signal, pair);
       expect(await svc.pairingDecision?.(pair.claim, "other", signal)).toBeUndefined();
       const delegation = {
         principalId: operator.principalId,
@@ -128,6 +129,7 @@ test("a workspace pairing records one decision across concurrent confirmation an
       ]);
       expect(Number(approved) + Number(rejected)).toBe(1);
       expect(await decide()).toBe(approved ? "approved" : "rejected");
+      expect(await svc.pendingPairing?.(workspaceId, signal)).toBeUndefined();
       const claims = await Promise.all([
         svc.claimPairing(pair.claim, signal, workspaceId),
         svc.claimPairing(pair.claim, signal, workspaceId),
@@ -138,3 +140,17 @@ test("a workspace pairing records one decision across concurrent confirmation an
     await kernel.stop();
   }
 });
+
+async function assertPending(
+  svc: Auth,
+  workspace: string,
+  signal: AbortSignal,
+  pair: { code: string; expiresAt: string },
+) {
+  expect(await svc.pendingPairing?.(workspace, signal)).toEqual({
+    code: pair.code,
+    adapter: "cli",
+    expiresAt: pair.expiresAt,
+  });
+  expect(await svc.pendingPairing?.("other", signal)).toBeUndefined();
+}

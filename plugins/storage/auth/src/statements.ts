@@ -51,16 +51,16 @@ export const PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, ex
 export const PAIR_NAME = `SELECT name FROM auth_pairing_requests
   WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp()`;
 const OPEN = `WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp()`;
-export const APPROVE = `UPDATE auth_pairing_requests SET decision = 'approved', principal_id = $2, workspace_id = $3,
+export const APPROVE = `UPDATE auth_pairing_requests SET request_code = NULL, decision = 'approved', principal_id = $2, workspace_id = $3,
   name = $4, actions = $5, types = $6, token_expires_at = ${EXPIRY} ${OPEN} AND (workspace_id IS NULL OR workspace_id = $3) RETURNING code_hash`;
-export const REJECT = `UPDATE auth_pairing_requests SET decision = 'rejected', principal_id = $2 ${OPEN} AND (workspace_id IS NULL OR workspace_id = $3) RETURNING code_hash`;
+export const REJECT = `UPDATE auth_pairing_requests SET request_code = NULL, decision = 'rejected', principal_id = $2 ${OPEN} AND (workspace_id IS NULL OR workspace_id = $3) RETURNING code_hash`;
 export const AGENT_DDL = [
   `ALTER TABLE auth_pairing_requests ADD COLUMN adapter text, ADD COLUMN previous_hash text`,
   `ALTER TABLE auth_delegated_tokens ADD COLUMN adapter text, ADD COLUMN agent_id uuid`,
   `CREATE UNIQUE INDEX auth_active_agent ON auth_delegated_tokens(agent_id) WHERE revoked_at IS NULL`,
 ];
-export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash, name, workspace_id)
-  VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4,$5,$6) RETURNING expires_at`;
+export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash, name, workspace_id, request_code)
+  VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4,$5,$6,$7) RETURNING expires_at`;
 export const CLAIM = `WITH used AS (UPDATE auth_pairing_requests p SET retrieved_at = clock_timestamp()
   WHERE claim_hash = $1 AND decision = 'approved' AND retrieved_at IS NULL
   AND expires_at > clock_timestamp() AND token_expires_at > clock_timestamp()
@@ -79,3 +79,8 @@ FROM used RETURNING id`;
 
 export const PAIR_DECISION = `SELECT coalesce(decision, 'pending') AS decision FROM auth_pairing_requests
   WHERE claim_hash = $1 AND workspace_id = $2 AND expires_at > clock_timestamp() AND retrieved_at IS NULL`;
+
+export const PAIR_SNAPSHOT_DDL = `ALTER TABLE auth_pairing_requests ADD COLUMN request_code text`;
+export const PAIR_PENDING = `SELECT request_code, adapter, expires_at FROM auth_pairing_requests
+  WHERE workspace_id = $1 AND request_code IS NOT NULL AND decision IS NULL AND expires_at > clock_timestamp()
+  ORDER BY expires_at DESC, request_code LIMIT 1`;

@@ -21,6 +21,8 @@ export type AuthGrant = Readonly<
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
+export type PendingPairing = Readonly<{ code: string; adapter: "cli" | "mcp"; expiresAt: string }>;
+export const pendingPairingOperation = "auth.pairing.pending";
 export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string; name?: string; workspaceId?: string }>;
 type Pairing = Readonly<{ code: string; claim: string; expiresAt: string }>;
 type Token = Omit<Delegation, "expiresAt"> & {
@@ -76,6 +78,7 @@ export interface Auth {
   pairingHint?(code: string, signal: AbortSignal): Promise<string | undefined>;
   approvePairing(code: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(code: string, principalId: string, signal: AbortSignal, workspaceId?: string): Promise<boolean>;
+  pendingPairing?(workspaceId: string, signal: AbortSignal): Promise<PendingPairing | undefined>;
   pairingDecision?(claim: string, workspaceId: string, signal: AbortSignal): Promise<string | undefined>;
   claimPairing(claim: string, signal: AbortSignal, workspaceId?: string): Promise<Issued | undefined>;
   registerOAuthClient(input: OAuthClientInput, signal: AbortSignal): Promise<OAuthClient>;
@@ -116,6 +119,7 @@ export interface AuthStore {
     workspaceId?: string,
     requestCode?: string,
   ): Promise<boolean>;
+  pendingPairing?(workspaceId: string, signal: AbortSignal): Promise<PendingPairing | undefined>;
   pairingDecision?(claimHash: string, workspaceId: string, signal: AbortSignal): Promise<string | undefined>;
   claimPairing(
     claimHash: string,

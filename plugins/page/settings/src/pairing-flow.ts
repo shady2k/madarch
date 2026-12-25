@@ -50,6 +50,9 @@ async function runReject(
 
 function liveActions(dispatch: (action: FlowAction) => void) {
   return {
+    dismiss() {
+      dispatch({ type: "rejected" });
+    },
     openCode(code: string) {
       dispatch({ type: "open", code });
     },

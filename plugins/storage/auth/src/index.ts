@@ -123,6 +123,7 @@ function createPairing(run: StoreRun, publish: Publisher): AuthStore["createPair
             agent.previous ?? null,
             agent.name ?? null,
             agent.workspaceId ?? null,
+            agent.workspaceId ? (requestCode ?? null) : null,
           )
         : await run(s, undefined, SQL.PAIR, code, claim))[0]?.expires_at,
     );
@@ -140,6 +141,13 @@ function publishChange(publish: Publisher, topic: Topic, workspaceId: string | u
   };
 }
 
+function pendingPairing(run: StoreRun): NonNullable<AuthStore["pendingPairing"]> {
+  return async (workspace, signal) => {
+    const [row] = await run(signal, undefined, SQL.PAIR_PENDING, workspace);
+    if (typeof row?.request_code !== "string" || (row.adapter !== "cli" && row.adapter !== "mcp")) return undefined;
+    return { code: row.request_code, adapter: row.adapter, expiresAt: date(row.expires_at) };
+  };
+}
 function publisher(events?: PlatformEvents): Publisher {
   return async (handle, topic, workspaceId, payload) => {
     await events?.stage(handle, {
@@ -185,9 +193,19 @@ function store(db: Storage, events?: PlatformEvents): AuthStore {
     listTokens: async (ws, s) => (await run(s, undefined, SQL.LIST, ws)).map(token),
     revokeToken: async (ws, token, s) =>
       Boolean((await run(s, publishChange(publish, tokensChanged, ws, {}), SQL.REVOKE, ws, token)).length),
+    pendingPairing: pendingPairing(run),
     ...pairingStore(run, publish),
     ...createOAuthStore(db),
   };
+}
+async function migratePairSnapshot(db: Storage) {
+  await db.migrate(
+    "auth.storage.004",
+    "fbcf5e72abbd9bfdc3f66d47ec9f8479943db53c594c50cd1597949ee52ffeb7",
+    async (tx) => {
+      await tx.query(SQL.PAIR_SNAPSHOT_DDL);
+    },
+  );
 }
 export function createPostgresAuthStorage(live = false): Plugin {
   return {
@@ -221,6 +239,7 @@ export function createPostgresAuthStorage(live = false): Plugin {
           for (const statement of SQL.AGENT_DDL) await tx.query(statement);
         },
       );
+      await migratePairSnapshot(db);
       ctx.provide(authStore, store(db, live ? ctx.get(platformEvents) : undefined));
     },
   };
