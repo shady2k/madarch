@@ -2,38 +2,17 @@ import type { ReactElement } from "react";
 import {
   catalogTypeLocation,
   hashHref,
-  staticCollection,
   type UiBadgeProps,
-  type UiButtonProps,
-  type UiCollectionViewProps,
   type UiComponentContext,
   type UiDiagramFrameProps,
   type UiInlineContentProps,
   type UiPageHeaderProps,
+  type UiRecordHeaderProps,
   type UiTypographyProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { entryHref, type CatalogEntry } from "./model.ts";
-
-function FieldsList({
-  context,
-  fields,
-}: {
-  readonly context: UiComponentContext;
-  readonly fields: CatalogEntry["fields"];
-}): ReactElement {
-  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const rows = fields.map(({ name, label, kind }) => ({ id: name, label, kind }));
-  return (
-    <Collection
-      {...staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, [
-        { key: "label", label: t("fields") },
-        { key: "kind", label: t("schema-column-format") },
-      ])}
-      empty={{ title: t("no-fields") }}
-    />
-  );
-}
+import type { CatalogEntry } from "./model.ts";
+import { FieldsList, TypeActions, TypeTrail } from "./record-parts.tsx";
 
 function RelationBadges({
   context,
@@ -86,22 +65,31 @@ function TypeHeader({
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
 }): ReactElement {
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Breadcrumb = context.component("ui.breadcrumb");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const href = entryHref(entry);
-  const actions = href ? (
-    <Button href={href} className="shrink-0" data-testid="open-records">
-      {t("open-records")}
-    </Button>
-  ) : undefined;
-  const hasBreadcrumb = context.hasReactComponent?.("ui.breadcrumb") === true;
+  const actions = TypeActions({ context, entry });
   const backHref = catalogTypeLocation(context.pages, entry.listOp)?.areaHref ?? hashHref("catalog");
-  const crumbs = hasBreadcrumb
-    ? { breadcrumbs: <Breadcrumb items={[{ label: t("title"), href: backHref }, { label: entry.label }]} /> }
-    : {};
+  const trailItems = [{ label: t("title"), href: backHref }, { label: entry.label }];
+  if (context.hasReactComponent?.("ui.record-header") === true) {
+    const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
+    return (
+      <RecordHeader
+        title={entry.label}
+        titleStyle="sans"
+        className="!mb-0"
+        trail={trailItems}
+        {...(actions ? { actions } : {})}
+      />
+    );
+  }
+  const trail = TypeTrail({ context, items: trailItems });
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <Header title={entry.label} titleStyle="sans" className="!mb-0" {...crumbs} {...(actions ? { actions } : {})} />
+    <Header
+      title={entry.label}
+      titleStyle="sans"
+      className="!mb-0"
+      {...(trail !== undefined ? { breadcrumbs: trail } : {})}
+      {...(actions ? { actions } : {})}
+    />
   );
 }
 

@@ -7,12 +7,27 @@ import { resolveServerUrl } from "./start-flow.ts";
 type Adapter = "cli" | "mcp";
 const originFor = (explicit?: string, saved?: string) =>
   serverOrigin(explicit ?? process.env.MADARCH_API_URL ?? saved ?? resolveServerUrl(process.env));
-async function target(explicit?: string, adapter: Adapter = "cli") {
-  const profile = await readProfile(adapter);
+async function loadProfile(adapter: Adapter, ignoreInvalid: boolean) {
+  try {
+    return await readProfile(adapter);
+  } catch (error) {
+    if (!ignoreInvalid) throw error;
+    return undefined;
+  }
+}
+async function target(explicit?: string, adapter: Adapter = "cli", ignoreInvalid = false) {
+  const profile = await loadProfile(adapter, ignoreInvalid);
   const origin = originFor(explicit, profile?.origin);
   const previousToken = profile?.origin === origin ? profile.token : undefined;
   const token = profile && Date.parse(profile.expiresAt) > Date.now() ? previousToken : undefined;
   return { origin, token, previousToken };
+}
+function pairBody(previousToken?: string, name?: string) {
+  const body: Record<string, string> = {};
+  if (previousToken) body.previousToken = previousToken;
+  const trimmed = name?.trim();
+  if (trimmed) body.name = trimmed;
+  return body;
 }
 
 const post = (body: unknown) => ({
@@ -27,12 +42,12 @@ async function fetchApi(origin: string, path: string, init?: RequestInit) {
     throw new Error("Cannot reach the madarch server");
   }
 }
-async function connect(explicit?: string, adapter: Adapter = "cli") {
-  const { origin, previousToken } = await target(explicit, adapter);
+async function connect(explicit?: string, adapter: Adapter = "cli", name?: string) {
+  const { origin, previousToken } = await target(explicit, adapter, true);
   const started = await fetchApi(
     origin,
     adapter === "mcp" ? "/api/pairing/mcp/requests" : "/api/pairing/requests",
-    post(previousToken ? { previousToken } : {}),
+    post(pairBody(previousToken, name)),
   );
   if (!started.ok)
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");

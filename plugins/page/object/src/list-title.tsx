@@ -11,6 +11,7 @@ import {
   type UiObjectBinding,
   type UiObjectModel,
   type UiPageHeaderProps,
+  type UiRecordHeaderProps,
   type UiTabsProps,
 } from "@madarch/contract-ui";
 import { ObjectEditPanel, type ObjectEditActions } from "./edit-actions.tsx";
@@ -119,6 +120,21 @@ interface ListWorkspaceProps extends ListTitleProps {
   readonly onCreated?: () => void;
 }
 
+function listBadge(context: UiComponentContext, total: number | undefined): ReactElement | undefined {
+  if (total === undefined) return undefined;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return <Badge variant="neutral">{String(total)}</Badge>;
+}
+
+function listTabs(context: UiComponentContext, model: UiObjectModel, catalog: CatalogLocation): ReactElement {
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  const items = [
+    { id: "records", label: t("records") },
+    ...(catalog ? [{ id: "type", label: t("about-type"), href: catalog.typeHref }] : []),
+  ];
+  return <Tabs label={model.title} activeId="records" items={items} />;
+}
+
 function ListHeader({
   context,
   model,
@@ -129,30 +145,33 @@ function ListHeader({
   readonly catalog: CatalogLocation;
   readonly area: string;
 }) {
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const Breadcrumb = context.component("ui.breadcrumb");
   const crumbs = [
     { label: t("home"), href: "#" },
     { label: area, ...(catalog ? { href: catalog.areaHref } : {}) },
   ];
+  const badge = listBadge(context, total);
+  const actions = listTabs(context, model, catalog);
+  if (context.hasReactComponent?.("ui.record-header") === true) {
+    const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
+    return (
+      <RecordHeader
+        title={model.title}
+        className="mb-0"
+        trail={crumbs}
+        {...(badge ? { badge } : {})}
+        actions={actions}
+      />
+    );
+  }
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const Breadcrumb = context.component("ui.breadcrumb");
   return (
     <Header
       title={model.title}
       className="mb-0"
       breadcrumbs={<Breadcrumb items={crumbs} />}
-      {...(total === undefined ? {} : { badge: <Badge variant="neutral">{String(total)}</Badge> })}
-      actions={
-        <Tabs
-          label={model.title}
-          activeId="records"
-          items={[
-            { id: "records", label: t("records") },
-            ...(catalog ? [{ id: "type", label: t("about-type"), href: catalog.typeHref }] : []),
-          ]}
-        />
-      }
+      {...(badge ? { badge } : {})}
+      actions={actions}
     />
   );
 }

@@ -60,6 +60,12 @@
     "@madarch/plugin-ui-form": "workspace:*",
     "@madarch/plugin-ui-choice-menu": "workspace:*",
     "@madarch/plugin-ui-copy-key": "workspace:*",
+    "@madarch/plugin-ui-action-binding": "workspace:*",
+    "@madarch/plugin-ui-criteria-list": "workspace:*",
+    "@madarch/plugin-ui-field-heading": "workspace:*",
+    "@madarch/plugin-ui-record-header": "workspace:*",
+    "@madarch/plugin-ui-record-summary": "workspace:*",
+    "@madarch/plugin-ui-record-trail": "workspace:*",
     "@madarch/plugin-ui-dropdown-menu": "workspace:*",
     "@madarch/plugin-ui-tooltip": "workspace:*",
     "@madarch/plugin-ui-navigation": "workspace:*",
@@ -199,6 +205,14 @@
     "@madarch/plugin-ui-metadata-line": "workspace:*",
     "@madarch/plugin-ui-syntax-token": "workspace:*",
     "@madarch/plugin-ui-technical-text": "workspace:*",
-    "@madarch/plugin-ui-code-frame": "workspace:*"
+    "@madarch/plugin-ui-code-frame": "workspace:*",
+    "@madarch/plugin-ui-checkbox": "workspace:*",
+    "@madarch/plugin-ui-choice-card": "workspace:*",
+    "@madarch/plugin-ui-date-time-field": "workspace:*",
+    "@madarch/plugin-ui-date-time-panel": "workspace:*",
+    "@madarch/plugin-ui-radio-group": "workspace:*",
+    "@madarch/plugin-ui-segmented-bar": "workspace:*",
+    "@madarch/plugin-ui-segmented-choice": "workspace:*",
+    "@madarch/plugin-ui-toggle": "workspace:*"
   }
 }

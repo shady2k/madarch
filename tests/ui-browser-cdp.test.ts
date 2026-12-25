@@ -109,6 +109,21 @@ function serverEnv(
   return env;
 }
 
+function ownerSession(url: string): () => Promise<string> {
+  let session: string | undefined;
+  return async () => {
+    if (session !== undefined) return session;
+    const login = await fetch(`${url}/api/auth/local`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: url },
+      body: "{}",
+    });
+    const cookie = login.headers.get("set-cookie")?.split(";")[0];
+    if (login.status !== 204 || !cookie) throw new Error(`owner login failed: ${String(login.status)}`);
+    session = cookie;
+    return session;
+  };
+}
 export async function startBrowserServer(
   pgUrl?: string,
   extraEnv?: Readonly<Record<string, string>>,
@@ -121,12 +136,18 @@ export async function startBrowserServer(
     stdio: ["ignore", "pipe", "pipe"],
   });
   await waitForHealth(url, Date.now() + 25_000);
+  const cookie = ownerSession(url);
   return {
     url,
     async invoke(operation, input) {
       const res = await fetch(`${url}/api/operations/invoke?name=${encodeURIComponent(operation)}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
+        headers: {
+          "content-type": "application/json",
+          origin: url,
+          cookie: await cookie(),
+          "x-madarch-request": "invoke",
+        },
         body: JSON.stringify(input),
       });
       if (!res.ok) throw new Error(`invoke ${operation} failed: ${String(res.status)}`);

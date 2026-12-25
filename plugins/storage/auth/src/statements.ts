@@ -41,12 +41,15 @@ const TOKEN = `INSERT INTO auth_delegated_tokens(secret_hash, principal_id, work
 const EXPIRY = `COALESCE($7::timestamptz, clock_timestamp() + interval '30 days')`;
 export const ISSUE = `${TOKEN} VALUES ($1,$2,$3,$4,$5,$6,${EXPIRY}) RETURNING id`;
 export const LIST = `SELECT id, principal_id AS "principalId", workspace_id AS "workspaceId", name, actions, types,
-  created_at AS "createdAt", expires_at AS "expiresAt", last_used_at AS "lastUsedAt", revoked_at AS "revokedAt"
+  created_at AS "createdAt", expires_at AS "expiresAt", last_used_at AS "lastUsedAt", revoked_at AS "revokedAt",
+  adapter, agent_id AS "agentId"
   FROM auth_delegated_tokens WHERE workspace_id = $1 ORDER BY created_at, id`;
 export const REVOKE = `UPDATE auth_delegated_tokens SET revoked_at = clock_timestamp()
   WHERE workspace_id = $1 AND (id::text = $2 OR agent_id::text = $2) AND revoked_at IS NULL RETURNING id`;
 export const PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at)
   VALUES ($1,$2,clock_timestamp() + interval '5 minutes') RETURNING expires_at`;
+export const PAIR_NAME = `SELECT name FROM auth_pairing_requests
+  WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp()`;
 const OPEN = `WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp() RETURNING code_hash`;
 export const APPROVE = `UPDATE auth_pairing_requests SET decision = 'approved', principal_id = $2, workspace_id = $3,
   name = $4, actions = $5, types = $6, token_expires_at = ${EXPIRY} ${OPEN}`;
@@ -56,8 +59,8 @@ export const AGENT_DDL = [
   `ALTER TABLE auth_delegated_tokens ADD COLUMN adapter text, ADD COLUMN agent_id uuid`,
   `CREATE UNIQUE INDEX auth_active_agent ON auth_delegated_tokens(agent_id) WHERE revoked_at IS NULL`,
 ];
-export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash)
-  VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4) RETURNING expires_at`;
+export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash, name)
+  VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4,$5) RETURNING expires_at`;
 export const CLAIM = `WITH used AS (UPDATE auth_pairing_requests p SET retrieved_at = clock_timestamp()
   WHERE claim_hash = $1 AND decision = 'approved' AND retrieved_at IS NULL
   AND expires_at > clock_timestamp() AND token_expires_at > clock_timestamp()

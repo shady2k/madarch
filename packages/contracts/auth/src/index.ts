@@ -20,7 +20,7 @@ export type AuthGrant = Readonly<
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
-export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string }>;
+export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string; name?: string }>;
 type Pairing = Readonly<{ code: string; claim: string; expiresAt: string }>;
 type Token = Omit<Delegation, "expiresAt"> & {
   readonly id: string;
@@ -28,6 +28,8 @@ type Token = Omit<Delegation, "expiresAt"> & {
   readonly expiresAt: string;
   readonly lastUsedAt: string | null;
   readonly revokedAt: string | null;
+  readonly adapter?: "cli" | "mcp" | "oauth";
+  readonly agentId?: string;
 };
 export type OAuthClientInput = Readonly<{ name: string; redirectUris: readonly string[] }>;
 export type OAuthClient = OAuthClientInput & Readonly<{ id: string; createdAt: string }>;
@@ -70,6 +72,7 @@ export interface Auth {
   listTokens(workspaceId: string, signal: AbortSignal): Promise<readonly Token[]>;
   revokeToken(workspaceId: string, id: string, signal: AbortSignal): Promise<boolean>;
   createPairing(signal: AbortSignal, agent?: AgentPairing): Promise<Pairing>;
+  pairingHint?(code: string, signal: AbortSignal): Promise<string | undefined>;
   approvePairing(code: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(code: string, principalId: string, signal: AbortSignal): Promise<boolean>;
   claimPairing(claim: string, signal: AbortSignal, workspaceId?: string): Promise<Issued | undefined>;
@@ -96,6 +99,7 @@ export interface AuthStore {
   listTokens: Auth["listTokens"];
   revokeToken: Auth["revokeToken"];
   createPairing(codeHash: string, claimHash: string, signal: AbortSignal, agent?: AgentPairing): Promise<string>;
+  pairingName?(codeHash: string, signal: AbortSignal): Promise<string | undefined>;
   approvePairing(hash: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(hash: string, principalId: string, signal: AbortSignal): Promise<boolean>;
   claimPairing(

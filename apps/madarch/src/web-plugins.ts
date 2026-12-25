@@ -51,7 +51,21 @@ import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plu
 import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
 import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugin-ui-workspace-navigation";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
+import { createCheckbox, checkboxUi } from "@madarch/plugin-ui-checkbox";
+import { createChoiceCard, choiceCardUi } from "@madarch/plugin-ui-choice-card";
+import { createDateTimeField, dateTimeFieldUi } from "@madarch/plugin-ui-date-time-field";
+import { createDateTimePanel, dateTimePanelUi } from "@madarch/plugin-ui-date-time-panel";
+import { createRadioGroup, radioGroupUi } from "@madarch/plugin-ui-radio-group";
+import { createSegmentedBar, segmentedBarUi } from "@madarch/plugin-ui-segmented-bar";
+import { createSegmentedChoice, segmentedChoiceUi } from "@madarch/plugin-ui-segmented-choice";
+import { createToggle, toggleUi } from "@madarch/plugin-ui-toggle";
 import { createCopyKey, copyKeyUi } from "@madarch/plugin-ui-copy-key";
+import { createActionBinding, actionBindingUi } from "@madarch/plugin-ui-action-binding";
+import { createCriteriaList, criteriaListUi } from "@madarch/plugin-ui-criteria-list";
+import { createFieldHeading, fieldHeadingUi } from "@madarch/plugin-ui-field-heading";
+import { createRecordHeader, recordHeaderUi } from "@madarch/plugin-ui-record-header";
+import { createRecordSummary, recordSummaryUi } from "@madarch/plugin-ui-record-summary";
+import { createRecordTrail, recordTrailUi } from "@madarch/plugin-ui-record-trail";
 import { createDropdownMenu, dropdownMenuUi } from "@madarch/plugin-ui-dropdown-menu";
 import { createTooltip, tooltipUi } from "@madarch/plugin-ui-tooltip";
 import { createNavigation, navigationUi } from "@madarch/plugin-ui-navigation";
@@ -157,8 +171,22 @@ const UI_ENTRIES = [
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
   [copyKeyUi, createCopyKey],
+  [actionBindingUi, createActionBinding],
+  [criteriaListUi, createCriteriaList],
+  [fieldHeadingUi, createFieldHeading],
+  [recordHeaderUi, createRecordHeader],
+  [recordSummaryUi, createRecordSummary],
+  [recordTrailUi, createRecordTrail],
   [dropdownMenuUi, createDropdownMenu],
   [tooltipUi, createTooltip],
+  [checkboxUi, createCheckbox],
+  [choiceCardUi, createChoiceCard],
+  [radioGroupUi, createRadioGroup],
+  [segmentedChoiceUi, createSegmentedChoice],
+  [toggleUi, createToggle],
+  [dateTimeFieldUi, createDateTimeField],
+  [dateTimePanelUi, createDateTimePanel],
+  [segmentedBarUi, createSegmentedBar],
   [navigationUi, createNavigation],
   [pluginDirectoryUi, createPluginDirectory],
   [pluginSwitchUi, createPluginSwitch],
@@ -237,6 +265,12 @@ const UI_IDS = new Map<string, string>([
     formUi,
     choiceMenuUi,
     copyKeyUi,
+    actionBindingUi,
+    criteriaListUi,
+    fieldHeadingUi,
+    recordHeaderUi,
+    recordSummaryUi,
+    recordTrailUi,
     dropdownMenuUi,
     tooltipUi,
     navigationUi,

@@ -1,0 +1,23 @@
+{
+  "name": "@madarch/plugin-ui-segmented-choice",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "@radix-ui/react-toggle-group": "1.2.1",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-segmented-choice",
+    "provides": [
+      {
+        "name": "ui.segmented-choice",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

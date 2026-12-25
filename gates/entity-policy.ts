@@ -128,7 +128,7 @@ export function startPluginSpecs(api: string, ui: string, co: string) {
 }
 
 const COMPOSITE_UI_NAMES =
-  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-description view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker confirmation-panel page-loading stack text typography inline-content metadata-line syntax-token technical-text code-frame".split(
+  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations server-folder-picker action-binding criteria-list field-heading record-header record-summary record-trail view-description confirmation-panel page-loading stack text typography inline-content metadata-line syntax-token technical-text code-frame".split(
     " ",
   );
 const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c.toUpperCase());
@@ -198,12 +198,52 @@ const inlineContentSpec = (ui: string, react: { react: string }) =>
     { marked: "16.4.1", ...react },
   ] as const;
 
-export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
+function choiceFormSpecs(ui: string) {
   const react = { react: "19.3.0" };
-  const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
-  const menu = { "@radix-ui/react-dropdown-menu": "2.1.25", ...react };
-  const tip = { "@radix-ui/react-tooltip": "1.2.16", ...react };
+  const chk = { "@radix-ui/react-checkbox": "1.4.1", ...react };
+  const radio = { "@radix-ui/react-radio-group": "1.5.1", ...react };
+  const tog = { "@radix-ui/react-toggle": "1.2.1", ...react };
+  const seg = { "@radix-ui/react-toggle-group": "1.2.1", ...react };
   return [
+    ["plugins/ui/checkbox", "@madarch/plugin-ui-checkbox", "createCheckbox,checkboxUi", ui, chk],
+    ["plugins/ui/choice-card", "@madarch/plugin-ui-choice-card", "createChoiceCard,choiceCardUi", ui, react],
+    ["plugins/ui/radio-group", "@madarch/plugin-ui-radio-group", "createRadioGroup,radioGroupUi", ui, radio],
+    [
+      "plugins/ui/segmented-choice",
+      "@madarch/plugin-ui-segmented-choice",
+      "createSegmentedChoice,segmentedChoiceUi",
+      ui,
+      seg,
+    ],
+    ["plugins/ui/toggle", "@madarch/plugin-ui-toggle", "createToggle,toggleUi", ui, tog],
+  ] as const;
+}
+
+function dateTimeSpecs(ui: string) {
+  const react = { react: "19.3.0" };
+  const panel = { "react-day-picker": "10.0.3", ...react };
+  const i18n = `${ui},packages/contracts/i18n`;
+  return [
+    [
+      "plugins/ui/date-time-field",
+      "@madarch/plugin-ui-date-time-field",
+      "createDateTimeField,dateTimeFieldUi",
+      i18n,
+      react,
+    ],
+    [
+      "plugins/ui/date-time-panel",
+      "@madarch/plugin-ui-date-time-panel",
+      "createDateTimePanel,dateTimePanelUi",
+      i18n,
+      panel,
+    ],
+    ["plugins/ui/segmented-bar", "@madarch/plugin-ui-segmented-bar", "createSegmentedBar,segmentedBarUi", i18n, react],
+  ] as const;
+}
+
+const uiNavigationSpecs = (ui: string, react: { react: string }) =>
+  [
     ["plugins/nav/sidebar", "@madarch/plugin-sidebar", "createSidebar,sidebarUi", ui, react],
     ["plugins/ui/space-switcher", "@madarch/plugin-space-switcher", "createSpaceSwitcher,spaceSwitcherUi", ui, react],
     ["plugins/ui/search", "@madarch/plugin-search", "createSearch,searchUi", ui, react],
@@ -216,11 +256,22 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
       react,
     ],
     ["plugins/ui/navigation", "@madarch/plugin-ui-navigation", "createNavigation,navigationUi", ui, react],
+  ] as const;
+
+export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
+  const react = { react: "19.3.0" };
+  const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
+  const menu = { "@radix-ui/react-dropdown-menu": "2.1.25", ...react };
+  const tip = { "@radix-ui/react-tooltip": "1.2.16", ...react };
+  return [
+    ...uiNavigationSpecs(ui, react),
     ["plugins/ui/icon", "@madarch/plugin-ui-icon", "createIcon,iconUi", ui, { "lucide-react": "1.55.0", ...react }],
     ["plugins/ui/sheet", "@madarch/plugin-ui-sheet", "createSheet,sheetUi", ui, dlg],
     ["plugins/ui/choice-menu", "@madarch/plugin-ui-choice-menu", "createChoiceMenu,choiceMenuUi", ui, menu],
     ["plugins/ui/dropdown-menu", "@madarch/plugin-ui-dropdown-menu", "createDropdownMenu,dropdownMenuUi", ui, menu],
     ["plugins/ui/tooltip", "@madarch/plugin-ui-tooltip", "createTooltip,tooltipUi", ui, tip],
+    ...choiceFormSpecs(ui),
+    ...dateTimeSpecs(ui),
     ["plugins/ui/dialog", "@madarch/plugin-ui-dialog", "createDialog,dialogUi", ui, dlg],
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
     ...PAGE_SPECS(ui, cob, co, react),
@@ -235,7 +286,7 @@ export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/copy-key,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/page-loading,plugins/ui/confirmation-panel,plugins/ui/offline-action,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/navigation,plugins/ui/reader-role-switcher,plugins/ui/stack,plugins/ui/text,plugins/ui/typography,plugins/ui/inline-content,plugins/ui/metadata-line,plugins/ui/syntax-token,plugins/ui/technical-text,plugins/ui/code-frame";
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/copy-key,plugins/ui/dropdown-menu,plugins/ui/tooltip,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/page-loading,plugins/ui/confirmation-panel,plugins/ui/offline-action,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-description,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/server-folder-picker,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/navigation,plugins/ui/reader-role-switcher,plugins/ui/stack,plugins/ui/text,plugins/ui/typography,plugins/ui/inline-content,plugins/ui/metadata-line,plugins/ui/syntax-token,plugins/ui/technical-text,plugins/ui/code-frame,plugins/ui/checkbox,plugins/ui/choice-card,plugins/ui/date-time-field,plugins/ui/date-time-panel,plugins/ui/radio-group,plugins/ui/segmented-bar,plugins/ui/segmented-choice,plugins/ui/toggle,plugins/ui/action-binding,plugins/ui/criteria-list,plugins/ui/field-heading,plugins/ui/record-header,plugins/ui/record-summary,plugins/ui/record-trail";
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",
   "plugins/renderer/archify",
