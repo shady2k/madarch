@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 84,
+    "repoPlugins": 99,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@0d3f59031 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5524 charts + ALX-5521 collection primitives (6) + ALX-5525 page templates (6)",
-    "manifestEntries": 64,
+    "comparisonRef": "origin/main@b9383a098 + аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3 + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5524 charts + ALX-5521 collection primitives (6) + ALX-5527 reading workspace (4 plugins) + ALX-5526 Wave 3 workspaces/progress (11 plugins) + ALX-5525 page templates (6)",
+    "manifestEntries": 79,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -48,7 +48,9 @@
       "Updated by ALX-5520: record primitives ActionBinding, CriteriaList, FieldHeading, RecordHeader, RecordSummary, RecordTrail synced; repoPlugins 72, manifestEntries 52.",
       "Updated by ALX-5524: Chart Bar synced (cp5bd5a4zj r2, manifest synced); Activity Calendar, Fact Chart, Chart Calendar/Heatmap/Sparkline/Stacked Bar/Sunburst/Treemap/Progress are mapped_subpart in `ui.charts` (+ `plugins/renderer/charts`).",
       "Updated by ALX-5521: collection primitives CollectionTools, EntityRow, CollectionEntry, CollectionActions, CollectionMessage, RecordPicker synced; repoPlugins 78, manifestEntries 58.",
-      "Updated by ALX-5525: page templates CollectionPage, EntityPage, EntityWorkspace, TypeDefinition, SchemaView, TypeCatalog synced; repoPlugins 84, manifestEntries 64."
+      "Updated by ALX-5527: ReadingRoute (cvgatewfec r1), ReadingPage (cg6ade52lk r1), ReadingWorkspace (cvbneke4op r14) and CollectionProjection (cfvfx0w69d r3) synced as plugins/ui/{reading-route,reading-page,reading-workspace,collection-projection}; page/home ActivityCollection uses ui.collection-projection; repoPlugins 76, manifestEntries 56. FrameJump is a Doop player helper and is intentionally not ported.",
+      "Updated by ALX-5526: Wave 3 components WorkspaceSettings, AutomationWorkspace, EventFeed, WorkView, WorkCollection, ProgressSummary, ProgressBreakdown, StageItem, StageList, RecordInspector, DetailInspector synced to plugins/ui packages; merged with origin/main (ALX-5521/ALX-5527); repoPlugins 93, manifestEntries 73.",
+      "Updated by ALX-5525: page templates CollectionPage, EntityPage, EntityWorkspace, TypeDefinition, SchemaView, TypeCatalog synced; merged with origin/main (ALX-5521/ALX-5527/ALX-5526); repoPlugins 99, manifestEntries 79."
     ]
   },
   "statuses": {
@@ -63,14 +65,14 @@
   "statusCounts": {
     "components": {
       "mapped_subpart": 37,
-      "synced_1to1": 75,
-      "missing": 22,
+      "synced_1to1": 90,
+      "missing": 7,
       "drift": 2,
       "in_progress": 2,
       "blocked_doop_regression": 2
     },
     "plugins": {
-      "synced_1to1": 73,
+      "synced_1to1": 88,
       "in_progress": 2,
       "mapped_subpart": 2,
       "local_only": 4,
@@ -78,12 +80,14 @@
       "drift": 2
     },
     "totalComponents": 140,
-    "totalPlugins": 84
+    "totalPlugins": 99
   },
   "waves": {
     "preflight": {
       "description": "One live component added after the 22.12 snapshot is not identifiable without authenticated Doop pull. Identify it and place into the matching wave before relying on 140/140 coverage.",
-      "entries": ["(unidentified live component)"]
+      "entries": [
+        "(unidentified live component)"
+      ]
     },
     "wave1": {
       "title": "Живые экраны приёмки и общие интерактивы",
@@ -108,56 +112,90 @@
         "Search Results",
         "Tooltip"
       ],
-      "order": ["W1-1", "W1-2", "W1-3", "W1-4", "W1-5", "W1-6", "W1-7", "W1-8"],
+      "order": [
+        "W1-1",
+        "W1-2",
+        "W1-3",
+        "W1-4",
+        "W1-5",
+        "W1-6",
+        "W1-7",
+        "W1-8"
+      ],
       "dependencies": "W1-1..W1-6 независимы; W1-7 после W1-1 и W1-6; W1-8 после W1-6 и W1-7. Опирается на synced ui.collection-view/ui.view-*/ui.button/ui.card/ui.dialog.",
       "tasks": [
         {
           "id": "W1-1",
           "title": "Выровнять drift EntityHeading в ui.page-header",
-          "covers": ["EntityHeading"],
+          "covers": [
+            "EntityHeading"
+          ],
           "dependsOn": [],
           "outcome": "ui.page-header соответствует Doop EntityHeading (c9m2xucyii r2, manifest synced); page/object TitleRegion передаёт breadcrumbs/titleControl/actions/metadata через слоты ui.page-header без ручной разметки."
         },
         {
           "id": "W1-2",
           "title": "Выровнять drift Provenance Chip в ui.provenance-badge",
-          "covers": ["Provenance Chip"],
+          "covers": [
+            "Provenance Chip"
+          ],
           "dependsOn": [],
           "outcome": "ui.provenance-badge совпадает с Doop Provenance Chip (cki7jq3jhz r2); glossary-tooltip сохраняется до появления общего ui.tooltip."
         },
         {
           "id": "W1-3",
           "title": "Выровнять drift Search Results в ui.search",
-          "covers": ["Search Results"],
+          "covers": [
+            "Search Results"
+          ],
           "dependsOn": [],
           "outcome": "HitGroup/HitRow/SearchResultLink соответствуют Doop Search Results (cc6fss64lx r4); manifest перевести из draft в synced после проверки."
         },
         {
           "id": "W1-4",
           "title": "Добавить общие интерактивы ui.tooltip и ui.dropdown-menu",
-          "covers": ["Tooltip", "Dropdown Menu"],
+          "covers": [
+            "Tooltip",
+            "Dropdown Menu"
+          ],
           "dependsOn": [],
           "outcome": "Новые UI Kit-плагины на Radix (уже используется в choice-menu); provenance-badge и меню страниц переходят на них."
         },
         {
           "id": "W1-5",
           "title": "Добавить ui.confirmation-panel, ui.page-loading и ui.offline-action",
-          "covers": ["Confirmation Panel", "Page Loading", "Offline Action"],
+          "covers": [
+            "Confirmation Panel",
+            "Page Loading",
+            "Offline Action"
+          ],
           "dependsOn": [],
           "outcome": "Общие feedback-компоненты поверх synced ui.dialog/ui.alert/ui.skeleton; inline confirm в page/automations заменяется."
         },
         {
           "id": "W1-6",
           "title": "Вынести CopyKey в UI Kit и подключить в page/object",
-          "covers": ["CopyKey"],
+          "covers": [
+            "CopyKey"
+          ],
           "dependsOn": [],
           "outcome": "Done (ALX-5517): новый `ui.copy-key` (`@madarch/plugin-ui-copy-key`, manifest synced ctu5el6zts r2); `plugins/page/object/src/key-copy.tsx` (`KeyCopyButton`/`HeaderKeyControl`) переводится на него."
         },
         {
           "id": "W1-7",
           "title": "Добавить примитивы записи (FieldHeading, RecordTrail, RecordHeader, RecordSummary, CriteriaList, ActionBinding)",
-          "covers": ["FieldHeading", "RecordTrail", "RecordHeader", "RecordSummary", "CriteriaList", "ActionBinding"],
-          "dependsOn": ["W1-1", "W1-6"],
+          "covers": [
+            "FieldHeading",
+            "RecordTrail",
+            "RecordHeader",
+            "RecordSummary",
+            "CriteriaList",
+            "ActionBinding"
+          ],
+          "dependsOn": [
+            "W1-1",
+            "W1-6"
+          ],
           "outcome": "page/object и page/catalog собирают заголовок, путь, свойства и критерии только через UI Kit; ручные TitleRegion/PropertiesRegion-обвязки уходят."
         },
         {
@@ -171,7 +209,10 @@
             "CollectionMessage",
             "RecordPicker"
           ],
-          "dependsOn": ["W1-6", "W1-7"],
+          "dependsOn": [
+            "W1-6",
+            "W1-7"
+          ],
           "outcome": "Done (ALX-5521): synced `ui.collection-tools`, `ui.entity-row`, `ui.collection-entry`, `ui.collection-actions`, `ui.collection-message`, `ui.record-picker`; page/catalog использует CollectionTools/CollectionMessage/CollectionActions, collection-view — EntityRow/CollectionMessage/CollectionActions, page/object relation-add — RecordPicker; опирается на synced ui.collection-view/ui.view-*."
         }
       ]
@@ -226,7 +267,9 @@
     {
       "directory": "action-binding",
       "package": "@madarch/plugin-ui-action-binding",
-      "componentIds": ["ui.action-binding"],
+      "componentIds": [
+        "ui.action-binding"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5520",
@@ -235,16 +278,31 @@
     {
       "directory": "alert",
       "package": "@madarch/plugin-ui-alert",
-      "componentIds": ["ui.alert"],
+      "componentIds": [
+        "ui.alert"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Alert (cfb0gudotd r2), manifest synced."
     },
     {
+      "directory": "automation-workspace",
+      "package": "@madarch/plugin-ui-automation-workspace",
+      "componentIds": [
+        "ui.automation-workspace"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop AutomationWorkspace (c4mo4wfyuz r5), manifest synced (ALX-5526); `ui.automation-workspace` используется в `plugins/page/automations/src/browser.tsx` (`AutomationList`); шапка, вкладки, действия и уведомления рабочего пространства."
+    },
+    {
       "directory": "badge",
       "package": "@madarch/plugin-ui-badge",
-      "componentIds": ["ui.badge"],
+      "componentIds": [
+        "ui.badge"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -253,7 +311,9 @@
     {
       "directory": "breadcrumb",
       "package": "@madarch/plugin-ui-breadcrumb",
-      "componentIds": ["ui.breadcrumb"],
+      "componentIds": [
+        "ui.breadcrumb"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -262,7 +322,9 @@
     {
       "directory": "button",
       "package": "@madarch/plugin-ui-button",
-      "componentIds": ["ui.button"],
+      "componentIds": [
+        "ui.button"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -271,7 +333,9 @@
     {
       "directory": "card",
       "package": "@madarch/plugin-ui-card",
-      "componentIds": ["ui.card"],
+      "componentIds": [
+        "ui.card"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -280,7 +344,9 @@
     {
       "directory": "charts",
       "package": "@madarch/plugin-ui-charts",
-      "componentIds": ["ui.charts"],
+      "componentIds": [
+        "ui.charts"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -289,7 +355,9 @@
     {
       "directory": "checkbox",
       "package": "@madarch/plugin-ui-checkbox",
-      "componentIds": ["ui.checkbox"],
+      "componentIds": [
+        "ui.checkbox"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -298,7 +366,9 @@
     {
       "directory": "choice-card",
       "package": "@madarch/plugin-ui-choice-card",
-      "componentIds": ["ui.choice-card"],
+      "componentIds": [
+        "ui.choice-card"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -307,7 +377,9 @@
     {
       "directory": "choice-menu",
       "package": "@madarch/plugin-ui-choice-menu",
-      "componentIds": ["ui.choice-menu"],
+      "componentIds": [
+        "ui.choice-menu"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -316,7 +388,9 @@
     {
       "directory": "code-frame",
       "package": "@madarch/plugin-ui-code-frame",
-      "componentIds": ["ui.code-frame"],
+      "componentIds": [
+        "ui.code-frame"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
@@ -325,7 +399,9 @@
     {
       "directory": "collection-actions",
       "package": "@madarch/plugin-ui-collection-actions",
-      "componentIds": ["ui.collection-actions"],
+      "componentIds": [
+        "ui.collection-actions"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5521",
@@ -334,7 +410,9 @@
     {
       "directory": "collection-entry",
       "package": "@madarch/plugin-ui-collection-entry",
-      "componentIds": ["ui.collection-entry"],
+      "componentIds": [
+        "ui.collection-entry"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5521",
@@ -343,7 +421,9 @@
     {
       "directory": "collection-message",
       "package": "@madarch/plugin-ui-collection-message",
-      "componentIds": ["ui.collection-message"],
+      "componentIds": [
+        "ui.collection-message"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5521",
@@ -352,16 +432,31 @@
     {
       "directory": "collection-page",
       "package": "@madarch/plugin-ui-collection-page",
-      "componentIds": ["ui.collection-page"],
+      "componentIds": [
+        "ui.collection-page"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5525",
       "notes": "Doop CollectionPage (czkiq6dsij r3), manifest synced (ALX-5525); Общий шаблон коллекции: заголовок, панель инструментов, навигация по областям и записи; `plugins/page/catalog/src/browser.tsx` собирает страницу каталога через `ui.collection-page`, а `ui.type-catalog` — слой записей."
     },
     {
+      "directory": "collection-projection",
+      "package": "@madarch/plugin-ui-collection-projection",
+      "componentIds": [
+        "ui.collection-projection"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop CollectionProjection (cfvfx0w69d r3), manifest synced; ui.collection-projection связывает выборку с ui.collection-view, передаёт поля/маршруты; ActivityCollection в plugins/page/home переведён на него."
+    },
+    {
       "directory": "collection-tools",
       "package": "@madarch/plugin-ui-collection-tools",
-      "componentIds": ["ui.collection-tools"],
+      "componentIds": [
+        "ui.collection-tools"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5521",
@@ -370,7 +465,9 @@
     {
       "directory": "collection-view",
       "package": "@madarch/plugin-ui-collection-view",
-      "componentIds": ["ui.collection-view"],
+      "componentIds": [
+        "ui.collection-view"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -379,7 +476,9 @@
     {
       "directory": "component-inspector",
       "package": "@madarch/plugin-ui-component-inspector",
-      "componentIds": ["ui.component-inspector"],
+      "componentIds": [
+        "ui.component-inspector"
+      ],
       "slot": "component",
       "status": "in_progress",
       "availability": "origin/main@57c742a6b",
@@ -388,7 +487,9 @@
     {
       "directory": "copy-key",
       "package": "@madarch/plugin-ui-copy-key",
-      "componentIds": ["ui.copy-key"],
+      "componentIds": [
+        "ui.copy-key"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5517",
@@ -397,7 +498,9 @@
     {
       "directory": "criteria-list",
       "package": "@madarch/plugin-ui-criteria-list",
-      "componentIds": ["ui.criteria-list"],
+      "componentIds": [
+        "ui.criteria-list"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5520",
@@ -406,7 +509,9 @@
     {
       "directory": "date-time-field",
       "package": "@madarch/plugin-ui-date-time-field",
-      "componentIds": ["ui.date-time-field"],
+      "componentIds": [
+        "ui.date-time-field"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -415,7 +520,9 @@
     {
       "directory": "date-time-panel",
       "package": "@madarch/plugin-ui-date-time-panel",
-      "componentIds": ["ui.date-time-panel"],
+      "componentIds": [
+        "ui.date-time-panel"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -424,7 +531,9 @@
     {
       "directory": "definition-list",
       "package": "@madarch/plugin-ui-definition-list",
-      "componentIds": ["ui.definition-list"],
+      "componentIds": [
+        "ui.definition-list"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -433,16 +542,31 @@
     {
       "directory": "dependency-view",
       "package": "@madarch/plugin-ui-dependency-view",
-      "componentIds": ["ui.dependency-view"],
+      "componentIds": [
+        "ui.dependency-view"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
       "notes": "Живой компонент после снимка; плагин есть только на origin/main (57c742a6b)."
     },
     {
+      "directory": "detail-inspector",
+      "package": "@madarch/plugin-ui-detail-inspector",
+      "componentIds": [
+        "ui.detail-inspector"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop DetailInspector (ccmyxmlsr1 r1), manifest synced (ALX-5526); `ui.detail-inspector` используется в `plugins/page/object/src/edit-actions.tsx` (`EditDialogBody`) и `plugins/page/object/src/object-edit.tsx` (`ObjectEditForm`); необязательный заголовок (внутри sheet), навигация по деталям свойства/записи и форма."
+    },
+    {
       "directory": "diagram-frame",
       "package": "@madarch/plugin-ui-diagram-frame",
-      "componentIds": ["ui.diagram-frame"],
+      "componentIds": [
+        "ui.diagram-frame"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -451,7 +575,9 @@
     {
       "directory": "dialog",
       "package": "@madarch/plugin-ui-dialog",
-      "componentIds": ["ui.dialog"],
+      "componentIds": [
+        "ui.dialog"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -460,7 +586,9 @@
     {
       "directory": "disclosure",
       "package": "@madarch/plugin-ui-disclosure",
-      "componentIds": ["ui.disclosure"],
+      "componentIds": [
+        "ui.disclosure"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -469,7 +597,9 @@
     {
       "directory": "entity-page",
       "package": "@madarch/plugin-ui-entity-page",
-      "componentIds": ["ui.entity-page"],
+      "componentIds": [
+        "ui.entity-page"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5525",
@@ -478,7 +608,9 @@
     {
       "directory": "entity-row",
       "package": "@madarch/plugin-ui-entity-row",
-      "componentIds": ["ui.entity-row"],
+      "componentIds": [
+        "ui.entity-row"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5521",
@@ -487,16 +619,31 @@
     {
       "directory": "entity-workspace",
       "package": "@madarch/plugin-ui-entity-workspace",
-      "componentIds": ["ui.entity-workspace"],
+      "componentIds": [
+        "ui.entity-workspace"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5525",
       "notes": "Doop EntityWorkspace (c3ja6cjxel r2), manifest synced (ALX-5525); Рабочее пространство записи: заголовок, вкладки и слот записей; `ui.entity-workspace` используется в `plugins/page/object/src/list-title.tsx`."
     },
     {
+      "directory": "event-feed",
+      "package": "@madarch/plugin-ui-event-feed",
+      "componentIds": [
+        "ui.event-feed"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop EventFeed (cjwuiyxdk0 r1), manifest synced (ALX-5526); `ui.event-feed` используется в `plugins/page/logs/src/events.tsx` (`EventFeedBody`); шапка, уведомления, фильтры и `ui.collection-view` ленты событий."
+    },
+    {
       "directory": "evidence-panel",
       "package": "@madarch/plugin-ui-evidence-panel",
-      "componentIds": ["ui.evidence-panel"],
+      "componentIds": [
+        "ui.evidence-panel"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -505,7 +652,9 @@
     {
       "directory": "field-heading",
       "package": "@madarch/plugin-ui-field-heading",
-      "componentIds": ["ui.field-heading"],
+      "componentIds": [
+        "ui.field-heading"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5520",
@@ -514,7 +663,9 @@
     {
       "directory": "file-card",
       "package": "@madarch/plugin-ui-file-card",
-      "componentIds": ["ui.file-card"],
+      "componentIds": [
+        "ui.file-card"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -523,7 +674,9 @@
     {
       "directory": "filter-bar",
       "package": "@madarch/plugin-ui-filter-bar",
-      "componentIds": ["ui.filter-bar"],
+      "componentIds": [
+        "ui.filter-bar"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -532,7 +685,13 @@
     {
       "directory": "form",
       "package": "@madarch/plugin-ui-form",
-      "componentIds": ["ui.form", "ui.field-label", "ui.form-actions", "ui.form-layout", "ui.form-field"],
+      "componentIds": [
+        "ui.form",
+        "ui.field-label",
+        "ui.form-actions",
+        "ui.form-layout",
+        "ui.form-field"
+      ],
       "slot": "component",
       "status": "mapped_subpart",
       "availability": "baseline",
@@ -541,7 +700,9 @@
     {
       "directory": "icon",
       "package": "@madarch/plugin-ui-icon",
-      "componentIds": ["ui.icon"],
+      "componentIds": [
+        "ui.icon"
+      ],
       "slot": "component",
       "status": "local_only",
       "availability": "baseline",
@@ -550,7 +711,9 @@
     {
       "directory": "inline-content",
       "package": "@madarch/plugin-ui-inline-content",
-      "componentIds": ["ui.inline-content"],
+      "componentIds": [
+        "ui.inline-content"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
@@ -559,7 +722,9 @@
     {
       "directory": "input",
       "package": "@madarch/plugin-ui-input",
-      "componentIds": ["ui.input"],
+      "componentIds": [
+        "ui.input"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -568,7 +733,9 @@
     {
       "directory": "language-switcher",
       "package": "@madarch/plugin-language-switcher",
-      "componentIds": ["ui.language-switcher"],
+      "componentIds": [
+        "ui.language-switcher"
+      ],
       "slot": "component",
       "status": "local_only",
       "availability": "baseline",
@@ -577,7 +744,9 @@
     {
       "directory": "log-viewer",
       "package": "@madarch/plugin-ui-log-viewer",
-      "componentIds": ["ui.log-viewer"],
+      "componentIds": [
+        "ui.log-viewer"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -586,7 +755,9 @@
     {
       "directory": "master-detail",
       "package": "@madarch/plugin-ui-master-detail",
-      "componentIds": ["ui.master-detail"],
+      "componentIds": [
+        "ui.master-detail"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -595,7 +766,9 @@
     {
       "directory": "metadata-line",
       "package": "@madarch/plugin-ui-metadata-line",
-      "componentIds": ["ui.metadata-line"],
+      "componentIds": [
+        "ui.metadata-line"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
@@ -604,7 +777,11 @@
     {
       "directory": "navigation",
       "package": "@madarch/plugin-ui-navigation",
-      "componentIds": ["ui.navigation", "ui.navigation-heading", "ui.project-navigation"],
+      "componentIds": [
+        "ui.navigation",
+        "ui.navigation-heading",
+        "ui.project-navigation"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5522",
@@ -613,7 +790,9 @@
     {
       "directory": "page-header",
       "package": "@madarch/plugin-ui-page-header",
-      "componentIds": ["ui.page-header"],
+      "componentIds": [
+        "ui.page-header"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -622,7 +801,9 @@
     {
       "directory": "plugin-directory",
       "package": "@madarch/plugin-ui-plugin-directory",
-      "componentIds": ["ui.plugin-directory"],
+      "componentIds": [
+        "ui.plugin-directory"
+      ],
       "slot": "component",
       "status": "blocked_doop_regression",
       "availability": "origin/main@57c742a6b",
@@ -631,16 +812,42 @@
     {
       "directory": "plugin-switch",
       "package": "@madarch/plugin-ui-plugin-switch",
-      "componentIds": ["ui.plugin-switch"],
+      "componentIds": [
+        "ui.plugin-switch"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
       "notes": "Живой компонент после снимка; плагин есть на origin/main (в baseline отсутствует)."
     },
     {
+      "directory": "progress-breakdown",
+      "package": "@madarch/plugin-ui-progress-breakdown",
+      "componentIds": [
+        "ui.progress-breakdown"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop ProgressBreakdown (c0abdj68d5 r1), manifest synced (ALX-5526); `ui.progress-breakdown` используется в `plugins/page/automations/src/run-progress.tsx` (`RunCounters`); сегменты счетчиков и ссылки выводятся через `ui.progress-breakdown`."
+    },
+    {
+      "directory": "progress-summary",
+      "package": "@madarch/plugin-ui-progress-summary",
+      "componentIds": [
+        "ui.progress-summary"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop ProgressSummary (coo2j7gc7o r1), manifest synced (ALX-5526); `ui.progress-summary` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`) и `plugins/entity/milestone/src/work-parts.tsx` (`TaskProgress`); `TaskProgress` передаёт прогресс в `ui.progress-summary`."
+    },
+    {
       "directory": "provenance-badge",
       "package": "@madarch/plugin-provenance-badge",
-      "componentIds": ["ui.provenance-badge"],
+      "componentIds": [
+        "ui.provenance-badge"
+      ],
       "slot": "component",
       "status": "drift",
       "availability": "baseline",
@@ -649,7 +856,9 @@
     {
       "directory": "radio-group",
       "package": "@madarch/plugin-ui-radio-group",
-      "componentIds": ["ui.radio-group"],
+      "componentIds": [
+        "ui.radio-group"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -658,25 +867,75 @@
     {
       "directory": "reading-content",
       "package": "@madarch/plugin-ui-reading-content",
-      "componentIds": ["ui.reading-content"],
+      "componentIds": [
+        "ui.reading-content"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop Reading Content (cxgvmj5irp r1), manifest synced; покрывает Table Of Contents, ReadingLayout; partial Inline Content/CodeFrame."
     },
     {
+      "directory": "reading-page",
+      "package": "@madarch/plugin-ui-reading-page",
+      "componentIds": [
+        "ui.reading-page"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop ReadingPage (cg6ade52lk r1), manifest synced; ui.reading-page собирает маршрут, заголовок, ui.reading-content и хранит состояние открытой записи через ui.navigation/ui.card."
+    },
+    {
+      "directory": "reading-route",
+      "package": "@madarch/plugin-ui-reading-route",
+      "componentIds": [
+        "ui.reading-route"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop ReadingRoute (cvgatewfec r1), manifest synced; ui.reading-route показывает навигацию к теме/записи/основанию с второй строкой контекста через ui.button/ui.badge."
+    },
+    {
+      "directory": "reading-workspace",
+      "package": "@madarch/plugin-ui-reading-workspace",
+      "componentIds": [
+        "ui.reading-workspace"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5527",
+      "notes": "Doop ReadingWorkspace (cvbneke4op r14), manifest synced; ui.reading-workspace объединяет вкладки страниц/поиска/истории, ui.input, ui.navigation, ui.reading-page и одну панель подробностей; i18n en/ru."
+    },
+    {
       "directory": "record-header",
       "package": "@madarch/plugin-ui-record-header",
-      "componentIds": ["ui.record-header"],
+      "componentIds": [
+        "ui.record-header"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5520",
       "notes": "Doop RecordHeader (ct0ke2nmmp r3), manifest synced (ALX-5520); `ui.record-header` собирает заголовок записи; используется в TitleRegion и ListHeader."
     },
     {
+      "directory": "record-inspector",
+      "package": "@madarch/plugin-ui-record-inspector",
+      "componentIds": [
+        "ui.record-inspector"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop RecordInspector (cxcxfifqw0 r1), manifest synced (ALX-5526); `ui.record-inspector` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`); заголовок, факты, прогресс и источник проверяемой записи."
+    },
+    {
       "directory": "record-picker",
       "package": "@madarch/plugin-ui-record-picker",
-      "componentIds": ["ui.record-picker"],
+      "componentIds": [
+        "ui.record-picker"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5521",
@@ -685,7 +944,9 @@
     {
       "directory": "record-summary",
       "package": "@madarch/plugin-ui-record-summary",
-      "componentIds": ["ui.record-summary"],
+      "componentIds": [
+        "ui.record-summary"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5520",
@@ -694,7 +955,9 @@
     {
       "directory": "record-trail",
       "package": "@madarch/plugin-ui-record-trail",
-      "componentIds": ["ui.record-trail"],
+      "componentIds": [
+        "ui.record-trail"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5520",
@@ -703,7 +966,9 @@
     {
       "directory": "relations",
       "package": "@madarch/plugin-ui-relations",
-      "componentIds": ["ui.relations"],
+      "componentIds": [
+        "ui.relations"
+      ],
       "slot": "component",
       "status": "mapped_subpart",
       "availability": "baseline",
@@ -712,7 +977,9 @@
     {
       "directory": "schema-view",
       "package": "@madarch/plugin-ui-schema-view",
-      "componentIds": ["ui.schema-view"],
+      "componentIds": [
+        "ui.schema-view"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5525",
@@ -721,7 +988,9 @@
     {
       "directory": "search",
       "package": "@madarch/plugin-search",
-      "componentIds": ["ui.search"],
+      "componentIds": [
+        "ui.search"
+      ],
       "slot": "component",
       "status": "drift",
       "availability": "baseline",
@@ -730,7 +999,9 @@
     {
       "directory": "segmented-bar",
       "package": "@madarch/plugin-ui-segmented-bar",
-      "componentIds": ["ui.segmented-bar"],
+      "componentIds": [
+        "ui.segmented-bar"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -739,7 +1010,9 @@
     {
       "directory": "segmented-choice",
       "package": "@madarch/plugin-ui-segmented-choice",
-      "componentIds": ["ui.segmented-choice"],
+      "componentIds": [
+        "ui.segmented-choice"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -748,7 +1021,9 @@
     {
       "directory": "sequence-view",
       "package": "@madarch/plugin-ui-sequence-view",
-      "componentIds": ["ui.sequence-view"],
+      "componentIds": [
+        "ui.sequence-view"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -757,7 +1032,9 @@
     {
       "directory": "server-folder-picker",
       "package": "@madarch/plugin-ui-server-folder-picker",
-      "componentIds": ["ui.server-folder-picker"],
+      "componentIds": [
+        "ui.server-folder-picker"
+      ],
       "slot": "component",
       "status": "in_progress",
       "availability": "ALX-5499 worktree (untracked)",
@@ -766,7 +1043,9 @@
     {
       "directory": "sheet",
       "package": "@madarch/plugin-ui-sheet",
-      "componentIds": ["ui.sheet"],
+      "componentIds": [
+        "ui.sheet"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -775,7 +1054,9 @@
     {
       "directory": "shell",
       "package": "@madarch/plugin-ui-shell",
-      "componentIds": ["ui.shell"],
+      "componentIds": [
+        "ui.shell"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -784,7 +1065,9 @@
     {
       "directory": "skeleton",
       "package": "@madarch/plugin-ui-skeleton",
-      "componentIds": ["ui.skeleton"],
+      "componentIds": [
+        "ui.skeleton"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -793,7 +1076,9 @@
     {
       "directory": "space-switcher",
       "package": "@madarch/plugin-space-switcher",
-      "componentIds": ["ui.space-switcher"],
+      "componentIds": [
+        "ui.space-switcher"
+      ],
       "slot": "component",
       "status": "local_only",
       "availability": "baseline",
@@ -802,16 +1087,42 @@
     {
       "directory": "stack",
       "package": "@madarch/plugin-ui-stack",
-      "componentIds": ["ui.stack"],
+      "componentIds": [
+        "ui.stack"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
       "notes": "Doop Stack (czr74zo9u3 r2); реализовано в ALX-5519 (W2-3); manifest entry отсутствует (non-blocking follow-up)."
     },
     {
+      "directory": "stage-item",
+      "package": "@madarch/plugin-ui-stage-item",
+      "componentIds": [
+        "ui.stage-item"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop StageItem (ck8vnp7zo1 r2), manifest synced (ALX-5526); `ui.stage-item` используется внутри `ui.stage-list`; кнопка этапа с активным состоянием, бейджами done/count и прогрессом."
+    },
+    {
+      "directory": "stage-list",
+      "package": "@madarch/plugin-ui-stage-list",
+      "componentIds": [
+        "ui.stage-list"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop StageList (covb7c1koc r1), manifest synced (ALX-5526); `ui.stage-list` используется в `ui.work-view` и `plugins/entity/milestone/src/work.tsx`; фильтр по этапам, выбор и сброс выбранного этапа."
+    },
+    {
       "directory": "statement-link",
       "package": "@madarch/plugin-ui-statement-link",
-      "componentIds": ["ui.statement-link"],
+      "componentIds": [
+        "ui.statement-link"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -820,7 +1131,9 @@
     {
       "directory": "syntax-token",
       "package": "@madarch/plugin-ui-syntax-token",
-      "componentIds": ["ui.syntax-token"],
+      "componentIds": [
+        "ui.syntax-token"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
@@ -829,7 +1142,9 @@
     {
       "directory": "table",
       "package": "@madarch/plugin-ui-table",
-      "componentIds": ["ui.table"],
+      "componentIds": [
+        "ui.table"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -838,7 +1153,9 @@
     {
       "directory": "tabs",
       "package": "@madarch/plugin-tabs",
-      "componentIds": ["ui.tabs"],
+      "componentIds": [
+        "ui.tabs"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -847,7 +1164,9 @@
     {
       "directory": "technical-text",
       "package": "@madarch/plugin-ui-technical-text",
-      "componentIds": ["ui.technical-text"],
+      "componentIds": [
+        "ui.technical-text"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
@@ -856,7 +1175,9 @@
     {
       "directory": "text",
       "package": "@madarch/plugin-ui-text",
-      "componentIds": ["ui.text"],
+      "componentIds": [
+        "ui.text"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
@@ -865,7 +1186,9 @@
     {
       "directory": "textarea",
       "package": "@madarch/plugin-ui-textarea",
-      "componentIds": ["ui.textarea"],
+      "componentIds": [
+        "ui.textarea"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -883,7 +1206,9 @@
     {
       "directory": "toast",
       "package": "@madarch/plugin-ui-toast",
-      "componentIds": ["ui.toast"],
+      "componentIds": [
+        "ui.toast"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
@@ -892,7 +1217,9 @@
     {
       "directory": "toggle",
       "package": "@madarch/plugin-ui-toggle",
-      "componentIds": ["ui.toggle"],
+      "componentIds": [
+        "ui.toggle"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5518",
@@ -901,7 +1228,9 @@
     {
       "directory": "type-catalog",
       "package": "@madarch/plugin-ui-type-catalog",
-      "componentIds": ["ui.type-catalog"],
+      "componentIds": [
+        "ui.type-catalog"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5525",
@@ -910,7 +1239,9 @@
     {
       "directory": "type-definition",
       "package": "@madarch/plugin-ui-type-definition",
-      "componentIds": ["ui.type-definition"],
+      "componentIds": [
+        "ui.type-definition"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5525",
@@ -919,7 +1250,9 @@
     {
       "directory": "typography",
       "package": "@madarch/plugin-ui-typography",
-      "componentIds": ["ui.typography"],
+      "componentIds": [
+        "ui.typography"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5519 worktree",
@@ -928,7 +1261,9 @@
     {
       "directory": "view-description",
       "package": "@madarch/plugin-ui-view-description",
-      "componentIds": ["ui.view-description"],
+      "componentIds": [
+        "ui.view-description"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "ALX-5523",
@@ -937,7 +1272,9 @@
     {
       "directory": "view-inspector",
       "package": "@madarch/plugin-ui-view-inspector",
-      "componentIds": ["ui.view-inspector"],
+      "componentIds": [
+        "ui.view-inspector"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -946,7 +1283,9 @@
     {
       "directory": "view-options",
       "package": "@madarch/plugin-ui-view-options",
-      "componentIds": ["ui.view-options"],
+      "componentIds": [
+        "ui.view-options"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -955,7 +1294,9 @@
     {
       "directory": "view-selector",
       "package": "@madarch/plugin-ui-view-selector",
-      "componentIds": ["ui.view-selector"],
+      "componentIds": [
+        "ui.view-selector"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
@@ -964,20 +1305,57 @@
     {
       "directory": "view-tools",
       "package": "@madarch/plugin-ui-view-tools",
-      "componentIds": ["ui.view-tools"],
+      "componentIds": [
+        "ui.view-tools"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "baseline",
       "notes": "Doop ViewTools (c4nq8kljms r1); manifest entry отсутствует (non-blocking follow-up)."
     },
     {
+      "directory": "work-collection",
+      "package": "@madarch/plugin-ui-work-collection",
+      "componentIds": [
+        "ui.work-collection"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop WorkCollection (c7p3atq34d r2), manifest synced (ALX-5526); `ui.work-collection` используется в `plugins/entity/milestone/src/work-parts.tsx` (`TasksList`); обёртка коллекции работ с заголовком."
+    },
+    {
+      "directory": "work-view",
+      "package": "@madarch/plugin-ui-work-view",
+      "componentIds": [
+        "ui.work-view"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop WorkView (cm89ykvkft r7), manifest synced (ALX-5526); `ui.work-view` используется в `plugins/entity/milestone/src/work.tsx` (`WorkBody`); объединяет заголовок, этапы, коллекцию работ и детали."
+    },
+    {
       "directory": "workspace-navigation",
       "package": "@madarch/plugin-ui-workspace-navigation",
-      "componentIds": ["ui.workspace-navigation"],
+      "componentIds": [
+        "ui.workspace-navigation"
+      ],
       "slot": "component",
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
       "notes": "Живой компонент после снимка; плагин есть на origin/main (редактор настроек навигации; не путать с ProjectNavigation из снимка)."
+    },
+    {
+      "directory": "workspace-settings",
+      "package": "@madarch/plugin-ui-workspace-settings",
+      "componentIds": [
+        "ui.workspace-settings"
+      ],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5526",
+      "notes": "Doop WorkspaceSettings (c32uqbmwqa r4), manifest synced (ALX-5526); `ui.workspace-settings` используется в `plugins/page/settings/src/browser.tsx` (`SettingsLayout`); шапка, мобильный индекс разделов и ограничение админ-разделов по `access`."
     }
   ],
   "components": [
@@ -2554,7 +2932,7 @@
         "export": null
       },
       "replacement": null,
-      "note": "Manifest synced (cr0cuv161j r1, ALX-5525); `plugins/page/object/src/layout-renderer.tsx` (`BaseLayoutView`) собирает шаблон чтения записи через `ui.entity-page`; fallback сохраняет прежний DOM.",
+      "note": "Manifest synced (cr0cuv161j r1, ALX-5525); `plugins/page/object/src/layout-renderer.tsx` (`BaseLayoutView`) собирает шаблон чтения записи через `ui.entity-page`.",
       "wave": "wave3",
       "manifest": {
         "plugin": "entity-page",
@@ -2741,11 +3119,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/run-progress.tsx` (`RunProgressHeader`, `RunCounters`), `plugins/entity/milestone/src/work-parts.tsx` (`TaskProgress`)",
-      "note": "Сводка прогресса; рисуется вручную на страницах/сущностях.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "progress-summary",
+        "package": "@madarch/plugin-ui-progress-summary",
+        "componentId": "ui.progress-summary",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (coo2j7gc7o r1, ALX-5526); `ui.progress-summary` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`) и `plugins/entity/milestone/src/work-parts.tsx` (`TaskProgress`); `TaskProgress` передаёт прогресс в `ui.progress-summary`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "progress-summary",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 89,
@@ -2754,11 +3142,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work-parts.tsx`, `plugins/page/automations/src/workflow.tsx`",
-      "note": "Пункт этапа; отдельного UI Kit-компонента нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "stage-item",
+        "package": "@madarch/plugin-ui-stage-item",
+        "componentId": "ui.stage-item",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ck8vnp7zo1 r2, ALX-5526); `ui.stage-item` используется внутри `ui.stage-list`; кнопка этапа с активным состоянием, бейджами done/count и прогрессом.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "stage-item",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 90,
@@ -2767,11 +3165,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work-parts.tsx`, `plugins/page/automations/src/workflow.tsx`",
-      "note": "Список этапов; отдельного UI Kit-компонента нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "stage-list",
+        "package": "@madarch/plugin-ui-stage-list",
+        "componentId": "ui.stage-list",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (covb7c1koc r1, ALX-5526); `ui.stage-list` используется в `ui.work-view` и `plugins/entity/milestone/src/work.tsx`; фильтр по этапам, выбор и сброс выбранного этапа.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "stage-list",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 91,
@@ -3100,11 +3508,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/run-details.tsx` (`RunDetails` в Sheet), `run-progress.tsx`",
-      "note": "Содержимое Sheet для проверки; собирается в page/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "record-inspector",
+        "package": "@madarch/plugin-ui-record-inspector",
+        "componentId": "ui.record-inspector",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cxcxfifqw0 r1, ALX-5526); `ui.record-inspector` используется в `plugins/page/automations/src/run-progress.tsx` (`RunInspector`); заголовок, факты, прогресс и источник проверяемой записи.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "record-inspector",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 107,
@@ -3113,11 +3531,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/object-edit.tsx`, `edit-field.tsx`",
-      "note": "Навигация по подробностям свойства в Sheet/Dialog; собрана в page/object.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "detail-inspector",
+        "package": "@madarch/plugin-ui-detail-inspector",
+        "componentId": "ui.detail-inspector",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ccmyxmlsr1 r1, ALX-5526); `ui.detail-inspector` используется в `plugins/page/object/src/edit-actions.tsx` (`EditDialogBody`) и `plugins/page/object/src/object-edit.tsx` (`ObjectEditForm`); необязательный заголовок (внутри sheet), навигация по деталям свойства/записи и форма.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "detail-inspector",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 108,
@@ -3126,11 +3554,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/run-progress.tsx`, `run-details.tsx` (`ProgressCard`/`ProgressRow`)",
-      "note": "Пояснение расчёта прогресса; собрано в page/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "progress-breakdown",
+        "package": "@madarch/plugin-ui-progress-breakdown",
+        "componentId": "ui.progress-breakdown",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c0abdj68d5 r1, ALX-5526); `ui.progress-breakdown` используется в `plugins/page/automations/src/run-progress.tsx` (`RunCounters`); сегменты счетчиков и ссылки выводятся через `ui.progress-breakdown`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "progress-breakdown",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 109,
@@ -3162,11 +3600,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work-parts.tsx` + `plugins/page/home/src/browser.tsx` (partial)",
-      "note": "Список работ; собирается в сущности/страницах.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "work-collection",
+        "package": "@madarch/plugin-ui-work-collection",
+        "componentId": "ui.work-collection",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c7p3atq34d r2, ALX-5526); `ui.work-collection` используется в `plugins/entity/milestone/src/work-parts.tsx` (`TasksList`); обёртка коллекции работ с заголовком.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "work-collection",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 111,
@@ -3175,11 +3623,21 @@
       "revision": 7,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/entity/milestone/src/work.tsx`, `work-parts.tsx` + `plugins/page/automations/src/workflow.tsx` (partial)",
-      "note": "Вид хода работ; шаблон собран в сущности milestone/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "work-view",
+        "package": "@madarch/plugin-ui-work-view",
+        "componentId": "ui.work-view",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cm89ykvkft r7, ALX-5526); `ui.work-view` используется в `plugins/entity/milestone/src/work.tsx` (`WorkBody`); объединяет заголовок, этапы, коллекцию работ и детали.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "work-view",
+        "status": "synced",
+        "approvedRevision": "7"
+      }
     },
     {
       "index": 112,
@@ -3188,11 +3646,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; чтение/вики ещё не оформлены UI Kit-плагином",
-      "note": "Навигация к теме/записи/основанию; отдельного компонента нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "reading-route",
+        "package": "@madarch/plugin-ui-reading-route",
+        "componentId": "ui.reading-route",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop ReadingRoute (cvgatewfec r1), manifest synced (ALX-5527); ui.reading-route связывает тему/запись/основание с контекстом во второй строке через ui.button и ui.badge.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "reading-route",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 113,
@@ -3283,11 +3751,21 @@
       "revision": 3,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/home/src/browser.tsx` (`ActivityCollection`/статическая выборка) + `ui.collection-view`",
-      "note": "Связка выборки главной с CollectionView; собрана в page/home.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "collection-projection",
+        "package": "@madarch/plugin-ui-collection-projection",
+        "componentId": "ui.collection-projection",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop CollectionProjection (cfvfx0w69d r3), manifest synced (ALX-5527); ui.collection-projection передаёт поля и маршруты в ui.collection-view; ActivityCollection в plugins/page/home использует его.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "collection-projection",
+        "status": "synced",
+        "approvedRevision": "3"
+      }
     },
     {
       "index": 118,
@@ -3319,11 +3797,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; чтение/вики ещё не оформлены UI Kit-плагином",
-      "note": "Страница чтения; отдельного шаблона нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "reading-page",
+        "package": "@madarch/plugin-ui-reading-page",
+        "componentId": "ui.reading-page",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop ReadingPage (cg6ade52lk r1), manifest synced (ALX-5527); ui.reading-page собирает ui.page-header, ui.reading-route, ui.reading-content и ui.card и хранит открытую запись.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "reading-page",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 120,
@@ -3334,8 +3822,8 @@
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
       "status": "missing",
       "repo": null,
-      "replacement": "нет в plugins/page; служебный переход плеера Doop",
-      "note": "Переход по адресу макета в плеере Doop; продуктового аналога нет — решить, портировать ли вообще.",
+      "replacement": "Не портировать: служебный переход плеера Doop по адресу макета; продуктового аналога и потребителя в madarch нет",
+      "note": "Решение ALX-5527: Doop player helper, не UI Kit примитив; не добавлять заглушку в plugins/ui/*, пересмотреть только при появлении продуктового multi-layout плеера.",
       "wave": "wave3"
     },
     {
@@ -3345,11 +3833,21 @@
       "revision": 14,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; чтение/вики ещё не оформлены UI Kit-плагином",
-      "note": "Рабочее пространство чтения; отдельного шаблона нет.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "reading-workspace",
+        "package": "@madarch/plugin-ui-reading-workspace",
+        "componentId": "ui.reading-workspace",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Doop ReadingWorkspace (cvbneke4op r14), manifest synced (ALX-5527); вкладки страниц/поиска/истории подключены к ui.tabs, поиск через ui.input, детали через ui.card + ui.definition-list, активная страница через ui.reading-page.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "reading-workspace",
+        "status": "synced",
+        "approvedRevision": "14"
+      }
     },
     {
       "index": 122,
@@ -3417,11 +3915,21 @@
       "revision": 4,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/settings/src/browser.tsx`, `personal.tsx`, `admin-space.tsx`, `admin-plugins.tsx`, `sidebar.tsx`",
-      "note": "Настройки пространства; реализованы в page/settings.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "workspace-settings",
+        "package": "@madarch/plugin-ui-workspace-settings",
+        "componentId": "ui.workspace-settings",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c32uqbmwqa r4, ALX-5526); `ui.workspace-settings` используется в `plugins/page/settings/src/browser.tsx` (`SettingsLayout`); шапка, мобильный индекс разделов и ограничение админ-разделов по `access`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "workspace-settings",
+        "status": "synced",
+        "approvedRevision": "4"
+      }
     },
     {
       "index": 126,
@@ -3430,11 +3938,21 @@
       "revision": 5,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/browser.tsx`, `workflow.tsx`, `run-progress.tsx`, `run-details.tsx`",
-      "note": "Системная страница автоматизаций; реализована в page/automations.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "automation-workspace",
+        "package": "@madarch/plugin-ui-automation-workspace",
+        "componentId": "ui.automation-workspace",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c4mo4wfyuz r5, ALX-5526); `ui.automation-workspace` используется в `plugins/page/automations/src/browser.tsx` (`AutomationList`); шапка, вкладки, действия и уведомления рабочего пространства.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "automation-workspace",
+        "status": "synced",
+        "approvedRevision": "5"
+      }
     },
     {
       "index": 127,
@@ -3443,11 +3961,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/logs/src/browser.tsx`, `events.tsx`, `event-row.tsx`",
-      "note": "Лента событий; реализована в page/logs.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "event-feed",
+        "package": "@madarch/plugin-ui-event-feed",
+        "componentId": "ui.event-feed",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cjwuiyxdk0 r1, ALX-5526); `ui.event-feed` используется в `plugins/page/logs/src/events.tsx` (`EventFeedBody`); шапка, уведомления, фильтры и `ui.collection-view` ленты событий.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "event-feed",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 128,

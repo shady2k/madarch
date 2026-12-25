@@ -64,6 +64,10 @@
     "@madarch/plugin-ui-criteria-list": "workspace:*",
     "@madarch/plugin-ui-field-heading": "workspace:*",
     "@madarch/plugin-ui-record-header": "workspace:*",
+    "@madarch/plugin-ui-reading-route": "workspace:*",
+    "@madarch/plugin-ui-reading-page": "workspace:*",
+    "@madarch/plugin-ui-reading-workspace": "workspace:*",
+    "@madarch/plugin-ui-collection-projection": "workspace:*",
     "@madarch/plugin-ui-record-summary": "workspace:*",
     "@madarch/plugin-ui-record-trail": "workspace:*",
     "@madarch/plugin-ui-dropdown-menu": "workspace:*",
@@ -225,6 +229,17 @@
     "@madarch/plugin-ui-entity-workspace": "workspace:*",
     "@madarch/plugin-ui-type-definition": "workspace:*",
     "@madarch/plugin-ui-schema-view": "workspace:*",
-    "@madarch/plugin-ui-type-catalog": "workspace:*"
+    "@madarch/plugin-ui-type-catalog": "workspace:*",
+    "@madarch/plugin-ui-progress-summary": "workspace:*",
+    "@madarch/plugin-ui-progress-breakdown": "workspace:*",
+    "@madarch/plugin-ui-stage-item": "workspace:*",
+    "@madarch/plugin-ui-stage-list": "workspace:*",
+    "@madarch/plugin-ui-work-view": "workspace:*",
+    "@madarch/plugin-ui-work-collection": "workspace:*",
+    "@madarch/plugin-ui-event-feed": "workspace:*",
+    "@madarch/plugin-ui-record-inspector": "workspace:*",
+    "@madarch/plugin-ui-detail-inspector": "workspace:*",
+    "@madarch/plugin-ui-workspace-settings": "workspace:*",
+    "@madarch/plugin-ui-automation-workspace": "workspace:*"
   }
 }

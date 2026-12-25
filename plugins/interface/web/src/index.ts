@@ -4,7 +4,7 @@ import { localizationAssets, localizationAssetPath } from "@madarch/contract-loc
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import type { Operations } from "@madarch/contract-operations";
-import { auth } from "@madarch/contract-auth";
+import { auth, pairingResolved } from "@madarch/contract-auth";
 import { mcp as mcpToken } from "@madarch/contract-mcp";
 import type { McpRoute } from "./mcp-route.ts";
 import type { OAuthRoute } from "./oauth-route.ts";
@@ -100,7 +100,15 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
 
 function eventsCapability(host: WebHost) {
   return host.eventSubscriptions?.length
-    ? [{ ...platformEvents, extensions: host.eventSubscriptions.map(({ extension }) => extension) }]
+    ? [
+        {
+          ...platformEvents,
+          extensions: [
+            ...host.eventSubscriptions.map(({ extension }) => extension),
+            { slot: "event.subscription", id: pairingResolved.id, eventVersion: pairingResolved.eventVersion },
+          ],
+        },
+      ]
     : [];
 }
 

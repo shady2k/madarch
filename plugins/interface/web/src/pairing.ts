@@ -1,3 +1,5 @@
+import { pairingResolved } from "@madarch/contract-auth";
+import type { PlatformEvents } from "@madarch/contract-queue";
 import { browserGrant } from "./oauth-session.ts";
 import type { Operations } from "@madarch/contract-operations";
 import type { pairingStore } from "./pairing-store.ts";
@@ -21,6 +23,7 @@ async function pairRequest(
   store: Pairing,
   operator: string | undefined,
   types: readonly string[],
+  events?: PlatformEvents,
 ) {
   if (LIST_PATHS.has(path)) return listPairing(request, store, operator);
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -28,7 +31,7 @@ async function pairRequest(
   if (ADMIN_PATHS.has(path)) return decidePairing(request, path, store, operator, types);
   if (request.headers.has("origin") || request.headers.has("authorization"))
     return json({ error: "Expected uncredentialed client" }, 403);
-  return clientPairing(request, path, store);
+  return clientPairing(request, path, store, events);
 }
 async function listPairing(request: Request, store: Pairing, operator: string | undefined) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
@@ -65,7 +68,7 @@ async function decidePairing(
   if (path === "/api/pairing/hint") return json({ name: await store.hint(field(body, "code")) }, 200);
   return revokeDecision(store, body);
 }
-async function clientPairing(request: Request, path: string, store: Pairing) {
+async function clientPairing(request: Request, path: string, store: Pairing, events?: PlatformEvents) {
   if (path === "/api/pairing/requests" || path === "/api/pairing/mcp/requests") {
     const body = await readBody(request);
     const started = await store.start(
@@ -75,10 +78,83 @@ async function clientPairing(request: Request, path: string, store: Pairing) {
     );
     return json(started, 201);
   }
+  if (path === "/api/pairing/wait") return waitForPairing(request, store, events);
   if (path !== "/api/pairing/claim") return json({ error: "Not found" }, 404);
   const body = await readBody(request);
   const claimed = await store.claim(field(body, "claim"));
   return claimed ? json(claimed, 200) : json({ error: "Pairing not approved or expired" }, 409);
+}
+async function waitForPairing(request: Request, store: Pairing, events?: PlatformEvents) {
+  if (!events) return json({ error: "Pairing events unavailable" }, 503);
+  const claim = field(await readBody(request), "claim");
+  const current = await store.decision(claim);
+  if (!current) return json({ error: "Pairing unavailable" }, 404);
+  return pairingStream(request, store, events, claim);
+}
+function pairingStream(request: Request, store: Pairing, events: PlatformEvents, claim: string) {
+  let dispose = () => {};
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      dispose = startPairingStream(controller, request, store, events, claim);
+    },
+    cancel() {
+      dispose();
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+}
+function startPairingStream(
+  controller: ReadableStreamDefaultController<Uint8Array>,
+  request: Request,
+  store: Pairing,
+  events: PlatformEvents,
+  claim: string,
+) {
+  let closed = false;
+  const subscription: { off?: (() => void) | undefined } = {};
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    subscription.off?.();
+    request.signal.removeEventListener("abort", abort);
+  };
+  const finish = (decision?: string) => {
+    if (closed) return;
+    cleanup();
+    if (decision) controller.enqueue(new TextEncoder().encode(`data: ${decision}\n\n`));
+    controller.close();
+  };
+  const abort = () => {
+    finish();
+  };
+  const timer = setTimeout(() => {
+    finish("expired");
+  }, 300_000).unref();
+  request.signal.addEventListener("abort", abort, { once: true });
+  const check = async () => {
+    const decision = await store.decision(claim);
+    if (decision !== "pending") finish(decision ?? "expired");
+  };
+  subscription.off = subscribePairing(request.signal, events, store.workspaceId, check, abort);
+  return cleanup;
+}
+function subscribePairing(
+  signal: AbortSignal,
+  events: PlatformEvents,
+  workspaceId: string,
+  check: () => Promise<void>,
+  abort: () => void,
+) {
+  try {
+    signal.throwIfAborted();
+    const off = events.subscribe({ id: crypto.randomUUID(), workspaceId, topic: pairingResolved.id }, check);
+    void check().catch(abort);
+    return off;
+  } catch {
+    abort();
+    return undefined;
+  }
 }
 async function sessionOperations(ops: Operations, request: Request, session: RouteOptions["session"]) {
   if (!session) return undefined;
@@ -122,6 +198,7 @@ async function clientOperations(
 type RouteOptions = {
   origin: string;
   pairing: Pairing | undefined;
+  events?: PlatformEvents;
   session?: {
     auth: Parameters<typeof browserGrant>[1];
     scope?: (() => { workspaceId: string; revision: string; ownerId: string } | undefined) | undefined;
@@ -129,10 +206,11 @@ type RouteOptions = {
   ops: Operations;
   invoke: (request: Request, url: URL, ops: Operations) => Promise<Response>;
 };
-export async function clientRoute(request: Request, url: URL, { origin, pairing, ops, invoke, session }: RouteOptions) {
+export async function clientRoute(request: Request, url: URL, options: RouteOptions) {
+  const { origin, pairing, ops, invoke, session } = options;
   const path = url.pathname;
   if (path.startsWith("/api/pairing/")) {
-    return routePairing(request, path, { origin, pairing, ops, invoke, ...(session && { session }) });
+    return routePairing(request, path, options);
   }
   if (!operationPath(path)) return undefined;
   const selected = await clientOperations(request, ops, pairing, session);
@@ -149,7 +227,7 @@ async function routePairing(request: Request, path: string, options: RouteOption
   const originOk = request.headers.get("origin") === origin;
   const operator =
     session && (LIST_PATHS.has(path) || originOk) ? await browserGrant(request, session.auth) : undefined;
-  return pairRequest(request, path, pairing, operator?.principalId, operator ? pairingTypes(ops) : []);
+  return pairRequest(request, path, pairing, operator?.principalId, operator ? pairingTypes(ops) : [], options.events);
 }
 function pairingTypes(ops: Operations) {
   return [
