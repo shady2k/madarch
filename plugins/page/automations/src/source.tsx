@@ -1,0 +1,114 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  hashHref,
+  record,
+  type OperationDispatch,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiFormActionsProps,
+} from "@madarch/contract-ui";
+import { fieldMenu, fieldValue, setField } from "./dispatch.tsx";
+import { t } from "./messages.ts";
+import { fText, type Row } from "./rows.tsx";
+
+type FormState = { input: Row; change: (input: Row) => void };
+type ControlProps = {
+  ctx: UiComponentContext;
+  rows: Row[] | null | undefined;
+  selection: NonNullable<OperationDispatch["sourceSelection"]>;
+  selected: Row | undefined;
+  change: (id: string) => void;
+  disabled: boolean;
+};
+function useSourceOptions(ctx: UiComponentContext, operation?: string) {
+  const { invoke, signal } = ctx;
+  const scope = useMemo(() => ({ invoke, signal, operation }), [invoke, signal, operation]);
+  const [result, set] = useState<{ scope: typeof scope; rows: Row[] | null }>();
+  useEffect(() => {
+    if (!scope.operation) return;
+    const ac = new AbortController();
+    const signal = AbortSignal.any([ac.signal, scope.signal]);
+    void scope.invoke(scope.operation, {}, signal).then(
+      (reply) => {
+        const items = record(reply)?.items;
+        if (!signal.aborted)
+          set({
+            scope,
+            rows: Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null,
+          });
+      },
+      () => {
+        if (!signal.aborted) set({ scope, rows: null });
+      },
+    );
+    return () => {
+      ac.abort();
+    };
+  }, [scope]);
+  return result?.scope === scope ? result.rows : undefined;
+}
+export function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  if (rows === undefined) return <Alert>{t("loading")}</Alert>;
+  if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
+  if (!rows.length)
+    return (
+      <Actions>
+        <Button
+          type="button"
+          onClick={() => {
+            location.hash = hashHref(selection.page, "connect");
+          }}
+        >
+          {t("connect-source")}
+        </Button>
+      </Actions>
+    );
+  return fieldMenu(
+    ctx,
+    t("choose-source"),
+    fText(selected, "id"),
+    [
+      { value: "", label: t("choose-source") },
+      ...rows.map((row) => ({ value: fText(row, "id"), label: fText(row, "displayName") })),
+    ],
+    change,
+    disabled,
+    { hint: t("source-hint") },
+  );
+}
+const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;
+type Selection = NonNullable<OperationDispatch["sourceSelection"]>;
+function pickSelected(sources: readonly Row[] | null | undefined, selection: Selection, input: Row): Row | undefined {
+  const id = fieldValue(input, selection.path);
+  return sources?.find((row) => row.id === id);
+}
+function sourceSchema(schema: OperationDispatch, selection: Selection, selected: Row | undefined) {
+  if (selected && hasRevision(selected)) return schema;
+  return { ...schema, fields: schema.fields.filter(({ path }) => path[0] !== selection.path[0]) };
+}
+function sourceChange(state: FormState, selection: Selection) {
+  return (id: string) => {
+    const cleared = setField(state.input, selection.path.slice(0, -1), {});
+    state.change(setField(cleared, selection.path, id || undefined));
+  };
+}
+export function useSourceField(
+  ctx: UiComponentContext,
+  schema: OperationDispatch,
+  state: FormState,
+  required: boolean,
+) {
+  const selection = schema.sourceSelection;
+  const sources = useSourceOptions(ctx, selection?.operation);
+  if (!selection) return { schema, ready: true };
+  const selected = pickSelected(sources, selection, state.input);
+  return {
+    schema: sourceSchema(schema, selection, selected),
+    ready: !required || Boolean(selected),
+    control: { rows: sources, selection, selected, change: sourceChange(state, selection) },
+  };
+}

@@ -1,0 +1,20 @@
+{
+  "entity.created.title": "Создано",
+  "entity.created.description": "Сущность графа создана",
+  "entity.updated.title": "Изменено",
+  "entity.updated.description": "Сущность графа изменена",
+  "entity.deleted.title": "Удалено",
+  "entity.deleted.description": "Сущность графа удалена",
+  "relation.created.title": "Связь добавлена",
+  "relation.created.description": "Связь в графе добавлена",
+  "relation.updated.title": "Порядок связей изменён",
+  "relation.updated.description": "Связи в графе переупорядочены",
+  "relation.deleted.title": "Связь удалена",
+  "relation.deleted.description": "Связь в графе удалена",
+  "graph.supported.title": "Факт записан",
+  "graph.supported.description": "Подтверждение факта записано",
+  "graph.revoked.title": "Факт отозван",
+  "graph.revoked.description": "Подтверждение факта отозвано",
+  "fill.chunk.completed.title": "Пакет заполнения обработан",
+  "fill.chunk.completed.description": "Пакет изменений заполнения сохранён"
+}

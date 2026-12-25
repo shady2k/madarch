@@ -1,5 +1,12 @@
+import { allowsHttp, isLocalHostname } from "./cli-profile.ts";
+import { createContractValidator } from "@madarch/plugin-contract-validator";
+import { platformEvents } from "@madarch/contract-queue";
+import { operations } from "@madarch/contract-operations";
+import { mcp } from "@madarch/contract-mcp";
+import { auth } from "@madarch/contract-auth";
 import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
+import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { localizationAssets } from "@madarch/contract-localization";
 import { createI18n } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
@@ -9,9 +16,20 @@ import { readHost, type Host as AppHost } from "./host.ts";
 import { workspaceUiPlugins } from "./web-plugins.ts";
 
 type Host = Parameters<typeof createWeb>[0];
+type WebKernel = Pick<ReturnType<typeof createKernel>, "health" | "manifests"> &
+  Partial<Pick<ReturnType<typeof createKernel>, "observability">>;
 type PrebuiltUiAssets = NonNullable<Host["prebuilt"]>;
 
 const COMPILED_BUILD_SHA = buildShaOption();
+
+function browserSubscriptions(plugins: ReturnType<typeof workspaceUiPlugins>["plugins"]) {
+  return plugins.flatMap(({ manifest }) =>
+    [...manifest.requires, ...(manifest.optional ?? [])]
+      .filter(({ name }) => name === platformEvents.name)
+      .flatMap(({ extensions }) => extensions ?? [])
+      .map((extension) => ({ owner: manifest.id, extension })),
+  );
+}
 
 function workspaceWeb(
   host: Pick<
@@ -21,11 +39,16 @@ function workspaceWeb(
     | "prebuilt"
     | "buildSha"
     | "subscribeAccess"
+    | "subscribePlugins"
     | "isUiSlotEnabled"
     | "pairingIdentity"
-    | "pairingApproval"
+    | "ownerScope"
     | "mcpScope"
-  >,
+    | "isMcpEnabled"
+    | "eventWorkspace"
+    | "eventSubscriptions"
+  > &
+    ReturnType<typeof pairingOptions>,
   mcp: boolean,
 ) {
   const { plugins, slots, grants } = workspaceUiPlugins();
@@ -33,6 +56,8 @@ function workspaceWeb(
     {
       ...COMPILED_BUILD_SHA,
       ...host,
+      eventSubscriptions: browserSubscriptions(plugins),
+      compileEventPayload: createContractValidator().compile,
       ...(host.prebuilt ? {} : { uiInputStamp }),
       ...(process.env.MADARCH_LOCALE_OVERLAY ? { localeOverlay: process.env.MADARCH_LOCALE_OVERLAY } : {}),
       port: Number(process.env.MADARCH_WEB_PORT ?? 7823),
@@ -44,15 +69,15 @@ function workspaceWeb(
     true,
     mcp,
   );
-  return { plugins: [...plugins, createI18n(), webPlugin], grants: localizationGrants(grants, mcp) };
+  return { plugins: [...plugins, createI18n(), webPlugin], slots, grants: localizationGrants(grants, mcp) };
 }
 
-function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcp = false) {
-  const mcpTokens = mcp ? ["auth", "mcp"] : [];
+function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcpEnabled = false) {
+  const mcpTokens = mcpEnabled ? [auth, mcp] : [auth];
   return {
     ...grants,
-    i18n: { provide: [localizationAssets.name] },
-    web: { ...grants.web, read: [...grants.web.read, localizationAssets.name, ...mcpTokens] },
+    i18n: { provide: [localizationAssets] },
+    web: { ...grants.web, read: [...grants.web.read, localizationAssets, platformEvents, ...mcpTokens] },
   };
 }
 
@@ -72,9 +97,12 @@ export async function collectPrebuiltUi(): Promise<void> {
     slots,
     true,
   );
+  const uiSlotNames = new Set(slots.map((s) => s.name));
   const kernel = createKernel({
     plugins: [ops, ...plugins, createI18n(), web],
-    grants: { ...localizationGrants(grants), operations: { read: [], provide: ["operations"] } },
+    grants: { ...localizationGrants(grants), operations: { read: [], provide: [operations] } },
+    inspectExtensions: ({ name }) =>
+      uiSlotNames.has(name) ? (value) => uiExtensions(value as UiModule | readonly UiModule[]) : undefined,
   });
   await kernel.start();
   await kernel.stop();
@@ -91,21 +119,36 @@ function workspaceScope(access: AppHost | undefined) {
 export const webForServe = (
   serve: boolean,
   prebuilt: Pick<Host, "prebuilt">,
-  getKernel: () => Pick<ReturnType<typeof createKernel>, "health">,
+  getKernel: () => WebKernel,
   subscribeAccess: NonNullable<Host["subscribeAccess"]>,
-  plugins: readonly { manifest: ReturnType<Parameters<typeof workspaceWeb>[0]["plugins"]>[number] }[],
   isUiSlotEnabled?: Host["isUiSlotEnabled"],
   access?: AppHost,
   mcp = false,
+  isMcpEnabled?: Host["isMcpEnabled"],
 ) => {
   if (!serve) return undefined;
   const host = {
     subscribeAccess,
+    ...(access ? { eventWorkspace: () => workspaceScope(access)?.workspaceId } : {}),
+    subscribePlugins: (listener: () => void) =>
+      getKernel().observability?.logs.subscribe(({ message, fields }) => {
+        if (message === "kernel.plugins-published" && fields.plugin === "kernel") listener();
+      }) ?? (() => {}),
     ...pairingOptions(access),
+    ...(access
+      ? {
+          ownerScope: () => {
+            const a = access.current();
+            if (a.signal.aborted || !a.principal.id || !a.revision) return undefined;
+            return { workspaceId: a.workspaceId, revision: a.revision, ownerId: a.principal.id };
+          },
+        }
+      : {}),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
+    ...(isMcpEnabled ? { isMcpEnabled } : {}),
     ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),
     health: () => getKernel().health(),
-    plugins: () => plugins.map((p) => p.manifest),
+    plugins: () => getKernel().manifests(),
     ...prebuilt,
   };
   return workspaceWeb(host, mcp);
@@ -124,12 +167,26 @@ function pairingIdentity(host: AppHost) {
   return { workspaceId: a.workspaceId, revision: a.revision, ownerId: a.principal.id };
 }
 
+function pairingOrigin() {
+  return new URL(process.env.MADARCH_WEB_ORIGIN ?? "http://127.0.0.1");
+}
+
+function localListener() {
+  return isLocalHostname(process.env.MADARCH_WEB_HOST ?? "127.0.0.1");
+}
+
 function pairingOptions(access: AppHost | undefined) {
   const approval = process.env.MADARCH_PAIRING_APPROVAL;
-  if (approval === undefined || !access) return {};
-  if (!/^[!-~]{32,256}$/.test(approval)) throw new Error("Invalid pairing approval configuration");
-  const origin = process.env.MADARCH_WEB_ORIGIN;
-  if (origin?.startsWith("http://") && URL.parse(origin)?.hostname !== "127.0.0.1")
-    throw new Error("Pairing requires HTTPS outside loopback");
-  return { pairingApproval: approval, pairingIdentity: () => pairingIdentity(access) };
+  if (!access) return {};
+  if (approval !== undefined && !/^[!-~]{32,256}$/.test(approval))
+    throw new Error("Invalid pairing approval configuration");
+  const url = pairingOrigin();
+  if (url.protocol === "http:" && !allowsHttp(url.hostname))
+    throw new Error("Pairing requires HTTPS for public origins");
+  return {
+    ...(approval === undefined
+      ? { allowLocalOwnerLogin: localListener() && isLocalHostname(url.hostname) }
+      : { pairingApproval: approval }),
+    pairingIdentity: () => pairingIdentity(access),
+  };
 }

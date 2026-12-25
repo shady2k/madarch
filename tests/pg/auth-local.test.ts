@@ -12,8 +12,8 @@ const start = async (url = PG_URL) => {
     plugins: [createLocalAuth(), createPostgresAuthStorage(), createPostgres({ connectionString: url, max: 4 })],
     grants: {
       ...PG_GRANTS,
-      "auth-storage-postgres": { read: [storage.name], provide: [authStore.name] },
-      "auth-local": { read: [authStore.name], provide: [auth.name, authOperations.name] },
+      "auth-storage-postgres": { read: [storage], provide: [authStore] },
+      "auth-local": { read: [authStore], provide: [auth, authOperations] },
     },
   });
   await kernel.start();

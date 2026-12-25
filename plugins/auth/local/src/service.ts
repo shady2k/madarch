@@ -62,18 +62,27 @@ function sessions(
 export function createService(s: AuthStore): Auth {
   return {
     ...sessions(s),
-    async createPairing(sig) {
+    async createPairing(sig, agent) {
       const [code, claim] = [secret("pair"), secret("claim")];
-      return { code, claim, expiresAt: await s.createPairing(hash(code), hash(claim), sig) };
+      return {
+        code,
+        claim,
+        expiresAt: await s.createPairing(
+          hash(code),
+          hash(claim),
+          sig,
+          agent?.previous ? { ...agent, previous: hash(agent.previous) } : agent,
+        ),
+      };
     },
     approvePairing: async (code, d, sig) =>
       matches(code, "pair") && s.approvePairing(hash(code), validateDelegation(d), sig),
     rejectPairing: async (code, principal, sig) =>
       matches(code, "pair") && text(principal) && s.rejectPairing(hash(code), principal, sig),
-    async claimPairing(claim, sig) {
+    async claimPairing(claim, sig, workspaceId) {
       if (!matches(claim, "claim")) return undefined;
       const raw = secret("client");
-      const id = await s.claimPairing(hash(claim), hash(raw), sig);
+      const id = await s.claimPairing(hash(claim), hash(raw), sig, workspaceId);
       return id ? { id, secret: raw } : undefined;
     },
     async issueToken(d, sig) {
