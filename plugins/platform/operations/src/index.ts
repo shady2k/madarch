@@ -134,6 +134,33 @@ function responseKind(value: unknown) {
   if (Array.isArray(value)) return "array";
   return typeof value === "object" ? "object" : "value";
 }
+function missingOwnerId(required: unknown, input: unknown) {
+  return (
+    Array.isArray(required) &&
+    required.includes("ownerId") &&
+    input !== null &&
+    typeof input === "object" &&
+    !Array.isArray(input) &&
+    !Object.hasOwn(input, "ownerId")
+  );
+}
+async function parseOperationInput(
+  ic: InvokeCtx,
+  e: R.CompiledOperation,
+  input: unknown,
+  sig: AbortSignal,
+  check: () => void,
+) {
+  try {
+    return await A.parseInput(e.parse, input, sig, check, ic.opt.validator?.assertInput);
+  } catch (error) {
+    if (!(error instanceof O.PublicOperationError) || error.code !== "validation") throw error;
+    if (missingOwnerId(e.schema["required"], input)) {
+      throw new O.PublicOperationError("owner_id_required");
+    }
+    throw error;
+  }
+}
 async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, input: unknown, call: Call) {
   const journal = { workspaceId: access.workspaceId, audit: auditFor(ic, access), eventId: call.eventId };
   const control = checks(ic, e, access, call);
@@ -143,7 +170,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
   let began = false;
   try {
     check();
-    parsed = await A.parseInput(e.parse, input, sig, check, ic.opt.validator?.assertInput);
+    parsed = await parseOperationInput(ic, e, input, sig, check);
     const ctx = operationContext(ic, access, journal, control);
     check();
     began = true;
