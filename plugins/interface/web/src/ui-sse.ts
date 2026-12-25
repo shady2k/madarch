@@ -1,5 +1,6 @@
 import { UI_HOST_RELOAD_MODULE } from "./live-reload-script.ts";
 import type { UiContribution } from "@madarch/contract-ui";
+import type { DomainSubscribe } from "./domain-events.ts";
 import type { UiUpdateEvent } from "./build-prebuilt.ts";
 
 export type UiEventsSource = {
@@ -47,18 +48,16 @@ function keepAlive(c: ReadableStreamDefaultController<Uint8Array>, close: () => 
 }
 
 function createLifecycle(signal: AbortSignal) {
-  let unsub: (() => void) | undefined;
+  const subscriptions: (() => void)[] = [];
   let closed = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let onAbort: (() => void) | undefined;
   const stop = () => {
     closed = true;
     clearInterval(timer);
-    timer = undefined;
     if (onAbort) signal.removeEventListener("abort", onAbort);
     onAbort = undefined;
-    unsub?.();
-    unsub = undefined;
+    for (const off of subscriptions.splice(0)) off();
   };
   const close = (c: ReadableStreamDefaultController<Uint8Array>) => {
     stop();
@@ -79,7 +78,8 @@ function createLifecycle(signal: AbortSignal) {
       })),
     isClosed: () => closed || signal.aborted,
     setUnsub: (fn: () => void) => {
-      unsub = fn;
+      if (closed) fn();
+      else subscriptions.push(fn);
     },
     stop,
     close,
@@ -103,25 +103,69 @@ function sendInitial(
   return false;
 }
 
+function subscribeFrames(
+  c: ReadableStreamDefaultController<Uint8Array>,
+  enc: TextEncoder,
+  life: ReturnType<typeof createLifecycle>,
+  subscribe: DomainSubscribe,
+) {
+  const close = () => {
+    life.close(c);
+  };
+  life.setUnsub(
+    subscribe((data) => {
+      if (!sendSse(c, enc, "domain-event", data)) close();
+    }, close),
+  );
+}
+
+function startStream(
+  c: ReadableStreamDefaultController<Uint8Array>,
+  enc: TextEncoder,
+  life: ReturnType<typeof createLifecycle>,
+  ui: UiEventsSource,
+  items: readonly UiContribution[] | null | undefined,
+  legacy: boolean,
+  domain?: DomainSubscribe,
+) {
+  // The ready snapshot supersedes slot deltas raised synchronously while it is taken.
+  const initial = { sent: false, invalidateAccess: false };
+  if (!legacy) {
+    life.setUnsub(
+      ui.subscribe((update) => {
+        if (!initial.sent) initial.invalidateAccess ||= update.invalidateAccess === true;
+        else if (!sendSse(c, enc, "ui-update", update)) life.close(c);
+      }),
+    );
+  }
+  if (!legacy && domain) subscribeFrames(c, enc, life, domain);
+  const snapshot = ui.readyEvent(items);
+  const ready = initial.invalidateAccess ? { ...snapshot, invalidateAccess: true } : snapshot;
+  if (life.isClosed() || !sendInitial(c, enc, ready, legacy)) {
+    life.close(c);
+    return;
+  }
+  initial.sent = true;
+  life.startHeartbeat(c);
+}
+
 export function createSseResponse(
   request: Request,
   ui: UiEventsSource,
   baseHeaders: Readonly<Record<string, string>>,
   legacy = false,
+  domain?: DomainSubscribe,
 ): Response {
   const enc = new TextEncoder();
   const life = createLifecycle(request.signal);
   const begin = (c: ReadableStreamDefaultController<Uint8Array>, items?: readonly UiContribution[] | null) => {
-    if (life.isClosed() || !sendInitial(c, enc, ui.readyEvent(items), legacy)) {
-      life.close(c);
-      return;
+    if (life.isClosed()) return;
+    try {
+      startStream(c, enc, life, ui, items, legacy, domain);
+    } catch (error) {
+      life.stop();
+      c.error(error);
     }
-    life.setUnsub(
-      ui.subscribe((u) => {
-        if (!sendSse(c, enc, "ui-update", u)) life.close(c);
-      }),
-    );
-    life.startHeartbeat(c);
   };
   const stream = new ReadableStream<Uint8Array>({
     start(c) {

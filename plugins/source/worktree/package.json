@@ -6,10 +6,17 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-source": "workspace:*"
   },
   "madarch": {
-    "id": "source.worktree"
+    "id": "source.worktree",
+    "provides": [
+      {
+        "name": "source.worktree",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

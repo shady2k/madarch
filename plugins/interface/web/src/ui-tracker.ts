@@ -96,9 +96,7 @@ export function createTracker(read: ModuleSource, store: BundleStore, prebuilt?:
       const { snap, warmed } = await warmSnapshot(read, store, shouldWarm);
       return track(snap, warmed);
     },
-    refresh: async () => {
-      await store.refresh(diskPaths(pre.flattenSlotEntries(read())));
-    },
+    refresh: () => store.refresh(diskPaths(pre.flattenSlotEntries(read()))),
     checkFor: (i: EntryItem): pre.PrebuiltCheck => ({ ...(i.hash ? { contentHash: i.hash } : {}), invalidated }),
   };
 }

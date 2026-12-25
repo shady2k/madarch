@@ -7,6 +7,16 @@
   "menu": "Databases",
   "rel-code.database-repository:forward": "Database in repository",
   "rel-code.database-repository:inverse": "Incoming: Database in repository",
+  "rel-code.table-database:forward": "Table in database",
+  "rel-code.table-database:inverse": "Incoming: Table in database",
+  "rel-contains:forward": "Contains",
+  "rel-contains:inverse": "Contained in",
+  "rel-dependsOn:forward": "Depends on",
+  "rel-dependsOn:inverse": "Depended on by",
+  "rel-ownedBy:forward": "Owned by",
+  "rel-ownedBy:inverse": "Owns",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
   "space": "Entities",
   "title": "Database"
 }

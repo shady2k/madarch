@@ -9,7 +9,7 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 const slot: ServiceToken<string> = { name: "example.slot", version: "1.0.0" };
 function contribution(value: string, extra?: Plugin["setup"]): Plugin {
   return {
-    manifest: { id: "contribution", requires: [], provides: [slot] },
+    manifest: { version: "0.1.0", id: "contribution", requires: [], provides: [slot] },
     setup(ctx) {
       ctx.provide(slot, value);
       return extra?.(ctx);
@@ -24,7 +24,7 @@ function httpFixture() {
   let starts = 0;
   let stops = 0;
   const web: Plugin = {
-    manifest: { id: "fixture-web", requires: [], optional: [slot], provides: [] },
+    manifest: { version: "0.1.0", id: "fixture-web", requires: [], optional: [slot], provides: [] },
     setup(ctx) {
       ctx.effect(() => {
         starts++;
@@ -82,19 +82,26 @@ void test("hot replacement preserves the listener and in-flight HTTP request", a
     plugins: [fixture.web, contribution("v1")],
     grants: { "fixture-web": { read: [slot] }, contribution: { provide: [slot] } },
   });
+  const publications: string[] = [];
+  kernel.observability.logs.subscribe(({ message }) => {
+    if (message === "kernel.plugins-published") publications.push(message);
+  });
   await kernel.start();
+  assert.equal(publications.length, 1);
   const original = fixture.server();
   assert.ok(original);
   const held = fetch(new URL("/hold", original.url));
   try {
     await fixture.entered;
     await kernel.replace(contribution("v2"));
+    assert.equal(publications.length, 2);
     assert.equal(fixture.server(), original);
     assert.deepEqual(fixture.counts(), [1, 0]);
     assert.equal(await (await fetch(original.url)).text(), "v2");
     fixture.release(undefined);
     assert.equal(await (await held).text(), "v1");
     await rejectedCandidate(kernel);
+    assert.equal(publications.length, 2);
     assert.equal(await (await fetch(original.url)).text(), "v2");
     await kernel.replace(contribution("v3"));
     assert.equal(await (await fetch(original.url)).text(), "v3");
@@ -110,7 +117,7 @@ void test("hot replacement preserves the listener and in-flight HTTP request", a
 void test("recovery reactivates a required consumer blocked by an unavailable slot", async () => {
   let setups = 0;
   const dependent: Plugin = {
-    manifest: { id: "dependent", requires: [slot], provides: [] },
+    manifest: { version: "0.1.0", id: "dependent", requires: [slot], provides: [] },
     setup(ctx) {
       assert.equal(ctx.get(slot), "restored");
       setups++;
