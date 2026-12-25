@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 58,
+    "repoPlugins": 66,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@810b4db3f (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514) + 8 плагинов ALX-5519 (W2-3)",
-    "manifestEntries": 38,
+    "comparisonRef": "origin/main@5cbf0e186 (аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3) + 8 плагинов ALX-5518 (W2-1)",
+    "manifestEntries": 46,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -43,7 +43,8 @@
       "Statuses extend the task list with blocked_doop_regression per the 25.12.2026 regression report; local_only applies to plugins only.",
       "Updated by ALX-5517: CopyKey synced to `@madarch/plugin-ui-copy-key` / `ui.copy-key`; repoPlugins 48, manifestEntries 35.",
       "Updated by ALX-5523: ViewDescription synced to `@madarch/plugin-ui-view-description` / `ui.view-description`; repoPlugins 49, manifestEntries 36.",
-      "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38."
+      "Updated by ALX-5522: Navigation/NavigationHeading/ProjectNavigation synced to `@madarch/plugin-ui-navigation` (`ui.navigation`, `ui.navigation-heading`, `ui.project-navigation`); repoPlugins 50, manifestEntries 38.",
+      "Updated by ALX-5518: Wave 2 form primitives Checkbox, Choice Card, Date Time Field, Date Time Panel, Radio Group, Segmented Bar, SegmentedChoice and Toggle added as plugins/ui packages with manifest synced entries; merged with origin/main ALX-5519 W2-3 text/layout plugins (repoPlugins 66, manifestEntries 46)."
     ]
   },
   "statuses": {
@@ -61,8 +62,8 @@
       "drift": 3,
       "in_progress": 2,
       "mapped_subpart": 30,
-      "missing": 55,
-      "synced_1to1": 48
+      "missing": 47,
+      "synced_1to1": 56
     },
     "plugins": {
       "blocked_doop_regression": 1,
@@ -70,10 +71,10 @@
       "in_progress": 2,
       "local_only": 4,
       "mapped_subpart": 2,
-      "synced_1to1": 46
+      "synced_1to1": 54
     },
     "totalComponents": 140,
-    "totalPlugins": 58
+    "totalPlugins": 66
   },
   "waves": {
     "preflight": {
@@ -173,24 +174,7 @@
     },
     "wave2": {
       "title": "Общие примитивы форм/коллекций/навигации (включая текстовые примитивы)",
-      "entries": [
-        "Checkbox",
-        "Choice Card",
-        "CodeFrame",
-        "Date Time Field",
-        "Date Time Panel",
-        "Inline Content",
-        "Metadata Line",
-        "Radio Group",
-        "Segmented Bar",
-        "SegmentedChoice",
-        "Stack",
-        "Syntax Token",
-        "Technical Text",
-        "Text",
-        "Toggle",
-        "Typography"
-      ],
+      "entries": [],
       "order": [
         "W2-1 Формы: Choice Card, Checkbox, Date Time Field, Date Time Panel, Radio Group, SegmentedChoice, SegmentedBar, Toggle",
         "W2-2 Навигация: Navigation, NavigationHeading, ProjectNavigation (Done ALX-5522: plugins/ui/navigation / ui.navigation, ui.navigation-heading, ui.project-navigation)",
@@ -298,6 +282,24 @@
       "notes": "Локальный плагин; manifest draft (cp5bd5a4zj r2). Покрывает Chart Stacked Bar и Progress (mapped_subpart), Chart Bar — drift; Chart Calendar/Heatmap/Sparkline/Sunburst/Treemap, Activity Calendar, Fact Chart отсутствуют."
     },
     {
+      "directory": "checkbox",
+      "package": "@madarch/plugin-ui-checkbox",
+      "componentIds": ["ui.checkbox"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop Checkbox (ckd5skixkv r2), manifest synced (ALX-5518); Radix Checkbox, `ui.icon` marks check/minus, indeterminate state, kit tokens."
+    },
+    {
+      "directory": "choice-card",
+      "package": "@madarch/plugin-ui-choice-card",
+      "componentIds": ["ui.choice-card"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop Choice Card (cqmrfja36y r2), manifest synced (ALX-5518); kit `ui.field-label` with description and checked/focus highlight via theme tokens."
+    },
+    {
       "directory": "choice-menu",
       "package": "@madarch/plugin-ui-choice-menu",
       "componentIds": ["ui.choice-menu"],
@@ -341,6 +343,24 @@
       "status": "synced_1to1",
       "availability": "ALX-5517",
       "notes": "Doop CopyKey (ctu5el6zts r2), manifest synced (ALX-5517); `ui.copy-key` показывает value и копирует full через `ui.button`; page/object `KeyCopyButton`/`HeaderKeyControl` переведены на `ui.copy-key`."
+    },
+    {
+      "directory": "date-time-field",
+      "package": "@madarch/plugin-ui-date-time-field",
+      "componentIds": ["ui.date-time-field"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop Date Time Field (c0a7lkw1dv r2), manifest synced (ALX-5518); `ui.dialog` + `ui.button` trigger composes `ui.date-time-panel`, i18n labels en/ru."
+    },
+    {
+      "directory": "date-time-panel",
+      "package": "@madarch/plugin-ui-date-time-panel",
+      "componentIds": ["ui.date-time-panel"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop Date Time Panel (cvty6nctgz r2), manifest synced (ALX-5518); month grid, time inputs, clear/done footers, i18n labels en/ru."
     },
     {
       "directory": "definition-list",
@@ -532,6 +552,15 @@
       "notes": "Локальное имя; Doop Provenance Chip (cki7jq3jhz r2), manifest draft. Внутри glossary tooltip (не общий Tooltip)."
     },
     {
+      "directory": "radio-group",
+      "package": "@madarch/plugin-ui-radio-group",
+      "componentIds": ["ui.radio-group"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop Radio Group (cl0yye6my7 r4), manifest synced (ALX-5518); Radix RadioGroup with always-visible indicator shell, descriptions and orientation."
+    },
+    {
       "directory": "reading-content",
       "package": "@madarch/plugin-ui-reading-content",
       "componentIds": ["ui.reading-content"],
@@ -557,6 +586,24 @@
       "status": "drift",
       "availability": "baseline",
       "notes": "Локальное имя; Doop Search Results (cc6fss64lx r4), manifest draft. HitGroup/HitRow покрывают SearchResultLink; контракт/визуал не сверены."
+    },
+    {
+      "directory": "segmented-bar",
+      "package": "@madarch/plugin-ui-segmented-bar",
+      "componentIds": ["ui.segmented-bar"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop Segmented Bar (ct3ksohznr r1), manifest synced (ALX-5518); chart-cat palette tokens, static grow table, tooltip/badge/legend and empty state."
+    },
+    {
+      "directory": "segmented-choice",
+      "package": "@madarch/plugin-ui-segmented-choice",
+      "componentIds": ["ui.segmented-choice"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop SegmentedChoice (c3ybg805mi r2), manifest synced (ALX-5518); Radix ToggleGroup single mode on `.dg-seg-options`, disabled options."
     },
     {
       "directory": "sequence-view",
@@ -701,6 +748,15 @@
       "status": "synced_1to1",
       "availability": "origin/main@57c742a6b",
       "notes": "Живой компонент после снимка; плагин есть на origin/main (в baseline отсутствует)."
+    },
+    {
+      "directory": "toggle",
+      "package": "@madarch/plugin-ui-toggle",
+      "componentIds": ["ui.toggle"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5518",
+      "notes": "Doop Toggle (cxc8gllqij r2), manifest synced (ALX-5518); Radix Toggle with pressed state, tokens and disabled styling."
     },
     {
       "directory": "typography",
@@ -939,11 +995,21 @@
       "revision": 2,
       "sourcePath": "src/components/ui/checkbox.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/schedule-fields.tsx` (нативный checkbox); `plugins/ui/plugin-directory/src/selection-row.tsx` (нативный checkbox); `ui.table` row toggle",
-      "note": "Общего `ui.checkbox` нет; формы/коллекции используют нативные checkbox и кнопки.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "checkbox",
+        "package": "@madarch/plugin-ui-checkbox",
+        "componentId": "ui.checkbox",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ckd5skixkv r2, ALX-5518); Radix Checkbox, `ui.icon` marks check/minus, indeterminate state, kit tokens.",
+      "wave": null,
+      "manifest": {
+        "plugin": "checkbox",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 12,
@@ -952,11 +1018,21 @@
       "revision": 2,
       "sourcePath": "src/components/ui/choice-card.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/onboarding/src/cards.tsx` (выбор шаблона через `ui.choice-menu` + `ui.card`)",
-      "note": "Карточка выбора собрана вручную в онбординге.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "choice-card",
+        "package": "@madarch/plugin-ui-choice-card",
+        "componentId": "ui.choice-card",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cqmrfja36y r2, ALX-5518); kit `ui.field-label` with description and checked/focus highlight via theme tokens.",
+      "wave": null,
+      "manifest": {
+        "plugin": "choice-card",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 13,
@@ -1001,11 +1077,21 @@
       "revision": 2,
       "sourcePath": "src/components/ui/date-time-field.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/schedule.tsx` + `schedule-fields.tsx` (`TimeField`/`WeekdayPicker`/`CronField`)",
-      "note": "Поле даты/времени собрано на input/button.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "date-time-field",
+        "package": "@madarch/plugin-ui-date-time-field",
+        "componentId": "ui.date-time-field",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c0a7lkw1dv r2, ALX-5518); `ui.dialog` + `ui.button` trigger composes `ui.date-time-panel`, i18n labels en/ru.",
+      "wave": null,
+      "manifest": {
+        "plugin": "date-time-field",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 16,
@@ -1014,11 +1100,21 @@
       "revision": 2,
       "sourcePath": "src/components/ui/date-time-field.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/automations/src/schedule.tsx` + `schedule-fields.tsx` (`TimeField`/`WeekdayPicker`/`CronField`)",
-      "note": "Панель выбора даты/времени собрана вручную.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "date-time-panel",
+        "package": "@madarch/plugin-ui-date-time-panel",
+        "componentId": "ui.date-time-panel",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cvty6nctgz r2, ALX-5518); month grid, time inputs, clear/done footers, i18n labels en/ru.",
+      "wave": null,
+      "manifest": {
+        "plugin": "date-time-panel",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 17,
@@ -1432,11 +1528,21 @@
       "revision": 4,
       "sourcePath": "src/components/ui/radio-group.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/edit-field.tsx` (перечисление/булево через `ui.choice-menu`)",
-      "note": "Radio group; выбор значения в object edit сделан через choice-menu.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "radio-group",
+        "package": "@madarch/plugin-ui-radio-group",
+        "componentId": "ui.radio-group",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cl0yye6my7 r4, ALX-5518); Radix RadioGroup with always-visible indicator shell, descriptions and orientation.",
+      "wave": null,
+      "manifest": {
+        "plugin": "radio-group",
+        "status": "synced",
+        "approvedRevision": "4"
+      }
     },
     {
       "index": 38,
@@ -1491,11 +1597,21 @@
       "revision": 1,
       "sourcePath": "src/components/ui/segmented-bar.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "нет в plugins/page; частично полосы прогресса `ui.charts`",
-      "note": "Сегментная шкала; отдельного компонента нет.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "segmented-bar",
+        "package": "@madarch/plugin-ui-segmented-bar",
+        "componentId": "ui.segmented-bar",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (ct3ksohznr r1, ALX-5518); chart-cat palette tokens, static grow table, tooltip/badge/legend and empty state.",
+      "wave": null,
+      "manifest": {
+        "plugin": "segmented-bar",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 41,
@@ -1504,11 +1620,21 @@
       "revision": 2,
       "sourcePath": "src/components/ui/segmented-choice.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/settings/src/personal.tsx` (ChoiceRow), `language-controls.tsx` (ряды Button aria-pressed); `plugins/page/object/src/edit-field.tsx` через `ui.choice-menu`",
-      "note": "Сегментный выбор; в настройках собран на Button.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "segmented-choice",
+        "package": "@madarch/plugin-ui-segmented-choice",
+        "componentId": "ui.segmented-choice",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c3ybg805mi r2, ALX-5518); Radix ToggleGroup single mode on `.dg-seg-options`, disabled options.",
+      "wave": null,
+      "manifest": {
+        "plugin": "segmented-choice",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 42,
@@ -1709,11 +1835,21 @@
       "revision": 2,
       "sourcePath": "src/components/ui/toggle.tsx",
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/ui/plugin-switch` (role=switch для плагина), `plugins/ui/table` (role=switch строки), `plugins/page/automations/src/schedule-fields.tsx` (нативный checkbox)",
-      "note": "Общего `ui.toggle` нет; переключатели есть точечно в plugin-switch/table.",
-      "wave": "wave2"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "toggle",
+        "package": "@madarch/plugin-ui-toggle",
+        "componentId": "ui.toggle",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cxc8gllqij r2, ALX-5518); Radix Toggle with pressed state, tokens and disabled styling.",
+      "wave": null,
+      "manifest": {
+        "plugin": "toggle",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 52,

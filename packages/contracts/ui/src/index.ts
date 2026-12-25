@@ -59,6 +59,21 @@ export type {
   UiPageRoute,
 } from "./page.ts";
 export type {
+  UiCheckboxProps,
+  UiChoiceCardProps,
+  UiDateTimeFieldProps,
+  UiDateTimeLabels,
+  UiDateTimePanelProps,
+  UiRadioGroupOption,
+  UiRadioGroupProps,
+  UiSegmentedBarPalette,
+  UiSegmentedBarProps,
+  UiSegmentedBarSegment,
+  UiSegmentedChoiceOption,
+  UiSegmentedChoiceProps,
+  UiToggleProps,
+} from "./form-primitives.ts";
+export type {
   UiAlertProps,
   UiAlertVariant,
   UiChoiceMenuOption,
