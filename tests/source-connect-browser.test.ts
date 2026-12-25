@@ -160,7 +160,9 @@ async function currentFolderText(page: CdpPage): Promise<string> {
 }
 
 async function waitForFolder(page: CdpPage, expected: string): Promise<void> {
-  await page.waitFor(`document.querySelector(${JSON.stringify(PICKER_CURRENT)})?.textContent === ${JSON.stringify(expected)}`);
+  await page.waitFor(
+    `document.querySelector(${JSON.stringify(PICKER_CURRENT)})?.textContent === ${JSON.stringify(expected)}`,
+  );
 }
 
 async function openFolderPicker(page: CdpPage, server: MemoryServer): Promise<void> {

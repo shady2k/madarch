@@ -26,10 +26,7 @@ async function checkUnrestrictedFolderListing(invoke: Invoke, folder: string) {
   const initial = await invoke("connections.folders", {});
   assert.equal(initial.status, 0, JSON.stringify(initial.output));
   assert.equal((initial.output as { path: string }).path, home);
-  assert.equal(
-    (initial.output as { parent: string | null }).parent,
-    home === parse(home).root ? null : dirname(home),
-  );
+  assert.equal((initial.output as { parent: string | null }).parent, home === parse(home).root ? null : dirname(home));
   assert.deepEqual((initial.output as { roots: string[] }).roots, []);
   const canonicalFolder = realpathSync(folder);
   const listed = await invoke("connections.folders", { path: folder });
