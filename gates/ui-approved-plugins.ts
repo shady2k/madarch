@@ -1,6 +1,7 @@
 // Protected by G5/trust-contour. Any new plugins/ui/<id> package or slot: "component"
 // registration requires owner + Architect approval before updating this registry.
 export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = {
+  "plugins/ui/toast": ["ui.toast"],
   "plugins/ui/alert": ["ui.alert"],
   "plugins/ui/badge": ["ui.badge"],
   "plugins/ui/breadcrumb": ["ui.breadcrumb"],
@@ -9,6 +10,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/charts": ["ui.charts"],
   "plugins/ui/choice-menu": ["ui.choice-menu"],
   "plugins/ui/collection-view": ["ui.collection-view"],
+  "plugins/ui/dependency-view": ["ui.dependency-view"],
   "plugins/ui/definition-list": ["ui.definition-list"],
   "plugins/ui/diagram-frame": ["ui.diagram-frame"],
   "plugins/ui/dialog": ["ui.dialog"],
@@ -16,13 +18,15 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/evidence-panel": ["ui.evidence-panel"],
   "plugins/ui/file-card": ["ui.file-card"],
   "plugins/ui/filter-bar": ["ui.filter-bar"],
-  "plugins/ui/form": ["ui.form", "ui.field-label"],
+  "plugins/ui/form": ["ui.form", "ui.field-label", "ui.form-actions", "ui.form-layout", "ui.form-field"],
   "plugins/ui/icon": ["ui.icon"],
   "plugins/ui/input": ["ui.input"],
   "plugins/ui/language-switcher": ["ui.language-switcher"],
   "plugins/ui/log-viewer": ["ui.log-viewer"],
   "plugins/ui/master-detail": ["ui.master-detail"],
   "plugins/ui/page-header": ["ui.page-header"],
+  "plugins/ui/plugin-directory": ["ui.plugin-directory"],
+  "plugins/ui/plugin-switch": ["ui.plugin-switch"],
   "plugins/ui/provenance-badge": ["ui.provenance-badge"],
   "plugins/ui/reader-role-switcher": ["ui.reader-role-switcher"],
   "plugins/ui/reading-content": ["ui.reading-content"],
@@ -38,17 +42,19 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/tabs": ["ui.tabs"],
   "plugins/ui/textarea": ["ui.textarea"],
   "plugins/ui/theme-default": [],
+  "plugins/ui/component-inspector": ["ui.component-inspector"],
   "plugins/ui/view-inspector": ["ui.view-inspector"],
   "plugins/ui/view-options": ["ui.view-options"],
   "plugins/ui/view-selector": ["ui.view-selector"],
   "plugins/ui/view-tools": ["ui.view-tools"],
+  "plugins/ui/workspace-navigation": ["ui.workspace-navigation"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
   "plugins/entity/milestone": ["entity.milestone.work"],
   "plugins/entity/person": ["entity.person.tasks"],
   "plugins/entity/task": ["entity.task.move-stage"],
-  "plugins/nav/sidebar": ["nav.sidebar"],
+  "plugins/nav/sidebar": ["nav.sidebar", "nav.sidebar.pin"],
   "plugins/page/automations": ["page.automations"],
   "plugins/page/catalog": ["page.catalog"],
   "plugins/page/home": ["page.home"],

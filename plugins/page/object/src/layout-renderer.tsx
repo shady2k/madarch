@@ -12,6 +12,7 @@ import {
 } from "@madarch/contract-ui";
 import type { UiRoleDefinition } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
+import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
@@ -84,6 +85,8 @@ function collectHoistedFields(node: LayoutNode, out: Set<string>): void {
 
 interface CustomNodeProps extends LayoutSharedProps {
   readonly node: LayoutNode;
+  readonly list: boolean;
+  readonly listTitle: ListTitleProps | undefined;
   readonly hoistedFields: ReadonlySet<string>;
   readonly card: UiObjectCardContext;
   readonly onFallback: (reason: string) => void;
@@ -114,13 +117,13 @@ const REGION_LABELS = {
 } as const;
 
 function renderRegionBody(p: CustomNodeProps, region: keyof typeof REGION_LABELS): ReactElement {
-  const { context, model, binding, hoistedFields, actions } = p;
+  const { context, model, binding, hoistedFields, actions, listTitle } = p;
   const extra = actions ? { actions } : {};
   if (region === "properties")
     return (
       <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
     );
-  if (region === "body") return <BodyRegion context={context} model={model} binding={binding} />;
+  if (region === "body") return <BodyRegion context={context} model={model} binding={binding} listTitle={listTitle} />;
   return <RelationsRegion context={context} model={model} {...extra} />;
 }
 
@@ -129,7 +132,11 @@ function renderRegionNode(
 ): ReactElement {
   const { context, model, binding, actions, region } = p;
   const extra = actions ? { actions } : {};
-  if (region === "title") return <TitleRegion context={context} model={model} binding={binding} {...extra} />;
+  if (region === "title") {
+    if (p.listTitle) return <></>;
+    const Title = p.list ? ListTitleRegion : TitleRegion;
+    return <Title context={context} model={model} binding={binding} {...extra} />;
+  }
   return wrapRoleRegion(context, p.role, region, t(REGION_LABELS[region]), renderRegionBody(p, region));
 }
 
@@ -172,14 +179,22 @@ export function CustomLayoutView(
     return <BaseLayoutView context={p.context} model={p.model} binding={p.binding} role={p.role} {...extra} />;
   const hoistedFields = new Set<string>();
   collectHoistedFields(checked.layout.root, hoistedFields);
+  const list = checked.layout.mode === "list";
+  const { context, model, binding } = p;
+  const listTitle =
+    list && model.body.some((item) => item.kind === "embed" && item.id === "self-embed")
+      ? { context, model, binding, ...extra }
+      : undefined;
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
-      data-layout-mode="custom"
+      data-layout-mode={checked.layout.mode === "list" ? "list" : "custom"}
       data-entity-kind={p.model.ref.entityKind}
     >
       <CustomNodeView
         node={checked.layout.root}
+        list={list}
+        listTitle={listTitle}
         context={p.context}
         model={p.model}
         binding={p.binding}

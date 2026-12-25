@@ -1,3 +1,4 @@
+import type { UiBadgeVariant } from "./components.ts";
 /** Optional operation names are resolved against the current workspace's visible descriptors. */
 type UiGlossaryBindings = Readonly<{
   pageId?: string;
@@ -6,18 +7,28 @@ type UiGlossaryBindings = Readonly<{
 }>;
 
 type UiAutomationBindings = Readonly<{
+  defaultWorkflow?: Readonly<{ id: string; operation: string }>;
   operations?: Readonly<{
     rule?: Readonly<Partial<Record<"list" | "create" | "update" | "delete", string>>>;
-    run?: Readonly<Partial<Record<"list" | "start" | "cancel", string>>>;
+    run?: Readonly<Partial<Record<"list" | "get" | "start" | "cancel", string>>>;
+    schedule?: Readonly<{ preview?: string }>;
   }>;
-  ruleFields?: Readonly<Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string>>;
+  ruleFields?: Readonly<
+    Record<"id" | "revision" | "name" | "enabled" | "trigger" | "operation" | "input", string> & { nextRunAt?: string }
+  >;
   triggerFields?: Readonly<Record<"topic" | "cron" | "timeZone", string>>;
-  runFields?: Readonly<Record<"id" | "ruleId" | "name" | "startedAt" | "status", string>>;
+  runFields?: Readonly<
+    Record<"id" | "ruleId" | "name" | "startedAt" | "finishedAt" | "status", string> & {
+      error?: string;
+      summary?: string;
+    }
+  >;
   labels?: Readonly<Record<string, string>>;
   runStatus?: Readonly<{
     labelKeys: Readonly<Record<string, string>>;
     cancellable: readonly string[];
     attention: readonly string[];
+    variants?: Readonly<Record<string, UiBadgeVariant>>;
   }>;
 }>;
 
@@ -48,8 +59,13 @@ type UiEvidencePanelBindings = Readonly<{
   markers?: Readonly<Record<"proposed" | "stale" | "missing" | "unknown", string>>;
 }>;
 
+type UiRelationsBindings = Readonly<{
+  operations?: Readonly<Partial<Record<"nodes", string>>>;
+}>;
+
 export interface UiProfileNodeProps {
   readonly glossary?: UiGlossaryBindings;
   readonly automations?: UiAutomationBindings;
   readonly evidencePanel?: UiEvidencePanelBindings;
+  readonly relations?: UiRelationsBindings;
 }

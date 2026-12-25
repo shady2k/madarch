@@ -66,7 +66,7 @@ function store(db: Storage): AuthStore {
 }
 export function createPostgresAuthStorage(): Plugin {
   return {
-    manifest: { id: "auth-storage-postgres", requires: [storage.name], provides: [authStore.name] },
+    manifest: { version: "0.1.0", id: "auth-storage-postgres", requires: [storage], provides: [authStore] },
     async setup(ctx) {
       const db = ctx.get(storage);
       if (!db) throw new Error("Auth storage unavailable");

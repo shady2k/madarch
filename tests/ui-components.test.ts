@@ -135,8 +135,10 @@ void test("provenance-badge shows commit, date, tooltip, and honest unknown valu
   const unknown = rendered.querySelector<HTMLElement>("[data-instance-id='badge-unknown'] .ui-provenance-badge");
   assert.ok(verified && unknown);
   assert.equal(verified.dataset.freshness, "recorded");
+  assert.equal(verified.dataset.verifiedAt, "2026-12-20T00:00:00Z");
   assert.match(verified.textContent, /53e09a87732d/);
-  assert.match(verified.textContent, /2026-12-20T00:00:00Z/);
+  assert.doesNotMatch(verified.textContent, /2026-12-20T00:00:00Z/);
+  assert.match(verified.textContent, /2026/);
   const trigger = verified.querySelector<HTMLButtonElement>(".ui-glossary-term");
   const tooltip = verified.querySelector<HTMLElement>("[role='tooltip']");
   assert.ok(trigger && tooltip);

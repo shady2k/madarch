@@ -3,7 +3,11 @@ import {
   readerRole,
   record,
   resolveRole,
+  staticCollection,
+  text,
+  type UiAlertProps,
   type UiBadgeProps,
+  type UiCollectionViewProps,
   type UiComponentContext,
   type UiDisclosureProps,
   type UiEventsProps,
@@ -12,6 +16,7 @@ import {
 } from "@madarch/contract-ui";
 import { num, parseHomeConfig, smap, str, strOf, type HomeConfig } from "./config.ts";
 import { bodySections, combinedItems, has, loadHome, type HomeData, type SectionData } from "./data.ts";
+import { FirstRun } from "./first-run.tsx";
 import { label as tKey, t } from "./messages.ts";
 
 type Props = {
@@ -27,19 +32,9 @@ const badgeOf = (d: HomeData) => [d.project?.trim().split(/\s+/)[0], d.rev].filt
 const tabIds = ["map", "changes", "work"] as const;
 const hashBase = () => (location.hash || "#").split("?")[0] ?? "#";
 const initialTab = () => new URLSearchParams((location.hash || "#").split("?")[1]).get("tab") ?? "map";
-function group(ctx: UiComponentContext, title: string | undefined, items: readonly GroupItem[], opts: GroupOpts = {}) {
-  const { key, ...cardOpts } = opts;
+function group(ctx: UiComponentContext, title: string, items: readonly GroupItem[], opts: GroupOpts = {}) {
   const Card = ctx.component("ui.card");
-  return (
-    <Card
-      key={key}
-      {...cardOpts}
-      {...(title ? { title } : {})}
-      variant="reading"
-      className="home-reading-group"
-      items={items}
-    />
-  );
+  return <Card {...opts} variant="reading" className="home-reading-group" title={title} items={items} />;
 }
 function expandedFor(role: UiRoleDefinition | undefined, sectionKey: string, cardName?: string): boolean | undefined {
   if (!role?.expandSections) return undefined;
@@ -68,9 +63,12 @@ function renderCard(
   limit: number,
   role?: UiRoleDefinition,
 ) {
-  if (!has(ctx, card.name)) return null;
+  const opts = {
+    key: card.name,
+    href: card.href,
+    ...(card.unavailable ? { emptyMessage: t("unavailable-section") } : {}),
+  };
   const open = expandedFor(role, sec.key, card.name);
-  const opts = { key: card.name, href: card.href, emptyMessage: card.emptyMessage };
   return wrapSection(ctx, card.name, card.title, open, group(ctx, card.title, card.items.slice(0, limit), opts));
 }
 function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number, role?: UiRoleDefinition) {
@@ -78,8 +76,7 @@ function renderSec(ctx: UiComponentContext, sec: SectionData, limit: number, rol
   const items = combinedItems(sec);
   if (!items.length) return null;
   const title = tKey(sec.labelKey);
-  const open = expandedFor(role, sec.key);
-  return wrapSection(ctx, sec.key, title, open, group(ctx, title, items, { key: sec.key }));
+  return wrapSection(ctx, sec.key, title, expandedFor(role, sec.key), group(ctx, title, items, { key: sec.key }));
 }
 function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode: "lead" | "body" }) {
   const rows = mode === "lead" ? data.stmts.lead : data.stmts.body;
@@ -102,10 +99,9 @@ function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode:
 }
 function ProjectMap(props: Props) {
   const { context, config, data } = props;
-  const body = bodySections(data.sections);
+  const body = bodySections(data.sections).filter((s) => s.links.length || s.cards.length);
   const footer = data.sections.length > 3 ? data.sections.at(-1) : undefined;
   const split = Math.min(2, Math.ceil(body.length / 2));
-  const render = (sec: SectionData) => renderSec(context, sec, config.displayLimit, props.role);
   return (
     <div className="flex flex-col gap-[28px]">
       <EvidenceBlock {...props} mode="lead" />
@@ -113,16 +109,53 @@ function ProjectMap(props: Props) {
         {[body.slice(0, split), body.slice(split)].map((col, idx) => (
           <div key={idx} className="flex min-w-0 flex-col gap-[28px]">
             {idx === 0 ? <EvidenceBlock {...props} mode="body" /> : null}
-            {col.map(render)}
+            {col.map((sec) => renderSec(context, sec, config.displayLimit, props.role))}
           </div>
         ))}
       </div>
-      {footer ? render(footer) : null}
+      {footer && (footer.cards.length || footer.links.length)
+        ? renderSec(context, footer, config.displayLimit, props.role)
+        : null}
     </div>
   );
 }
+function ActivityCollection({
+  context,
+  title,
+  items,
+}: {
+  context: UiComponentContext;
+  title: string;
+  items: readonly GroupItem[];
+}) {
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
+  const Header = context.component("ui.page-header");
+  const rows = items.map(({ label, href, description }, index) => ({
+    id: `${href}:${String(index)}`,
+    label,
+    href,
+    description: description ?? "",
+  }));
+  return (
+    <>
+      <Header variant="section" title={title} />
+      <Collection
+        {...staticCollection({ entityKind: "page", id: "home" }, rows, [{ key: "label", label: title }])}
+        empty={{ title: t("empty-section") }}
+        rowControls={(row) => ({ href: text(row.href), subtitle: text(row.description) })}
+      />
+    </>
+  );
+}
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
-  if (!changes) return group(context, t("work"), data.sections.filter((s) => s.hasLinks).flatMap(combinedItems));
+  if (!changes)
+    return (
+      <ActivityCollection
+        context={context}
+        title={t("work")}
+        items={data.sections.filter((s) => s.hasLinks).flatMap(combinedItems)}
+      />
+    );
   const items = bodySections(data.sections)
     .flatMap((s) => s.cards.flatMap((c) => c.items))
     .filter((i) => i.date)
@@ -132,17 +165,27 @@ function Activity({ context, config, data, changes }: Props & { readonly changes
     const Events = context.component<UiEventsProps>("page.events");
     return <Events embedded limit={num(config.evn.displayLimit, 20)} operation={evOp} />;
   }
-  return group(context, t("changes"), items, { emptyMessage: t("empty-section") });
+  return <ActivityCollection context={context} title={t("changes")} items={items} />;
 }
-function rolePrompt(context: UiComponentContext) {
+function RolePrompt({ context }: { readonly context: UiComponentContext }): ReactElement | null {
   if (!context.roles || !context.hasReactComponent?.("ui.reader-role-switcher")) return null;
   const Switcher = context.component("ui.reader-role-switcher");
   return <Switcher variant="first-visit" />;
 }
-
-function HomePage(props: Props) {
+function FillProgress({ context }: { readonly context: UiComponentContext }) {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return (
+    <Alert title={t("fill-progress-title")} data-testid="fill-progress">
+      {t("fill-progress-description")}
+    </Alert>
+  );
+}
+function MapPanel(props: Props & { readonly running: boolean }) {
+  if (!props.data.empty) return <ProjectMap {...props} />;
+  return props.running ? <FillProgress context={props.context} /> : <FirstRun context={props.context} />;
+}
+function HomePage(props: Props & { readonly running: boolean }) {
   const { context, data } = props;
-  const prompt = rolePrompt(context);
   const [Header, Tabs, Badge] = [
     context.component("ui.page-header"),
     context.component("ui.tabs"),
@@ -163,11 +206,11 @@ function HomePage(props: Props) {
   const label = items.find((i) => i.id === tab)?.label ?? t("project-map");
   return (
     <div className="ui-home-view home-project-map">
-      {prompt}
+      <RolePrompt context={context} />
       <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
       <Header titleScale="project" title={data.project ? t("project-map") : data.title} actions={actions} />
       <div role="tabpanel" aria-label={label}>
-        {tab === "map" ? <ProjectMap {...props} /> : <Activity {...props} changes={tab === "changes"} />}
+        {tab === "map" ? <MapPanel {...props} /> : <Activity {...props} changes={tab === "changes"} />}
       </div>
     </div>
   );
@@ -183,15 +226,42 @@ export default function HomeView({
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
   const role = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
-  const [data, save] = useState<HomeData>();
+  const state = useHomeData(context, config);
+  return state ? <HomePage context={context} config={config} {...state} role={role} /> : <p role="status">{t("loading")}</p>;
+}
+
+function useHomeData(context: UiComponentContext, config: ReturnType<typeof parseHomeConfig>) {
+  const [state, save] = useState<{ data: HomeData; running: boolean }>();
+  const { invoke, signal } = context;
   useEffect(() => {
-    void loadHome(context, config).then((next) => {
-      if (!context.signal.aborted) save(next);
+    const controller = new AbortController();
+    const scoped = { ...context, signal: AbortSignal.any([signal, controller.signal]) };
+    let live: ReturnType<typeof record>;
+    let generation = 0;
+    async function update() {
+      const current = ++generation;
+      const [next, fill] = await Promise.all([
+        loadHome(scoped, config, live),
+        has(scoped, "fill.status") ? invoke("fill.status", {}, scoped.signal).catch(() => null) : null,
+      ]);
+      if (scoped.signal.aborted || current !== generation) return;
+      save({ data: next, running: record(fill)?.running === true });
+    }
+    const off = context.subscribeEvent?.("graph.counts.live", "1.0.0", (payload) => {
+      const event = record(payload);
+      if (typeof event?.revision !== "string") return;
+      live = record(event.counts);
+      if (live) void update();
     });
-  }, [context, config]);
-  return data ? (
-    <HomePage context={context} config={config} data={data} role={role} />
-  ) : (
-    <p role="status">{t("loading")}</p>
-  );
+    const offFill = context.subscribeEvent?.("fill.changed", "1.0.0", () => {
+      void update();
+    });
+    void update();
+    return () => {
+      offFill?.();
+      off?.();
+      controller.abort();
+    };
+  }, [context, config, invoke, signal]);
+  return state;
 }

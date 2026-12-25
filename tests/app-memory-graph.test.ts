@@ -3,7 +3,7 @@ import { serveTest } from "./cli-timeout.ts";
 
 import { callApp, withAppServer, type AppCommand } from "../test-support/app-server.ts";
 
-const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "events.list"];
+const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "events.list", "events.catalog"];
 
 const DEV_READS = ["task.read", "adr.read", "diagram.read", "component.read", "service.read", "dev.read"];
 const DEV_ACCESS = JSON.stringify({
@@ -83,7 +83,7 @@ serveTest("app memory graph mode enforces per-permission visibility on graph and
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }), {
     status: 0,
-    output: ["graph.read", "graph.counts", ...GRAPH_READS],
+    output: ["graph.read", "graph.counts", "graph.nodes", ...GRAPH_READS],
   });
   assert.deepEqual(
     await runApp(["describe", "graph.apply"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }),
@@ -104,7 +104,7 @@ serveTest("app memory graph mode runs list, describe, and invoke with explicit h
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: full };
   assert.deepEqual(await runApp(["list"], env), {
     status: 0,
-    output: ["graph.read", "graph.counts", "graph.apply", ...GRAPH_READS],
+    output: ["graph.read", "graph.counts", "graph.nodes", "graph.apply", ...GRAPH_READS],
   });
   const described = await runApp(["describe", "graph.read"], env);
   assert.equal(described.status, 0);

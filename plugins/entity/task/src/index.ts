@@ -5,6 +5,8 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { locales, t } from "./messages.ts";
 import { buildProvider } from "./ops.ts";
 import { TASK_TYPE_RULE } from "./spec.ts";
+export const implementsRelation = "implements" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
+export const blocksRelation = "blocks" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
 
 export const entityTask: ServiceToken<OperationProvider> = { name: "entity.task", version: "1.0.0" };
@@ -51,7 +53,12 @@ export function createEntityTask(options: EntityPluginOptions): Plugin {
   if (!Number.isInteger(pageSize) || pageSize <= 0) throw new Error("Invalid pageSize");
   const now = options.now ?? (() => new Date().toISOString());
   return {
-    manifest: { id: "system.entity.task", requires: [graph.name], provides: [entityTask.name] },
+    manifest: {
+      version: "0.1.0",
+      id: "system.entity.task",
+      requires: [graph],
+      provides: [{ ...entityTask, extensions: [{ slot: "entity", id: TASK_TYPE_RULE.kind }] }],
+    },
     setup(ctx) {
       const backend = ctx.get(graph);
       if (!backend) throw new Error("Missing graph");
