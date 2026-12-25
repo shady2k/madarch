@@ -16,7 +16,7 @@ function pullClients(
       if (active()) onClients(next);
     },
     (error: unknown) => {
-      if (active()) onError(error);
+      if (active() && !context.signal.aborted) onError(error);
     },
   );
 }
@@ -32,7 +32,7 @@ export function usePairingClients(context: UiComponentContext) {
   }, []);
   const { subscribeEvent } = context;
   useEffect(() => {
-    if (request.operations.length > 0 && !hasPairingClients(request)) return undefined;
+    if (!hasPairingClients(request)) return undefined;
     let active = true;
     let generation = 0;
     const refresh = () => {
