@@ -4524,6 +4524,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 /* Radix marks an indeterminate progress with a value it does not hold: the runner sweeps the strip and states no share. */
 .page-loading-strip [data-state="indeterminate"] {
   width: 35%;
+  height: 100%;
   border-radius: 9999px;
   background: color-mix(in srgb, var(--text) 70%, transparent);
   opacity: 1;

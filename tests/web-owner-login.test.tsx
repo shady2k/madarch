@@ -406,4 +406,5 @@ test("owner login screen classes are backed by the default theme", () => {
   }
   assert.ok(css.includes("inline-size: 320px;"));
   assert.ok(css.includes("block-size: 48px;"));
+  assert.match(css, /\.page-loading-strip \[data-state="indeterminate"\] \{[^}]*height:\s*100%;/);
 });
