@@ -1,15 +1,16 @@
 import { mcp } from "@madarch/contract-mcp";
-import type { Plugin } from "@madarch/plugin-api";
+import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { invokeTool, listTools } from "./tools.ts";
 
-function createServer(ops: Parameters<typeof listTools>[0]): McpServer {
+function createServer(ops: Parameters<typeof listTools>[0], withSpan?: PluginContext["withSpan"]): McpServer {
   const server = new McpServer({ name: "madarch-mcp", version: "0.1.0" }, { capabilities: { tools: {} } });
   server.server.setRequestHandler("tools/list", () => listTools(ops));
   server.server.setRequestHandler("tools/call", async ({ params }, { mcpReq: { signal } }) => {
     try {
-      const output = await invokeTool(ops, params.name, params.arguments ?? {}, signal);
+      const run = () => invokeTool(ops, params.name, params.arguments ?? {}, signal);
+      const output = await (withSpan ? withSpan("request.mcp", run, { requestId: crypto.randomUUID() }) : run());
       const structuredContent =
         output && typeof output === "object" && !Array.isArray(output)
           ? (output as Record<string, unknown>)
@@ -40,7 +41,7 @@ export function createMcp(): Plugin {
         http: {
           async handle(request, scopedOps) {
             if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
-            const server = createServer(scopedOps);
+            const server = createServer(scopedOps, ctx.withSpan);
             const transport = new WebStandardStreamableHTTPServerTransport({
               sessionIdGenerator: undefined,
               enableJsonResponse: true,
