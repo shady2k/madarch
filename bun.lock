@@ -184,6 +184,7 @@
         "@madarch/plugin-ui-page-header": "workspace:*",
         "@madarch/plugin-ui-plugin-directory": "workspace:*",
         "@madarch/plugin-ui-plugin-switch": "workspace:*",
+        "@madarch/plugin-ui-reader-role-switcher": "workspace:*",
         "@madarch/plugin-ui-reading-content": "workspace:*",
         "@madarch/plugin-ui-relations": "workspace:*",
         "@madarch/plugin-ui-sequence-view": "workspace:*",
@@ -1531,6 +1532,15 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/reader-role-switcher": {
+      "name": "@madarch/plugin-ui-reader-role-switcher",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/reading-content": {
       "name": "@madarch/plugin-ui-reading-content",
       "version": "0.1.0",
@@ -2154,6 +2164,8 @@
     "@madarch/plugin-ui-plugin-directory": ["@madarch/plugin-ui-plugin-directory@workspace:plugins/ui/plugin-directory"],
 
     "@madarch/plugin-ui-plugin-switch": ["@madarch/plugin-ui-plugin-switch@workspace:plugins/ui/plugin-switch"],
+
+    "@madarch/plugin-ui-reader-role-switcher": ["@madarch/plugin-ui-reader-role-switcher@workspace:plugins/ui/reader-role-switcher"],
 
     "@madarch/plugin-ui-reading-content": ["@madarch/plugin-ui-reading-content@workspace:plugins/ui/reading-content"],
 

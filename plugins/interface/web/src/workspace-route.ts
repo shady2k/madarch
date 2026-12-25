@@ -26,6 +26,7 @@ interface RouteExtra {
   readonly objectRouteAvailable?: boolean | undefined;
   readonly pages: NonNullable<UiComponentContext["pages"]>;
   readonly reload: () => void;
+  readonly roles?: UiComponentContext["roles"] | undefined;
   readonly setPageTitle: UiComponentContext["setPageTitle"];
   readonly clearPageTitle: UiComponentContext["clearPageTitle"];
   readonly scroll?: UiComponentContext["scroll"] | undefined;

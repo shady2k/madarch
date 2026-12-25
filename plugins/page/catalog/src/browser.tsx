@@ -1,21 +1,28 @@
-import type { ReactElement } from "react";
+import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
+  orderByRole,
+  readerRole,
+  resolveRole,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
+  type UiReaderRoleState,
+  type UiRoleDefinition,
 } from "@madarch/contract-ui";
 import { CatalogDirectory, CatalogToolbar } from "./list-parts.tsx";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
-import type { CatalogEntry } from "./model.ts";
+import type { CatalogArea, CatalogEntry } from "./model.ts";
 import { AreaMenu } from "./parts.tsx";
 import { useCatalogData, useCatalogState, usePluginUpdate } from "./state.ts";
 import { CatalogTypePage } from "./type-page.tsx";
 
 import { canManagePlugins, type loadPlugins } from "./plugins.ts";
+
+const defaultRoleState = (): UiReaderRoleState => ({ role: null, chosen: true });
 
 function CatalogHeader({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
@@ -35,14 +42,16 @@ function CatalogHeader({ context }: { readonly context: UiComponentContext }): R
 function CatalogAreas({
   context,
   state,
+  areas,
 }: {
   readonly context: UiComponentContext;
   readonly state: ReturnType<typeof useCatalogState>;
+  readonly areas: readonly CatalogArea[];
 }) {
   return (
     <AreaMenu
       context={context}
-      areas={state.allAreas}
+      areas={areas}
       allCount={state.queryMatches.length}
       selectedArea={state.areaId}
       selectedLabel={state.areaTitle}
@@ -59,10 +68,12 @@ type CatalogBodyProps = {
   readonly context: UiComponentContext;
   readonly entries: readonly CatalogEntry[];
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
+  readonly role?: UiRoleDefinition | undefined;
 };
 type CatalogGridProps = {
   readonly context: UiComponentContext;
   readonly state: ReturnType<typeof useCatalogState>;
+  readonly areas: readonly CatalogArea[];
   readonly entries: readonly CatalogEntry[];
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
   readonly admin: boolean;
@@ -70,7 +81,16 @@ type CatalogGridProps = {
   readonly update: ReturnType<typeof usePluginUpdate>;
 };
 
-function CatalogGrid({ context, state, entries, plugins, admin, onInspect, update }: CatalogGridProps): ReactElement {
+function CatalogGrid({
+  context,
+  state,
+  areas,
+  entries,
+  plugins,
+  admin,
+  onInspect,
+  update,
+}: CatalogGridProps): ReactElement {
   const showServiceFilter = admin && [...plugins.values()].some((plugin) => plugin.catalogService);
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:gap-x-5">
@@ -78,7 +98,7 @@ function CatalogGrid({ context, state, entries, plugins, admin, onInspect, updat
         <CatalogToolbar context={context} state={state} showServiceFilter={showServiceFilter} />
       </div>
       <div className="col-start-2 row-start-1 min-w-0 min-[1180px]:col-start-1 min-[1180px]:row-start-2">
-        <CatalogAreas context={context} state={state} />
+        <CatalogAreas context={context} state={state} areas={areas} />
       </div>
       <div className="col-span-2 col-start-1 row-start-2 min-w-0 min-[1180px]:col-span-1 min-[1180px]:col-start-2">
         <CatalogDirectory
@@ -94,12 +114,24 @@ function CatalogGrid({ context, state, entries, plugins, admin, onInspect, updat
   );
 }
 
-function CatalogBody({ context, entries, plugins }: CatalogBodyProps): ReactElement {
+function useOrderedCatalog(state: ReturnType<typeof useCatalogState>, role: UiRoleDefinition | undefined) {
+  const areas = useMemo(() => orderByRole(state.allAreas, (area) => area.id, role), [state.allAreas, role]);
+  const visible = useMemo(() => orderByRole(state.visible, (entry) => entry.areaId, role), [state.visible, role]);
+  return { areas, visible };
+}
+
+function useRole(context: UiComponentContext): UiRoleDefinition | undefined {
+  const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
+  return context.roles ? resolveRole(context.roles, roleState.role) : undefined;
+}
+
+function CatalogBody({ context, entries, plugins, role }: CatalogBodyProps): ReactElement {
   const admin = context.discoveryCurrent !== false && canManagePlugins(context);
   const serviceIds = new Set(
     [...plugins.values()].filter((plugin) => plugin.catalogService).map((plugin) => plugin.id),
   );
   const state = useCatalogState(entries, serviceIds, admin);
+  const { areas, visible } = useOrderedCatalog(state, role);
   const update = usePluginUpdate(context);
   const Alert = context.component<UiAlertProps>("ui.alert");
   const onInspect = (entry: CatalogEntry) => {
@@ -120,7 +152,8 @@ function CatalogBody({ context, entries, plugins }: CatalogBodyProps): ReactElem
           <CatalogGrid
             context={context}
             state={state}
-            entries={state.visible}
+            areas={areas}
+            entries={visible}
             plugins={plugins}
             admin={admin}
             onInspect={onInspect}
@@ -138,6 +171,7 @@ export default function CatalogView({
 }: UiReactComponentProps<{ readonly catalog?: CatalogBindings }>): ReactElement {
   const Skeleton = context.component("ui.skeleton");
   const data = useCatalogData(context, props?.catalog);
+  const role = useRole(context);
   const Alert = context.component<UiAlertProps>("ui.alert");
   return (
     <article className="cat-page min-w-0 [font-family:var(--font-sans)]">
@@ -154,7 +188,7 @@ export default function CatalogView({
         </>
       ) : null}
       {data?.entries && data.plugins ? (
-        <CatalogBody context={context} entries={data.entries} plugins={data.plugins} />
+        <CatalogBody context={context} entries={data.entries} plugins={data.plugins} role={role} />
       ) : null}
     </article>
   );
