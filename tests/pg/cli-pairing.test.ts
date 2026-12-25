@@ -7,7 +7,8 @@ import { test } from "node:test";
 
 const db = process.env.MADARCH_TEST_PG_URL;
 const port = 18452;
-const origin = `http://127.0.0.1:${String(port)}`;
+const hostname = process.env.MADARCH_TEST_PAIRING_HOST ?? "127.0.0.1";
+const origin = `http://${hostname}:${String(port)}`;
 const binary = ".tmp/madarch";
 const payload = {
   identifier: "UC-1",
@@ -225,7 +226,8 @@ async function verifyPairing(approval: string | undefined) {
     XDG_CONFIG_HOME: root,
     MADARCH_WEB_PORT: String(port),
     MADARCH_PAIRING_APPROVAL: approval,
-    MADARCH_WEB_HOST: "127.0.0.1",
+    MADARCH_WEB_HOST: hostname,
+    MADARCH_ALLOW_INSECURE_HTTP: undefined,
     MADARCH_WEB_ORIGIN: origin,
   };
   const server = Bun.spawn([binary, "serve", "--no-open"], {

@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -36,11 +37,28 @@ export function serverOrigin(raw: string) {
   if (!url || hasExtra(url)) throw new Error("Expected an API origin without credentials, path or query");
   if (url.protocol === "https:") return url.origin;
   if (url.protocol === "http:" && allowsHttp(url.hostname)) return url.origin;
-  throw new Error("Use HTTPS for a non-loopback API origin");
+  throw new Error("Use HTTPS for a public API origin");
 }
 
 const hasExtra = (url: URL) => url.username || url.password || url.pathname !== "/" || url.search || url.hash;
 
+export function isLocalHostname(hostname: string) {
+  if (["localhost", "[::1]", "::1"].includes(hostname)) return true;
+  if (!isIPv4(hostname)) return false;
+  const [first, second] = hostname.split(".");
+  switch (first) {
+    case "127":
+    case "10":
+      return true;
+    case "172":
+      return Number(second) >= 16 && Number(second) <= 31;
+    case "192":
+      return second === "168";
+    default:
+      return false;
+  }
+}
+
 export function allowsHttp(hostname: string) {
-  return ["127.0.0.1", "[::1]", "localhost"].includes(hostname) || process.env.MADARCH_ALLOW_INSECURE_HTTP === "1";
+  return isLocalHostname(hostname) || process.env.MADARCH_ALLOW_INSECURE_HTTP === "1";
 }

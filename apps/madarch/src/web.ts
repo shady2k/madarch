@@ -1,4 +1,4 @@
-import { allowsHttp } from "./cli-profile.ts";
+import { allowsHttp, isLocalHostname } from "./cli-profile.ts";
 import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
@@ -172,7 +172,7 @@ function pairingOrigin() {
 }
 
 function localListener() {
-  return allowsHttp(process.env.MADARCH_WEB_HOST ?? "127.0.0.1");
+  return isLocalHostname(process.env.MADARCH_WEB_HOST ?? "127.0.0.1");
 }
 
 function pairingOptions(access: AppHost | undefined) {
@@ -181,10 +181,12 @@ function pairingOptions(access: AppHost | undefined) {
   if (approval !== undefined && !/^[!-~]{32,256}$/.test(approval))
     throw new Error("Invalid pairing approval configuration");
   const url = pairingOrigin();
-  const local = allowsHttp(url.hostname);
-  if (url.protocol === "http:" && !local) throw new Error("Pairing requires HTTPS outside loopback");
+  if (url.protocol === "http:" && !allowsHttp(url.hostname))
+    throw new Error("Pairing requires HTTPS for public origins");
   return {
-    ...(approval === undefined ? { allowLocalOwnerLogin: localListener() && local } : { pairingApproval: approval }),
+    ...(approval === undefined
+      ? { allowLocalOwnerLogin: localListener() && isLocalHostname(url.hostname) }
+      : { pairingApproval: approval }),
     pairingIdentity: () => pairingIdentity(access),
   };
 }
