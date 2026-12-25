@@ -178,14 +178,14 @@ async function checkEventCollection(invoke: InvokeFn) {
   const el = await mountView(EventsView, "events", invoke, { limit: 2 });
   assert.ok(el.textContent.includes("Ship events v2"));
   assert.deepEqual(
-    [...el.querySelectorAll("thead th")].slice(0, 5).map((header) => header.textContent.trim()),
-    ["Time", "Event", "Result", "Author", "Run via"],
+    [...el.querySelectorAll("thead th")].slice(0, 6).map((header) => header.textContent.trim()),
+    ["Date and time", "Event", "Result", "Author", "Source", "Duration"],
   );
-  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 0);
   await actClick(el, "Load more");
   await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
   assert.ok(el.textContent.includes("Ship 100% events"));
-  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 0);
   assert.ok(![...el.querySelectorAll("button")].some((button) => button.textContent === "Load more"));
   location.hash = "#?tab=changes";
   const homeEl = await mountView(HomeView, "home", invoke);

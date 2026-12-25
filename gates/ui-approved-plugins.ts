@@ -106,6 +106,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/detail-inspector": ["ui.detail-inspector"],
   "plugins/ui/workspace-settings": ["ui.workspace-settings"],
   "plugins/ui/automation-workspace": ["ui.automation-workspace"],
+  "plugins/ui/trace-tree": ["ui.trace-tree"],
 };
 
 const APPROVED_SURFACE_COMPONENTS: Readonly<Record<string, readonly string[]>> = {

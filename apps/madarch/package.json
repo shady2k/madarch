@@ -216,6 +216,7 @@
     "@madarch/plugin-ui-syntax-token": "workspace:*",
     "@madarch/plugin-ui-technical-text": "workspace:*",
     "@madarch/plugin-ui-code-frame": "workspace:*",
+    "@madarch/plugin-ui-trace-tree": "workspace:*",
     "@madarch/plugin-ui-checkbox": "workspace:*",
     "@madarch/plugin-ui-choice-card": "workspace:*",
     "@madarch/plugin-ui-date-time-field": "workspace:*",

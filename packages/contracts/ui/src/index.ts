@@ -391,3 +391,5 @@ export type {
   UiWorkspaceSettingsProps,
   UiWorkspaceSettingsSection,
 } from "./workspace-components.ts";
+
+export type { TraceSpan, TraceTreeProps } from "./trace-tree.ts";

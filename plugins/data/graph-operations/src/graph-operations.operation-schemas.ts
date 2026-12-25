@@ -108,7 +108,15 @@ export const nodesSchema = {
   },
 } as const;
 
+export const eventsTraceSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["eventId"],
+  properties: { eventId: { type: "string", minLength: 1, maxLength: 128 } },
+} as const;
+
 export const operationSchemas = [
+  eventsTraceSchema,
   eventsListSchema,
   eventsCatalogSchema,
   countsSchema,
