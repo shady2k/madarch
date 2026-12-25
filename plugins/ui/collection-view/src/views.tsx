@@ -72,37 +72,26 @@ interface GroupedProps {
 
 function BoardView(p: GroupedProps): ReactElement {
   if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
-  const Card = p.context.component("ui.card");
+  const pad = p.density === "compact" ? "p-2" : "p-3";
   return (
-    <div
-      className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3"
-      data-testid="collection-board"
-      data-density={p.density}
-    >
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-3" data-testid="collection-board" data-density={p.density}>
       {groupRows(p.data.rows, p.groupField).map(([group, rows]) => (
-        <div
-          key={group}
-          className="flex h-full flex-col items-stretch justify-start gap-2 rounded-[var(--radius-card)] border border-line p-2"
-        >
+        <div key={group} className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line p-2">
           <div className="flex items-center justify-between text-meta font-semibold text-muted">
             <span>{group}</span>
             <span>{rows.length}</span>
           </div>
           {rows.map((row, idx) => (
-            <Card
-              key={String(idx)}
-              className="flex min-h-[112px] flex-col justify-start"
-              content={
-                <RowLink
-                  context={p.context}
-                  row={row}
-                  data={p.data}
-                  columns={p.columns}
-                  canOpen={p.canOpen}
-                  onOpen={p.onOpen}
-                />
-              }
-            />
+            <div key={String(idx)} className={`rounded-[var(--radius-control)] border border-line ${pad}`}>
+              <RowLink
+                context={p.context}
+                row={row}
+                data={p.data}
+                columns={p.columns}
+                canOpen={p.canOpen}
+                onOpen={p.onOpen}
+              />
+            </div>
           ))}
         </div>
       ))}

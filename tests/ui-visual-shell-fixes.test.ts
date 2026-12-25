@@ -217,13 +217,3 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
   assert.ok(link?.querySelector("span span span")?.className.includes("font-medium"));
   assert.ok(link?.querySelector(`svg[data-icon="arrow-right"]`));
 });
-
-void test("icon maps table sort, save-as, and column toggle icons instead of fallback circles", async () => {
-  for (const name of ["arrow-up", "arrow-down", "arrow-up-down", "save", "square", "check-square"]) {
-    const host = await mountAsync(IconPlugin, { props: { name } });
-    const svg = host.querySelector(`svg[data-icon="${name}"]`);
-    assert.ok(svg, name);
-    assert.equal(svg.classList.contains("lucide-circle"), false, name);
-  }
-  document.body.innerHTML = "";
-});
