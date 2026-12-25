@@ -35,6 +35,7 @@ export interface UiNavigationProps extends UiHtmlProps {
   readonly onFocus?: (event: unknown) => void;
   readonly onBlur?: (event: unknown) => void;
   readonly onKeyDown?: (event: { readonly key: string }) => void;
+  readonly "data-settings-nav"?: string;
 }
 
 export interface UiNavigationHeadingProps extends UiHtmlProps {

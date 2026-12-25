@@ -1,10 +1,7 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import {
-  cn,
   hashHref,
   resolveNavigationPages,
-  SIDEBAR_CLASSES,
-  type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
@@ -94,95 +91,12 @@ function sidebarPageOptions(context: UiComponentContext): readonly UiWorkspaceNa
   return [home, ...pages];
 }
 
-function isAriaCurrent(value: UiNavigationProps["aria-current"]): boolean {
-  return value !== undefined && value !== false && value !== "false";
-}
-
-function legacyActive(props: UiNavigationProps): boolean {
-  return props.active ?? props.current ?? isAriaCurrent(props["aria-current"]);
-}
-
-function legacyBadge(context: UiComponentContext, props: UiNavigationProps): ReactNode {
-  const count = props.count ?? props.total;
-  if (count === undefined || count === "") return undefined;
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  return (
-    <Badge variant={props.countVariant ?? props.facet ?? "outline"} className="nav-count">
-      {String(count)}
-    </Badge>
-  );
-}
-
-function legacyChildren(props: UiNavigationProps): ReactNode {
-  const text = props.text ?? props.label ?? props.children ?? "";
-  if (props.pending === undefined) return text as ReactNode;
-  return (
-    <>
-      {text as ReactNode}
-      <span className="ml-1">{props.pending}</span>
-    </>
-  );
-}
-
-function legacyStateClass(depth: number, active: boolean): string {
-  if (depth > 0) return active ? SIDEBAR_CLASSES.itemActive : SIDEBAR_CLASSES.itemIdle;
-  return active ? SIDEBAR_CLASSES.linkActive : SIDEBAR_CLASSES.linkIdle;
-}
-
-function legacyClass(props: UiNavigationProps, active: boolean): string {
-  const depth = props.depth ?? 0;
-  return cn(
-    legacyStateClass(depth, active),
-    depth === 1 && "pl-[30px]",
-    depth === 2 && "pl-[42px]",
-    props.empty && !active && "text-muted",
-    props.className,
-  );
-}
-
-function legacyPresentationProps(props: UiNavigationProps, active: boolean, trailing: ReactNode): UiButtonProps {
-  return {
-    variant: "nav",
-    size: props.size ?? ((props.depth ?? 0) > 0 ? "sm" : "default"),
-    className: legacyClass(props, active),
-    ...(trailing !== undefined ? { trailing } : {}),
-    ...(active ? { "aria-current": "page" as const } : {}),
-  } as UiButtonProps;
-}
-
-function legacyButtonProps(props: UiNavigationProps, active: boolean, trailing: ReactNode): UiButtonProps {
-  return {
-    ...legacyPresentationProps(props, active, trailing),
-    ...(props.href !== undefined ? { href: props.href } : {}),
-    ...(props.icon !== undefined ? { icon: props.icon } : {}),
-    ...(props.iconTone !== undefined ? { iconTone: props.iconTone } : {}),
-    ...(props.onNavigate !== undefined ? { onClick: props.onNavigate } : {}),
-  } as UiButtonProps;
-}
-
-function LegacyNavigationLink({
-  context,
-  props,
-}: {
-  readonly context: UiComponentContext;
-  readonly props: UiNavigationProps;
-}): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const active = legacyActive(props);
-  const trailing = props.trailing !== undefined ? (props.trailing as ReactNode) : legacyBadge(context, props);
-  return <Button {...legacyButtonProps(props, active, trailing)}>{legacyChildren(props)}</Button>;
-}
-
 export function NavigationLink({
   context,
   ...props
 }: UiNavigationProps & { readonly context: UiComponentContext }): ReactElement {
   const Navigation = context.component<UiNavigationProps>("ui.navigation");
-  const navProps = {
-    ...props,
-    fallback: () => <LegacyNavigationLink context={context} props={props} />,
-  } as UiNavigationProps;
-  return <Navigation {...navProps} />;
+  return <Navigation {...props} />;
 }
 
 function PageLinkRow({
@@ -207,7 +121,7 @@ function PageLinkRow({
       iconTone="default"
       active={active}
       size="default"
-      {...(total !== undefined ? { count: total, countVariant: "key" as const } : {})}
+      {...(total !== undefined && total > 0 ? { count: total, countVariant: "key" as const } : {})}
       {...(onNavigate !== undefined ? { onNavigate } : {})}
     />
   );
@@ -245,7 +159,6 @@ interface PageLinksProps {
   readonly pageCountOps?: Readonly<Record<string, string>>;
   readonly activePage?: UiSidebarProps["activePage"];
   readonly isHome?: boolean;
-  readonly wrapSection?: boolean;
   readonly onNavigate: (() => void) | undefined;
 }
 
@@ -301,14 +214,6 @@ export function PageLinks(props: PageLinksProps): ReactElement | null {
   if (!pages.length) return null;
   const rawById = new Map((context.pages ?? []).map((item) => [item.pageId, item]));
   const links = pages.map((option) => renderPageLink(option, props, rawById)).filter(isElement);
-  if (props.wrapSection) {
-    const className = section === "bottom" ? SIDEBAR_CLASSES.bottom : SIDEBAR_CLASSES.top;
-    return (
-      <div className={className} data-section={section}>
-        {links}
-      </div>
-    );
-  }
   return <>{links}</>;
 }
 
