@@ -22,6 +22,7 @@ export const schema = {
     endpoints: {
       "software-system.contains": [["software-system"], ["software-system"]],
       "architecture.serves-domain": [["software-system", "component"], ["domain"]],
+      "doc.use-case-system": [["use-case"], ["software-system"]],
     },
   },
 } as const;

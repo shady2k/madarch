@@ -33,6 +33,7 @@ export const schema = {
       "based-on": [["rule"], ["adr"]],
       "enforced-by": [["rule"], ["file", "symbol"]],
       partOf: [["rule"], ["milestone"]],
+      "rule-check-rule": [["rule-check"], ["rule"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

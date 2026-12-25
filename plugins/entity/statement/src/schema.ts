@@ -31,5 +31,11 @@ export const schema = {
   key: ["name"],
   deletable: true,
   stampsRelationEvidence: true,
-  relations: { out: ["grounded-in", "about"], in: ["grounded-in", "has-statement"] },
+  relations: {
+    out: ["grounded-in", "about"],
+    in: ["grounded-in", "has-statement"],
+    endpoints: {
+      "has-statement": [["block"], ["statement"]],
+    },
+  },
 } as const;

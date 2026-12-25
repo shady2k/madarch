@@ -54,6 +54,7 @@ export const schema = {
         ["repository", "directory"],
         ["directory", "file", "gitlink"],
       ],
+      "code.contract-repository": [["contract"], ["repository"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
