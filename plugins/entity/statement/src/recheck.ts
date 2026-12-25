@@ -64,9 +64,11 @@ function nextEvidence(edge: Edge, check: Check, commit: string | undefined) {
 }
 function refreshed(edge: Edge, check: Check, commit: string | undefined, at: string, actor: string) {
   const { previous, commitSha, digest } = nextEvidence(edge, check, commit);
-  if (commitSha === previous["commitSha"] && digest === previous["digest"]) return undefined;
+  const nextDigest = digest ?? null;
+  if (commitSha === previous["commitSha"] && nextDigest === (previous["digest"] ?? null)) return undefined;
   const evidence: Record<string, unknown> = { ...previous, verifiedAt: at };
-  if (typeof digest === "string") evidence.digest = digest;
+  if (nextDigest === null) delete evidence["digest"];
+  else evidence["digest"] = nextDigest;
   if (commitSha !== undefined) evidence.commitSha = commitSha;
   return {
     ...edge,

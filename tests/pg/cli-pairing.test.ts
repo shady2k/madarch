@@ -9,7 +9,13 @@ const db = process.env.MADARCH_TEST_PG_URL;
 const port = 18452;
 const origin = `http://127.0.0.1:${String(port)}`;
 const binary = ".tmp/madarch";
-const payload = { identifier: "UC-1", name: "First flight", requestId: "create" };
+const payload = {
+  identifier: "UC-1",
+  name: "First flight",
+  goal: "Book a flight",
+  participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+  requestId: "create",
+};
 const parse = (raw: string): unknown => JSON.parse(raw);
 async function waitFor<T>(tryOnce: () => Promise<T | undefined>) {
   const stop = Date.now() + 15_000;
@@ -40,14 +46,14 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code }, { origin, authorization: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
-async function verifyCrud(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
   const descriptions = await call(["list"]);
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&
       !descriptions.includes("workspace.create"),
   );
-  const made = (await call(["invoke", "use-case.create", JSON.stringify(payload)])) as {
+  const made = (await call(["invoke", "use-case.create", JSON.stringify({ ...payload, ownerId })])) as {
     value: { entity: { id: string; version: number } };
   };
   const { id, version } = made.value.entity;
@@ -58,7 +64,11 @@ async function verifyCrud(call: (args: string[]) => Promise<unknown>, env: NodeJ
       name: "operations.invoke",
       arguments: { name: "use-case.delete", input: { id, expectedVersion: version, requestId: "remove" } },
     });
-    assert.deepEqual((result as { structuredContent: unknown }).structuredContent, { outcome: "committed" });
+    assert.deepEqual(
+      (result as { structuredContent?: unknown }).structuredContent,
+      { outcome: "committed" },
+      JSON.stringify(result),
+    );
   });
   assert.equal(await call(["invoke", "use-case.get", JSON.stringify({ id })]), null);
 }
@@ -96,6 +106,23 @@ function pairCommand(env: NodeJS.ProcessEnv, args: string[]) {
     stderr: "pipe",
   });
 }
+async function createSystem(post: Post, authorization: string) {
+  const response = await post(
+    "/api/operations/invoke?name=software-system.create",
+    { name: "Booking", requestId: "system" },
+    { authorization, origin, "x-madarch-request": "invoke" },
+  );
+  assert.equal(response.status, 200);
+  return ((await response.json()) as { value: { value: { entity: { id: string } } } }).value.value.entity.id;
+}
+async function pairMcp(env: NodeJS.ProcessEnv, auth: string, post: Post) {
+  const pairing = pairCommand(env, ["connect-mcp"]);
+  try {
+    await pair(post, auth, pairing);
+  } finally {
+    pairing.kill();
+  }
+}
 async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
@@ -119,7 +146,8 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const second = await rePair(env, auth, post, command);
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
-  await verifyCrud(call, env);
+  await pairMcp(env, auth, post);
+  await verifyCrud(call, await createSystem(post, auth), env);
   assert.equal(
     (
       await post(

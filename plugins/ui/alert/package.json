@@ -11,6 +11,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-alert"
+    "id": "ui-alert",
+    "provides": [
+      {
+        "name": "ui.alert",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

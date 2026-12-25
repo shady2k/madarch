@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityRule, entityRule } from "../plugins/entity/rule/src/index.ts";
 import { createEntityRuleCheck, entityRuleCheck } from "../plugins/entity/rule-check/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -24,20 +26,15 @@ async function boot() {
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const perms = defs.flatMap(([prefix]) => [`${prefix}.read`, `${prefix}.write`]);
   const host = createTestHost("developer:alx-5260", "rule-checks", perms);
+  const plugins = defs.map(([, , create]) => create({ resolveScope }));
   const kernel = createKernel({
-    plugins: [
-      harness.plugin,
-      ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers }),
-    ],
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [harness.plugin, ...plugins, createOperations({ host, providers, validator: createContractValidator() })],
     grants: {
-      "memory-graph": { read: [], provide: [graph.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
       ...Object.fromEntries(
-        providers.map(({ prefix, token }) => [
-          `system.entity.${prefix}`,
-          { read: [graph.name], provide: [token.name] },
-        ]),
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
       ),
     },
   });
@@ -82,11 +79,17 @@ async function seedChecks(call: Call) {
 
 async function verifyRuleChecks(call: Call) {
   const { ruleId, first, second } = await seedChecks(call);
-  const page = await call<{ total: number; items: { ruleVersion: number }[] }>("rule-check.list", {
-    ownerId: ruleId,
-  });
+  const page = await call<{ total: number; items: { ruleVersion: number }[] }>("rule-check.list", {});
   assert.equal(page.total, 2);
   assert.deepEqual(page.items.map((item) => item.ruleVersion).sort(), [1, 2]);
+  const firstVersion = await call<{ total: number; items: { ruleVersion: number }[] }>("rule-check.list", {
+    where: { ruleVersion: 1 },
+  });
+  assert.equal(firstVersion.total, 1);
+  assert.deepEqual(
+    firstVersion.items.map((item) => item.ruleVersion),
+    [1],
+  );
   const detail = await call<{ outgoing: { relationType: string; toId: string }[] }>("rule-check.get", { id: second });
   assert.deepEqual(
     detail.outgoing.map(({ relationType, toId }) => ({ relationType, toId })),

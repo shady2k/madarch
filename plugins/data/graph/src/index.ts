@@ -1,5 +1,5 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graph, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
+import { graph, GRAPH_EVENTS, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
 import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
 import { isVisible } from "./placement.ts";
@@ -71,12 +71,19 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
       return Object.isFrozen(items) ? structuredClone(page) : page;
     },
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
+    countNodesWithRevision: (sc, types, at, sig) =>
+      runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
     apply: write(st, allows),
   };
 }
 export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({
-  manifest: { id: "system.graph", requires: [graphStorage.name], provides: [graph.name] },
+  manifest: {
+    version: "0.1.0",
+    id: "system.graph",
+    requires: [graphStorage],
+    provides: [{ ...graph, extensions: GRAPH_EVENTS }],
+  },
   setup(ctx) {
     const store = ctx.get(graphStorage);
     if (store) ctx.provide(graph, createBackend(store, allows));

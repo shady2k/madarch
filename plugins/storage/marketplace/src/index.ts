@@ -72,10 +72,10 @@ export function createMarketplaceStorage() {
   };
   const plugin: Plugin = {
     manifest: {
+      version: "0.1.0",
       id: "marketplace-storage",
-      description: "Marketplace JSON and plugin catalog file storage",
       requires: [],
-      provides: [marketplaceFiles.name],
+      provides: [marketplaceFiles],
     },
     setup(ctx) {
       ctx.provide(marketplaceFiles, storage);

@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
+
+type MemoryServer = Awaited<ReturnType<typeof startMemoryWebServer>>;
+
+const TYPE_TRIGGER = "main form button[aria-label^='Тип источника']";
+
+async function measureTypeTrigger(page: CdpPage, url: string, width: number, height: number) {
+  await page.setViewport(width, height);
+  await page.navigate(`${url}/#sources/connect`);
+  await page.waitFor(
+    `document.querySelector(${JSON.stringify(TYPE_TRIGGER)})?.getAttribute("aria-label") === "Тип источника: Git-репозиторий"`,
+  );
+  await page.evalJs(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+  const metrics = await page.evalJs<{
+    height: number;
+    left: number;
+    right: number;
+    clientWidth: number;
+    scrollWidth: number;
+    ariaLabel: string;
+    viewportOverflow: boolean;
+  }>(`(() => {
+    const trigger = document.querySelector(${JSON.stringify(TYPE_TRIGGER)});
+    if (!trigger) throw new Error("missing source type trigger");
+    const rect = trigger.getBoundingClientRect();
+    const label = trigger.querySelector("span");
+    return {
+      height: Math.round(rect.height),
+      left: rect.left,
+      right: rect.right,
+      clientWidth: label?.clientWidth ?? 0,
+      scrollWidth: label?.scrollWidth ?? 0,
+      ariaLabel: trigger.getAttribute("aria-label") ?? "",
+      viewportOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+    };
+  })()`);
+  assert.equal(metrics.height, 32, `${String(width)}px: source type control stays 32px high`);
+  assert.equal(metrics.viewportOverflow, false, `${String(width)}px: no horizontal overflow`);
+  assert.ok(metrics.left >= 0 && metrics.right <= width + 1, `${String(width)}px: source type control fits viewport`);
+  assert.equal(metrics.ariaLabel, "Тип источника: Git-репозиторий");
+  assert.ok(
+    metrics.scrollWidth <= metrics.clientWidth + 1,
+    `${String(width)}px: selected source type is truncated (${String(metrics.scrollWidth)} > ${String(metrics.clientWidth)})`,
+  );
+}
+
+type ConnectActionsMetrics = {
+  display: string;
+  wrap: string;
+  columnGap: number;
+  rowGap: number;
+  overflow: boolean;
+  primary: { left: number; right: number; top: number; bottom: number; width: number };
+  cancel: { left: number; right: number; top: number; bottom: number; width: number };
+  actionsWidth: number;
+  adjacentGap: number;
+  submitType: string;
+};
+
+const CONNECT_ACTIONS_SCRIPT = `(() => {
+  const form = document.querySelector('form[aria-label="Подключить источник"]');
+  const actions = form?.querySelector(".ui-form-actions");
+  const buttons = actions ? [...actions.querySelectorAll(".ui-button")] : [];
+  const primary = buttons.find((button) => button.getAttribute("type") === "submit");
+  const cancel = buttons.find((button) => button.textContent?.trim() === "Отмена");
+  if (!form || !actions || !primary || !cancel) throw new Error("missing ConnectForm actions");
+  const style = getComputedStyle(actions);
+  const a = actions.getBoundingClientRect();
+  const p = primary.getBoundingClientRect();
+  const c = cancel.getBoundingClientRect();
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:-9999px;top:0;white-space:nowrap;visibility:hidden";
+  const first = primary.cloneNode(true);
+  const second = cancel.cloneNode(true);
+  probe.append(first, second);
+  document.body.append(probe);
+  const firstRect = first.getBoundingClientRect();
+  const secondRect = second.getBoundingClientRect();
+  const adjacentGap = secondRect.left - firstRect.right;
+  probe.remove();
+  const rect = (el) => ({ left: el.left, right: el.right, top: el.top, bottom: el.bottom, width: el.width });
+  return {
+    display: style.display,
+    wrap: style.flexWrap,
+    columnGap: parseFloat(style.columnGap),
+    rowGap: parseFloat(style.rowGap),
+    overflow: document.documentElement.scrollWidth > innerWidth + 1,
+    primary: rect(p),
+    cancel: rect(c),
+    actionsWidth: a.width,
+    adjacentGap,
+    submitType: primary.getAttribute("type") ?? "",
+  };
+})()`;
+
+async function readConnectActions(page: CdpPage, url: string, width: number, height: number) {
+  await page.setViewport(width, height);
+  await page.navigate(`${url}/#sources/connect`);
+  await page.waitFor(`Boolean(document.querySelector('form[aria-label="Подключить источник"] .ui-form-actions'))`);
+  await page.evalJs(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+  return page.evalJs<ConnectActionsMetrics>(CONNECT_ACTIONS_SCRIPT);
+}
+
+function assertConnectActions(metrics: ConnectActionsMetrics, width: number): void {
+  assert.equal(metrics.display, "flex");
+  assert.equal(metrics.wrap, "wrap");
+  assert.equal(metrics.submitType, "submit");
+  assert.ok(metrics.columnGap >= 7.9, `${String(width)}px: action column gap >= 8px`);
+  assert.ok(metrics.rowGap >= 7.9, `${String(width)}px: action row gap >= 8px`);
+  assert.ok(metrics.adjacentGap >= 7.9, `${String(width)}px: adjacent ui.button gap >= 8px`);
+  assert.equal(metrics.overflow, false, `${String(width)}px: no horizontal overflow`);
+  if (width > 440) {
+    assert.ok(Math.abs(metrics.primary.top - metrics.cancel.top) <= 2, `${String(width)}px: actions share a row`);
+    assert.ok(
+      metrics.primary.left >= metrics.cancel.right + 7.9,
+      `${String(width)}px: primary action sits right of cancel with a gap`,
+    );
+    return;
+  }
+  assert.ok(metrics.primary.top < metrics.cancel.top, `${String(width)}px: primary action comes first`);
+  assert.ok(metrics.cancel.top >= metrics.primary.bottom + 7.9, `${String(width)}px: stacked actions keep a gap`);
+  assert.ok(
+    Math.abs(metrics.primary.width - metrics.cancel.width) <= 2,
+    `${String(width)}px: stacked actions keep one width`,
+  );
+  assert.ok(metrics.primary.width >= metrics.actionsWidth - 2, `${String(width)}px: stacked actions fill the row`);
+}
+
+async function measureConnectActions(page: CdpPage, url: string, width: number, height: number) {
+  assertConnectActions(await readConnectActions(page, url, width, height), width);
+}
+
+async function openRuSources(page: CdpPage, server: MemoryServer): Promise<void> {
+  await page.navigate(server.url);
+  await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
+  await page.evalJs('localStorage.setItem("madarch.language", "ru")');
+}
+
+void test(
+  "source connect keeps the selected source type complete on desktop and mobile",
+  { timeout: 90_000 },
+  async () => {
+    const server = await startMemoryWebServer();
+    const page = await launchCdpPage();
+    try {
+      await server.invoke("workspace.create", {
+        name: "Source Connect Test",
+        template: "product-management",
+        contentLanguage: "ru",
+      });
+      await openRuSources(page, server);
+      await measureTypeTrigger(page, server.url, 1440, 900);
+      await measureConnectActions(page, server.url, 1440, 900);
+      await measureTypeTrigger(page, server.url, 390, 844);
+      await measureConnectActions(page, server.url, 390, 844);
+    } finally {
+      await page.close();
+      await server.stop();
+    }
+  },
+);

@@ -12,7 +12,7 @@ export const catalogAreas = [
     quality: listOps("test-case test-result defect known-issue rule-check"),
   }),
   area("rnd", { rnd: ["adr.list"] }),
-  area("organization", { people: ["person.list"] }),
+  area("organization", { people: ["person.list", "account.list"] }),
   area("architecture", {
     diagrams: listOps("diagram crosscutting-concept"),
     elements: listOps(

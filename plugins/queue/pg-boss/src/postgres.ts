@@ -7,9 +7,10 @@ import type { Plugin, PluginContext } from "@madarch/plugin-api";
 export const channels = ["events", "automation"] as const;
 export const queueName = (channel: DeliveryChannel): string => `madarch-${channel}`;
 export const postgresManifest: Plugin["manifest"] = {
+  version: "0.1.0",
   id: "pg-boss",
-  requires: [storage.name],
-  provides: [queue.name],
+  requires: [storage],
+  provides: [queue],
 };
 
 const database = (execute: StorageTransaction["query"]): Db => ({

@@ -1,8 +1,10 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -23,6 +25,7 @@ const ALL_PREFIXES = [
   "diagram",
   "component",
   "glossary-term",
+  "account",
   "person",
   "environment",
   "deployment",
@@ -75,17 +78,22 @@ export function createProductManagementRuntime(
 ) {
   const wiring = buildEntityWiring(scopeOf, "product-management", undefined, now);
   const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
       storage,
       createGraph(),
       ...wiring.plugins,
-      createOperations({ host: hostOf(permissions), providers: wiring.providers }),
+      createOperations({
+        host: hostOf(permissions),
+        providers: wiring.providers,
+        validator: createContractValidator(),
+      }),
     ],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       ...wiring.grants,
-      operations: { read: wiring.opReads, provide: [operations.name] },
+      operations: { read: wiring.opReads, provide: [operations] },
     },
   });
   const call = <T>(name: string, input: unknown = {}) =>
@@ -100,7 +108,7 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, list, describeAll };
 }
-void test("product-management template creates clean workspace with all 40 product entities and excludes retired types", async () => {
+void test("product-management template creates clean workspace with all 41 product entities and excludes retired types", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
   await rt.kernel.start();
   try {

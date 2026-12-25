@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { graph, GRAPH_EVENTS, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -43,7 +45,7 @@ const draft = (name: string) => ({
   freshness: "fresh",
 });
 type Row = ReturnType<typeof draft> & { id: string; version: number };
-type EdgeRow = { id: string; version: number; evidence: { commitSha: string; digest: string } };
+type EdgeRow = { id: string; version: number; evidence: { commitSha: string; digest?: string } };
 type Detail = { entity: Row; outgoing: EdgeRow[] };
 const sourceStorage = (graphId: string) =>
   createMemoryGraphStorage({
@@ -62,15 +64,18 @@ async function boot() {
     owner: token.name.slice(7),
     prefix: token.name.slice(7),
   }));
-  const registry = createOperations({ host, providers });
+  const registry = createOperations({ host, providers, validator: createContractValidator() });
+  const plugins = [createEntityStatement(opts), createEntityFile(opts)];
   const kernel = createKernel({
-    plugins: [sourceStorage(workspace), createGraph(), createEntityStatement(opts), createEntityFile(opts), registry],
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [sourceStorage(workspace), createGraph(), ...plugins, registry],
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage.name] },
-      "system.graph": { read: [graphStorage.name], provide: [graph.name] },
-      "system.entity.statement": { read: [graph.name], provide: [entityStatement.name] },
-      "system.entity.file": { read: [graph.name], provide: [entityFile.name] },
-      operations: { read: providers.map(({ token }) => token.name), provide: [operations.name] },
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      ...Object.fromEntries(
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+      ),
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
     },
   });
   await kernel.start();
@@ -158,6 +163,28 @@ async function assertInvalidInputs(invoke: Fixture["invoke"], edgeId: string) {
   );
 }
 
+void test("recheck removes an explicit null digest once", async ({ invoke }) => {
+  const { row, edge } = await setup(invoke);
+  const input = {
+    sourceId: source,
+    requestId: "drop-digest",
+    checks: [{ edgeId: edge.id, outcome: "unchanged", digest: null }],
+  };
+  const first = await invoke<{ refreshedEdgeIds: string[] }>("statement.recheck-source", input);
+  assert.deepEqual(first.refreshedEdgeIds, [edge.id]);
+  const after = await invoke<Detail>("statement.get", { id: row.id });
+  const afterEdge = after.outgoing[0];
+  assert.ok(afterEdge);
+  assert.equal(afterEdge.version, edge.version + 1);
+  assert.equal(Object.hasOwn(afterEdge.evidence, "digest"), false);
+  const again = await invoke<{ refreshedEdgeIds: string[] }>("statement.recheck-source", {
+    ...input,
+    requestId: "drop-digest-again",
+  });
+  assert.deepEqual(again.refreshedEdgeIds, []);
+  const final = await invoke<Detail>("statement.get", { id: row.id });
+  assert.equal(final.outgoing[0]?.version, edge.version + 1);
+});
 void test("recheck invalidates a statement when its fragment changes and validates checks", async ({ invoke }) => {
   const { row, edge } = await setup(invoke);
   const change = {

@@ -90,7 +90,11 @@ function readState(file: string): WorkspaceDiskState {
   if (!fs.existsSync(file)) return { lastWorkspaceId: null, workspaces: [] };
   const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<WorkspaceDiskState>;
   const workspaces = Array.isArray(raw.workspaces) ? raw.workspaces : [];
-  return { lastWorkspaceId: typeof raw.lastWorkspaceId === "string" ? raw.lastWorkspaceId : null, workspaces };
+  return {
+    lastWorkspaceId: typeof raw.lastWorkspaceId === "string" ? raw.lastWorkspaceId : null,
+    workspaces,
+    ...(raw.sources ? { sources: raw.sources } : {}),
+  };
 }
 
 function writeState(file: string, state: WorkspaceDiskState): void {
@@ -119,10 +123,10 @@ export function createWorkspaceStorage(staleMs = DEFAULT_STALE_LOCK_MS) {
   const storage = store(staleMs);
   const plugin: Plugin = {
     manifest: {
+      version: "0.1.0",
       id: "workspace-storage",
-      description: "Workspace JSON state file storage",
       requires: [],
-      provides: [workspaceState.name],
+      provides: [workspaceState],
     },
     setup(ctx) {
       ctx.provide(workspaceState, storage);
