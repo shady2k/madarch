@@ -1,0 +1,31 @@
+export type Actor = Readonly<{ kind: "user" | "agent" | "automation" | "system"; id: string; name: string }>;
+
+export type Via =
+  | "web"
+  | "cli"
+  | "mcp"
+  | "webhook"
+  | "system"
+  | "automation:manual"
+  | "automation:event"
+  | "automation:schedule";
+
+export type GrantedScope = Readonly<{
+  permissions: readonly string[];
+  actions?: readonly string[];
+  types?: readonly string[];
+  allowedOperations?: readonly string[];
+  writeOperations?: readonly string[];
+  expiresAt?: string;
+}>;
+
+/** A record of authority at the time of the action, never a grant of authority. */
+export type Audit = Readonly<{
+  actor: Actor;
+  via: Via;
+  effectivePrincipal: Readonly<{ id: string; revision: string; scope: GrantedScope }>;
+  causedBy?: Readonly<{ eventId: string; actor: Actor; via: Via }>;
+  runId?: string;
+}>;
+
+export type SafeJson = string | number | boolean | null | readonly SafeJson[] | { readonly [key: string]: SafeJson };

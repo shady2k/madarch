@@ -91,12 +91,13 @@ export function createBundleStore(signature?: InputStamp) {
     const pending = cache.get(key);
     if (!pending) {
       await rebuild(key);
-      return;
+      return true;
     }
     const { inputs } = await pending;
     const next = await Promise.all(inputs.map(async ([file]): Promise<Input> => [file, await scan(file)]));
-    if (cache.get(key) === pending && next.some(([, stamp], i) => inputs[i]?.[1] !== stamp))
-      await rebuild(key, new Map(next));
+    if (cache.get(key) !== pending || !next.some(([, stamp], i) => inputs[i]?.[1] !== stamp)) return false;
+    const built = await rebuild(key, new Map(next));
+    return built.hash !== (await pending).hash;
   }
   return {
     hashOf: (entry: string) => hashes.get(nativeEntryPath(entry)),
@@ -109,10 +110,10 @@ export function createBundleStore(signature?: InputStamp) {
       const key = nativeEntryPath(entry);
       return (cache.get(key) ?? rebuild(key)).then((b) => b.blob);
     },
-    refresh: async (keys: readonly string[]) => {
-      if (!signature) return;
+    refresh: async (keys: readonly string[] = [...cache.keys()]) => {
+      if (!signature) return false;
       const scan = createDiskScan(signature);
-      await Promise.all(keys.map((key) => refresh(key, scan).catch(() => undefined)));
+      return (await Promise.all(keys.map((key) => refresh(key, scan).catch(() => false)))).some(Boolean);
     },
   };
 }

@@ -1,13 +1,14 @@
 import { describe, it } from "node:test";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-workspace/src/index.ts";
-import { createEntityAdr } from "../plugins/entity/adr/src/index.ts";
-import { createEntityComponent } from "../plugins/entity/component/src/index.ts";
-import { createEntityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityAdr, decidesRelation } from "../plugins/entity/adr/src/index.ts";
+import { createEntityComponent, dependsOnRelation } from "../plugins/entity/component/src/index.ts";
+import { createEntityDiagram, describesRelation } from "../plugins/entity/diagram/src/index.ts";
 import { createEntityService } from "../plugins/entity/service/src/index.ts";
-import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -34,15 +35,24 @@ async function setup() {
       createEntityAdr({ resolveScope }),
       createEntityDiagram({ resolveScope }),
       createEntityComponent({ resolveScope }),
-      createDevWorkspace({ resolveScope }),
-      createOperations({ host, providers }),
+      createDevWorkspace({
+        resolveScope,
+        relations: {
+          implements: implementsRelation,
+          blocks: blocksRelation,
+          decides: decidesRelation,
+          describes: describesRelation,
+          depends_on: dependsOnRelation,
+        },
+      }),
+      createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: ["graph"] },
+      "memory-graph": { read: [], provide: [{ name: "graph", version: "1.0.0" }] },
       ...DEV_WORKSPACE_PRESET.grants,
       operations: {
-        read: providers.map(({ token }) => token.name),
-        provide: [operations.name],
+        read: providers.map(({ token }) => token),
+        provide: [operations],
       },
     },
   });
@@ -88,7 +98,7 @@ void describe("entity plugins and preset outcomes and guards", () => {
     );
     await assert.rejects(
       () => call("task.update", { requestId: "u1", id: "t-dup", patch: { entityType: "adr" } }),
-      /Operation failed/,
+      /Invalid input/,
     );
     const kept = await call<{ entity: { title: string; version: number } }>("task.get", { id: "t-dup" });
     assert.deepEqual({ title: kept.entity.title, version: kept.entity.version }, { title: "Original", version: 1 });

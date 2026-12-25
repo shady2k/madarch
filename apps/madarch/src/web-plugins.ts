@@ -1,3 +1,4 @@
+import { operations } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
@@ -17,10 +18,13 @@ import { createDialog, dialogUi } from "@madarch/plugin-ui-dialog";
 import { createDisclosure, disclosureUi } from "@madarch/plugin-ui-disclosure";
 import { createViewSelector, viewSelectorUi } from "@madarch/plugin-ui-view-selector";
 import { createViewTools, viewToolsUi } from "@madarch/plugin-ui-view-tools";
+import { createComponentInspector, componentInspectorUi } from "@madarch/plugin-ui-component-inspector";
 import { createViewInspector, viewInspectorUi } from "@madarch/plugin-ui-view-inspector";
 import { createViewOptions, viewOptionsUi } from "@madarch/plugin-ui-view-options";
 import { createCollectionView, collectionViewUi } from "@madarch/plugin-ui-collection-view";
+import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
+import { createReaderRoleSwitcher, readerRoleSwitcherUi } from "@madarch/plugin-ui-reader-role-switcher";
 import { createSidebar, sidebarUi } from "@madarch/plugin-sidebar";
 import { createHome, homeUi } from "@madarch/plugin-page-home";
 import { createSpaceSwitcher, spaceSwitcherUi } from "@madarch/plugin-space-switcher";
@@ -33,7 +37,11 @@ import { createBadge, badgeUi } from "@madarch/plugin-ui-badge";
 import { createInput, inputUi } from "@madarch/plugin-ui-input";
 import { createTextarea, textareaUi } from "@madarch/plugin-ui-textarea";
 import { createForm, formUi } from "@madarch/plugin-ui-form";
+import { createPluginDirectory, pluginDirectoryUi } from "@madarch/plugin-ui-plugin-directory";
+import { createPluginSwitch, pluginSwitchUi } from "@madarch/plugin-ui-plugin-switch";
+import { createWorkspaceNavigation, workspaceNavigationUi } from "@madarch/plugin-ui-workspace-navigation";
 import { createChoiceMenu, choiceMenuUi } from "@madarch/plugin-ui-choice-menu";
+import { createToast, toastUi } from "@madarch/plugin-ui-toast";
 import { createAlert, alertUi } from "@madarch/plugin-ui-alert";
 import { createPageHeader, pageHeaderUi } from "@madarch/plugin-ui-page-header";
 import { createIcon, iconUi } from "@madarch/plugin-ui-icon";
@@ -54,12 +62,25 @@ import { createOnboarding, onboardingUi } from "@madarch/plugin-page-onboarding"
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
 
+import type { Plugin } from "@madarch/plugin-api";
 type Slot = (typeof UI_SLOTS)[number];
 
-function webGrants(slots: readonly Slot[]) {
+function webGrants(plugins: readonly Plugin[], slots: readonly Slot[]) {
+  const manifests = new Map(plugins.map(({ manifest }) => [manifest.id, manifest]));
   return {
-    ...Object.fromEntries(slots.map((slot) => [slot.name, { read: [], provide: [slot] }])),
-    web: { read: ["operations", ...slots], provide: [] },
+    ...Object.fromEntries(
+      slots.map((slot) => {
+        const manifest = manifests.get(slot.name);
+        return [
+          slot.name,
+          {
+            read: [...(manifest?.requires ?? []), ...(manifest?.optional ?? [])],
+            provide: manifest?.provides ?? [slot],
+          },
+        ];
+      }),
+    ),
+    web: { read: [operations, ...slots], provide: [] },
   };
 }
 
@@ -79,8 +100,21 @@ const MILESTONE_WORK_CONFIG = {
 const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_ENTRIES = [
   [sidebarUi, createSidebar],
-  [homeUi, () => createHome().withNodeProps(homeUi.name, views.home)],
-  [catalogUi, () => createCatalog().withNodeProps(catalogUi.name, { catalog: views.catalog })],
+  [
+    homeUi,
+    () =>
+      createHome().withNodeProps(homeUi.name, {
+        ...views.home,
+        roleSource: views.roleSource,
+      }),
+  ],
+  [
+    catalogUi,
+    () =>
+      createCatalog().withNodeProps(catalogUi.name, {
+        catalog: views.catalog,
+      }),
+  ],
   [settingsUi, createSettings],
   [milestoneUi, () => createMilestoneUi(MILESTONE_WORK_CONFIG)],
   [taskUi, createTaskUi],
@@ -96,12 +130,17 @@ const UI_ENTRIES = [
   [textareaUi, createTextarea],
   [formUi, createForm],
   [choiceMenuUi, createChoiceMenu],
+  [pluginDirectoryUi, createPluginDirectory],
+  [pluginSwitchUi, createPluginSwitch],
+  [workspaceNavigationUi, createWorkspaceNavigation],
   [alertUi, createAlert],
+  [toastUi, createToast],
   [pageHeaderUi, createPageHeader],
   [iconUi, createIcon],
   [sheetUi, createSheet],
   [shellUi, createShell],
   [languageSwitcherUi, createLanguageSwitcher],
+  [readerRoleSwitcherUi, createReaderRoleSwitcher],
   [tableUi, createTable],
   [cardUi, createCard],
   [filterBarUi, createFilterBar],
@@ -111,12 +150,12 @@ const UI_ENTRIES = [
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
-  [pageObjectUi, createPageObject],
+  [pageObjectUi, () => createPageObject().withNodeProps(pageObjectUi.name, { relations: views.relations })],
   [relationsUi, createRelations],
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
   [mermaidUi, createMermaidUi],
-  [sourcesUi, () => createSources().withNodeProps(sourcesUi.name, views.sources)],
+  [sourcesUi, createSources],
   [logsUi, createLogs],
   [
     automationsUi,
@@ -138,13 +177,86 @@ const UI_ENTRIES = [
   [viewSelectorUi, createViewSelector],
   [viewToolsUi, createViewTools],
   [viewInspectorUi, createViewInspector],
+  [componentInspectorUi, createComponentInspector],
   [viewOptionsUi, createViewOptions],
   [collectionViewUi, createCollectionView],
+  [dependencyViewUi, createDependencyView],
 ] as const;
 
 const UI_SLOTS = UI_ENTRIES.map(([slot]) => slot);
-export const OPTIONAL_UI_SLOTS: ReadonlySet<string> = new Set([milestoneUi.name, taskUi.name, personUi.name]);
+// Most UI slot names and catalog IDs differ only by the UI prefix. Keep the
+// exceptions at the composition root, where the slots are already wired.
+const UI_IDS = new Map<string, string>([
+  [milestoneUi.name, "milestone"],
+  [taskUi.name, "task"],
+  [personUi.name, "person"],
+  [markdownUi.name, "renderer-markdown"],
+  [mermaidUi.name, "mermaid"],
+  ...[
+    buttonUi,
+    badgeUi,
+    inputUi,
+    textareaUi,
+    formUi,
+    choiceMenuUi,
+    alertUi,
+    toastUi,
+    pageHeaderUi,
+    iconUi,
+    sheetUi,
+    shellUi,
+    tableUi,
+  ].map(({ name }): [string, string] => [name, name.replace("ui.", "ui-")]),
+]);
+const uiCatalogId = (slot: Slot): string =>
+  UI_IDS.get(slot.name) ??
+  (slot.name.startsWith("ui.") && !DOTTED_UI_IDS.has(slot.name) ? slot.name.slice(3) : slot.name);
+const DOTTED_UI_IDS = new Set(
+  [
+    languageSwitcherUi,
+    pluginDirectoryUi,
+    pluginSwitchUi,
+    workspaceNavigationUi,
+    diagramFrameUi,
+    sequenceViewUi,
+    evidencePanelUi,
+    statementLinkUi,
+    definitionListUi,
+    skeletonUi,
+    dialogUi,
+    disclosureUi,
+    relationsUi,
+  ].map(({ name }) => name),
+);
+export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));
+export const entityUiSlots: ReadonlySet<string> = new Set([milestoneUi.name, taskUi.name, personUi.name]);
+export const essentialUiIds = [
+  settingsUi,
+  shellUi,
+  sidebarUi,
+  buttonUi,
+  iconUi,
+  sheetUi,
+  languageSwitcherUi,
+  spaceSwitcherUi,
+  searchUi,
+  tabsUi,
+  pageHeaderUi,
+  skeletonUi,
+  badgeUi,
+  inputUi,
+  textareaUi,
+  formUi,
+  disclosureUi,
+  pluginDirectoryUi,
+  pluginSwitchUi,
+  cardUi,
+  filterBarUi,
+  alertUi,
+  toastUi,
+].map(uiCatalogId);
 
 export function workspaceUiPlugins() {
-  return { plugins: UI_ENTRIES.map(([, create]) => create()), slots: UI_SLOTS, grants: webGrants(UI_SLOTS) };
+  const plugins = UI_ENTRIES.map(([, create]) => create());
+  return { plugins, slots: UI_SLOTS, grants: webGrants(plugins, UI_SLOTS) };
 }

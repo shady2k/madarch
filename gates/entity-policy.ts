@@ -1,10 +1,10 @@
 const extendedEntities =
-  "SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation StateMachine State Transition StateEvent RuntimeScenario ScenarioStep ExternalSystem Technology AcceptanceCriterion Commit TestCase TestResult Defect Release CiWorkflow CiJob Incident KnownIssue".split(
+  "SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation StateMachine State Transition StateEvent RuntimeScenario ScenarioStep ExternalSystem Technology AcceptanceCriterion Commit TestCase TestResult Defect Release CiWorkflow CiJob Incident KnownIssue RuleCheck".split(
     " ",
   );
 const entityDir = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 const entityNames = [
-  ..."Module File Directory Symbol Table Database Repository Service Requirement UseCase Milestone OpenQuestion Rule GlossaryTerm Person Block Document Environment Deployment Host".split(
+  ..."Module File Directory Symbol Table Database Repository Service Requirement UseCase Milestone OpenQuestion Rule GlossaryTerm Account Person Block Document Environment Deployment Host".split(
     " ",
   ),
   ...extendedEntities,
@@ -28,23 +28,40 @@ const viewEntitySpecs = (contracts: string, runtime: string) =>
   );
 
 const WITH_KIND = new Set(
-  "Repository Directory File Module Symbol Person Document GlossaryTerm Database Table".split(" "),
+  "Repository Directory File Module Symbol Account Person Document GlossaryTerm Database Table Commit".split(" "),
 );
-const WITH_UI = new Set(["Milestone", "Person"]);
+const WITH_UI = new Set(["Milestone", "Account", "Person"]);
 const REACT_DEP: Record<string, string> = { react: "19.3.0" };
 const NO_DEP: Record<string, string> = {};
+const EXTRA_SYMS: Record<string, string> = {
+  Commit: ",authoredByRelation,commitRelation",
+  Database: ",databaseContainsRelation,databaseFieldKeys",
+  Document: ",documentKinds,documentKindRules,documentsRelation,describesRelation",
+  File: ",containsRelation,importsRelation",
+  Table: ",tableFieldKeys",
+};
+const DECLARED_EXTRA_SYMS: Record<string, string> = {
+  Table: ",writesTableRelation",
+  Module: ",moduleFolderRelation",
+};
+
+function declaredDeps(name: string, contracts: string, runtime: string): string {
+  if (name === "Block") return `${contracts},${runtime}`;
+  return WITH_UI.has(name) ? `${runtime},packages/contracts/ui` : runtime;
+}
 
 function declaredSpec(name: string, contracts: string, runtime: string) {
   const prefix = entityDir(name);
   const lower = `${name.slice(0, 1).toLowerCase()}${name.slice(1)}`;
-  const syms = `entity${name},createEntity${name}${WITH_KIND.has(name) ? `,${lower}Kind` : ""}${WITH_UI.has(name) ? `,${lower}Ui,create${name}Ui` : ""}${name === "Table" ? ",writesTableRelation" : name === "Module" ? ",moduleFolderRelation" : ""}`;
-  const deps =
-    name === "Block" ? `${contracts},${runtime}` : WITH_UI.has(name) ? `${runtime},packages/contracts/ui` : runtime;
+  const kind = WITH_KIND.has(name) ? `,${lower}Kind` : "";
+  const ui = WITH_UI.has(name) ? `,${lower}Ui,create${name}Ui` : "";
+  const extra = DECLARED_EXTRA_SYMS[name] ?? "";
+  const syms = `entity${name},createEntity${name}${kind}${ui}${extra}${EXTRA_SYMS[name] ?? ""}`;
   return [
     `plugins/entity/${prefix}`,
     `@madarch/plugin-${prefix}`,
     syms,
-    deps,
+    declaredDeps(name, contracts, runtime),
     WITH_UI.has(name) ? REACT_DEP : NO_DEP,
   ] as const;
 }
@@ -52,10 +69,16 @@ function declaredSpec(name: string, contracts: string, runtime: string) {
 export function entityPluginSpecs(contracts: string, runtime: string) {
   const existing = ["Adr", "Component", "Diagram", "Task"].map((name) => {
     const prefix = name.toLowerCase();
+    const EXTRA: Record<string, string> = {
+      Adr: ",ADR_FIELD_KEYS,ADR_MATCH_RULES,ADR_STATUSES,decidesRelation",
+      Component: ",dependsOnRelation",
+      Diagram: ",describesRelation",
+      Task: ",implementsRelation,blocksRelation",
+    };
     const syms =
       name === "Task"
-        ? "TaskEntity,entityTask,createEntityTask,taskUi,createTaskUi"
-        : `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}`;
+        ? `TaskEntity,entityTask,createEntityTask,taskUi,createTaskUi${EXTRA[name] ?? ""}`
+        : `${prefix.toUpperCase()}_TYPE_RULE,${name}Entity,entity${name},createEntity${name}${name === "Adr" ? ",adrKind" : ""}${EXTRA[name] ?? ""}`;
     const deps = `${contracts},${runtime}${name === "Task" ? ",packages/contracts/ui" : ""}`;
     return [
       `plugins/entity/${prefix}`,
@@ -78,13 +101,13 @@ export function entityPluginSpecs(contracts: string, runtime: string) {
   ];
 }
 
-export function startPluginSpecs(api: string, ui: string) {
+export function startPluginSpecs(api: string, ui: string, co: string) {
   return [
     ["plugins/ui/theme-default", "@madarch/plugin-theme-default", "createThemeDefault,themeDefaultUi", ui],
     [
       "packages/contracts/marketplace",
       "@madarch/contract-marketplace",
-      "CatalogItem,CatalogSnapshot,MarketplaceCatalog,marketplaceCatalog",
+      "CatalogItem,CatalogSnapshot,ContractRef,DependentContracts,MarketplaceCatalog,WorkspacePlugin,marketplaceCatalog",
       api,
     ],
     [
@@ -98,30 +121,57 @@ export function startPluginSpecs(api: string, ui: string) {
       "plugins/page/onboarding",
       "@madarch/plugin-page-onboarding",
       "createOnboarding,onboardingUi",
-      ui,
+      `${ui},${co}`,
       { react: "19.3.0" },
     ],
   ] as const;
 }
 
 const COMPOSITE_UI_NAMES =
-  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure view-selector view-tools view-inspector view-options collection-view relations".split(
+  "button badge input textarea form alert page-header table card filter-bar master-detail charts reading-content breadcrumb file-card log-viewer sequence-view diagram-frame definition-list evidence-panel statement-link skeleton disclosure reader-role-switcher view-selector view-tools view-inspector component-inspector view-options collection-view dependency-view relations".split(
     " ",
   );
 const pascal = (k: string) => k.replace(/(^|-)([a-z])/g, (_, __, c: string) => c.toUpperCase());
 const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 const COMPOSITE_UI_PLUGINS = COMPOSITE_UI_NAMES.map((dir) => [dir, pascal(dir), `${camel(dir)}Ui`] as const);
 
-const PAGE_SPECS = (ui: string, cob: string, react: { react: string }) =>
+const PAGE_SPECS = (ui: string, cob: string, co: string, react: { react: string }) =>
   [
     ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
     ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
-    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", ui, react],
-    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", ui, react],
+    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", `${ui},packages/contracts/audit`, react],
+    ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", `${ui},${co}`, react],
     ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
   ] as const;
 
-export function uiKitPluginSpecs(ui: string, cob: string) {
+const PLUGIN_MANAGEMENT_SPECS = (ui: string, react: { react: string }) => {
+  const localizedUi = `${ui},packages/contracts/i18n`;
+  return [
+    [
+      "plugins/ui/plugin-directory",
+      "@madarch/plugin-ui-plugin-directory",
+      "createPluginDirectory,pluginDirectoryUi",
+      localizedUi,
+      react,
+    ],
+    [
+      "plugins/ui/plugin-switch",
+      "@madarch/plugin-ui-plugin-switch",
+      "createPluginSwitch,pluginSwitchUi",
+      localizedUi,
+      react,
+    ],
+    [
+      "plugins/ui/workspace-navigation",
+      "@madarch/plugin-ui-workspace-navigation",
+      "createWorkspaceNavigation,workspaceNavigationUi",
+      localizedUi,
+      react,
+    ],
+  ] as const;
+};
+
+export function uiKitPluginSpecs(ui: string, cob: string, co: string) {
   const react = { react: "19.3.0" };
   const dlg = { "@radix-ui/react-dialog": "1.2.0", ...react };
   const menu = { "@radix-ui/react-dropdown-menu": "2.1.25", ...react };
@@ -142,7 +192,9 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
     ["plugins/ui/choice-menu", "@madarch/plugin-ui-choice-menu", "createChoiceMenu,choiceMenuUi", ui, menu],
     ["plugins/ui/dialog", "@madarch/plugin-ui-dialog", "createDialog,dialogUi", ui, dlg],
     ["plugins/ui/shell", "@madarch/plugin-ui-shell", "createShell,shellUi", ui, react],
-    ...PAGE_SPECS(ui, cob, react),
+    ...PAGE_SPECS(ui, cob, co, react),
+    ...PLUGIN_MANAGEMENT_SPECS(ui, react),
+    ["plugins/ui/toast", "@madarch/plugin-ui-toast", "createToast,toastUi", `${ui},packages/contracts/i18n`, react],
     ...COMPOSITE_UI_PLUGINS.map(
       ([d, p, tok]) => [`plugins/ui/${d}`, `@madarch/plugin-ui-${d}`, `create${p},${tok}`, ui, react] as const,
     ),
@@ -150,7 +202,7 @@ export function uiKitPluginSpecs(ui: string, cob: string) {
 }
 
 export const UI_KIT_APP_INT =
-  "plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/relations";
+  "plugins/ui/toast,plugins/ui/button,plugins/ui/badge,plugins/ui/input,plugins/ui/textarea,plugins/ui/form,plugins/ui/choice-menu,plugins/ui/plugin-directory,plugins/ui/plugin-switch,plugins/ui/alert,plugins/ui/page-header,plugins/ui/icon,plugins/ui/sheet,plugins/ui/shell,plugins/ui/table,plugins/ui/card,plugins/ui/filter-bar,plugins/ui/master-detail,plugins/ui/charts,plugins/ui/reading-content,plugins/ui/breadcrumb,plugins/ui/file-card,plugins/ui/log-viewer,plugins/ui/disclosure,plugins/ui/dialog,plugins/ui/skeleton,plugins/ui/definition-list,plugins/ui/evidence-panel,plugins/ui/statement-link,plugins/ui/diagram-frame,plugins/ui/sequence-view,plugins/ui/view-selector,plugins/ui/view-tools,plugins/ui/view-inspector,plugins/ui/component-inspector,plugins/ui/view-options,plugins/ui/collection-view,plugins/ui/dependency-view,plugins/ui/relations,plugins/ui/workspace-navigation,plugins/ui/reader-role-switcher";
 
 export const NODE_BUILTIN_DIRS = new Set([
   "plugins/interface/web",

@@ -1,5 +1,5 @@
 import { messages } from "@madarch/contract-i18n";
-import { record, text, type UiComponentContext, type UiSearchProps } from "@madarch/contract-ui";
+import { hashHref, record, text, type UiComponentContext, type UiSearchProps } from "@madarch/contract-ui";
 import { label as tKey } from "./messages.ts";
 
 type CollectionMeta = NonNullable<UiComponentContext["operations"][number]["collection"]>;
@@ -10,6 +10,7 @@ export interface SearchHit {
   readonly groupKey: string;
   readonly labelKey: string;
   readonly id?: string;
+  readonly href?: string;
   readonly operation?: string;
   readonly title: string;
   readonly snippet: string;
@@ -136,7 +137,7 @@ export async function loadHitsFromOperations(
   raw: UiSearchProps = (ctx.props ?? {}) as UiSearchProps,
 ): Promise<SearchHit[]> {
   const ops = targetOperations(ctx);
-  const batches = await Promise.all(
+  const results = await Promise.all(
     ops.map(async (op) => {
       try {
         const res = await ctx.invoke(op.name, {}, signal);
@@ -147,7 +148,26 @@ export async function loadHitsFromOperations(
       }
     }),
   );
-  return batches.flat();
+  const types =
+    raw.shellSearch === false
+      ? []
+      : ops.flatMap((op): SearchHit[] => {
+          if (!op.collection || !op.name.endsWith(".list")) return [];
+          const title = groupLabel({ labelKey: "menu", operation: op.name }, ctx.operations);
+          const label = title === "menu" ? op.collection.label : title;
+          return [
+            {
+              ...ENTITY_GROUP,
+              groupKey: "entity-types",
+              labelKey: "entity-types",
+              title: label,
+              snippet: "",
+              haystack: `${label} ${op.name}`.toLowerCase(),
+              href: `${hashHref("catalog")}?${new URLSearchParams({ q: op.name.slice(0, -5) })}`,
+            },
+          ];
+        });
+  return [...types, ...results.flat()];
 }
 
 export function filterHits(hits: readonly SearchHit[], query: string, limit: number): SearchHit[] {

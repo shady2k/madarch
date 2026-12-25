@@ -5,7 +5,7 @@ import type { NetworkGatewayOptions } from "./policy.ts";
 
 export function createNetwork(options: NetworkGatewayOptions = {}): Plugin {
   return {
-    manifest: { id: "network", requires: [], provides: [network.name] },
+    manifest: { version: "0.1.0", id: "network", requires: [], provides: [network] },
     setup(ctx) {
       ctx.provide(network, createNetworkGateway(options, ctx.log));
     },

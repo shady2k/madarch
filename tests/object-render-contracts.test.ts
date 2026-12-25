@@ -126,6 +126,29 @@ test("validateLayout accepts valid layout and selectLayout defaults to base when
   });
 });
 
+test("list layout requires only title and body without weakening card validation", () => {
+  const title = { kind: "region", region: "title", instanceId: "title" } as const;
+  const body = { kind: "region", region: "body", instanceId: "body" } as const;
+  const layout: UiLayout = {
+    version: "1.0.0",
+    mode: "list",
+    root: { kind: "group", axis: "column", instanceId: "root", children: [title, body] },
+  };
+  expect(validateLayout(layout, SCHEMA, AVAILABLE)).toEqual({ ok: true, layout });
+  expect(validateLayout({ ...layout, mode: "card" }, SCHEMA, AVAILABLE)).toMatchObject({
+    ok: false,
+    reason: { code: "missing-region", detail: "properties" },
+  });
+  expect(validateLayout({ ...layout, root: title }, SCHEMA, AVAILABLE)).toMatchObject({
+    ok: false,
+    reason: { code: "missing-region", detail: "body" },
+  });
+  expect(validateLayout({ ...VALID_LAYOUT, mode: "list" }, SCHEMA, AVAILABLE)).toMatchObject({
+    ok: false,
+    reason: { code: "unexpected-region" },
+  });
+});
+
 test("validateLayout rejects invalid version, unknown field, empty group, and unavailable extension", () => {
   expect(validateLayout({ ...VALID_LAYOUT, version: "2.0.0" }, SCHEMA, AVAILABLE).ok).toBe(false);
   const badField: UiLayout = {

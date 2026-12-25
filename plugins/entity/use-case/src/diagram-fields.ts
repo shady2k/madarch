@@ -1,5 +1,4 @@
-const DIAGRAM_FIELDS = ["participants", "steps"] as const;
-type DiagramField = (typeof DIAGRAM_FIELDS)[number];
+type DiagramField = "participants" | "steps";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -40,8 +39,8 @@ function parseItems(value: unknown, field: DiagramField): readonly (Record<strin
 }
 
 function validateItems(value: unknown, field: DiagramField): void {
-  if (value === undefined || value === null) return;
   const items = parseItems(value, field);
+  if (field === "participants" && items.length === 0) throw new Error("A primary participant is required");
   if (new Set(items.map((item) => item.id)).size !== items.length) throw new Error(`Duplicate ${field} IDs`);
   if (field === "steps" && new Set(items.map((item) => item["order"])).size !== items.length)
     throw new Error("Duplicate step order");
@@ -51,5 +50,8 @@ export function validateDiagramFields(input: unknown, fieldContainer: "patch" | 
   if (!isRecord(input)) return;
   const data = fieldContainer === undefined ? input : input[fieldContainer];
   if (!isRecord(data)) return;
-  for (const field of DIAGRAM_FIELDS) validateItems(data[field], field);
+  const check = (field: string) => !fieldContainer || Object.hasOwn(data, field);
+  if (check("goal") && !requiredText(data["goal"])) throw new Error("A nonblank goal is required");
+  if (check("participants")) validateItems(data["participants"], "participants");
+  if (data["steps"] != null) validateItems(data["steps"], "steps");
 }

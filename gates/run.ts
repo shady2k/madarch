@@ -18,6 +18,7 @@ import { runUiKitReuse } from "./ui-kit-reuse.ts";
 import { runUiTypography } from "./ui-typography.ts";
 import { isWarning, TS_EXTS, walkFiles } from "./scan.ts";
 import { checkWorkspacePolicy } from "./workspace-policy.ts";
+import { checkOperationSchemaPolicy } from "./operation-schema-policy.ts";
 import type { Violation } from "./scan.ts";
 
 function resolveBaseRef(root: string, explicit?: string): string | undefined {
@@ -51,6 +52,7 @@ export const runAllGates = async (root: string, base?: string): Promise<Violatio
   ...runI18n(root),
   ...runG6(root, resolveBaseRef(root, base)),
   ...checkWorkspacePolicy(root),
+  ...checkOperationSchemaPolicy(root),
 ];
 if (process.argv[1]?.endsWith("run.ts")) {
   const a = process.argv.slice(2);
