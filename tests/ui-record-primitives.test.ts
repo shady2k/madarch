@@ -26,12 +26,16 @@ function contextFor(components: Record<string, Stub>, operations: OperationDescr
       return stub(props);
     };
   }
+  const invoked: unknown[][] = [];
   const context = {
     instanceId: "record-primitives-test",
     componentId: "test",
     operations,
     signal: new AbortController().signal,
-    invoke: () => Promise.resolve({}),
+    invoke: (operation: string, input: unknown, signal: AbortSignal) => {
+      invoked.push([operation, input, signal]);
+      return Promise.resolve({});
+    },
     hasReactComponent: (id: string) => Object.hasOwn(wrapped, id),
     component: (id: string) => {
       const stub = wrapped[id];
@@ -41,7 +45,7 @@ function contextFor(components: Record<string, Stub>, operations: OperationDescr
     renderBlock: () => null,
     renderComponent: () => Promise.resolve(null),
   } as unknown as UiComponentContext;
-  return { context, calls };
+  return { context, calls, invoked };
 }
 
 const completeOperations = [
@@ -62,6 +66,11 @@ const commandButtonStub: Stub = (p) =>
 
 function commandContext() {
   return contextFor({ "ui.button": commandButtonStub }, completeOperations);
+}
+
+function click(calls: Record<string, Record<string, unknown>[]>, index: number): void {
+  const handler = calls["ui.button"]?.[index]?.onClick as ((event: unknown) => void) | undefined;
+  handler?.({});
 }
 
 test("ui.field-heading shows the label, data type and key copy", () => {
@@ -160,15 +169,19 @@ test("ui.criteria-list renders ordered items, skips invalid entries and supports
 });
 
 test("ui.action-binding renders a button for an available command", () => {
-  const { context, calls } = commandContext();
+  const { context, calls, invoked } = commandContext();
   const props: UiActionBindingProps = {
     command: "task.complete",
+    input: { id: "task-1" },
     label: "Complete task",
     testId: "complete-task",
     icon: "check",
     disabledReason: "Already done",
   };
   const html = renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props }));
+  click(calls, 0);
+  expect(invoked[0]?.[0]).toBe("task.complete");
+  expect(invoked[0]?.[1]).toEqual({ id: "task-1" });
   expect(html).toContain('data-testid="complete-task"');
   expect(html).toContain("Complete task");
   expect(html).toContain('data-variant="default"');
@@ -185,6 +198,9 @@ test("ui.action-binding renders a button for an available command", () => {
   expect(renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props: { ...props, show: false } }))).toBe(
     "",
   );
+  renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props: { ...props, disabled: true } }));
+  click(calls, 1);
+  expect(invoked).toHaveLength(1);
 });
 
 test("ui.action-binding renders a link with outline defaults and forwards link attributes", () => {

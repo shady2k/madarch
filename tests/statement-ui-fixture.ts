@@ -9,6 +9,7 @@ import Button from "../plugins/ui/button/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
 import FileCard from "../plugins/ui/file-card/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 
 const registry: Record<string, UiReactComponent> = {
   "ui.evidence-panel": Evidence,
@@ -20,6 +21,9 @@ const registry: Record<string, UiReactComponent> = {
   "ui.icon": Icon,
   "ui.card": Card,
   "ui.file-card": FileCard,
+  "ui.navigation": NavigationUi,
+  "ui.navigation-heading": NavigationUi,
+  "ui.project-navigation": NavigationUi,
 };
 export const source = {
   relationType: "grounded-in",

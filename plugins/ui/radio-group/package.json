@@ -1,0 +1,23 @@
+{
+  "name": "@madarch/plugin-ui-radio-group",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "@radix-ui/react-radio-group": "1.5.1",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-radio-group",
+    "provides": [
+      {
+        "name": "ui.radio-group",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

@@ -10,6 +10,8 @@ import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
+import OfflineAction from "../plugins/ui/offline-action/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
@@ -57,6 +59,8 @@ function TestInput(wp: Parameters<typeof Input>[0]) {
 const lookup = createComponentLookup(
   new Map([
     ["ui.alert", { render: Alert, framework: "react" as const }],
+    ["ui.confirmation-panel", { render: ConfirmationPanel, framework: "react" as const }],
+    ["ui.offline-action", { render: OfflineAction, framework: "react" as const }],
     ["ui.breadcrumb", { render: Breadcrumb, framework: "react" as const }],
     ["ui.badge", { render: Badge, framework: "react" as const }],
     ["ui.button", { render: Button, framework: "react" as const }],

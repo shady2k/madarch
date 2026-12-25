@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import type { UiCollectionViewProps, UiComponentContext, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
 import { PropertiesRegion } from "../plugins/page/object/src/regions.tsx";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
+import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
 
 const asStr = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
 
@@ -53,8 +54,18 @@ function catalogContext(): UiComponentContext {
         p.actions as ReactNode,
       ),
     "ui.action-binding": (p) => createElement("a", { "data-action-binding": asStr(p.href) }, p.label as ReactNode),
-    "ui.field-heading": (p) =>
-      createElement("div", { "data-field-heading": asStr(p.label), "data-type": asStr(p.type) }),
+    "ui.field-heading": () => createElement("span"),
+    "ui.collection-view": (p) => {
+      const config = p.fieldHeading as { testId?: string } | undefined;
+      const data = p.data as { rows?: { name?: string; label?: string; kind?: string }[] };
+      return createElement(
+        "div",
+        { "data-collection": asStr(config?.testId), "data-presentation": asStr(p.presentation) },
+        ...(data.rows ?? []).map((row, index) =>
+          createElement("div", { key: index, "data-row": `${asStr(row.label)}:${asStr(row.kind)}:${asStr(row.name)}` }),
+        ),
+      );
+    },
     "ui.page-header": (p) => createElement("h2", { "data-section": asStr(p.title) }),
     "ui.badge": (p) => createElement("span", { "data-badge": "outline" }, p.children as ReactNode),
   });
@@ -67,8 +78,9 @@ test("catalog type page assembles header, fields and action through record plugi
   expect(html).toContain("Entity catalog");
   expect(html).toContain("#catalog");
   expect(html).toContain('data-action-binding="#object/task/list"');
-  expect(html).toContain('data-field-heading="Title"');
-  expect(html).toContain('data-type="text"');
+  expect(html).toContain('data-collection="catalog-fields"');
+  expect(html).toContain('data-presentation="fields"');
+  expect(html).toContain('data-row="Title:text:title"');
 });
 
 const propertiesModel = {
@@ -123,4 +135,31 @@ test("object properties region renders record summary with field headings", () =
   expect(html).toContain('data-record-summary="record-summary"');
   expect(html).toContain('data-item-type="text"');
   expect(html).toContain("Record primitives");
+});
+
+test("collection fields presentation composes field headings for catalog rows", () => {
+  const context = makeContext({
+    "ui.field-heading": (p) =>
+      createElement("div", {
+        "data-field-heading": asStr(p.label),
+        "data-key": asStr(p.name),
+        "data-type": asStr(p.type),
+      }),
+  });
+  const raw = {
+    presentation: "fields",
+    fieldHeading: { labelField: "label", keyField: "name", typeField: "kind", testId: "catalog-fields" },
+    data: { rows: [{ id: "title", name: "title", label: "Title", kind: "text" }] },
+    empty: { title: "No fields", testId: "catalog-fields-empty" },
+  } as unknown as UiCollectionViewProps;
+  const html = renderToStaticMarkup(createElement(FieldsView, { context, raw }));
+  expect(html).toContain('data-testid="catalog-fields"');
+  expect(html).toContain('data-field-heading="Title"');
+  expect(html).toContain('data-key="title"');
+  expect(html).toContain('data-type="text"');
+  const empty = renderToStaticMarkup(
+    createElement(FieldsView, { context, raw: { ...raw, data: { ...raw.data, rows: [] } } }),
+  );
+  expect(empty).toContain('data-testid="catalog-fields-empty"');
+  expect(empty).toContain("No fields");
 });

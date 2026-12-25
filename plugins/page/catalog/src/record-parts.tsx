@@ -5,7 +5,6 @@ import {
   type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
-  type UiFieldHeadingProps,
   type UiRecordTrailProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -18,34 +17,34 @@ export function FieldsList({
   readonly context: UiComponentContext;
   readonly fields: CatalogEntry["fields"];
 }): ReactElement {
-  if (context.hasReactComponent?.("ui.field-heading") === true) {
-    if (!fields.length) {
-      return (
-        <p data-testid="catalog-fields-empty" className="m-0 text-small text-muted">
-          {t("no-fields")}
-        </p>
-      );
-    }
-    const FieldHeading = context.component<UiFieldHeadingProps>("ui.field-heading");
-    return (
-      <ul data-testid="catalog-fields" className="m-0 flex list-none flex-col gap-2 p-0">
-        {fields.map(({ name, label, kind }) => (
-          <li key={name} className="min-w-0">
-            <FieldHeading label={label} type={kind} />
-          </li>
-        ))}
-      </ul>
-    );
-  }
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const rows = fields.map(({ name, label, kind }) => ({ id: name, label, kind }));
+  const heading = context.hasReactComponent?.("ui.field-heading") === true;
+  const rows = fields.map(({ name, label, kind }) => ({ id: name, name, label, kind }));
+  const base = staticCollection(
+    { entityKind: "page", id: "catalog-fields" },
+    rows,
+    heading
+      ? [{ key: "label", label: t("fields") }]
+      : [
+          { key: "label", label: t("fields") },
+          { key: "kind", label: t("schema-column-format") },
+        ],
+  );
   return (
     <Collection
-      {...staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, [
-        { key: "label", label: t("fields") },
-        { key: "kind", label: t("schema-column-format") },
-      ])}
-      empty={{ title: t("no-fields") }}
+      {...base}
+      {...(heading
+        ? {
+            presentation: "fields" as const,
+            fieldHeading: {
+              labelField: "label",
+              keyField: "name",
+              typeField: "kind",
+              testId: "catalog-fields",
+            },
+          }
+        : {})}
+      empty={{ title: t("no-fields"), ...(heading ? { testId: "catalog-fields-empty" } : {}) }}
     />
   );
 }

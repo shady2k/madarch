@@ -9,11 +9,27 @@ import {
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
+function commandOf(raw: UiActionBindingProps): string | undefined {
+  return str(raw.command) ?? str(raw.operation);
+}
+
 function isAvailable(context: UiComponentContext, raw: UiActionBindingProps): boolean {
   if (raw.show === false || raw.available === false) return false;
-  const command = str(raw.command) ?? str(raw.operation);
+  const command = commandOf(raw);
   if (!command) return true;
   return context.operations.some((operation) => operation.name === command);
+}
+
+function boundClick(context: UiComponentContext, raw: UiActionBindingProps): ((event: unknown) => void) | undefined {
+  const command = commandOf(raw);
+  if (!command && !raw.onClick) return undefined;
+  return (event) => {
+    if (raw.disabled === true) return;
+    if (command) {
+      void context.invoke(command, raw.input ?? {}, context.signal).catch(() => undefined);
+    }
+    raw.onClick?.(event);
+  };
 }
 
 function buttonStyle(raw: UiActionBindingProps) {
@@ -61,15 +77,18 @@ function actionContent(raw: UiActionBindingProps): ReactNode {
 }
 
 function BoundAction({
+  context,
   Button,
   raw,
   content,
 }: {
+  readonly context: UiComponentContext;
   readonly Button: UiComponentType<UiButtonProps>;
   readonly raw: UiActionBindingProps;
   readonly content: ReactNode;
 }): ReactElement {
   const base = buttonProps(raw);
+  const onClick = boundClick(context, raw);
   if (raw.href) {
     return (
       <Button
@@ -77,13 +96,14 @@ function BoundAction({
         href={raw.href}
         {...(raw.target ? { target: raw.target } : {})}
         {...(raw.rel ? { rel: raw.rel } : {})}
+        {...(onClick ? { onClick } : {})}
       >
         {content}
       </Button>
     );
   }
   return (
-    <Button {...base} type={raw.type ?? "button"} {...(raw.onClick ? { onClick: raw.onClick } : {})}>
+    <Button {...base} type={raw.type ?? "button"} {...(onClick ? { onClick } : {})}>
       {content}
     </Button>
   );
@@ -96,5 +116,5 @@ export default function ActionBindingPlugin({
   const raw = (props ?? context.props ?? {}) as UiActionBindingProps;
   if (!isAvailable(context, raw)) return null;
   const Button = context.component<UiButtonProps>("ui.button");
-  return <BoundAction Button={Button} raw={raw} content={actionContent(raw)} />;
+  return <BoundAction context={context} Button={Button} raw={raw} content={actionContent(raw)} />;
 }

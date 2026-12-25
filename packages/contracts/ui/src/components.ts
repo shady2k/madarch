@@ -170,6 +170,7 @@ export interface UiRecordSummaryProps extends UiHtmlProps {
 export interface UiActionBindingProps extends UiHtmlProps {
   readonly command?: string;
   readonly operation?: string;
+  readonly input?: unknown;
   readonly available?: boolean;
   readonly show?: boolean;
   readonly label?: unknown;
