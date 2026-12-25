@@ -29,6 +29,12 @@ import { createCollectionEntry, collectionEntryUi } from "@madarch/plugin-ui-col
 import { createCollectionActions, collectionActionsUi } from "@madarch/plugin-ui-collection-actions";
 import { createCollectionMessage, collectionMessageUi } from "@madarch/plugin-ui-collection-message";
 import { createRecordPicker, recordPickerUi } from "@madarch/plugin-ui-record-picker";
+import { createCollectionPage, collectionPageUi } from "@madarch/plugin-ui-collection-page";
+import { createEntityPage, entityPageUi } from "@madarch/plugin-ui-entity-page";
+import { createEntityWorkspace, entityWorkspaceUi } from "@madarch/plugin-ui-entity-workspace";
+import { createTypeDefinition, typeDefinitionUi } from "@madarch/plugin-ui-type-definition";
+import { createSchemaView, schemaViewUi } from "@madarch/plugin-ui-schema-view";
+import { createTypeCatalog, typeCatalogUi } from "@madarch/plugin-ui-type-catalog";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
@@ -285,6 +291,12 @@ const UI_ENTRIES = [
   [collectionActionsUi, createCollectionActions],
   [collectionMessageUi, createCollectionMessage],
   [recordPickerUi, createRecordPicker],
+  [collectionPageUi, createCollectionPage],
+  [entityPageUi, createEntityPage],
+  [entityWorkspaceUi, createEntityWorkspace],
+  [typeDefinitionUi, createTypeDefinition],
+  [schemaViewUi, createSchemaView],
+  [typeCatalogUi, createTypeCatalog],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],
 ] as const;
@@ -341,6 +353,20 @@ const UI_IDS = new Map<string, string>([
     sheetUi,
     shellUi,
     tableUi,
+    collectionToolsUi,
+    collectionActionsUi,
+    collectionMessageUi,
+    collectionEntryUi,
+    entityRowUi,
+    recordPickerUi,
+    collectionPageUi,
+    entityPageUi,
+    entityWorkspaceUi,
+    typeDefinitionUi,
+    schemaViewUi,
+    typeCatalogUi,
+    inlineContentUi,
+    typographyUi,
   ].map(({ name }): [string, string] => [name, name.replace("ui.", "ui-")]),
 ]);
 const uiCatalogId = (slot: Slot): string =>

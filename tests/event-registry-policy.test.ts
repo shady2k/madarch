@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { pairingRequested, pairingResolved, tokensChanged } from "../packages/contracts/auth/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import type { Delivery, Queue } from "../packages/contracts/queue/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -42,6 +43,14 @@ void test("system.graph declares localized domain and technical events; fill pro
   assert.equal(relationUpdated?.locales?.ru?.title, "Порядок связей изменён");
   const fillProgress = declared.find((e) => e.id === "fill.chunk.completed");
   assert.equal(fillProgress?.triggerable, false);
+});
+
+void test("auth pairing events declare English and Russian titles", () => {
+  for (const event of [pairingRequested, pairingResolved, tokensChanged]) {
+    assert.ok(event.locales.en.title, `missing en title for ${event.id}`);
+    assert.ok(event.locales.ru.title, `missing ru title for ${event.id}`);
+    assert.notEqual(event.locales.ru.title, event.locales.en.title, `untranslated ru title for ${event.id}`);
+  }
 });
 
 void test("storage and webhooks plugins declare their emitted events in manifests", () => {

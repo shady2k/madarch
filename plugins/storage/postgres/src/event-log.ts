@@ -60,10 +60,13 @@ const SEL = `
     AND ($13::text IS NULL OR status.result = $13)
     AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId', progress.value->>'runId'))
     AND CASE $14::text
+      WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId', progress.value->>'runId') IS NOT NULL
       WHEN 'errors' THEN status.result = 'error'
       WHEN 'technical' THEN state.reading OR e.topic = 'fill.chunk.completed'
+        OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
       WHEN 'changes' THEN
         (NOT state.reading OR status.result = 'error')
+        AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
           WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'

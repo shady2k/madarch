@@ -162,6 +162,12 @@ async function verifyRevocation(post: Post, auth: string, machine: Record<string
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
   assert.equal(await auditAgent(post, auth), actorId);
 }
+async function verifyMissingOwner(env: NodeJS.ProcessEnv) {
+  const invalid = pairCommand(env, ["invoke", "use-case.create", JSON.stringify(payload)]);
+  const diagnostic = await new Response(invalid.stdout).text();
+  assert.equal(await invalid.exited, 1);
+  assert.deepEqual(parse(diagnostic), { error: "Invalid input: ownerId is required" });
+}
 async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
@@ -185,6 +191,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const second = await rePair(env, auth, post, command);
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
+  await verifyMissingOwner(env);
   await pairMcp(env, auth, post);
   await verifyCrud(call, await createSystem(post, auth), env);
   await verifyRevocation(post, auth, machine);

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CatalogItem, CatalogSnapshot, ContractRef } from "../packages/contracts/marketplace/src/index.ts";
-import { resolveComposition } from "../plugins/platform/workspace/src/composition.ts";
+import { readFileSync } from "node:fs";
+import { recordPlugins, resolveComposition } from "../plugins/platform/workspace/src/composition.ts";
 import {
   compatibleContract,
   contractGraph,
@@ -159,4 +160,40 @@ void test("a ready storage provider with another ID can replace the active provi
   );
   assert.deepEqual([...(replaced.enable ?? [])].sort(), ["auth-storage", "sqlite-alt"]);
   assert.deepEqual(replaced.disable, ["postgres"]);
+});
+
+void test("real entity manifests expand prerequisites and hide broken legacy selections", () => {
+  const ids = ["test-result", "test-case", "file", "repository", "use-case", "software-system"];
+  const snapshot = catalog(
+    plugin("graph", { provides: [ref("graph", "1.0.0")] }),
+    ...ids.map((id) =>
+      plugin(
+        id,
+        (
+          JSON.parse(readFileSync(`plugins/entity/${id}/package.json`, "utf8")) as {
+            madarch: Parameters<typeof plugin>[1];
+          }
+        ).madarch,
+      ),
+    ),
+  );
+  const selection = { catalog: snapshot, available: new Set([...ids, "graph"]) };
+  const added = resolveComposition(selection, { plugins: [] }, { enable: ["test-result", "use-case"] });
+  assert.deepEqual(new Set(added.enable), new Set([...ids, "graph"]));
+  assert.throws(
+    () => resolveComposition(selection, { plugins: added.enable ?? [] }, { disable: ["software-system"] }),
+    /Cannot disable software-system: use-case requires contract entity.software-system/,
+  );
+  const legacy = {
+    id: "legacy",
+    name: "Legacy",
+    contentLanguage: "en",
+    translationLanguages: [],
+    timeZone: "UTC",
+    createdAt: "",
+    updatedAt: "",
+    plugins: ["graph", "test-result", "test-case", "file", "use-case"],
+  };
+  assert.deepEqual([...recordPlugins(legacy, snapshot, {})], ["graph"]);
+  assert.deepEqual(recordPlugins({ ...legacy, plugins: added.enable ?? [] }, snapshot, {}), new Set([...ids, "graph"]));
 });

@@ -9,10 +9,10 @@
     "liveComponentsReported": 140,
     "liveOnlyIdentified": 12,
     "liveOnlyUnidentified": 1,
-    "repoPlugins": 93,
+    "repoPlugins": 99,
     "baselineRef": "fba44c151154b3cf04c16efa5b14e711afe6d4f7",
-    "comparisonRef": "origin/main@b9383a098 + аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3 + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5524 charts + ALX-5521 collection primitives (6) + ALX-5527 reading workspace (4 plugins) + ALX-5526 Wave 3 workspaces/progress (11 plugins)",
-    "manifestEntries": 73,
+    "comparisonRef": "origin/main@b9383a098 + аудит ALX-5500 + ALX-5517 + ALX-5523 + ALX-5522 + ALX-5514 + ALX-5519 W2-3 + 8 плагинов ALX-5518 (W2-1) + ALX-5520 record primitives (6) + ALX-5524 charts + ALX-5521 collection primitives (6) + ALX-5527 reading workspace (4 plugins) + ALX-5526 Wave 3 workspaces/progress (11 plugins) + ALX-5525 page templates (6)",
+    "manifestEntries": 79,
     "nonBlocking": true,
     "doopAccess": "Unauthenticated live Doop API returned 401; no Doop credentials/CLI in runtime. Matrix is derived from design/doop-snapshot.json (revision doop-20261222-0035-msk-f0726ba1fb2b), repo code and issue records; both design files are gitignored and not committed.",
     "regression": {
@@ -49,7 +49,8 @@
       "Updated by ALX-5524: Chart Bar synced (cp5bd5a4zj r2, manifest synced); Activity Calendar, Fact Chart, Chart Calendar/Heatmap/Sparkline/Stacked Bar/Sunburst/Treemap/Progress are mapped_subpart in `ui.charts` (+ `plugins/renderer/charts`).",
       "Updated by ALX-5521: collection primitives CollectionTools, EntityRow, CollectionEntry, CollectionActions, CollectionMessage, RecordPicker synced; repoPlugins 78, manifestEntries 58.",
       "Updated by ALX-5527: ReadingRoute (cvgatewfec r1), ReadingPage (cg6ade52lk r1), ReadingWorkspace (cvbneke4op r14) and CollectionProjection (cfvfx0w69d r3) synced as plugins/ui/{reading-route,reading-page,reading-workspace,collection-projection}; page/home ActivityCollection uses ui.collection-projection; repoPlugins 76, manifestEntries 56. FrameJump is a Doop player helper and is intentionally not ported.",
-      "Updated by ALX-5526: Wave 3 components WorkspaceSettings, AutomationWorkspace, EventFeed, WorkView, WorkCollection, ProgressSummary, ProgressBreakdown, StageItem, StageList, RecordInspector, DetailInspector synced to plugins/ui packages; merged with origin/main (ALX-5521/ALX-5527); repoPlugins 93, manifestEntries 73."
+      "Updated by ALX-5526: Wave 3 components WorkspaceSettings, AutomationWorkspace, EventFeed, WorkView, WorkCollection, ProgressSummary, ProgressBreakdown, StageItem, StageList, RecordInspector, DetailInspector synced to plugins/ui packages; merged with origin/main (ALX-5521/ALX-5527); repoPlugins 93, manifestEntries 73.",
+      "Updated by ALX-5525: page templates CollectionPage, EntityPage, EntityWorkspace, TypeDefinition, SchemaView, TypeCatalog synced; merged with origin/main (ALX-5521/ALX-5527/ALX-5526); repoPlugins 99, manifestEntries 79."
     ]
   },
   "statuses": {
@@ -64,14 +65,14 @@
   "statusCounts": {
     "components": {
       "mapped_subpart": 37,
-      "synced_1to1": 84,
-      "missing": 13,
+      "synced_1to1": 90,
+      "missing": 7,
       "drift": 2,
       "in_progress": 2,
       "blocked_doop_regression": 2
     },
     "plugins": {
-      "synced_1to1": 82,
+      "synced_1to1": 88,
       "in_progress": 2,
       "mapped_subpart": 2,
       "local_only": 4,
@@ -79,7 +80,7 @@
       "drift": 2
     },
     "totalComponents": 140,
-    "totalPlugins": 93
+    "totalPlugins": 99
   },
   "waves": {
     "preflight": {
@@ -216,7 +217,7 @@
       ],
       "order": [
         "W3-1 Графики (ALX-5524): Activity Calendar, Fact Chart, Chart Bar (synced), Chart Calendar, Chart Heatmap, Chart Sparkline, Chart Sunburst, Chart Treemap — выполнено (ui.charts + plugins/renderer/charts)",
-        "W3-2 Шаблоны коллекции/записи: CollectionPage, EntityPage, EntityWorkspace, TypeDefinition, SchemaView, TypeCatalog",
+        "W3-2 Шаблоны коллекции/записи (Done ALX-5525): CollectionPage, EntityPage, EntityWorkspace, TypeDefinition, SchemaView, TypeCatalog — plugins/ui/*, page/catalog и page/object переведены",
         "W3-3 Рабочие пространства: WorkspaceSettings, AutomationWorkspace, EventFeed, WorkView, WorkCollection, ProgressSummary, ProgressBreakdown, StageItem, StageList, RecordInspector, DetailInspector",
         "W3-4 Чтение: ReadingRoute, ReadingPage, ReadingWorkspace, CollectionProjection, FrameJump (решить, нужен ли продуктовый аналог)"
       ],
@@ -360,6 +361,15 @@
       "notes": "Doop CollectionMessage (c57rrn4yzd r1), manifest synced (ALX-5521); Счётчик, сообщение о фильтре или пустой выборке; `ui.collection-message` поддерживает count/filter/empty/message и используется в catalog и collection-view."
     },
     {
+      "directory": "collection-page",
+      "package": "@madarch/plugin-ui-collection-page",
+      "componentIds": ["ui.collection-page"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5525",
+      "notes": "Doop CollectionPage (czkiq6dsij r3), manifest synced (ALX-5525); Общий шаблон коллекции: заголовок, панель инструментов, навигация по областям и записи; `plugins/page/catalog/src/browser.tsx` собирает страницу каталога через `ui.collection-page`, а `ui.type-catalog` — слой записей."
+    },
+    {
       "directory": "collection-projection",
       "package": "@madarch/plugin-ui-collection-projection",
       "componentIds": ["ui.collection-projection"],
@@ -486,6 +496,15 @@
       "notes": "Doop Disclosure (cfmu9rp1v1 r4), manifest synced; покрывает PropertyDisclosure."
     },
     {
+      "directory": "entity-page",
+      "package": "@madarch/plugin-ui-entity-page",
+      "componentIds": ["ui.entity-page"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5525",
+      "notes": "Doop EntityPage (cr0cuv161j r1), manifest synced (ALX-5525); Шаблон чтения записи: header, properties, document и relations; `ui.entity-page` используется в `plugins/page/object/src/layout-renderer.tsx`."
+    },
+    {
       "directory": "entity-row",
       "package": "@madarch/plugin-ui-entity-row",
       "componentIds": ["ui.entity-row"],
@@ -493,6 +512,15 @@
       "status": "synced_1to1",
       "availability": "ALX-5521",
       "notes": "Doop EntityRow (cce8bgrlby r2), manifest synced (ALX-5521); Запись любого вида: метка, контекст и источник; `ui.entity-row` используется в collection-view и CollectionEntry."
+    },
+    {
+      "directory": "entity-workspace",
+      "package": "@madarch/plugin-ui-entity-workspace",
+      "componentIds": ["ui.entity-workspace"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5525",
+      "notes": "Doop EntityWorkspace (c3ja6cjxel r2), manifest synced (ALX-5525); Рабочее пространство записи: заголовок, вкладки и слот записей; `ui.entity-workspace` используется в `plugins/page/object/src/list-title.tsx`."
     },
     {
       "directory": "event-feed",
@@ -774,6 +802,15 @@
       "notes": "Локальное имя; покрывает Doop RelationGroup (cealrpq7tu r1) внутри ui.relations (internal RelationGroup outgoing/backlinks), отдельного публичного экспорта нет."
     },
     {
+      "directory": "schema-view",
+      "package": "@madarch/plugin-ui-schema-view",
+      "componentIds": ["ui.schema-view"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5525",
+      "notes": "Doop SchemaView (c8h81ih3aa r12), manifest synced (ALX-5525); Поля/связи и диаграмма схемы типа; `ui.schema-view` используется в `ui.type-definition` (и через него в `plugins/page/catalog/src/type-page.tsx`)."
+    },
+    {
       "directory": "search",
       "package": "@madarch/plugin-search",
       "componentIds": ["ui.search"],
@@ -970,6 +1007,24 @@
       "status": "synced_1to1",
       "availability": "ALX-5518",
       "notes": "Doop Toggle (cxc8gllqij r2), manifest synced (ALX-5518); Radix Toggle with pressed state, tokens and disabled styling."
+    },
+    {
+      "directory": "type-catalog",
+      "package": "@madarch/plugin-ui-type-catalog",
+      "componentIds": ["ui.type-catalog"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5525",
+      "notes": "Doop TypeCatalog (cjhi7ga605 r8), manifest synced (ALX-5525); Каталог типов по областям: заголовок, инструменты, навигация и записи; `ui.type-catalog` используется в `plugins/page/catalog/src/browser.tsx`."
+    },
+    {
+      "directory": "type-definition",
+      "package": "@madarch/plugin-ui-type-definition",
+      "componentIds": ["ui.type-definition"],
+      "slot": "component",
+      "status": "synced_1to1",
+      "availability": "ALX-5525",
+      "notes": "Doop TypeDefinition (cfs3czuu7e r1), manifest synced (ALX-5525); Страница описания типа: заголовок, about, поля, связи, схема и источник; `ui.type-definition` используется в `plugins/page/catalog/src/type-page.tsx`."
     },
     {
       "directory": "typography",
@@ -2605,11 +2660,21 @@
       "revision": 3,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/browser.tsx` (`CatalogView`), `plugins/page/object/src/browser.tsx`",
-      "note": "Doop draft (czkiq6dsij r3); общий шаблон коллекции отсутствует, склейка в page-плагинах.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "collection-page",
+        "package": "@madarch/plugin-ui-collection-page",
+        "componentId": "ui.collection-page",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (czkiq6dsij r3, ALX-5525); `plugins/page/catalog/src/browser.tsx` (`CatalogWorkspace`) собирает заголовок, инструменты, области и записи через `ui.collection-page`, а `ui.type-catalog` — слой записей; контракт в `packages/contracts/ui/src/page-templates.ts`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "collection-page",
+        "status": "synced",
+        "approvedRevision": "3"
+      }
     },
     {
       "index": 78,
@@ -2618,11 +2683,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/browser.tsx`, `regions.tsx`, `layout-renderer.tsx`",
-      "note": "Doop draft (cr0cuv161j r1); шаблон чтения записи собирается в page/object.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "entity-page",
+        "package": "@madarch/plugin-ui-entity-page",
+        "componentId": "ui.entity-page",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cr0cuv161j r1, ALX-5525); `plugins/page/object/src/layout-renderer.tsx` (`BaseLayoutView`) собирает шаблон чтения записи через `ui.entity-page`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "entity-page",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 79,
@@ -2757,11 +2832,21 @@
       "revision": 2,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/object/src/browser.tsx` + `plugins/page/catalog/src/type-page.tsx` (склейка вручную)",
-      "note": "Общий шаблон страницы типа отсутствует; собирается из page/object и page/catalog.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "entity-workspace",
+        "package": "@madarch/plugin-ui-entity-workspace",
+        "componentId": "ui.entity-workspace",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c3ja6cjxel r2, ALX-5525); `plugins/page/object/src/list-title.tsx` (`WorkspaceView`) собирает заголовок, вкладки records/type и содержимое списка через `ui.entity-workspace`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "entity-workspace",
+        "status": "synced",
+        "approvedRevision": "2"
+      }
     },
     {
       "index": 87,
@@ -2944,11 +3029,21 @@
       "revision": 1,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/type-page.tsx`, `plugins/page/object/src/layout-renderer.tsx`",
-      "note": "Страница описания типа; шаблон собирается в page/catalog.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "type-definition",
+        "package": "@madarch/plugin-ui-type-definition",
+        "componentId": "ui.type-definition",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cfs3czuu7e r1, ALX-5525); `plugins/page/catalog/src/type-page.tsx` (`TypeDefinitionView`) собирает описание типа через `ui.type-definition` (header, about, поля, связи, схема, источник).",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "type-definition",
+        "status": "synced",
+        "approvedRevision": "1"
+      }
     },
     {
       "index": 96,
@@ -3533,11 +3628,21 @@
       "revision": 12,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/type-page.tsx`, `plugins/page/object/src/layout-renderer.tsx`",
-      "note": "Страница типа по схеме; собирается в page/catalog.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "schema-view",
+        "package": "@madarch/plugin-ui-schema-view",
+        "componentId": "ui.schema-view",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (c8h81ih3aa r12, ALX-5525); `plugins/ui/type-definition` использует `ui.schema-view` для полей/связей и диаграммы схемы, а `plugins/page/catalog/src/type-page.tsx` — через `ui.type-definition`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "schema-view",
+        "status": "synced",
+        "approvedRevision": "12"
+      }
     },
     {
       "index": 124,
@@ -3546,11 +3651,21 @@
       "revision": 8,
       "sourcePath": null,
       "source": "snapshot doop-20261222-0035-msk-f0726ba1fb2b",
-      "status": "missing",
-      "repo": null,
-      "replacement": "`plugins/page/catalog/src/browser.tsx`, `parts.tsx`, `list-parts.tsx`",
-      "note": "Каталог по областям; реализован в page/catalog.",
-      "wave": "wave3"
+      "status": "synced_1to1",
+      "repo": {
+        "plugin": "type-catalog",
+        "package": "@madarch/plugin-ui-type-catalog",
+        "componentId": "ui.type-catalog",
+        "export": null
+      },
+      "replacement": null,
+      "note": "Manifest synced (cjhi7ga605 r8, ALX-5525); `plugins/page/catalog/src/browser.tsx` (`CatalogWorkspace`) собирает заголовок, панель инструментов, навигацию по областям и записи через `ui.type-catalog`.",
+      "wave": "wave3",
+      "manifest": {
+        "plugin": "type-catalog",
+        "status": "synced",
+        "approvedRevision": "8"
+      }
     },
     {
       "index": 125,

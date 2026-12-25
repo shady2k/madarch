@@ -1,7 +1,7 @@
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
-import type { Operations } from "@madarch/contract-operations";
+import { PublicOperationError, readOperationErrorCode, type Operations } from "@madarch/contract-operations";
 import { addGraphCommands, formatGraph } from "./graph.ts";
 import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types.ts";
 import { agentGuide } from "./guide.ts";
@@ -26,8 +26,13 @@ const SAFE_ERRORS = new Set([
 const ok = (output: unknown): CliResult => ({ exitCode: 0, output });
 const textOk = (output: string): CliResult => ({ exitCode: 0, format: "text", output });
 const fail = (error: string): CliResult => ({ exitCode: 1, output: { error } });
-const safeError = (err: unknown): string =>
-  err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
+function safeError(err: unknown): string {
+  const code = err instanceof PublicOperationError ? readOperationErrorCode(err) : undefined;
+  if (code === "owner_id_required") return "Invalid input: ownerId is required";
+  if (code === "validation") return "Invalid input";
+  if (code) return `Operation failed: ${code}`;
+  return err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
+}
 const safeCommand = (program: Command, arg = "status") =>
   program.commands.some((command) => command.name() === arg) ? arg : "unknown";
 const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, unknown>>) => {

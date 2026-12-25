@@ -133,17 +133,42 @@ async function setupWeb(
   const origin = bindOrigin(host, hostname, host.port);
   const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
   const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
-  const serviceHost = {
-    ...host,
-    eventSource: () => (host.eventSubscriptions?.length ? ctx.get(platformEvents) : undefined),
-  };
+  serveWeb(
+    ctx,
+    host.port,
+    hostname,
+    origin,
+    ui,
+    handler(
+      withEventSource(host, ctx),
+      assets,
+      ops,
+      origin,
+      ui,
+      hasLocalization,
+      route,
+      oauthRoute,
+      () => ctx.get(auth),
+      ctx.withSpan,
+    ),
+  );
+}
+
+const withEventSource = (host: WebHost, ctx: PluginContext): WebHost => ({
+  ...host,
+  eventSource: () => (host.eventSubscriptions?.length ? ctx.get(platformEvents) : undefined),
+});
+
+function serveWeb(
+  ctx: PluginContext,
+  port: number,
+  hostname: string,
+  origin: string,
+  ui: ReturnType<typeof liveAssets>,
+  fetch: ReturnType<typeof handler>,
+) {
   ctx.effect(() => {
-    const server = Bun.serve({
-      port: host.port,
-      hostname,
-      maxRequestBodySize: 1024 * 1024,
-      fetch: handler(serviceHost, assets, ops, origin, ui, hasLocalization, route, oauthRoute, () => ctx.get(auth)),
-    });
+    const server = Bun.serve({ port, hostname, maxRequestBodySize: 1024 * 1024, fetch });
     ctx.log.log("web.listening", { origin });
     return () => {
       ui.close();

@@ -9,7 +9,7 @@ export const eventsListSchema = {
   properties: {
     id: nonEmpty,
     technical: { type: "boolean" },
-    category: { type: "string", enum: ["changes", "errors", "technical", "all"] },
+    category: { type: "string", enum: ["changes", "runs", "errors", "technical", "all"] },
     outcome: { type: "string", enum: ["success", "error", "in-progress"] },
     actor: nonEmpty,
     runId: nonEmpty,
