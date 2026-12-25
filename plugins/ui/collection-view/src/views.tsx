@@ -73,7 +73,6 @@ interface GroupedProps {
 function BoardView(p: GroupedProps): ReactElement {
   if (!p.data.rows.length) return <p className="m-0 text-small text-muted">{t("empty")}</p>;
   const Card = p.context.component("ui.card");
-  const pad = p.density === "compact" ? "p-2" : "p-3";
   return (
     <div
       className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3"
@@ -92,7 +91,7 @@ function BoardView(p: GroupedProps): ReactElement {
           {rows.map((row, idx) => (
             <Card
               key={String(idx)}
-              className={`flex min-h-[112px] flex-col justify-start ${pad}`}
+              className="flex min-h-[112px] flex-col justify-start"
               content={
                 <RowLink
                   context={p.context}

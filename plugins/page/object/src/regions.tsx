@@ -44,14 +44,6 @@ function renderTranslationBadge(context: UiComponentContext, actions?: ObjectEdi
   return <Badge variant={spec.variant}>{t(spec.key, { lang })}</Badge>;
 }
 
-const STATUS_VARIANT = {
-  planned: "outline",
-  in_progress: "proc",
-  active: "proc",
-  completed: "key",
-  cancelled: "attention",
-} as const;
-
 function statusValue(
   model: UiObjectModel,
   binding: UiObjectBinding,
@@ -70,8 +62,7 @@ function renderStatusBadge(
   const status = statusValue(model, binding);
   if (!status || context.hasReactComponent?.("ui.badge") === false) return undefined;
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  const variant = (STATUS_VARIANT as Readonly<Record<string, UiBadgeProps["variant"]>>)[status.value] ?? "outline";
-  return <Badge variant={variant}>{status.label}</Badge>;
+  return <Badge variant="outline">{status.label}</Badge>;
 }
 
 function renderHeaderBadge(

@@ -15,6 +15,8 @@
   "translation-languages-example": "ru, pt-BR",
   "content-language-help": "Language of source records in this workspace.",
   "entity-catalog": "Entity catalog",
+  "filter-disabled": "Disabled",
+  "filter-enabled": "Enabled",
   "interface": "Interface",
   "interface-language": "Interface language",
   "lang-en": "English",

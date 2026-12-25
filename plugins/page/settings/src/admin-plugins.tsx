@@ -15,7 +15,7 @@ type Props = {
   readonly plugins: readonly PluginEntry[] | null;
   readonly onSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
 };
-type FilterState = { readonly query: string };
+type FilterState = { readonly query: string; readonly facets: Readonly<Record<string, string>> };
 
 const isAborted = (signal: AbortSignal) => signal.aborted;
 
@@ -48,8 +48,10 @@ function usePluginUpdate({ context, onSaved, plugins }: Props) {
   return { canWrite, pending, error, change, inventory };
 }
 
-function matches(plugin: PluginEntry, { query }: FilterState) {
+function matches(plugin: PluginEntry, { query, facets }: FilterState) {
   const value = query.trim().toLocaleLowerCase();
+  if (facets.status === "enabled" && !plugin.enabled) return false;
+  if (facets.status === "disabled" && plugin.enabled) return false;
   return [plugin.title, plugin.id, plugin.description].some((text) => text.toLocaleLowerCase().includes(value));
 }
 
@@ -72,8 +74,18 @@ function PluginControls({
       collapsible
       placeholder={t("plugin-search")}
       countLabel={t("plugin-count", { shown, total })}
+      facets={[
+        {
+          id: "status",
+          label: t("plugin-status"),
+          options: [
+            { value: "enabled", label: t("filter-enabled") },
+            { value: "disabled", label: t("filter-disabled") },
+          ],
+        },
+      ]}
       query={filter.query}
-      selected={{}}
+      selected={filter.facets}
       onChange={onChange}
     />
   );
@@ -84,7 +96,7 @@ export function PluginsSection(props: Props): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Directory = context.component<UiPluginDirectoryProps>("ui.plugin-directory");
   const Alert = context.component<UiAlertProps>("ui.alert");
-  const [filter, setFilter] = useState<FilterState>({ query: "" });
+  const [filter, setFilter] = useState<FilterState>({ query: "", facets: {} });
   const update = usePluginUpdate(props);
   const all = update.inventory?.previous === plugins ? update.inventory.current : plugins;
   const visible = all?.filter((plugin) => matches(plugin, filter)) ?? [];

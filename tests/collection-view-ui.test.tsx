@@ -321,6 +321,11 @@ test("board view stretches columns and starts equal-height cards at 112px", () =
   const cards = [...board.querySelectorAll<HTMLElement>(".ui-card")];
   assert.equal(cards.length, 2);
   assert.ok(
-    cards.every((card) => card.className.includes("min-h-[112px]") && card.className.includes("justify-start")),
+    cards.every(
+      (card) =>
+        card.className.includes("min-h-[112px]") &&
+        card.className.includes("justify-start") &&
+        !/\bp-[23]\b/.test(card.className),
+    ),
   );
 });

@@ -21,10 +21,10 @@ type RowProps = {
 };
 
 const ROW_GRID =
-  "ui-plugin-directory-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-2.5 " +
-  "md:min-h-[53px] md:grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)_4.5rem_2rem_2.75rem] md:items-center md:py-2";
+  "ui-plugin-directory-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] items-start gap-x-3 gap-y-1 py-2.5 " +
+  "md:min-h-[53px] md:grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)_4.5rem_2rem_2.75rem_1rem] md:items-center md:py-2";
 const HEAD_GRID =
-  "hidden min-h-7 grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)_4.5rem_2rem_2.75rem] items-center gap-x-3 " +
+  "hidden min-h-7 grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)_4.5rem_2rem_2.75rem_1rem] items-center gap-x-3 " +
   "border-b border-line text-small text-muted md:grid";
 
 function AboutButton({ context, item }: Pick<RowProps, "context" | "item">): ReactElement | null {
@@ -73,14 +73,20 @@ function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactE
         <span className="min-w-0 text-body font-medium text-ink">{label}</span>
       )}
       <AboutButton context={context} item={item} />
-      <Icon
-        name="chevron-right"
-        size={14}
-        className="ml-auto shrink-0 text-muted"
-        decorative
-        data-testid="plugin-row-chevron"
-      />
     </div>
+  );
+}
+
+function RowChevron({ context }: Pick<RowProps, "context">): ReactElement {
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <Icon
+      name="chevron-right"
+      size={14}
+      className="col-start-3 row-start-1 shrink-0 self-center justify-self-end text-muted md:col-start-6"
+      decorative
+      data-testid="plugin-row-chevron"
+    />
   );
 }
 
@@ -158,6 +164,7 @@ function PluginRow({
       <RowMeta item={item} metaLabel={metaLabel} hasDescription={hasDescription} />
       <RowPin item={item} hasDescription={hasDescription} />
       <RowSwitch context={context} item={item} onChange={onChange} />
+      <RowChevron context={context} />
     </li>
   );
 }

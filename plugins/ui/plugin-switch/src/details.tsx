@@ -37,10 +37,7 @@ function Dependencies({
   );
 }
 
-function dependencyList(plugins: readonly UiPluginDependency[] = []) {
-  return plugins;
-}
-
+const dependencyList = (plugins: readonly UiPluginDependency[] = []) => plugins;
 export function readState(props: UiPluginSwitchProps) {
   const { state, dependents } = props;
   const enabled = "enabled" in state ? state.enabled : state.status === "enabled";
@@ -58,12 +55,15 @@ function switchFlags(props: UiPluginSwitchProps, enabled: boolean, blocked: bool
 }
 
 export type SwitchDetails = ReturnType<typeof readState>;
-
 function dependencyNode(
   plugin: UiPluginDependency,
   reason: UiDependencyNode["reason"],
-  dependsOn: readonly string[],
+  status: UiDependencyNode["status"],
+  dependsOn: readonly string[] = [],
 ): UiDependencyNode {
+  const contracts = plugin.contracts?.length
+    ? t("missing-contracts", { contracts: plugin.contracts.join(", ") })
+    : undefined;
   return {
     id: plugin.id,
     title: plugin.label,
@@ -73,21 +73,18 @@ function dependencyNode(
     pluginName: plugin.label,
     dependsOn,
     reason,
-    status: reason === "selected" ? "pending" : reason === "gap" ? "waiting" : "done",
+    status,
     counters: {},
+    ...(contracts ? { summary: contracts } : {}),
   };
 }
-
 function dependencyPlan(label: string, details: SwitchDetails): readonly UiDependencyNode[] {
   const requiredIds = details.required.map((plugin) => plugin.id);
-  const selected = dependencyNode({ id: "selected", label }, "selected", requiredIds);
-  return [
-    selected,
-    ...details.required.map((plugin) => dependencyNode(plugin, "dependency", [])),
-    ...details.activeDependents.map((plugin) => dependencyNode(plugin, "gap", [])),
-  ];
+  const status = details.pending ? "running" : details.enabled ? "done" : "pending";
+  const required = details.required.map((plugin) => dependencyNode(plugin, "dependency", "waiting"));
+  const active = details.activeDependents.map((plugin) => dependencyNode(plugin, "dependency", "done"));
+  return [dependencyNode({ id: "selected", label }, "selected", status, requiredIds), ...required, ...active];
 }
-
 function DetailsNotes({
   state,
   details,
@@ -106,7 +103,6 @@ function DetailsNotes({
     </>
   );
 }
-
 function DependencyFallback({ details }: { readonly details: SwitchDetails }): ReactElement {
   return (
     <>
@@ -118,13 +114,11 @@ function DependencyFallback({ details }: { readonly details: SwitchDetails }): R
     </>
   );
 }
-
 function hasPlan(context?: UiComponentContext, label?: string, details?: SwitchDetails): boolean {
   if (!context || !label || !details) return false;
   if (context.hasReactComponent?.("ui.dependency-view") !== true) return false;
   return details.required.length > 0 || details.activeDependents.length > 0;
 }
-
 function DetailsContent({
   context,
   label,
@@ -151,6 +145,10 @@ function DetailsContent({
   return (
     <>
       {notes}
+      {details.required.length > 0 ? <div>{t("enable-dependencies")}</div> : null}
+      {details.activeDependents.length > 0 ? (
+        <div>{details.blocked ? t("disable-blocked") : t("disable-warning")}</div>
+      ) : null}
       <DependencyView nodes={dependencyPlan(label, details)} defaultView="responsive" />
     </>
   );
