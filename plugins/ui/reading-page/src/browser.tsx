@@ -1,0 +1,135 @@
+import { useState, type ReactElement, type ReactNode } from "react";
+import {
+  cn,
+  type UiNavigationProps,
+  type UiPageHeaderProps,
+  type UiReactComponentProps,
+  type UiReadingContentProps,
+  type UiReadingPageProps,
+  type UiReadingRecord,
+  type UiReadingRouteItem,
+  type UiReadingRouteProps,
+} from "@madarch/contract-ui";
+
+const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+
+function recordsOf(raw: UiReadingPageProps): readonly UiReadingRecord[] {
+  return Array.isArray(raw.records) ? raw.records : [];
+}
+
+function routeOf(raw: UiReadingPageProps): readonly UiReadingRouteItem[] {
+  const route = raw.route ?? raw.routes;
+  return Array.isArray(route) ? route : [];
+}
+
+function readingContent(raw: UiReadingPageProps, context: UiReactComponentProps<UiReadingPageProps>["context"]): ReactElement | null {
+  const sourceDefined = typeof raw.source === "string";
+  if (!sourceDefined && raw.children === undefined && raw.toc === undefined) return null;
+  if (!sourceDefined) return <div className="min-w-0">{(raw.children ?? null) as ReactNode}</div>;
+  const Content = context.component<UiReadingContentProps>("ui.reading-content");
+  return (
+    <Content
+      source={raw.source ?? ""}
+      format={raw.format ?? "markdown"}
+      {...(raw.toc ? { toc: raw.toc } : {})}
+      {...(raw.compact === undefined ? {} : { compact: raw.compact })}
+      {...(raw.onActivate ? { onActivate: raw.onActivate } : {})}
+    />
+  );
+}
+
+function RecordDetail({
+  context,
+  record,
+  raw,
+}: {
+  readonly context: UiReactComponentProps<UiReadingPageProps>["context"];
+  readonly record: UiReadingRecord;
+  readonly raw: UiReadingPageProps;
+}): ReactElement {
+  const Card = context.component("ui.card");
+  const title = str(record.title) ?? str(record.label) ?? record.id;
+  let content: ReactNode = (record.content ?? null) as ReactNode;
+  if (str(record.source)) {
+    const Content = context.component<UiReadingContentProps>("ui.reading-content");
+    content = (
+      <Content
+        source={record.source ?? ""}
+        format={record.format ?? raw.format ?? "markdown"}
+        {...(record.toc ? { toc: record.toc } : {})}
+      />
+    );
+  }
+  return (
+    <div data-open-record={record.id} className="ui-reading-page-record min-w-0">
+      <Card
+        variant="ruled"
+        title={title}
+        {...(str(record.context) ? { description: str(record.context) } : {})}
+        content={content}
+      />
+    </div>
+  );
+}
+
+function RecordList({
+  context,
+  records,
+  openId,
+  onOpen,
+}: {
+  readonly context: UiReactComponentProps<UiReadingPageProps>["context"];
+  readonly records: readonly UiReadingRecord[];
+  readonly openId: string | undefined;
+  readonly onOpen: (id: string) => void;
+}): ReactElement | null {
+  if (!records.length) return null;
+  const Navigation = context.component<UiNavigationProps>("ui.navigation");
+  return (
+    <div data-testid="reading-page-records" className="ui-reading-page-records flex min-w-0 flex-col gap-1">
+      {records.map((record) => (
+        <Navigation
+          key={record.id}
+          text={str(record.title) ?? str(record.label) ?? record.id}
+          active={record.id === openId}
+          {...(str(record.href) ? { href: record.href } : {})}
+          onClick={() => onOpen(record.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function useOpenRecord(raw: UiReadingPageProps, records: readonly UiReadingRecord[]) {
+  const [localOpen, setLocalOpen] = useState<string | undefined>(raw.defaultOpenRecordId);
+  const openId = raw.openRecordId !== undefined ? raw.openRecordId : localOpen;
+  const openRecord = (id: string): void => {
+    if (raw.openRecordId === undefined) setLocalOpen(id);
+    raw.onOpenRecordChange?.(id);
+  };
+  const open = records.find((record) => record.id === openId);
+  return { openId, open, openRecord };
+}
+
+export default function ReadingPagePlugin({
+  context,
+  props,
+}: UiReactComponentProps<UiReadingPageProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiReadingPageProps;
+  const records = recordsOf(raw);
+  const { openId, open, openRecord } = useOpenRecord(raw, records);
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const routes = routeOf(raw);
+  const title = str(raw.title) ?? str(raw.name) ?? "";
+  const Route = context.component<UiReadingRouteProps>("ui.reading-route");
+  const testId = str(raw.testId) ?? str(raw["data-testid"]) ?? "reading-page";
+  return (
+    <article data-testid={testId} className={cn("ui-reading-page flex min-w-0 flex-col gap-4", raw.className)}>
+      <Header title={title} />
+      {routes.length ? <Route items={routes} /> : null}
+      <RecordList context={context} records={records} openId={openId} onOpen={openRecord} />
+      {open ? <RecordDetail context={context} record={open} raw={raw} /> : null}
+      {readingContent(raw, context)}
+    </article>
+  );
+}
