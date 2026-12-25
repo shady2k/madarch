@@ -169,3 +169,14 @@ test("requires both the topic title and description in the event owner's diction
     "i18n/missing-event-locales",
   );
 });
+
+test("requires en and ru titles on every inline slot event declaration", () => {
+  const valid = `const event = {
+    slot: "event",
+    id: "demo.updated",
+    locales: { en: { title: "Updated" }, ru: { title: "Изменено" } },
+  };`;
+  expect(scan(valid, {}, "storage")).toEqual([]);
+  expect(scan(valid.replace(', ru: { title: "Изменено" }', ""), {}, "storage")).toContain("i18n/missing-event-locales");
+  expect(scan(valid.replace("Изменено", "   "), {}, "storage")).toContain("i18n/missing-event-locales");
+});
