@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { browserGrant, sessionCookie } from "./oauth-session.ts";
 import type { Auth } from "@madarch/contract-auth";
 import { clientRoute } from "./pairing.ts";
@@ -138,15 +139,24 @@ export function handler(
   };
 }
 async function localLogin(request: Request, origin: string, host: WebHost, auth?: Auth) {
-  if (request.method === "GET") return json({ authenticated: Boolean(auth && (await browserGrant(request, auth))) });
+  if (request.method === "GET")
+    return json({
+      configured: Boolean(auth && host.pairingApproval),
+      authenticated: Boolean(auth && (await browserGrant(request, auth))),
+    });
   if (request.method !== "POST") return error("Method not allowed", 405);
   if (request.headers.get("origin") !== origin || !isJson(request)) return error("Unexpected request", 403);
   return openOwnerSession(request, origin, host.pairingApproval, auth);
 }
+function matchesSecret(secret: unknown, approval: string) {
+  if (typeof secret !== "string" || secret.length > 256) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(secret), digest(approval));
+}
 async function openOwnerSession(request: Request, origin: string, approval: string | undefined, auth?: Auth) {
   const body: unknown = await request.json().catch(() => null);
   const secret = body && typeof body === "object" && "secret" in body ? body.secret : undefined;
-  if (!auth || !approval || secret !== approval) return error("Authorization required", 401);
+  if (!auth || !approval || !matchesSecret(secret, approval)) return error("Authorization required", 401);
   const session = await auth.openLocalSession(request.signal).catch(() => undefined);
   if (!session) return error("Session unavailable", 503);
   return new Response(null, {

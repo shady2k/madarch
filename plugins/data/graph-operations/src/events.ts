@@ -38,7 +38,7 @@ async function projectEvent(
   detail: boolean,
 ) {
   if (!audit) return row;
-  const { actor, via, runId, causedBy, effectivePrincipal } = audit;
+  const { actor, via, runId, causedBy, effectivePrincipal, issuedBy } = audit;
   return {
     ...row,
     audit: {
@@ -46,7 +46,7 @@ async function projectEvent(
       via,
       ...(runId && { runId }),
       ...(causedBy && (await visible(causedBy.eventId)) && { causedBy }),
-      ...(detail && { effectivePrincipal }),
+      ...(detail && { effectivePrincipal, ...(issuedBy && { issuedBy }) }),
     },
   };
 }

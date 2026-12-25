@@ -127,6 +127,32 @@ async function pairMcp(env: NodeJS.ProcessEnv, auth: string, post: Post) {
     pairing.kill();
   }
 }
+async function auditAgent(post: Post, cookie: string) {
+  const response = await post(
+    "/api/operations/invoke?name=events.list",
+    { topic: "operation.receipt", technical: true },
+    {
+      cookie,
+      origin,
+      "x-madarch-request": "invoke",
+    },
+  );
+  assert.equal(response.status, 200);
+  const { value } = (await response.json()) as {
+    value: { items: { audit?: import("../../packages/contracts/audit/src/index.ts").Audit }[] };
+  };
+  const audit = value.items.find(({ audit }) => audit?.actor.kind === "agent" && audit.via === "cli")?.audit;
+  assert.ok(audit?.actor.id);
+  assert.ok(audit.issuedBy);
+  assert.ok(audit.effectivePrincipal.scope.actions?.includes("create"));
+  return audit.actor.id;
+}
+async function verifyRevocation(post: Post, auth: string, machine: Record<string, string>) {
+  const actorId = await auditAgent(post, auth);
+  assert.equal((await post("/api/pairing/revoke", { actorId }, { cookie: auth, origin })).status, 200);
+  assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
+  assert.equal(await auditAgent(post, auth), actorId);
+}
 async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
@@ -152,6 +178,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
   await pairMcp(env, auth, post);
   await verifyCrud(call, await createSystem(post, auth), env);
+  await verifyRevocation(post, auth, machine);
   assert.equal(
     (
       await post(

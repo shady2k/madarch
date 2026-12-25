@@ -58,16 +58,18 @@ export const AGENT_DDL = [
 ];
 export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash)
   VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4) RETURNING expires_at`;
-export const CLAIM = `WITH used AS (UPDATE auth_pairing_requests SET retrieved_at = clock_timestamp()
+export const CLAIM = `WITH used AS (UPDATE auth_pairing_requests p SET retrieved_at = clock_timestamp()
   WHERE claim_hash = $1 AND decision = 'approved' AND retrieved_at IS NULL
   AND expires_at > clock_timestamp() AND token_expires_at > clock_timestamp()
   AND (($3::text IS NULL AND adapter IS NULL) OR ($3 = workspace_id AND adapter IS NOT NULL))
+  AND (previous_hash IS NULL OR EXISTS (SELECT 1 FROM auth_delegated_tokens t
+    WHERE t.secret_hash = p.previous_hash AND t.principal_id = p.principal_id
+      AND t.workspace_id = p.workspace_id AND t.adapter = p.adapter AND t.agent_id IS NOT NULL))
   RETURNING principal_id, workspace_id, name, actions, types, token_expires_at, adapter, previous_hash),
-rotated AS (UPDATE auth_delegated_tokens t SET revoked_at = clock_timestamp() FROM used u
-  WHERE t.secret_hash = u.previous_hash AND t.revoked_at IS NULL AND t.expires_at > clock_timestamp()
-    AND t.principal_id = u.principal_id AND t.workspace_id = u.workspace_id AND t.adapter = u.adapter
-  RETURNING t.agent_id)
+prior AS (SELECT t.agent_id FROM auth_delegated_tokens t JOIN used u ON t.secret_hash = u.previous_hash),
+rotated AS (UPDATE auth_delegated_tokens t SET revoked_at = clock_timestamp()
+  WHERE t.agent_id = (SELECT agent_id FROM prior) AND t.revoked_at IS NULL RETURNING t.agent_id)
 INSERT INTO auth_delegated_tokens(secret_hash, principal_id, workspace_id, name, actions, types, expires_at, adapter, agent_id)
 SELECT $2, principal_id, workspace_id, name, actions, types, token_expires_at, adapter,
-  CASE WHEN adapter IS NOT NULL THEN COALESCE((SELECT agent_id FROM rotated), gen_random_uuid()) END
-FROM used WHERE previous_hash IS NULL OR EXISTS (SELECT 1 FROM rotated) RETURNING id`;
+  CASE WHEN adapter IS NOT NULL THEN COALESCE((SELECT agent_id FROM rotated), (SELECT agent_id FROM prior), gen_random_uuid()) END
+FROM used RETURNING id`;
