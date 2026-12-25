@@ -10,8 +10,9 @@ const originFor = (explicit?: string, saved?: string) =>
 async function target(explicit?: string, adapter: Adapter = "cli") {
   const profile = await readProfile(adapter);
   const origin = originFor(explicit, profile?.origin);
-  const token = profile?.origin === origin && Date.parse(profile.expiresAt) > Date.now() ? profile.token : undefined;
-  return { origin, token };
+  const previousToken = profile?.origin === origin ? profile.token : undefined;
+  const token = profile && Date.parse(profile.expiresAt) > Date.now() ? previousToken : undefined;
+  return { origin, token, previousToken };
 }
 
 const post = (body: unknown) => ({
@@ -27,11 +28,11 @@ async function fetchApi(origin: string, path: string, init?: RequestInit) {
   }
 }
 async function connect(explicit?: string, adapter: Adapter = "cli") {
-  const { origin } = await target(explicit, adapter);
+  const { origin, previousToken } = await target(explicit, adapter);
   const started = await fetchApi(
     origin,
     adapter === "mcp" ? "/api/pairing/mcp/requests" : "/api/pairing/requests",
-    post({}),
+    post(previousToken ? { previousToken } : {}),
   );
   if (!started.ok)
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");

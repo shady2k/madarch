@@ -11,6 +11,7 @@ export interface HostAccess {
   readonly clientRights?: Readonly<{ actions: readonly string[]; types: readonly string[] }> | undefined;
   readonly actor?: Actor | undefined;
   readonly via?: Via | undefined;
+  readonly issuedBy?: string | undefined;
   readonly opaque: unknown;
   readonly signal: AbortSignal;
 }

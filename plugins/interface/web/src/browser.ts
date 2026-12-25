@@ -7,7 +7,7 @@ import { createVersionBus } from "./react-registry.tsx";
 import type { SlotUpdate } from "./slot-update.ts";
 import { loadSlots, type BrowserContribution } from "./slots.ts";
 import { WorkspaceApp } from "./workspace-app.tsx";
-import { OAuthConsentRoot } from "./oauth-consent.tsx";
+import { OAuthConsentRoot, OwnerLoginRoot } from "./oauth-consent.tsx";
 
 function renderUnavailable(host: Element, diagnostic: string): void {
   const box = element("div", undefined, "ui-unavailable");
@@ -44,7 +44,23 @@ function mountWorkspace(
     rootComponentId,
     ...(buildSha ? { buildSha } : {}),
   });
-  mountWorkspaceRoot(app, workspace);
+  if (!document.querySelector('meta[name="madarch-owner-session"]')) {
+    mountWorkspaceRoot(app, workspace);
+    return;
+  }
+  void fetch("/api/auth/local")
+    .then(async (response) =>
+      response.ok ? ((await response.json()) as { authenticated?: boolean; configured?: boolean }) : null,
+    )
+    .catch(() => null)
+    .then((state) => {
+      mountWorkspaceRoot(
+        app,
+        state?.authenticated
+          ? workspace
+          : createElement(OwnerLoginRoot, { slots, configured: state?.configured === true }),
+      );
+    });
 }
 
 function rootProblem(slots: ReturnType<typeof loadSlots>, rootComponentId: string): string | undefined {

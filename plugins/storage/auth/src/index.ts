@@ -17,6 +17,8 @@ const grant = (row?: Row): AuthGrant | undefined =>
     actions: (row.actions as AuthGrant["actions"] | undefined) ?? [],
     types: (row.types as AuthGrant["types"] | undefined) ?? [],
     expiresAt: date(row.expires_at),
+    ...(typeof row.agent_id === "string" && { agentId: row.agent_id }),
+    ...((row.adapter === "cli" || row.adapter === "mcp") && { adapter: row.adapter }),
   };
 const optionalDate = (v: unknown) => (v === null ? null : date(v));
 const token = (r: Row) => ({
@@ -57,10 +59,16 @@ function store(db: Storage): AuthStore {
     },
     listTokens: async (ws, s) => (await run(s, SQL.LIST, ws)).map(token),
     revokeToken: async (ws, token, s) => Boolean((await run(s, SQL.REVOKE, ws, token)).length),
-    createPairing: async (code, claim, s) => date((await run(s, SQL.PAIR, code, claim))[0]?.expires_at),
+    createPairing: async (code, claim, s, agent) =>
+      date(
+        (agent
+          ? await run(s, SQL.AGENT_PAIR, code, claim, agent.adapter, agent.previous ?? null)
+          : await run(s, SQL.PAIR, code, claim))[0]?.expires_at,
+      ),
     approvePairing: async (code, d, s) => Boolean((await run(s, SQL.APPROVE, code, ...bind(d))).length),
     rejectPairing: async (code, principal, s) => Boolean((await run(s, SQL.REJECT, code, principal)).length),
-    claimPairing: async (claim, key, s) => id((await run(s, SQL.CLAIM, claim, key))[0]),
+    claimPairing: async (claim, key, s, workspaceId) =>
+      id((await run(s, SQL.CLAIM, claim, key, workspaceId ?? null))[0]),
     ...createOAuthStore(db),
   };
 }
@@ -82,6 +90,13 @@ export function createPostgresAuthStorage(): Plugin {
         "a9daad88ad962fc9a1398b30b01ca9743e550ae2a86643d40d9766a86616662e",
         async (tx) => {
           for (const statement of OAUTH_DDL) await tx.query(statement);
+        },
+      );
+      await db.migrate(
+        "auth.storage.003",
+        "79df9699ecaa145f7a762f58f2cfc4235289f4ca9a9d575d55e41c1ff37945cc",
+        async (tx) => {
+          for (const statement of SQL.AGENT_DDL) await tx.query(statement);
         },
       );
       ctx.provide(authStore, store(db));

@@ -15,9 +15,12 @@ export type AuthGrant = Readonly<
     workspaceId: string | null;
     expiresAt: string;
     resource?: string;
+    agentId?: string;
+    adapter?: "cli" | "mcp";
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
+export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string }>;
 type Pairing = Readonly<{ code: string; claim: string; expiresAt: string }>;
 type Token = Omit<Delegation, "expiresAt"> & {
   readonly id: string;
@@ -66,10 +69,10 @@ export interface Auth {
   issueToken(input: Delegation, signal: AbortSignal): Promise<Issued>;
   listTokens(workspaceId: string, signal: AbortSignal): Promise<readonly Token[]>;
   revokeToken(workspaceId: string, id: string, signal: AbortSignal): Promise<boolean>;
-  createPairing(signal: AbortSignal): Promise<Pairing>;
+  createPairing(signal: AbortSignal, agent?: AgentPairing): Promise<Pairing>;
   approvePairing(code: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(code: string, principalId: string, signal: AbortSignal): Promise<boolean>;
-  claimPairing(claim: string, signal: AbortSignal): Promise<Issued | undefined>;
+  claimPairing(claim: string, signal: AbortSignal, workspaceId?: string): Promise<Issued | undefined>;
   registerOAuthClient(input: OAuthClientInput, signal: AbortSignal): Promise<OAuthClient>;
   getOAuthClient(clientId: string, signal: AbortSignal): Promise<OAuthClient | undefined>;
   issueOAuthCode(input: OAuthCodeInput, signal: AbortSignal): Promise<string>;
@@ -92,10 +95,15 @@ export interface AuthStore {
   issueToken(hash: string, input: Delegation, signal: AbortSignal): Promise<string>;
   listTokens: Auth["listTokens"];
   revokeToken: Auth["revokeToken"];
-  createPairing(codeHash: string, claimHash: string, signal: AbortSignal): Promise<string>;
+  createPairing(codeHash: string, claimHash: string, signal: AbortSignal, agent?: AgentPairing): Promise<string>;
   approvePairing(hash: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
   rejectPairing(hash: string, principalId: string, signal: AbortSignal): Promise<boolean>;
-  claimPairing(claimHash: string, tokenHash: string, signal: AbortSignal): Promise<string | undefined>;
+  claimPairing(
+    claimHash: string,
+    tokenHash: string,
+    signal: AbortSignal,
+    workspaceId?: string,
+  ): Promise<string | undefined>;
   registerOAuthClient(input: OAuthClientInput, signal: AbortSignal): Promise<OAuthClient>;
   findOAuthClient(clientId: string, signal: AbortSignal): Promise<OAuthClient | undefined>;
   createOAuthCode(codeHash: string, input: OAuthCodeInput, signal: AbortSignal): Promise<void>;

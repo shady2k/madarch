@@ -47,6 +47,7 @@ export function auditFor(ic: InvokeCtx, access: HostAccess, denied = false): Aud
   return Object.freeze({
     actor: Object.freeze({ ...actor }),
     via: viaFor(ic, access, binding),
+    ...(access.issuedBy && { issuedBy: access.issuedBy }),
     effectivePrincipal: Object.freeze({
       id: access.principal.id,
       revision: access.revision,

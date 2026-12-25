@@ -36,8 +36,14 @@ async function buildAssets(host: WebHost, entry?: string): Promise<Assets> {
   if (localization) assets.set(localizationAssetPath, localization);
   return {
     javascript,
-    html: new Blob([shell()], { type: "text/html; charset=utf-8" }),
-    ...(localization ? { localizedHtml: new Blob([shell(true)], { type: "text/html; charset=utf-8" }) } : {}),
+    html: new Blob([shell(false, undefined, Boolean(host.ownerScope))], { type: "text/html; charset=utf-8" }),
+    ...(localization
+      ? {
+          localizedHtml: new Blob([shell(true, undefined, Boolean(host.ownerScope))], {
+            type: "text/html; charset=utf-8",
+          }),
+        }
+      : {}),
     platform: assets,
   };
 }
@@ -74,7 +80,7 @@ async function collectInto(
 
 function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boolean) {
   const localized = localization ? [localizationAssets] : [];
-  const mcpTokens = mcp ? [auth, mcpToken] : [];
+  const mcpTokens = mcp ? [auth, mcpToken] : [auth];
   return [...tokens, ...localized, ...mcpTokens];
 }
 
@@ -98,6 +104,8 @@ function eventsCapability(host: WebHost) {
     : [];
 }
 
+const webHostname = (host: WebHost) => host.hostname ?? "127.0.0.1";
+
 async function setupWeb(
   ctx: PluginContext,
   host: WebHost,
@@ -113,7 +121,7 @@ async function setupWeb(
   if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
   const assets = await buildAssets(host, provider?.entry);
   const ui = liveAssets(host, slotValues);
-  const hostname = listenerHost(host);
+  const hostname = webHostname(host);
   const origin = bindOrigin(host, hostname, host.port);
   const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
   const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
@@ -126,7 +134,7 @@ async function setupWeb(
       port: host.port,
       hostname,
       maxRequestBodySize: 1024 * 1024,
-      fetch: handler(serviceHost, assets, ops, origin, ui, hasLocalization, route, oauthRoute),
+      fetch: handler(serviceHost, assets, ops, origin, ui, hasLocalization, route, oauthRoute, () => ctx.get(auth)),
     });
     ctx.log.log("web.listening", { origin });
     return () => {
@@ -176,10 +184,4 @@ function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]
     host.subscribeAccess,
     host.subscribePlugins,
   );
-}
-
-function listenerHost(host: WebHost) {
-  const hostname = host.hostname ?? "127.0.0.1";
-  if (host.pairingApproval && hostname !== "127.0.0.1") throw new Error("Pairing requires a loopback HTTP listener");
-  return hostname;
 }

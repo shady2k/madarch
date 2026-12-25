@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type {
   UiAlertProps,
   UiButtonProps,
@@ -68,6 +68,28 @@ function ConsentActions({
   );
 }
 
+function LoginCard({
+  context,
+  busy,
+  onLogin,
+  owner,
+  configured = true,
+}: Parameters<typeof LoginForm>[0] & { configured?: boolean }) {
+  const Card = context.component("ui.card");
+  const lead = !configured ? "owner-login-unavailable" : owner ? "owner-login-lead" : "oauth-login-lead";
+  return (
+    <Card
+      title={t("oauth-login-title")}
+      content={
+        <>
+          <p>{t(lead)}</p>
+          {configured && <LoginForm context={context} busy={busy} onLogin={onLogin} owner={Boolean(owner)} />}
+        </>
+      }
+    />
+  );
+}
+
 function ConsentView({
   context,
   data,
@@ -87,7 +109,6 @@ function ConsentView({
 }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Alert = context.component<UiAlertProps>("ui.alert");
-  const Card = context.component("ui.card");
   return (
     <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-4 p-6">
       <PageHeader title={t("oauth-consent-title")} description={t("oauth-consent-lead", { client: data.clientName })} />
@@ -100,7 +121,7 @@ function ConsentView({
       {data.authenticated ? (
         <ConsentActions context={context} busy={busy} onApprove={onApprove} onDeny={onDeny} />
       ) : (
-        <Card title={t("oauth-login-title")} content={<LoginForm context={context} busy={busy} onLogin={onLogin} />} />
+        <LoginCard context={context} busy={busy} onLogin={onLogin} />
       )}
     </main>
   );
@@ -142,6 +163,46 @@ export function OAuthConsentRoot({ slots }: { readonly slots: Slots }): ReactEle
   return (
     <UiRuntimeContext.Provider value={context}>
       <OAuthConsentApp context={context} />
+    </UiRuntimeContext.Provider>
+  );
+}
+
+export function OwnerLoginRoot({
+  slots,
+  configured,
+}: {
+  readonly slots: Slots;
+  readonly configured: boolean;
+}): ReactElement {
+  const context = consentContext(slots);
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const login = (secret: string) => {
+    setBusy(true);
+    setFailed(false);
+    void fetch("/api/auth/local", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret }),
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error("Login failed");
+        location.reload();
+      })
+      .catch(() => {
+        setFailed(true);
+        setBusy(false);
+      });
+  };
+  return (
+    <UiRuntimeContext.Provider value={context}>
+      <LoginCard context={context} busy={busy} onLogin={login} owner configured={configured} />
+      {failed ? (
+        <Alert variant="problem" title={t("oauth-error-title")}>
+          {t("oauth-error-login")}
+        </Alert>
+      ) : null}
     </UiRuntimeContext.Provider>
   );
 }
