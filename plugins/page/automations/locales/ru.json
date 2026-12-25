@@ -172,5 +172,19 @@
   "plan-requires-ai": "Требуется ИИ",
   "plan-reason-gap": "Общий агентский заполнитель",
   "plan-reason-dependency": "Обязательная зависимость",
-  "plan-reason-split": "Разбитый шаг"
+  "plan-reason-split": "Разбитый шаг",
+  "via-web": "Веб-интерфейс",
+  "via-cli": "Командная строка",
+  "via-mcp": "Через MCP",
+  "via-webhook": "Вебхук",
+  "via-system": "Система",
+  "via-automation:manual": "Ручной запуск автоматизации",
+  "via-automation:event": "Автоматизация по событию",
+  "via-automation:schedule": "Автоматизация по расписанию",
+  "actor-kind-user": "Пользователь",
+  "actor-kind-agent": "Агент",
+  "actor-kind-automation": "Автоматизация",
+  "actor-kind-system": "Система",
+  "actor-local": "Локально",
+  "actor-local-owner": "Локальный владелец"
 }

@@ -251,8 +251,10 @@ type Call = { readonly op: string; readonly input: unknown };
 const runFixture = (): Record<string, unknown> => ({
   runId: "run-1",
   ruleId: "fill-from-sources",
+  ruleRevision: "rev-1",
   name: "Fill from sources",
   status: "running",
+  queuedAt: "2026-12-24T12:10:50Z",
   startedAt: "2026-12-24T12:10:51Z",
   audit: { actor: { id: "u-1", name: "Alice" }, via: "web" },
   trigger: { kind: "schedule", cron: "0 9 * * 1-5", timeZone: "Europe/Moscow", scheduledAt: "2026-12-24T06:00:00Z" },
@@ -261,6 +263,38 @@ const progressFixture = [
   { sequence: 0, at: "2026-12-24T12:10:52Z", kind: "progress", value: { phase: "executing" } },
   { sequence: 1, at: "2026-12-24T12:12:00Z", kind: "usage", value: { status: "complete", totalTokens: 42 } },
 ];
+const fillNodes = () => [
+  {
+    id: "check-doc",
+    title: "Check docs",
+    kind: "document",
+    unit: "records",
+    pluginId: "adr",
+    pluginName: "ADR",
+    dependsOn: [],
+    reason: "selected",
+    status: "failed",
+    error: "Missing owner",
+    counters: { created: 1, updated: 0, deleted: 0, fresh: 0, skipped: 0, errors: 1, needsReview: 0 },
+  },
+];
+const fillUsage = () => ({
+  status: "complete",
+  totalTokens: 42,
+  budget: { maxTokens: 500 },
+  byModel: [
+    {
+      providerId: "provider-a",
+      modelId: "model-a",
+      inputTokens: 10,
+      outputTokens: 32,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      totalTokens: 42,
+      status: "complete",
+    },
+  ],
+});
 const fillFixture = () => ({
   runId: "run-1",
   status: "partial",
@@ -269,6 +303,9 @@ const fillFixture = () => ({
   nodesWritten: 12,
   edgesWritten: 3,
   skippedKinds: ["diagram"],
+  counters: { created: 2, updated: 1, deleted: 0, fresh: 4, skipped: 0, errors: 1, needsReview: 1 },
+  sources: [{ id: "s-1", kind: "git-repo", label: "repo · docs", revision: "rev-1" }],
+  nodes: fillNodes(),
   problems: [{ producerId: "adr", path: "docs/adr.md", message: "Missing owner" }],
   producers: [
     {
@@ -283,7 +320,7 @@ const fillFixture = () => ({
       error: "Owner missing",
     },
   ],
-  usage: { status: "complete", totalTokens: 42 },
+  usage: fillUsage(),
   startedAt: "2026-12-24T12:10:51Z",
   finishedAt: "2026-12-24T12:12:00Z",
 });
@@ -378,13 +415,20 @@ void test("typed run form opens the run details screen after starting", async ()
 function assertDetailsText(host: HTMLElement) {
   assert.match(host.textContent, /Подробности запуска|Run details/);
   assert.match(host.textContent, /Fill from sources/);
-  assert.match(host.textContent, /Alice · web/);
-  assert.match(host.textContent, /0 9 \* \* 1-5 · Europe\/Moscow/);
+  assert.match(host.textContent, /Alice · Web/);
+  assert.match(host.textContent, /On schedule/);
   assert.match(host.textContent, /repo · docs · git-repo · rev-1/);
   assert.match(host.textContent, /document, task/);
+  assert.match(host.textContent, /rev-1/);
   assert.match(host.textContent, /Executing|Выполнение/);
+  assert.match(host.textContent, /Created/);
+  assert.match(host.textContent, /Up to date/);
+  assert.match(host.textContent, /Failed/);
+  assert.match(host.textContent, /Check docs/);
+  assert.match(host.textContent, /ADR/);
+  assert.match(host.textContent, /provider-a/);
+  assert.match(host.textContent, /model-a/);
   assert.match(host.textContent, /42/);
-  assert.match(host.textContent, /abc123/);
   assert.match(host.textContent, /Missing owner/);
   assert.match(host.textContent, /Owner missing/);
 }
@@ -396,32 +440,27 @@ void test("run details renders status, source, progress and fill report", async 
   try {
     await flushAsync();
     assertDetailsText(host);
-    const cancel = buttonsMatching(host, /Cancel run|Отменить запуск/)[0];
-    assert.ok(cancel);
-    await SharedReact.act(() => {
-      cancel.click();
-    });
-    await flushAsync();
-    assert.ok(
-      calls.some((call) => call.op === "automation.run.cancel" && (call.input as { id?: string }).id === "run-1"),
-    );
+    assert.equal(buttonsMatching(host, /Refresh|Обновить/).length, 0);
     currentRun = {
       ...currentRun,
       status: "failed",
       error: "Automation progress was not persisted",
       finishedAt: "2026-12-24T12:12:00Z",
     };
-    const refresh = buttonsMatching(host, /Refresh|Обновить/)[0];
-    assert.ok(refresh);
+    const stop = buttonsMatching(host, /^Stop$|^Остановить$/)[0];
+    assert.ok(stop);
     await SharedReact.act(() => {
-      refresh.click();
+      stop.click();
     });
     await flushAsync();
-    assert.match(host.textContent, /Partially completed|Частично выполнено/);
+    assert.ok(
+      calls.some((call) => call.op === "automation.run.cancel" && (call.input as { id?: string }).id === "run-1"),
+    );
+    assert.match(host.textContent, /Failed|Ошибка/);
     assert.match(host.textContent, /Automation progress was not persisted/);
-    assert.match(host.textContent, /00:01:09/);
-    assert.match(host.textContent, /24\.12\.2026|12\/24\/2026/);
-    assert.equal(buttonsMatching(host, /Cancel run|Отменить запуск/).length, 0);
+    assert.match(host.textContent, /12\/24\/2026.*3:10:51 PM|24\.12\.2026.*15:10:51/);
+    assert.equal(buttonsMatching(host, /^Stop$|^Остановить$/).length, 0);
+    assert.equal(buttonsMatching(host, /^Run again$|^Запустить заново$/).length, 1);
   } finally {
     host.remove();
   }

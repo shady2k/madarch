@@ -158,10 +158,10 @@ function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | 
   if (!rule || !schema) return <Alert variant="problem">{t("workflow-missing")}</Alert>;
   return <LoadedWorkflow props={props} rule={rule} schema={schema} operation={operation} mode={mode} />;
 }
-const headerTitle = (title: string, mode: Mode) => {
+const headerTitle = (title: string, mode: Mode, runId: string | undefined) => {
   if (mode === "settings") return `${title} · ${t("settings")}`;
   if (mode === "run") return `${title} · ${t("parameters")}`;
-  if (mode === "details") return `${title} · ${t("run-details")}`;
+  if (mode === "details") return [title, t("run-details"), runId].filter(Boolean).join(" · ");
   return title;
 };
 function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined; id: string; mode: Mode }) {
@@ -182,21 +182,18 @@ export function WorkflowPage(props: ViewProps) {
   const mode = modeOf(ctx.route);
   const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
   const title = rule ? workflowTitle(rule, b) : t("title");
-  const heading = headerTitle(title, mode);
-  const tabKey = workflowTabKey(ctx);
-  const hasRule = Boolean(rule);
-  useEffect(() => {
-    if (hasRule) ctx.setPageTitle?.(tabKey, heading);
-  }, [ctx.setPageTitle, tabKey, heading, hasRule]);
   const runId = ctx.route?.[3];
-  return (
+  const heading = headerTitle(title, mode, runId);
+  const tabKey = workflowTabKey(ctx);
+  useEffect(() => {
+    ctx.setPageTitle?.(tabKey, heading);
+  }, [ctx.setPageTitle, tabKey, heading]);
+  return mode === "details" && runId ? (
+    <RunDetails key={runId} ctx={ctx} b={b} page={page} id={id} rule={rule} runId={runId} />
+  ) : (
     <>
       <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
-      {mode === "details" && runId ? (
-        <RunDetails key={runId} ctx={ctx} b={b} page={page} id={id} rule={rule} runId={runId} />
-      ) : (
-        <WorkflowContent props={props} rule={rule} mode={mode} />
-      )}
+      <WorkflowContent props={props} rule={rule} mode={mode} />
     </>
   );
 }

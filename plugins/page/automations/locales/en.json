@@ -172,5 +172,19 @@
   "plan-requires-ai": "Requires AI",
   "plan-reason-gap": "General agent fallback",
   "plan-reason-dependency": "Required dependency",
-  "plan-reason-split": "Split step"
+  "plan-reason-split": "Split step",
+  "via-web": "Web",
+  "via-cli": "Command line",
+  "via-mcp": "MCP",
+  "via-webhook": "Webhook",
+  "via-system": "System",
+  "via-automation:manual": "Manual automation run",
+  "via-automation:event": "Automation triggered by event",
+  "via-automation:schedule": "Scheduled automation run",
+  "actor-kind-user": "User",
+  "actor-kind-agent": "Agent",
+  "actor-kind-automation": "Automation",
+  "actor-kind-system": "System",
+  "actor-local": "Local",
+  "actor-local-owner": "Local owner"
 }
