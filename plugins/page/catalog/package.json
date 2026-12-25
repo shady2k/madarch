@@ -23,15 +23,19 @@
         "version": "1.0.0"
       },
       {
-        "name": "ui.choice-menu",
-        "version": "1.0.0"
-      },
-      {
         "name": "ui.card",
         "version": "1.0.0"
       },
       {
         "name": "ui.alert",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.dropdown-menu",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.tooltip",
         "version": "1.0.0"
       }
     ],

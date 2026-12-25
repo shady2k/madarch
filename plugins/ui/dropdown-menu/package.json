@@ -1,0 +1,23 @@
+{
+  "name": "@madarch/plugin-ui-dropdown-menu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "@radix-ui/react-dropdown-menu": "2.1.25",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-dropdown-menu",
+    "provides": [
+      {
+        "name": "ui.dropdown-menu",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}
