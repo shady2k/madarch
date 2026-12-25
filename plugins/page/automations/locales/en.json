@@ -185,6 +185,5 @@
   "actor-kind-agent": "Agent",
   "actor-kind-automation": "Automation",
   "actor-kind-system": "System",
-  "actor-local": "Local",
   "actor-local-owner": "Local owner"
 }

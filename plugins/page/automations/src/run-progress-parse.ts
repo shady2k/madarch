@@ -93,27 +93,31 @@ export function usageRows(value: unknown): readonly TokenUsageRow[] | undefined 
   const empty = { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };
   return [{ provider: null, model: null, ...empty, totalTokens: total }];
 }
-const COUNTER_KEYS = ["created", "updated", "deleted", "fresh", "skipped", "errors"] as const;
-type CounterKey = (typeof COUNTER_KEYS)[number];
-const isCounterKey = (value: string): value is CounterKey => (COUNTER_KEYS as readonly string[]).includes(value);
 function finiteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
-function counterValues(raw: Row): Partial<Record<CounterKey, number>> | undefined {
-  const counters: Partial<Record<CounterKey, number>> = {};
-  let count = 0;
-  for (const [key, item] of Object.entries(raw)) {
-    if (!isCounterKey(key)) continue;
-    const value = finiteNumber(item);
-    if (value === undefined) return undefined;
-    counters[key] = value;
-    count += 1;
+function counterValues(raw: Row): RunProgressSnapshot["counters"] | undefined {
+  const created = finiteNumber(rowValue(raw, "created"));
+  const updated = finiteNumber(rowValue(raw, "updated"));
+  const deleted = finiteNumber(rowValue(raw, "deleted"));
+  const fresh = finiteNumber(rowValue(raw, "fresh"));
+  const skipped = finiteNumber(rowValue(raw, "skipped"));
+  const failed = finiteNumber(rowValue(raw, "errors"));
+  if (
+    created === undefined ||
+    updated === undefined ||
+    deleted === undefined ||
+    fresh === undefined ||
+    skipped === undefined ||
+    failed === undefined
+  ) {
+    return undefined;
   }
-  return count === COUNTER_KEYS.length ? counters : undefined;
+  return { created, updated, deleted, fresh, skipped, failed };
 }
 export function countersOf(fill: Row | undefined): RunProgressSnapshot["counters"] | undefined {
   const raw = fill ? record(rowValue(fill, "counters")) : undefined;
-  return raw ? (counterValues(raw) as RunProgressSnapshot["counters"] | undefined) : undefined;
+  return raw ? counterValues(raw) : undefined;
 }
 function ruleInput(rule: Row | undefined, b: Bindings): Row | undefined {
   const key = b.ruleFields?.input;

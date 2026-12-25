@@ -421,9 +421,13 @@ function assertDetailsText(host: HTMLElement) {
   assert.match(host.textContent, /document, task/);
   assert.match(host.textContent, /rev-1/);
   assert.match(host.textContent, /Executing|Выполнение/);
-  assert.match(host.textContent, /Created/);
-  assert.match(host.textContent, /Up to date/);
-  assert.match(host.textContent, /Failed/);
+  const tiles = [...host.querySelectorAll<HTMLElement>('[data-variant="tile"]')].map((tile) =>
+    [...tile.querySelectorAll("h3, p")].map((item) => item.textContent.trim()).join("="),
+  );
+  for (const tile of ["Created=2", "Updated=1", "Deleted=0", "Up to date=4", "Skipped=0", "Failed=1"]) {
+    assert.ok(tiles.includes(tile), `missing counter tile ${tile}: ${tiles.join(", ")}`);
+  }
+  assert.doesNotMatch(host.textContent, /undefined/);
   assert.match(host.textContent, /Check docs/);
   assert.match(host.textContent, /ADR/);
   assert.match(host.textContent, /provider-a/);
