@@ -32,7 +32,7 @@ async function assertIndexedStore(store: AiStore): Promise<void> {
 void test("in-memory AI store indexes reservations and handles complete/partial/unknown usage", async () => {
   const k = createKernel({
     plugins: [createMemoryAiStorage()],
-    grants: { "ai-storage-memory": { read: [], provide: [aiStore.name] } },
+    grants: { "ai-storage-memory": { read: [], provide: [aiStore] } },
   });
   await k.start();
   try {

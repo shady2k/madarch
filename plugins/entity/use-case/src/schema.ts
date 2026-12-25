@@ -18,13 +18,12 @@ export const schema = {
     },
     goal: {
       type: "text",
-      nullable: true,
     },
     preconditions: {
       type: "text",
       nullable: true,
     },
-    participants: { type: "text", nullable: true },
+    participants: { type: "text" },
     steps: { type: "text", nullable: true },
     postconditions: {
       type: "text",
@@ -32,8 +31,17 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  legacyUnscopedId: true,
+  idempotentCreate: true,
+  keyEdge: {
+    role: "doc.use-case-system",
+    relationType: "doc.use-case-system",
+    side: "from",
+    target: "software-system",
+  },
   relations: {
-    out: ["hasPart", "realises", "refines", "partOf"],
+    endpoints: { "doc.use-case-system": [["use-case"], ["software-system"]] },
+    out: ["hasPart", "realises", "refines", "partOf", "doc.use-case-system"],
     in: ["documents", "refines"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

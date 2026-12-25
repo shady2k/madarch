@@ -57,7 +57,7 @@ function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
 }
 export function createMemoryAiStorage(policies: readonly AiPolicy[] = []): Plugin {
   return {
-    manifest: { id: "ai-storage-memory", requires: [], provides: [aiStore.name] },
+    manifest: { version: "1.0.0", id: "ai-storage-memory", requires: [], provides: [aiStore] },
     setup: (ctx) => {
       ctx.provide(aiStore, createMemoryAiStore(policies));
     },

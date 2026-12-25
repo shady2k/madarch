@@ -1,8 +1,9 @@
+import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph } from "../../packages/contracts/graph/src/index.ts";
-import { operations } from "../../packages/contracts/operations/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
+import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
@@ -17,6 +18,26 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   revision: ctx.revision,
 });
 
+const grants = {
+  postgres: { read: [], provide: [storage] },
+  "graph-storage-postgres": {
+    read: [storage],
+    provide: [graphStorage],
+  },
+  "system.graph": {
+    read: [graphStorage],
+    provide: [{ ...graph, extensions: GRAPH_EVENTS }],
+  },
+  "graph-operations": { read: [graph], provide: [graphOperations] },
+  "events-operations": {
+    read: [graph, operationRegistry],
+    provide: [],
+  },
+  operations: {
+    read: [graphOperations],
+    provide: [operations, operationRegistry],
+  },
+};
 function createPgEventsKernel(workspaceId: string) {
   let ws = workspaceId;
   const signal = new AbortController().signal;
@@ -40,19 +61,13 @@ function createPgEventsKernel(workspaceId: string) {
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
       createOperations({
+        validator: createContractValidator(),
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,
       }),
     ],
-    grants: {
-      postgres: { read: [], provide: ["storage"] },
-      "graph-storage-postgres": { read: ["storage"], provide: ["graph.storage"] },
-      "system.graph": { read: ["graph.storage"], provide: ["graph"] },
-      "graph-operations": { read: ["graph"], provide: [graphOperations.name] },
-      "events-operations": { read: ["graph", "operations.registry"], provide: [] },
-      operations: { read: [graphOperations.name], provide: ["operations", "operations.registry"] },
-    },
+    grants,
   });
   return { kernel, host };
 }
@@ -189,4 +204,163 @@ void test("PostgreSQL event pagination keeps the exact bigint cursor above Numbe
       ["previous"],
     );
   });
+});
+
+async function seedFilterHistory(kernel: ReturnType<typeof createPgEventsKernel>["kernel"], workspaceId: string) {
+  const occurredAt = "2026-01-02T01:00:00Z";
+  const event = (id: string, payload: object, topic = "operation.receipt") => ({
+    id,
+    workspaceId,
+    topic,
+    payload,
+    occurredAt,
+  });
+  const progress = (id: string, producerId: string, processed: number) => ({
+    ...event(id, { runId: "fill-one", producerId, processed, total: 100 }, "fill.chunk.completed"),
+    entityId: "fill-one",
+  });
+  const actor = { kind: "user" as const, id: "alice", name: "Alice Example" };
+  await kernel.use(storage, async (svc) => {
+    await svc.eventLog?.append(undefined, [
+      {
+        ...event("event-old", {}, "entity.updated"),
+        summary: "Older 100% match",
+        entityType: "person",
+        entityId: "ada",
+        audit: { actor, via: "web", effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } } },
+      },
+      event("error", { mode: "read", operation: "workspace.current", outcome: "failed" }),
+      event("aborted", { mode: "read", operation: "events.list", outcome: "aborted", response: { kind: "aborted" } }),
+      progress("chunk-a1", "a", 10),
+      progress("chunk-a2", "a", 30),
+      progress("chunk-b", "b", 80),
+      ...Array.from({ length: 60 }, (_, index) =>
+        event(`read-${String(index)}`, { mode: "read", operation: "workspace.current", outcome: "committed" }),
+      ),
+    ]);
+  });
+  return occurredAt;
+}
+
+type ListedEvents = { items: Array<{ id: string; progress?: unknown }>; cursor?: string };
+async function checkFieldFilters(list: (input: object) => Promise<ListedEvents>, occurredAt: string) {
+  assert.deepEqual(
+    (
+      await list({
+        topic: "entity.updated",
+        entityType: "person",
+        entityId: "ada",
+        actor: "alice",
+        via: "web",
+        outcome: "success",
+        since: occurredAt,
+        until: occurredAt,
+        search: "100%",
+      })
+    ).items.map(({ id }) => id),
+    ["event-old"],
+  );
+  assert.equal((await list({ until: "2026-01-02T00:00:00Z" })).items.length, 0);
+  assert.deepEqual(
+    (await list({ runId: "fill-one", outcome: "in-progress" })).items.map(({ id }) => id),
+    ["chunk-b"],
+  );
+}
+
+void test("events.list filters the full history and pages one fill progress row per run", async () => {
+  const workspaceId = `event-filters-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    const occurredAt = await seedFilterHistory(kernel, workspaceId);
+    const list = (input: object) =>
+      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<ListedEvents>);
+    const p1 = await list({ limit: 1 });
+    assert.deepEqual(
+      p1.items.map(({ id }) => id),
+      ["chunk-b"],
+    );
+    assert.deepEqual(p1.items[0]?.progress, { runId: "fill-one", processed: 110, total: 200 });
+    assert.ok(p1.cursor);
+    assert.deepEqual(
+      (await list({ cursor: p1.cursor })).items.map(({ id }) => id),
+      ["error", "event-old"],
+    );
+    assert.deepEqual(
+      (await list({ category: "errors", outcome: "error" })).items.map(({ id }) => id),
+      ["error"],
+    );
+    assert.equal((await list({ category: "technical", limit: 200 })).items.length, 65);
+    assert.equal((await list({ category: "all", limit: 200 })).items.length, 66);
+    assert.ok((await list({ category: "all", limit: 200 })).items.some(({ id }) => id === "aborted"));
+    assert.equal((await list({ id: "read-59" })).items[0]?.id, "read-59");
+    await checkFieldFilters(list, occurredAt);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function seedCompletedFill(kernel: ReturnType<typeof createPgEventsKernel>["kernel"], workspaceId: string) {
+  const actor = { kind: "user" as const, id: "alice", name: "Alice" };
+  const audit = {
+    actor,
+    via: "web" as const,
+    effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } },
+  };
+  const legacyChunk = (id: string, processed: number, producerId?: string) => ({
+    id,
+    workspaceId,
+    topic: "fill.chunk.completed",
+    entityId: "fill-two",
+    occurredAt: "2026-01-02T01:00:00Z",
+    payload: { runId: "fill-two", processed, total: 30, producerId },
+    audit: { ...audit, causedBy: { eventId: "receipt", actor, via: audit.via } },
+  });
+  await kernel.use(storage, (svc) =>
+    svc.eventLog?.append(undefined, [
+      {
+        id: "chunk",
+        workspaceId,
+        topic: "fill.chunk.completed",
+        entityId: "fill-two",
+        occurredAt: "2026-01-02T01:00:00Z",
+        payload: { producerId: "a", runId: "fill-two", processed: 70, total: 100 },
+        audit: { ...audit, causedBy: { eventId: "receipt", actor, via: audit.via } },
+      },
+      legacyChunk("old-snapshot", 10),
+      legacyChunk("new-snapshot", 20, ""),
+      {
+        id: "receipt",
+        workspaceId,
+        topic: "operation.receipt",
+        occurredAt: "2026-01-02T01:01:00Z",
+        payload: { operation: "fill.run", mode: "write", outcome: "committed" },
+        audit,
+      },
+    ]),
+  );
+}
+
+void test("a completed fill receipt carries progress and replaces its chunk row in the default feed", async () => {
+  const workspaceId = `event-fill-cause-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    await seedCompletedFill(kernel, workspaceId);
+    const page = await kernel.use(
+      operations,
+      (ops) => ops.invoke("events.list", { runId: "fill-two", outcome: "success" }) as Promise<ListedEvents>,
+    );
+    assert.deepEqual(
+      page.items.map(({ id, progress }) => ({ id, progress })),
+      [{ id: "receipt", progress: { runId: "fill-two", processed: 90, total: 130 } }],
+    );
+    const current = await kernel.use(operations, (ops) => ops.invoke("events.list", {}) as Promise<ListedEvents>);
+    assert.deepEqual(
+      current.items.map(({ id }) => id),
+      ["receipt"],
+    );
+  } finally {
+    await kernel.stop();
+  }
 });
