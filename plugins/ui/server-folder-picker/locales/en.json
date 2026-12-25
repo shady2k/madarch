@@ -11,7 +11,7 @@
   "show-hidden": "Show hidden",
   "hide-hidden": "Hide hidden",
   "git": "Git",
-  "path": "Current folder",
+  "path": "Server path",
   "cancel": "Cancel",
   "select": "Choose this folder"
 }

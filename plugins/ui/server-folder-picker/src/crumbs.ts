@@ -29,11 +29,17 @@ function segmentCrumbs(
   const items: UiBreadcrumbItem[] = [];
   let current = base;
   for (const segment of rest.split("/").filter(Boolean)) {
-    const target = `${current}/${segment}`;
+    const target = current === "/" ? `/${segment}` : `${current}/${segment}`;
     current = target;
     items.push(crumbFor(segment, target, fullPath, onPath));
   }
   return items;
+}
+
+function absoluteCrumbs(path: string, onPath: (path: string | undefined) => void): UiBreadcrumbItem[] {
+  const root = crumbFor("/", "/", path, onPath);
+  if (path === "/") return [root];
+  return [root, ...segmentCrumbs("/", path.slice(1), path, onPath)];
 }
 
 function rootCrumbs(
@@ -61,6 +67,5 @@ export function folderCrumbs(
   if (!path) return [{ label: rootsLabel }];
   const root = (listing.roots ?? []).find((candidate) => within(candidate, path));
   if (root) return rootCrumbs(root, path, rootsLabel, onPath);
-  if (!path.split("/").filter(Boolean).length) return [{ label: "/" }];
-  return segmentCrumbs("", path, path, onPath);
+  return absoluteCrumbs(path, onPath);
 }

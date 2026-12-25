@@ -4867,14 +4867,6 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   scrollbar-width: none;
 }
 
-.sf-nav-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
 .sf-rows {
   flex: 1 1 auto;
   min-height: 0;
@@ -4994,6 +4986,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     height: 100dvh;
     max-height: 100dvh;
     transform: none;
+    translate: none;
     border: 0;
     border-radius: 0;
   }

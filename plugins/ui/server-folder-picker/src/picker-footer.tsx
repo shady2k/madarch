@@ -22,7 +22,7 @@ export function PickerFooter({ context, props, current }: FooterProps): ReactEle
       <div className="sf-footer-actions">
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           onClick={() => {
             props.onOpenChange(false);
           }}

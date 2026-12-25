@@ -41,34 +41,28 @@ function HiddenToggle({
   );
 }
 
-function NavActions({
+function UpButton({
   context,
   props,
-  state,
   parent,
 }: {
   readonly context: UiComponentContext;
   readonly props: UiServerFolderPickerProps;
-  readonly state: PickerState;
   readonly parent: string;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const disabled = Boolean(props.disabled);
   return (
-    <div className="sf-nav-actions">
-      <HiddenToggle context={context} state={state} disabled={disabled} />
-      <Button
-        type="button"
-        variant="outline"
-        disabled={Boolean(props.busy) || disabled}
-        data-testid="source-folder-up"
-        onClick={() => {
-          props.onPath(parent);
-        }}
-      >
-        {t("up")}
-      </Button>
-    </div>
+    <Button
+      type="button"
+      variant="outline"
+      disabled={Boolean(props.busy) || Boolean(props.disabled)}
+      data-testid="source-folder-up"
+      onClick={() => {
+        props.onPath(parent);
+      }}
+    >
+      {t("up")}
+    </Button>
   );
 }
 
@@ -79,8 +73,9 @@ export function FolderNav({ context, props, state }: NavProps): ReactElement | n
   const items = folderCrumbs(listing, t("roots"), props.onPath);
   return (
     <div className="sf-nav" data-testid="source-folder-nav">
+      {listing.parent ? <UpButton context={context} props={props} parent={listing.parent} /> : null}
       <Breadcrumb items={items} />
-      {listing.parent ? <NavActions context={context} props={props} state={state} parent={listing.parent} /> : null}
+      <HiddenToggle context={context} state={state} disabled={Boolean(props.disabled)} />
     </div>
   );
 }
