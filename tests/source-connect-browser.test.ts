@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, parse, sep } from "node:path";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
@@ -137,6 +140,136 @@ async function openRuSources(page: CdpPage, server: MemoryServer): Promise<void>
   await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
   await page.evalJs('localStorage.setItem("madarch.language", "ru")');
 }
+
+async function createWorkspace(server: MemoryServer): Promise<void> {
+  await server.invoke("workspace.create", {
+    name: "Source Connect Test",
+    template: "product-management",
+    contentLanguage: "ru",
+  });
+}
+
+const PICKER_TRIGGER = '[data-testid="source-folder-picker-trigger"]';
+const PICKER_CURRENT = '[data-testid="source-folder-current"]';
+const PICKER_UP = '[data-testid="source-folder-up"]';
+const PICKER_SELECT = '[data-testid="source-folder-select"]';
+const FOLDER_ITEM = '[data-testid="source-folder-item"]';
+
+async function currentFolderText(page: CdpPage): Promise<string> {
+  return page.evalJs<string>(`document.querySelector(${JSON.stringify(PICKER_CURRENT)})?.textContent ?? ""`);
+}
+
+async function waitForFolder(page: CdpPage, expected: string): Promise<void> {
+  await page.waitFor(`document.querySelector(${JSON.stringify(PICKER_CURRENT)})?.textContent === ${JSON.stringify(expected)}`);
+}
+
+async function openFolderPicker(page: CdpPage, server: MemoryServer): Promise<void> {
+  await openRuSources(page, server);
+  await page.navigate(`${server.url}/#sources/connect`);
+  await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(PICKER_TRIGGER)}))`);
+  await page.evalJs(`document.querySelector(${JSON.stringify(PICKER_TRIGGER)}).click()`);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="source-folder-picker"]'))`);
+  await page.waitFor(`Boolean(document.querySelector(${JSON.stringify(PICKER_CURRENT)}))`);
+}
+
+async function clickFolderItem(page: CdpPage, label: string): Promise<void> {
+  const missing = await page.evalJs<string>(`(() => {
+    const item = [...document.querySelectorAll(${JSON.stringify(FOLDER_ITEM)})].find((el) => el.textContent === ${JSON.stringify(label)});
+    if (!item) return "missing";
+    item.click();
+    return "";
+  })()`);
+  assert.equal(missing, "", `missing folder item: ${label}`);
+}
+
+async function chooseFolder(page: CdpPage, folder: string): Promise<void> {
+  await page.evalJs(`document.querySelector(${JSON.stringify(PICKER_SELECT)}).click()`);
+  await page.waitFor(`document.querySelector('[data-testid="source-folder-picker"]') === null`);
+  assert.equal(
+    await page.evalJs<string>(`document.querySelector('[data-testid="source-location"]')?.value ?? ""`),
+    folder,
+  );
+}
+
+async function walkToRoot(page: CdpPage, start: string): Promise<string> {
+  const root = parse(start).root;
+  let current = start;
+  while (current !== root) {
+    const parent = dirname(current);
+    await page.evalJs(`document.querySelector(${JSON.stringify(PICKER_UP)}).click()`);
+    await waitForFolder(page, parent);
+    current = parent;
+  }
+  assert.equal(await page.evalJs(`Boolean(document.querySelector(${JSON.stringify(PICKER_UP)}))`), false);
+  return root;
+}
+
+void test(
+  "source folder picker lists home and walks to root without configured roots",
+  { timeout: 90_000 },
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), "madarch-picker-unrestricted-"));
+    mkdirSync(join(folder, "nested"));
+    const server = await startMemoryWebServer({ MADARCH_SOURCE_LOCAL_ROOTS: "" });
+    const page = await launchCdpPage();
+    try {
+      await createWorkspace(server);
+      await openFolderPicker(page, server);
+      const home = realpathSync(homedir());
+      await waitForFolder(page, home);
+      const root = await walkToRoot(page, home);
+      const canonicalFolder = realpathSync(folder);
+      let current = root;
+      for (const segment of canonicalFolder.slice(root.length).split(sep).filter(Boolean)) {
+        await clickFolderItem(page, segment);
+        current = join(current, segment);
+        await waitForFolder(page, current);
+      }
+      await chooseFolder(page, canonicalFolder);
+    } finally {
+      await page.close();
+      await server.stop();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
+
+void test(
+  "source folder picker stays inside configured roots and navigates up only to them",
+  { timeout: 90_000 },
+  async () => {
+    const base = mkdtempSync(join(tmpdir(), "madarch-picker-rooted-"));
+    const root = join(base, "allowed");
+    const child = join(root, "child");
+    mkdirSync(child, { recursive: true });
+    mkdirSync(join(base, "outside"));
+    const server = await startMemoryWebServer({ MADARCH_SOURCE_LOCAL_ROOTS: root });
+    const page = await launchCdpPage();
+    try {
+      await createWorkspace(server);
+      await openFolderPicker(page, server);
+      assert.equal(await currentFolderText(page), "Разрешённые папки сервера");
+      const canonicalRoot = realpathSync(root);
+      const canonicalChild = realpathSync(child);
+      await clickFolderItem(page, canonicalRoot);
+      await waitForFolder(page, canonicalRoot);
+      assert.equal(await page.evalJs(`Boolean(document.querySelector(${JSON.stringify(PICKER_UP)}))`), false);
+      await clickFolderItem(page, "child");
+      await waitForFolder(page, canonicalChild);
+      await page.evalJs(`document.querySelector(${JSON.stringify(PICKER_UP)}).click()`);
+      await waitForFolder(page, canonicalRoot);
+      await clickFolderItem(page, "child");
+      await waitForFolder(page, canonicalChild);
+      await chooseFolder(page, canonicalChild);
+      const outside = await server.invoke("connections.folders", { path: join(base, "outside") }).catch(() => null);
+      assert.equal(outside, null);
+    } finally {
+      await page.close();
+      await server.stop();
+      rmSync(base, { recursive: true, force: true });
+    }
+  },
+);
 
 void test(
   "source connect keeps the selected source type complete on desktop and mobile",

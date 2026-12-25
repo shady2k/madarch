@@ -1,6 +1,7 @@
 import { PublicOperationError } from "@madarch/contract-operations";
 import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, parse, relative } from "node:path";
 import { git } from "./git-io.ts";
 
 export interface GitConnectionOptions {
@@ -217,10 +218,42 @@ async function folderListing(
   });
 }
 
+async function unrestrictedFolderListing(requested: string, signal?: AbortSignal): Promise<SourceFolderListing> {
+  assertAbsoluteSourcePath(requested);
+  const canonical = await realpath(requested).catch(() => {
+    throw new PublicOperationError("source_location_unavailable");
+  });
+  const info = await stat(canonical).catch(() => undefined);
+  if (!info?.isDirectory()) throw new PublicOperationError("source_location_unavailable");
+  const root = parse(canonical).root;
+  const items = await directoryEntries(canonical, root, signal);
+  const parent = canonical === root ? null : dirname(canonical);
+  return Object.freeze({
+    path: canonical,
+    parent: parent !== null && within(root, parent) ? parent : null,
+    roots: Object.freeze([] as string[]),
+    items,
+  });
+}
+
+async function defaultSourceFolder(): Promise<string> {
+  for (const candidate of [homedir(), process.cwd(), parse(process.cwd()).root]) {
+    if (!candidate || !isAbsolute(candidate)) continue;
+    const canonical = await realpath(candidate).catch(() => undefined);
+    if (!canonical) continue;
+    const info = await stat(canonical).catch(() => undefined);
+    if (info?.isDirectory()) return canonical;
+  }
+  throw new PublicOperationError("source_location_unavailable");
+}
+
 export function localSourceFolders(allowed: readonly string[]) {
   return async (requested?: string, signal?: AbortSignal): Promise<SourceFolderListing> => {
     signal?.throwIfAborted();
-    if (!allowed.length) throw new PublicOperationError("access_denied");
+    if (!allowed.length) {
+      const path = requested ?? (await defaultSourceFolder());
+      return unrestrictedFolderListing(path, signal);
+    }
     const roots = await allowedSourceRoots(allowed);
     if (!roots.length) throw new PublicOperationError("source_location_unavailable");
     if (requested !== undefined) return folderListing(requested, roots, signal);
