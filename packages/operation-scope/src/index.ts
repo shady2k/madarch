@@ -15,6 +15,7 @@ interface AccessLike {
   readonly clientRights?: CR | undefined;
   readonly actor?: Actor | undefined;
   readonly via?: Via | undefined;
+  readonly issuedBy?: string | undefined;
 }
 type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
 const ne = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
@@ -75,7 +76,7 @@ export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
   return okOp(opActs(op), t, r);
 };
 const grants = (g: ClientGrant | null | undefined) => {
-  if (!g || typeof g !== "object" || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
+  if (!g || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
   const [a, t] = [strs(g.actions, 1), strs(g.types, 1, true)];
   if (!a || !t || ![g.principalId, g.grantId, g.revision].every(ne) || typeof g.workspaceId !== "string")
     throw new Error(NF);
@@ -91,8 +92,7 @@ export function clientHost<A extends AccessLike & { revision: string; opaque: un
     current() {
       const { g, actions, types } = grants(grant);
       const a = base.current();
-      if ((!browser && !g.workspaceId) || a.workspaceId !== g.workspaceId || a.revision !== g.revision)
-        throw new Error(NF);
+      if (a.workspaceId !== g.workspaceId || a.revision !== g.revision) throw new Error(NF);
       const p = base.permissionsFor?.(g.principalId as string, g.workspaceId, g.revision);
       const s = p ?? (a.principal.id === g.principalId ? a.permissions : []);
       if (browser) {
@@ -110,6 +110,7 @@ function clientAccess<A extends AccessLike>(a: A, g: ClientGrant, rights: CR, s:
   const permissions = s.filter((p) => (rd && p.endsWith(".read")) || (wr && p.endsWith(".write")));
   const id = g.principalId as string;
   const via = g.via === "mcp" ? "mcp" : "cli";
+  if (!a.workspaceId) throw new Error(NF);
   const actor = { kind: "agent", id: g.grantId as string, name: via === "mcp" ? "MCP client" : "CLI client" } as const;
   return {
     ...a,
@@ -117,6 +118,7 @@ function clientAccess<A extends AccessLike>(a: A, g: ClientGrant, rights: CR, s:
     opaque: undefined,
     permissions,
     clientRights: { actions, types },
+    issuedBy: typeof g.issuedBy === "string" ? g.issuedBy : undefined,
     actor,
     via,
   };

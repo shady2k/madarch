@@ -23,6 +23,7 @@ export type GrantedScope = Readonly<{
 export type Audit = Readonly<{
   actor: Actor;
   via: Via;
+  issuedBy?: string;
   effectivePrincipal: Readonly<{ id: string; revision: string; scope: GrantedScope }>;
   causedBy?: Readonly<{ eventId: string; actor: Actor; via: Via }>;
   runId?: string;

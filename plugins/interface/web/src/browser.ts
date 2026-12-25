@@ -54,9 +54,9 @@ function mountWorkspace(
         response.ok && ((await response.json()) as { authenticated?: boolean }).authenticated === true,
     )
     .catch(() => false)
-    .then((authenticated) =>
-      mountWorkspaceRoot(app, authenticated ? workspace : createElement(OwnerLoginRoot, { slots })),
-    );
+    .then((authenticated) => {
+      mountWorkspaceRoot(app, authenticated ? workspace : createElement(OwnerLoginRoot, { slots }));
+    });
 }
 
 function rootProblem(slots: ReturnType<typeof loadSlots>, rootComponentId: string): string | undefined {

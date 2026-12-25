@@ -92,7 +92,6 @@ export function LoginForm({
   };
   return (
     <Form onSubmit={submit}>
-      <p className="m-0 text-small text-secondary">{t(owner ? "owner-login-lead" : "oauth-login-lead")}</p>
       <Input
         type={owner ? "password" : "text"}
         value={code}

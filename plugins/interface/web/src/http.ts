@@ -123,14 +123,13 @@ export function handler(
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
   const file = (path: string) =>
     path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
-  const pairing = host.pairingIdentity && pairingStore(host.pairingIdentity);
   return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
     const url = new URL(request.url);
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
     const routed = await webGateway(host, request, url, mcpRoute, oauthRoute, hasLocalization);
     if (routed) return routed;
     if (url.pathname === "/api/auth/local") return localLogin(request, origin, host, authService());
-    const api = await routeOperations(request, url, ops, host, origin, pairing, authService());
+    const api = await routeOperations(request, url, ops, host, origin, authService());
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
     return isUiEvents(url)
@@ -142,9 +141,12 @@ async function localLogin(request: Request, origin: string, host: WebHost, auth?
   if (request.method === "GET") return json({ authenticated: Boolean(auth && (await browserGrant(request, auth))) });
   if (request.method !== "POST") return error("Method not allowed", 405);
   if (request.headers.get("origin") !== origin || !isJson(request)) return error("Unexpected request", 403);
+  return openOwnerSession(request, origin, host.pairingApproval, auth);
+}
+async function openOwnerSession(request: Request, origin: string, approval: string | undefined, auth?: Auth) {
   const body: unknown = await request.json().catch(() => null);
   const secret = body && typeof body === "object" && "secret" in body ? body.secret : undefined;
-  if (!auth || !host.pairingApproval || secret !== host.pairingApproval) return error("Authorization required", 401);
+  if (!auth || !approval || secret !== approval) return error("Authorization required", 401);
   const session = await auth.openLocalSession(request.signal).catch(() => undefined);
   if (!session) return error("Session unavailable", 503);
   return new Response(null, {
@@ -161,18 +163,10 @@ function streamEvents(
 ) {
   return createUiEventsResponse(request, ui, headers, server, ops && subscribeDomain(host, ops));
 }
-function routeOperations(
-  request: Request,
-  url: URL,
-  ops: Operations,
-  host: WebHost,
-  origin: string,
-  pairing: ReturnType<typeof pairingStore> | undefined,
-  auth?: Auth,
-) {
+function routeOperations(request: Request, url: URL, ops: Operations, host: WebHost, origin: string, auth?: Auth) {
   return clientRoute(request, url, {
     origin,
-    pairing,
+    pairing: auth && host.pairingIdentity ? pairingStore(host.pairingIdentity, auth, request.signal) : undefined,
     approval: host.pairingApproval,
     ops,
     invoke,

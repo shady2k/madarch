@@ -104,6 +104,8 @@ function eventsCapability(host: WebHost) {
     : [];
 }
 
+const webHostname = (host: WebHost) => host.hostname ?? "127.0.0.1";
+
 async function setupWeb(
   ctx: PluginContext,
   host: WebHost,
@@ -119,7 +121,7 @@ async function setupWeb(
   if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
   const assets = await buildAssets(host, provider?.entry);
   const ui = liveAssets(host, slotValues);
-  const hostname = host.hostname ?? "127.0.0.1";
+  const hostname = webHostname(host);
   const origin = bindOrigin(host, hostname, host.port);
   const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
   const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;

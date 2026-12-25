@@ -35,7 +35,7 @@ async function pair(
 ) {
   const stream = pairing.stderr.getReader();
   const prompt = await stream.read();
-  const code = new TextDecoder().decode(prompt.value).match(/code: ([\w-]+)/)?.[1];
+  const code = new TextDecoder().decode(prompt.value).match(/code: ([\w.-]+)/)?.[1];
   assert.ok(code);
   assert.equal((await post("/api/pairing/approve", { code }, { origin })).status, 403);
   assert.equal((await post("/api/pairing/approve", { code }, { cookie: auth })).status, 403);
@@ -89,7 +89,7 @@ async function rePair(
     assert.equal(statSync(profile).mode & 0o777, 0o600);
     const parsed = JSON.parse(readFileSync(profile, "utf8")) as { origin: string; token: string; expiresAt: string };
     assert.equal(parsed.origin, origin);
-    assert.equal(parsed.token.length, 72);
+    assert.match(parsed.token, /^client\./);
     assert.ok(Date.parse(parsed.expiresAt) > Date.now());
     return parsed.token;
   };
@@ -97,6 +97,10 @@ async function rePair(
   chmodSync(profile, 0o644);
   const second = await repoint();
   assert.ok(first !== second);
+  assert.equal(
+    (await fetch(origin + "/api/operations", { headers: { authorization: `Bearer ${first}` } })).status,
+    401,
+  );
   return second;
 }
 function pairCommand(env: NodeJS.ProcessEnv, args: string[]) {
@@ -110,7 +114,7 @@ async function createSystem(post: Post, authorization: string) {
   const response = await post(
     "/api/operations/invoke?name=software-system.create",
     { name: "Booking", requestId: "system" },
-    { authorization, origin, "x-madarch-request": "invoke" },
+    { cookie: authorization, origin, "x-madarch-request": "invoke" },
   );
   assert.equal(response.status, 200);
   return ((await response.json()) as { value: { value: { entity: { id: string } } } }).value.value.entity.id;
@@ -160,6 +164,23 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   );
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
 }
+async function ownerLogin(approval: string, post: Post) {
+  await waitFor(async () => ((await fetch(origin + "/health").catch(() => undefined))?.ok ? true : undefined));
+  const session = await post("/api/auth/local", { secret: approval }, { origin });
+  assert.equal(session.status, 204);
+  const auth = session.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(auth);
+  assert.equal(
+    (await post("/api/operations/invoke?name=workspace.create", {}, { origin, "x-madarch-request": "invoke" })).status,
+    401,
+  );
+  assert.equal(
+    (await post("/api/operations/invoke?name=workspace.create", {}, { cookie: auth, "x-madarch-request": "invoke" }))
+      .status,
+    403,
+  );
+  return auth;
+}
 void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db, timeout: 60_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
   const approval = crypto.randomUUID();
@@ -182,21 +203,7 @@ void test("compiled CLI and MCP pair through one PostgreSQL server", { skip: !db
       headers: { "content-type": "application/json", ...headers },
     });
   try {
-    await waitFor(async () => ((await fetch(origin + "/health").catch(() => undefined))?.ok ? true : undefined));
-    const session = await post("/api/auth/local", { secret: approval }, { origin });
-    assert.equal(session.status, 204);
-    const auth = session.headers.get("set-cookie")?.split(";")[0];
-    assert.ok(auth);
-    assert.equal(
-      (await post("/api/operations/invoke?name=workspace.create", {}, { origin, "x-madarch-request": "invoke" }))
-        .status,
-      401,
-    );
-    assert.equal(
-      (await post("/api/operations/invoke?name=workspace.create", {}, { cookie: auth, "x-madarch-request": "invoke" }))
-        .status,
-      403,
-    );
+    const auth = await ownerLogin(approval, post);
     await verifyServer(env, auth, post);
   } finally {
     server.kill();
