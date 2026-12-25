@@ -1,4 +1,4 @@
-import type { UiRenderOptions } from "./runtime.ts";
+import type { ReactElement, UiRenderOptions } from "./runtime.ts";
 
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
 
@@ -16,6 +16,8 @@ export interface UiHtmlProps {
   readonly "aria-describedby"?: string;
   readonly "aria-hidden"?: UiAriaBool;
   readonly "aria-expanded"?: UiAriaBool;
+  readonly "aria-checked"?: UiAriaBool;
+  readonly "aria-busy"?: UiAriaBool;
   readonly "aria-pressed"?: UiAriaBool;
   readonly "aria-selected"?: UiAriaBool;
   readonly "aria-controls"?: string;
@@ -28,7 +30,7 @@ export interface UiHtmlProps {
 }
 
 export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
-export type UiButtonSize = "default" | "sm" | "content" | "icon" | "icon-sm";
+export type UiButtonSize = "default" | "sm" | "lg" | "content" | "icon" | "icon-sm";
 
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
@@ -39,6 +41,10 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly disabled?: boolean;
   readonly disabledReason?: string;
   readonly fit?: boolean;
+  readonly fullWidth?: boolean;
+  readonly icon?: string;
+  readonly iconTone?: "default" | "muted";
+  readonly trailing?: unknown;
   readonly children?: unknown;
   readonly onClick?: (event: unknown) => void;
   readonly onAuxClick?: (event: unknown) => void;
@@ -50,9 +56,147 @@ interface UiButtonCommonProps extends UiHtmlProps {
 }
 export type UiButtonProps = UiButtonCommonProps &
   (
-    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement> }
-    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement> }
+    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement>; readonly copyValue?: never }
+    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement>; readonly copyValue?: string }
   );
+
+export interface UiDefinitionListItem {
+  readonly id: string;
+  readonly label: unknown;
+  readonly value: unknown;
+  readonly mono?: boolean;
+}
+
+export interface UiDefinitionListProps extends UiHtmlProps {
+  readonly items: readonly UiDefinitionListItem[];
+  readonly variant?: "default" | "compact" | "rows";
+}
+
+export interface UiCopyKeyProps extends UiHtmlProps {
+  readonly value: string;
+  readonly full?: string;
+  readonly label?: string;
+  readonly iconOnly?: boolean;
+  readonly testId?: string;
+}
+
+export interface UiFieldHeadingProps extends UiHtmlProps {
+  readonly label: string;
+  readonly name?: string;
+  readonly field?: string;
+  readonly fieldKey?: string;
+  readonly keyName?: string;
+  readonly type?: string;
+  readonly fieldType?: string;
+  readonly kind?: string;
+  readonly keyValue?: string;
+  readonly copyValue?: string;
+  readonly copyLabel?: string;
+  readonly required?: boolean;
+  readonly technical?: boolean;
+  readonly testId?: string;
+}
+
+export interface UiRecordTrailProps extends UiHtmlProps {
+  readonly items?: readonly (UiBreadcrumbItem | string)[];
+  readonly crumbs?: readonly (UiBreadcrumbItem | string)[];
+  readonly trail?: readonly (UiBreadcrumbItem | string)[];
+  readonly testId?: string;
+}
+
+export interface UiCriteriaItem {
+  readonly id?: string;
+  readonly label?: string;
+  readonly text?: string;
+  readonly content?: string;
+}
+
+export interface UiCriteriaListProps extends UiHtmlProps {
+  readonly items?: readonly (string | UiCriteriaItem)[];
+  readonly criteria?: readonly (string | UiCriteriaItem)[];
+  readonly empty?: unknown;
+  readonly testId?: string;
+}
+
+export interface UiRecordHeaderProps extends UiHtmlProps {
+  readonly title: string;
+  readonly variant?: "default" | "entity" | "section";
+  readonly titleStyle?: "serif" | "sans";
+  readonly hideTitle?: boolean;
+  readonly compact?: boolean;
+  readonly badgePosition?: "above" | "inline";
+  readonly titleControl?: unknown;
+  readonly lead?: unknown;
+  readonly description?: string;
+  readonly badge?: unknown;
+  readonly metadata?: unknown;
+  readonly actions?: unknown;
+  readonly breadcrumbs?: unknown;
+  readonly trail?: readonly (UiBreadcrumbItem | string)[];
+  readonly crumbs?: readonly (UiBreadcrumbItem | string)[];
+  readonly criteria?: unknown;
+  readonly criteriaItems?: readonly (string | UiCriteriaItem)[];
+  readonly criteriaLabel?: string;
+  readonly testId?: string;
+}
+
+export interface UiRecordSummaryItem {
+  readonly id: string;
+  readonly label: string;
+  readonly value: unknown;
+  readonly type?: string;
+  readonly field?: string;
+  readonly fieldKey?: string;
+  readonly keyName?: string;
+  readonly keyValue?: string;
+  readonly copyValue?: string;
+  readonly mono?: boolean;
+  readonly technical?: boolean;
+}
+
+export interface UiRecordSummaryProps extends UiHtmlProps {
+  readonly title?: string;
+  readonly items?: readonly UiRecordSummaryItem[];
+  readonly properties?: readonly UiRecordSummaryItem[];
+  readonly technicalItems?: readonly UiRecordSummaryItem[];
+  readonly technicalLabel?: string;
+  readonly technicalDefaultOpen?: boolean;
+  readonly variant?: "default" | "compact" | "rows";
+  readonly empty?: unknown;
+  readonly children?: unknown;
+  readonly testId?: string;
+}
+
+export interface UiActionBindingProps extends UiHtmlProps {
+  readonly command?: string;
+  readonly operation?: string;
+  readonly input?: unknown;
+  readonly available?: boolean;
+  readonly show?: boolean;
+  readonly label?: unknown;
+  readonly children?: unknown;
+  readonly href?: string;
+  readonly target?: string;
+  readonly rel?: string;
+  readonly type?: "button" | "submit" | "reset";
+  readonly variant?: UiButtonVariant;
+  readonly size?: UiButtonSize;
+  readonly disabled?: boolean;
+  readonly disabledReason?: string;
+  readonly fit?: boolean;
+  readonly fullWidth?: boolean;
+  readonly icon?: string;
+  readonly iconTone?: "default" | "muted";
+  readonly trailing?: unknown;
+  readonly onClick?: (event: unknown) => void;
+  readonly testId?: string;
+}
+
+export interface UiDisclosureProps {
+  readonly label: string;
+  readonly defaultOpen?: boolean;
+  readonly children?: unknown;
+}
 
 export interface UiSkeletonProps {
   readonly label: string;
@@ -86,22 +230,36 @@ export interface UiBadgeProps extends UiHtmlProps {
   readonly ref?: UiRef<HTMLSpanElement>;
 }
 export interface UiInputChangeEvent {
-  readonly target: { readonly value: string };
+  readonly target: { readonly value: string; readonly checked?: boolean };
   readonly currentTarget: { readonly value: string };
 }
 
-export type UiInputType = "text" | "search" | "email" | "password" | "number" | "url" | "tel";
+export type UiInputType =
+  | "text"
+  | "search"
+  | "email"
+  | "password"
+  | "number"
+  | "url"
+  | "tel"
+  | "datetime-local"
+  | "time"
+  | "checkbox";
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;
+  readonly size?: "default" | "lg";
   readonly name?: string;
   readonly value?: string;
   readonly defaultValue?: string;
+  readonly checked?: boolean;
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
   readonly autoFocus?: boolean;
   readonly autoComplete?: string;
+  readonly min?: number;
+  readonly max?: number;
   readonly shellSearch?: boolean;
   readonly onChange?: (event: UiInputChangeEvent) => void;
   readonly onKeyDown?: (event: { readonly key: string; preventDefault: () => void }) => void;
@@ -119,21 +277,43 @@ export interface UiIconProps {
   readonly "aria-hidden"?: UiAriaBool;
   readonly "data-testid"?: string;
 }
-export type UiSheetSide = "left" | "right";
+export type UiSheetSide = "left";
 
 export interface UiSheetProps {
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly side?: UiSheetSide;
-  readonly variant?: "nav" | "detail";
   readonly title?: string;
-  readonly titleSize?: "body" | "heading";
   readonly closeLabel?: string;
-  readonly showCloseLabel?: boolean;
-  readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly children?: unknown;
+}
+
+export interface UiBreadcrumbItem {
+  readonly label: string;
+  readonly href?: string;
+  readonly path?: readonly string[];
+  readonly onSelect?: () => void;
+}
+
+export interface UiBreadcrumbProps {
+  readonly items: readonly UiBreadcrumbItem[];
+}
+
+export interface UiDialogProps {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly closeLabel?: string;
+  readonly trigger?: ReactElement;
+  readonly children?: unknown;
+  readonly open?: boolean;
+  readonly defaultOpen?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly onCloseAutoFocus?: (event: Event) => void;
+  readonly className?: string;
+  readonly showCloseLabel?: boolean;
+  readonly size?: "default" | "wide" | "picker";
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {
@@ -147,6 +327,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly lead?: unknown;
   readonly description?: string;
   readonly badge?: unknown;
+  readonly metadata?: unknown;
   readonly breadcrumbs?: unknown;
   readonly actions?: unknown;
   readonly children?: unknown;

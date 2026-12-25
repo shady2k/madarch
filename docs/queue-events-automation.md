@@ -23,3 +23,9 @@ emitting; it does not replay to future subscribers. Stage a delivery inside the 
 must commit together with a domain change (`events.stage`); use `events.emit` for standalone events. Pass the
 second argument of the storage transaction callback to staging APIs, never the SQL transaction. The handle
 has no SQL methods and is valid only within that callback and for the storage instance that issued it.
+
+Operation receipts include a bounded response summary: the shape of a successful response or a fixed reason
+for validation, denial, cancellation, or an internal failure. They never include response values or exception
+text. The digest still covers the response on completed calls and covers the fixed reason on rejected calls.
+Client-aborted reads are visible under **All**, not under **Changes** or **Errors**. A confirmed write outcome
+is retained even when the client disconnects before receiving the reply.

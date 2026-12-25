@@ -6,6 +6,16 @@ const secret = (kind: string) => `${kind}.${randomBytes(32).toString("base64url"
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const matches = (value: string, kind: string) =>
   value.startsWith(`${kind}.`) && /^[A-Za-z0-9_-]{43}$/.test(value.slice(kind.length + 1));
+const PAIR_CODE_RE = /^[A-Z]{4}-[0-9]{4}$/;
+const validPairCode = (value: string) => PAIR_CODE_RE.test(value) || matches(value, "pair");
+const canonicalPairCode = (value: string) => (/^[a-z]{4}-[0-9]{4}$/i.test(value) ? value.toUpperCase() : value);
+const pairCode = () => {
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const chars = [...randomBytes(8)].map((byte, index) =>
+    index < 4 ? letters[byte % letters.length] : String(byte % 10),
+  );
+  return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
+};
 async function authenticate(store: AuthStore, raw: string, audience: string, signal: AbortSignal) {
   try {
     if (audience === "browser") return await browserGrant(store, raw, signal);
@@ -62,18 +72,27 @@ function sessions(
 export function createService(s: AuthStore): Auth {
   return {
     ...sessions(s),
-    async createPairing(sig) {
-      const [code, claim] = [secret("pair"), secret("claim")];
-      return { code, claim, expiresAt: await s.createPairing(hash(code), hash(claim), sig) };
+    async createPairing(sig, agent) {
+      const [code, claim] = [pairCode(), secret("claim")];
+      const input = agent?.previous ? { ...agent, previous: hash(agent.previous) } : agent;
+      return { code, claim, expiresAt: await s.createPairing(hash(code), hash(claim), sig, input) };
     },
-    approvePairing: async (code, d, sig) =>
-      matches(code, "pair") && s.approvePairing(hash(code), validateDelegation(d), sig),
-    rejectPairing: async (code, principal, sig) =>
-      matches(code, "pair") && text(principal) && s.rejectPairing(hash(code), principal, sig),
-    async claimPairing(claim, sig) {
+    async pairingHint(code, sig) {
+      const canonical = canonicalPairCode(code);
+      return validPairCode(canonical) ? s.pairingName?.(hash(canonical), sig) : undefined;
+    },
+    approvePairing: async (code, d, sig) => {
+      const canonical = canonicalPairCode(code);
+      return validPairCode(canonical) && s.approvePairing(hash(canonical), validateDelegation(d), sig);
+    },
+    rejectPairing: async (code, principal, sig) => {
+      const canonical = canonicalPairCode(code);
+      return validPairCode(canonical) && text(principal) && s.rejectPairing(hash(canonical), principal, sig);
+    },
+    async claimPairing(claim, sig, workspaceId) {
       if (!matches(claim, "claim")) return undefined;
       const raw = secret("client");
-      const id = await s.claimPairing(hash(claim), hash(raw), sig);
+      const id = await s.claimPairing(hash(claim), hash(raw), sig, workspaceId);
       return id ? { id, secret: raw } : undefined;
     },
     async issueToken(d, sig) {

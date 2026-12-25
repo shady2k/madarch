@@ -8,6 +8,7 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -32,6 +33,9 @@ const lookup = createComponentLookup(
     ["ui.choice-menu", { render: ChoiceMenuPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.navigation", { render: NavigationUi, framework: "react" }],
+    ["ui.navigation-heading", { render: NavigationUi, framework: "react" }],
+    ["ui.project-navigation", { render: NavigationUi, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
   ]),
 );

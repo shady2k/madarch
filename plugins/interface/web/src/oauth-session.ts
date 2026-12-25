@@ -20,15 +20,7 @@ function cookieValue(cookie: string, name: string): string | undefined {
 
 function sessionSecret(request: Request): string | undefined {
   const cookie = request.headers.get("cookie");
-  if (cookie) {
-    const value = cookieValue(cookie, COOKIE);
-    if (value) return value;
-  }
-  const authorization = request.headers.get("authorization");
-  if (!authorization) return undefined;
-  const match = /^Bearer[ \t]+([^\s]+)$/i.exec(authorization.trim());
-  const bearerValue = match?.[1];
-  return bearerValue?.startsWith("session.") && text(bearerValue) ? bearerValue : undefined;
+  return cookie ? cookieValue(cookie, COOKIE) : undefined;
 }
 
 function originSecure(origin: string | undefined): boolean | undefined {

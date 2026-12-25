@@ -36,23 +36,43 @@ const LIVE_TOKEN = `secret_hash = $1 AND revoked_at IS NULL AND expires_at > clo
 export const CLIENT = `WITH touched AS (
   UPDATE auth_delegated_tokens SET last_used_at = clock_timestamp() WHERE ${LIVE_TOKEN}
   AND COALESCE(last_used_at, '-infinity') < statement_timestamp() - interval '1 minute' RETURNING id
-) SELECT id, principal_id, workspace_id, actions, types, expires_at FROM auth_delegated_tokens WHERE ${LIVE_TOKEN}`;
+) SELECT id, principal_id, workspace_id, actions, types, expires_at, agent_id, adapter FROM auth_delegated_tokens WHERE ${LIVE_TOKEN}`;
 const TOKEN = `INSERT INTO auth_delegated_tokens(secret_hash, principal_id, workspace_id, name, actions, types, expires_at)`;
 const EXPIRY = `COALESCE($7::timestamptz, clock_timestamp() + interval '30 days')`;
 export const ISSUE = `${TOKEN} VALUES ($1,$2,$3,$4,$5,$6,${EXPIRY}) RETURNING id`;
 export const LIST = `SELECT id, principal_id AS "principalId", workspace_id AS "workspaceId", name, actions, types,
-  created_at AS "createdAt", expires_at AS "expiresAt", last_used_at AS "lastUsedAt", revoked_at AS "revokedAt"
+  created_at AS "createdAt", expires_at AS "expiresAt", last_used_at AS "lastUsedAt", revoked_at AS "revokedAt",
+  adapter, agent_id AS "agentId"
   FROM auth_delegated_tokens WHERE workspace_id = $1 ORDER BY created_at, id`;
 export const REVOKE = `UPDATE auth_delegated_tokens SET revoked_at = clock_timestamp()
-  WHERE workspace_id = $1 AND id::text = $2 AND revoked_at IS NULL RETURNING id`;
+  WHERE workspace_id = $1 AND (id::text = $2 OR agent_id::text = $2) AND revoked_at IS NULL RETURNING id`;
 export const PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at)
   VALUES ($1,$2,clock_timestamp() + interval '5 minutes') RETURNING expires_at`;
+export const PAIR_NAME = `SELECT name FROM auth_pairing_requests
+  WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp()`;
 const OPEN = `WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp() RETURNING code_hash`;
 export const APPROVE = `UPDATE auth_pairing_requests SET decision = 'approved', principal_id = $2, workspace_id = $3,
   name = $4, actions = $5, types = $6, token_expires_at = ${EXPIRY} ${OPEN}`;
 export const REJECT = `UPDATE auth_pairing_requests SET decision = 'rejected', principal_id = $2 ${OPEN}`;
-export const CLAIM = `WITH used AS (UPDATE auth_pairing_requests SET retrieved_at = clock_timestamp()
+export const AGENT_DDL = [
+  `ALTER TABLE auth_pairing_requests ADD COLUMN adapter text, ADD COLUMN previous_hash text`,
+  `ALTER TABLE auth_delegated_tokens ADD COLUMN adapter text, ADD COLUMN agent_id uuid`,
+  `CREATE UNIQUE INDEX auth_active_agent ON auth_delegated_tokens(agent_id) WHERE revoked_at IS NULL`,
+];
+export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash, name)
+  VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4,$5) RETURNING expires_at`;
+export const CLAIM = `WITH used AS (UPDATE auth_pairing_requests p SET retrieved_at = clock_timestamp()
   WHERE claim_hash = $1 AND decision = 'approved' AND retrieved_at IS NULL
   AND expires_at > clock_timestamp() AND token_expires_at > clock_timestamp()
-  RETURNING principal_id, workspace_id, name, actions, types, token_expires_at)
-  ${TOKEN} SELECT $2, principal_id, workspace_id, name, actions, types, token_expires_at FROM used RETURNING id`;
+  AND (($3::text IS NULL AND adapter IS NULL) OR ($3 = workspace_id AND adapter IS NOT NULL))
+  AND (previous_hash IS NULL OR EXISTS (SELECT 1 FROM auth_delegated_tokens t
+    WHERE t.secret_hash = p.previous_hash AND t.principal_id = p.principal_id
+      AND t.workspace_id = p.workspace_id AND t.adapter = p.adapter AND t.agent_id IS NOT NULL))
+  RETURNING principal_id, workspace_id, name, actions, types, token_expires_at, adapter, previous_hash),
+prior AS (SELECT t.agent_id FROM auth_delegated_tokens t JOIN used u ON t.secret_hash = u.previous_hash),
+rotated AS (UPDATE auth_delegated_tokens t SET revoked_at = clock_timestamp()
+  WHERE t.agent_id = (SELECT agent_id FROM prior) AND t.revoked_at IS NULL RETURNING t.agent_id)
+INSERT INTO auth_delegated_tokens(secret_hash, principal_id, workspace_id, name, actions, types, expires_at, adapter, agent_id)
+SELECT $2, principal_id, workspace_id, name, actions, types, token_expires_at, adapter,
+  CASE WHEN adapter IS NOT NULL THEN COALESCE((SELECT agent_id FROM rotated), (SELECT agent_id FROM prior), gen_random_uuid()) END
+FROM used RETURNING id`;

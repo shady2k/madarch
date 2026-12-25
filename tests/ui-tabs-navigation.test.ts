@@ -11,6 +11,7 @@ import type {
   UiTabsProps,
   UiToken,
 } from "../packages/contracts/ui/src/index.ts";
+import { uiExtensions } from "../packages/contracts/ui/src/index.ts";
 import { mountWorkspaceRoot } from "../plugins/interface/web/src/react-mount.tsx";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
@@ -26,6 +27,7 @@ import SearchPlugin from "../plugins/ui/search/src/browser.tsx";
 import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
+import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
 import { createSources, sourcesUi } from "../plugins/page/sources/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -74,6 +76,9 @@ function makeUiSlots(pages: readonly UiPageDefinition[] = DEFAULT_PAGES) {
     { ...react, url: "/ui/5.js", componentId: "ui.search", render: SearchPlugin },
     { ...react, url: "/ui/6.js", componentId: "ui.space-switcher", render: SpaceSwitcherPlugin },
     { ...react, url: "/ui/7.js", componentId: "nav.sidebar", render: SidebarPlugin },
+    { ...react, url: "/ui/navigation.js", componentId: "ui.navigation", render: NavigationUi },
+    { ...react, url: "/ui/navigation-heading.js", componentId: "ui.navigation-heading", render: NavigationUi },
+    { ...react, url: "/ui/project-navigation.js", componentId: "ui.project-navigation", render: NavigationUi },
     { ...react, url: "/ui/8.js", componentId: "ui.sheet", render: SheetPlugin },
     { ...react, url: "/ui/9.js", componentId: "ui.choice-menu", render: ChoiceMenuPlugin },
     { ...react, url: "/ui/10.js", componentId: "ui.tabs", render: TabsPlugin },
@@ -192,7 +197,7 @@ void test("ui.tabs closes via middle-click or keyboard close button and restores
 async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDefinition> {
   let page: UiPageDefinition | undefined;
   const reader: Plugin = {
-    manifest: { id: "reader", requires: [token], provides: [] },
+    manifest: { version: "0.1.0", id: "reader", requires: [token], provides: [] },
     setup(ctx) {
       const raw = ctx.get(token);
       if (!raw) return;
@@ -203,7 +208,12 @@ async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDef
   };
   const kernel = createKernel({
     plugins: [plugin, reader],
-    grants: { [token.name]: { read: [], provide: [token.name] }, reader: { read: [token.name], provide: [] } },
+    grants: {
+      [token.name]: { read: [], provide: [...plugin.manifest.provides] },
+      reader: { read: [token], provide: [] },
+    },
+    inspectExtensions: ({ name }) =>
+      name === token.name ? (value) => uiExtensions(value as UiModule | readonly UiModule[]) : undefined,
   });
   await kernel.start();
   await kernel.stop();
@@ -213,7 +223,7 @@ async function readPluginPage(plugin: Plugin, token: UiToken): Promise<UiPageDef
 
 const hrefs = (links: readonly (readonly [string | null, string])[]) => links.map(([h]) => h);
 
-void test("nav.sidebar hides sources and logs even with source ops and enforces anyOperation", async () => {
+void test("nav.sidebar shows sources only with connection access and hides logs", async () => {
   const sourcesPage = await readPluginPage(createSources(), sourcesUi);
   assert.equal(sourcesPage.route?.prefix, "sources");
   const slots = makeUiSlots([...DEFAULT_PAGES, sourcesPage]);
@@ -229,6 +239,8 @@ void test("nav.sidebar hides sources and logs even with source ops and enforces 
   const visible = await renderNav([{ name: "automation.rule.list", owner: "automation", description: "Rules" }]);
   assert.deepEqual(hrefs(visible), ["#", "#automations", "#custom"]);
   assert.ok(visible.some(([h, text]) => h === "#custom" && text === "Custom View"));
+  const connections = { name: "connections.list", owner: "connections", description: "Sources" };
+  assert.ok(hrefs(await renderNav([connections])).includes("#sources"));
   const docOp = { name: "document.list", owner: "document", description: "Docs" };
   const repoOp = { name: "repository.list", owner: "repository", description: "Repos" };
   for (const ops of [[docOp], [repoOp], [docOp, repoOp]]) {

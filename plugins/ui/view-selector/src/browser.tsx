@@ -1,10 +1,11 @@
-import { createElement, type ReactElement } from "react";
+import { createElement, type ReactNode, type ReactElement } from "react";
 import {
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
   type UiReactComponentProps,
   type UiTabsProps,
+  type UiViewDescriptionProps,
   type UiViewSelectorProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -19,7 +20,7 @@ function SelectorActions({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
+    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
       {raw.canSave ? (
         <Button
           type="button"
@@ -39,8 +40,20 @@ function SelectorActions({
           <span>{t("about-view")}</span>
         </Button>
       ) : null}
+      {raw.actions as ReactNode}
     </div>
   );
+}
+
+function ViewDescriptionLine({
+  context,
+  raw,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewDescriptionProps;
+}): ReactElement {
+  const ViewDescription = context.component<UiViewDescriptionProps>("ui.view-description");
+  return <ViewDescription {...raw} />;
 }
 
 export default function ViewSelectorComponent({
@@ -53,18 +66,25 @@ export default function ViewSelectorComponent({
   return createElement(
     "div",
     {
-      className: "ui-view-selector flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line pb-2",
+      className: "ui-view-selector flex min-w-0 flex-col gap-2 border-b border-line pb-2",
       "data-testid": "view-selector",
     },
-    <Tabs
-      items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
-      {...(activeId ? { activeId } : {})}
-      label={t("views")}
-      onSelect={(id) => {
-        const found = raw.views.find((v) => v.ref.id === id);
-        if (found) raw.onSelect(found.ref);
-      }}
-    />,
-    <SelectorActions context={context} raw={raw} />,
+    createElement(
+      "div",
+      { className: "flex min-w-0 flex-wrap items-center justify-between gap-2" },
+      raw.views.length > 1 || (raw.showSingleView && raw.views.length === 1) ? (
+        <Tabs
+          items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
+          {...(activeId ? { activeId } : {})}
+          label={t("views")}
+          onSelect={(id) => {
+            const found = raw.views.find((v) => v.ref.id === id);
+            if (found) raw.onSelect(found.ref);
+          }}
+        />
+      ) : null,
+      <SelectorActions context={context} raw={raw} />,
+    ),
+    raw.description ? <ViewDescriptionLine context={context} raw={raw.description} /> : null,
   );
 }

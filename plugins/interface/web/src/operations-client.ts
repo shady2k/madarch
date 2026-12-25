@@ -1,15 +1,37 @@
-import type { OperationDescriptor } from "@madarch/contract-operations";
+import { isOperationErrorCode, type OperationDescriptor } from "@madarch/contract-operations";
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
-  if (!response.ok)
-    throw Object.assign(new Error(`Request failed (${String(response.status)}).`), { status: response.status });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
+    throw Object.assign(new Error(`Request failed (${String(response.status)}).`), {
+      status: response.status,
+      ...(isOperationErrorCode(code) && { code }),
+    });
+  }
   return (await response.json()) as T;
 }
 
+const PAIRING_ROUTES: Readonly<Record<string, string>> = {
+  "pairing.approve": "/api/pairing/approve",
+  "pairing.reject": "/api/pairing/reject",
+  "pairing.revoke": "/api/pairing/revoke",
+  "auth.pairing.approve": "/api/pairing/approve",
+  "auth.pairing.reject": "/api/pairing/reject",
+  "auth.tokens.revoke": "/api/pairing/revoke",
+  "auth.pairing.hint": "/api/pairing/hint",
+  "pairing.hint": "/api/pairing/hint",
+};
+const PAIRING_LISTS = new Set(["pairing.clients", "auth.tokens.list"]);
+
 export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<unknown> {
-  if (operation === "pairing.approve") {
-    return json<unknown>("/api/pairing/approve", {
+  if (PAIRING_LISTS.has(operation)) {
+    return json<unknown>("/api/pairing/clients", { signal });
+  }
+  const pairingPath = PAIRING_ROUTES[operation];
+  if (pairingPath) {
+    return json<unknown>(pairingPath, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),

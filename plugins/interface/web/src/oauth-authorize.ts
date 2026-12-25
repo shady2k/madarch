@@ -1,5 +1,5 @@
 import type { Auth, AuthGrant } from "@madarch/contract-auth";
-import { t } from "./messages.ts";
+import en from "../locales/en.json";
 import { validateAuthorize, type AuthorizeParams } from "./oauth-authorize-params.ts";
 import { postAuthorize } from "./oauth-authorize-submit.ts";
 import { json, oauthError, queryFields, wantsJson, type OAuthRoute } from "./oauth-params.ts";
@@ -41,7 +41,7 @@ async function getAuthorize(
   if (!result.ok) return oauthError(result.error, result.status);
   const grant = await browserGrant(request, auth);
   if (wantsJson(request)) return json(contextPayload(result.value, grant));
-  return new Response(shell(hasLocalization(), t("oauth-consent-page-title")), {
+  return new Response(shell(hasLocalization(), en["oauth-consent-page-title"]), {
     status: 200,
     headers: { ...headers, "content-type": "text/html; charset=utf-8" },
   });

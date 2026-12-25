@@ -10,6 +10,18 @@
     "@madarch/contract-ai": "workspace:*"
   },
   "madarch": {
-    "id": "translation"
+    "id": "translation",
+    "provides": [
+      {
+        "name": "translation",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -5,16 +6,31 @@ import { join } from "node:path";
 const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "madarch", "cli-profiles");
 type Profile = { origin: string; token: string; expiresAt: string };
 
-export async function readProfile(): Promise<Profile | undefined> {
-  const file = Bun.file(join(configDir(), "active.json"));
+const INVALID_PROFILE = "Invalid CLI profile. Run madarch connect again.";
+async function readJson(file: ReturnType<typeof Bun.file>): Promise<Partial<Profile> | null> {
+  try {
+    return (await file.json()) as Partial<Profile> | null;
+  } catch {
+    throw new Error(INVALID_PROFILE);
+  }
+}
+function parseProfile(value: Partial<Profile> | null): Profile {
+  const { origin, token, expiresAt } = value ?? {};
+  if (typeof origin !== "string" || typeof token !== "string" || typeof expiresAt !== "string")
+    throw new Error(INVALID_PROFILE);
+  try {
+    return { origin: serverOrigin(origin), token, expiresAt };
+  } catch {
+    throw new Error(INVALID_PROFILE);
+  }
+}
+export async function readProfile(adapter: "cli" | "mcp" = "cli"): Promise<Profile | undefined> {
+  const file = Bun.file(join(configDir(), adapter === "cli" ? "active.json" : "mcp.json"));
   if (!(await file.exists())) return undefined;
-  const value = (await file.json()) as Partial<Profile> | null;
-  if (typeof value?.origin !== "string" || typeof value.token !== "string" || typeof value.expiresAt !== "string")
-    throw new Error("Invalid CLI profile. Run madarch connect again.");
-  return { origin: serverOrigin(value.origin), token: value.token, expiresAt: value.expiresAt };
+  return parseProfile(await readJson(file));
 }
 
-export async function saveProfile(profile: Profile) {
+export async function saveProfile(profile: Profile, adapter: "cli" | "mcp" = "cli") {
   const dir = configDir();
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const temp = join(dir, `.profile-${crypto.randomUUID()}`);
@@ -25,7 +41,7 @@ export async function saveProfile(profile: Profile) {
     } finally {
       await file.close();
     }
-    await fs.rename(temp, join(dir, "active.json"));
+    await fs.rename(temp, join(dir, adapter === "cli" ? "active.json" : "mcp.json"));
   } finally {
     await fs.rm(temp, { force: true });
   }
@@ -35,8 +51,29 @@ export function serverOrigin(raw: string) {
   const url = URL.parse(raw);
   if (!url || hasExtra(url)) throw new Error("Expected an API origin without credentials, path or query");
   if (url.protocol === "https:") return url.origin;
-  if (url.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)) return url.origin;
-  throw new Error("Use HTTPS for a non-loopback API origin");
+  if (url.protocol === "http:" && allowsHttp(url.hostname)) return url.origin;
+  throw new Error("Use HTTPS for a public API origin");
 }
 
 const hasExtra = (url: URL) => url.username || url.password || url.pathname !== "/" || url.search || url.hash;
+
+export function isLocalHostname(hostname: string) {
+  if (["localhost", "[::1]", "::1"].includes(hostname)) return true;
+  if (!isIPv4(hostname)) return false;
+  const [first, second] = hostname.split(".");
+  switch (first) {
+    case "127":
+    case "10":
+      return true;
+    case "172":
+      return Number(second) >= 16 && Number(second) <= 31;
+    case "192":
+      return second === "168";
+    default:
+      return false;
+  }
+}
+
+export function allowsHttp(hostname: string) {
+  return isLocalHostname(hostname) || process.env.MADARCH_ALLOW_INSECURE_HTTP === "1";
+}

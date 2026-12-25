@@ -3,6 +3,13 @@
   "canvasId": "2Mw4H2grE_",
   "components": [
     {
+      "plugin": "action-binding",
+      "doopComponentId": "ccbpi0wqb1",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/action-binding",
+      "status": "synced"
+    },
+    {
       "plugin": "alert",
       "doopComponentId": "cfb0gudotd",
       "approvedRevision": "2",
@@ -42,13 +49,55 @@
       "doopComponentId": "cp5bd5a4zj",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/charts",
-      "status": "draft"
+      "status": "synced"
+    },
+    {
+      "plugin": "checkbox",
+      "doopComponentId": "ckd5skixkv",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/checkbox",
+      "status": "synced"
+    },
+    {
+      "plugin": "choice-card",
+      "doopComponentId": "cqmrfja36y",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/choice-card",
+      "status": "synced"
     },
     {
       "plugin": "choice-menu",
       "doopComponentId": "cycv192ncu",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/choice-menu",
+      "status": "synced"
+    },
+    {
+      "plugin": "copy-key",
+      "doopComponentId": "ctu5el6zts",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/copy-key",
+      "status": "synced"
+    },
+    {
+      "plugin": "criteria-list",
+      "doopComponentId": "cb3of2zhrw",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/criteria-list",
+      "status": "synced"
+    },
+    {
+      "plugin": "date-time-field",
+      "doopComponentId": "c0a7lkw1dv",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/date-time-field",
+      "status": "synced"
+    },
+    {
+      "plugin": "date-time-panel",
+      "doopComponentId": "cvty6nctgz",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/date-time-panel",
       "status": "synced"
     },
     {
@@ -84,6 +133,13 @@
       "doopComponentId": "cg7e86ag04",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/evidence-panel",
+      "status": "synced"
+    },
+    {
+      "plugin": "field-heading",
+      "doopComponentId": "c9qxsl3at8",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/field-heading",
       "status": "synced"
     },
     {
@@ -143,18 +199,39 @@
       "status": "synced"
     },
     {
+      "plugin": "navigation",
+      "doopComponentId": "c7of08xccl",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/navigation",
+      "status": "synced"
+    },
+    {
       "plugin": "page-header",
       "doopComponentId": "c9m2xucyii",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/page-header",
-      "status": "draft"
+      "status": "synced"
     },
     {
       "plugin": "provenance-badge",
       "doopComponentId": "cki7jq3jhz",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/provenance-badge",
-      "status": "draft"
+      "status": "synced"
+    },
+    {
+      "plugin": "radio-group",
+      "doopComponentId": "cl0yye6my7",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/radio-group",
+      "status": "synced"
+    },
+    {
+      "plugin": "reader-role-switcher",
+      "doopComponentId": null,
+      "approvedRevision": null,
+      "sourcePath": "plugins/ui/reader-role-switcher",
+      "status": "unlinked"
     },
     {
       "plugin": "reading-content",
@@ -164,11 +241,46 @@
       "status": "synced"
     },
     {
+      "plugin": "record-header",
+      "doopComponentId": "ct0ke2nmmp",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/record-header",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-summary",
+      "doopComponentId": "cjvdfos2dt",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/record-summary",
+      "status": "synced"
+    },
+    {
+      "plugin": "record-trail",
+      "doopComponentId": "cnmb56ikrz",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/record-trail",
+      "status": "synced"
+    },
+    {
       "plugin": "search",
       "doopComponentId": "cc6fss64lx",
       "approvedRevision": "4",
       "sourcePath": "plugins/ui/search",
-      "status": "draft"
+      "status": "synced"
+    },
+    {
+      "plugin": "segmented-bar",
+      "doopComponentId": "ct3ksohznr",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/segmented-bar",
+      "status": "synced"
+    },
+    {
+      "plugin": "segmented-choice",
+      "doopComponentId": "c3ybg805mi",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/segmented-choice",
+      "status": "synced"
     },
     {
       "plugin": "sequence-view",
@@ -239,6 +351,20 @@
       "approvedRevision": null,
       "sourcePath": "plugins/ui/theme-default",
       "status": "unlinked"
+    },
+    {
+      "plugin": "toggle",
+      "doopComponentId": "cxc8gllqij",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/toggle",
+      "status": "synced"
+    },
+    {
+      "plugin": "view-description",
+      "doopComponentId": "c8dufj93qj",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/view-description",
+      "status": "synced"
     }
   ]
 }

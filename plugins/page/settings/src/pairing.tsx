@@ -1,52 +1,87 @@
 import { useState, type ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiComponentContext,
-  UiFieldLabelProps,
-  UiFormProps,
-  UiInputProps,
-  UiPageHeaderProps,
-} from "@madarch/contract-ui";
-import { SECTION_CLS } from "./layout.ts";
-import { t } from "./messages.ts";
+import type { UiComponentContext } from "@madarch/contract-ui";
+import { usePairingClients } from "./pairing-clients.ts";
+import { usePairingFlow, type PairingFlow } from "./pairing-flow.ts";
+import { originOf, revokePairing, type PairingChannel, type PairingClient } from "./pairing-model.ts";
+import {
+  PairingApproved,
+  PairingChannelSwitch,
+  PairingClients,
+  PairingCodeForm,
+  PairingCommands,
+  PairingConsentModal,
+  PairingSectionHeader,
+} from "./pairing-ui.tsx";
 
-export function PairingForm({ context }: { readonly context: UiComponentContext }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
-  const Form = context.component<UiFormProps>("ui.form");
-  const Label = context.component<UiFieldLabelProps>("ui.field-label");
-  const Input = context.component<UiInputProps>("ui.input");
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const [status, setStatus] = useState("");
-  const [code, setCode] = useState("");
-  const onCode = (e: { target: { value: string } }) => {
-    setCode(e.target.value);
-  };
-  const submit = async (e: { preventDefault: () => void }) => {
-    e.preventDefault();
-    try {
-      await context.invoke("pairing.approve", { code }, context.signal);
-      setStatus(t("pairing-saved"));
-    } catch {
-      setStatus(t("pairing-failed"));
-    }
-  };
+interface PairingView {
+  readonly context: UiComponentContext;
+  readonly channel: PairingChannel;
+  readonly flow: PairingFlow;
+  readonly clients: readonly PairingClient[];
+  readonly onChannel: (channel: PairingChannel) => void;
+  readonly onRevoke: (client: PairingClient) => void;
+}
+
+function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: PairingView): ReactElement {
   return (
-    <section className={SECTION_CLS}>
-      <PageHeader variant="section" title={t("pairing-title")} />
-      <Form onSubmit={(e) => void submit(e)}>
-        <Label stacked small>
-          {t("pairing-code")}
-          <Input value={code} onChange={onCode} placeholder={t("pairing-code")} />
-        </Label>
-        <Button type="submit" size="sm" fit className="whitespace-nowrap" disabled={!code}>
-          {t("pairing-approve")}
-        </Button>
-        {status ? (
-          <p role="status" className="m-0 text-small text-secondary">
-            {status}
-          </p>
-        ) : null}
-      </Form>
+    <div className="mt-4 flex min-w-0 flex-col gap-4">
+      <PairingChannelSwitch context={context} channel={channel} onChange={onChannel} />
+      <PairingCommands context={context} channel={channel} origin={originOf()} />
+      {flow.phase === "approved" ? <PairingApproved context={context} /> : null}
+      <PairingCodeForm
+        context={context}
+        code={flow.code}
+        error={flow.codeError}
+        onCode={flow.setCode}
+        onSubmit={flow.open}
+      />
+      <PairingClients context={context} clients={clients} onRevoke={onRevoke} />
+    </div>
+  );
+}
+
+function PairingScreen({ view }: { readonly view: PairingView }): ReactElement {
+  const { context, channel, flow } = view;
+  const open = flow.phase === "confirm";
+  return (
+    <section className="min-w-0 max-w-[980px]" data-state={flow.phase} data-channel={channel}>
+      <PairingSectionHeader context={context} state={flow.phase} channel={channel} />
+      <PairingBody {...view} />
+      <PairingConsentModal
+        context={context}
+        open={open}
+        channel={channel}
+        flow={flow}
+        onName={flow.setName}
+        onApprove={flow.approve}
+        onReject={flow.reject}
+        onClose={flow.close}
+      />
     </section>
   );
+}
+
+export function PairingForm({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const [channel, setChannel] = useState<PairingChannel>("cli");
+  const pairing = usePairingClients(context);
+  const flow = usePairingFlow(context, pairing.reload);
+  const revoke = (client: PairingClient) => {
+    void revokePairing(context, client).then(
+      () => {
+        pairing.remove(client.id);
+      },
+      (error: unknown) => {
+        pairing.notifyError(error);
+      },
+    );
+  };
+  const view: PairingView = {
+    context,
+    channel,
+    flow,
+    clients: pairing.clients,
+    onChannel: setChannel,
+    onRevoke: revoke,
+  };
+  return <PairingScreen view={view} />;
 }

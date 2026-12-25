@@ -5,7 +5,7 @@ import type { UiModule } from "@madarch/contract-ui";
 type ThemeModule = Extract<UiModule, { readonly slot: "theme" }>;
 
 const FALLBACK_CSS = `:root { color-scheme: light dark; }\nbody { margin: 0; font-family: system-ui, sans-serif; }\n`;
-const CLASS_TOKEN_RE = /[A-Za-z0-9_:/[\](),.%!&-]+/g;
+const CLASS_TOKEN_RE = /[A-Za-z0-9_:/[\](),.%!+&-]+/g;
 const ASSET_NAME_RE = /^[A-Za-z0-9._-]+\.woff2$/;
 const ARBITRARY_PROPERTY_RE = /^\[[A-Za-z_&-][A-Za-z0-9_.*>&\s-]*:[^[\]]+\]$/;
 const ARBITRARY_VARIANT_RE = /^\[[A-Za-z_&-][A-Za-z0-9_.*>&:\s-]*\]:.+$/;

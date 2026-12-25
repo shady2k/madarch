@@ -9,7 +9,8 @@ import { relationSources, type UiComponentContext } from "../packages/contracts/
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { parseRelations } from "../plugins/page/catalog/src/presentation.ts";
-import { relationLabel as objectPageRelationLabel } from "../plugins/page/object/src/messages.ts";
+import { fieldLabel, relationLabel as objectPageRelationLabel } from "../plugins/page/object/src/messages.ts";
+import { displayValue } from "../plugins/ui/table/src/table-config.ts";
 import { edgeLabel as relationsViewLabel } from "../plugins/ui/relations/src/messages.ts";
 
 function extractRelTypes(src: string, out: Set<string>): void {
@@ -105,6 +106,12 @@ void test("relation label resolution shares owner conflict handling across catal
     const opts = { direction: "forward" as const, sources, preset };
     assert.equal(parseRelations({ relations: { out: ["shared"] } }, sources, preset)[0]?.label, "Preset");
     assert.equal(relationsViewLabel("shared", opts), "Preset");
+    const descriptors = [owner("alpha", "Alpha"), owner("beta", "Beta")];
+    for (const order of [descriptors, [...descriptors].reverse()]) {
+      const sources = relationSources(order);
+      assert.equal(objectPageRelationLabel("shared", "forward", sources, undefined, "gamma"), "Label unavailable");
+      assert.equal(objectPageRelationLabel("shared", "forward", sources), "Label unavailable");
+    }
   });
 });
 
@@ -112,8 +119,8 @@ void test("ADR labels do not rename a rule's incoming partOf link on a milestone
   const sources = relationSources(loadOwnerOperations(join(import.meta.dir, "..", "plugins", "entity")));
   const preset = PRODUCT_MANAGEMENT_PRESET.views.catalog.presentation;
   for (const [lang, generic, adr] of [
-    ["en", "Incoming: Part of", "Includes ADR"],
-    ["ru", "Входящая: Часть", "Включает решение"],
+    ["en", "Contains part", "Includes ADR"],
+    ["ru", "Содержит часть", "Включает решение"],
   ] as const) {
     await withLocale(lang, () => {
       const opts = { direction: "inverse" as const, owner: "milestone", sources, preset };
@@ -122,4 +129,49 @@ void test("ADR labels do not rename a rule's incoming partOf link on a milestone
       assert.equal(relationsViewLabel("partOf", opts), generic);
     });
   }
+});
+
+const operations = [
+  {
+    owner: "demo",
+    name: "demo.list",
+    description: "Demo",
+    collection: {
+      space: "Entities",
+      label: "Demo",
+      columns: ["title", "status"],
+      enumFields: ["status"],
+      locales: { en: { "value-proposed": "Proposed", "rel-authoredBy:inverse": "Author of" } },
+    },
+  },
+];
+const context = { operations };
+
+void test("missing UI translations render a localized placeholder and report the lookup context", async () => {
+  const errors: unknown[][] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args);
+  };
+  try {
+    await withLocale("ru", () => {
+      assert.equal(displayValue(context, "demo.list", "title", "proposed"), "proposed");
+      assert.equal(displayValue(context, "demo.list", "status", "proposed"), "Название недоступно");
+      assert.equal(fieldLabel("authoredBy", "demo"), "Название недоступно");
+      assert.equal(
+        relationsViewLabel("authoredBy", { owner: "demo", direction: "inverse", sources: relationSources(operations) }),
+        "Название недоступно",
+      );
+    });
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(
+    errors.map(([, detail]) => detail),
+    [
+      { plugin: "entity.demo", key: "value-proposed", direction: "value", language: "ru" },
+      { plugin: "entity.demo", key: "field-authoredBy", direction: "field", language: "ru" },
+      { plugin: "entity.demo", key: "rel-authoredBy:inverse", direction: "inverse", language: "ru" },
+    ],
+  );
 });

@@ -1,57 +1,67 @@
-const pendingMs = 5 * 60_000;
-const grantMs = 24 * 60 * 60_000;
-const mint = () => crypto.randomUUID();
-const key = () => mint() + mint();
-const digest = async (value: string) =>
-  new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).toHex();
+import type { Auth, AuthGrant } from "@madarch/contract-auth";
 
 type Identity = { workspaceId: string; revision: string; ownerId: string };
-type Pending = { code: string; expires: number; access?: Identity };
-type Grant = Identity & { principalId: string; expires: number };
-const same = (a: Identity, b?: Identity) =>
-  b?.workspaceId === a.workspaceId && b.revision === a.revision && b.ownerId === a.ownerId;
+const actions = ["read", "create", "update", "delete"] as const;
 
-function prune(map: Map<string, { expires: number }>) {
-  const now = Date.now();
-  for (const [id, row] of map) if (row.expires <= now) map.delete(id);
+function claimer(auth: Auth, signal: AbortSignal, workspaceId: string) {
+  return async (claim: string) => {
+    const issued = await auth.claimPairing(claim, signal, workspaceId);
+    if (!issued) return undefined;
+    const grant = await auth.authenticate(issued.secret, "client", signal);
+    if (!grant?.agentId) return undefined;
+    return { token: issued.secret, actorId: grant.agentId, expiresAt: grant.expiresAt };
+  };
 }
-export function pairingStore(identity: () => Identity | undefined) {
-  const [pending, grants] = [new Map<string, Pending>(), new Map<string, Grant>()];
+
+function liveGuard(
+  grant: AuthGrant & { readonly agentId: string },
+  identity: () => Identity | undefined,
+  signal: AbortSignal,
+  current: Identity,
+) {
+  return () => {
+    const active = identity();
+    return (
+      !signal.aborted &&
+      Date.parse(grant.expiresAt) > Date.now() &&
+      active?.workspaceId === current.workspaceId &&
+      active.ownerId === current.ownerId &&
+      active.revision === current.revision
+    );
+  };
+}
+
+function authenticator(auth: Auth, signal: AbortSignal, identity: () => Identity | undefined, current: Identity) {
+  return async (token: string) => {
+    const grant = await auth.authenticate(token, "client", signal);
+    if (!grant?.agentId || !grant.adapter || grant.workspaceId !== current.workspaceId) return undefined;
+    return {
+      ...grant,
+      ownerId: current.ownerId,
+      revision: current.revision,
+      live: liveGuard({ ...grant, agentId: grant.agentId }, identity, signal, current),
+    };
+  };
+}
+
+export function pairingStore(identity: () => Identity | undefined, auth: Auth, signal: AbortSignal) {
+  const current = identity();
+  if (!current) return undefined;
+  const { workspaceId } = current;
   return {
-    start() {
-      prune(pending);
-      if (!identity() || pending.size >= 32) return undefined;
-      const claim = key();
-      const code = mint();
-      pending.set(claim, { code, expires: Date.now() + pendingMs });
-      return { code, claim };
-    },
-    approve(code: string) {
-      prune(pending);
-      const access = identity();
-      const entry = [...pending.values()].find((row) => row.code === code && !row.access);
-      if (!entry || !access) return false;
-      entry.access = access;
-      return true;
-    },
-    async claim(claim: string) {
-      const token = key();
-      const hash = await digest(token);
-      prune(grants);
-      prune(pending);
-      const entry = pending.get(claim);
-      if (!entry?.access || !same(entry.access, identity()) || grants.size >= 128) return undefined;
-      pending.delete(claim);
-      const expires = Date.now() + grantMs;
-      grants.set(hash, { ...entry.access, principalId: `cli:${mint()}`, expires });
-      return { token, expiresAt: new Date(expires).toISOString() };
-    },
-    async authenticate(token: string) {
-      const hash = await digest(token);
-      prune(grants);
-      const row = grants.get(hash);
-      if (!row || !same(row, identity())) return undefined;
-      return { ...row, live: () => Date.now() < row.expires && same(row, identity()) };
-    },
+    start: (adapter: "cli" | "mcp", previous: string, name?: string) =>
+      auth.createPairing(signal, {
+        adapter,
+        ...(previous && { previous }),
+        ...(name?.trim() && { name: name.trim() }),
+      }),
+    approve: (code: string, principalId: string, types: readonly string[], name: string) =>
+      auth.approvePairing(code, { principalId, workspaceId, name, actions, types }, signal),
+    reject: (code: string, principalId: string) => auth.rejectPairing(code, principalId, signal),
+    hint: async (code: string) => (await auth.pairingHint?.(code, signal)) ?? "",
+    list: () => auth.listTokens(workspaceId, signal),
+    revoke: (id: string) => auth.revokeToken(workspaceId, id, signal),
+    claim: claimer(auth, signal, workspaceId),
+    authenticate: authenticator(auth, signal, identity, current),
   };
 }

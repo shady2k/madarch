@@ -1,24 +1,30 @@
 import { cn, type UiButtonSize, type UiButtonVariant } from "@madarch/contract-ui";
 
 const DEFAULT_RADIUS = "rounded-[var(--radius-control)]";
+const LARGE_RADIUS = "rounded-[calc(var(--radius-control)_+_2px)]";
 
 const VARIANT_CLASSES: Readonly<Record<Exclude<UiButtonVariant, "ghost">, string>> = {
-  default: `${DEFAULT_RADIUS} border border-transparent bg-action-bg text-action-ink font-semibold hover:enabled:opacity-90 active:enabled:opacity-100`,
-  link: `${DEFAULT_RADIUS} border border-transparent font-medium text-secondary underline underline-offset-2 hover:enabled:text-ink`,
-  outline: `${DEFAULT_RADIUS} border border-[var(--border-strong)] bg-[var(--surface-card)] font-medium text-ink hover:enabled:bg-[var(--surface-hover)]`,
+  default:
+    "border border-transparent bg-action-bg text-action-ink font-semibold hover:enabled:opacity-90 active:enabled:opacity-100",
+  link: "border border-transparent font-medium text-secondary underline underline-offset-2 hover:enabled:text-ink",
+  outline:
+    "border border-[var(--border-strong)] bg-[var(--surface-card)] font-medium text-ink hover:enabled:bg-[var(--surface-hover)]",
   nav: "w-full rounded-[var(--radius-row)] border-0 no-underline",
 };
 
 const LINK_VARIANT_CLASSES: Readonly<Record<Exclude<UiButtonVariant, "ghost">, string>> = {
-  default: `${DEFAULT_RADIUS} border border-transparent bg-action-bg text-action-ink font-semibold no-underline hover:opacity-90 active:opacity-100`,
-  link: `${DEFAULT_RADIUS} border border-transparent font-medium text-secondary underline underline-offset-2 hover:text-ink`,
-  outline: `${DEFAULT_RADIUS} border border-[var(--border-strong)] bg-[var(--surface-card)] font-medium text-ink no-underline hover:bg-[var(--surface-hover)]`,
+  default:
+    "border border-transparent bg-action-bg text-action-ink font-semibold no-underline hover:opacity-90 active:opacity-100",
+  link: "border border-transparent font-medium text-secondary underline underline-offset-2 hover:text-ink",
+  outline:
+    "border border-[var(--border-strong)] bg-[var(--surface-card)] font-medium text-ink no-underline hover:bg-[var(--surface-hover)]",
   nav: "w-full rounded-[var(--radius-row)] border-0 no-underline",
 };
 
 const SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
   default: "h-7 px-3 text-small",
   sm: "h-7 px-2 text-small",
+  lg: "h-12 px-4 !text-[16px] !font-semibold",
   content: "h-auto p-0 text-left text-small",
   icon: "size-7 p-0",
   "icon-sm": "size-6 p-0",
@@ -27,13 +33,14 @@ const SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
 const NAV_SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
   default: "h-auto px-[10px] py-[9px] text-left text-small font-normal",
   sm: "h-auto px-[10px] py-[7px] text-left text-small",
+  lg: "h-auto px-[10px] py-[9px] text-left !text-[16px] font-normal",
   content: "h-auto px-[10px] py-[7px] text-left text-small",
   icon: "size-7 p-0",
   "icon-sm": "size-6 p-0",
 };
 
 const BASE_BUTTON =
-  "ui-button cursor-pointer select-none outline-none transition-[color,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:pointer-events-none disabled:opacity-50";
+  "ui-button cursor-pointer select-none outline-none transition-[color,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-page disabled:pointer-events-none disabled:opacity-50";
 
 const DISPLAY_TOKENS = new Set(["grid", "inline-grid", "block", "inline-block", "flex", "inline-flex"]);
 
@@ -49,7 +56,7 @@ function layoutClasses(variant: UiButtonVariant, size: UiButtonSize, className?:
 }
 
 function ghostClasses(isLink: boolean, active: boolean): string {
-  const base = cn(DEFAULT_RADIUS, "border border-transparent font-medium text-secondary", isLink && "no-underline");
+  const base = cn("border border-transparent font-medium text-secondary", isLink && "no-underline");
   if (active) return base;
   return cn(
     base,
@@ -64,10 +71,38 @@ function navStateClasses(size: UiButtonSize, active: boolean, disabled: boolean)
   return cn("font-normal text-secondary", !disabled && "hover:bg-[var(--surface-hover)] hover:text-ink");
 }
 
+function variantClasses(variant: UiButtonVariant, isLink: boolean, active: boolean): string {
+  if (variant === "ghost") return ghostClasses(isLink, active);
+  return (isLink ? LINK_VARIANT_CLASSES : VARIANT_CLASSES)[variant];
+}
+
+function sizeClasses(variant: UiButtonVariant, size: UiButtonSize): string {
+  return variant === "nav" ? NAV_SIZE_CLASSES[size] : SIZE_CLASSES[size];
+}
+
+function navClasses(variant: UiButtonVariant, size: UiButtonSize, active: boolean, disabled: boolean): string | false {
+  return variant === "nav" ? navStateClasses(size, active, disabled) : false;
+}
+
+function radiusClasses(variant: UiButtonVariant, size: UiButtonSize): string {
+  if (variant === "nav") return "rounded-[var(--radius-row)]";
+  return size === "lg" ? LARGE_RADIUS : DEFAULT_RADIUS;
+}
+
+function focusOffsetClasses(size: UiButtonSize): string {
+  return size === "lg" ? "focus-visible:ring-offset-4" : "focus-visible:ring-offset-2";
+}
+
+function widthClasses(fit: boolean, fullWidth: boolean): string | false {
+  if (fullWidth) return "w-full";
+  return fit && "w-fit";
+}
+
 interface ButtonClassInput {
   readonly variant: UiButtonVariant;
   readonly size: UiButtonSize;
   readonly fit: boolean;
+  readonly fullWidth: boolean;
   readonly isLink: boolean;
   readonly disabled: boolean;
   readonly active: boolean;
@@ -75,19 +110,17 @@ interface ButtonClassInput {
 }
 
 export function buildButtonClassName(input: ButtonClassInput): string {
-  const { variant, size, fit, isLink, disabled, active, extra } = input;
+  const { variant, size, fit, fullWidth, isLink, disabled, active, extra } = input;
   const linkDisabled = isLink && disabled ? "pointer-events-none opacity-50" : false;
-  const variantCls =
-    variant === "ghost" ? ghostClasses(isLink, active) : (isLink ? LINK_VARIANT_CLASSES : VARIANT_CLASSES)[variant];
-  const sizeCls = variant === "nav" ? NAV_SIZE_CLASSES[size] : SIZE_CLASSES[size];
-  const navCls = variant === "nav" ? navStateClasses(size, active, disabled) : false;
   return cn(
     BASE_BUTTON,
     layoutClasses(variant, size, extra),
-    variantCls,
-    navCls,
-    sizeCls,
-    fit && "w-fit",
+    radiusClasses(variant, size),
+    variantClasses(variant, isLink, active),
+    navClasses(variant, size, active, disabled),
+    sizeClasses(variant, size),
+    focusOffsetClasses(size),
+    widthClasses(fit, fullWidth),
     linkDisabled,
     extra,
   );

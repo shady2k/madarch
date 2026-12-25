@@ -1,0 +1,22 @@
+{
+  "name": "@madarch/plugin-ui-technical-text",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-technical-text",
+    "provides": [
+      {
+        "name": "ui.technical-text",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

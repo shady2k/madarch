@@ -20,14 +20,20 @@ const NATIVE_GLOBALS =
     ",",
   ) as (keyof typeof globalThis)[];
 const NON_COMPONENT_BROWSER = new Set(
-  "interface/web,platform/i18n,renderer/markdown,renderer/mermaid,ui/theme-default"
+  "interface/web,platform/i18n,renderer/markdown,renderer/mermaid,renderer/charts,ui/theme-default"
     .split(",")
     .map((p) => `plugins/${p}`),
 );
 const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "ui.language-switcher": "returns null when @madarch/contract-i18n localization() is not installed",
+  "ui.component-inspector": "closed until explicitly opened by keyboard or workspace search",
+  "ui.reader-role-switcher": "returns null when no role set is declared for the space",
   "ui.sheet": "closed Radix DialogPrimitive.Portal renders nothing in host until opened",
   "entity.task.move-stage": "returns null when move/stage operations are absent or stages have not loaded",
+  "nav.sidebar.pin": "returns null when pin target props are absent",
+  "ui.plugin-directory": "returns null until plugin groups are supplied",
+  "ui.plugin-switch": "returns null until a switch state is supplied",
+  "ui.metadata-line": "returns null when no items or children are supplied",
 };
 type RegisteredComponent = { readonly componentId: string; readonly entry: string };
 function collectRegisteredComponents(): RegisteredComponent[] {
@@ -119,6 +125,8 @@ const EXTRA_PROPS: Readonly<Record<string, Record<string, unknown>>> = {
     ],
     steps: [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }],
   },
+  "ui.workspace-navigation": { pages: [], views: [], value: { pages: [], views: [] }, onSave: noopFn },
+  "ui.offline-action": { offline: true, children: "Action" },
 };
 const minimalProps = (id: string): Record<string, unknown> => ({
   title: "Title",

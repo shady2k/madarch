@@ -43,6 +43,7 @@ export interface UiSearchProps {
   readonly collections?: Readonly<Record<string, UiCollectionBinding>>;
   readonly glossaryOperation?: string;
   readonly shellSearch?: boolean;
+  readonly commandsOpen?: boolean;
   readonly onNavigate?: () => void;
 }
 

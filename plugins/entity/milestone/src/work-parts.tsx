@@ -1,5 +1,11 @@
 import type { ReactElement } from "react";
-import type { JsonValue, UiButtonProps, UiCollectionViewProps, UiComponentContext } from "@madarch/contract-ui";
+import type {
+  JsonValue,
+  UiButtonProps,
+  UiCollectionViewProps,
+  UiComponentContext,
+  UiCriteriaListProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { buildRowFields, rowLabel, type Row } from "./work-data.ts";
 
@@ -29,6 +35,14 @@ export function Criteria(p: {
   const items = readCriteria(p.criteria, p.criterion);
   if (!items.length) return null;
   const Disclosure = p.context.component("ui.disclosure");
+  if (p.context.hasReactComponent?.("ui.criteria-list") === true) {
+    const CriteriaList = p.context.component<UiCriteriaListProps>("ui.criteria-list");
+    return (
+      <Disclosure label={`${t("criteria")} · ${String(items.length)}`}>
+        <CriteriaList items={items} />
+      </Disclosure>
+    );
+  }
   const Card = p.context.component("ui.card");
   return (
     <Disclosure label={`${t("criteria")} · ${String(items.length)}`}>
