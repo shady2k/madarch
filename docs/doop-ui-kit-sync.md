@@ -99,6 +99,7 @@ Wave 2 entry list: `Checkbox`, `Choice Card`, `CodeFrame`, `Date Time Field`, `D
 **Order and dependencies:**
 
 - W3-1 Графики (ALX-5524): Activity Calendar, Fact Chart, Chart Bar (synced), Chart Calendar, Chart Heatmap, Chart Sparkline, Chart Sunburst, Chart Treemap — выполнено: `ui.charts` (kind bar/progress/stacked/calendar/activity/heatmap/sparkline/sunburst/treemap/fact) + `plugins/renderer/charts` (SVG) с доступными DOM-фолбэками.
+  Для Calendar и Activity Calendar SVG-сетка ограничена 366 календарными днями включительно, чтобы ограничить число SVG-ячеек. Для более длинного окна показываются явное ограничение и сводка по выбранному периоду. События в ячейках выравнивания недели за границами окна не отображаются и не учитываются в сводке.
 - W3-2 Шаблоны коллекции/записи: CollectionPage, EntityPage, EntityWorkspace, TypeDefinition, SchemaView, TypeCatalog
 - W3-3 Рабочие пространства: WorkspaceSettings, AutomationWorkspace, EventFeed, WorkView, WorkCollection, ProgressSummary, ProgressBreakdown, StageItem, StageList, RecordInspector, DetailInspector
 - W3-4 Чтение: ReadingRoute, ReadingPage, ReadingWorkspace, CollectionProjection, FrameJump (решить, нужен ли продуктовый аналог)

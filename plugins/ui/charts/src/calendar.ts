@@ -1,7 +1,7 @@
 import type { ChartDay, ChartMatrix } from "./types.ts";
 
 const DAY_MS = 86_400_000;
-const MAX_WINDOW_DAYS = 366;
+export const MAX_WINDOW_DAYS = 366;
 export interface CalendarWindow {
   readonly from: string;
   readonly to: string;
@@ -41,8 +41,17 @@ export function calendarWindow(from: unknown, to: unknown): CalendarWindow | und
   const start = isoDate(from);
   const end = isoDate(to);
   if (!start || !end) return undefined;
-  const diff = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS;
-  return diff >= 0 && diff <= MAX_WINDOW_DAYS ? { from: start, to: end } : undefined;
+  return start <= end ? { from: start, to: end } : undefined;
+}
+export function calendarWindowExceedsLimit(window: CalendarWindow): boolean {
+  const elapsed = Date.parse(`${window.to}T00:00:00Z`) - Date.parse(`${window.from}T00:00:00Z`);
+  return elapsed / DAY_MS + 1 > MAX_WINDOW_DAYS;
+}
+export function calendarDaysInWindow(days: readonly ChartDay[], window: CalendarWindow): readonly ChartDay[] {
+  return days.filter(({ date }) => {
+    const key = isoDate(date);
+    return key !== undefined && key >= window.from && key <= window.to;
+  });
 }
 function utcDate(text: string): Date | undefined {
   const key = isoDate(text);
@@ -91,7 +100,7 @@ export function calendarMatrix(
   language = "en",
   window?: CalendarWindow,
 ): ChartMatrix | undefined {
-  if (!window) return undefined;
+  if (!window || calendarWindowExceedsLimit(window)) return undefined;
   const first = utcDate(window.from);
   const last = utcDate(window.to);
   if (!first || !last) return undefined;

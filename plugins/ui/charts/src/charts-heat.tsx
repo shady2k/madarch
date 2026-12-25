@@ -4,7 +4,15 @@ import { type ReactElement } from "react";
 import { t } from "./messages.ts";
 import { ChartEmpty, ChartShell, ChartTitle, ListFallback } from "./frame.tsx";
 import { RenderedChart, hasChartRenderer } from "./renderer-view.tsx";
-import { calendarMatrix, calendarRange, calendarWindow, type CalendarWindow } from "./calendar.ts";
+import {
+  calendarDaysInWindow,
+  calendarMatrix,
+  calendarRange,
+  calendarWindow,
+  calendarWindowExceedsLimit,
+  MAX_WINDOW_DAYS,
+  type CalendarWindow,
+} from "./calendar.ts";
 import { normalizeKind, parseDays, parseMatrix, strProp } from "./parse.ts";
 import type { ChartDay, ChartMatrix } from "./types.ts";
 
@@ -79,25 +87,26 @@ function CalendarContent({
     </div>
   );
 }
-function CalendarFigure({
-  context,
-  title,
-  days,
-  activity,
-  window,
-}: {
+function calendarLimitNote(window: CalendarWindow | undefined): ReactElement | null {
+  if (!window || !calendarWindowExceedsLimit(window)) return null;
+  return <p className="m-0 text-small text-muted">{t("calendar-window-limit", { limit: MAX_WINDOW_DAYS })}</p>;
+}
+interface CalendarFigureProps {
   readonly context: UiComponentContext;
   readonly title: string;
   readonly days: readonly ChartDay[];
   readonly activity: boolean;
   readonly window: CalendarWindow | undefined;
-}): ReactElement {
-  const language = localization()?.language() ?? "en";
-  const range = calendarRange(days);
-  if (days.length === 0 || range.total <= 0) {
+}
+function CalendarFigure({ context, title, days, activity, window }: CalendarFigureProps): ReactElement {
+  const visibleDays = window ? calendarDaysInWindow(days, window) : days;
+  const range = calendarRange(visibleDays);
+  const limitNote = calendarLimitNote(window);
+  if (range.total <= 0) {
     return (
       <ChartShell>
         <ChartEmpty title={title} note={t("no-activity-to-draw")} />
+        {limitNote}
       </ChartShell>
     );
   }
@@ -108,10 +117,18 @@ function CalendarFigure({
     from: range.from,
     to: range.to,
   });
-  const source = calendarMatrixSource(context, title, days, language, window, activity);
+  const source = calendarMatrixSource(
+    context,
+    title,
+    visibleDays,
+    localization()?.language() ?? "en",
+    window,
+    activity,
+  );
   return (
     <ChartShell>
       <ChartTitle title={title} />
+      {limitNote}
       <CalendarContent context={context} summary={summary} source={source} activity={activity} />
     </ChartShell>
   );

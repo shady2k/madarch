@@ -83,6 +83,51 @@ void test("ui.charts calendar keeps far-apart summaries grid-free and bounds exp
   assert.equal(tooWide.querySelector("svg"), null);
 });
 
+void test("ui.charts calendar excludes events in padding on both sides of a partial week", async () => {
+  const el = await renderChartNode({
+    kind: "activity",
+    title: "Activity",
+    from: "2026-01-06",
+    to: "2026-01-07",
+    days: [
+      { date: "2026-01-05", count: 9 },
+      { date: "2026-01-06", count: 1 },
+      { date: "2026-01-08", count: 8 },
+    ],
+  });
+  assert.match(
+    el.querySelector("[data-testid='activity-calendar']")?.getAttribute("aria-label") ?? "",
+    /1 events over 1 days/,
+  );
+  const cells = el.querySelectorAll("svg [data-part='calendar-cell']");
+  assert.equal(cells.length, 7);
+  assert.equal(cells[0]?.getAttribute("fill"), "var(--surface-soft)");
+  assert.equal(cells[1]?.getAttribute("fill"), "var(--dg-c7)");
+  assert.equal(cells[3]?.getAttribute("fill"), "var(--surface-soft)");
+});
+
+void test("ui.charts calendar renders 366 inclusive days and explains the 367-day fallback", async () => {
+  const props = {
+    kind: "calendar",
+    from: "2025-01-01",
+    days: [
+      { date: "2025-01-01", count: 1 },
+      { date: "2026-01-01", count: 2 },
+      { date: "2026-01-03", count: 9 },
+    ],
+  };
+  const boundary = await renderChartNode({ ...props, to: "2026-01-01" });
+  assert.ok(boundary.querySelector("svg"));
+  assert.match(
+    boundary.querySelector("[data-chart-label]")?.getAttribute("data-chart-label") ?? "",
+    /3 events over 2 days/,
+  );
+  const tooWide = await renderChartNode({ ...props, to: "2026-01-02" });
+  assert.equal(tooWide.querySelector("svg"), null);
+  assert.match(text(tooWide), /366 calendar days/);
+  assert.match(text(tooWide), /3 events over 2 days/);
+});
+
 void test("ui.charts Fact Chart keeps each href on its own source row", async () => {
   const fact = await renderChartNode({
     kind: "fact",
