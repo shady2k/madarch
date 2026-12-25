@@ -35,6 +35,21 @@ import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
+import CollectionPagePlugin from "../plugins/ui/collection-page/src/browser.tsx";
+import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import CollectionMessage from "../plugins/ui/collection-message/src/browser.tsx";
+import CollectionTools from "../plugins/ui/collection-tools/src/browser.tsx";
+import CollectionActions from "../plugins/ui/collection-actions/src/browser.tsx";
+import RecordHeader from "../plugins/ui/record-header/src/browser.tsx";
+import FieldHeading from "../plugins/ui/field-heading/src/browser.tsx";
+import ActionBinding from "../plugins/ui/action-binding/src/browser.tsx";
+import InlineContent from "../plugins/ui/inline-content/src/browser.tsx";
+import Typography from "../plugins/ui/typography/src/browser.tsx";
+import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
+import SchemaViewPlugin from "../plugins/ui/schema-view/src/browser.tsx";
+import TypeCatalogPlugin from "../plugins/ui/type-catalog/src/browser.tsx";
+import TypeDefinitionPlugin from "../plugins/ui/type-definition/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -95,6 +110,21 @@ const WIDGETS = Object.entries({
   "ui.textarea": TextareaPlugin,
   "ui.workspace-settings": WorkspaceSettingsPlugin,
   "ui.disclosure": DisclosurePlugin,
+  "ui.collection-page": CollectionPagePlugin,
+  "ui.collection-view": CollectionView,
+  "ui.collection-message": CollectionMessage,
+  "ui.collection-tools": CollectionTools,
+  "ui.collection-actions": CollectionActions,
+  "ui.record-header": RecordHeader,
+  "ui.field-heading": FieldHeading,
+  "ui.action-binding": ActionBinding,
+  "ui.inline-content": InlineContent,
+  "ui.typography": Typography,
+  "ui.diagram-frame": DiagramFrame,
+  "ui.breadcrumb": Breadcrumb,
+  "ui.schema-view": SchemaViewPlugin,
+  "ui.type-catalog": TypeCatalogPlugin,
+  "ui.type-definition": TypeDefinitionPlugin,
   "page.catalog": CatalogView,
   "page.settings": SettingsView,
 });

@@ -8,12 +8,9 @@ import {
   type UiCollectionMessageProps,
   type UiCollectionToolsProps,
   type UiComponentContext,
-  type UiComponentType,
   type UiDropdownMenuProps,
-  type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
-  type UiTextProps,
   type UiTooltipProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -113,44 +110,8 @@ export function CatalogDirectory(p: DirectoryProps): ReactElement {
   );
 }
 
-function ServiceFilter({ context, state }: { readonly context: UiComponentContext; readonly state: CatalogState }) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-pressed={state.showingService}
-      data-testid="catalog-service"
-      onClick={state.toggleService}
-    >
-      {t("service-types")}
-    </Button>
-  );
-}
-
 const statusLabel = (value: string) =>
   t(value === "active" ? "status-active" : value === "available" ? "status-available" : "status-all");
-
-function CatalogSummary({
-  context,
-  summary,
-}: {
-  readonly context: UiComponentContext;
-  readonly summary: string;
-}): ReactElement {
-  const Text = context.hasReactComponent?.("ui.text") ? context.component<UiTextProps>("ui.text") : undefined;
-  if (Text)
-    return (
-      <Text size="small" tone="secondary" tabular pushed className="whitespace-nowrap" data-testid="catalog-summary">
-        {summary}
-      </Text>
-    );
-  return (
-    <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
-      {summary}
-    </span>
-  );
-}
 
 function serviceAction(state: CatalogState): UiCollectionActionItem {
   return {
@@ -178,119 +139,6 @@ function StatusDropdown({ context, state }: { readonly context: UiComponentConte
   );
 }
 
-function serviceNode(
-  context: UiComponentContext,
-  state: CatalogState,
-  show: boolean,
-  Actions: UiComponentType<UiCollectionActionsProps> | undefined,
-): ReactElement | null {
-  if (!show) return null;
-  if (Actions) return <Actions actions={[serviceAction(state)]} />;
-  return <ServiceFilter context={context} state={state} />;
-}
-
-function summaryNode(
-  context: UiComponentContext,
-  Message: UiComponentType<UiCollectionMessageProps> | undefined,
-  summary: string,
-): ReactElement {
-  if (!Message) return <CatalogSummary context={context} summary={summary} />;
-  return (
-    <Message
-      kind="count"
-      text={summary}
-      className="ml-auto whitespace-nowrap text-small text-secondary"
-      testId="catalog-summary"
-    />
-  );
-}
-
-function toolbarActions(
-  serviceNode: ReactElement | null,
-  message: ReactElement | undefined,
-  summary: ReactElement | undefined,
-) {
-  return (
-    <>
-      {serviceNode}
-      {message ? null : summary}
-    </>
-  );
-}
-
-function CatalogToolbarLegacy(p: {
-  readonly context: UiComponentContext;
-  readonly state: CatalogState;
-  readonly showServiceFilter: boolean;
-  readonly Actions: UiComponentType<UiCollectionActionsProps> | undefined;
-  readonly summary: string;
-}): ReactElement {
-  const Input = p.context.component<UiInputProps>("ui.input");
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-      <Input
-        type="search"
-        aria-label={t("search-placeholder")}
-        placeholder={t("search-placeholder")}
-        value={p.state.query}
-        className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
-        onChange={(event) => {
-          p.state.setQuery(event.target.value);
-        }}
-      />
-      <StatusDropdown context={p.context} state={p.state} />
-      {serviceNode(p.context, p.state, p.showServiceFilter, p.Actions)}
-      <CatalogSummary context={p.context} summary={p.summary} />
-    </div>
-  );
-}
-
-function CatalogToolsBar(p: {
-  readonly context: UiComponentContext;
-  readonly state: CatalogState;
-  readonly showServiceFilter: boolean;
-  readonly Tools: UiComponentType<UiCollectionToolsProps>;
-  readonly Actions: UiComponentType<UiCollectionActionsProps> | undefined;
-  readonly Message: UiComponentType<UiCollectionMessageProps> | undefined;
-}): ReactElement {
-  const summary = formatAreaCounts(p.state.visible);
-  const service = serviceNode(p.context, p.state, p.showServiceFilter, p.Actions);
-  const messageNode = p.Message ? summaryNode(p.context, p.Message, summary) : undefined;
-  const fallbackSummary = p.Message ? undefined : summaryNode(p.context, undefined, summary);
-  const Tools = p.Tools;
-  return (
-    <Tools
-      search={p.state.query}
-      onSearch={p.state.setQuery}
-      searchLabel={t("search-placeholder")}
-      searchPlaceholder={t("search-placeholder")}
-      inputClassName="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
-      filters={<StatusDropdown context={p.context} state={p.state} />}
-      actions={toolbarActions(service, messageNode, fallbackSummary)}
-      {...(messageNode ? { message: messageNode } : {})}
-    />
-  );
-}
-
-interface ToolParts {
-  readonly Tools: UiComponentType<UiCollectionToolsProps> | undefined;
-  readonly Actions: UiComponentType<UiCollectionActionsProps> | undefined;
-  readonly Message: UiComponentType<UiCollectionMessageProps> | undefined;
-}
-
-function resolveToolParts(context: UiComponentContext): ToolParts {
-  const Tools = context.hasReactComponent?.("ui.collection-tools")
-    ? context.component<UiCollectionToolsProps>("ui.collection-tools")
-    : undefined;
-  const Actions = context.hasReactComponent?.("ui.collection-actions")
-    ? context.component<UiCollectionActionsProps>("ui.collection-actions")
-    : undefined;
-  const Message = context.hasReactComponent?.("ui.collection-message")
-    ? context.component<UiCollectionMessageProps>("ui.collection-message")
-    : undefined;
-  return { Tools, Actions, Message };
-}
-
 export function CatalogToolbar({
   context,
   state,
@@ -300,27 +148,29 @@ export function CatalogToolbar({
   readonly state: CatalogState;
   readonly showServiceFilter: boolean;
 }): ReactElement {
-  const { Tools, Actions, Message } = resolveToolParts(context);
+  const Tools = context.component<UiCollectionToolsProps>("ui.collection-tools");
+  const Actions = context.component<UiCollectionActionsProps>("ui.collection-actions");
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
   const summary = formatAreaCounts(state.visible);
-  if (!Tools) {
-    return (
-      <CatalogToolbarLegacy
-        context={context}
-        state={state}
-        showServiceFilter={showServiceFilter}
-        Actions={Actions}
-        summary={summary}
-      />
-    );
-  }
+  const actions = showServiceFilter ? <Actions actions={[serviceAction(state)]} /> : undefined;
+  const message = (
+    <Message
+      kind="count"
+      text={summary}
+      className="ml-auto whitespace-nowrap text-small text-secondary"
+      testId="catalog-summary"
+    />
+  );
   return (
-    <CatalogToolsBar
-      context={context}
-      state={state}
-      showServiceFilter={showServiceFilter}
-      Tools={Tools}
-      Actions={Actions}
-      Message={Message}
+    <Tools
+      search={state.query}
+      onSearch={state.setQuery}
+      searchLabel={t("search-placeholder")}
+      searchPlaceholder={t("search-placeholder")}
+      inputClassName="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
+      filters={<StatusDropdown context={context} state={state} />}
+      {...(actions ? { actions } : {})}
+      message={message}
     />
   );
 }

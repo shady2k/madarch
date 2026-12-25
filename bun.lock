@@ -237,6 +237,12 @@
         "@madarch/plugin-ui-textarea": "workspace:*",
         "@madarch/plugin-ui-toast": "workspace:*",
         "@madarch/plugin-ui-toggle": "workspace:*",
+        "@madarch/plugin-ui-collection-page": "workspace:*",
+        "@madarch/plugin-ui-entity-page": "workspace:*",
+        "@madarch/plugin-ui-entity-workspace": "workspace:*",
+        "@madarch/plugin-ui-type-definition": "workspace:*",
+        "@madarch/plugin-ui-schema-view": "workspace:*",
+        "@madarch/plugin-ui-type-catalog": "workspace:*",
         "@madarch/plugin-ui-tooltip": "workspace:*",
         "@madarch/plugin-ui-typography": "workspace:*",
         "@madarch/plugin-ui-view-description": "workspace:*",
@@ -2113,6 +2119,54 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/collection-page": {
+      "name": "@madarch/plugin-ui-collection-page",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/entity-page": {
+      "name": "@madarch/plugin-ui-entity-page",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/entity-workspace": {
+      "name": "@madarch/plugin-ui-entity-workspace",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/type-catalog": {
+      "name": "@madarch/plugin-ui-type-catalog",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/schema-view": {
+      "name": "@madarch/plugin-ui-schema-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/type-definition": {
+      "name": "@madarch/plugin-ui-type-definition",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/workspace-navigation": {
       "name": "@madarch/plugin-ui-workspace-navigation",
       "version": "0.1.0",
@@ -2661,6 +2715,12 @@
     "@madarch/plugin-ui-collection-tools": ["@madarch/plugin-ui-collection-tools@workspace:plugins/ui/collection-tools"],
     "@madarch/plugin-ui-collection-view": ["@madarch/plugin-ui-collection-view@workspace:plugins/ui/collection-view"],
     "@madarch/plugin-ui-entity-row": ["@madarch/plugin-ui-entity-row@workspace:plugins/ui/entity-row"],
+    "@madarch/plugin-ui-collection-page": ["@madarch/plugin-ui-collection-page@workspace:plugins/ui/collection-page"],
+    "@madarch/plugin-ui-entity-page": ["@madarch/plugin-ui-entity-page@workspace:plugins/ui/entity-page"],
+    "@madarch/plugin-ui-entity-workspace": ["@madarch/plugin-ui-entity-workspace@workspace:plugins/ui/entity-workspace"],
+    "@madarch/plugin-ui-type-catalog": ["@madarch/plugin-ui-type-catalog@workspace:plugins/ui/type-catalog"],
+    "@madarch/plugin-ui-schema-view": ["@madarch/plugin-ui-schema-view@workspace:plugins/ui/schema-view"],
+    "@madarch/plugin-ui-type-definition": ["@madarch/plugin-ui-type-definition@workspace:plugins/ui/type-definition"],
 
     "@madarch/plugin-ui-component-inspector": ["@madarch/plugin-ui-component-inspector@workspace:plugins/ui/component-inspector"],
     "@madarch/plugin-ui-action-binding": ["@madarch/plugin-ui-action-binding@workspace:plugins/ui/action-binding"],

@@ -101,6 +101,13 @@
       "status": "synced"
     },
     {
+      "plugin": "collection-page",
+      "doopComponentId": "czkiq6dsij",
+      "approvedRevision": "3",
+      "sourcePath": "plugins/ui/collection-page",
+      "status": "synced"
+    },
+    {
       "plugin": "collection-projection",
       "doopComponentId": "cfvfx0w69d",
       "approvedRevision": "3",
@@ -178,10 +185,24 @@
       "status": "synced"
     },
     {
+      "plugin": "entity-page",
+      "doopComponentId": "cr0cuv161j",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/entity-page",
+      "status": "synced"
+    },
+    {
       "plugin": "entity-row",
       "doopComponentId": "cce8bgrlby",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/entity-row",
+      "status": "synced"
+    },
+    {
+      "plugin": "entity-workspace",
+      "doopComponentId": "c3ja6cjxel",
+      "approvedRevision": "2",
+      "sourcePath": "plugins/ui/entity-workspace",
       "status": "synced"
     },
     {
@@ -374,6 +395,13 @@
       "status": "synced"
     },
     {
+      "plugin": "schema-view",
+      "doopComponentId": "c8h81ih3aa",
+      "approvedRevision": "12",
+      "sourcePath": "plugins/ui/schema-view",
+      "status": "synced"
+    },
+    {
       "plugin": "search",
       "doopComponentId": "cc6fss64lx",
       "approvedRevision": "4",
@@ -483,6 +511,20 @@
       "doopComponentId": "cxc8gllqij",
       "approvedRevision": "2",
       "sourcePath": "plugins/ui/toggle",
+      "status": "synced"
+    },
+    {
+      "plugin": "type-catalog",
+      "doopComponentId": "cjhi7ga605",
+      "approvedRevision": "8",
+      "sourcePath": "plugins/ui/type-catalog",
+      "status": "synced"
+    },
+    {
+      "plugin": "type-definition",
+      "doopComponentId": "cfs3czuu7e",
+      "approvedRevision": "1",
+      "sourcePath": "plugins/ui/type-definition",
       "status": "synced"
     },
     {
