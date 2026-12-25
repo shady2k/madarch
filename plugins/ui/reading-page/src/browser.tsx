@@ -49,15 +49,29 @@ function recordTitle(record: UiReadingRecord): string {
   return str(record.title) ?? str(record.label) ?? record.id;
 }
 
+function hasRecordContent(record: UiReadingRecord): boolean {
+  if (str(record.source) !== undefined) return true;
+  if (record.content !== undefined) return true;
+  return Boolean(record.toc && record.toc.length > 0);
+}
+
+function recordContentProps(record: UiReadingRecord, raw: UiReadingPageProps): UiReadingContentProps {
+  return {
+    source: str(record.source) ?? "",
+    format: record.format ?? raw.format ?? "markdown",
+    ...(record.toc ? { toc: record.toc } : {}),
+  };
+}
+
 function recordContent(
   record: UiReadingRecord,
   raw: UiReadingPageProps,
   context: UiReactComponentProps<UiReadingPageProps>["context"],
 ): ReactNode {
-  if (!str(record.source)) return (record.content ?? null) as ReactNode;
+  if (!hasRecordContent(record)) return null;
   const Content = context.component<UiReadingContentProps>("ui.reading-content");
-  const format = record.format ?? raw.format ?? "markdown";
-  return <Content source={record.source ?? ""} format={format} {...(record.toc ? { toc: record.toc } : {})} />;
+  if (str(record.source)) return <Content {...recordContentProps(record, raw)} />;
+  return <Content {...recordContentProps(record, raw)}>{(record.content ?? null) as ReactNode}</Content>;
 }
 
 function RecordDetail({

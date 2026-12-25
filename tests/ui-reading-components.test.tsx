@@ -41,12 +41,15 @@ const stubs: Record<string, Stub> = {
   "ui.navigation": (p) =>
     createElement("button", { "data-nav": "", "data-active": String(Boolean(p.active)) }, p.text as ReactNode),
   "ui.reading-route": () => createElement("div", { "data-route": "" }),
-  "ui.reading-content": (p) =>
-    createElement(
+  "ui.reading-content": (p) => {
+    const toc = (p.toc ?? []) as { id: string; label: string }[];
+    return createElement(
       "div",
       { "data-reading-content": "", "data-source": str(p.source), "data-format": str(p.format) },
       p.children as ReactNode,
-    ),
+      toc.map((item) => createElement("a", { key: item.id, href: `#${item.id}` }, item.label)),
+    );
+  },
   "ui.collection-view": (p) =>
     createElement("div", {
       "data-collection": "",
@@ -159,6 +162,20 @@ test("ReadingContent keeps table of contents alongside supplied children", () =>
   expect(html).toContain("<p>Child body</p>");
   expect(html).toContain("Section One");
   expect(html).toContain('href="#s1"');
+});
+
+test("ReadingPage keeps record table of contents alongside supplied record content", () => {
+  const toc = [{ id: "section-1", label: "Section One" }];
+  const { html, calls } = renderWith(ReadingPage as never, {
+    title: "Guide",
+    records: [{ id: "r1", title: "Record One", content: createElement("p", null, "Record body"), toc }],
+    openRecordId: "r1",
+  });
+  expect(html).toContain('data-open-record="r1"');
+  expect(html).toContain("<p>Record body</p>");
+  expect(html).toContain("Section One");
+  expect(html).toContain('href="#section-1"');
+  expect(calls["ui.reading-content"]?.[0]?.toc).toEqual(toc);
 });
 
 test("CollectionProjection passes rows, fields, routes and selection to CollectionView", () => {
