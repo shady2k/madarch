@@ -32,7 +32,6 @@ function makeContext(
     ["ui.definition-list", "mock-dl"],
     ["ui.evidence-panel", "mock-evidence"],
     ["ui.statement-link", "mock-stmt"],
-    ["ui.page-header", "mock-header"],
     ["ui.alert", "mock-alert"],
     ["ui.card", "mock-card"],
     ["ui.skeleton", "mock-skeleton"],
@@ -40,9 +39,10 @@ function makeContext(
     ["ui.button", "mock-btn"],
     ["ui.badge", "mock-badge"],
   ] as const;
-  const map = new Map<string, { render: UiReactComponent<{ readonly children?: unknown }>; framework: "react" }>(
+  const map = new Map<string, { render: UiReactComponent; framework: "react" }>(
     names.map(([id, cls]) => [id, { render: passthrough(cls), framework: "react" as const }]),
   );
+  map.set("ui.page-header", { render: PageHeaderPlugin, framework: "react" });
   return {
     component: createComponentLookup(map),
     invoke,

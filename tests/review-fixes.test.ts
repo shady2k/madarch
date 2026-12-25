@@ -14,7 +14,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 function plugin(setup: Plugin["setup"]): Plugin {
-  return { manifest: { id: "p", requires: [], provides: [] }, setup };
+  return { manifest: { version: "0.1.0", id: "p", requires: [], provides: [] }, setup };
 }
 void test("stop while recovery waits for start does not run candidate", async () => {
   const entered = deferred(),

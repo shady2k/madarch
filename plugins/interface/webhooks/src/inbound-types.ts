@@ -1,3 +1,4 @@
+import type { Audit } from "@madarch/contract-audit";
 export const INBOUND_WEBHOOK_ACTION = "webhook.inbound.receive" as const;
 
 export interface InboundWebhookAuthorizationRequest {
@@ -31,6 +32,7 @@ export interface InboundWebhookRequest {
 }
 
 export interface VerifiedWebhookEvent {
+  readonly audit: Audit;
   readonly sourceId: string;
   readonly workspaceId: string;
   readonly deliveryId: string;

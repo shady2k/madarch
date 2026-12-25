@@ -32,6 +32,7 @@ export const schema = {
     side: "from",
     target: "repository",
     optional: true,
+    requiredForFill: true,
   },
   relations: {
     out: ["contains", "ownedBy", "code.database-repository"],
