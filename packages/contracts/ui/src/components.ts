@@ -1,4 +1,4 @@
-import type { UiRenderOptions } from "./runtime.ts";
+import type { ReactElement, UiRenderOptions } from "./runtime.ts";
 
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
 
@@ -16,6 +16,8 @@ export interface UiHtmlProps {
   readonly "aria-describedby"?: string;
   readonly "aria-hidden"?: UiAriaBool;
   readonly "aria-expanded"?: UiAriaBool;
+  readonly "aria-checked"?: UiAriaBool;
+  readonly "aria-busy"?: UiAriaBool;
   readonly "aria-pressed"?: UiAriaBool;
   readonly "aria-selected"?: UiAriaBool;
   readonly "aria-controls"?: string;
@@ -39,6 +41,9 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly disabled?: boolean;
   readonly disabledReason?: string;
   readonly fit?: boolean;
+  readonly icon?: string;
+  readonly iconTone?: "default" | "muted";
+  readonly trailing?: unknown;
   readonly children?: unknown;
   readonly onClick?: (event: unknown) => void;
   readonly onAuxClick?: (event: unknown) => void;
@@ -50,9 +55,15 @@ interface UiButtonCommonProps extends UiHtmlProps {
 }
 export type UiButtonProps = UiButtonCommonProps &
   (
-    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement> }
-    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement> }
+    | { readonly href: string; readonly ref?: UiRef<HTMLAnchorElement>; readonly copyValue?: never }
+    | { readonly href?: undefined; readonly ref?: UiRef<HTMLButtonElement>; readonly copyValue?: string }
   );
+
+export interface UiDisclosureProps {
+  readonly label: string;
+  readonly defaultOpen?: boolean;
+  readonly children?: unknown;
+}
 
 export interface UiSkeletonProps {
   readonly label: string;
@@ -86,22 +97,35 @@ export interface UiBadgeProps extends UiHtmlProps {
   readonly ref?: UiRef<HTMLSpanElement>;
 }
 export interface UiInputChangeEvent {
-  readonly target: { readonly value: string };
+  readonly target: { readonly value: string; readonly checked?: boolean };
   readonly currentTarget: { readonly value: string };
 }
 
-export type UiInputType = "text" | "search" | "email" | "password" | "number" | "url" | "tel";
+export type UiInputType =
+  | "text"
+  | "search"
+  | "email"
+  | "password"
+  | "number"
+  | "url"
+  | "tel"
+  | "datetime-local"
+  | "time"
+  | "checkbox";
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;
   readonly name?: string;
   readonly value?: string;
   readonly defaultValue?: string;
+  readonly checked?: boolean;
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
   readonly autoFocus?: boolean;
   readonly autoComplete?: string;
+  readonly min?: number;
+  readonly max?: number;
   readonly shellSearch?: boolean;
   readonly onChange?: (event: UiInputChangeEvent) => void;
   readonly onKeyDown?: (event: { readonly key: string; preventDefault: () => void }) => void;
@@ -119,21 +143,43 @@ export interface UiIconProps {
   readonly "aria-hidden"?: UiAriaBool;
   readonly "data-testid"?: string;
 }
-export type UiSheetSide = "left" | "right";
+export type UiSheetSide = "left";
 
 export interface UiSheetProps {
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly side?: UiSheetSide;
-  readonly variant?: "nav" | "detail";
   readonly title?: string;
-  readonly titleSize?: "body" | "heading";
   readonly closeLabel?: string;
-  readonly showCloseLabel?: boolean;
-  readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly children?: unknown;
+}
+
+export interface UiBreadcrumbItem {
+  readonly label: string;
+  readonly href?: string;
+  readonly path?: readonly string[];
+  readonly onSelect?: () => void;
+}
+
+export interface UiBreadcrumbProps {
+  readonly items: readonly UiBreadcrumbItem[];
+}
+
+export interface UiDialogProps {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly closeLabel?: string;
+  readonly trigger?: ReactElement;
+  readonly children?: unknown;
+  readonly open?: boolean;
+  readonly defaultOpen?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
+  readonly onCloseAutoFocus?: (event: Event) => void;
+  readonly className?: string;
+  readonly showCloseLabel?: boolean;
+  readonly size?: "default" | "wide" | "picker";
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {

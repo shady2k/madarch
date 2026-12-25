@@ -2,11 +2,15 @@ import { useEffect, useState, type ReactElement } from "react";
 import {
   objectHrefForOperation,
   record,
+  staticCollection,
+  text,
+  type UiCollectionViewProps,
   type UiComponentContext,
   type UiInputProps,
   type UiPageHeaderProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
+import { Connections } from "./connections.tsx";
 import { label as tKey, t } from "./messages.ts";
 
 interface SourceSectionConfig {
@@ -97,7 +101,7 @@ type ListProps = {
 };
 
 function SourceList({ context, section, sources, query }: ListProps): ReactElement {
-  const Card = context.component("ui.card");
+  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const Skeleton = context.component("ui.skeleton");
   if (sources === undefined) return <Skeleton label={t("loading")} />;
   if (sources === null) return <p role="status">{t("unavailable")}</p>;
@@ -106,31 +110,30 @@ function SourceList({ context, section, sources, query }: ListProps): ReactEleme
     [title, reference].some((v) => v?.toLowerCase().includes(query)),
   );
   if (!matches.length) return <p role="status">{t("no-match")}</p>;
+  const rows = matches.map(({ id, title, reference }) => ({ id, title, reference: reference ?? "" }));
   return (
-    <div className="grid gap-2">
-      {matches.map(({ id, title, reference }) => {
-        const href = objectHrefForOperation(context.operations, section.operation, id);
-        return <Card key={id} title={title} {...(href ? { href } : {})} meta={reference} />;
-      })}
-    </div>
+    <Collection
+      {...staticCollection({ entityKind: "page", id: section.operation }, rows, [{ key: "title", label: t("title") }])}
+      rowControls={(row) => {
+        const href = objectHrefForOperation(context.operations, section.operation, text(row.id));
+        return { ...(href ? { href } : {}), subtitle: text(row.reference) };
+      }}
+    />
   );
 }
 
 function SourceSection(p: Omit<ListProps, "sources">): ReactElement {
   const sources = useSources(p.context, p.section);
+  const PageHeader = p.context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <>
-      {p.section.labelKey ? (
-        <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
-          {tKey(p.section.labelKey)}
-        </h2>
-      ) : null}
+      {p.section.labelKey && <PageHeader variant="section" title={tKey(p.section.labelKey)} />}
       <SourceList {...p} sources={sources} />
     </>
   );
 }
 
-export default function Sources({ context, props }: UiReactComponentProps): ReactElement {
+function CatalogSources({ context, props }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Input = context.component<UiInputProps>("ui.input");
   const [query, setQuery] = useState("");
@@ -161,6 +164,18 @@ export default function Sources({ context, props }: UiReactComponentProps): Reac
       {enabled.map((section) => (
         <SourceSection key={section.operation} context={context} section={section} query={needle} />
       ))}
+    </section>
+  );
+}
+
+export default function Sources(props: UiReactComponentProps): ReactElement {
+  const { context } = props;
+  if (!context.operations.some(({ name }) => name === "connections.list")) return <CatalogSources {...props} />;
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <section className="grid gap-3">
+      <PageHeader title={t("title")} />
+      <Connections context={context} />
     </section>
   );
 }

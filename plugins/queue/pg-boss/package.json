@@ -12,6 +12,12 @@
     "pg-boss": "12.38.0"
   },
   "madarch": {
-    "id": "pg-boss"
+    "id": "pg-boss",
+    "provides": [
+      {
+        "name": "queue",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

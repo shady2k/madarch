@@ -2,10 +2,18 @@
   "description": "Структура репозитория",
   "field-path": "Путь",
   "menu": "Каталоги",
+  "rel-code.contains:forward": "Содержит",
+  "rel-code.contains:inverse": "Содержится в",
   "rel-code.directory-repository:forward": "Каталог в репозитории",
   "rel-code.directory-repository:inverse": "Входящая: Каталог в репозитории",
   "rel-code.directory.contains:forward": "Каталог содержит",
   "rel-code.directory.contains:inverse": "Входящая: Каталог содержит",
+  "rel-code.module-folder:forward": "Каталог модуля",
+  "rel-code.module-folder:inverse": "Входящая: Каталог модуля",
+  "rel-contains:forward": "Содержит",
+  "rel-contains:inverse": "Входит в",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
   "title": "Каталог"
 }

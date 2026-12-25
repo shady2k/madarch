@@ -9,6 +9,7 @@ export const schema = {
   idPrefix: "repo-",
   summaryField: "url",
   titleField: "name",
+  listColumns: ["name", "url", "default_branch", "tree_snapshot"],
   fields: {
     name: {
       type: "text",
@@ -40,6 +41,7 @@ export const schema = {
       "code.directory-repository",
       "code.database-repository",
       "code.contract-repository",
+      "commit",
     ],
     keyOnly: [
       "code.file-repository",
@@ -52,6 +54,7 @@ export const schema = {
         ["repository", "directory"],
         ["directory", "file", "gitlink"],
       ],
+      "code.contract-repository": [["contract"], ["repository"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

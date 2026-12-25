@@ -8,6 +8,20 @@
   "field-tags": "Tags",
   "field-title": "Title",
   "label": "Diagrams",
+  "rel-blocks:forward": "Blocks",
+  "rel-blocks:inverse": "Blocked by",
+  "rel-decides:forward": "Decides",
+  "rel-decides:inverse": "Decided by",
+  "rel-depends_on:forward": "Depends on",
+  "rel-depends_on:inverse": "Required by",
+  "rel-describes:forward": "Describes",
+  "rel-describes:inverse": "Described by",
+  "rel-implements:forward": "Implements",
+  "rel-implements:inverse": "Implemented by",
   "space": "Entities",
-  "title": "Diagram"
+  "title": "Diagram",
+  "value-archify": "Archify",
+  "value-likec4": "LikeC4",
+  "value-mermaid": "Mermaid",
+  "value-text": "Text"
 }

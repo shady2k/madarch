@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { runUiArchitecture } from "../gates/ui-architecture.ts";
 import { isWarning } from "../gates/scan.ts";
+import { FORM_ACTION_FIXTURES } from "./ui-form-actions.fixtures.ts";
 function runOnFiles(files: Readonly<Record<string, string>>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-arch-"));
   try {
@@ -210,6 +211,7 @@ const PAIRS = [
       "packages/contracts/ui/src/reflect.ts": `export const read = () => Reflect.get(globalThis, "document");\n`,
     },
   },
+  ...FORM_ACTION_FIXTURES,
   {
     name: "contract-window",
     rule: "ui-arch/contract-dom",
