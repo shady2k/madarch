@@ -1,0 +1,10 @@
+fix(events): disambiguate metadata titles and localize pairing events
+
+Use a unique i18next namespace for each metadata title so events and
+operations sharing a plugin no longer reuse the first cached title.
+
+Add Russian titles to auth pairing events, validate en/ru titles on inline
+event declarations in the i18n gate, and fill remaining locale keys needed
+for the i18n gate to pass.
+
+Task: ALX-5542
