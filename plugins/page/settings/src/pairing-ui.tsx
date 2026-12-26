@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
   record,
-  registeredEntityKind,
   staticCollection,
   type UiBadgeProps,
   type UiButtonProps,
@@ -252,7 +251,13 @@ function useRemaining(expiresAt: string | undefined): string {
 }
 
 function operationTypes(context: UiComponentContext): readonly string[] {
-  return [...new Set(context.operations.flatMap((descriptor) => registeredEntityKind(descriptor) ?? []))];
+  return [
+    ...new Set(
+      context.operations.flatMap((descriptor) =>
+        descriptor.registeredEntityKind ? [descriptor.registeredEntityKind] : [],
+      ),
+    ),
+  ];
 }
 
 function commandFor(channel: PairingChannel, origin: string): string {

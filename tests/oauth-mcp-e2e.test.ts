@@ -11,7 +11,7 @@ import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { MemoryStore } from "./oauth-fixture.ts";
+import { createOAuthFixture, MemoryStore } from "./oauth-fixture.ts";
 
 const PRINCIPAL = "11111111-1111-4111-8111-111111111111";
 const VERIFIER = "v".repeat(48);
@@ -145,9 +145,133 @@ test("authorization metadata exposes registered entity kinds", async () => {
   expect(body.types).toEqual(["work.task"]);
   expect(body.actions).toEqual(["read"]);
   expect(body.workspaceId).toBe("ws-a");
-  const bad = await jsonGet(`/oauth/authorize?${authorizeQuery(clientId, "read task")}`);
+  const legacy = await jsonGet(`/oauth/authorize?${authorizeQuery(clientId, "read task")}`);
+  expect(legacy.status).toBe(200);
+  expect(((await legacy.json()) as { types: string[] }).types).toEqual(["work.task"]);
+  const bad = await jsonGet(`/oauth/authorize?${authorizeQuery(clientId, "read unknown")}`);
   expect(bad.status).toBe(400);
   expect(((await bad.json()) as { error: string }).error).toBe("invalid_request");
+});
+const legacyRedirect = "https://ob.example/cb";
+const legacyResource = "https://m.example/mcp";
+type Fixture = ReturnType<typeof createOAuthFixture>;
+async function legacyFixture(): Promise<{ fixture: Fixture; origin: string }> {
+  const fixture = createOAuthFixture({
+    types: () => ["test.task", "test.adr"],
+    aliases: () => ({ task: "test.task", adr: "test.adr" }),
+  });
+  return { fixture, origin: await fixture.start() };
+}
+async function legacyClient(origin: string): Promise<string> {
+  const res = await fetch(`${origin}/oauth/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ client_name: "Legacy", redirect_uris: [legacyRedirect] }),
+  });
+  expect(res.status).toBe(201);
+  return ((await res.json()) as { client_id: string }).client_id;
+}
+function legacyQuery(clientId: string, scope: string): string {
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: legacyRedirect,
+    response_type: "code",
+    code_challenge: CHALLENGE,
+    code_challenge_method: "S256",
+    resource: legacyResource,
+    state: "state-1",
+    scope,
+  });
+  return params.toString();
+}
+async function approveLegacy(fixture: Fixture, origin: string, query: string): Promise<string> {
+  const metadata = await fetch(`${origin}/oauth/authorize?${query}`, { headers: { accept: "application/json" } });
+  expect(metadata.status).toBe(200);
+  expect(((await metadata.json()) as { types: string[] }).types).toEqual(["test.task"]);
+  const loginRes = await fetch(`${origin}/oauth/authorize?${query}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ login_code: await fixture.loginCode() }),
+  });
+  const cookie = loginRes.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const approve = await fetch(`${origin}/oauth/authorize?${query}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json", cookie },
+    body: JSON.stringify({ decision: "approve" }),
+  });
+  const body = (await approve.json()) as { redirect: string };
+  return new URL(body.redirect).searchParams.get("code") ?? "";
+}
+async function seedLegacyRefresh(fixture: Fixture, clientId: string): Promise<string> {
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+  const seedCode = "code.seed";
+  await fixture.store.createOAuthCode(digest(seedCode), {
+    clientId,
+    principalId: PRINCIPAL,
+    workspaceId: "ws-a",
+    resource: legacyResource,
+    redirectUri: legacyRedirect,
+    actions: ["read"],
+    types: ["task"],
+    codeChallenge: CHALLENGE,
+  });
+  const refreshToken = `refresh.${"e".repeat(43)}`;
+  const issued = await fixture.store.exchangeOAuthCode({
+    codeHash: digest(seedCode),
+    clientId,
+    redirectUri: legacyRedirect,
+    resource: legacyResource,
+    codeChallenge: CHALLENGE,
+    accessHash: digest(`oauth.${"d".repeat(43)}`),
+    refreshHash: digest(refreshToken),
+  });
+  expect(issued?.types).toEqual(["task"]);
+  return refreshToken;
+}
+test("translates already-issued short OAuth scopes to registered kinds", async () => {
+  const { fixture, origin } = await legacyFixture();
+  try {
+    const clientId = await legacyClient(origin);
+    const code = await approveLegacy(fixture, origin, legacyQuery(clientId, "read task"));
+    const tokenRes = await fetch(`${origin}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        code,
+        client_id: clientId,
+        redirect_uri: legacyRedirect,
+        resource: legacyResource,
+        code_verifier: VERIFIER,
+      }),
+    });
+    expect(tokenRes.status).toBe(200);
+    expect(((await tokenRes.json()) as { scope: string }).scope).toBe("read test.task");
+  } finally {
+    await fixture.stop();
+  }
+});
+test("refreshes already-issued short OAuth grants to registered kinds", async () => {
+  const { fixture, origin } = await legacyFixture();
+  try {
+    const clientId = await legacyClient(origin);
+    const refreshToken = await seedLegacyRefresh(fixture, clientId);
+    const refreshed = await fetch(`${origin}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: clientId,
+        resource: legacyResource,
+        scope: "read test.task",
+      }),
+    });
+    expect(refreshed.status).toBe(200);
+    expect(((await refreshed.json()) as { scope: string }).scope).toBe("read test.task");
+  } finally {
+    await fixture.stop();
+  }
 });
 test("issues OAuth token accepted by /mcp for workspace task operations", async () => {
   const clientId = await register();

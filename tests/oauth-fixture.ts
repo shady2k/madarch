@@ -130,7 +130,8 @@ export class MemoryStore {
   }
 }
 export function createOAuthFixture(overrides: Partial<OAuthRoute> = {}) {
-  const store = new MemoryStore() as unknown as A.AuthStore;
+  const memory = new MemoryStore();
+  const store = memory as unknown as A.AuthStore;
   const svc = createService(store);
   const route: OAuthRoute = {
     auth: () => svc,
@@ -143,6 +144,7 @@ export function createOAuthFixture(overrides: Partial<OAuthRoute> = {}) {
   let server: ReturnType<typeof Bun.serve> | undefined;
   return {
     svc,
+    store: memory,
     start() {
       server = Bun.serve({
         hostname: "127.0.0.1",

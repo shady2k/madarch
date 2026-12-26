@@ -189,8 +189,8 @@ const rpc = (method: string, params?: object, token: string | null = TOKEN, head
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
 type Result = { result?: { tools?: { name: string }[]; structuredContent?: unknown; isError?: boolean } };
-const invoke = async (name: string, input: unknown = {}) => {
-  const res = await rpc("tools/call", { name: "operations.invoke", arguments: { name, input } });
+const invoke = async (name: string, input: unknown = {}, token: string = TOKEN) => {
+  const res = await rpc("tools/call", { name: "operations.invoke", arguments: { name, input } }, token);
   return { status: res.status, body: (await res.json()) as Result };
 };
 
@@ -254,6 +254,34 @@ test("allows registered entity types by MCP client grant and denies them without
     currentGrant = { ...original, actions: ["read"], types: ["test.task"] };
     expect((await invoke("software-system.list")).body.result?.isError).toBe(true);
     expect((await invoke("repository.list")).body.result?.isError).toBe(true);
+  } finally {
+    currentGrant = original;
+  }
+});
+async function listedOperations(token: string): Promise<string[] | undefined> {
+  const listed = await rpc("tools/call", { name: "operations.list", arguments: {} }, token);
+  const payload = (await listed.json()) as { result?: { structuredContent?: { operations?: string[] } } };
+  return payload.result?.structuredContent?.operations?.sort();
+}
+async function callError(token: string, name: string, input: unknown = {}): Promise<boolean | undefined> {
+  return (await invoke(name, input, token)).body.result?.isError;
+}
+test("keeps already-issued short entity type grants for CLI and OAuth clients", async () => {
+  const original = activeGrant();
+  try {
+    currentGrant = {
+      ...original,
+      actions: ["read"],
+      types: ["task", "adr", "software-system", "repository", "mismatch", "template"],
+    };
+    for (const token of [TOKEN, OAUTH]) {
+      expect(await listedOperations(token)).toEqual(["repository.list", "software-system.list", "task.list"]);
+      expect(await callError(token, "task.list", { id: "one", requestId: "one", patch: {} })).toBeUndefined();
+      for (const name of ["software-system.list", "repository.list"])
+        expect(await callError(token, name)).toBeUndefined();
+      expect(await callError(token, "adr.list")).toBe(true);
+      expect(await callError(token, "mismatch.list")).toBe(true);
+    }
   } finally {
     currentGrant = original;
   }

@@ -36,6 +36,45 @@ type InvokeCtx = {
 };
 const allowedRun = (run: O.RunPrincipal, e: R.CompiledOperation) =>
   e.scope !== "app" && S.canOp(run, e.descriptor.name, e.mode);
+function legacyTypeNames(table: ReadonlyMap<string, R.CompiledOperation>) {
+  const canonical = new Set<string>();
+  const legacy = new Map<string, Set<string>>();
+  for (const { descriptor } of table.values()) {
+    const kind = descriptor.registeredEntityKind;
+    if (!kind) continue;
+    canonical.add(kind);
+    const dot = descriptor.name.indexOf(".");
+    if (dot <= 0) continue;
+    const prefix = descriptor.name.slice(0, dot);
+    const kinds = legacy.get(prefix) ?? new Set<string>();
+    kinds.add(kind);
+    legacy.set(prefix, kinds);
+  }
+  return { canonical, legacy };
+}
+function normalizedTypes(types: readonly string[], table: ReadonlyMap<string, R.CompiledOperation>) {
+  const { canonical, legacy } = legacyTypeNames(table);
+  let changed = false;
+  const normalized = new Set<string>();
+  for (const type of types) {
+    if (type === "*" || canonical.has(type)) normalized.add(type);
+    else {
+      changed = true;
+      for (const kind of legacy.get(type) ?? []) normalized.add(kind);
+    }
+  }
+  return changed ? [...normalized] : undefined;
+}
+function normalizeClientGrant(
+  grant: Readonly<Record<string, unknown>> | null | undefined,
+  table: ReadonlyMap<string, R.CompiledOperation>,
+) {
+  if (!grant || typeof grant !== "object") return grant;
+  const types = grant.types;
+  if (!Array.isArray(types) || !types.every((type): type is string => typeof type === "string")) return grant;
+  const normalized = normalizedTypes(types, table);
+  return normalized ? { ...grant, types: normalized } : grant;
+}
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
@@ -241,7 +280,9 @@ const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operat
   if (!client && !via)
     api.forWeb = (grant) =>
       makeApi(grant ? { ...opt, host: S.clientHost(opt.host, grant, true) } : opt, state, false, "web");
-  if (!client && !via) api.forClient = (grant) => makeApi({ ...opt, host: S.clientHost(opt.host, grant) }, state, true);
+  if (!client && !via)
+    api.forClient = (grant) =>
+      makeApi({ ...opt, host: S.clientHost(opt.host, normalizeClientGrant(grant, state.table)) }, state, true);
   return Object.freeze(api);
 };
 function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {

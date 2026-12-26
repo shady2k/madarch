@@ -8,6 +8,7 @@ export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & 
   schema: OperationSpec["inputSchema"];
 };
 const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/];
+const OP_PREFIX = /^([a-z][a-z0-9-]*)\./;
 export const assertBindingId = (b: OperationBase): void => {
   if (!IDENT_RE.test(b.owner) || !IDENT_RE.test(b.prefix)) throw new Error(`Invalid provider binding: ${b.owner}`);
 };
@@ -58,6 +59,13 @@ const cloneEx = (name: string, value: unknown): unknown => {
 function dispatchOf(s: OperationSpec): unknown {
   return s.dispatch ? cloneEx(s.name, s.dispatch) : undefined;
 }
+function registeredEntityKind(s: OperationSpec): string | undefined {
+  const kind = s.entityKind?.trim();
+  const prefix = OP_PREFIX.exec(s.name)?.[1];
+  if (!kind || !prefix) return undefined;
+  const local = kind.slice(kind.lastIndexOf(".") + 1);
+  return [kind, local, s.entityType?.trim()].includes(prefix) ? kind : undefined;
+}
 function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
   if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
@@ -65,9 +73,11 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   const ex = s.inputExample === undefined ? undefined : cloneEx(s.name, s.inputExample);
   const col = s.collection && s.mode !== "write" ? cloneEx(s.name, s.collection) : undefined;
   const loc = s.locales === undefined ? undefined : cloneEx(s.name, s.locales);
+  const registeredKind = registeredEntityKind(s);
   const optional = {
     entityKind: s.entityKind,
     entityType: s.entityType,
+    registeredEntityKind: registeredKind,
     objectRole: s.objectRole,
     inputDescription: s.inputDescription,
     inputExample: ex,

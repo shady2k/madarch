@@ -183,13 +183,41 @@ void test("client grant allows registered entity operations without exposing non
     assert.ok(!entity.list().includes("template.describe"));
     assert.equal(await entity.invoke("software-system.create", {}), "ok");
     assert.equal(await entity.invoke("repository.create", {}), "ok");
-    const prefixOnly = clientFor(ops, grant({ types: ["software-system", "repository"], actions: ["read"] }));
-    assert.ok(!prefixOnly.list().includes("software-system.list"));
-    assert.ok(!prefixOnly.list().includes("repository.list"));
+    const legacy = clientFor(ops, grant({ types: ["software-system", "repository"], actions: ["read"] }));
+    assert.ok(legacy.list().includes("software-system.list"));
+    assert.ok(legacy.list().includes("repository.list"));
     const wildcard = clientFor(ops, grant({ types: ["*"], actions: ["read"] }));
     assert.ok(wildcard.list().includes("software-system.list"));
     assert.ok(wildcard.list().includes("repository.list"));
     assert.ok(!wildcard.list().includes("template.describe"));
+  });
+  await kernel.stop();
+});
+void test("already-issued short client types keep their original scope without widening", async () => {
+  const kernel = makeKernel(makeHost().host);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const legacy = clientFor(
+      ops,
+      grant({ types: ["task", "adr", "software-system", "repository", "template", "mismatch"], actions: ["read"] }),
+    );
+    assert.deepEqual([...legacy.list()].sort(), [
+      "adr.list",
+      "graph.schema",
+      "graph.search",
+      "graph.show",
+      "graph.text",
+      "repository.list",
+      "software-system.list",
+      "task.get",
+      "task.list",
+      "task.relation.list",
+    ]);
+    for (const name of ["task.list", "adr.list", "software-system.list", "repository.list"])
+      assert.equal(await legacy.invoke(name, {}), "ok");
+    assert.equal(await legacy.invoke("task.relation.list", {}), "ok");
+    for (const name of ["template.describe", "mismatch.list"])
+      await assert.rejects(legacy.invoke(name, {}), /Operation not found/);
   });
   await kernel.stop();
 });

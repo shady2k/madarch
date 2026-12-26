@@ -110,6 +110,8 @@ interface OperationMetadata {
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly entityType?: string;
+  /** Canonical entity kind when the operation prefix matches its registered entity metadata. */
+  readonly registeredEntityKind?: string;
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
   readonly locales?: OperationLocales;

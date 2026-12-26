@@ -12,7 +12,6 @@ import {
   type OperationContext,
   type Operations,
 } from "../packages/contracts/operations/src/index.ts";
-import { registeredEntityKind } from "../packages/contracts/ui/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -144,7 +143,23 @@ void test("product-management template creates clean workspace with all 41 produ
   }
 });
 function pairingTypes(ops: Operations): readonly string[] {
-  return [...new Set((ops.describeAll?.() ?? []).flatMap((descriptor) => registeredEntityKind(descriptor) ?? []))];
+  return [
+    ...new Set(
+      (ops.describeAll?.() ?? []).flatMap((descriptor) =>
+        descriptor.registeredEntityKind ? [descriptor.registeredEntityKind] : [],
+      ),
+    ),
+  ];
+}
+function legacyPairingTypes(ops: Operations): readonly string[] {
+  return [
+    ...new Set(
+      (ops.describeAll?.() ?? []).flatMap((descriptor) => {
+        const prefix = descriptor.name.slice(0, descriptor.name.indexOf("."));
+        return descriptor.registeredEntityKind && prefix ? [prefix] : [];
+      }),
+    ),
+  ];
 }
 function pairedClient(ops: Operations, types: readonly string[]): Operations {
   const client = ops.forClient?.({
@@ -168,6 +183,8 @@ async function verifyPairedKeyEdgeFlow(ops: Operations) {
   assert.ok(types.includes("doc.use-case") && types.includes("c4.software-system"));
   assert.ok(!types.includes("use-case") && !types.includes("software-system"));
   const client = pairedClient(ops, types);
+  const legacy = pairedClient(ops, legacyPairingTypes(ops));
+  assert.deepEqual([...legacy.list()].sort(), [...client.list()].sort());
   for (const name of ["glossary-term.list", "api-operation.list", "data-query.list", "state-event.list"]) {
     assert.ok(client.list().includes(name), `missing namespaced entity operation ${name}`);
   }
@@ -175,20 +192,22 @@ async function verifyPairedKeyEdgeFlow(ops: Operations) {
   assert.ok(owners.includes("software-system"));
   for (const target of owners)
     assert.ok(client.list().includes(`${target}.list`), `missing keyEdge owner operation ${target}.list`);
-  const system = (await client.invoke("software-system.create", { requestId: "system-1", name: "Booking" })) as {
-    outcome: string;
-    value: { entity: { id: string } };
-  };
-  assert.equal(system.outcome, "committed");
-  const useCase = (await client.invoke("use-case.create", {
-    requestId: "usecase-1",
-    identifier: "UC-1",
-    name: "Book a flight",
-    goal: "Reserve a seat",
-    participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
-    ownerId: system.value.entity.id,
-  })) as { outcome: string; value: { entity: { id: string } } };
-  assert.equal(useCase.outcome, "committed");
+  for (const [index, paired] of [client, legacy].entries()) {
+    const system = (await paired.invoke("software-system.create", {
+      requestId: `system-${String(index)}`,
+      name: `Booking ${String(index)}`,
+    })) as { outcome: string; value: { entity: { id: string } } };
+    assert.equal(system.outcome, "committed");
+    const useCase = (await paired.invoke("use-case.create", {
+      requestId: `usecase-${String(index)}`,
+      identifier: `UC-${String(index)}`,
+      name: "Book a flight",
+      goal: "Reserve a seat",
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+      ownerId: system.value.entity.id,
+    })) as { outcome: string; value: { entity: { id: string } } };
+    assert.equal(useCase.outcome, "committed");
+  }
 }
 void test("paired client gets every active entity type and required keyEdge owner operations", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
