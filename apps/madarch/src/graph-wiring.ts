@@ -94,12 +94,13 @@ function legacyGraphOwners() {
   return new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]);
 }
 
-const buildWorkspaceEntityWiring = () =>
-  mergeEntityWiring(
-    buildEntityWiring(resolveScope, "product-management"),
-    buildEntityWiring(resolveScope, "dev-workspace"),
+function buildWorkspaceEntityWiring(start: ReturnType<typeof buildStartWiring>) {
+  const idPrefixes = (ctx: { readonly workspaceId: string }) => start.workspace.idPrefixes(ctx.workspaceId);
+  return mergeEntityWiring(
+    buildEntityWiring(resolveScope, "product-management", undefined, undefined, idPrefixes),
+    buildEntityWiring(resolveScope, "dev-workspace", undefined, undefined, idPrefixes),
   );
-
+}
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -109,7 +110,7 @@ function buildGraphWiring(
   isEventRegistered?: (topic: string) => boolean,
   live = false,
 ) {
-  const entities = buildWorkspaceEntityWiring();
+  const entities = buildWorkspaceEntityWiring(start);
   const fillProgress = new Map<string, (event: unknown) => Promise<void>>();
   const fill = buildFillWiring(
     process.env,
