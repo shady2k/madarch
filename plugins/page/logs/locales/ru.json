@@ -116,5 +116,6 @@
   "result-write": "Запись",
   "result-revoked": "Отозвано",
   "result-started": "Запущено",
+  "operation-historical": "Историческая операция ({{operation}})",
   "close-dialog": "Закрыть"
 }

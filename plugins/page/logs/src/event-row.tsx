@@ -59,7 +59,11 @@ const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);
-  return metadataTitle(`operation.${opName}`, opName, op?.locales);
+  if (!op) {
+    missingLabel(`operation.${opName}`, opName, "title");
+    return t("operation-historical", { operation: opName });
+  }
+  return metadataTitle(`operation.${opName}`, opName, op.locales);
 }
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");

@@ -393,25 +393,25 @@ void test("EventsView reflects server total in header badge and view-count", asy
   }
 });
 
-void test("EventsView reports missing translation when receipt operation is absent from catalog", async () => {
-  const prior = localization();
-  const errors: string[] = [];
-  const origError = console.error;
-  console.error = (...args: unknown[]) => {
-    errors.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
-  };
+const ORPHAN_RECEIPT = {
+  seq: 9,
+  id: "receipt-orphan",
+  topic: "operation.receipt",
+  summary: "removed.op (committed)",
+  occurredAt: "2026-12-26T10:00:00Z",
+  payload: { operation: "removed.op", mode: "write", outcome: "committed" },
+};
+
+void test("EventsView reports missing translation and shows historical title for removed operation receipt", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  const [errors, origError] = [[] as string[], console.error];
+  console.error = (...args: unknown[]) =>
+    void errors.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
   try {
+    localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
-    const orphan = {
-      seq: 9,
-      id: "receipt-orphan",
-      topic: "operation.receipt",
-      summary: "removed.op (committed)",
-      occurredAt: "2026-12-26T10:00:00Z",
-      payload: { operation: "removed.op", mode: "write", outcome: "committed" },
-    };
     const el = await mountEvents((name) =>
-      name === "events.catalog" ? Promise.resolve({ items: CATALOG }) : Promise.resolve({ items: [orphan] }),
+      name === "events.catalog" ? Promise.resolve({ items: CATALOG }) : Promise.resolve({ items: [ORPHAN_RECEIPT] }),
     );
     try {
       await flush();
@@ -419,6 +419,9 @@ void test("EventsView reports missing translation when receipt operation is abse
         errors.some((e) => e.includes("Missing presentation translation") && e.includes("removed.op")),
         `expected missing translation diagnostic for removed.op, got: ${JSON.stringify(errors)}`,
       );
+      const rowText = el.querySelector('[data-testid="event-row"] td:nth-child(2)')?.textContent ?? "";
+      assert.equal(rowText, "Историческая операция (removed.op)");
+      assert.ok(!rowText.includes("Название недоступно"));
     } finally {
       el.remove();
     }
@@ -426,5 +429,8 @@ void test("EventsView reports missing translation when receipt operation is abse
     console.error = origError;
     document.body.innerHTML = "";
     installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
   }
 });

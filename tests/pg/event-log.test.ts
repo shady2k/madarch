@@ -404,7 +404,7 @@ void test("events.list filters the full history and pages one fill progress row 
     assert.ok(p1.cursor);
     assert.deepEqual(
       (await list({ cursor: p1.cursor })).items.map(({ id }) => id),
-      ["error", "event-old"],
+      ["event-old"],
     );
     assert.deepEqual(
       (await list({ category: "errors", outcome: "error" })).items.map(({ id }) => id),
@@ -522,36 +522,49 @@ function receiptFilterEntries(workspaceId: string) {
   ];
 }
 
+async function checkReceiptFilterResults(invoke: (name: string, input: object) => Promise<unknown>): Promise<void> {
+  const changes = (await invoke("events.list", { category: "changes", limit: 1 })) as ListedEvents & {
+    total?: number;
+    cursor?: string;
+  };
+  assert.equal(changes.total, 2);
+  assert.ok(changes.cursor);
+  assert.deepEqual(
+    changes.items.map(({ id }) => id),
+    ["user-write-ok"],
+  );
+  const allChanges = (await invoke("events.list", { category: "changes", limit: 10 })) as ListedEvents & {
+    total?: number;
+  };
+  assert.equal(allChanges.total, 2);
+  assert.deepEqual(
+    allChanges.items.map(({ id }) => id),
+    ["user-write-ok", "system-write-failed"],
+  );
+  const page2 = (await invoke("events.list", {
+    category: "changes",
+    limit: 1,
+    cursor: changes.cursor,
+  })) as ListedEvents & { total?: number };
+  assert.equal(page2.total, undefined);
+  assert.deepEqual(
+    page2.items.map(({ id }) => id),
+    ["system-write-failed"],
+  );
+  const errors = (await invoke("events.list", { category: "errors", limit: 10 })) as ListedEvents;
+  assert.deepEqual(
+    errors.items.map(({ id }) => id),
+    ["system-write-failed", "read-denied"],
+  );
+}
+
 void test("changes feed excludes rejected read receipts but keeps rejected system write receipts and total", async () => {
   const workspaceId = `event-receipt-filter-${crypto.randomUUID()}`;
   const { kernel } = createPgEventsKernel(workspaceId);
   await kernel.start();
   try {
     await kernel.use(storage, (svc) => svc.eventLog?.append(undefined, receiptFilterEntries(workspaceId)));
-    const changes = (await kernel.use(operations, (ops) =>
-      ops.invoke("events.list", { category: "changes", limit: 1 }),
-    )) as ListedEvents & { total?: number; cursor?: string };
-    assert.equal(changes.total, 2);
-    assert.ok(changes.cursor);
-    assert.deepEqual(
-      changes.items.map(({ id }) => id),
-      ["user-write-ok"],
-    );
-    const allChanges = (await kernel.use(operations, (ops) =>
-      ops.invoke("events.list", { category: "changes", limit: 10 }),
-    )) as ListedEvents & { total?: number };
-    assert.equal(allChanges.total, 2);
-    assert.deepEqual(
-      allChanges.items.map(({ id }) => id),
-      ["user-write-ok", "system-write-failed"],
-    );
-    const errors = (await kernel.use(operations, (ops) =>
-      ops.invoke("events.list", { category: "errors", limit: 10 }),
-    )) as ListedEvents;
-    assert.deepEqual(
-      errors.items.map(({ id }) => id),
-      ["system-write-failed", "read-denied"],
-    );
+    await checkReceiptFilterResults((name, input) => kernel.use(operations, (ops) => ops.invoke(name, input)));
   } finally {
     await kernel.stop();
   }

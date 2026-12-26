@@ -116,5 +116,6 @@
   "result-write": "Write",
   "result-revoked": "Revoked",
   "result-started": "Started",
+  "operation-historical": "Historical operation ({{operation}})",
   "close-dialog": "Close"
 }
