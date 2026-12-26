@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
+import { eventLog, eventLogAppended } from "../../packages/contracts/event-log/src/index.ts";
 import { operationReceipts } from "../../packages/contracts/operation-receipt/src/index.ts";
-import { queue } from "../../packages/contracts/queue/src/index.ts";
+import { platformEvents, queue } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import type { Disposable, Plugin, PluginContext, ServiceToken } from "../../packages/plugin-api/src/index.ts";
@@ -91,7 +91,9 @@ async function withLiveService<T>(
     applicationName: appName,
     ...(enableEventLog ? { eventLog: true } : {}),
   });
-  const grants = enableEventLog ? { postgres: { read: [], provide: [storage, eventLog] } } : PG_GRANTS;
+  const grants = enableEventLog
+    ? { postgres: { read: [platformEvents], provide: [storage, { ...eventLog, extensions: [eventLogAppended] }] } }
+    : PG_GRANTS;
   const pgKernel = createKernel({ plugins: [pg], grants });
   try {
     await pgKernel.start();

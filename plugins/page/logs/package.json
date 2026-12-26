@@ -10,7 +10,8 @@
     "@madarch/contract-audit": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "@madarch/contract-event-log": "workspace:*"
   },
   "madarch": {
     "id": "page.logs"

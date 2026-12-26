@@ -1,4 +1,5 @@
-import { eventLog } from "@madarch/contract-event-log";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
+import { platformEvents } from "@madarch/contract-queue";
 import { Pool } from "pg";
 import { storage } from "@madarch/contract-storage";
 import { contractReference, type Plugin, type PluginContext } from "@madarch/plugin-api";
@@ -36,7 +37,11 @@ export function createPostgres(config: PostgresConfig): Plugin {
       version: "0.1.0",
       id: "postgres",
       requires: [],
-      provides: [storage, ...(config.eventLog ? [eventLog] : [])],
+      ...(config.eventLog ? { optional: [platformEvents] } : {}),
+      provides: [
+        storage,
+        ...(config.eventLog ? [{ ...eventLog, extensions: [eventLogAppended] }] : []),
+      ],
     },
     async setup(ctx: PluginContext): Promise<void> {
       const pool = createPool(config);
@@ -47,7 +52,27 @@ export function createPostgres(config: PostgresConfig): Plugin {
         await pool.end();
       };
       ctx.effect(() => closePool);
-      const svc = createStorage(pool, config.connectionString);
+      const events = config.eventLog ? ctx.get(platformEvents) : undefined;
+      const svc = createStorage(
+        pool,
+        config.connectionString,
+        events
+          ? {
+              onEventAppend: async (handle, entries) => {
+                const workspaces = new Set(entries.map((entry) => entry.workspaceId));
+                for (const workspaceId of workspaces) {
+                  await events.stage(handle, {
+                    id: `${eventLogAppended.id}:${workspaceId}:${crypto.randomUUID()}`,
+                    topic: eventLogAppended.id,
+                    version: eventLogAppended.eventVersion,
+                    workspaceId,
+                    payload: {},
+                  });
+                }
+              },
+            }
+          : undefined,
+      );
       try {
         await pool.query("SELECT 1");
         const log = svc.eventLog;

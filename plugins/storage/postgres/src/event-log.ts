@@ -154,17 +154,25 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
   ];
 }
 type TxSvc = Pick<Storage, "transaction">;
+type AppendNotify = (handle: symbol, entries: readonly EvIn[]) => Promise<void>;
 export const createEventLog = (
   svc: TxSvc,
   resolve: (handle: symbol) => StorageTransaction,
   initialize: () => Promise<void>,
+  notify?: AppendNotify,
 ): EventLog => ({
   initialize,
   async append(handle, es, sig) {
-    const tx = handle === undefined ? undefined : resolve(handle);
     if (!es.length) return;
-    if (tx) return void (await tx.query(INS, batch(es)));
-    const r = await svc.transaction(sig ?? new AbortController().signal, (t) => t.query(INS, batch(es)));
+    if (handle !== undefined) {
+      await resolve(handle).query(INS, batch(es));
+      if (notify) await notify(handle, es);
+      return;
+    }
+    const r = await svc.transaction(sig ?? new AbortController().signal, async (t, h) => {
+      await t.query(INS, batch(es));
+      if (notify) await notify(h, es);
+    });
     if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event append failed");
   },
   async list(q, sig) {

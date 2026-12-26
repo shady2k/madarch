@@ -22,5 +22,10 @@
   "load-more": "Load more",
   "reset-filters": "Reset filters",
   "no-grouping": "No grouping",
-  "view-settings": "View settings"
+  "view-settings": "View settings",
+  "live-stream-label": "Live updates",
+  "live-live": "Live",
+  "live-paused": "Paused",
+  "live-buffer-message": "new",
+  "live-buffer-action": "Show and go live"
 }

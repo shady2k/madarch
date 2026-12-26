@@ -140,7 +140,7 @@ const PAGE_SPECS = (ui: string, cob: string, co: string, react: { react: string 
   [
     ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
     ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
-    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", `${ui},packages/contracts/audit`, react],
+    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", `${ui},packages/contracts/audit,packages/contracts/event-log`, react],
     ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", `${ui},${co}`, react],
     ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
   ] as const;

@@ -34,3 +34,15 @@ export function localizedEvent(
   );
   return Object.freeze({ slot: "event", id, description: locales.en?.description ?? "", locales, triggerable });
 }
+
+export const eventLogAppended = {
+  slot: "event",
+  id: "event.log.appended",
+  eventVersion: "1.0.0",
+  description: "A new entry was appended to the event log",
+  triggerable: false,
+  locales: {
+    en: { title: "Event log updated", description: "A new entry was appended to the event log" },
+    ru: { title: "Журнал событий обновлён", description: "В журнал событий добавлена новая запись" },
+  },
+} as const;

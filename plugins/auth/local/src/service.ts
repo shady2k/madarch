@@ -16,6 +16,47 @@ const pairCode = () => {
   );
   return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
 };
+async function inspectRejected(
+  store: AuthStore,
+  raw: string,
+  audience: string,
+  signal: AbortSignal,
+) {
+  try {
+    if (audience !== "client") return undefined;
+    if (matches(raw, "client") && store.inspectToken) {
+      const row = await store.inspectToken(hash(raw), signal);
+      if (!row) return undefined;
+      const expired = Date.parse(row.expiresAt) <= Date.now();
+      if (!row.revokedAt && !expired) return undefined;
+      return {
+        reason: row.revokedAt ? ("revoked" as const) : ("expired" as const),
+        workspaceId: row.workspaceId,
+        clientId: row.id,
+        clientName: row.name,
+        channel: row.adapter === "mcp" ? ("mcp" as const) : ("cli" as const),
+        expiresAt: row.expiresAt,
+      };
+    }
+    if (matches(raw, "oauth") && store.inspectAccessToken) {
+      const row = await store.inspectAccessToken(hash(raw), signal);
+      if (!row) return undefined;
+      const expired = Date.parse(row.expiresAt) <= Date.now();
+      if (!row.revoked && !expired) return undefined;
+      return {
+        reason: row.revoked ? ("revoked" as const) : ("expired" as const),
+        workspaceId: row.workspaceId,
+        clientId: row.clientId,
+        clientName: row.clientName,
+        channel: "mcp" as const,
+        expiresAt: row.expiresAt,
+      };
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
 async function authenticate(store: AuthStore, raw: string, audience: string, signal: AbortSignal) {
   try {
     if (audience === "browser") return await browserGrant(store, raw, signal);
@@ -46,9 +87,10 @@ const validClient = (g: AuthGrant | undefined) =>
   (g.resource === undefined || validResource(g.resource));
 function sessions(
   s: AuthStore,
-): Pick<Auth, "authenticate" | "createLoginCode" | "openLocalSession" | "login" | "logout"> {
+): Pick<Auth, "authenticate" | "inspectRejected" | "createLoginCode" | "openLocalSession" | "login" | "logout"> {
   return {
     authenticate: (...args) => authenticate(s, ...args),
+    inspectRejected: (...args) => inspectRejected(s, ...args),
     async createLoginCode(sig) {
       const raw = secret("login");
       await s.createLoginCode(hash(raw), sig);

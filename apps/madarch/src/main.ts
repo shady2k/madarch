@@ -3,9 +3,16 @@ import { platformEvents } from "@madarch/contract-queue";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
-import { eventLog } from "@madarch/contract-event-log";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
 import { mcp } from "@madarch/contract-mcp";
-import { auth, authStore, pairingRequested, pairingResolved, tokensChanged } from "@madarch/contract-auth";
+import {
+  auth,
+  authStore,
+  pairingRequested,
+  pairingResolved,
+  tokenRejected,
+  tokensChanged,
+} from "@madarch/contract-auth";
 import { operations, type Operations } from "@madarch/contract-operations";
 import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
@@ -73,10 +80,10 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
 }
 const postgresGrants = (live: boolean) => ({
-  postgres: { read: [], provide: [storageGrant, eventLog] },
+  postgres: { read: [platformEvents], provide: [storageGrant, { ...eventLog, extensions: [eventLogAppended] }] },
   "auth-storage-postgres": {
     read: [...(live ? [platformEvents] : []), storageGrant],
-    provide: [live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged] } : authStore],
+    provide: [live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected] } : authStore],
   },
   "auth-local": { read: [authStore], provide: [auth, authOperations] },
 });

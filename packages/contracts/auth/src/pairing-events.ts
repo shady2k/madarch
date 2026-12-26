@@ -32,3 +32,21 @@ export const tokensChanged = event(
   "Токены доступа изменены",
   tokensSchema,
 );
+
+export const tokenRejected = {
+  slot: "event",
+  id: "auth.token.rejected",
+  eventVersion: "1.0.0",
+  description: "Access token was rejected because it is revoked or expired",
+  triggerable: false,
+  locales: {
+    en: {
+      title: "Access token rejected",
+      description: "Access token was rejected because it is revoked or expired",
+    },
+    ru: {
+      title: "Токен доступа отклонён",
+      description: "Токен доступа отклонён, потому что отозван или истёк",
+    },
+  },
+} as const;

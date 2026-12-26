@@ -84,3 +84,6 @@ export const PAIR_SNAPSHOT_DDL = `ALTER TABLE auth_pairing_requests ADD COLUMN r
 export const PAIR_PENDING = `SELECT request_code, adapter, expires_at FROM auth_pairing_requests
   WHERE workspace_id = $1 AND request_code IS NOT NULL AND decision IS NULL AND expires_at > clock_timestamp()
   ORDER BY expires_at DESC, request_code LIMIT 1`;
+
+export const INSPECT_TOKEN = `SELECT id, name, workspace_id, adapter, revoked_at, expires_at
+  FROM auth_delegated_tokens WHERE secret_hash = $1`;

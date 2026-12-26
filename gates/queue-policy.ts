@@ -44,7 +44,7 @@ const storageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }
     [
       "packages/contracts/event-log",
       "@madarch/contract-event-log",
-      "eventLog,EventLogEntry,localizedEvent",
+      "eventLog,EventLogEntry,eventLogAppended,localizedEvent",
       `${API},${CA}`,
       {},
       TO,
@@ -53,7 +53,7 @@ const storageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }
       "plugins/storage/postgres",
       "@madarch/plugin-postgres",
       "createPostgres,storageGrant",
-      `${API},${CS},packages/contracts/event-log,${CA}`,
+      `${API},${CS},packages/contracts/event-log,${CQ},${CA}`,
       { pg: "8.23.1" },
     ],
     [

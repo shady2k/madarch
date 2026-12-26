@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { isEventItem, type EventItem } from "./event-row.tsx";
 import { matchIds, searchGraphIds } from "./names.ts";
+import { useLiveFeed } from "./live-feed.ts";
 
 export type EventFilters = Readonly<Record<string, string>>;
 const DEFAULT_FILTERS = { category: "changes" };
@@ -17,8 +18,9 @@ function mergePage(prev: State, raw: unknown, cursor?: string): State {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
   const bySeq = new Map((cursor ? prev.items : []).map((i) => [BigInt(i.seq), i]));
   for (const item of next) if (!bySeq.has(BigInt(item.seq))) bySeq.set(BigInt(item.seq), item);
+  const items = [...bySeq.values()].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
   return {
-    items: [...bySeq.values()],
+    items,
     ...(typeof nextCursor === "string" && nextCursor !== cursor ? { cursor: nextCursor } : {}),
     status: "ready",
   };
@@ -109,6 +111,24 @@ function useFeedRequest(
     },
     [ctx, enabled, limit, namesRef, op, query, filters],
   );
+  const refresh = useCallback(async () => {
+    if (!enabled || busy.current) return null;
+    const [id, nextCtrl] = [++reqId.current, new AbortController()];
+    ctrl.current = nextCtrl;
+    busy.current = true;
+    const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
+    const scoped = { ...ctx, signal };
+    const searches = await findAliases(scoped, namesRef.current, query);
+    if (signal.aborted) return null;
+    aliases.current = searches;
+    const raw = await fetchFeed(scoped, { op, limit, filters, q: query, cur: undefined }, searches);
+    if (!isCurrent(reqId.current, id, signal)) return null;
+    busy.current = false;
+    return raw;
+  }, [ctx, enabled, limit, namesRef, op, query, filters]);
+  const apply = useCallback((raw: unknown) => {
+    if (raw) setState((p) => mergePage(p, raw));
+  }, []);
   useEffect(() => {
     void load();
     return () => {
@@ -116,8 +136,9 @@ function useFeedRequest(
       busy.current = false;
     };
   }, [load]);
-  return { state, load };
+  return { state, load, refresh, apply };
 }
+export type FeedRequest = ReturnType<typeof useFeedRequest>;
 
 export function useEventFeed(ctx: UiComponentContext, cfg: FeedCfg, namesRef: { current: Names }, runId?: string) {
   const [query, setQuery] = useState("");
@@ -125,10 +146,12 @@ export function useEventFeed(ctx: UiComponentContext, cfg: FeedCfg, namesRef: { 
   const filtered =
     Boolean(query.trim()) ||
     Object.entries(filters).some(([key, value]) => (key === "category" ? value !== "changes" : Boolean(value.trim())));
-  const { state, load } = useFeedRequest(ctx, cfg, namesRef, { query, filters });
+  const request = useFeedRequest(ctx, cfg, namesRef, { query, filters });
+  const live = useLiveFeed(ctx, cfg.enabled, request, query, filters);
+  const { state } = request;
   const reset = () => {
     setQuery("");
     setFilters(runId ? { ...DEFAULT_FILTERS, runId } : DEFAULT_FILTERS);
   };
-  return { query, filters, setQuery, setFilters, state, load, reset, filtered };
+  return { query, filters, setQuery, setFilters, state, load: live.load, reset, filtered, live };
 }

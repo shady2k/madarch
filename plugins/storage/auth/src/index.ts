@@ -4,6 +4,7 @@ import {
   pairingRequested,
   pairingResolved,
   tokensChanged,
+  tokenRejected,
   type AuthGrant,
   type AuthStore,
   type Delegation,
@@ -13,6 +14,7 @@ import type { Plugin } from "@madarch/plugin-api";
 import { createOAuthStore } from "./oauth.ts";
 import { OAUTH_DDL } from "./oauth-statements.ts";
 import * as SQL from "./statements.ts";
+import { INSPECT_ACCESS } from "./oauth-statements.ts";
 
 type Row = Readonly<Record<string, unknown>>;
 const date = (v: unknown) => (v as Date).toISOString();
@@ -183,6 +185,33 @@ function store(db: Storage, events?: PlatformEvents): AuthStore {
     },
     findSession: async (key, s) => grant((await run(s, undefined, SQL.SESSION, key))[0]),
     findToken: async (key, s) => grant((await run(s, undefined, SQL.CLIENT, key))[0]),
+    inspectToken: async (key, s) => {
+      const row = (await run(s, undefined, SQL.INSPECT_TOKEN, key))[0];
+      if (!row || typeof row.id !== "string") return undefined;
+      const adapter = adapterOf(row.adapter);
+      return {
+        id: String(row.id),
+        workspaceId: String(row.workspace_id),
+        name: String(row.name),
+        ...(adapter === undefined ? {} : { adapter }),
+        revokedAt: optionalDate(row.revoked_at),
+        expiresAt: date(row.expires_at),
+      };
+    },
+    inspectAccessToken: async (key, s) => {
+      const row = (
+        await run(s, undefined, INSPECT_ACCESS, key)
+      )[0];
+      if (!row || typeof row.grant_id !== "string") return undefined;
+      return {
+        grantId: String(row.grant_id),
+        workspaceId: String(row.workspace_id),
+        clientId: String(row.client_id),
+        clientName: String(row.client_name),
+        revoked: row.revoked_at !== null || row.grant_revoked_at !== null,
+        expiresAt: date(row.expires_at),
+      };
+    },
     async issueToken(key, d, s) {
       const issued = id(
         (await run(s, publishChange(publish, tokensChanged, d.workspaceId, {}), SQL.ISSUE, key, ...bind(d)))[0],
@@ -213,7 +242,9 @@ export function createPostgresAuthStorage(live = false): Plugin {
       version: "0.1.0",
       id: "auth-storage-postgres",
       requires: live ? [storage, platformEvents] : [storage],
-      provides: [live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged] } : authStore],
+      provides: [
+        live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected] } : authStore,
+      ],
     },
     async setup(ctx) {
       const db = ctx.get(storage);
