@@ -12,6 +12,9 @@ import {
 import type { OperationReceipt, ReceiptSink } from "../packages/contracts/operation-receipt/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { schemaKey } from "../plugins/platform/contract-validator/src/schema-key.ts";
+import { MAX_RAW_ERRORS } from "../plugins/platform/contract-validator/src/validation.ts";
+import { validators } from "../vendor/contract-validator/generated.mjs";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
 import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
@@ -77,6 +80,13 @@ void test("validation bounds diagnostics on wide objects with thousands of unkno
   assert.ok(issues && issues.length > 0 && issues.length <= 20);
   assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
   assert.doesNotMatch(JSON.stringify(issues), /tok_key_/);
+  const rawValidator = validators.get(schemaKey(createUseCase)) as
+    | (((value: unknown) => boolean) & { errors?: readonly unknown[] | null })
+    | undefined;
+  assert.ok(rawValidator);
+  assert.equal(rawValidator(wide), false);
+  assert.ok(Array.isArray(rawValidator.errors));
+  assert.ok(rawValidator.errors.length <= MAX_RAW_ERRORS);
 });
 
 void test("validation rejects getters and non-JSON values without invoking getters", () => {

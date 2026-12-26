@@ -27,7 +27,7 @@ type IssueBuilder = (context: IssueContext, keyword: string, params: IssueParams
 type Copy = { readonly message: string; readonly fix: string };
 
 const MAX_ISSUES = 20;
-const MAX_RAW_ERRORS = 200;
+export const MAX_RAW_ERRORS = 200;
 const MAX_SEGMENT_LENGTH = 64;
 const MAX_TEXT_LENGTH = 240;
 const MAX_SCHEMA_DEPTH = 32;
