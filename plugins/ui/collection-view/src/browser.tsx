@@ -1,3 +1,4 @@
+import { localization } from "@madarch/contract-i18n";
 import { useState, type ReactElement, type ReactNode } from "react";
 import {
   type QuerySort,
@@ -267,7 +268,12 @@ export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
-  const raw = (props ?? context.props) as UiCollectionViewProps;
+  const input = (props ?? context.props) as UiCollectionViewProps;
+  const language = localization()?.language().split("-")[0] ?? "en";
+  const raw = {
+    ...input,
+    fields: input.fields.map((field) => ({ ...field, label: field.labels?.[language] ?? field.label })),
+  };
   const s = useCollectionUiState(raw);
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (

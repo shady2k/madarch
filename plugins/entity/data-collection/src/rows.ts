@@ -56,7 +56,12 @@ function buildFields(desc: OperationDescriptor, rows: readonly Row[]): RowFieldM
   if (col?.fieldKeys)
     return col.fieldKeys.flatMap((key) => {
       const label = labels[`field-${key}`] ?? fieldMap[key];
-      return label ? [{ key, label, format: "text", sortable: true }] : [];
+      if (!label) return [];
+      const localized = Object.entries(col.locales ?? {}).flatMap(([lang, messages]) => {
+        const value = messages[`field-${key}`];
+        return value ? [[lang, value]] : [];
+      });
+      return [{ key, label, labels: Object.fromEntries(localized), format: "text", sortable: true }];
     });
   return [...new Set([...baseCols, ...Object.keys(fieldMap), ...rowKeys])]
     .filter((k) => k !== "entityType")
