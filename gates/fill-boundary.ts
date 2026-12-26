@@ -6,13 +6,14 @@ import type { Violation } from "./scan.ts";
 import { hasEntityIdShape, isIdDeclaration, isJoinCall } from "./fill-id.ts";
 import { initializers, knownStrings, literalStrings, propertyName, resolveSymbol } from "./fill-values.ts";
 
-import { collectKinds, collectRelations, hasOwnerKinds } from "./fill-ownership.ts";
+import { collectEntityPrefixes, collectKinds, collectRelations, hasOwnerKinds } from "./fill-ownership.ts";
 
 type Context = {
   root: string;
   relations: ReadonlySet<string>;
   checker: ts.TypeChecker;
   kinds: ReadonlySet<string>;
+  entityNames: ReadonlySet<string>;
   program: ts.Program;
   report: (node: ts.Node, message: string) => void;
 };
@@ -32,6 +33,7 @@ function isRawFact(checker: ts.TypeChecker, name: string | undefined, value: ts.
 }
 
 const isNonEntityPluginPath = (file: string): boolean => /^plugins\/(?!entity\/)[^/]+\/[^/]+\//.test(file);
+const isPackagePath = (file: string): boolean => /^packages\//.test(file);
 
 const DOMAIN_ENTITY_FIELD_KEYS = new Set(["name", "context", "decision", "consequences", "constraint", "schema"]);
 const DOMAIN_RULE_PROPERTIES = new Set([
@@ -270,6 +272,7 @@ function scanFile(ctx: Context, sf: ts.SourceFile, scope: ScanScope): void {
       ctx.report(node, "entity ID belongs to the owning entity plugin");
     checkDomainUse(ctx, node, scope);
     checkCopiedMetadata(ctx, node, scope === "fill");
+    checkEntityRegex(ctx, node);
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -281,6 +284,33 @@ function checkCopiedMetadata(ctx: Context, node: ts.Node, fill: boolean): void {
   if (isNamespaced && ctx.relations.has(node.text))
     ctx.report(node, `relation must use public entity metadata: ${node.text}`);
   if (!fill && ctx.kinds.has(node.text)) ctx.report(node, `kind must use public entity metadata: ${node.text}`);
+}
+
+const isRegExpConstructor = (node: ts.Node): node is ts.CallExpression | ts.NewExpression =>
+  (ts.isNewExpression(node) || ts.isCallExpression(node)) &&
+  ts.isIdentifier(node.expression) &&
+  node.expression.text === "RegExp";
+function regexSource(node: ts.Node): string | undefined {
+  if (ts.isRegularExpressionLiteral(node)) {
+    const text = node.getText();
+    const end = text.lastIndexOf("/");
+    return end > 0 ? text.slice(1, end) : undefined;
+  }
+  if (!isRegExpConstructor(node)) return undefined;
+  const pattern = node.arguments?.[0];
+  return pattern && ts.isStringLiteralLike(pattern) ? pattern.text : undefined;
+}
+
+const regexEscape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const mentionsEntity = (source: string, name: string): boolean =>
+  new RegExp(`(?:^|[^a-z0-9-])${regexEscape(name)}(?:$|[^a-z0-9-])`).test(source);
+
+function checkEntityRegex(ctx: Context, node: ts.Node): void {
+  const source = regexSource(node);
+  if (!source) return;
+  const normalized = source.replace(/\\([.-])/g, "$1");
+  const hit = [...ctx.entityNames].sort().find((name) => mentionsEntity(normalized, name));
+  if (hit) ctx.report(node, `entity type regex must use public entity metadata: ${hit}`);
 }
 
 const isNamespacedLiteral = (node: ts.Node): boolean =>
@@ -295,7 +325,7 @@ function isSemanticNode(node: ts.Node): boolean {
 }
 
 function needsTypeCheck(node: ts.Node): boolean {
-  if (isIdDeclaration(node) || ts.isTemplateExpression(node) || isJoinCall(node)) return true;
+  if (isIdDeclaration(node) || ts.isTemplateExpression(node) || isJoinCall(node) || regexSource(node)) return true;
   if (isNamespacedLiteral(node) || isSemanticNode(node)) return true;
   return ts.forEachChild(node, (child) => needsTypeCheck(child) || undefined) ?? false;
 }
@@ -311,12 +341,21 @@ function scanImports(root: string, file: string, opts: ts.CompilerOptions, out: 
   return isFillPath(file) || needsTypeCheck(sf);
 }
 
+const isScannedPath = (file: string): boolean =>
+  isNonEntityPluginPath(file) || isCompositionPath(file) || isPackagePath(file);
+function entityNamesOf(kinds: ReadonlySet<string>, program: ts.Program, root: string) {
+  const names = new Set<string>();
+  for (const kind of kinds) {
+    const dot = kind.lastIndexOf(".");
+    if (dot >= 0 && dot < kind.length - 1) names.add(kind.slice(dot + 1));
+  }
+  for (const prefix of collectEntityPrefixes(program, root)) names.add(prefix);
+  return names;
+}
 export function runFillBoundary(root: string, files: readonly string[]): Violation[] {
   const out: Violation[] = [];
   const opts = { ...loadTsOptions(root), allowJs: true, noEmit: true };
-  const targets = files.filter(
-    (file) => (isNonEntityPluginPath(file) || isCompositionPath(file)) && scanImports(root, file, opts, out),
-  );
+  const targets = files.filter((file) => isScannedPath(file) && scanImports(root, file, opts, out));
   if (targets.length === 0) return out;
   const program = ts.createProgram(
     files.filter((f) => /^(apps|packages|plugins)\//.test(f)).map((f) => path.resolve(root, f)),
@@ -324,6 +363,7 @@ export function runFillBoundary(root: string, files: readonly string[]): Violati
   );
   const checker = program.getTypeChecker();
   const kinds = collectKinds(program, root, checker);
+  const entityNames = entityNamesOf(kinds, program, root);
   const relations = collectRelations(program, root);
   for (const file of targets) {
     const sf = program.getSourceFile(path.resolve(root, file));
@@ -332,7 +372,7 @@ export function runFillBoundary(root: string, files: readonly string[]): Violati
       add(out, "G2/no-foreign-entity-hardcode", file, lineOf(sf, node.getStart(sf)), message);
     };
     const scope: ScanScope = isFillPath(file) ? "fill" : isCompositionPath(file) ? "composition" : "plugin";
-    scanFile({ checker, kinds, program, report, root, relations }, sf, scope);
+    scanFile({ checker, entityNames, kinds, program, report, root, relations }, sf, scope);
   }
   return out;
 }

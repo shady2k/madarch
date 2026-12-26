@@ -5,7 +5,13 @@ import { readHost } from "../apps/madarch/src/host.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
+import type { OperationReceipt } from "../packages/contracts/operation-receipt/src/index.ts";
+import {
+  operations,
+  PublicOperationError,
+  type OperationContext,
+  type Operations,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -75,6 +81,7 @@ export function createProductManagementRuntime(
   storage: ReturnType<typeof createMemoryGraphStorage>,
   permissions: readonly string[],
   now = () => "2026-12-20T00:00:00.000Z",
+  onReceipt?: (receipt: OperationReceipt) => void,
 ) {
   const wiring = buildEntityWiring(scopeOf, "product-management", undefined, now);
   const kernel = createKernel({
@@ -87,6 +94,7 @@ export function createProductManagementRuntime(
         host: hostOf(permissions),
         providers: wiring.providers,
         validator: createContractValidator(),
+        ...(onReceipt && { onReceipt: { append: onReceipt } }),
       }),
     ],
     grants: {
@@ -189,6 +197,42 @@ void test("paired client gets every active entity type and required keyEdge owne
   await rt.kernel.start();
   try {
     await rt.kernel.use(operations, verifyPairedKeyEdgeFlow);
+  } finally {
+    await rt.kernel.stop();
+  }
+});
+
+void test("use-case.create without ownerId returns owner_id_required and keeps safe receipt arguments", async () => {
+  const receipts: OperationReceipt[] = [];
+  const rt = createProductManagementRuntime(
+    createMemoryGraphStorage(),
+    readHost({}, true).current().permissions,
+    () => "2026-12-20T00:00:00.000Z",
+    (receipt) => void receipts.push(receipt),
+  );
+  await rt.kernel.start();
+  try {
+    const input = {
+      requestId: "missing-owner",
+      identifier: "UC-1",
+      name: "Book a flight",
+      goal: "Reserve a seat",
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+      secretToken: "must-not-leak",
+    };
+    await assert.rejects(
+      () => rt.call("use-case.create", input),
+      (error: unknown) => error instanceof PublicOperationError && error.code === "owner_id_required",
+    );
+    const receipt = receipts.find(({ operation }) => operation === "use-case.create");
+    assert.ok(receipt);
+    assert.equal(receipt.outcome, "failed");
+    assert.deepEqual(receipt.response, { kind: "validation" });
+    const safeArgs = receipt.safeArgs as Record<string, unknown>;
+    assert.equal(safeArgs["identifier"], "UC-1");
+    assert.equal(safeArgs["name"], "Book a flight");
+    assert.equal("ownerId" in safeArgs, false);
+    assert.doesNotMatch(JSON.stringify(receipt), /must-not-leak/);
   } finally {
     await rt.kernel.stop();
   }

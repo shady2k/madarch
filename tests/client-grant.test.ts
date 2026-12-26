@@ -20,6 +20,8 @@ const DEFAULT_PERMS = [
   "adr.write",
   "software-system.read",
   "software-system.write",
+  "repository.read",
+  "repository.write",
   "template.read",
   "graph.read",
 ];
@@ -55,6 +57,7 @@ function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string
 const taskToken: ServiceToken<OperationProvider> = { name: "task.ops", version: "1.0.0" };
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.ops", version: "1.0.0" };
 const softwareSystemToken: ServiceToken<OperationProvider> = { name: "software-system.ops", version: "1.0.0" };
+const repositoryToken: ServiceToken<OperationProvider> = { name: "repository.ops", version: "1.0.0" };
 const templateToken: ServiceToken<OperationProvider> = { name: "template.ops", version: "1.0.0" };
 const graphToken: ServiceToken<OperationProvider> = { name: "graph.ops", version: "1.0.0" };
 const typeOf = (n: string) => n.slice(0, n.indexOf("."));
@@ -66,14 +69,14 @@ const entityKindOf = (n: string) => {
   const type = typeOf(n);
   return type === "graph" || type === "template" ? undefined : `test.${type}`;
 };
-const read = (n: string, sub?: string) =>
-  op(n, "read", `${typeOf(n)}.read`, sub ? nested(sub) : noop, entityKindOf(n));
+const read = (n: string, sub?: string) => op(n, "read", `${typeOf(n)}.read`, sub ? nested(sub) : noop, entityKindOf(n));
 const write = (n: string) => op(n, "write", `${typeOf(n)}.write`, noop, entityKindOf(n));
 function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
   const bindings: Binding[] = [
     { token: taskToken, owner: "task-owner", prefix: "task" },
     { token: adrToken, owner: "adr-owner", prefix: "adr" },
     { token: softwareSystemToken, owner: "software-system-owner", prefix: "software-system" },
+    { token: repositoryToken, owner: "repository-owner", prefix: "repository" },
     { token: templateToken, owner: "template-owner", prefix: "template" },
     { token: graphToken, owner: "graph-owner", prefix: "graph" },
   ];
@@ -87,6 +90,10 @@ function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
     providerPlugin(softwareSystemToken, "software-system-owner", "software-system", [
       read("software-system.list"),
       write("software-system.create"),
+    ]),
+    providerPlugin(repositoryToken, "repository-owner", "repository", [
+      read("repository.list"),
+      write("repository.create"),
     ]),
     providerPlugin(templateToken, "template-owner", "template", [read("template.describe")]),
     providerPlugin(graphToken, "graph-owner", "graph", graph),
@@ -133,6 +140,8 @@ void test("client grant actions and types restrict visibility and invocation", a
     ]);
     assert.equal(read.describe("task.create"), undefined);
     assert.equal(read.describe("adr.list"), undefined);
+    assert.equal(read.describe("software-system.list"), undefined);
+    assert.equal(read.describe("repository.list"), undefined);
     assert.equal(await read.invoke("task.list", {}), "ok");
     assert.equal(await read.invoke("task.get", {}), "ok");
     await assert.rejects(read.invoke("task.relation.list", {}), /Operation failed/);
@@ -155,13 +164,17 @@ void test("client grant allows registered entity operations without exposing non
   const kernel = makeKernel(makeHost().host);
   await kernel.start();
   await kernel.use(operations, async (ops) => {
-    const entity = clientFor(ops, grant({ types: ["software-system"], actions: ["read", "create"] }));
+    const entity = clientFor(ops, grant({ types: ["software-system", "repository"], actions: ["read", "create"] }));
     assert.ok(entity.list().includes("software-system.list"));
     assert.ok(entity.list().includes("software-system.create"));
+    assert.ok(entity.list().includes("repository.list"));
+    assert.ok(entity.list().includes("repository.create"));
     assert.ok(!entity.list().includes("template.describe"));
     assert.equal(await entity.invoke("software-system.create", {}), "ok");
+    assert.equal(await entity.invoke("repository.create", {}), "ok");
     const wildcard = clientFor(ops, grant({ types: ["*"], actions: ["read"] }));
     assert.ok(wildcard.list().includes("software-system.list"));
+    assert.ok(wildcard.list().includes("repository.list"));
     assert.ok(!wildcard.list().includes("template.describe"));
   });
   await kernel.stop();

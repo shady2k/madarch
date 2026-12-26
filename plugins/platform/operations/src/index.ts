@@ -222,7 +222,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     return settled;
   } catch (error) {
     const { outcome, kind } = failure(error, began, e.mode, call.signal);
-    await append(ic, journal, name, e.mode, outcome, parsed, e, { kind });
+    await append(ic, journal, name, e.mode, outcome, input, e, { kind });
     throw error;
   }
 }

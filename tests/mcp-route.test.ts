@@ -66,6 +66,8 @@ const spec = (name: string, mode: "read" | "write", permission: string, handler?
 });
 const taskToken: ServiceToken<OperationProvider> = { name: "task.operations", version: "1.0.0" };
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.operations", version: "1.0.0" };
+const softwareSystemToken: ServiceToken<OperationProvider> = { name: "software-system.operations", version: "1.0.0" };
+const repositoryToken: ServiceToken<OperationProvider> = { name: "repository.operations", version: "1.0.0" };
 const provider = (token: ServiceToken<OperationProvider>, owner: string, prefix: string, list: OperationSpec[]) =>
   ({
     manifest: { version: "0.1.0", id: owner, requires: [], provides: [token] },
@@ -87,7 +89,11 @@ const task = [
   }),
 ];
 const adr = [spec("adr.list", "read", "adr.read", () => Promise.resolve({ items: ["adr-1"] }))];
-const permissions = ["task.read", "task.write"];
+const softwareSystem = [
+  spec("software-system.list", "read", "software-system.read", () => Promise.resolve({ items: ["system-1"] })),
+];
+const repository = [spec("repository.list", "read", "repository.read", () => Promise.resolve({ items: ["repo-1"] }))];
+const permissions = ["task.read", "task.write", "software-system.read", "repository.read"];
 const host = {
   current: () => ({
     principal: { id: "alice" },
@@ -103,6 +109,14 @@ const host = {
 const bindings = [
   { token: taskToken, owner: "task-owner", prefix: "task" },
   { token: adrToken, owner: "adr-owner", prefix: "adr" },
+  { token: softwareSystemToken, owner: "software-system-owner", prefix: "software-system" },
+  { token: repositoryToken, owner: "repository-owner", prefix: "repository" },
+];
+const providerPlugins = [
+  provider(taskToken, "task-owner", "task", task),
+  provider(adrToken, "adr-owner", "adr", adr),
+  provider(softwareSystemToken, "software-system-owner", "software-system", softwareSystem),
+  provider(repositoryToken, "repository-owner", "repository", repository),
 ];
 async function freePort(): Promise<number> {
   const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
@@ -129,8 +143,7 @@ beforeAll(async () => {
       storePlugin,
       createLocalAuth(),
       createMcp(),
-      provider(taskToken, "task-owner", "task", task),
-      provider(adrToken, "adr-owner", "adr", adr),
+      ...providerPlugins,
       createOperations({ host, providers: bindings, validator }),
       createWeb(webHost, [], false, true),
     ],
@@ -140,7 +153,12 @@ beforeAll(async () => {
       mcp: { read: [], provide: [mcp] },
       "task-owner": { read: [], provide: [taskToken] },
       "adr-owner": { read: [], provide: [adrToken] },
-      operations: { read: [taskToken, adrToken], provide: [operations] },
+      "software-system-owner": { read: [], provide: [softwareSystemToken] },
+      "repository-owner": { read: [], provide: [repositoryToken] },
+      operations: {
+        read: [taskToken, adrToken, softwareSystemToken, repositoryToken],
+        provide: [operations],
+      },
       web: { read: [operations, auth, mcp], provide: [] },
     },
   });
@@ -215,6 +233,23 @@ test("restricts client operations by grant actions and types", async () => {
   expect((await invoke("task.create")).body.result?.isError).toBe(true);
   expect((await invoke("adr.list")).body.result?.isError).toBe(true);
   expect(writes).toBe(0);
+});
+
+test("allows registered entity types by MCP client grant and denies them without the right", async () => {
+  const original = activeGrant();
+  try {
+    currentGrant = { ...original, actions: ["read"], types: ["software-system", "repository"] };
+    const list = await rpc("tools/call", { name: "operations.list", arguments: {} });
+    const payload = (await list.json()) as { result?: { structuredContent?: { operations: string[] } } };
+    expect(payload.result?.structuredContent?.operations.sort()).toEqual(["repository.list", "software-system.list"]);
+    expect((await invoke("software-system.list")).body.result?.isError).toBeUndefined();
+    expect((await invoke("repository.list")).body.result?.isError).toBeUndefined();
+    currentGrant = { ...original, actions: ["read"], types: ["task"] };
+    expect((await invoke("software-system.list")).body.result?.isError).toBe(true);
+    expect((await invoke("repository.list")).body.result?.isError).toBe(true);
+  } finally {
+    currentGrant = original;
+  }
 });
 
 test("rejects extra input on an authorized strict MCP call before the handler", async () => {
