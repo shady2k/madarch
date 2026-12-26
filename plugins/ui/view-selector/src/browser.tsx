@@ -25,6 +25,7 @@ function SaveAsButton({
       type="button"
       variant="outline"
       size="sm"
+      className="whitespace-nowrap max-sm:px-2"
       disabled={raw.busy === true}
       data-testid="view-save-as"
       onClick={raw.onSaveAs}
@@ -45,14 +46,14 @@ function SelectorActions({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 sm:ml-auto sm:w-auto sm:justify-end">
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1 sm:ml-auto sm:w-auto sm:flex-nowrap sm:justify-end sm:gap-1.5">
       <SaveAsButton context={context} raw={raw} />
       {raw.canAbout ? (
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          className="order-2 sm:order-none"
+          className="whitespace-nowrap max-sm:px-2"
           data-testid="view-about"
           onClick={raw.onAbout}
         >
@@ -60,7 +61,9 @@ function SelectorActions({
           <span>{t("about-view")}</span>
         </Button>
       ) : null}
-      <div className="order-1 flex items-center gap-1.5 sm:order-none">{raw.actions as ReactNode}</div>
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 [&_button]:whitespace-nowrap max-sm:[&_button]:px-2">
+        {raw.actions as ReactNode}
+      </div>
     </div>
   );
 }

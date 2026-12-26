@@ -2,6 +2,7 @@ import { declaredValueLabel, lookupLabel, missingLabel } from "@madarch/contract
 import {
   record,
   schemaPresentation,
+  text,
   type JsonValue,
   type UiBadgeVariant,
   type UiCollectionRowControls,
@@ -58,6 +59,31 @@ export interface TableSort {
 export interface TableRowActions {
   readonly onInspect?: (selection: TableInspectEvent) => void;
   readonly onOpen?: (id: string) => void;
+}
+
+function itemDisplayLabel(item: unknown): string | undefined {
+  const obj = record(item);
+  if (!obj) return undefined;
+  for (const key of ["label", "name", "title"] as const) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim().length > 0) return val.trim();
+  }
+  return undefined;
+}
+
+export function formatCellValue(value: unknown): string {
+  const raw = text(value);
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return raw;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(parsed) || parsed.length === 0) return raw;
+    const labels = parsed.map(itemDisplayLabel);
+    if (labels.every((label): label is string => label !== undefined)) return labels.join(", ");
+  } catch {
+    return raw;
+  }
+  return raw;
 }
 
 export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {

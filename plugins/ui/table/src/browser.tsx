@@ -1,13 +1,19 @@
 import { recordTitle } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
-import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
+import {
+  cellVisibility,
+  formatCellValue,
+  readConfig,
+  recordId,
+  type TablePresentation,
+  type TableRowActions,
+} from "./table-config.ts";
 import { MobileRecordList, RecordOpenButton, renderBadgeOrText, RowActions, RowSwitch } from "./table-views.tsx";
 import { Fragment, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
   objectHrefForOperation,
-  text,
   type JsonValue,
   type UiButtonProps,
   type UiCollectionRowControls,
@@ -180,7 +186,7 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
 }
 
 function tableCellLabel(p: CellProps): string {
-  const label = text(p.value);
+  const label = formatCellValue(p.value);
   return p.column === p.presentation.titleField ? recordTitle("ui.table", label, recordId(p.row, p.idField)) : label;
 }
 
