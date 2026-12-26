@@ -530,7 +530,7 @@ function Inspector({
   return (
     <Card
       title={selected.span}
-      className="min-w-0 self-start lg:sticky lg:top-4"
+      className="min-w-0"
       content={
         <InspectorContent
           context={context}
@@ -588,7 +588,7 @@ export default function TraceTree({ context, props }: UiReactComponentProps<Trac
         complete={complete}
         labels={labels}
       />
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)]">
+      <div className="flex min-w-0 flex-col gap-4">
         <Waterfall {...pane} ordered={ordered} byParent={byParent} byId={byId} select={select} />
         <Inspector {...pane} children={byParent.get(selected.spanId) ?? []} eventHref={raw.eventHref} />
       </div>

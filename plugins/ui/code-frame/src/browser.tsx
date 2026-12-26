@@ -160,7 +160,7 @@ function ButtonCopy({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button type="button" variant="ghost" size="sm" copyValue={value} icon="copy">
+    <Button type="button" variant="ghost" size="sm" copyValue={value}>
       {t("copy")}
     </Button>
   );

@@ -190,8 +190,10 @@ function CopyButton({
         <span>{raw.children as ReactNode}</span>
       </>
     );
+  const { icon: _icon, ...base } = raw;
+  void _icon;
   const props = {
-    ...raw,
+    ...base,
     children,
     onClick: () => {
       void writeClipboard(raw.copyValue, field.current).then((ok) => {

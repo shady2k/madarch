@@ -1454,6 +1454,7 @@
       "name": "@madarch/plugin-ui-code-frame",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -2074,6 +2075,7 @@
       "name": "@madarch/plugin-ui-trace-tree",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },

@@ -468,15 +468,12 @@ function TraceHeader({
   );
 }
 
-function durationLabel(spans: readonly TraceTreeProps["spans"][number][], item: FeedItem | undefined): string {
-  return (
-    item?.duration ??
-    new Intl.NumberFormat(localization()?.language(), {
-      style: "unit",
-      unit: "millisecond",
-      maximumFractionDigits: 2,
-    }).format(traceTotal(spans))
-  );
+function durationLabel(spans: readonly TraceTreeProps["spans"][number][]): string {
+  return new Intl.NumberFormat(localization()?.language(), {
+    style: "unit",
+    unit: "millisecond",
+    maximumFractionDigits: 2,
+  }).format(traceTotal(spans));
 }
 
 function FilledTraceBadge({
@@ -495,7 +492,7 @@ function FilledTraceBadge({
     <>
       <Badge variant={error ? "attention" : "code"}>{result}</Badge>
       <Badge variant="neutral">{t("trace-span-count", { count: String(spans.length) })}</Badge>
-      <Badge variant="neutral">{durationLabel(spans, item)}</Badge>
+      <Badge variant="neutral">{durationLabel(spans)}</Badge>
     </>
   );
 }
@@ -526,7 +523,7 @@ function FilledTraceHeader(props: FilledTraceHeaderProps) {
       <Button variant="outline" href={hashHref("events", id)}>
         {t("open-event")}
       </Button>
-      <Button variant="outline" copyValue={JSON.stringify(trace, null, 2)} icon="copy">
+      <Button variant="outline" copyValue={JSON.stringify(trace, null, 2)}>
         {t("copy-trace-json")}
       </Button>
     </>
