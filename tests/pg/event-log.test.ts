@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
-import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
-import { PG_URL, withStorage } from "./pg-helpers.ts";
+import { PG_URL, gate, withStorage } from "./pg-helpers.ts";
 
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,
@@ -126,7 +126,11 @@ async function writeAndRollback(wid: string, otherWid: string) {
   }
 }
 
-type EvPage = { items: Array<{ topic: string; summary: string; actor: string; entityId?: string }>; cursor?: string };
+type EvPage = {
+  items: Array<{ topic: string; summary: string; actor: string; entityId?: string }>;
+  cursor?: string;
+  snapshot?: string;
+};
 
 async function assertFiltersAndIsolation(
   invoke: (name: string, input: unknown) => Promise<unknown>,
@@ -146,6 +150,7 @@ async function assertFiltersAndIsolation(
   const rolledBack = (await invoke("events.list", { search: "Should not persist" })) as EvPage;
   assert.equal(rolledBack.items.length, 0);
   await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
+  await assert.rejects(() => invoke("events.list", { afterSnapshot: "not-a-snapshot" }));
   host.setWorkspace(otherWid);
   const other = (await invoke("events.list", {})) as EvPage;
   assert.equal(other.items.length, 1);
@@ -179,6 +184,121 @@ void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, 
   } finally {
     await k2.stop();
   }
+});
+
+void test("PostgreSQL snapshot boundary returns late commits below newer pages", async () => {
+  await withStorage("pg-event-snapshot", 2, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `snapshot-${crypto.randomUUID()}`;
+    const entry = (id: string) => ({
+      id,
+      workspaceId,
+      topic: "entity.updated",
+      payload: {},
+      occurredAt: "2026-01-01T00:00:00Z",
+    });
+    const [inserted, release] = [gate(), gate()];
+    const late = svc.transaction(new AbortController().signal, async (_tx, handle) => {
+      await log.append(handle, [entry("late")]);
+      inserted.resolve();
+      await release.promise;
+    });
+    await inserted.promise;
+    for (const id of ["new-1", "new-2", "new-3"]) await log.append(undefined, [entry(id)]);
+    const page = await log.list({ workspaceId, limit: 1 });
+    assert.ok(page.snapshot);
+    assert.equal(page.items[0]?.id, "new-3");
+    release.resolve();
+    assert.equal((await late).outcome, "committed");
+    const after = await log.list({ workspaceId, limit: 1, afterSnapshot: page.snapshot });
+    assert.deepEqual(
+      after.items.map((item) => item.id),
+      ["late"],
+    );
+  });
+});
+
+type LegacyPos = { ctid: string; relfilenode: string };
+async function setupLegacySchema(schema: string, sig: AbortSignal): Promise<LegacyPos> {
+  let before: LegacyPos = { ctid: "", relfilenode: "" };
+  await withStorage("pg-event-upgrade-setup", 1, async (svc) => {
+    const res = await svc.transaction(sig, async (tx) => {
+      const ddl = [
+        `CREATE SCHEMA ${schema}`,
+        `CREATE TABLE ${schema}.madarch_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+        `INSERT INTO ${schema}.madarch_migrations (id, checksum) VALUES ('storage.events.1','storage.events.1'),('storage.events.2','storage.events.2'),('storage.events.3','storage.events.3')`,
+        `CREATE TABLE ${schema}.madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), audit jsonb, UNIQUE (workspace_id, id))`,
+        `INSERT INTO ${schema}.madarch_events (id, workspace_id, topic, payload, occurred_at) VALUES ('historical', 'upgrade-ws', 'entity.updated', '{}'::jsonb, '2026-01-01T00:00:00Z')`,
+      ];
+      for (const sql of ddl) await tx.query(sql);
+      const rows = await tx.query(
+        `SELECT ctid::text AS ctid, (SELECT relfilenode::text FROM pg_class WHERE oid = '${schema}.madarch_events'::regclass) AS relfilenode FROM ${schema}.madarch_events WHERE id = 'historical'`,
+      );
+      return rows.rows[0] as LegacyPos;
+    });
+    if (res.outcome !== "committed") assert.fail("legacy setup did not commit");
+    before = res.value;
+  });
+  return before;
+}
+async function legacyPosition(
+  svc: Storage,
+  schema: string,
+  sig: AbortSignal,
+): Promise<LegacyPos & { xid: string | null }> {
+  const res = await svc.transaction(sig, async (tx) => {
+    const rows = await tx.query(
+      `SELECT ctid::text AS ctid, created_xid::text AS xid, (SELECT relfilenode::text FROM pg_class WHERE oid = '${schema}.madarch_events'::regclass) AS relfilenode FROM ${schema}.madarch_events WHERE id = 'historical'`,
+    );
+    return rows.rows[0] as LegacyPos & { xid: string | null };
+  });
+  if (res.outcome !== "committed") assert.fail("legacy position query did not commit");
+  return res.value;
+}
+async function verifyLegacyUpgrade(url: string, schema: string, before: LegacyPos, sig: AbortSignal) {
+  await withStorage(
+    "pg-event-upgrade",
+    1,
+    async (svc) => {
+      const log = svc.eventLog;
+      assert.ok(log);
+      assert.deepEqual(await legacyPosition(svc, schema, sig), { ...before, xid: null });
+      await log.append(undefined, [
+        {
+          id: "fresh",
+          workspaceId: "upgrade-ws",
+          topic: "entity.updated",
+          payload: {},
+          occurredAt: "2026-01-01T00:00:01Z",
+        },
+      ]);
+      const page = await log.list({ workspaceId: "upgrade-ws", limit: 5 });
+      assert.deepEqual(page.items.map((item) => item.id).sort(), ["fresh", "historical"]);
+      const res = await svc.transaction(sig, async (tx) => {
+        const rows = await tx.query(
+          `SELECT created_xid IS NOT NULL AS present FROM ${schema}.madarch_events WHERE id = 'fresh'`,
+        );
+        return rows.rows[0]?.present;
+      });
+      if (res.outcome !== "committed") assert.fail("fresh row query did not commit");
+      assert.equal(res.value, true);
+    },
+    url,
+  );
+}
+void test("PostgreSQL event snapshot upgrade is metadata-only and preserves history", async () => {
+  const schema = `snap_upgrade_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+  const sig = new AbortController().signal;
+  const before = await setupLegacySchema(schema, sig);
+  const url = new URL(PG_URL);
+  url.searchParams.set("options", `-c search_path=${schema}`);
+  await verifyLegacyUpgrade(url.toString(), schema, before, sig);
+  await withStorage("pg-event-upgrade-cleanup", 1, async (svc) => {
+    const res = await svc.transaction(sig, async (tx) => void (await tx.query(`DROP SCHEMA ${schema} CASCADE`)));
+    if (res.outcome !== "committed") assert.fail("schema cleanup did not commit");
+  });
 });
 
 void test("PostgreSQL event pagination keeps the exact bigint cursor above Number.MAX_SAFE_INTEGER", async () => {
@@ -284,7 +404,7 @@ void test("events.list filters the full history and pages one fill progress row 
     assert.ok(p1.cursor);
     assert.deepEqual(
       (await list({ cursor: p1.cursor })).items.map(({ id }) => id),
-      ["error", "event-old"],
+      ["event-old"],
     );
     assert.deepEqual(
       (await list({ category: "errors", outcome: "error" })).items.map(({ id }) => id),
@@ -360,6 +480,91 @@ void test("a completed fill receipt carries progress and replaces its chunk row 
       current.items.map(({ id }) => id),
       ["receipt"],
     );
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function receiptFilterEntries(workspaceId: string) {
+  const sysActor = { kind: "system" as const, id: "system", name: "System" };
+  const sysAudit = {
+    actor: sysActor,
+    effectivePrincipal: { id: "system", revision: "1", scope: { permissions: [] } },
+  };
+  const userAudit = {
+    actor: { kind: "user" as const, id: "u1", name: "Alice" },
+    via: "web" as const,
+    effectivePrincipal: { id: "u1", revision: "1", scope: { permissions: [] } },
+  };
+  const mk = (
+    id: string,
+    mode: string,
+    outcome: string,
+    at: string,
+    audit: {
+      actor: { kind: "system" | "user"; id: string; name: string };
+      via: "web" | "system";
+      effectivePrincipal: typeof sysAudit.effectivePrincipal;
+    },
+  ) => ({
+    id,
+    workspaceId,
+    topic: "operation.receipt",
+    occurredAt: at,
+    payload: { operation: "task.update", mode, outcome },
+    audit,
+  });
+  return [
+    mk("read-denied", "read", "denied", "2026-01-03T01:00:00Z", { ...sysAudit, via: "web" }),
+    mk("system-write-failed", "write", "failed", "2026-01-03T01:01:00Z", { ...sysAudit, via: "system" }),
+    mk("system-write-ok", "write", "committed", "2026-01-03T01:02:00Z", { ...sysAudit, via: "system" }),
+    mk("user-write-ok", "write", "committed", "2026-01-03T01:03:00Z", userAudit),
+  ];
+}
+
+async function checkReceiptFilterResults(invoke: (name: string, input: object) => Promise<unknown>): Promise<void> {
+  const changes = (await invoke("events.list", { category: "changes", limit: 1 })) as ListedEvents & {
+    total?: number;
+    cursor?: string;
+  };
+  assert.equal(changes.total, 2);
+  assert.ok(changes.cursor);
+  assert.deepEqual(
+    changes.items.map(({ id }) => id),
+    ["user-write-ok"],
+  );
+  const allChanges = (await invoke("events.list", { category: "changes", limit: 10 })) as ListedEvents & {
+    total?: number;
+  };
+  assert.equal(allChanges.total, 2);
+  assert.deepEqual(
+    allChanges.items.map(({ id }) => id),
+    ["user-write-ok", "system-write-failed"],
+  );
+  const page2 = (await invoke("events.list", {
+    category: "changes",
+    limit: 1,
+    cursor: changes.cursor,
+  })) as ListedEvents & { total?: number };
+  assert.equal(page2.total, undefined);
+  assert.deepEqual(
+    page2.items.map(({ id }) => id),
+    ["system-write-failed"],
+  );
+  const errors = (await invoke("events.list", { category: "errors", limit: 10 })) as ListedEvents;
+  assert.deepEqual(
+    errors.items.map(({ id }) => id),
+    ["system-write-failed", "read-denied"],
+  );
+}
+
+void test("changes feed excludes rejected read receipts but keeps rejected system write receipts and total", async () => {
+  const workspaceId = `event-receipt-filter-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    await kernel.use(storage, (svc) => svc.eventLog?.append(undefined, receiptFilterEntries(workspaceId)));
+    await checkReceiptFilterResults((name, input) => kernel.use(operations, (ops) => ops.invoke(name, input)));
   } finally {
     await kernel.stop();
   }

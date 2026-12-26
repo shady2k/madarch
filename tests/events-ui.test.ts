@@ -20,8 +20,17 @@ import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
+import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import DialogPlugin from "../plugins/ui/dialog/src/browser.tsx";
+import SegmentedChoicePlugin from "../plugins/ui/segmented-choice/src/browser.tsx";
+import ViewDescriptionPlugin from "../plugins/ui/view-description/src/browser.tsx";
+import ViewInspectorPlugin from "../plugins/ui/view-inspector/src/browser.tsx";
+import ViewOptionsPlugin from "../plugins/ui/view-options/src/browser.tsx";
+import ViewSelectorPlugin from "../plugins/ui/view-selector/src/browser.tsx";
+import ViewToolsPlugin from "../plugins/ui/view-tools/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
@@ -93,8 +102,17 @@ const lookup = createComponentLookup(
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.event-feed", { render: EventFeed, framework: "react" }],
+    ["ui.collection-projection", { render: CollectionProjection, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.dialog", { render: DialogPlugin, framework: "react" }],
+    ["ui.segmented-choice", { render: SegmentedChoicePlugin, framework: "react" }],
+    ["ui.view-description", { render: ViewDescriptionPlugin, framework: "react" }],
+    ["ui.view-inspector", { render: ViewInspectorPlugin, framework: "react" }],
+    ["ui.view-options", { render: ViewOptionsPlugin, framework: "react" }],
+    ["ui.view-selector", { render: ViewSelectorPlugin, framework: "react" }],
+    ["ui.view-tools", { render: ViewToolsPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
@@ -176,14 +194,14 @@ async function checkEventCollection(invoke: InvokeFn) {
   const el = await mountView(EventsView, "events", invoke, { limit: 2 });
   assert.ok(el.textContent.includes("Ship events v2"));
   assert.deepEqual(
-    [...el.querySelectorAll("thead th")].slice(0, 5).map((header) => header.textContent.trim()),
-    ["Time", "Event", "Result", "Author", "Run via"],
+    [...el.querySelectorAll("thead th")].slice(0, 6).map((header) => header.textContent.trim()),
+    ["Date and time", "Event", "Result", "Author", "Source", "Duration"],
   );
-  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 0);
   await actClick(el, "Load more");
   await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
   assert.ok(el.textContent.includes("Ship 100% events"));
-  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 0);
   assert.ok(![...el.querySelectorAll("button")].some((button) => button.textContent === "Load more"));
   location.hash = "#?tab=changes";
   const homeEl = await mountView(HomeView, "home", invoke);
@@ -232,7 +250,7 @@ const evItem = (seq: number | string, summary: string) => ({
   occurredAt: "2026-12-21T10:00:00Z",
 });
 const clickBtn = (el: HTMLElement, text: string) => {
-  const btn = [...el.querySelectorAll("button")].find((b) => b.textContent.includes(text));
+  const btn = [...el.querySelectorAll<HTMLElement>("button, [role=tab]")].find((b) => b.textContent.includes(text));
   assert.ok(btn);
   btn.click();
 };
@@ -264,6 +282,7 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   await actResolve(pending.shift(), { items: [evItem(2, "Repeated event"), evItem("1", "Second page")] });
   assert.match(el.textContent, /First page.*Second page/s);
   assert.doesNotMatch(el.textContent, /Repeated event/);
+  await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");
   const [staleReq, freshReq] = pending.splice(0, 2);
@@ -357,6 +376,63 @@ void test("memory events attach fill progress to the receipt before filtering", 
     assert.deepEqual(
       (await list({ category: "technical" })).items.map(({ id }) => id),
       ["chunk"],
+    );
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function seedCategoryReceipts(kernel: ReturnType<typeof makeKernel>, host: ReturnType<typeof makeHost>) {
+  const scope = { graphId: "rejected-read-events", subject: "alice", revision: "1" };
+  const actor = { id: "alice", kind: "user" as const, name: "Alice" };
+  const effectivePrincipal = { id: actor.id, revision: scope.revision, scope: { permissions: [] } };
+  const base = { workspaceId: scope.graphId, audit: { actor, via: "web" as const, effectivePrincipal } };
+  await kernel.use(graphStorage, (store) =>
+    store.transaction(scope, host.current().signal, async (tx) => {
+      await tx.record("rejected-read", "receipts", [
+        {
+          ...base,
+          id: "denied-read",
+          topic: "operation.receipt",
+          entityType: "operation",
+          entityId: "template.state",
+          summary: "Read template state (denied)",
+          occurredAt: "2026-12-23T10:00:00Z",
+          payload: { operation: "template.state", mode: "read", outcome: "denied" },
+        },
+        {
+          ...base,
+          id: "applied-write",
+          topic: "operation.receipt",
+          entityId: "cmp-1",
+          summary: "Update component (committed)",
+          occurredAt: "2026-12-23T10:01:00Z",
+          payload: { operation: "component.update", mode: "write", outcome: "committed" },
+        },
+      ]);
+    }),
+  );
+}
+
+void test("changes excludes rejected read receipts while errors and technical keep them", async () => {
+  const host = makeHost("rejected-read-events");
+  const kernel = makeKernel(host);
+  await kernel.start();
+  try {
+    await seedCategoryReceipts(kernel, host);
+    const list = (input: object) =>
+      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<{ items: Array<{ id: string }> }>);
+    assert.deepEqual(
+      (await list({})).items.map(({ id }) => id),
+      ["applied-write"],
+    );
+    assert.deepEqual(
+      (await list({ category: "errors" })).items.map(({ id }) => id),
+      ["denied-read"],
+    );
+    assert.deepEqual(
+      (await list({ category: "technical" })).items.map(({ id }) => id),
+      ["denied-read"],
     );
   } finally {
     await kernel.stop();

@@ -2,6 +2,7 @@
   "description": "Изъян в рабочем продукте, способный привести к сбою",
   "field-actual": "Фактически",
   "field-expected": "Ожидалось",
+  "field-identifier": "Идентификатор",
   "field-name": "Имя",
   "field-priority": "Приоритет",
   "field-queue_position": "Позиция в очереди",

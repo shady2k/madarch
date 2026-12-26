@@ -34,13 +34,17 @@ function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
   return ["committed", "success", "succeeded", "completed"].includes(result) ? "success" : "in-progress";
 }
 const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
+const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
+  e.topic === "operation.receipt" && e.audit?.via === "system";
+const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
+const isTechnical = (e: EventRecord) => isRead(e) || isSystemReceipt(e);
+const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
+  !isRead(e) && (!isSystemReceipt(e) || outcome(e) === "error") && latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
-  const reading = isRead(e);
-  const chunk = e.topic === CHUNK;
   if (category === "errors") return outcome(e) === "error";
-  if (category === "technical") return reading || chunk;
-  if (category !== "changes") return true;
-  return (!reading || outcome(e) === "error") && latestOrRegular(e, latest);
+  if (category === "technical") return isTechnical(e) || e.topic === CHUNK;
+  if (category !== "changes") return category === "runs" ? isRunEvent(e) : true;
+  return matchesChanges(e, latest);
 }
 const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
   e.topic !== CHUNK || !e.entityId || latest.has(e.seq);
@@ -153,20 +157,31 @@ function matcher(q: EventQuery, until: number, latest: ReadonlySet<number>) {
     );
   };
 }
+function buildEventPage(items: EventRecord[], lim: number, hasMore: boolean, total: number, before?: bigint) {
+  const cursor = hasMore ? String(items[lim - 1]?.seq) : undefined;
+  return {
+    items,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(before === undefined ? { total } : {}),
+  };
+}
 function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
   const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
   const index = indexChunks(all, until);
   const matches = matcher(q, until, visibleChunks(index));
   const items: EventRecord[] = [];
+  let hasMore = false;
+  let total = 0;
   for (let i = findStart(all, before); i >= 0; i--) {
     const e = all[i];
     if (!e) continue;
     const item = projectProgress(e, q, index);
     if (!matches(item)) continue;
-    if (items.length === lim) return { items, cursor: String(items[lim - 1]?.seq) };
-    items.push(item);
+    total++;
+    if (items.length < lim) items.push(item);
+    else hasMore = true;
   }
-  return { items };
+  return buildEventPage(items, lim, hasMore, total, before);
 }
 interface MemoryGraphSeed {
   readonly graphId: string;

@@ -22,6 +22,7 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -62,6 +63,7 @@ function makeContext(overrides?: Readonly<Record<string, UiReactComponent>>): Ui
     "ui.icon": IconPlugin as UiReactComponent,
     "ui.input": InputPlugin as UiReactComponent,
     "ui.textarea": TextareaPlugin as UiReactComponent,
+    "ui.workspace-settings": WorkspaceSettingsPlugin as UiReactComponent,
     "ui.page-header": PageHeaderPlugin as UiReactComponent,
     "ui.tabs": TabsPlugin as UiReactComponent,
     "ui.skeleton": SkeletonPlugin as UiReactComponent,

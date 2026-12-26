@@ -117,7 +117,15 @@ void test("empty registry is ready without graph or db and exposes only client A
   await kernel.start();
   assert.deepEqual(kernel.health(), { live: true, ready: true });
   await kernel.use(operations, async (ops) => {
-    assert.deepEqual(Object.keys(ops).sort(), ["describe", "describeAll", "forClient", "invoke", "list"]);
+    assert.deepEqual(Object.keys(ops).sort(), [
+      "auditDenied",
+      "describe",
+      "describeAll",
+      "forClient",
+      "forWeb",
+      "invoke",
+      "list",
+    ]);
     const client = ops.forClient?.({
       principalId: "cli",
       grantId: "grant-1",
@@ -128,7 +136,7 @@ void test("empty registry is ready without graph or db and exposes only client A
       live: () => true,
     });
     assert.ok(client);
-    assert.deepEqual(Object.keys(client).sort(), ["describe", "describeAll", "invoke", "list"]);
+    assert.deepEqual(Object.keys(client).sort(), ["auditDenied", "describe", "describeAll", "invoke", "list"]);
     assert.throws(() => {
       (ops as { extra?: unknown }).extra = 1;
     }, TypeError);
@@ -156,7 +164,12 @@ void test("arbitrary provider uses host context, validates input, and shares vis
   await kernel.use(operations, async (ops) => {
     assert.deepEqual(ops.list(), ["echo.read", "echo.write"]);
     const desc = ops.describe("echo.read");
-    assert.deepEqual(desc, { name: "echo.read", owner: "echo-provider", description: "Run echo.read" });
+    assert.deepEqual(desc, {
+      name: "echo.read",
+      owner: "echo-provider",
+      description: "Run echo.read",
+      inputFields: { required: ["text"], optional: [], allowed: ["text"] },
+    });
     assert.equal(Object.isFrozen(desc), true);
     await assert.rejects(ops.invoke("echo.read", { text: 42 }));
     assert.equal(seen.length, 0);

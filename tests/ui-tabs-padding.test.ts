@@ -71,3 +71,18 @@ void test("default ui.tabs triggers use 7px horizontal padding to fit on 390px s
     await mounted.unmount();
   }
 });
+
+void test("default ui.tabs list collapses gap on narrow screens to fit five Russian tabs at 390px", async () => {
+  const mounted = await mountTabs();
+  try {
+    const list = mounted.host.querySelector('[role="tablist"]');
+    assert.ok(list, "expected tablist");
+    const tokens = new Set(list.className.split(/\s+/));
+    assert.ok(tokens.has("gap-0"), `expected gap-0 on tablist, got "${list.className}"`);
+    assert.ok(tokens.has("sm:gap-1"), `expected sm:gap-1 on tablist, got "${list.className}"`);
+    assert.ok(tokens.has("overflow-x-auto"), "expected overflow-x-auto on tablist");
+    assert.ok(tokens.has("flex-nowrap"), "expected flex-nowrap on tablist");
+  } finally {
+    await mounted.unmount();
+  }
+});

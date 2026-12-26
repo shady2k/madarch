@@ -7,10 +7,13 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "inc-",
+  idPrefix: "INC",
   titleField: "name",
   summaryField: "summary",
   fields: {
+    identifier: {
+      type: "text",
+    },
     name: {
       type: "text",
     },

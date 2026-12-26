@@ -1,4 +1,4 @@
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { Children, createElement, type ReactElement, type ReactNode } from "react";
 import { cn, type UiReactComponentProps, type UiSpace, type UiStackProps } from "@madarch/contract-ui";
 
 const LAYOUTS: Record<NonNullable<UiStackProps["layout"]>, string> = {
@@ -14,6 +14,7 @@ const LAYOUTS: Record<NonNullable<UiStackProps["layout"]>, string> = {
   text: "grid gap-3",
   contents: "contents",
   navigation: "flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]",
+  steps: "ui-stack-steps",
   shell: "shell flex h-dvh flex-col overflow-hidden bg-chrome text-ink [font-family:var(--font-sans)] text-body",
 };
 const ALIGN = { start: "items-start", center: "items-center", end: "items-end", baseline: "items-baseline" } as const;
@@ -129,11 +130,26 @@ function domProps(raw: UiStackProps) {
   return rest;
 }
 
+function stepItem(child: ReactNode, index: number): ReactElement {
+  return (
+    <li key={index} className="ui-stack-step">
+      <span className="ui-stack-step-number" aria-hidden="true">
+        {String(index + 1).padStart(2, "0")}
+      </span>
+      <div className="ui-stack-step-content">{child}</div>
+    </li>
+  );
+}
+
 export default function StackComponent({ context, props }: UiReactComponentProps<UiStackProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiStackProps;
   const children = raw.children as ReactNode;
   const rest = domProps(raw);
   if (raw.unstyled) return createElement("div", rest, children);
   const classes = stackClassName(raw);
+  if (raw.layout === "steps") {
+    const items = Children.toArray(children).map((child, index) => stepItem(child, index));
+    return createElement("ol", { ...rest, className: classes === "" ? undefined : classes }, items);
+  }
   return createElement("div", { ...rest, className: classes === "" ? undefined : classes }, children);
 }

@@ -122,7 +122,22 @@ const resolveScope = (context: OperationContext) => ({
   subject: context.principal.id,
 });
 
-void it("publishes distinct ID prefixes for all 49 entity collections", async () => {
+const EXPECTED_ID_PREFIXES: Readonly<Record<string, string>> = {
+  "acceptance-criterion": "AC",
+  adr: "ADR",
+  defect: "DEF",
+  document: "DOC",
+  "glossary-term": "GT",
+  incident: "INC",
+  milestone: "MS",
+  "open-question": "OQ",
+  requirement: "FR",
+  rule: "RULE",
+  task: "TASK",
+  "use-case": "UC",
+};
+
+void it("publishes uppercase ID prefixes only for reference artifacts", async () => {
   const providers = cases.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost(
     "reader",
@@ -148,9 +163,12 @@ void it("publishes distinct ID prefixes for all 49 entity collections", async ()
   await kernel.start();
   try {
     await kernel.use(operations, (api) => {
-      const ids = providers.map((p) => api.describe(p.prefix + ".list")?.collection?.idPrefix);
-      for (const id of ids) assert.ok(id?.endsWith("-"));
-      assert.equal(new Set(ids).size, 49);
+      const actual: Record<string, string> = {};
+      for (const p of providers) {
+        const idPrefix = api.describe(p.prefix + ".list")?.collection?.idPrefix;
+        if (idPrefix !== undefined) actual[p.prefix] = idPrefix;
+      }
+      assert.deepEqual(actual, EXPECTED_ID_PREFIXES);
     });
   } finally {
     await kernel.stop();

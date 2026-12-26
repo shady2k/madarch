@@ -5,6 +5,7 @@
   "field-assignee": "Исполнитель",
   "field-body": "Текст",
   "field-externalKey": "Внешний ключ",
+  "field-identifier": "Идентификатор",
   "field-priority": "Приоритет",
   "field-status": "Статус",
   "field-summary": "Сводка",

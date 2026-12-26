@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "tabs"
+    "id": "tabs",
+    "provides": [
+      {
+        "name": "ui.tabs",
+        "version": "1.0.0"
+      }
+    ]
   }
 }
