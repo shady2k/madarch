@@ -9,11 +9,12 @@ const DEFAULT_FILTERS = { category: "changes" };
 type FeedSpec = { op: string; limit: number; filters: EventFilters; q: string; cur: string | undefined };
 type FeedCfg = { enabled: boolean; op: string; limit: number };
 export type Names = ReadonlyMap<string, string>;
+const sortDesc = (items: Iterable<EventItem>) => [...items].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
 function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
   const bySeq = new Map((cursor ? prev.items : []).map((i) => [BigInt(i.seq), i]));
   for (const item of next) if (!bySeq.has(BigInt(item.seq))) bySeq.set(BigInt(item.seq), item);
-  const items = [...bySeq.values()].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
+  const items = sortDesc(bySeq.values());
   return {
     items,
     ...(typeof nextCursor === "string" && nextCursor !== cursor ? { cursor: nextCursor } : {}),
@@ -23,7 +24,17 @@ function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
 function mergePrepend(prev: readonly EventItem[], items: readonly EventItem[]) {
   const bySeq = new Map(prev.map((item) => [BigInt(item.seq), item]));
   for (const item of items) bySeq.set(BigInt(item.seq), item);
-  return [...bySeq.values()].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
+  return sortDesc(bySeq.values());
+}
+function mergeRefresh(prev: FeedState, raw: unknown): FeedState {
+  const nextCursor = record(raw)?.cursor;
+  const adopt = !prev.items.length && typeof nextCursor === "string";
+  return {
+    ...prev,
+    items: mergePrepend(prev.items, asRows(raw)),
+    ...(adopt ? { cursor: nextCursor } : {}),
+    status: "ready",
+  };
 }
 function feedInput(limit: number, filters: EventFilters, search: string, cursor?: string) {
   const query = Object.fromEntries(
@@ -40,6 +51,33 @@ function feedInput(limit: number, filters: EventFilters, search: string, cursor?
 function cursorOf(raw: unknown): bigint {
   const cursor = record(raw)?.cursor;
   return typeof cursor === "string" && /^\d+$/.test(cursor) ? BigInt(cursor) : -1n;
+}
+type PageResult = { raw: unknown };
+type PageFetch = (cursor?: string) => Promise<PageResult | null>;
+function newestSeq(items: readonly EventItem[]): bigint | undefined {
+  let newest: bigint | undefined;
+  for (const item of items) {
+    const seq = BigInt(item.seq);
+    if (newest === undefined || seq > newest) newest = seq;
+  }
+  return newest;
+}
+function reachedBoundary(items: readonly EventItem[], boundary: bigint | undefined): boolean {
+  return boundary !== undefined && items.some((item) => BigInt(item.seq) <= boundary);
+}
+async function collectRefreshPages(fetchPage: PageFetch, boundary: bigint | undefined): Promise<PageResult | null> {
+  const bySeq = new Map<bigint, EventItem>();
+  for (let cursor: string | undefined; ; ) {
+    const page = await fetchPage(cursor);
+    if (!page || !record(page.raw)) return null;
+    const items = asRows(page.raw);
+    for (const item of items) bySeq.set(BigInt(item.seq), item);
+    if (reachedBoundary(items, boundary)) break;
+    const next = cursorOf(page.raw);
+    if (next < 0n) break;
+    cursor = String(next);
+  }
+  return { raw: { items: sortDesc(bySeq.values()) } };
 }
 function mergeFeeds(pages: readonly unknown[], limit: number) {
   const bySeq = new Map<bigint, EventItem>();
@@ -127,25 +165,29 @@ async function executeFeed(
   };
 }
 
-async function runFeedCall(
+async function runFeedPages(
   ctx: UiComponentContext,
   q: FeedQuery,
   namesRef: { current: Names },
   refs: FeedRefs,
-  cursor: string | undefined,
-): Promise<{ raw: unknown } | null> {
+  initialCursor: string | undefined,
+  work: (fetchPage: PageFetch) => Promise<PageResult | null>,
+): Promise<PageResult | null> {
   const id = ++refs.reqId;
   const nextCtrl = new AbortController();
-  if (!cursor) refs.ctrl?.abort();
+  if (!initialCursor) refs.ctrl?.abort();
   refs.ctrl = nextCtrl;
   refs.busy = true;
   const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
-  try {
+  const fetchPage = async (cursor?: string): Promise<PageResult | null> => {
     const result = await executeFeed(ctx, q, namesRef, refs.aliases, cursor, signal);
     if (!result) return null;
     refs.aliases = result.searches;
     if (!isCurrent(refs.reqId, id, signal)) return null;
     return { raw: result.raw };
+  };
+  try {
+    return await work(fetchPage);
   } finally {
     releaseBusy(refs, id);
   }
@@ -166,40 +208,91 @@ function useInitialFeed(load: (cursor?: string) => Promise<void>, refs: { curren
   }, [load, refs]);
 }
 
+type FeedCommit = (update: (prev: FeedState) => FeedState) => void;
+function useFeedCommit() {
+  const [state, setState] = useState<FeedState>({ items: [], status: "loading" });
+  const stateRef = useRef(state);
+  const commit = useCallback<FeedCommit>((update) => {
+    const next = update(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+  }, []);
+  return { state, stateRef, mutate: commit };
+}
+
+function useFeedLoad(
+  ctx: UiComponentContext,
+  enabled: boolean,
+  q: FeedQuery,
+  namesRef: { current: Names },
+  refs: { current: FeedRefs },
+  commit: FeedCommit,
+) {
+  return useCallback(
+    async (cursor?: string) => {
+      if (!enabled || !canLoadMore(cursor, refs.current.busy)) return;
+      commit((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
+      await runFeedPages(ctx, q, namesRef, refs.current, cursor, async (fetchPage) => {
+        const page = await fetchPage(cursor);
+        if (page) commit((p) => updateState(p, page.raw, cursor));
+        return page;
+      });
+    },
+    [commit, ctx, enabled, namesRef, q, refs],
+  );
+}
+
+function useFeedRefresh(
+  ctx: UiComponentContext,
+  enabled: boolean,
+  q: FeedQuery,
+  namesRef: { current: Names },
+  refs: { current: FeedRefs },
+  stateRef: { current: FeedState },
+) {
+  return useCallback(async () => {
+    if (!enabled) return null;
+    const refsNow = refs.current;
+    const generation = refsNow.generation;
+    await waitIdle(refsNow);
+    if (!refsNow.active || refsNow.generation !== generation) return null;
+    const boundary = newestSeq(stateRef.current.items);
+    const result = await runFeedPages(ctx, q, namesRef, refsNow, undefined, (fetchPage) =>
+      collectRefreshPages(fetchPage, boundary),
+    );
+    return result ? result.raw : null;
+  }, [ctx, enabled, namesRef, q, refs, stateRef]);
+}
+
+function useFeedMutations(commit: FeedCommit) {
+  const apply = useCallback(
+    (raw: unknown) => {
+      if (raw) commit((p) => mergeRefresh(p, raw));
+    },
+    [commit],
+  );
+  const prepend = useCallback(
+    (items: readonly EventItem[]) => {
+      if (!items.length) return;
+      commit((p) => ({ ...p, items: mergePrepend(p.items, items) }));
+    },
+    [commit],
+  );
+  return { apply, prepend };
+}
+
 function useFeedRequest(
   ctx: UiComponentContext,
   { enabled, op, limit }: FeedCfg,
   namesRef: { current: Names },
   { query, filters }: { query: string; filters: EventFilters },
 ) {
-  const [state, setState] = useState<FeedState>({ items: [], status: "loading" });
+  const { state, stateRef, mutate } = useFeedCommit();
   const refs = useRef<FeedRefs>(newFeedRefs());
   const q: FeedQuery = useMemo(() => ({ op, limit, query, filters }), [op, limit, query, filters]);
-  const load = useCallback(
-    async (cursor?: string) => {
-      if (!enabled || !canLoadMore(cursor, refs.current.busy)) return;
-      setState((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
-      const result = await runFeedCall(ctx, q, namesRef, refs.current, cursor);
-      if (result) setState((p) => updateState(p, result.raw, cursor));
-    },
-    [ctx, enabled, namesRef, q],
-  );
-  const refresh = useCallback(async () => {
-    if (!enabled) return null;
-    const refsNow = refs.current;
-    const generation = refsNow.generation;
-    await waitIdle(refsNow);
-    if (!refsNow.active || refsNow.generation !== generation) return null;
-    const result = await runFeedCall(ctx, q, namesRef, refsNow, undefined);
-    return result ? result.raw : null;
-  }, [ctx, enabled, namesRef, q]);
-  const apply = useCallback((raw: unknown) => {
-    if (raw) setState((p) => mergePage(p, raw));
-  }, []);
-  const prepend = useCallback((items: readonly EventItem[]) => {
-    if (!items.length) return;
-    setState((p) => ({ ...p, items: mergePrepend(p.items, items) }));
-  }, []);
+  const load = useFeedLoad(ctx, enabled, q, namesRef, refs, mutate);
+  const refresh = useFeedRefresh(ctx, enabled, q, namesRef, refs, stateRef);
+  const { apply, prepend } = useFeedMutations(mutate);
   useInitialFeed(load, refs);
   return { state, load, refresh, apply, prepend };
 }
