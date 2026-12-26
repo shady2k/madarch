@@ -10,6 +10,7 @@ import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-management/src/index.ts";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import ChoiceMenuPlugin from "../plugins/ui/choice-menu/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -22,6 +23,7 @@ import SpaceSwitcherPlugin from "../plugins/ui/space-switcher/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import SidebarPlugin from "../plugins/nav/sidebar/src/browser.tsx";
 import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,6 +57,8 @@ const COMPONENT_SLOTS = [
   { ...react, url: "/ui/10.js", componentId: "ui.tabs", render: TabsPlugin },
   { ...react, url: "/ui/11.js", componentId: "ui.page-header", render: PageHeaderPlugin },
   { ...react, url: "/ui/12.js", componentId: "ui.reader-role-switcher", render: ReaderRoleSwitcher },
+  { ...react, url: "/ui/card.js", componentId: "ui.card", render: CardPlugin },
+  { ...react, url: "/ui/workspace-settings.js", componentId: "ui.workspace-settings", render: WorkspaceSettingsPlugin },
   { ...react, url: "/ui/13.js", componentId: "page.settings", render: SettingsView },
 ] as const;
 

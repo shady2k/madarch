@@ -6,7 +6,6 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "directory-",
   titleField: "path",
   fields: {
     path: {

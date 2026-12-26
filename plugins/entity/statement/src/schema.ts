@@ -10,7 +10,6 @@ export const schema = {
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "statement-",
   summaryField: "text",
   titleField: "name",
   fields: {

@@ -6,7 +6,7 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "req-",
+  idPrefix: "FR",
   titleField: "statement",
   fields: {
     identifier: {

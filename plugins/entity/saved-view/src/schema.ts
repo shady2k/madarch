@@ -7,7 +7,6 @@ export const schema = {
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "view-",
   titleField: "title",
   fields: {
     slug: { type: "text" },

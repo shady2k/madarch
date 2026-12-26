@@ -36,7 +36,7 @@ const LIVE_TOKEN = `secret_hash = $1 AND revoked_at IS NULL AND expires_at > clo
 export const CLIENT = `WITH touched AS (
   UPDATE auth_delegated_tokens SET last_used_at = clock_timestamp() WHERE ${LIVE_TOKEN}
   AND COALESCE(last_used_at, '-infinity') < statement_timestamp() - interval '1 minute' RETURNING id
-) SELECT id, principal_id, workspace_id, actions, types, expires_at, agent_id, adapter FROM auth_delegated_tokens WHERE ${LIVE_TOKEN}`;
+) SELECT id, principal_id, workspace_id, name, actions, types, expires_at, agent_id, adapter FROM auth_delegated_tokens WHERE ${LIVE_TOKEN}`;
 const TOKEN = `INSERT INTO auth_delegated_tokens(secret_hash, principal_id, workspace_id, name, actions, types, expires_at)`;
 const EXPIRY = `COALESCE($7::timestamptz, clock_timestamp() + interval '30 days')`;
 export const ISSUE = `${TOKEN} VALUES ($1,$2,$3,$4,$5,$6,${EXPIRY}) RETURNING id`;
@@ -50,17 +50,17 @@ export const PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, ex
   VALUES ($1,$2,clock_timestamp() + interval '5 minutes') RETURNING expires_at`;
 export const PAIR_NAME = `SELECT name FROM auth_pairing_requests
   WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp()`;
-const OPEN = `WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp() RETURNING code_hash`;
-export const APPROVE = `UPDATE auth_pairing_requests SET decision = 'approved', principal_id = $2, workspace_id = $3,
-  name = $4, actions = $5, types = $6, token_expires_at = ${EXPIRY} ${OPEN}`;
-export const REJECT = `UPDATE auth_pairing_requests SET decision = 'rejected', principal_id = $2 ${OPEN}`;
+const OPEN = `WHERE code_hash = $1 AND decision IS NULL AND expires_at > clock_timestamp()`;
+export const APPROVE = `UPDATE auth_pairing_requests SET request_code = NULL, decision = 'approved', principal_id = $2, workspace_id = $3,
+  name = $4, actions = $5, types = $6, token_expires_at = ${EXPIRY} ${OPEN} AND (workspace_id IS NULL OR workspace_id = $3) RETURNING code_hash`;
+export const REJECT = `UPDATE auth_pairing_requests SET request_code = NULL, decision = 'rejected', principal_id = $2 ${OPEN} AND (workspace_id IS NULL OR workspace_id = $3) RETURNING code_hash`;
 export const AGENT_DDL = [
   `ALTER TABLE auth_pairing_requests ADD COLUMN adapter text, ADD COLUMN previous_hash text`,
   `ALTER TABLE auth_delegated_tokens ADD COLUMN adapter text, ADD COLUMN agent_id uuid`,
   `CREATE UNIQUE INDEX auth_active_agent ON auth_delegated_tokens(agent_id) WHERE revoked_at IS NULL`,
 ];
-export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash, name)
-  VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4,$5) RETURNING expires_at`;
+export const AGENT_PAIR = `INSERT INTO auth_pairing_requests(code_hash, claim_hash, expires_at, adapter, previous_hash, name, workspace_id, request_code, actions, types)
+  VALUES ($1,$2,clock_timestamp() + interval '5 minutes',$3,$4,$5,$6,$7,$8,$9) RETURNING expires_at, name, actions, types`;
 export const CLAIM = `WITH used AS (UPDATE auth_pairing_requests p SET retrieved_at = clock_timestamp()
   WHERE claim_hash = $1 AND decision = 'approved' AND retrieved_at IS NULL
   AND expires_at > clock_timestamp() AND token_expires_at > clock_timestamp()
@@ -76,3 +76,14 @@ INSERT INTO auth_delegated_tokens(secret_hash, principal_id, workspace_id, name,
 SELECT $2, principal_id, workspace_id, name, actions, types, token_expires_at, adapter,
   CASE WHEN adapter IS NOT NULL THEN COALESCE((SELECT agent_id FROM rotated), (SELECT agent_id FROM prior), gen_random_uuid()) END
 FROM used RETURNING id`;
+
+export const PAIR_DECISION = `SELECT coalesce(decision, 'pending') AS decision FROM auth_pairing_requests
+  WHERE claim_hash = $1 AND workspace_id = $2 AND expires_at > clock_timestamp() AND retrieved_at IS NULL`;
+
+export const PAIR_SNAPSHOT_DDL = `ALTER TABLE auth_pairing_requests ADD COLUMN request_code text`;
+export const PAIR_PENDING = `SELECT request_code, adapter, expires_at, name, actions, types FROM auth_pairing_requests
+  WHERE workspace_id = $1 AND request_code IS NOT NULL AND decision IS NULL AND expires_at > clock_timestamp()
+  ORDER BY expires_at DESC, request_code LIMIT 1`;
+
+export const INSPECT_TOKEN = `SELECT id, name, workspace_id, adapter, revoked_at, expires_at
+  FROM auth_delegated_tokens WHERE secret_hash = $1`;

@@ -1,0 +1,32 @@
+{
+  "name": "@madarch/plugin-ui-collection-page",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-collection-page",
+    "provides": [
+      {
+        "name": "ui.collection-page",
+        "version": "1.0.0"
+      }
+    ],
+    "requires": [
+      {
+        "name": "ui.page-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-message",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

@@ -22,7 +22,7 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "ac-",
+  idPrefix: "AC",
   titleField: "statement",
   fields: {
     identifier: {

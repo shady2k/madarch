@@ -116,8 +116,10 @@ export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
 const validVal = (f: Field, v: unknown) =>
   v === null ? f.nullable === true : (!f.values || (typeof v === "string" && f.values.includes(v))) && types[f.type](v);
-function requireFields({ fields: rules, key }: EntitySchema, fields: RecordData): RecordData {
-  const missing = Object.keys(rules).find((n) => !rules[n]?.nullable && !Object.hasOwn(fields, n));
+function requireFields({ fields: rules, key, idPrefix }: EntitySchema, fields: RecordData): RecordData {
+  const missing = Object.keys(rules).find(
+    (n) => !rules[n]?.nullable && !(n === "identifier" && idPrefix !== undefined) && !Object.hasOwn(fields, n),
+  );
   if (missing !== undefined) throw new Error(`Missing field: ${missing}`);
   for (const n of key) string(fields[n]);
   return fields;
@@ -192,9 +194,15 @@ function checkRequired(s: EntitySchema) {
       throw new Error(`Invalid required relation: ${type}`);
   }
 }
+function checkIdPrefix(s: EntitySchema): void {
+  if (s.idPrefix === undefined) return;
+  if (!/^[A-Z][A-Z0-9]*$/.test(s.idPrefix)) throw new Error(`Invalid idPrefix: ${s.idPrefix}`);
+  if (s.fields.identifier?.type !== "text") throw new Error("idPrefix requires a text identifier field");
+}
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
+  checkIdPrefix(s);
   checkKeyFields(s);
   const keys = [...s.key, ...(s.legacyKey ?? [])];
   for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])

@@ -11,6 +11,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-input"
+    "id": "ui-input",
+    "provides": [
+      {
+        "name": "ui.input",
+        "version": "1.0.0"
+      }
+    ]
   }
 }
