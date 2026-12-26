@@ -37,7 +37,7 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["refines", "targets", "dependsOn"],
+    out: ["refines", "appliesTo", "dependsOn"],
     in: ["verifies", "documents", "refines"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
