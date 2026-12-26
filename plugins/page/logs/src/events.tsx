@@ -13,6 +13,7 @@ import { EventDetail, EventTrace } from "./event-detail.tsx";
 import { EventFiltersPanel } from "./event-filters.tsx";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
+import { liveCollectionProps } from "./live-feed.ts";
 import { useEntityNames } from "./names.ts";
 
 const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
@@ -75,7 +76,7 @@ function eventControls(item?: FeedItem) {
 }
 function eventCollection({
   ctx,
-  feed: { state, filtered, load, reset },
+  feed: { state, filtered, load, reset, live },
   names,
   catalog,
 }: BodyProps): UiCollectionViewProps {
@@ -104,6 +105,7 @@ function eventCollection({
     empty: filtered
       ? { title: t("events-no-matches"), reset }
       : { title: t("events-empty-title"), description: t("events-empty") },
+    ...liveCollectionProps(live),
     onIntent: (intent) => {
       if (intent.kind === "load-more") void load(intent.cursor);
     },

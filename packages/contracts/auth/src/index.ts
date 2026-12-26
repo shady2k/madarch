@@ -1,7 +1,32 @@
-export { pairingRequested, pairingResolved, tokensChanged } from "./pairing-events.ts";
+export { pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected } from "./pairing-events.ts";
 import type { ServiceToken } from "@madarch/plugin-api";
 type Audience = "browser" | "client";
 export type AuthAction = "read" | "create" | "update" | "delete";
+export type TokenRejectionReason = "revoked" | "expired";
+export type TokenRejection = Readonly<{
+  reason: TokenRejectionReason;
+  workspaceId: string;
+  clientId: string;
+  clientName: string;
+  channel: "cli" | "mcp";
+  expiresAt?: string;
+}>;
+export type TokenInspection = Readonly<{
+  id: string;
+  workspaceId: string;
+  name: string;
+  adapter?: "cli" | "mcp" | "oauth";
+  revokedAt: string | null;
+  expiresAt: string;
+}>;
+export type AccessTokenInspection = Readonly<{
+  grantId: string;
+  workspaceId: string;
+  clientId: string;
+  clientName: string;
+  revoked: boolean;
+  expiresAt: string;
+}>;
 export type Delegation = Readonly<{
   principalId: string;
   workspaceId: string;
@@ -82,6 +107,8 @@ export type OAuthRotateStoreInput = OAuthClientRef &
   }>;
 export interface Auth {
   authenticate(credential: string, audience: Audience, signal: AbortSignal): Promise<AuthGrant | undefined>;
+  /** Optional explanation for a credential that authenticated but is no longer live. */
+  inspectRejected?(credential: string, audience: Audience, signal: AbortSignal): Promise<TokenRejection | undefined>;
   createLoginCode(signal: AbortSignal): Promise<string>;
   openLocalSession(signal: AbortSignal): Promise<string>;
   login(code: string, signal: AbortSignal): Promise<string | undefined>;
@@ -109,6 +136,8 @@ export const auth: ServiceToken<Auth> = {
   contract: { controls: { authenticate: { 2: "signal" } } },
 };
 export interface AuthStore {
+  inspectToken?(hash: string, signal: AbortSignal): Promise<TokenInspection | undefined>;
+  inspectAccessToken?(hash: string, signal: AbortSignal): Promise<AccessTokenInspection | undefined>;
   createLoginCode(hash: string, signal: AbortSignal): Promise<void>;
   createSession(hash: string, signal: AbortSignal): Promise<void>;
   consumeLoginCode(codeHash: string, sessionHash: string, signal: AbortSignal): Promise<boolean>;

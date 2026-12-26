@@ -32,3 +32,37 @@ export const tokensChanged = event(
   "Токены доступа изменены",
   tokensSchema,
 );
+
+export const tokenRejected = {
+  slot: "event",
+  id: "auth.token.rejected",
+  description: "Access token was rejected because it is revoked or expired",
+  triggerable: false,
+  locales: {
+    en: {
+      title: "Access token rejected",
+      description: "Access token was rejected because it is revoked or expired",
+    },
+    ru: {
+      title: "Токен доступа отклонён",
+      description: "Токен доступа отклонён, потому что отозван или истёк",
+    },
+  },
+} as const;
+
+export const requestRejected = {
+  slot: "event",
+  id: "auth.request.rejected",
+  description: "Unauthorized request without a known token was rejected",
+  triggerable: false,
+  locales: {
+    en: {
+      title: "Unauthorized request rejected",
+      description: "Unauthorized request without a known token was rejected",
+    },
+    ru: {
+      title: "Запрос без доступа отклонён",
+      description: "Запрос без известного токена отклонён",
+    },
+  },
+} as const;

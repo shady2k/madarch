@@ -1,4 +1,5 @@
 import { pairingResolved } from "@madarch/contract-auth";
+import { auditUnauthorized, type AuthAudit } from "./auth-audit.ts";
 import type { PlatformEvents } from "@madarch/contract-queue";
 import { browserGrant } from "./oauth-session.ts";
 import type { Operations } from "@madarch/contract-operations";
@@ -211,6 +212,7 @@ type RouteOptions = {
     scope?: (() => { workspaceId: string; revision: string; ownerId: string } | undefined) | undefined;
   };
   ops: Operations;
+  audit?: AuthAudit;
   invoke: (request: Request, url: URL, ops: Operations) => Promise<Response>;
 };
 export async function clientRoute(request: Request, url: URL, options: RouteOptions) {
@@ -221,7 +223,10 @@ export async function clientRoute(request: Request, url: URL, options: RouteOpti
   }
   if (!operationPath(path)) return undefined;
   const selected = await clientOperations(request, ops, pairing, session);
-  if (!selected) return json({ error: "Authorization required" }, 401);
+  if (!selected) {
+    await auditUnauthorized(request, bearer(request.headers.get("authorization")) ?? undefined, options.audit);
+    return json({ error: "Authorization required" }, 401);
+  }
   if (!isInvocation(request, path)) return selected;
   if (request.headers.has("cookie") && request.headers.get("origin") !== origin)
     return json({ error: "Unexpected origin" }, 403);

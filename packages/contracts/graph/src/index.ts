@@ -57,6 +57,7 @@ interface GraphEventQuery {
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
 interface GraphEventEntry {
@@ -77,6 +78,7 @@ interface GraphEventRecord extends GraphEventEntry {
 interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
   readonly cursor?: string;
+  readonly snapshot?: string;
 }
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */

@@ -9,6 +9,7 @@ import {
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
+import { LiveBufferBar, LiveStreamToggle } from "./live-controls.tsx";
 import { FilterPanel, GroupPanel, SortPanel } from "./panels.tsx";
 import { PaginationBar } from "./save-bar.tsx";
 import { ContentView } from "./views.tsx";
@@ -261,6 +262,7 @@ export default function CollectionViewComponent({
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3 pb-4" data-testid="collection-view">
+      <LiveStreamToggle context={context} raw={raw} />
       {raw.columnsOnly ? <ColumnsButton context={context} state={s} /> : null}
       {!raw.hideChrome ? (
         <>
@@ -277,6 +279,7 @@ export default function CollectionViewComponent({
           <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
         </>
       ) : null}
+      <LiveBufferBar context={context} raw={raw} />
       {raw.filterPanel as ReactNode}
       <CollectionBody
         context={context}

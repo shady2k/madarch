@@ -19,7 +19,7 @@ import {
   type UiTechnicalTextProps,
 } from "@madarch/contract-ui";
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
-import { asRows } from "./feed-data.ts";
+import { asRows } from "./feed-types.ts";
 import { receiptResponseLabel, t, viaLabel } from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
 

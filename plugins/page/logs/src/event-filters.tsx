@@ -1,6 +1,6 @@
 import type { UiComponentContext, UiFieldLabelProps, UiInputProps, UiTabsProps } from "@madarch/contract-ui";
 import { topicFacets, type EventCatalog } from "./event-row.tsx";
-import type { EventFilters } from "./feed-data.ts";
+import type { EventFilters } from "./feed-types.ts";
 import { t } from "./messages.ts";
 
 const fields = [

@@ -25,6 +25,7 @@ interface EventLogQuery {
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
 type EventLogRecord = EventLogEntry & { readonly seq: number };
@@ -50,7 +51,7 @@ export interface Storage {
     list(
       q: EventLogQuery,
       signal?: AbortSignal,
-    ): Promise<{ readonly items: readonly EventLogRecord[]; readonly cursor?: string }>;
+    ): Promise<{ readonly items: readonly EventLogRecord[]; readonly cursor?: string; readonly snapshot?: string }>;
   };
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }

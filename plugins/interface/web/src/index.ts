@@ -5,8 +5,10 @@ import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import type { Operations } from "@madarch/contract-operations";
 import { auth, pairingResolved } from "@madarch/contract-auth";
+import { eventLog as eventLogToken } from "@madarch/contract-event-log";
 import { mcp as mcpToken } from "@madarch/contract-mcp";
 import type { McpRoute } from "./mcp-route.ts";
+import type { AuthAudit } from "./auth-audit.ts";
 import type { OAuthRoute } from "./oauth-route.ts";
 import { handler, type Assets, type WebHost } from "./http.ts";
 import { FACET_CLASSES, SIDEBAR_CLASSES } from "@madarch/contract-ui";
@@ -78,10 +80,10 @@ async function collectInto(
   host.collectPrebuilt?.(built);
 }
 
-function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boolean) {
+function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boolean, audit: boolean) {
   const localized = localization ? [localizationAssets] : [];
   const mcpTokens = mcp ? [auth, mcpToken] : [auth];
-  return [...tokens, ...localized, ...mcpTokens];
+  return [...tokens, ...localized, ...mcpTokens, ...(audit ? [eventLogToken] : [])];
 }
 
 export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localization = false, mcp = false): Plugin {
@@ -91,7 +93,7 @@ export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localiz
       version: "0.1.0",
       id: "web",
       requires: [operations],
-      optional: [...webOptional(tokens, localization, mcp), ...eventsCapability(host)],
+      optional: [...webOptional(tokens, localization, mcp, Boolean(host.auditAuthLog)), ...eventsCapability(host)],
       provides: [],
     },
     setup: (ctx) => setupWeb(ctx, host, tokens, localization, mcp),
@@ -125,13 +127,13 @@ async function setupWeb(
   if (!ops) throw new Error("Missing operations");
   const slotValues = () => tokens.map((token) => ({ owner: token.name, value: ctx.get(token) }));
   const provider = localization ? ctx.get(localizationAssets) : undefined;
-  const hasLocalization = () => provider !== undefined && ctx.get(localizationAssets) === provider;
   if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
   const assets = await buildAssets(host, provider?.entry);
   const ui = liveAssets(host, slotValues);
   const hostname = webHostname(host);
   const origin = bindOrigin(host, hostname, host.port);
-  const route = mcp ? mcpRouting(host, ops, ctx, origin) : undefined;
+  const audit = authAudit(host, ctx);
+  const route = mcp ? mcpRouting(host, ops, ctx, origin, audit) : undefined;
   const oauthRoute = route ? oauthRouting(route, ctx, origin) : undefined;
   serveWeb(
     ctx,
@@ -145,13 +147,25 @@ async function setupWeb(
       ops,
       origin,
       ui,
-      hasLocalization,
+      () => provider !== undefined && ctx.get(localizationAssets) === provider,
       route,
       oauthRoute,
       () => ctx.get(auth),
       ctx.withSpan,
+      audit,
     ),
   );
+}
+
+function authAudit(host: WebHost, ctx: PluginContext): AuthAudit | undefined {
+  if (!host.auditAuthLog) return undefined;
+  const log = ctx.get(eventLogToken);
+  if (!log) return undefined;
+  return {
+    auth: () => ctx.get(auth),
+    log,
+    ...(host.eventWorkspace ? { workspace: host.eventWorkspace } : {}),
+  };
 }
 
 const withEventSource = (host: WebHost, ctx: PluginContext): WebHost => ({
@@ -197,11 +211,12 @@ function oauthRouting(route: McpRoute, ctx: PluginContext, origin: string): OAut
   };
 }
 
-function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: string): McpRoute {
+function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: string, audit?: AuthAudit): McpRoute {
   return {
     ops,
     services: { auth: () => ctx.get(auth), mcp: () => ctx.get(mcpToken) },
     ...(host.mcpScope ? { scope: () => (host.isMcpEnabled?.() === false ? undefined : host.mcpScope?.()) } : {}),
+    ...(audit ? { audit } : {}),
     resource: `https://${new URL(origin).host}/mcp`,
     metadataUrl: `https://${new URL(origin).host}/.well-known/oauth-protected-resource`,
   };

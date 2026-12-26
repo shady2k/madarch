@@ -21,6 +21,7 @@ export const eventsListSchema = {
     search: { type: "string", maxLength: 200 },
     since: { type: "string", minLength: 1 },
     cursor: { type: "string", pattern: "^[0-9]{1,19}$" },
+    afterSnapshot: { type: "string", pattern: "^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$" },
     limit: { type: "integer", minimum: 1, maximum: 200 },
   },
 } as const;

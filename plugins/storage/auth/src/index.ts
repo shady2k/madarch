@@ -4,6 +4,8 @@ import {
   pairingRequested,
   pairingResolved,
   tokensChanged,
+  requestRejected,
+  tokenRejected,
   type AgentPairing,
   type AuthAction,
   type AuthGrant,
@@ -15,6 +17,7 @@ import type { Plugin } from "@madarch/plugin-api";
 import { createOAuthStore } from "./oauth.ts";
 import { OAUTH_DDL } from "./oauth-statements.ts";
 import * as SQL from "./statements.ts";
+import { INSPECT_ACCESS } from "./oauth-statements.ts";
 
 type Row = Readonly<Record<string, unknown>>;
 const date = (v: unknown) => (v as Date).toISOString();
@@ -204,6 +207,35 @@ function publisher(events?: PlatformEvents): Publisher {
     });
   };
 }
+function inspectStore(run: StoreRun): Pick<AuthStore, "inspectToken" | "inspectAccessToken"> {
+  const tokenRow = (row: Row | undefined) => {
+    if (!row || typeof row.id !== "string") return undefined;
+    const adapter = adapterOf(row.adapter);
+    return {
+      id: row.id,
+      workspaceId: String(row.workspace_id),
+      name: String(row.name),
+      ...(adapter === undefined ? {} : { adapter }),
+      revokedAt: optionalDate(row.revoked_at),
+      expiresAt: date(row.expires_at),
+    };
+  };
+  const accessRow = (row: Row | undefined) => {
+    if (!row || typeof row.grant_id !== "string") return undefined;
+    return {
+      grantId: row.grant_id,
+      workspaceId: String(row.workspace_id),
+      clientId: String(row.client_id),
+      clientName: String(row.client_name),
+      revoked: row.revoked_at !== null || row.grant_revoked_at !== null,
+      expiresAt: date(row.expires_at),
+    };
+  };
+  return {
+    inspectToken: async (key, s) => tokenRow((await run(s, undefined, SQL.INSPECT_TOKEN, key))[0]),
+    inspectAccessToken: async (key, s) => accessRow((await run(s, undefined, INSPECT_ACCESS, key))[0]),
+  };
+}
 function store(db: Storage, events?: PlatformEvents): AuthStore {
   const publish = publisher(events);
   const run: StoreRun = async (sig, changed, sql, ...p) => {
@@ -228,6 +260,7 @@ function store(db: Storage, events?: PlatformEvents): AuthStore {
     },
     findSession: async (key, s) => grant((await run(s, undefined, SQL.SESSION, key))[0]),
     findToken: async (key, s) => grant((await run(s, undefined, SQL.CLIENT, key))[0]),
+    ...inspectStore(run),
     async issueToken(key, d, s) {
       const issued = id(
         (await run(s, publishChange(publish, tokensChanged, d.workspaceId, {}), SQL.ISSUE, key, ...bind(d)))[0],
@@ -252,38 +285,33 @@ async function migratePairSnapshot(db: Storage) {
     },
   );
 }
+async function migrateAuth(db: Storage) {
+  const statements: readonly (readonly [string, string, readonly string[]])[] = [
+    ["auth.storage.001", "6802f53d43e07579aec5b7ec0531b96a18fb82dbc7302456e33b5d1d75fdac5c", SQL.DDL],
+    ["auth.storage.002", "a9daad88ad962fc9a1398b30b01ca9743e550ae2a86643d40d9766a86616662e", OAUTH_DDL],
+    ["auth.storage.003", "79df9699ecaa145f7a762f58f2cfc4235289f4ca9a9d575d55e41c1ff37945cc", SQL.AGENT_DDL],
+  ];
+  for (const [version, checksum, list] of statements) {
+    await db.migrate(version, checksum, async (tx) => {
+      for (const statement of list) await tx.query(statement);
+    });
+  }
+}
 export function createPostgresAuthStorage(live = false): Plugin {
+  const provides = live
+    ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected] }
+    : authStore;
   return {
     manifest: {
       version: "0.1.0",
       id: "auth-storage-postgres",
       requires: live ? [storage, platformEvents] : [storage],
-      provides: [live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged] } : authStore],
+      provides: [provides],
     },
     async setup(ctx) {
       const db = ctx.get(storage);
       if (!db) throw new Error("Auth storage unavailable");
-      await db.migrate(
-        "auth.storage.001",
-        "6802f53d43e07579aec5b7ec0531b96a18fb82dbc7302456e33b5d1d75fdac5c",
-        async (tx) => {
-          for (const statement of SQL.DDL) await tx.query(statement);
-        },
-      );
-      await db.migrate(
-        "auth.storage.002",
-        "a9daad88ad962fc9a1398b30b01ca9743e550ae2a86643d40d9766a86616662e",
-        async (tx) => {
-          for (const statement of OAUTH_DDL) await tx.query(statement);
-        },
-      );
-      await db.migrate(
-        "auth.storage.003",
-        "79df9699ecaa145f7a762f58f2cfc4235289f4ca9a9d575d55e41c1ff37945cc",
-        async (tx) => {
-          for (const statement of SQL.AGENT_DDL) await tx.query(statement);
-        },
-      );
+      await migrateAuth(db);
       await migratePairSnapshot(db);
       ctx.provide(authStore, store(db, live ? ctx.get(platformEvents) : undefined));
     },

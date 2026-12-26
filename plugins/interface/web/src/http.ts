@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { browserGrant, sessionCookie } from "./oauth-session.ts";
 import type { Auth } from "@madarch/contract-auth";
+import type { AuthAudit } from "./auth-audit.ts";
 import { clientRoute } from "./pairing.ts";
 import { pairingStore } from "./pairing-store.ts";
 import { localizationAssetPath } from "@madarch/contract-localization";
@@ -35,6 +36,7 @@ export interface WebHost extends DomainHost {
   readonly buildSha?: string;
   readonly isMcpEnabled?: () => boolean;
   readonly mcpScope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
+  readonly auditAuthLog?: boolean;
 }
 export interface Assets {
   readonly javascript: Blob;
@@ -121,6 +123,7 @@ export function handler(
   oauthRoute?: OAuthRoute,
   authService: () => Auth | undefined = () => oauthRoute?.auth(),
   withSpan?: PluginContext["withSpan"],
+  audit?: AuthAudit,
 ) {
   const expectedHost = new URL(origin).host;
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
@@ -134,7 +137,7 @@ export function handler(
     if (url.pathname === "/api/auth/local") return localLogin(request, origin, host, authService());
     pairStreamTimeout(url, request, server);
     const auth = authService();
-    const api = await routeOperations(request, url, ops, host, origin, auth, withSpan);
+    const api = await routeOperations(request, url, ops, host, origin, auth, withSpan, audit);
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
     return isUiEvents(url)
@@ -222,11 +225,13 @@ function routeOperations(
   origin: string,
   auth?: Auth,
   withSpan?: PluginContext["withSpan"],
+  audit?: AuthAudit,
 ) {
   const events = url.pathname === "/api/pairing/wait" ? host.eventSource?.() : undefined;
   return clientRoute(request, url, {
     ...(events && { events }),
     origin,
+    ...(audit ? { audit } : {}),
     pairing: auth && host.pairingIdentity ? pairingStore(host.pairingIdentity, auth, request.signal) : undefined,
     ops,
     invoke: withSpan

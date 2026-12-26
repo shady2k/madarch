@@ -1,7 +1,14 @@
-import { createEventLog, eventAuditMigration, eventLogSchema, fillProgressIndexes } from "./event-log.ts";
+import {
+  createEventLog,
+  eventAuditMigration,
+  eventLogSchema,
+  eventSnapshotMigration,
+  fillProgressIndexes,
+} from "./event-log.ts";
 import { createOutbox, outboxSchema, runActive } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
 import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
+import type { EventLogEntry } from "@madarch/contract-event-log";
 import { abortError, attachAbort, connectClient, makeTx, type StorageTx } from "./client.ts";
 type TxResult<T> =
   | { readonly outcome: "committed"; readonly value: T }
@@ -145,7 +152,10 @@ async function applyMigration(
   await work(tx);
   await client.query("INSERT INTO madarch_migrations (id, checksum) VALUES ($1, $2)", [id, checksum]);
 }
-export function createStorage(pool: Pool, connectionString: string): Storage {
+type StorageHooks = {
+  readonly onEventAppend?: (handle: symbol, entries: readonly EventLogEntry[]) => Promise<void>;
+};
+export function createStorage(pool: Pool, connectionString: string, hooks?: StorageHooks): Storage {
   const activeTransactions = new Map<symbol, StorageTx>();
   const resolve = (handle: symbol): StorageTx => {
     const tx = activeTransactions.get(handle);
@@ -157,11 +167,17 @@ export function createStorage(pool: Pool, connectionString: string): Storage {
   const mig = (id: string, ddl: string) => () => service.migrate(id, id, async (tx) => void (await tx.query(ddl)));
   const service: Storage = {
     outbox: createOutbox(pool, resolve, mig("storage.outbox.1", outboxSchema)),
-    eventLog: createEventLog({ transaction: txRun }, resolve, async () => {
-      await mig("storage.events.1", eventLogSchema)();
-      await mig("storage.events.2", eventAuditMigration)();
-      await mig("storage.events.3", fillProgressIndexes)();
-    }),
+    eventLog: createEventLog(
+      { transaction: txRun },
+      resolve,
+      async () => {
+        await mig("storage.events.1", eventLogSchema)();
+        await mig("storage.events.2", eventAuditMigration)();
+        await mig("storage.events.3", fillProgressIndexes)();
+        await mig("storage.events.4", eventSnapshotMigration)();
+      },
+      hooks?.onEventAppend,
+    ),
     transaction: txRun,
     async migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {
       const res = await runWithClient(pool, connectionString, undefined, (client, tx) =>

@@ -4,6 +4,7 @@ import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import { mcp } from "@madarch/contract-mcp";
 import { auth, pairingResolved } from "@madarch/contract-auth";
+import { eventLog } from "@madarch/contract-event-log";
 import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
@@ -55,6 +56,7 @@ function workspaceWeb(host: WorkspaceHost, mcp: boolean) {
     {
       ...COMPILED_BUILD_SHA,
       ...host,
+      auditAuthLog: mcp,
       eventSubscriptions: browserSubscriptions(plugins),
       compileEventPayload: createContractValidator().compile,
       ...(host.prebuilt ? {} : { uiInputStamp }),
@@ -80,7 +82,7 @@ function localizationGrants(
   mcpEnabled = false,
   subscriptions: ReturnType<typeof browserSubscriptions> = [],
 ) {
-  const mcpTokens = mcpEnabled ? [auth, mcp] : [auth];
+  const mcpTokens = mcpEnabled ? [auth, mcp, eventLog] : [auth];
   return {
     ...grants,
     i18n: { provide: [localizationAssets] },
