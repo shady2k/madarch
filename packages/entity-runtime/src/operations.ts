@@ -1,4 +1,9 @@
-import { operationActor, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
+import {
+  entityBaseAttributes,
+  operationActor,
+  type OperationContext,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { deleteEntity } from "./delete.ts";
 import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
 import { relationInputs } from "./relation-inputs.ts";
@@ -120,13 +125,28 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
-function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema): readonly string[] {
-  const primary = new Set(summaryField ? [titleField, summaryField] : [titleField]);
-  const extra = Object.entries(fields)
-    .filter(([name, field]) => !primary.has(name) && !field.technical)
-    .slice(0, 3)
-    .map(([name]) => name);
-  return [...primary, ...extra];
+function individualColumns(s: S.EntitySchema) {
+  return Object.keys(s.fields).filter(
+    (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
+  );
+}
+function defaultListColumns(s: S.EntitySchema): readonly string[] {
+  const individual = new Set(individualColumns(s));
+  const extra = (s.listColumns ?? []).filter((name) => individual.has(name) && !s.fields[name]?.technical);
+  return [...(s.idPrefix ? ["shortId"] : []), "title", "summary", ...extra.slice(0, 2)];
+}
+function collectionLocales(s: S.EntitySchema) {
+  return Object.fromEntries(
+    (["en", "ru"] as const).map((lang) => [
+      lang,
+      {
+        ...s.locales?.[lang],
+        ...Object.fromEntries(
+          Object.entries(entityBaseAttributes).map(([name, labels]) => [`field-${name}`, labels[lang]]),
+        ),
+      },
+    ]),
+  );
 }
 function keyFieldOf(s: S.EntitySchema): { readonly keyField?: string } {
   const [key] = s.key;
@@ -136,7 +156,8 @@ const collection = (s: S.EntitySchema) => ({
   space: s.locales?.en?.space ?? "Entities",
   label: s.menu,
   idPrefix: s.idPrefix,
-  columns: s.listColumns ?? defaultListColumns(s),
+  columns: defaultListColumns(s),
+  fieldKeys: [...Object.keys(entityBaseAttributes), ...individualColumns(s)],
   enumFields: Object.keys(s.fields).filter((name) => s.fields[name]?.values !== undefined),
   ...keyFieldOf(s),
   schemaOperation: `${s.prefix}.schema`,
@@ -144,7 +165,7 @@ const collection = (s: S.EntitySchema) => ({
   titleField: s.titleField,
   summaryField: s.summaryField,
   detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
-  locales: s.locales,
+  locales: collectionLocales(s),
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
