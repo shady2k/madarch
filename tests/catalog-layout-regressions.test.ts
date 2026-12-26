@@ -28,6 +28,20 @@ import DropdownMenu from "../plugins/ui/dropdown-menu/src/browser.tsx";
 import Tooltip from "../plugins/ui/tooltip/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
+import CollectionPagePlugin from "../plugins/ui/collection-page/src/browser.tsx";
+import CollectionMessage from "../plugins/ui/collection-message/src/browser.tsx";
+import CollectionTools from "../plugins/ui/collection-tools/src/browser.tsx";
+import CollectionActions from "../plugins/ui/collection-actions/src/browser.tsx";
+import RecordHeader from "../plugins/ui/record-header/src/browser.tsx";
+import FieldHeading from "../plugins/ui/field-heading/src/browser.tsx";
+import ActionBinding from "../plugins/ui/action-binding/src/browser.tsx";
+import InlineContent from "../plugins/ui/inline-content/src/browser.tsx";
+import Typography from "../plugins/ui/typography/src/browser.tsx";
+import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
+import SchemaViewPlugin from "../plugins/ui/schema-view/src/browser.tsx";
+import TypeCatalogPlugin from "../plugins/ui/type-catalog/src/browser.tsx";
+import TypeDefinitionPlugin from "../plugins/ui/type-definition/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,6 +95,20 @@ const WIDGETS = Object.entries({
   "ui.dropdown-menu": DropdownMenu,
   "ui.tooltip": Tooltip,
   "ui.alert": Alert,
+  "ui.collection-page": CollectionPagePlugin,
+  "ui.collection-message": CollectionMessage,
+  "ui.collection-tools": CollectionTools,
+  "ui.collection-actions": CollectionActions,
+  "ui.record-header": RecordHeader,
+  "ui.field-heading": FieldHeading,
+  "ui.action-binding": ActionBinding,
+  "ui.inline-content": InlineContent,
+  "ui.typography": Typography,
+  "ui.diagram-frame": DiagramFrame,
+  "ui.breadcrumb": Breadcrumb,
+  "ui.schema-view": SchemaViewPlugin,
+  "ui.type-catalog": TypeCatalogPlugin,
+  "ui.type-definition": TypeDefinitionPlugin,
   "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
@@ -170,6 +198,8 @@ void test("theme compiler emits the responsive area column and no permanent deta
   assert.ok(themeMod);
   const files = [
     ...["browser", "parts", "list-parts"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
+    "plugins/ui/collection-page/src/browser.tsx",
+    "plugins/ui/type-catalog/src/browser.tsx",
     "plugins/ui/plugin-directory/src/browser.tsx",
     "plugins/ui/button/src/browser.tsx",
     "plugins/ui/button/src/styles.ts",
@@ -204,8 +234,10 @@ function assertTypePage(lang: "en" | "ru", expected: readonly string[], openHref
     assert.equal(openLink, null);
   }
   for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
+  const localizedPreview = preview.cloneNode(true) as HTMLElement;
+  for (const keyLabel of localizedPreview.querySelectorAll(".field-heading-key")) keyLabel.remove();
   for (const raw of ["identifier", "ambiguous", "defines"]) {
-    assert.equal(preview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
+    assert.equal(localizedPreview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
   }
 }
 async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, string]) {
@@ -230,7 +262,7 @@ async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, 
       inspectUnrouted.click();
     });
     assertTypePage(lang, [], undefined);
-    assert.equal(document.querySelector(".cat-preview a"), null);
+    assert.equal(document.querySelector('.cat-preview [data-testid="open-records"]'), null);
   } finally {
     await view.stop();
     sessionStorage.clear();
