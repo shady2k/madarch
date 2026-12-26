@@ -1,13 +1,16 @@
 import type { ReactElement, ReactNode } from "react";
 import {
   cn,
+  type UiButtonProps,
   type UiCodeFrameLine,
   type UiCodeFrameLineTone,
   type UiCodeFrameProps,
   type UiComponentContext,
   type UiReactComponentProps,
+  type UiSyntaxTokenKind,
   type UiSyntaxTokenProps,
 } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 
 type NormalizedLine = {
   readonly text?: string;
@@ -16,7 +19,8 @@ type NormalizedLine = {
   readonly tone?: UiCodeFrameLineTone;
 };
 
-const BODY_CLASS = "ui-code-frame-body m-0 overflow-x-auto p-3 font-mono text-code leading-[var(--fs-code-line)]";
+const BODY_CLASS =
+  "ui-code-frame-body m-0 w-full max-w-full overflow-x-auto p-3 font-mono text-code leading-[var(--fs-code-line)]";
 
 function lineList(value: unknown): readonly (string | UiCodeFrameLine)[] | undefined {
   return Array.isArray(value) ? (value as readonly (string | UiCodeFrameLine)[]) : undefined;
@@ -43,9 +47,41 @@ function lineValue(line: NormalizedLine): ReactNode {
   return (line.content as ReactNode) ?? line.text ?? "";
 }
 
-function lineToken(context: UiComponentContext, value: ReactNode): ReactNode {
+type TokenPart = { readonly kind: UiSyntaxTokenKind; readonly text: string };
+const JSON_TOKEN = /("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+
+function jsonParts(line: string): readonly TokenPart[] {
+  const parts: TokenPart[] = [];
+  let cursor = 0;
+  JSON_TOKEN.lastIndex = 0;
+  for (let match = JSON_TOKEN.exec(line); match; match = JSON_TOKEN.exec(line)) {
+    if (match.index > cursor) parts.push({ kind: "plain", text: line.slice(cursor, match.index) });
+    const text = match[0];
+    const kind: UiSyntaxTokenKind = match[1]
+      ? /^\s*:/.test(line.slice(match.index + text.length))
+        ? "keyword"
+        : "string"
+      : match[2]
+        ? "number"
+        : "keyword";
+    parts.push({ kind, text });
+    cursor = match.index + text.length;
+    if (match.index === JSON_TOKEN.lastIndex) JSON_TOKEN.lastIndex++;
+  }
+  if (cursor < line.length) parts.push({ kind: "plain", text: line.slice(cursor) });
+  return parts;
+}
+
+function lineToken(context: UiComponentContext, value: ReactNode, language: string | undefined): ReactNode {
   if (!context.hasReactComponent?.("ui.syntax-token")) return value;
   const SyntaxToken = context.component<UiSyntaxTokenProps>("ui.syntax-token");
+  if (typeof value === "string" && (language === "json" || language?.includes("json"))) {
+    return jsonParts(value).map((part, index) => (
+      <SyntaxToken key={`${String(index)}-${part.kind}`} kind={part.kind}>
+        {part.text}
+      </SyntaxToken>
+    ));
+  }
   return <SyntaxToken kind="plain">{value}</SyntaxToken>;
 }
 
@@ -53,17 +89,19 @@ function LineRows({
   context,
   lines,
   lineNumbers,
+  language,
 }: {
   readonly context: UiComponentContext;
   readonly lines: readonly NormalizedLine[];
   readonly lineNumbers: boolean;
+  readonly language?: string | undefined;
 }): ReactElement {
   return (
-    <code>
+    <code className="block w-max min-w-full">
       {lines.map((line, index) => (
         <span
           key={`${String(line.number)}-${String(index)}`}
-          className="ui-code-frame-line flex min-h-[1.4em] items-baseline"
+          className="ui-code-frame-line flex min-h-[1.4em] w-max min-w-full items-baseline"
           data-tone={line.tone ?? "plain"}
         >
           {lineNumbers ? (
@@ -74,24 +112,57 @@ function LineRows({
               {line.number}
             </span>
           ) : null}
-          <span className="ui-code-frame-content min-w-0 whitespace-pre">{lineToken(context, lineValue(line))}</span>
+          <span className="ui-code-frame-content shrink-0 whitespace-pre pr-3">
+            {lineToken(context, lineValue(line), language)}
+          </span>
         </span>
       ))}
     </code>
   );
 }
 
-function frameHeader(raw: UiCodeFrameProps): ReactElement | null {
+function copySource(raw: UiCodeFrameProps): string | undefined {
+  const source = raw.code ?? raw.source;
+  if (typeof raw.copy === "string") return raw.copy;
+  if (raw.copy === true) return source;
+  if (raw.copy === undefined && raw.language === "json") return source;
+  return undefined;
+}
+function headerActions(raw: UiCodeFrameProps, context: UiComponentContext): ReactNode {
+  const value = copySource(raw);
+  const copyButton =
+    value !== undefined && context.hasReactComponent?.("ui.button") ? (
+      <ButtonCopy context={context} value={value} />
+    ) : null;
+  const custom = raw.actions as ReactNode | undefined;
+  return custom ?? copyButton;
+}
+function frameHeader(raw: UiCodeFrameProps, context: UiComponentContext): ReactElement | null {
   const label = raw.title ?? raw.language;
-  const actions = raw.actions ?? null;
+  const actions = headerActions(raw, context);
   if (label === undefined && actions === null) return null;
   return (
     <div className="ui-code-frame-header flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
       <span className="ui-code-frame-title min-w-0 truncate font-mono text-meta text-muted">{label}</span>
       {actions !== null ? (
-        <div className="ui-code-frame-actions flex shrink-0 items-center gap-1">{actions as ReactNode}</div>
+        <div className="ui-code-frame-actions flex shrink-0 items-center gap-1">{actions}</div>
       ) : null}
     </div>
+  );
+}
+
+function ButtonCopy({
+  context,
+  value,
+}: {
+  readonly context: UiComponentContext;
+  readonly value: string;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button type="button" variant="ghost" size="sm" copyValue={value} icon="copy">
+      {t("copy")}
+    </Button>
   );
 }
 
@@ -104,7 +175,7 @@ function frameBody(
   if (lines.length > 0)
     return (
       <pre className={BODY_CLASS}>
-        <LineRows context={context} lines={lines} lineNumbers={raw.lineNumbers ?? true} />
+        <LineRows context={context} lines={lines} lineNumbers={raw.lineNumbers ?? true} language={raw.language} />
       </pre>
     );
   return <div className={BODY_CLASS}>{children}</div>;
@@ -127,11 +198,12 @@ function domProps(raw: UiCodeFrameProps) {
     actions: _5,
     lineNumbers: _6,
     startLine: _7,
-    className: _8,
-    children: _9,
+    copy: _8,
+    className: _9,
+    children: _10,
     ...rest
   } = raw;
-  void [_0, _1, _2, _3, _4, _5, _6, _7, _8, _9];
+  void [_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10];
   return rest;
 }
 
@@ -141,7 +213,7 @@ export default function CodeFrameComponent({ context, props }: UiReactComponentP
   const children = raw.children as ReactNode;
   return (
     <div {...domProps(raw)} data-language={raw.language} className={frameClassName(raw)}>
-      {frameHeader(raw)}
+      {frameHeader(raw, context)}
       {frameBody(raw, context, lines, children)}
     </div>
   );

@@ -6,6 +6,8 @@ const id = (value: unknown) => (typeof value === "string" && uuid.test(value) ? 
 const time = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 const errors = new Set(["Error", "TypeError", "RangeError", "AbortError", "ValidationError", "ZodError"]);
+const identifier = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const safeIdentifier = (value: unknown) => (typeof value === "string" && identifier.test(value) ? value : undefined);
 type Span = {
   spanId: string;
   parentSpanId?: string;
@@ -15,6 +17,8 @@ type Span = {
   durationMs: number;
   status: "ok" | "error";
   errorType?: string;
+  errorCode?: string;
+  plugin?: string;
 };
 type Tree = { start: number; pending: Set<string>; spans: Span[]; lost: boolean; ended: boolean };
 
@@ -35,27 +39,43 @@ function anchor(f: Entry["fields"]): Anchor | undefined {
 }
 const visibleParent = (a: Anchor) => (a.root ? undefined : a.parent);
 const safeError = (value: unknown) => (typeof value === "string" && errors.has(value) ? value : undefined);
+const safeSpan = (a: Anchor, f: Entry["fields"]) => safeIdentifier(f.span) ?? (a.root ? "operations.invoke" : "span");
+function safeStatus(value: unknown): Span["status"] | undefined {
+  return value === "ok" || value === "error" ? value : undefined;
+}
+function optionalFields(f: Entry["fields"]) {
+  const errorType = safeError(f.errorType);
+  const errorCode = safeIdentifier(f.errorCode);
+  const plugin = safeIdentifier(f.plugin);
+  return {
+    ...(errorType && { errorType }),
+    ...(errorCode && { errorCode }),
+    ...(plugin && { plugin }),
+  };
+}
 function project(a: Anchor, tree: Tree, f: Entry["fields"]): Span | undefined {
   const durationMs = time(f.durationMs);
-  if (durationMs === undefined || (f.status !== "ok" && f.status !== "error")) return;
+  const status = safeStatus(f.status);
+  if (durationMs === undefined || status === undefined) return;
   const parentSpanId = visibleParent(a);
-  const errorType = safeError(f.errorType);
   return {
     spanId: a.key,
     traceId: a.traceId,
     ...(parentSpanId && { parentSpanId }),
-    span: a.root ? "operations.invoke" : "child.span",
+    span: safeSpan(a, f),
     durationMs,
-    status: f.status,
+    status,
     startOffsetMs: Math.max(0, a.at - tree.start),
-    ...(errorType && { errorType }),
+    ...optionalFields(f),
   };
 }
+export const DEFAULT_TRACE_SPAN_LIMIT = 10_000;
+
 export class TraceBuffer {
   private readonly trees = new Map<string, Tree>();
   private readonly roots = new Map<string, string>();
   private count = 0;
-  constructor(private readonly limit = 1000) {}
+  constructor(private readonly limit = DEFAULT_TRACE_SPAN_LIMIT) {}
   private forget(root: string, tree: Tree) {
     for (const key of tree.pending) this.roots.delete(key);
     this.count -= tree.pending.size + tree.spans.length;
