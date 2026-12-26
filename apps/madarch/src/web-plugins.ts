@@ -1,6 +1,7 @@
 import { createTraceTree, traceTreeUi } from "@madarch/plugin-ui-trace-tree";
 import { operations } from "@madarch/contract-operations";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
+import { presetViews } from "./entities.ts";
+import { withUiNodeProps, type UiModule } from "@madarch/contract-ui";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
@@ -157,24 +158,10 @@ const MILESTONE_WORK_CONFIG = {
   dueDateField: "target_date",
 } as const;
 
-const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_ENTRIES = [
   [sidebarUi, createSidebar],
-  [
-    homeUi,
-    () =>
-      createHome().withNodeProps(homeUi.name, {
-        ...views.home,
-        roleSource: views.roleSource,
-      }),
-  ],
-  [
-    catalogUi,
-    () =>
-      createCatalog().withNodeProps(catalogUi.name, {
-        catalog: views.catalog,
-      }),
-  ],
+  [homeUi, createHome],
+  [catalogUi, createCatalog],
   [settingsUi, createSettings],
   [milestoneUi, () => createMilestoneUi(MILESTONE_WORK_CONFIG)],
   [taskUi, createTaskUi],
@@ -256,22 +243,14 @@ const UI_ENTRIES = [
   [breadcrumbUi, createBreadcrumb],
   [fileCardUi, createFileCard],
   [logViewerUi, createLogViewer],
-  [pageObjectUi, () => createPageObject().withNodeProps(pageObjectUi.name, { relations: views.relations })],
+  [pageObjectUi, createPageObject],
   [relationsUi, createRelations],
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
   [mermaidUi, createMermaidUi],
   [sourcesUi, createSources],
   [logsUi, createLogs],
-  [
-    automationsUi,
-    () =>
-      createAutomationsView().withNodeProps(
-        automationsUi.name,
-        { automations: views.automations },
-        views.automationsPage,
-      ),
-  ],
+  [automationsUi, createAutomationsView],
   [diagramFrameUi, createDiagramFrame],
   [sequenceViewUi, createSequenceView],
   [evidencePanelUi, createEvidencePanel],
@@ -433,4 +412,16 @@ export const essentialUiIds = [
 export function workspaceUiPlugins() {
   const plugins = UI_ENTRIES.map(([, create]) => create());
   return { plugins, slots: UI_SLOTS, grants: webGrants(plugins, UI_SLOTS) };
+}
+
+export function workspaceUiContribution(module: UiModule, template: string | undefined) {
+  const views = presetViews(template);
+  if (!views) return module;
+  for (const [componentId, props] of [
+    [homeUi.name, { ...views.home, roleSource: views.roleSource }],
+    [catalogUi.name, { catalog: views.catalog }],
+    [pageObjectUi.name, { relations: views.relations }],
+  ] as const)
+    module = withUiNodeProps(module, componentId, props);
+  return withUiNodeProps(module, automationsUi.name, { automations: views.automations }, views.automationsPage);
 }

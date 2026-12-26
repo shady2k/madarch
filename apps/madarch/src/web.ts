@@ -14,7 +14,7 @@ import { createOperations } from "@madarch/plugin-operations";
 import { createWeb } from "@madarch/plugin-web";
 import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
 import { readHost, type Host as AppHost } from "./host.ts";
-import { workspaceUiPlugins } from "./web-plugins.ts";
+import { workspaceUiContribution, workspaceUiPlugins } from "./web-plugins.ts";
 
 type Host = Parameters<typeof createWeb>[0];
 type WebKernel = Pick<ReturnType<typeof createKernel>, "health" | "manifests"> &
@@ -40,6 +40,7 @@ type WorkspaceHost = Pick<
   | "buildSha"
   | "subscribeAccess"
   | "subscribePlugins"
+  | "uiContribution"
   | "isUiSlotEnabled"
   | "pairingIdentity"
   | "ownerScope"
@@ -148,6 +149,7 @@ export const webForServe = (
   access?: AppHost,
   mcp = false,
   isMcpEnabled?: Host["isMcpEnabled"],
+  activeTemplate?: () => string | undefined,
 ) => {
   if (!serve) return undefined;
   const host = {
@@ -167,6 +169,7 @@ export const webForServe = (
           },
         }
       : {}),
+    uiContribution: (item: UiModule) => workspaceUiContribution(item, activeTemplate?.()),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
     ...(isMcpEnabled ? { isMcpEnabled } : {}),
     ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),

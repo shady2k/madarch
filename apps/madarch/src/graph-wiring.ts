@@ -3,7 +3,6 @@ import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
 import { platformEvents, queue, type ManifestEvent } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
 import { type RuleAuthority, operationRegistry, operations, scopedOperations } from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
@@ -17,21 +16,11 @@ import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
-import { allowsEntityRelation, buildEntityWiring } from "./entities.ts";
+import { allowsEntityRelation, buildEntityWiring, presets, wireEntityPlugins } from "./entities.ts";
 import { runtimePluginPolicy } from "./plugin-policy.ts";
 import { buildFillWiring } from "./fill.ts";
 import type { Host } from "./host.ts";
 
-function mergeEntityWiring(a: ReturnType<typeof buildEntityWiring>, b: ReturnType<typeof buildEntityWiring>) {
-  const plugins = new Map([...a.plugins, ...b.plugins].map((plugin) => [plugin.manifest.id, plugin]));
-  const providers = new Map([...a.providers, ...b.providers].map((provider) => [provider.owner, provider]));
-  return {
-    plugins: [...plugins.values()],
-    providers: [...providers.values()],
-    grants: { ...a.grants, ...b.grants },
-    opReads: [...new Set([...a.opReads, ...b.opReads])],
-  };
-}
 const resolveScope = (
   ctx: Pick<
     import("@madarch/contract-operations").OperationContext,
@@ -95,11 +84,12 @@ function legacyGraphOwners() {
 }
 
 function buildWorkspaceEntityWiring(start: ReturnType<typeof buildStartWiring>) {
-  const idPrefixes = (ctx: { readonly workspaceId: string }) => start.workspace.idPrefixes(ctx.workspaceId);
-  return mergeEntityWiring(
-    buildEntityWiring(resolveScope, "product-management", undefined, undefined, idPrefixes),
-    buildEntityWiring(resolveScope, "dev-workspace", undefined, undefined, idPrefixes),
-  );
+  return wireEntityPlugins({
+    resolveScope,
+    pageSize: 200,
+    now: () => new Date().toISOString(),
+    idPrefixes: ({ workspaceId }) => start.workspace.idPrefixes(workspaceId),
+  });
 }
 function buildGraphWiring(
   host: Host,
@@ -200,6 +190,7 @@ type RuntimePolicy = ReturnType<typeof runtimePluginPolicy>;
 function composeWorkspace(
   host: Host,
   mode: "none" | "memory" | "postgres",
+  serve: boolean,
   policy: RuntimePolicy,
   options: WiringOptions,
   eventCatalog?: (workspaceId?: string) => readonly ManifestEvent[],
@@ -212,6 +203,8 @@ function composeWorkspace(
     (ws) => start.workspace.enabledPlugins(ws),
     (listener) => host.subscribe(listener),
   );
+  const baseline = new Set([...required.keys(), ...defaults]);
+  host.setComposition?.((ws) => enabledPlugins(ws) ?? (serve ? baseline : undefined));
   const pluginEnabled = (ws: string, id: string) =>
     enabledPlugins(ws)?.has(id) ?? (required.has(id) || defaults.has(id));
   const graph =
@@ -324,9 +317,11 @@ function composeAutomation(
   composed: ReturnType<typeof composeWorkspace>,
   eventCatalog: (workspaceId?: string) => readonly ManifestEvent[],
 ) {
-  const { start, graph, pluginEnabled } = composed;
+  const { graph, pluginEnabled } = composed;
   const wf = (id: string) =>
-    start.workspace.template(id) === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.workflows : [];
+    [...presets.values()].flatMap((preset) =>
+      "workflows" in preset && pluginEnabled(id, preset.id) ? preset.workflows : [],
+    );
   return automationWiring(
     host,
     graphMode === "postgres",
@@ -385,7 +380,7 @@ export function buildRuntimeWiring(
   const policy = runtimePluginPolicy(graphMode, serve);
   const enabledRef: { fn?: (ws: string, id: string) => boolean } = {};
   const ev = makeEventAccessors(host, () => enabledRef.fn ?? (() => false), options.eventRegistry);
-  const composed = composeWorkspace(host, graphMode, policy, options, ev.catalog, ev.isRegistered);
+  const composed = composeWorkspace(host, graphMode, serve, policy, options, ev.catalog, ev.isRegistered);
   enabledRef.fn = composed.pluginEnabled;
   return finalizeWiring(host, graphMode, serve, options, policy, composed, ev.catalog);
 }

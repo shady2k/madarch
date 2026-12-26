@@ -1,3 +1,6 @@
+import { compositionPermissions, wireEntityPlugins } from "../apps/madarch/src/entities.ts";
+import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/index.ts";
+import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CatalogItem, CatalogSnapshot, ContractRef } from "../packages/contracts/marketplace/src/index.ts";
@@ -196,4 +199,37 @@ void test("real entity manifests expand prerequisites and hide broken legacy sel
   };
   assert.deepEqual([...recordPlugins(legacy, snapshot, {})], ["graph"]);
   assert.deepEqual(recordPlugins({ ...legacy, plugins: added.enable ?? [] }, snapshot, {}), new Set([...ids, "graph"]));
+});
+
+void test("slice zero recipes only select their declared entities and graph", () => {
+  const snapshot = readBuiltinCatalog("plugins", createMarketplaceStorage().storage);
+  const selection = { catalog: snapshot, available: new Set(snapshot.plugins.map(({ id }) => id)) };
+  for (const recipe of [[], ["milestone", "task"], ["document", "glossary-term"]]) {
+    const resolved = resolveComposition(selection, { plugins: [] }, { enable: recipe });
+    const enabled = new Set(resolved.enable);
+    assert.deepEqual(enabled, new Set(recipe.length ? [...recipe, "graph"] : []));
+    const wiring = wireEntityPlugins(
+      {
+        resolveScope: ({ workspaceId, principal, revision }) => ({
+          graphId: workspaceId,
+          subject: principal.id,
+          revision,
+        }),
+      },
+      enabled,
+    );
+    assert.equal(wiring.plugins.length, recipe.length);
+    assert.deepEqual(new Set(wiring.providers.map(({ owner }) => owner)), new Set(recipe));
+    assert.deepEqual(
+      new Set(compositionPermissions(enabled)),
+      new Set(recipe.flatMap((id) => [`${id}.read`, `${id}.write`])),
+    );
+  }
+  assert.deepEqual(
+    snapshot.plugins
+      .filter(({ catalogService }) => catalogService)
+      .map(({ id }) => id)
+      .sort(),
+    ["block", "data-collection", "data-query", "saved-view", "statement"],
+  );
 });

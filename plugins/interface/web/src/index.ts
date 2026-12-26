@@ -220,7 +220,13 @@ function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: 
 }
 
 function liveAssets(host: WebHost, slotValues: Parameters<typeof collectInto>[2]) {
-  const available = () => slotValues().filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true);
+  const available = () =>
+    slotValues()
+      .filter(({ owner }) => host.isUiSlotEnabled?.(owner) ?? true)
+      .map(({ owner, value }) => {
+        const project = host.uiContribution;
+        return { owner, value: project && value ? ("slot" in value ? project(value) : value.map(project)) : value };
+      });
   return uiAssets(
     available,
     [...Object.values(FACET_CLASSES), ...Object.values(SIDEBAR_CLASSES), OUTLINE_LAYER_CLASSES, OUTLINE_LABEL_CLASSES],
