@@ -1,6 +1,6 @@
 import { createTraceTree, traceTreeUi } from "@madarch/plugin-ui-trace-tree";
 import { operations } from "@madarch/contract-operations";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
+import { defaultPresetViews as views } from "./entities.ts";
 import { createAutomationsView, automationsUi } from "@madarch/plugin-page-automations";
 import { createEvidencePanel, evidencePanelUi } from "@madarch/plugin-ui-evidence-panel";
 import { createStatementLink, statementLinkUi } from "@madarch/plugin-ui-statement-link";
@@ -157,7 +157,6 @@ const MILESTONE_WORK_CONFIG = {
   dueDateField: "target_date",
 } as const;
 
-const { views } = PRODUCT_MANAGEMENT_PRESET;
 const UI_ENTRIES = [
   [sidebarUi, createSidebar],
   [
