@@ -1,4 +1,4 @@
-import { TraceBuffer } from "./trace-buffer.ts";
+import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
 import { operationRegistry, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
@@ -137,7 +137,7 @@ function readReceiptTrace(
 function observeTraces(ctx: PluginContext) {
   const configured = Number(process.env.MADARCH_EVENT_TRACE_SPANS);
   const traces = new TraceBuffer(
-    Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 100_000) : 1000,
+    Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 100_000) : DEFAULT_TRACE_SPAN_LIMIT,
   );
   const logs = ctx.logs;
   if (logs)
@@ -158,6 +158,7 @@ function makeTraceOperation(
   return {
     name: "events.trace",
     description: "Read an operation receipt trace",
+    locales: { en: { title: "Read operation trace" }, ru: { title: "Читать трассу операции" } },
     mode: "read",
     permission: "graph.read",
     inputSchema: eventsTraceSchema,

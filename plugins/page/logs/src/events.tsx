@@ -311,7 +311,10 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
   const opts = props ?? eventOptions(context);
   const catalog = useEventCatalog(context);
   const [, id, runId] = eventRoute(context, opts);
-  if (id && runId === "trace" && id !== "run") return <EventTrace key={id} context={context} id={id} />;
+  if (id && runId === "trace" && id !== "run")
+    return (
+      <EventTrace key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />
+    );
   if (id && !runId) {
     return (
       <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />

@@ -54,6 +54,7 @@ const EXPECTED_UNLINKED_PLUGINS = [
   "theme-default",
   "toast",
   "tooltip",
+  "trace-tree",
   "typography",
   "view-inspector",
   "view-options",

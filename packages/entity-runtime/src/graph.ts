@@ -1,5 +1,6 @@
 import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
+import type { IdPrefixOverrides } from "./id-prefix.ts";
 export type RecordData = Readonly<Record<string, unknown>>;
 export const isRecord = (v: unknown): v is RecordData => typeof v === "object" && v !== null && !Array.isArray(v);
 export type Node = RecordData & { id: string; entityType: string };
@@ -9,7 +10,13 @@ type Q = number | Query;
 type ScopeFn = (c: OperationContext) => Scope;
 export type Access = { scope: Scope; signal: AbortSignal };
 type Paging = { maxPages?: number; pageSize?: number };
-export type Runtime = Paging & { graph: Graph; signal: AbortSignal; scope: ScopeFn; now: () => string };
+export type Runtime = Paging & {
+  graph: Graph;
+  signal: AbortSignal;
+  scope: ScopeFn;
+  now: () => string;
+  idPrefixes?: IdPrefixOverrides;
+};
 const isNode = (r: RecordData, kind: unknown): r is Node =>
   kind === "node" && typeof r["id"] === "string" && typeof r["entityType"] === "string";
 const isEdge = (r: RecordData): r is Edge =>

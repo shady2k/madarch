@@ -1,7 +1,12 @@
 import { unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import { operationActor, type OperationContext, type OperationProvider, type OperationSpec } from "@madarch/contract-operations";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import {
   createSchema,
   emptySchema,
@@ -65,7 +70,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["format"],
       schemaOperation: "diagram.schema",
       titleField: "title",
-      idPrefix: DIAGRAM_TYPE_RULE.createIdPrefix,
       summaryField: "summary",
       locales,
       space: t("space"),

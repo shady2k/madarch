@@ -36,6 +36,30 @@ type InvokeCtx = {
 };
 const allowedRun = (run: O.RunPrincipal, e: R.CompiledOperation) =>
   e.scope !== "app" && S.canOp(run, e.descriptor.name, e.mode);
+function normalizedTypes(types: readonly string[], table: ReadonlyMap<string, R.CompiledOperation>) {
+  const map = O.entityTypeMap([...table.values()].map(({ descriptor }) => descriptor));
+  let changed = false;
+  const normalized = new Set<string>();
+  for (const type of types) {
+    if (type === "*" || map.known.includes(type)) normalized.add(type);
+    else {
+      changed = true;
+      const kind = map.aliases[type];
+      if (kind) normalized.add(kind);
+    }
+  }
+  return changed ? [...normalized] : undefined;
+}
+function normalizeClientGrant(
+  grant: Readonly<Record<string, unknown>> | null | undefined,
+  table: ReadonlyMap<string, R.CompiledOperation>,
+) {
+  if (!grant || typeof grant !== "object") return grant;
+  const types = grant.types;
+  if (!Array.isArray(types) || !types.every((type): type is string => typeof type === "string")) return grant;
+  const normalized = normalizedTypes(types, table);
+  return normalized ? { ...grant, types: normalized } : grant;
+}
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
@@ -222,7 +246,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     return settled;
   } catch (error) {
     const { outcome, kind } = failure(error, began, e.mode, call.signal);
-    await append(ic, journal, name, e.mode, outcome, parsed, e, { kind });
+    await append(ic, journal, name, e.mode, outcome, input, e, { kind });
     throw error;
   }
 }
@@ -241,7 +265,9 @@ const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operat
   if (!client && !via)
     api.forWeb = (grant) =>
       makeApi(grant ? { ...opt, host: S.clientHost(opt.host, grant, true) } : opt, state, false, "web");
-  if (!client && !via) api.forClient = (grant) => makeApi({ ...opt, host: S.clientHost(opt.host, grant) }, state, true);
+  if (!client && !via)
+    api.forClient = (grant) =>
+      makeApi({ ...opt, host: S.clientHost(opt.host, normalizeClientGrant(grant, state.table)) }, state, true);
   return Object.freeze(api);
 };
 function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {

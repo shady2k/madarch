@@ -15,6 +15,7 @@ import { createUiEventsResponse } from "./workspace-loader.ts";
 import type { McpRoute } from "./mcp-route.ts";
 import { routeGateway, type OAuthRoute } from "./oauth-route.ts";
 import { subscribeDomain, type DomainHost } from "./domain-events.ts";
+import { finalizeHttpResponse, IMMUTABLE_CACHE, REVALIDATE_CACHE } from "./http-cache.ts";
 type Health = { readonly live: boolean; readonly ready: boolean; readonly reason?: string };
 export interface WebHost extends DomainHost {
   readonly pairingIdentity?: Parameters<typeof pairingStore>[0];
@@ -129,7 +130,10 @@ export function handler(
   const files = new Map<string, Blob>([["/", assets.html], ["/web.js", assets.javascript], ...assets.platform]);
   const file = (path: string) =>
     path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
-  return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) => {
+  const dispatch = async (
+    request: Request,
+    server?: { timeout(request: Request, seconds: number): void },
+  ): Promise<Response> => {
     const url = new URL(request.url);
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
     const routed = await webGateway(host, request, url, mcpRoute, oauthRoute, hasLocalization);
@@ -144,6 +148,8 @@ export function handler(
       ? streamEvents(request, ui, host, api, server, auth)
       : read(url, host, api ?? ops, file, ui, hasLocalization);
   };
+  return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) =>
+    finalizeHttpResponse(request, await dispatch(request, server));
 }
 async function localLogin(request: Request, origin: string, host: WebHost, auth?: Auth) {
   const enabled = host.pairingApproval !== undefined || host.allowLocalOwnerLogin === true;
@@ -217,6 +223,17 @@ function streamEvents(
       }),
   );
 }
+function requestInvoker(withSpan?: PluginContext["withSpan"]) {
+  if (!withSpan) return invoke;
+  return (request: Request, url: URL, selected: Operations) =>
+    withSpan("request.operation", () => invoke(request, url, selected), { requestId: crypto.randomUUID() });
+}
+
+function pairingRoute(request: Request, host: WebHost, auth?: Auth) {
+  if (!auth || !host.pairingIdentity) return undefined;
+  return pairingStore(host.pairingIdentity, auth, request.signal);
+}
+
 function routeOperations(
   request: Request,
   url: URL,
@@ -228,16 +245,14 @@ function routeOperations(
   audit?: AuthAudit,
 ) {
   const events = url.pathname === "/api/pairing/wait" ? host.eventSource?.() : undefined;
+  const pairing = pairingRoute(request, host, auth);
   return clientRoute(request, url, {
     ...(events && { events }),
     origin,
-    ...(audit ? { audit } : {}),
-    pairing: auth && host.pairingIdentity ? pairingStore(host.pairingIdentity, auth, request.signal) : undefined,
+    ...(audit && { audit }),
+    pairing,
     ops,
-    invoke: withSpan
-      ? (req, target, selected) =>
-          withSpan("request.operation", () => invoke(req, target, selected), { requestId: crypto.randomUUID() })
-      : invoke,
+    invoke: requestInvoker(withSpan),
     ...(auth && { session: { auth, scope: host.ownerScope } }),
   });
 }
@@ -249,10 +264,10 @@ function read(
   ui: ReturnType<typeof uiAssets>,
   hasLocalization: () => boolean,
 ): Response | Promise<Response> {
-  if (url.pathname === "/web.css") return themeAsset(ui);
-  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
+  if (url.pathname === "/web.css") return themeAsset(ui, assetHeaders(url));
+  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`, assetHeaders(url));
   if (url.pathname === "/workspace.js")
-    return workspaceModule(ui.workspaceItems, host, hasLocalization, headers, url.search);
+    return workspaceModule(ui.workspaceItems, host, hasLocalization, mutableHeaders, url.search);
   if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
@@ -272,7 +287,7 @@ function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: strin
       return describe(url, ops);
     default: {
       const asset = file(url.pathname);
-      return asset ? new Response(asset, { headers }) : error("Not found", 404);
+      return asset ? new Response(asset, { headers: mutableHeaders }) : error("Not found", 404);
     }
   }
 }
@@ -292,17 +307,34 @@ function uiList(ui: ReturnType<typeof uiAssets>): Response {
     return error(err instanceof Error ? err.message : "UI registry error", 500);
   }
 }
-async function themeAsset(ui: ReturnType<typeof uiAssets>): Promise<Response> {
+const mutableHeaders = {
+  ...headers,
+  "cache-control": REVALIDATE_CACHE,
+};
+const immutableHeaders = {
+  ...headers,
+  "cache-control": IMMUTABLE_CACHE,
+};
+function assetHeaders(url: URL): typeof headers {
+  if (url.searchParams.get("v")) return immutableHeaders;
+  if (url.pathname === "/web.css" || url.pathname.startsWith("/ui/theme/")) return mutableHeaders;
+  return headers;
+}
+async function themeAsset(ui: ReturnType<typeof uiAssets>, responseHeaders: typeof headers): Promise<Response> {
   try {
-    return new Response(await ui.css(), { headers });
+    return new Response(await ui.css(), { headers: responseHeaders });
   } catch {
     return error("Theme CSS unavailable", 503);
   }
 }
-async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<Response> {
+async function uiAsset(
+  ui: ReturnType<typeof uiAssets>,
+  path: string,
+  responseHeaders: typeof headers,
+): Promise<Response> {
   try {
     const asset = await ui.asset(path);
-    return asset ? new Response(asset, { headers }) : error("Not found", 404);
+    return asset ? new Response(asset, { headers: responseHeaders }) : error("Not found", 404);
   } catch {
     return error("UI module unavailable", 503);
   }

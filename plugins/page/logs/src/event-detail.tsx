@@ -1,26 +1,27 @@
 import { localization, recordTitle } from "@madarch/contract-i18n";
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import {
   hashHref,
   objectHrefForOperation,
   record,
+  route as currentRoute,
   type UiAlertProps,
-  type TraceTreeProps,
   type UiBadgeProps,
-  type UiCopyKeyProps,
-  type UiDefinitionListProps,
-  type UiDetailInspectorProps,
   type UiButtonProps,
   type UiCodeFrameProps,
   type UiComponentContext,
+  type UiCopyKeyProps,
+  type UiDefinitionListProps,
   type UiDisclosureProps,
   type UiPageHeaderProps,
   type UiSkeletonProps,
   type UiTechnicalTextProps,
+  type TraceTreeProps,
 } from "@madarch/contract-ui";
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-types.ts";
-import { receiptResponseLabel, t, viaLabel } from "./messages.ts";
+import { parseReceipt } from "./receipt.ts";
+import { t } from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
 
 function useEvent(context: UiComponentContext, operation: string, id: string) {
@@ -73,31 +74,53 @@ function RelatedRecord({ context, id, label }: { context: UiComponentContext; id
 }
 
 const EMPTY: readonly EventItem[] = [];
-function EventSummary({ item, response }: { item: FeedItem; response: string | undefined }) {
-  const when = new Date(item.occurredAt);
-  const fields = [
-    [t("column-result"), item.result],
-    [t("receipt-response"), response],
-    [t("column-author"), item.author],
-    [t("column-via"), item.via],
-    [
-      t("column-time"),
-      Number.isFinite(when.getTime())
-        ? new Intl.DateTimeFormat(localization()?.language(), { dateStyle: "medium", timeStyle: "short" }).format(when)
-        : item.occurredAt,
-    ],
-  ];
+
+type PreciseOptions = Intl.DateTimeFormatOptions & { fractionalSecondDigits?: 1 | 2 | 3 };
+function preciseTime(iso: string | undefined): string | undefined {
+  if (!iso) return undefined;
+  const when = Date.parse(iso);
+  if (!Number.isFinite(when)) return iso;
+  const options: PreciseOptions = {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+  };
+  return new Intl.DateTimeFormat(localization()?.language() || undefined, options).format(when);
+}
+
+function operationIdOf(event: EventItem): string | undefined {
+  const payload = record(event.payload);
+  const operation = parseReceipt(event)?.operation ?? payload?.operation;
+  return typeof operation === "string" && operation ? operation : undefined;
+}
+
+function sameRoute(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  return Boolean(a && a.length === b.length && a.every((part, index) => part === b[index]));
+}
+
+function tabKeyOf(context: UiComponentContext): string | undefined {
+  if (!context.route || !sameRoute(context.route, currentRoute())) return undefined;
+  return context.activeTab?.key ?? hashHref(...context.route);
+}
+
+function KpiCards({ context, item, event }: { context: UiComponentContext; item: FeedItem; event: EventItem }) {
+  const Card = context.component("ui.card");
+  const cards = [
+    [t("column-duration"), item.duration ?? t("not-measured")],
+    [t("kpi-author"), item.author || t("not-measured")],
+    [t("kpi-via"), item.via || t("via-unknown")],
+    [t("kpi-time"), preciseTime(event.occurredAt) ?? item.time],
+  ] as const;
   return (
-    <dl className="grid gap-3 sm:grid-cols-2">
-      {fields
-        .filter(([, value]) => value)
-        .map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-muted">{label}</dt>
-            <dd className="m-0 break-words">{value}</dd>
-          </div>
-        ))}
-    </dl>
+    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" data-testid="event-kpi">
+      {cards.map(([label, value]) => (
+        <Card key={label} variant="tile" title={label} description={value} />
+      ))}
+    </div>
   );
 }
 
@@ -140,7 +163,7 @@ function EventPayload({ context, event }: { context: UiComponentContext; event: 
   const source = JSON.stringify(event, null, 2);
   if (context.hasReactComponent?.("ui.code-frame")) {
     const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-    return <CodeFrame code={source} language="json" />;
+    return <CodeFrame code={source} language="json" copy={source} />;
   }
   if (context.hasReactComponent?.("ui.technical-text")) {
     const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
@@ -149,20 +172,63 @@ function EventPayload({ context, event }: { context: UiComponentContext; event: 
   return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{source}</pre>;
 }
 
-function receiptContext(event: EventItem, payload: Record<string, unknown>) {
+type DefinitionRow = { readonly id: string; readonly label: string; readonly value: ReactNode };
+
+function PrincipalPill({ context, value }: { context: UiComponentContext; value: string }) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return <Badge variant="neutral">{value}</Badge>;
+}
+
+function principalRow(event: EventItem, context: UiComponentContext): DefinitionRow | undefined {
+  const principal = event.audit?.effectivePrincipal;
+  if (!principal) return undefined;
+  const permissions = principal.scope.permissions;
+  const principalId = principal.id === "local" ? t("actor-local-owner") : principal.id;
   return {
-    [t("workspace")]: event.workspaceId,
-    [t("column-author")]: event.audit?.actor.name,
-    [t("column-via")]: toVia(event),
-    [t("principal")]: event.audit?.effectivePrincipal,
-    [t("cause-event")]: event.audit?.causedBy,
-    [t("run-id")]: event.audit?.runId ?? payload.runId,
-    [t("trace")]: payload.traceId ?? t("no-trace"),
-    [t("span")]: payload.spanId,
-    [t("parent-span")]: payload.parentSpanId,
+    id: "principal",
+    label: t("principal"),
+    value: (
+      <span className="flex flex-wrap gap-1">
+        <PrincipalPill context={context} value={principalId} />
+        {permissions.map((permission) => (
+          <PrincipalPill key={permission} context={context} value={permission} />
+        ))}
+      </span>
+    ),
   };
 }
-const toVia = (event: EventItem) => (event.audit?.via ? viaLabel(event.audit.via) : undefined);
+
+function identityRows(event: EventItem, context: UiComponentContext): DefinitionRow[] {
+  const rows: DefinitionRow[] = [];
+  if (event.workspaceId) {
+    rows.push({
+      id: "workspace",
+      label: t("workspace"),
+      value: <PrincipalPill context={context} value={event.workspaceId} />,
+    });
+  }
+  const principal = principalRow(event, context);
+  if (principal) rows.push(principal);
+  if (event.audit?.causedBy) {
+    rows.push({ id: "cause", label: t("cause-event"), value: event.audit.causedBy.eventId });
+  }
+  return rows;
+}
+
+function stringField(values: Record<string, unknown>, key: string): string | undefined {
+  const value = values[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+function payloadRows(event: EventItem, payload: Record<string, unknown>): DefinitionRow[] {
+  const entries: Array<[string, string, string | undefined]> = [
+    ["run-id", t("run-id"), event.audit?.runId ?? stringField(payload, "runId")],
+    ["trace", t("trace"), stringField(payload, "traceId")],
+    ["span", t("span"), stringField(payload, "spanId")],
+    ["parent-span", t("parent-span"), stringField(payload, "parentSpanId")],
+  ];
+  return entries.flatMap(([id, label, value]) => (value ? [{ id, label, value }] : []));
+}
 
 function ReceiptContext({
   context,
@@ -175,61 +241,125 @@ function ReceiptContext({
 }) {
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Button = context.component<UiButtonProps>("ui.button");
+  const rows = [...identityRows(event, context), ...payloadRows(event, payload)];
+  const showSpan = typeof payload.spanId === "string" && context.operations.some(({ name }) => name === "events.trace");
   return (
     <>
-      <List
-        variant="rows"
-        items={Object.entries(receiptContext(event, payload))
-          .filter(([, value]) => value != null)
-          .map(([key, value]) => ({
-            id: key,
-            label: key,
-            value: typeof value === "string" ? value : JSON.stringify(value),
-          }))}
-      />
-      {typeof payload.spanId === "string" && context.operations.some(({ name }) => name === "events.trace") && (
-        <Button variant="outline" href={hashHref("events", event.id, "trace")}>
+      <List variant="rows" items={rows} />
+      {showSpan && (
+        <Button variant="outline" size="sm" href={hashHref("events", event.id, "trace")}>
           {t("open-span")}
         </Button>
       )}
     </>
   );
 }
-function ReceiptSections({ context, event }: { context: UiComponentContext; event: EventItem }) {
-  const payload = event.topic === "operation.receipt" ? record(event.payload) : undefined;
-  const Inspector = context.component<UiDetailInspectorProps>("ui.detail-inspector");
+
+function RequestCard({
+  context,
+  operation,
+  args,
+}: {
+  context: UiComponentContext;
+  operation: string | undefined;
+  args: string;
+}) {
+  const Card = context.component("ui.card");
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Code = context.component<UiCodeFrameProps>("ui.code-frame");
-  const Copy = context.component<UiCopyKeyProps>("ui.copy-key");
-  if (!payload) return null;
-  const args = JSON.stringify(payload.args ?? null, null, 2);
-  const kind = record(payload.response)?.kind;
-  const response = JSON.stringify(
+  return (
+    <Card
+      title={t("request")}
+      badges={[{ label: "safeArgs", variant: "neutral" }]}
+      content={
+        <div className="flex min-w-0 flex-col gap-3">
+          <List variant="compact" items={[{ id: "operation", label: t("operation"), value: operation ?? "—" }]} />
+          <Code title="json · safeArgs" language="json" code={args} copy={args} />
+        </div>
+      }
+    />
+  );
+}
+
+function ContextCard({
+  context,
+  event,
+  payload,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+  payload: Record<string, unknown>;
+}) {
+  const Card = context.component("ui.card");
+  return (
+    <Card
+      title={t("context")}
+      badges={[{ label: "audit", variant: "neutral" }]}
+      content={
+        <div className="flex min-w-0 flex-col gap-3">
+          <ReceiptContext context={context} event={event} payload={payload} />
+        </div>
+      }
+    />
+  );
+}
+
+function ResponseCard({
+  context,
+  outcome,
+  response,
+}: {
+  context: UiComponentContext;
+  outcome: string | undefined;
+  response: string;
+}) {
+  const Card = context.component("ui.card");
+  const Code = context.component<UiCodeFrameProps>("ui.code-frame");
+  return (
+    <Card
+      title={t("response")}
+      badges={[{ label: outcome ?? "committed", variant: outcome && outcome !== "committed" ? "attention" : "code" }]}
+      content={
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="m-0 text-small text-secondary">{t("response-note")}</p>
+          <Code title="json · response" language="json" code={response} copy={response} />
+        </div>
+      }
+    />
+  );
+}
+
+function responseJson(payload: Record<string, unknown>, kind: unknown, outcome: string | undefined): string {
+  return JSON.stringify(
     {
-      outcome: payload.outcome,
+      ...(outcome !== undefined && { outcome }),
       ...(typeof kind === "string" && { response: { kind } }),
       resultDigest: payload.resultDigest,
     },
     null,
     2,
   );
+}
+
+function receiptOperation(event: EventItem, payload: Record<string, unknown>): string | undefined {
+  const receipt = parseReceipt(event);
+  if (receipt?.operation) return receipt.operation;
+  return typeof payload.operation === "string" ? payload.operation : undefined;
+}
+
+function ReceiptSections({ context, event }: { context: UiComponentContext; event: EventItem }) {
+  if (event.topic !== "operation.receipt") return null;
+  const payload = record(event.payload);
+  if (!payload) return null;
+  const args = JSON.stringify(payload.args ?? null, null, 2);
+  const outcome = parseReceipt(event)?.outcome;
+  const response = responseJson(payload, record(payload.response)?.kind, outcome);
   return (
-    <>
-      <Inspector title={t("request")} items={[]}>
-        <Code
-          title="json · safeArgs"
-          language="json"
-          code={args}
-          actions={<Copy value={args} label={t("copy-json")} iconOnly />}
-        />
-      </Inspector>
-      <Inspector title={t("context")} items={[]}>
-        <ReceiptContext context={context} event={event} payload={payload} />
-      </Inspector>
-      <Inspector title={t("response")} items={[]}>
-        <p>{t("response-note")}</p>
-        <Code title="json · response" language="json" code={response} />
-      </Inspector>
-    </>
+    <div className="flex min-w-0 flex-col gap-4">
+      <RequestCard context={context} operation={receiptOperation(event, payload)} args={args} />
+      <ContextCard context={context} event={event} payload={payload} />
+      <ResponseCard context={context} outcome={outcome} response={response} />
+    </div>
   );
 }
 
@@ -258,6 +388,7 @@ function useTrace(context: UiComponentContext, id: string) {
   }, [context, id]);
   return trace;
 }
+
 const traceLabels = () => ({
   empty: t("no-trace"),
   incomplete: t("trace-incomplete"),
@@ -268,24 +399,400 @@ const traceLabels = () => ({
   operation: t("span-operation"),
   child: t("span-child"),
 });
-export function EventTrace({ context, id }: { context: UiComponentContext; id: string }) {
-  const trace = useTrace(context, id);
-  const Tree = context.component<TraceTreeProps>("ui.trace-tree");
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+
+function traceTotal(spans: readonly { readonly startOffsetMs: number; readonly durationMs: number }[]): number {
+  return spans.reduce((max, span) => Math.max(max, span.startOffsetMs + span.durationMs), 0);
+}
+
+function spanStatus(spans: readonly { readonly status: string }[]): "error" | "ok" {
+  return spans.some((span) => span.status === "error") ? "error" : "ok";
+}
+
+function emptyTraceReason(event: EventItem | undefined, traceAvailable: boolean): string {
+  if (!traceAvailable) return t("trace-reason-unavailable");
+  if (!event) return t("trace-reason-no-link");
+  if (event.topic !== "operation.receipt") return t("trace-reason-not-receipt");
+  const payload = record(event.payload);
+  if (typeof payload?.spanId !== "string" || typeof payload.traceId !== "string") return t("trace-reason-no-link");
+  return t("trace-reason-empty-buffer");
+}
+
+function EmptyTrace({ context, id, reason }: { context: UiComponentContext; id: string; reason: string }) {
+  const Card = context.component("ui.card");
   const Button = context.component<UiButtonProps>("ui.button");
-  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
+  return (
+    <Card
+      title={t("no-spans-title")}
+      content={
+        <div className="flex min-w-0 flex-col gap-3">
+          <p className="m-0 text-body text-secondary">{reason}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" href={hashHref("events", id)}>
+              {t("open-event-details")}
+            </Button>
+            <Button variant="ghost" href={hashHref("events")}>
+              {t("back-to-events")}
+            </Button>
+          </div>
+        </div>
+      }
+    />
+  );
+}
+
+function TraceHeader({
+  context,
+  title,
+  description,
+  badge,
+  metadata,
+  actions,
+}: {
+  context: UiComponentContext;
+  title: string;
+  description?: string | undefined;
+  badge?: ReactNode;
+  metadata: ReactNode;
+  actions?: ReactNode;
+}) {
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <Header
+      title={title}
+      {...(description !== undefined ? { description } : {})}
+      badgePosition="above"
+      badge={badge}
+      metadata={metadata}
+      actions={actions}
+    />
+  );
+}
+
+function durationLabel(spans: readonly TraceTreeProps["spans"][number][]): string {
+  return new Intl.NumberFormat(localization()?.language(), {
+    style: "unit",
+    unit: "millisecond",
+    maximumFractionDigits: 2,
+  }).format(traceTotal(spans));
+}
+
+function FilledTraceBadge({
+  context,
+  spans,
+  item,
+}: {
+  context: UiComponentContext;
+  spans: readonly TraceTreeProps["spans"][number][];
+  item: FeedItem | undefined;
+}) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const error = spanStatus(spans) === "error";
+  const result = item?.result ?? (error ? t("result-error") : t("result-success"));
   return (
     <>
-      <Header
-        title={t("trace")}
-        actions={
-          <Button variant="outline" href={hashHref("events", id)}>
-            {t("details")}
-          </Button>
-        }
-      />
-      {trace ? <Tree {...trace} labels={traceLabels()} /> : <Skeleton label={t("loading")} />}
+      <Badge variant={error ? "attention" : "code"}>{result}</Badge>
+      <Badge variant="neutral">{t("trace-span-count", { count: String(spans.length) })}</Badge>
+      <Badge variant="neutral">{durationLabel(spans)}</Badge>
     </>
+  );
+}
+
+type FilledTraceHeaderProps = {
+  context: UiComponentContext;
+  title: string;
+  description: string;
+  spans: readonly TraceTreeProps["spans"][number][];
+  item: FeedItem | undefined;
+  traceId: string | undefined;
+  when: string | undefined;
+  id: string;
+  trace: Pick<TraceTreeProps, "spans" | "complete">;
+};
+function FilledTraceHeader(props: FilledTraceHeaderProps) {
+  const { context, title, description, spans, item, traceId, when, id, trace } = props;
+  const Button = context.component<UiButtonProps>("ui.button");
+  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
+  const metadata = (
+    <>
+      {when ? <span>{when}</span> : null}
+      {traceId ? <CopyKey value={`trc:${traceId}`} label={t("trace")} /> : null}
+    </>
+  );
+  const actions = (
+    <>
+      <Button variant="outline" href={hashHref("events", id)}>
+        {t("open-event")}
+      </Button>
+      <Button variant="outline" copyValue={JSON.stringify(trace, null, 2)}>
+        {t("copy-trace-json")}
+      </Button>
+    </>
+  );
+  return (
+    <TraceHeader
+      context={context}
+      title={title}
+      description={description}
+      badge={<FilledTraceBadge context={context} spans={spans} item={item} />}
+      metadata={metadata}
+      actions={actions}
+    />
+  );
+}
+
+function EmptyTraceHeader({
+  context,
+  loaded,
+  operationId,
+  event,
+  when,
+}: {
+  context: UiComponentContext;
+  loaded: boolean;
+  operationId: string | undefined;
+  event: EventItem | undefined;
+  when: string | undefined;
+}) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
+  const badge = loaded ? (
+    <>
+      <Badge variant="neutral">{t("no-trace-chip")}</Badge>
+      {operationId ? <Badge variant="neutral">{operationId}</Badge> : null}
+    </>
+  ) : undefined;
+  const metadata = (
+    <>
+      {when ? <span>{when}</span> : null}
+      {event ? <CopyKey value={event.id} label={t("receipt-id")} /> : null}
+    </>
+  );
+  return (
+    <TraceHeader
+      context={context}
+      title={loaded ? t("trace-unavailable") : t("trace")}
+      badge={badge}
+      metadata={metadata}
+    />
+  );
+}
+
+function traceTitle(
+  trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
+  filled: boolean,
+  traceId: string | undefined,
+): string {
+  if (!trace) return t("trace");
+  if (!filled) return t("trace-unavailable");
+  return traceId ? t("trace-tab", { traceId }) : t("trace");
+}
+
+function traceIdOf(
+  event: EventItem | undefined,
+  trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
+): string | undefined {
+  const payload = event ? record(event.payload) : undefined;
+  if (typeof payload?.traceId === "string") return payload.traceId;
+  return trace?.spans.find((span) => typeof span.traceId === "string")?.traceId;
+}
+
+type EventTraceProps = {
+  context: UiComponentContext;
+  id: string;
+  operation?: string;
+  catalog?: EventCatalog | undefined;
+};
+type FilledTraceViewProps = {
+  context: UiComponentContext;
+  id: string;
+  title: string;
+  description: string;
+  spans: readonly TraceTreeProps["spans"][number][];
+  trace: Pick<TraceTreeProps, "spans" | "complete">;
+  event: EventItem | undefined;
+  item: FeedItem | undefined;
+  traceId: string | undefined;
+  when: string | undefined;
+};
+function FilledTraceView(props: FilledTraceViewProps) {
+  const { context, id, title, description, spans, trace, event, item, traceId, when } = props;
+  const Tree = context.component<TraceTreeProps>("ui.trace-tree");
+  return (
+    <>
+      <FilledTraceHeader
+        context={context}
+        title={title}
+        description={description}
+        spans={spans}
+        item={item}
+        traceId={traceId}
+        when={when}
+        id={id}
+        trace={trace}
+      />
+      <Tree
+        spans={trace.spans}
+        complete={trace.complete}
+        labels={traceLabels()}
+        {...(event ? { startedAt: event.occurredAt } : {})}
+        eventHref={hashHref("events", id)}
+      />
+    </>
+  );
+}
+
+type PendingTraceViewProps = {
+  context: UiComponentContext;
+  id: string;
+  trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined;
+  operationId: string | undefined;
+  event: EventItem | undefined;
+  eventsLoaded: boolean;
+  when: string | undefined;
+  available: boolean;
+};
+function PendingTraceView(props: PendingTraceViewProps) {
+  const { context, id, trace, operationId, event, eventsLoaded, when, available } = props;
+  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
+  const loaded = trace !== undefined && eventsLoaded;
+  return (
+    <>
+      <EmptyTraceHeader context={context} loaded={loaded} operationId={operationId} event={event} when={when} />
+      {loaded ? (
+        <EmptyTrace context={context} id={id} reason={emptyTraceReason(event, available)} />
+      ) : (
+        <Skeleton label={t("loading")} />
+      )}
+    </>
+  );
+}
+
+function traceSpans(trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined) {
+  return trace?.spans ?? [];
+}
+function traceAvailable(context: UiComponentContext): boolean {
+  return context.operations.some(({ name }) => name === "events.trace");
+}
+function traceOperationId(event: EventItem | undefined): string | undefined {
+  return event ? operationIdOf(event) : undefined;
+}
+function traceFeedItem(
+  context: UiComponentContext,
+  event: EventItem | undefined,
+  names: ReadonlyMap<string, string>,
+  catalog: EventCatalog | undefined,
+): FeedItem | undefined {
+  return event ? toFeedItem(context, event, names, catalog) : undefined;
+}
+function traceTabTitle(
+  trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
+  filled: boolean,
+  traceId: string | undefined,
+): string {
+  if (!trace) return t("trace");
+  if (!filled) return t("trace-unavailable");
+  return traceId ? t("trace-tab", { traceId: traceId.slice(0, 8) }) : t("trace");
+}
+
+function useTraceTitle(
+  context: UiComponentContext,
+  trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
+  filled: boolean,
+  traceId: string | undefined,
+): string {
+  const title = traceTitle(trace, filled, traceId);
+  const tabTitle = traceTabTitle(trace, filled, traceId);
+  const tabKey = tabKeyOf(context);
+  useEffect(() => {
+    if (tabKey) context.setPageTitle?.(tabKey, tabTitle);
+  }, [context.setPageTitle, tabKey, tabTitle]);
+  return title;
+}
+function traceWhen(event: EventItem | undefined): string | undefined {
+  return preciseTime(event?.occurredAt);
+}
+function traceDescription(item: FeedItem | undefined, event: EventItem | undefined): string {
+  return item?.title ?? traceOperationId(event) ?? t("operation");
+}
+export function EventTrace({ context, id, operation = "events.list", catalog }: EventTraceProps) {
+  const trace = useTrace(context, id);
+  const items = useEvent(context, operation, id);
+  const names = useEntityNames(context, items ?? EMPTY, 0);
+  const event = items?.[0];
+  const item = traceFeedItem(context, event, names, catalog);
+  const traceId = traceIdOf(event, trace);
+  const spans = traceSpans(trace);
+  const filled = spans.length > 0;
+  const title = useTraceTitle(context, trace, filled, traceId);
+  const when = traceWhen(event);
+  if (filled && trace) {
+    return (
+      <FilledTraceView
+        context={context}
+        id={id}
+        title={title}
+        description={traceDescription(item, event)}
+        spans={spans}
+        trace={trace}
+        event={event}
+        item={item}
+        traceId={traceId}
+        when={when}
+      />
+    );
+  }
+  return (
+    <PendingTraceView
+      context={context}
+      id={id}
+      trace={trace}
+      operationId={traceOperationId(event)}
+      event={event}
+      eventsLoaded={items !== undefined}
+      when={when}
+      available={traceAvailable(context)}
+    />
+  );
+}
+
+function EventCardHeader({
+  context,
+  event,
+  item,
+  operationId,
+  duration,
+  back,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+  item: FeedItem;
+  operationId: string | undefined;
+  duration: string;
+  back: ReactElement;
+}) {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
+  return (
+    <PageHeader
+      title={item.title}
+      badgePosition="above"
+      badge={
+        <>
+          <Badge variant={item.badge.variant}>{item.badge.label}</Badge>
+          <Badge variant={item.result === t("result-error") ? "attention" : "code"}>{item.result}</Badge>
+          {operationId ? <Badge variant="neutral">{operationId}</Badge> : null}
+          <Badge variant="neutral">{duration}</Badge>
+        </>
+      }
+      metadata={
+        <>
+          <span>{preciseTime(event.occurredAt) ?? item.time}</span>
+          <CopyKey value={event.id} label={t("receipt-id")} />
+        </>
+      }
+      actions={back}
+    />
   );
 }
 
@@ -302,25 +809,21 @@ function EventCard({
   back: ReactElement;
   catalog: EventCatalog | undefined;
 }) {
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const item = toFeedItem(context, event, names, catalog);
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
+  const operationId = operationIdOf(event);
+  const duration = item.duration ?? t("not-measured");
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      <PageHeader
-        title={item.title}
-        actions={back}
-        badge={
-          <>
-            {item.mode && <Badge>{item.mode}</Badge>}
-            {item.duration && <Badge>{item.duration}</Badge>}
-          </>
-        }
-        metadata={<CopyKey value={event.id} />}
+      <EventCardHeader
+        context={context}
+        event={event}
+        item={item}
+        operationId={operationId}
+        duration={duration}
+        back={back}
       />
-      <EventSummary item={item} response={receiptResponseLabel(event)} />
+      <KpiCards context={context} item={item} event={event} />
       <ReceiptSections context={context} event={event} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
@@ -344,10 +847,11 @@ export function EventDetail({
   const items = useEvent(context, operation, id);
   const names = useEntityNames(context, items ?? EMPTY, 0);
   const event = items?.[0];
-  const title = event ? toFeedItem(context, event, names, catalog).title : undefined;
-  const tabKey = context.activeTab?.key;
+  const item = event ? toFeedItem(context, event, names, catalog) : undefined;
+  const title = item?.title ?? t("details");
+  const tabKey = tabKeyOf(context);
   useEffect(() => {
-    if (tabKey && title) context.setPageTitle?.(tabKey, title);
+    if (tabKey) context.setPageTitle?.(tabKey, title);
   }, [context.setPageTitle, tabKey, title]);
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Alert = context.component<UiAlertProps>("ui.alert");
@@ -355,7 +859,7 @@ export function EventDetail({
   const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
   const back = (
     <Button href={hashHref("events")} variant="outline">
-      {t("all-events")}
+      {t("all-events-short")}
     </Button>
   );
   if (!items) return <Skeleton label={t("loading")} />;

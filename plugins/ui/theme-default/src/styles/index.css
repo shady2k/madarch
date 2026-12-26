@@ -235,25 +235,42 @@ li.ui-plugin-directory-row {
   margin-block: 0;
 }
 
-.ui-plugin-directory-row > [data-state] {
+.ui-plugin-directory-row [data-state] {
   display: contents;
 }
 
-.ui-plugin-directory-row > [data-state] > [role="switch"] {
-  grid-column: 5;
-  grid-row: 1;
-  align-self: center;
+.ui-plugin-directory-row [data-state] [role="switch"] {
+  justify-self: end;
 }
 
-.ui-plugin-directory-row > [data-state] > :not([role="switch"]) {
+.ui-plugin-directory-row [data-state] .ui-plugin-switch-panel {
   grid-column: 1 / -1;
+  grid-row: 2;
   min-inline-size: 0;
 }
 
-@media (width < 700px) {
-  .ui-plugin-directory-row > [data-state] > [role="switch"] {
+@media (width >= 741px) {
+  .ui-plugin-directory-row [data-state] [role="switch"] {
+    grid-column: 5;
+    grid-row: 1;
+    align-self: center;
+  }
+}
+
+@media (width < 741px) {
+  .ui-plugin-directory-row [data-state] [role="switch"] {
     grid-column: 2;
+    grid-row: 1;
     align-self: start;
+  }
+
+  .ui-plugin-directory-row[data-has-description] [data-state] .ui-plugin-switch-panel,
+  .ui-plugin-directory-row[data-has-below] [data-state] .ui-plugin-switch-panel {
+    grid-row: 3;
+  }
+
+  .ui-plugin-directory-row[data-has-description][data-has-below] [data-state] .ui-plugin-switch-panel {
+    grid-row: 4;
   }
 }
 
@@ -5580,7 +5597,8 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 .ui-code-frame-line {
   display: flex;
-  min-width: 0;
+  min-width: 100%;
+  width: max-content;
 }
 
 .ui-code-frame-line[data-tone="added"] {
@@ -5619,6 +5637,22 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-trace-swatch {
   width: 0.5rem;
   height: 0.5rem;
+}
+.ui-trace-track > [data-role="child"][data-layer="1"],
+.ui-trace-swatch[data-role="child"][data-layer="1"] {
+  background: var(--facet-arch);
+}
+.ui-trace-track > [data-role="child"][data-layer="2"],
+.ui-trace-swatch[data-role="child"][data-layer="2"] {
+  background: var(--facet-code);
+}
+.ui-trace-track > [data-role="child"][data-layer="3"],
+.ui-trace-swatch[data-role="child"][data-layer="3"] {
+  background: var(--facet-proc);
+}
+.ui-trace-track > [data-role="child"][data-layer="4"],
+.ui-trace-swatch[data-role="child"][data-layer="4"] {
+  background: var(--facet-key);
 }
 :is(.ui-trace-track > span, .ui-trace-swatch)[data-role="root"] {
   background: var(--text);

@@ -80,6 +80,7 @@
   "plugin-category-fill-and-sources": "Fill and sources",
   "plugin-category-interface-and-pages": "Interface and pages",
   "plugin-category-platform-and-storage": "Platform and storage",
+  "plugin-retained-note": "Data and rules are kept when the plugin is disabled. Its features will no longer be available to workspace members.",
   "plugin-required": "Required by the workspace.",
   "plugin-no-write": "Plugin changes are not permitted in this session.",
   "plugin-not-available": "This plugin or a dependency is not available in this installation.",
@@ -131,6 +132,7 @@
   "pairing-summary-command": "Command",
   "pairing-summary-source": "Source",
   "pairing-summary-actions": "Actions",
+  "pairing-summary-all-types": "All available",
   "pairing-summary-types": "Record types",
   "pairing-summary-expires": "Validity",
   "pairing-validity": "30 days"

@@ -219,7 +219,8 @@ function updatePluginsOp(
 function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.update-settings",
-    description: "Update the source language, translation languages, and time zone for the current workspace",
+    description:
+      "Update the source language, translation languages, time zone, and reference ID prefixes for the current workspace",
     locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
     permission: "workspace.write",
     scope: "workspace",
@@ -230,8 +231,13 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
       return true;
     },
     inputDescription:
-      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), and/or timeZone (IANA time zone)",
-    inputExample: { contentLanguage: "en", translationLanguages: ["ru"], timeZone: "Europe/Moscow" },
+      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), timeZone (IANA time zone), and/or idPrefixes (entity type to uppercase prefix)",
+    inputExample: {
+      contentLanguage: "en",
+      translationLanguages: ["ru"],
+      timeZone: "Europe/Moscow",
+      idPrefixes: { requirement: "NEED", adr: "DEC" },
+    },
     async handler(input, ctx) {
       ctx.signal.throwIfAborted();
       const record = store.updateSettings(ctx.workspaceId, parseUpdateSettings(input));

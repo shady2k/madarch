@@ -17,7 +17,8 @@ function matchesRef(task: TaskEntity, input: TaskListInput): boolean {
 const matchesMeta = (t: TaskEntity, i: TaskListInput): boolean =>
   (i.status === undefined || t.status === i.status) &&
   (i.priority === undefined || t.priority === i.priority) &&
-  (i.assignee === undefined || t.assignee === i.assignee);
+  (i.assignee === undefined || t.assignee === i.assignee) &&
+  (i.identifier === undefined || t.identifier === i.identifier);
 const matchesTask = (t: TaskEntity, i: TaskListInput): boolean =>
   matchesMeta(t, i) && matchesRef(t, i) && (i.tag === undefined || t.tags.includes(i.tag));
 
@@ -30,6 +31,7 @@ function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput)
 const taskText = (t: TaskEntity) =>
   [
     t.id,
+    t.identifier ?? "",
     t.title,
     t.summary ?? "",
     t.body ?? "",

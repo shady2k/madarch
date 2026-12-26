@@ -1,7 +1,17 @@
 import { operationActor, type OperationContext } from "@madarch/contract-operations";
-import { apply, readByIds, type Access, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
+import {
+  apply,
+  readByIds,
+  readSnapshot,
+  type Access,
+  type Node,
+  type RecordData,
+  type Runtime,
+  type Snapshot,
+} from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId, entityId, keyId, keyOwner, keyRelationAtId } from "./identity.ts";
+import { effectiveIdPrefix, nextIdentifier, withIdentifierLock } from "./id-prefix.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
 import { planRequired, requiredChanges } from "./required-relations.ts";
 import * as S from "./schema.ts";
@@ -104,31 +114,139 @@ function prepare(
   return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };
 }
 const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: operationActor(c) });
+const identifierText = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
+const missingIdentifier = (row: RecordData): boolean => {
+  const value = row["identifier"];
+  if (value === undefined || value === null) return true;
+  return typeof value === "string" && !value.trim();
+};
+async function existingIdentifiers(rt: Runtime, a: Access, s: S.EntitySchema): Promise<unknown[]> {
+  const pages = rt.maxPages ?? 200;
+  const size = rt.pageSize ?? 200;
+  const snap = await readSnapshot(rt.graph, a.scope, a.signal, pages, { nodeType: s.prefix, limit: size });
+  return [...snap.nodes.values()].filter((n) => n.entityType === s.prefix).map((n) => n["identifier"]);
+}
+async function nextIdentifierFor(
+  rt: Runtime,
+  a: Access,
+  s: S.EntitySchema,
+  prefix: string,
+  existing?: readonly unknown[],
+): Promise<string> {
+  const values = existing ?? (await existingIdentifiers(rt, a, s));
+  return nextIdentifier(prefix, values);
+}
+async function autoIdentifier(
+  rt: Runtime,
+  a: Access,
+  s: S.EntitySchema,
+  prefix: string | undefined,
+  rawRow: RecordData,
+  upsert: boolean,
+): Promise<RecordData> {
+  if (prefix === undefined) return rawRow;
+  if (!missingIdentifier(rawRow)) return rawRow;
+  if (upsert && !s.key.includes("identifier")) return rawRow;
+  return { ...rawRow, identifier: await nextIdentifierFor(rt, a, s, prefix) };
+}
+type WriteHit = { readonly id: string; readonly cur?: Node | undefined };
+const currentIdentifier = (p: PW, hit: WriteHit | undefined, snap: Snapshot): string | undefined => {
+  const current = hit?.cur ?? snap.nodes.get(hit?.id ?? p.id);
+  return identifierText(current?.["identifier"]);
+};
+async function ensureWriteIdentifier(
+  rt: Runtime,
+  a: Access,
+  s: S.EntitySchema,
+  p: PW,
+  prefix: string | undefined,
+  hit: WriteHit | undefined,
+  snap: Snapshot,
+): Promise<PW> {
+  if (prefix === undefined || !missingIdentifier(p.fields)) return p;
+  const identifier = currentIdentifier(p, hit, snap) ?? (await nextIdentifierFor(rt, a, s, prefix));
+  return { ...p, fields: { ...p.fields, identifier } };
+}
 export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
-    const { requestId, ...row } = i;
+    const { requestId, ...rawRow } = i;
     const req = S.string(requestId);
-    const p = await parseWrite(s, row);
-    const hit = s.legacyKey ? await resolveWriteTarget(rt, a, s, p.fields, p.id) : undefined;
-    const plan = await relationPlan(rt, a, s, p, hit?.id);
-    const snap = await readByIds(rt.graph, a.scope, writeIds(p, plan), a.signal);
-    const { changes, value } = prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur, plan);
-    return changes.length ? apply(rt.graph, a, req, changes, value) : { outcome: "committed" as const, value };
+    const prefix = effectiveIdPrefix(s.idPrefix, s.prefix, c, rt.idPrefixes);
+    const run = async () => {
+      const row = await autoIdentifier(rt, a, s, prefix, rawRow, upsert);
+      let p = await parseWrite(s, row);
+      const hit = s.legacyKey ? await resolveWriteTarget(rt, a, s, p.fields, p.id) : undefined;
+      const plan = await relationPlan(rt, a, s, p, hit?.id);
+      const snap = await readByIds(rt.graph, a.scope, writeIds(p, plan), a.signal);
+      p = await ensureWriteIdentifier(rt, a, s, p, prefix, hit, snap);
+      const { changes, value } = prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur, plan);
+      return changes.length ? apply(rt.graph, a, req, changes, value) : { outcome: "committed" as const, value };
+    };
+    return prefix !== undefined && missingIdentifier(rawRow) ? withIdentifierLock(rt.graph, c, s.prefix, run) : run();
   };
+type BatchIds = { readonly prefix: string | undefined; readonly known: unknown[]; readonly generated: string[] };
+type BatchRow = { readonly p: PW; readonly plan: Awaited<ReturnType<typeof relationPlan>>; readonly missing: boolean };
+async function batchIds(
+  rt: Runtime,
+  a: Access,
+  s: S.EntitySchema,
+  prefix: string | undefined,
+  entries: readonly RecordData[],
+): Promise<BatchIds> {
+  if (prefix === undefined) return { prefix, known: [], generated: [] };
+  const needs = entries.some(missingIdentifier);
+  const existing = needs ? await existingIdentifiers(rt, a, s) : [];
+  const explicit = entries.flatMap((row) => (missingIdentifier(row) ? [] : [row["identifier"]]));
+  return { prefix, known: [...existing, ...explicit], generated: [] };
+}
+function withAutoId(rawRow: RecordData, ids: BatchIds): RecordData {
+  if (ids.prefix === undefined || !missingIdentifier(rawRow)) return rawRow;
+  const identifier = nextIdentifier(ids.prefix, [...ids.known, ...ids.generated]);
+  ids.generated.push(identifier);
+  return { ...rawRow, identifier };
+}
+async function prepareBatchRow(
+  rt: Runtime,
+  a: Access,
+  s: S.EntitySchema,
+  rawRow: RecordData,
+  ids: BatchIds,
+): Promise<BatchRow> {
+  const deferId = ids.prefix !== undefined && !s.key.includes("identifier");
+  const row = deferId ? rawRow : withAutoId(rawRow, ids);
+  const p = await parseWrite(s, row);
+  const plan = await relationPlan(rt, a, s, p);
+  return { p, plan, missing: ids.prefix !== undefined && missingIdentifier(p.fields) };
+}
+function withBatchIdentifier(p: PW, snap: Snapshot, prefix: string, ids: BatchIds): PW {
+  const kept = identifierText(snap.nodes.get(p.id)?.["identifier"]);
+  if (kept !== undefined) return { ...p, fields: { ...p.fields, identifier: kept } };
+  const known = [...snap.nodes.values()].map((n) => n["identifier"]);
+  const identifier = nextIdentifier(prefix, [...ids.known, ...ids.generated, ...known]);
+  ids.generated.push(identifier);
+  return { ...p, fields: { ...p.fields, identifier } };
+}
+function finishBatchRow(s: S.EntitySchema, snap: Snapshot, meta: Meta, row: BatchRow, ids: BatchIds): Prepared {
+  const next = row.missing && ids.prefix !== undefined ? withBatchIdentifier(row.p, snap, ids.prefix, ids) : row.p;
+  return remember(snap, prepare(s, next, snap, meta, true, undefined, undefined, row.plan));
+}
 export const writeBatch = (rt: Runtime, s: S.EntitySchema) => async (i: RecordData, a: Access, c: OperationContext) => {
-  const rows = await Promise.all(
-    batchEntries(i).map(async (row) => {
-      const p = await parseWrite(s, row);
-      const plan = await relationPlan(rt, a, s, p);
-      return { p, plan };
-    }),
-  );
-  const meta = writeMeta(rt, c);
-  return commitBatch(
-    rt.graph,
-    a,
-    i,
-    rows.flatMap(({ p, plan }) => writeIds(p, plan)),
-    (snap) => rows.map(({ p, plan }) => remember(snap, prepare(s, p, snap, meta, true, undefined, undefined, plan))),
-  );
+  const prefix = effectiveIdPrefix(s.idPrefix, s.prefix, c, rt.idPrefixes);
+  const entries = batchEntries(i);
+  const run = async () => {
+    const ids = await batchIds(rt, a, s, prefix, entries);
+    const rows = await Promise.all(entries.map((raw) => prepareBatchRow(rt, a, s, raw, ids)));
+    const meta = writeMeta(rt, c);
+    return commitBatch(
+      rt.graph,
+      a,
+      i,
+      rows.flatMap(({ p, plan }) => writeIds(p, plan)),
+      (snap) => rows.map((row) => finishBatchRow(s, snap, meta, row, ids)),
+    );
+  };
+  return prefix !== undefined && entries.some(missingIdentifier)
+    ? withIdentifierLock(rt.graph, c, s.prefix, run)
+    : run();
 };

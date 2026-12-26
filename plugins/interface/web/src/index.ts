@@ -2,8 +2,8 @@ import type { UiToken } from "@madarch/contract-ui";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { localizationAssets, localizationAssetPath } from "@madarch/contract-localization";
 import { platformEvents } from "@madarch/contract-queue";
-import { operations } from "@madarch/contract-operations";
-import type { Operations } from "@madarch/contract-operations";
+import { entityTypeMap, operations } from "@madarch/contract-operations";
+import type { EntityTypeMap, OperationDescriptor, Operations } from "@madarch/contract-operations";
 import { auth, pairingResolved } from "@madarch/contract-auth";
 import { eventLog as eventLogToken } from "@madarch/contract-event-log";
 import { mcp as mcpToken } from "@madarch/contract-mcp";
@@ -191,21 +191,18 @@ function serveWeb(
   });
 }
 
-function entityTypes(ops: Operations): readonly string[] {
-  const descriptors = ops.describeAll?.() ?? ops.list().map((name) => ops.describe(name));
-  const types = descriptors.flatMap((descriptor) => {
-    if (!descriptor?.entityKind) return [];
-    const match = /^([a-z][a-z0-9-]*)\./.exec(descriptor.name);
-    return match?.[1] ? [match[1]] : [];
-  });
-  return [...new Set(types)].sort();
+function entityDescriptors(ops: Operations): readonly (OperationDescriptor | undefined)[] {
+  return ops.describeAll?.() ?? ops.list().map((name) => ops.describe(name));
+}
+function entityMap(ops: Operations): EntityTypeMap {
+  return entityTypeMap(entityDescriptors(ops));
 }
 
 function oauthRouting(route: McpRoute, ctx: PluginContext, origin: string): OAuthRoute {
   return {
     auth: () => ctx.get(auth),
     ...(route.scope ? { scope: route.scope } : {}),
-    types: () => entityTypes(route.ops),
+    types: () => entityMap(route.ops),
     resource: route.resource,
     origin,
   };

@@ -80,6 +80,7 @@
   "plugin-category-fill-and-sources": "Заполнение и источники",
   "plugin-category-interface-and-pages": "Интерфейс и страницы",
   "plugin-category-platform-and-storage": "Платформа и хранилище",
+  "plugin-retained-note": "Данные и правила сохранятся после отключения плагина. Функции станут недоступны участникам пространства.",
   "plugin-required": "Обязателен для работы пространства.",
   "plugin-no-write": "В этой сессии нельзя менять плагины.",
   "plugin-not-available": "Плагин или его зависимость недоступны в этой установке.",
@@ -131,6 +132,7 @@
   "pairing-summary-command": "Команда",
   "pairing-summary-source": "Источник",
   "pairing-summary-actions": "Действия",
+  "pairing-summary-all-types": "Все доступные",
   "pairing-summary-types": "Типы записей",
   "pairing-summary-expires": "Срок действия",
   "pairing-validity": "30 дней"

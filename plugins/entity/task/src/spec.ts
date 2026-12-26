@@ -25,6 +25,7 @@ export interface TaskEntity extends EntityBase {
   readonly assignee?: string;
   readonly tracker?: string;
   readonly externalKey?: string;
+  readonly identifier?: string;
 }
 export interface TaskListInput {
   readonly status?: TaskStatus;
@@ -32,6 +33,7 @@ export interface TaskListInput {
   readonly assignee?: string;
   readonly tracker?: string;
   readonly externalKey?: string;
+  readonly identifier?: string;
   readonly tag?: string;
   readonly relatedTo?: string;
   readonly relationType?: (typeof RELATION_RULES.out)[number];
@@ -39,6 +41,7 @@ export interface TaskListInput {
   readonly offset: number;
 }
 const FIELDS = [
+  "identifier",
   "title",
   "summary",
   "body",
@@ -60,7 +63,8 @@ export const TASK_TYPE_RULE = Object.freeze({
   owner: "task",
   prefix: "task",
   idField: "id",
-  createIdPrefix: "tsk-",
+  createIdPrefix: "TASK",
+  idPrefix: "TASK",
   fields: FIELDS,
   uniqueKeys: UNIQUE_KEYS,
   statuses: TASK_STATUSES,
@@ -99,6 +103,7 @@ const buildTask = (
   priority: TaskPriority,
   assignee: string | undefined,
   ext: ReturnType<typeof resolveExternalKey>,
+  identifier?: string,
 ): TaskEntity =>
   Object.freeze({
     ...meta,
@@ -106,6 +111,7 @@ const buildTask = (
     status,
     priority,
     ...(assignee !== undefined ? { assignee } : {}),
+    ...(identifier !== undefined ? { identifier } : {}),
     ...ext,
   });
 export function createTask(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): TaskEntity {
@@ -118,6 +124,7 @@ export function createTask(data: JsonRecord, explicitId: string | undefined, act
     optEnum(data, "priority", TASK_PRIORITIES) ?? "medium",
     optString(data, "assignee"),
     ext,
+    optString(data, "identifier"),
   );
 }
 export function patchTask(existing: TaskEntity, patch: JsonRecord, actor: string, now: string): TaskEntity {
@@ -132,5 +139,6 @@ export function patchTask(existing: TaskEntity, patch: JsonRecord, actor: string
     optEnum(patch, "priority", TASK_PRIORITIES) ?? existing.priority,
     optString(patch, "assignee") ?? existing.assignee,
     ext,
+    optString(patch, "identifier") ?? existing.identifier,
   );
 }
