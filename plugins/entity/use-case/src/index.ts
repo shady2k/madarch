@@ -2,7 +2,12 @@ import { defineEntity } from "@madarch/entity-runtime";
 import { validateDiagramFields } from "./diagram-fields.ts";
 import { schema } from "./schema.ts";
 
-const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true, batching: false });
+const { token: entityUseCase, create } = defineEntity({
+  ...schema,
+  labelListFields: ["participants"],
+  deletable: true,
+  batching: false,
+});
 export { entityUseCase };
 
 type Provider = NonNullable<typeof entityUseCase.type>;
@@ -10,21 +15,10 @@ type Provider = NonNullable<typeof entityUseCase.type>;
 const DIAGRAM_INPUT =
   "Participants and optional steps are JSON arrays encoded as text. The first participant is the primary actor. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.";
 
-function withCollectionFormat(operation: Provider["operations"][number]): Provider["operations"][number] {
-  if (!operation.collection) return operation;
-  return Object.freeze({
-    ...operation,
-    collection: Object.freeze({
-      ...operation.collection,
-      labelListFields: ["participants"],
-    }),
-  });
-}
-
 function withDiagramValidation(operation: Provider["operations"][number]): Provider["operations"][number] {
   const { name } = operation;
   const update = name === "use-case.update";
-  if (!update && name !== "use-case.create" && name !== "use-case.upsert") return withCollectionFormat(operation);
+  if (!update && name !== "use-case.create" && name !== "use-case.upsert") return operation;
   return Object.freeze({
     ...operation,
     inputDescription: DIAGRAM_INPUT,

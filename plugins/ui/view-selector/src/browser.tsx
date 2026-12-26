@@ -32,7 +32,7 @@ function SaveAsButton({
       onClick={raw.onSaveAs}
     >
       <Icon name="save" size={14} className="shrink-0" />
-      <span>{t("save-as")}</span>
+      <span className="max-sm:sr-only">{t("save-as")}</span>
     </Button>
   );
 }
@@ -64,7 +64,7 @@ function SelectorActions({
           onClick={raw.onAbout}
         >
           <Icon name="info" size={14} className="shrink-0" />
-          <span>{t("about-view")}</span>
+          <span className="max-sm:sr-only">{t("about-view")}</span>
         </Button>
       ) : null}
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 [&_button]:whitespace-nowrap max-sm:[&_button]:px-2">
@@ -81,7 +81,7 @@ function DefaultViewBadge({
   readonly context: UiComponentContext;
   readonly raw: UiViewSelectorProps;
 }): ReactElement | null {
-  if (raw.description) return null;
+  if (raw.description || raw.hideDefaultBadge) return null;
   const activeId = raw.active?.id;
   const activeView = activeId ? raw.views.find((view) => view.ref.id === activeId) : undefined;
   if (activeView?.isDefault !== true) return null;

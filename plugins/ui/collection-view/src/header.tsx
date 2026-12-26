@@ -132,6 +132,7 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
     <>
       <ViewSelector
         views={p.raw.views}
+        {...(p.raw.hideViewDescription ? { hideDefaultBadge: true } : {})}
         {...(p.raw.active ? { active: p.raw.active } : {})}
         {...(description ? { description } : {})}
         actions={

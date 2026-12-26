@@ -152,6 +152,7 @@ export interface UiViewSelectorProps {
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
   readonly description?: UiViewDescriptionProps;
+  readonly hideDefaultBadge?: boolean;
   readonly actions?: unknown;
   readonly showSingleView?: boolean;
   readonly canSave: boolean;

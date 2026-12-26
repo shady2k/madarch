@@ -78,7 +78,7 @@ export function isLabelListColumn(
   column: string,
   fields?: ReadonlySet<string>,
 ): boolean {
-  if (fields) return fields.has(column);
+  if (fields) return fields.has(column.toLowerCase());
   if (!operation) return false;
   const descriptor = context.operations.find(({ name }) => name === operation);
   return descriptor?.collection?.labelListFields?.includes(column) === true;
@@ -89,7 +89,7 @@ function parseLabelList(raw: string): string | undefined {
   if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return undefined;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    if (!Array.isArray(parsed) || parsed.length === 0) return undefined;
+    if (!Array.isArray(parsed)) return undefined;
     const labels = parsed.map(itemDisplayLabel);
     return labels.every((label): label is string => label !== undefined) ? labels.join(", ") : undefined;
   } catch {

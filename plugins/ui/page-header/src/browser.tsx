@@ -29,7 +29,12 @@ function HeadlineTitle({
     <div className={cn("page-heading flex min-w-0 flex-1 flex-wrap items-center", raw.compact ? "!gap-1" : "gap-2")}>
       <h1 id={raw.id} className={headingClass(raw)}>
         {raw.title}
-        {!control && badge ? <span className="ml-2 inline-flex shrink-0 align-middle">{badge}</span> : null}
+        {!control && badge ? (
+          <>
+            {"\u00a0"}
+            <span className="inline-flex shrink-0 align-middle">{badge}</span>
+          </>
+        ) : null}
       </h1>
       {control}
       {control && badge ? <div className="flex shrink-0 items-center">{badge}</div> : null}

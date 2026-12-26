@@ -488,4 +488,6 @@ test("table formats label-list JSON only for declared labelListFields", () => {
   assert.equal(isLabelListColumn(ctx, undefined, "participants"), false);
   assert.equal(isLabelListColumn(ctx, undefined, "participants", new Set(["participants"])), true);
   assert.equal(isLabelListColumn(ctx, "demo.list", "participants", new Set()), false);
+  assert.equal(isLabelListColumn(ctx, undefined, "teamMembers", new Set(["teammembers"])), true);
+  assert.equal(formatCellValue([], true), "");
 });

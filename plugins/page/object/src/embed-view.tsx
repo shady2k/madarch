@@ -89,38 +89,20 @@ function embedIntent(
   } else dispatchIntent(intent, event);
 }
 
-function savedViewTitle(
-  context: UiComponentContext,
-  operation: string | undefined,
-  title: string,
-  isDefault: boolean,
-  fallback: string,
-): string {
-  if (!isDefault) return title;
-  const locales = context.operations.find((op) => op.name === operation)?.collection?.locales;
-  if (!locales) return title;
-  const matched = Object.values(locales).some((dict) => dict.title === title || dict.menu === title);
-  return matched ? fallback : title;
-}
-
-function embedListOperation(p: LoadedRowsProps): string | undefined {
-  const kind = p.data.entityKind ?? p.item.ref.source.entityKind;
-  return (
-    p.item.navigationOperation ?? p.data.operation ?? resolveObjectBinding(p.context.operations, kind)?.listOperation
-  );
-}
-
 function defaultEmbedTitle(p: LoadedRowsProps): string {
   return p.initialTitle ?? p.listTitle?.model.title ?? t("default-view");
+}
+
+function embedViewTitle(p: LoadedRowsProps, title: string, isDefault: boolean): string {
+  return p.data.systemView && isDefault ? defaultEmbedTitle(p) : title;
 }
 
 function embedViews(p: LoadedRowsProps): Pick<UiCollectionViewProps, "views" | "active"> {
   const { query, views } = p.state;
   const fallback = defaultEmbedTitle(p);
-  const operation = embedListOperation(p);
   const items = views.map(({ ref, title, isDefault }) => ({
     ref,
-    title: savedViewTitle(p.context, operation, title, isDefault, fallback),
+    title: embedViewTitle(p, title, isDefault),
     isDefault,
   }));
   if (!p.listTitle) return { views: items, ...(query.active ? { active: query.active } : {}) };
@@ -141,6 +123,7 @@ function embedViewProps(p: LoadedRowsProps): UiCollectionViewProps {
   };
   return {
     data: p.data,
+    ...(p.listTitle ? { hideViewDescription: true } : {}),
     ...embedViews(p),
     fields: p.data.fields ?? [],
     state: { search: query.search, offset: query.offset, limit, busy },

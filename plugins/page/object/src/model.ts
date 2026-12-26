@@ -138,7 +138,7 @@ function resolveDisplayTitle(
 ): string {
   const source = context.operations.find((op) => op.name === sourceOperation);
   const collection = source?.collection;
-  const localized = source ? lookupLabel(source.owner, collection?.locales, "title") : undefined;
+  const localized = source ? lookupLabel(source.owner, collection?.locales, "menu") : undefined;
   return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
 }
 

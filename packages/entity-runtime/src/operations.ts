@@ -117,6 +117,7 @@ const collection = (s: S.EntitySchema) => ({
   label: s.menu,
   idPrefix: s.idPrefix,
   columns: s.listColumns ?? defaultListColumns(s),
+  ...(s.labelListFields ? { labelListFields: s.labelListFields } : {}),
   enumFields: Object.keys(s.fields).filter((name) => s.fields[name]?.values !== undefined),
   ...keyFieldOf(s),
   schemaOperation: `${s.prefix}.schema`,
