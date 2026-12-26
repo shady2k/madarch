@@ -457,6 +457,9 @@ test("view-selector shows compact default badge without full description when ac
   });
   assert.equal(host.querySelector('[data-testid="view-description"]'), null);
   assert.equal(host.querySelector('[data-testid="view-description-default"]')?.textContent, "Default view");
+  const actions = host.querySelector('[data-testid="view-selector-actions"]');
+  assert.ok(actions);
+  assert.equal(actions.className.split(/\s+/).includes("w-full"), false);
 });
 
 test("table formats label-list JSON only for declared labelListFields", () => {

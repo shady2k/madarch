@@ -40,14 +40,19 @@ function SaveAsButton({
 function SelectorActions({
   context,
   raw,
+  hasTabs,
 }: {
   readonly context: UiComponentContext;
   readonly raw: UiViewSelectorProps;
+  readonly hasTabs: boolean;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
+  const className = hasTabs
+    ? "flex w-full min-w-0 flex-wrap items-center justify-between gap-1 sm:ml-auto sm:w-auto sm:flex-nowrap sm:justify-end sm:gap-1.5"
+    : "ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:w-auto sm:flex-nowrap sm:gap-1.5";
   return (
-    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1 sm:ml-auto sm:w-auto sm:flex-nowrap sm:justify-end sm:gap-1.5">
+    <div className={className} data-testid="view-selector-actions">
       <SaveAsButton context={context} raw={raw} />
       {raw.canAbout ? (
         <Button
@@ -106,6 +111,7 @@ export default function ViewSelectorComponent({
   const raw = (props ?? context.props) as UiViewSelectorProps;
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const activeId = raw.active?.id;
+  const hasTabs = raw.views.length > 1 || (raw.showSingleView === true && raw.views.length === 1);
   return createElement(
     "div",
     {
@@ -115,19 +121,23 @@ export default function ViewSelectorComponent({
     createElement(
       "div",
       { className: "flex min-w-0 flex-wrap items-center justify-between gap-1.5 sm:gap-2" },
-      raw.views.length > 1 || (raw.showSingleView && raw.views.length === 1) ? (
-        <Tabs
-          items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
-          {...(activeId ? { activeId } : {})}
-          label={t("views")}
-          onSelect={(id) => {
-            const found = raw.views.find((v) => v.ref.id === id);
-            if (found) raw.onSelect(found.ref);
-          }}
-        />
-      ) : null,
-      <DefaultViewBadge context={context} raw={raw} />,
-      <SelectorActions context={context} raw={raw} />,
+      hasTabs ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+          <Tabs
+            items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
+            {...(activeId ? { activeId } : {})}
+            label={t("views")}
+            onSelect={(id) => {
+              const found = raw.views.find((v) => v.ref.id === id);
+              if (found) raw.onSelect(found.ref);
+            }}
+          />
+          <DefaultViewBadge context={context} raw={raw} />
+        </div>
+      ) : (
+        <DefaultViewBadge context={context} raw={raw} />
+      ),
+      <SelectorActions context={context} raw={raw} hasTabs={hasTabs} />,
     ),
     raw.description ? <ViewDescriptionLine context={context} raw={raw.description} /> : null,
   );
