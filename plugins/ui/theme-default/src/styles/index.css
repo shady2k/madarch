@@ -3249,6 +3249,14 @@ a.graph-diagram-element-label:hover {
   gap: 4px;
   margin-block-end: 12px;
 }
+.ui-record-header.border-b > .page-header-entity,
+.page-header-entity.border-b {
+  margin-block-end: 0;
+}
+.ui-record-header.border-b > .page-header-entity .page-headline,
+.page-header-entity.border-b .page-headline {
+  align-items: flex-end;
+}
 .page-header-entity .page-headline {
   align-items: center;
 }
