@@ -89,14 +89,25 @@ function embedIntent(
   } else dispatchIntent(intent, event);
 }
 
+function defaultEmbedTitle(p: LoadedRowsProps): string {
+  return p.initialTitle ?? p.listTitle?.model.title ?? t("default-view");
+}
+
+function embedViewTitle(p: LoadedRowsProps, title: string, isDefault: boolean): string {
+  return p.data.systemView && isDefault ? defaultEmbedTitle(p) : title;
+}
+
 function embedViews(p: LoadedRowsProps): Pick<UiCollectionViewProps, "views" | "active"> {
   const { query, views } = p.state;
-  const items = views.map(({ ref, title, isDefault }) => ({ ref, title, isDefault }));
+  const fallback = defaultEmbedTitle(p);
+  const items = views.map(({ ref, title, isDefault }) => ({
+    ref,
+    title: embedViewTitle(p, title, isDefault),
+    isDefault,
+  }));
   if (!p.listTitle) return { views: items, ...(query.active ? { active: query.active } : {}) };
   const savedDefault = views.find((view) => view.isDefault && !p.initialSettings);
-  if (!savedDefault) {
-    items.unshift({ ref: p.item.ref.source, title: p.initialTitle ?? t("default-view"), isDefault: false });
-  }
+  if (!savedDefault) items.unshift({ ref: p.item.ref.source, title: fallback, isDefault: false });
   return { views: items, active: query.active ?? savedDefault?.ref ?? p.item.ref.source };
 }
 
@@ -112,6 +123,7 @@ function embedViewProps(p: LoadedRowsProps): UiCollectionViewProps {
   };
   return {
     data: p.data,
+    ...(p.listTitle ? { hideViewDescription: true } : {}),
     ...embedViews(p),
     fields: p.data.fields ?? [],
     state: { search: query.search, offset: query.offset, limit, busy },
@@ -127,7 +139,6 @@ function LoadedRowsBody(p: LoadedRowsProps): ReactElement {
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
       <View
         {...props}
-        showSingleView={Boolean(p.listTitle)}
         viewActions={createAction}
         allowed={onAbout ? [...props.allowed, "about"] : props.allowed}
         onIntent={(event) => {

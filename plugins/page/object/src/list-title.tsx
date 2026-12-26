@@ -1,4 +1,3 @@
-import { messages } from "@madarch/contract-i18n";
 import { useState, type ReactNode, type ReactElement } from "react";
 import {
   catalogTypeLocation,
@@ -25,14 +24,6 @@ export interface ListTitleProps {
 
 type CatalogLocation = ReturnType<typeof catalogTypeLocation>;
 
-function areaLabel(catalog: CatalogLocation, fallback: string): string {
-  if (!catalog?.areaId) return fallback;
-  const key = `catalog-area-${catalog.areaId}`;
-  const presentation = catalog.presentation;
-  const label = presentation && messages(presentation.namespace, presentation.locales)(key);
-  return label && label !== key ? label : catalog.areaId;
-}
-
 function createBinding(context: UiComponentContext, kind: string | undefined) {
   const binding = kind && resolveObjectBinding(context.operations, kind);
   if (!binding) return undefined;
@@ -43,12 +34,11 @@ function createBinding(context: UiComponentContext, kind: string | undefined) {
     : undefined;
 }
 
-function sourceDetails({ context, binding, actions }: ListTitleProps) {
+function sourceDetails({ context, actions }: ListTitleProps) {
   const source = context.operations.find((op) => op.name === actions?.loaded.sourceOperation && op.collection);
   const catalog = source ? catalogTypeLocation(context.pages, source.name) : undefined;
   return {
     catalog,
-    area: areaLabel(catalog, source?.collection?.space ?? binding.collection.label),
     create: createBinding(context, source?.entityKind),
   };
 }
@@ -111,13 +101,6 @@ function CreateDialog({
   );
 }
 
-function listCrumbs(catalog: CatalogLocation, area: string) {
-  return [
-    { label: t("home"), href: "#" },
-    { label: area, ...(catalog ? { href: catalog.areaHref } : {}) },
-  ];
-}
-
 function listTabItems(catalog: CatalogLocation) {
   return [
     { id: "records", label: t("records") },
@@ -167,21 +150,18 @@ function WorkspaceView({
   model,
   total,
   catalog,
-  area,
   body,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly total: number | undefined;
   readonly catalog: CatalogLocation;
-  readonly area: string;
   readonly body: ReactNode;
 }): ReactElement {
   const EntityWorkspace = context.component<UiEntityWorkspaceProps>("ui.entity-workspace");
   return (
     <EntityWorkspace
       title={model.title}
-      trail={listCrumbs(catalog, area)}
       badge={listBadge(context, total)}
       tabs={listTabItems(catalog)}
       activeTab="records"
@@ -194,7 +174,7 @@ function WorkspaceView({
 export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
   const { context, model, actions } = p;
   const [creating, setCreating] = useState(false);
-  const { create, catalog, area } = sourceDetails(p);
+  const { create, catalog } = sourceDetails(p);
   const about = useListAbout(actions);
   const openCreate = () => {
     setCreating(true);
@@ -206,7 +186,7 @@ export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
   const body = p.renderBody?.(createAction, about.open);
   return (
     <>
-      <WorkspaceView context={context} model={model} total={p.total} catalog={catalog} area={area} body={body} />
+      <WorkspaceView context={context} model={model} total={p.total} catalog={catalog} body={body} />
       {about.showAbout ? (
         <ListSettingsDialog
           context={context}

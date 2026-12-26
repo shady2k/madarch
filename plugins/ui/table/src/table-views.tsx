@@ -16,6 +16,8 @@ import { t } from "./messages.ts";
 import {
   badgeVariant,
   displayValue,
+  formatCellValue,
+  isLabelListColumn,
   recordId,
   type TableInspectEvent,
   type TablePresentation,
@@ -263,7 +265,10 @@ function MobileTitle(
   return <MobileTitleLink context={p.context} href={mobileTitleHref(p, id, p.controls)} title={title} />;
 }
 function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
-  const raw = text(p.row[p.column]);
+  const raw = formatCellValue(
+    p.row[p.column],
+    isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
+  );
   if (!raw || raw === "—") return null;
   const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
   const content =
@@ -316,15 +321,21 @@ function MobileRowTop(
   p: MobileRowProps & {
     readonly primary: string;
     readonly showInspect: boolean;
+    readonly statusColumn?: string | undefined;
     readonly controls?: UiCollectionRowControls | undefined;
   },
 ): ReactElement {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3">
+    <div className={cn("flex min-w-0 justify-between gap-3", p.statusColumn ? "items-start" : "items-center")}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {p.controls?.toggle ? <RowSwitch context={p.context} toggle={p.controls.toggle} /> : null}
         <MobileTitle {...p} primary={p.primary} controls={p.controls} />
       </div>
+      {p.statusColumn ? (
+        <div className="shrink-0">
+          <MobileMetaCell {...p} column={p.statusColumn} />
+        </div>
+      ) : null}
       {p.showInspect ? <MobileInspectBtn {...p} column={p.primary} /> : null}
     </div>
   );
@@ -359,7 +370,14 @@ function MobileRowHeader(p: MobileRowProps & { readonly header: readonly string[
 }
 
 function MobileRowJoinedMeta(p: MobileRowProps & { readonly cols: readonly string[] }): ReactElement | null {
-  const parts = p.cols.map((col) => text(p.row[col]).trim()).filter((value) => value.length > 0 && value !== "—");
+  const parts = p.cols
+    .map((col) =>
+      formatCellValue(
+        p.row[col],
+        isLabelListColumn(p.context, p.operation, col, p.presentation.labelListFields),
+      ).trim(),
+    )
+    .filter((value) => value.length > 0 && value !== "—");
   if (!parts.length) return null;
   return <p className="m-0 break-words text-meta text-secondary">{parts.join(" · ")}</p>;
 }
@@ -406,11 +424,17 @@ function MobileBodyContent(
   const split = splitMobileColumns(p, p.secondary);
   const subtitle = p.controls?.subtitle;
   if (!split) {
+    const statusColumn = p.secondary.find((col) => {
+      if (!p.presentation.badgeColumns.has(col.toLowerCase())) return false;
+      const value = text(p.row[col]);
+      return value.length > 0 && value !== "—";
+    });
+    const metaColumns = statusColumn ? p.secondary.filter((col) => col !== statusColumn) : p.secondary;
     return (
       <>
-        <MobileRowTop {...p} />
+        <MobileRowTop {...p} statusColumn={statusColumn} />
         <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-        <MobileRowMeta {...p} secondary={p.secondary} />
+        <MobileRowMeta {...p} secondary={metaColumns} />
       </>
     );
   }

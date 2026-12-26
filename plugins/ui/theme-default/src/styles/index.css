@@ -951,6 +951,15 @@ main .table-wrap,
   box-shadow: var(--shadow-low);
 }
 
+.ui-table-wrap:has(> .table-scroll) {
+  margin-block: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 /* A table that fits follows the document's scroll. When it is wider than its wrapper, both axes scroll locally so
    its sticky header follows the rows and the document keeps its own width. */
 .table-wrap.table-wrap-sticky {
@@ -3253,10 +3262,17 @@ a.graph-diagram-element-label:hover {
   gap: 4px 10px;
 }
 .page-header-entity {
-  min-block-size: 94px;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   margin-block-end: 12px;
+}
+.ui-record-header.border-b > .page-header-entity,
+.page-header-entity.border-b {
+  margin-block-end: 0;
+}
+.ui-record-header.border-b > .page-header-entity .page-headline,
+.page-header-entity.border-b .page-headline {
+  align-items: flex-end;
 }
 .page-header-entity .page-headline {
   align-items: center;
@@ -3264,11 +3280,6 @@ a.graph-diagram-element-label:hover {
 .table-scroll {
   max-inline-size: 100%;
   -webkit-overflow-scrolling: touch;
-}
-@media (width < 700px) {
-  .page-header-entity {
-    min-block-size: 84px;
-  }
 }
 .page-headline > h1 {
   margin-block-end: 0;

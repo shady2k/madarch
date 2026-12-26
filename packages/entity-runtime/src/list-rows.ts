@@ -29,13 +29,15 @@ type RowSetHints = {
   readonly titleField: string;
   readonly keyField?: string;
   readonly badgeColumns?: readonly string[];
+  readonly labelListFields?: readonly string[];
 };
 
 export function rowSetHints(col: OperationDescriptor["collection"]): RowSetHints {
-  const out: { titleField: string; keyField?: string; badgeColumns?: readonly string[] } = {
-    titleField: col?.titleField ?? "title",
+  if (!col) return { titleField: "title" };
+  return {
+    titleField: col.titleField ?? "title",
+    ...(col.keyField ? { keyField: col.keyField } : {}),
+    ...(col.badgeColumns?.length ? { badgeColumns: col.badgeColumns } : {}),
+    ...(col.labelListFields?.length ? { labelListFields: col.labelListFields } : {}),
   };
-  if (col?.keyField) out.keyField = col.keyField;
-  if (col?.badgeColumns?.length) out.badgeColumns = col.badgeColumns;
-  return out;
 }

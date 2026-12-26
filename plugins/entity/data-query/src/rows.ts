@@ -88,6 +88,7 @@ function assembleResult(
     ...(desc.entityKind ? { entityKind: desc.entityKind } : {}),
     idField,
     ...rowSetHints(col),
+    ...(system ? { systemView: true } : {}),
     operation: desc.name,
     fields: buildFields(desc, allRows),
     view: buildView(node, col?.columns, system, sort, input.settings),

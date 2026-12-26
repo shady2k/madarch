@@ -37,7 +37,7 @@ export interface RelationRules {
   readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
-export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {
+export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
   readonly catalogId: string;
   readonly kind: string;

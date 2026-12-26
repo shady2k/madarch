@@ -74,14 +74,26 @@ function ToolsRow(p: {
   );
 }
 
+function hasActiveViewSettings(settings: ViewSpec): boolean {
+  return settings.filter !== undefined || settings.sort !== undefined || settings.groupBy !== undefined;
+}
+
+function shouldDescribeView(
+  raw: UiCollectionViewProps,
+  settings: ViewSpec,
+  activeView: UiCollectionViewProps["views"][number] | undefined,
+): boolean {
+  if (!raw.active && !activeView) return false;
+  return hasActiveViewSettings(settings);
+}
+
 function viewDescription(p: {
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
 }): UiViewDescriptionProps | undefined {
-  const activeId = p.raw.active?.id;
-  const activeView = p.raw.views.find((view) => view.ref.id === activeId);
-  if (!p.raw.active && !activeView) return undefined;
+  const activeView = p.raw.views.find((view) => view.ref.id === p.raw.active?.id);
+  if (!shouldDescribeView(p.raw, p.settings, activeView)) return undefined;
   return {
     ...(activeView?.title ? { title: activeView.title } : {}),
     settings: p.settings,
@@ -120,6 +132,7 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
     <>
       <ViewSelector
         views={p.raw.views}
+        {...(p.raw.hideViewDescription ? { hideDefaultBadge: true } : {})}
         {...(p.raw.active ? { active: p.raw.active } : {})}
         {...(description ? { description } : {})}
         actions={

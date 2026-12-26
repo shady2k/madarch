@@ -1,7 +1,15 @@
 import { recordTitle } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
-import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
+import {
+  cellVisibility,
+  formatCellValue,
+  isLabelListColumn,
+  readConfig,
+  recordId,
+  type TablePresentation,
+  type TableRowActions,
+} from "./table-config.ts";
 import { MobileRecordList, RecordOpenButton, renderBadgeOrText, RowActions, RowSwitch } from "./table-views.tsx";
 import { Fragment, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
@@ -180,8 +188,21 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
 }
 
 function tableCellLabel(p: CellProps): string {
-  const label = text(p.value);
+  const label = formatCellValue(
+    p.value,
+    isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
+  );
   return p.column === p.presentation.titleField ? recordTitle("ui.table", label, recordId(p.row, p.idField)) : label;
+}
+
+function renderKeyCell(p: CellProps, label: string): ReactElement | undefined {
+  if (!p.keyColumn || p.column !== p.keyColumn || !label) return undefined;
+  const rawKey = text(p.value);
+  return (
+    <CopyableKeyCell context={p.context} value={rawKey || label} label={label}>
+      {p.onOpen ? renderPrimary(p, label) : undefined}
+    </CopyableKeyCell>
+  );
 }
 
 function TableCellValue(
@@ -191,13 +212,8 @@ function TableCellValue(
   if (p.isPrimary && hasTitleControls(p.controls)) {
     return <ControlTitle context={p.context} label={label} controls={p.controls} />;
   }
-  if (p.keyColumn && p.column === p.keyColumn && label) {
-    return (
-      <CopyableKeyCell context={p.context} value={label}>
-        {p.onOpen ? renderPrimary(p, label) : undefined}
-      </CopyableKeyCell>
-    );
-  }
+  const keyCell = renderKeyCell(p, label);
+  if (keyCell) return keyCell;
   const primary = renderPrimary(p, label);
   if (primary) return primary;
   return <InspectCellValue {...p} label={label} />;
@@ -230,6 +246,13 @@ function TableActionCell({
   );
 }
 
+function columnSizingClass(column: string, colIdx: number, primary: string | undefined, opt: RowOpts): string {
+  if (opt.keyColumn && column === opt.keyColumn) return "whitespace-nowrap";
+  if (opt.presentation.badgeColumns.has(column.toLowerCase())) return "whitespace-nowrap";
+  if (column === primary || colIdx === 0) return "min-w-[14rem] max-w-[28rem] whitespace-normal break-words";
+  return "min-w-[8rem] max-w-[24rem] whitespace-normal break-words";
+}
+
 function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
   const primary = primaryColumn(columns, opt);
   const pad =
@@ -246,9 +269,7 @@ function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: T
           key={column}
           className={cn(
             pad,
-            column === primary || colIdx === 0
-              ? "min-w-0 break-words [overflow-wrap:anywhere]"
-              : "whitespace-normal md:whitespace-nowrap",
+            columnSizingClass(column, colIdx, primary, opt),
             cellVisibility(column, colIdx, opt.presentation.mobileColumns),
           )}
         >

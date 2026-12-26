@@ -249,6 +249,7 @@ function TableSlot(p: ContentProps): ReactElement {
       columnLabels={Object.fromEntries(raw.fields.map((f) => [f.key, f.label]))}
       idField={raw.data.idField ?? "id"}
       keyColumn={raw.data.keyField}
+      labelListFields={raw.data.labelListFields}
       {...rowSetContractProps(raw.data, raw)}
       density={settings.density ?? "normal"}
       sort={settings.sort}

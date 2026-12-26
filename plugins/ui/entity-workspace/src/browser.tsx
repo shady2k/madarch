@@ -37,16 +37,26 @@ function WorkspaceHeaderFields(raw: UiEntityWorkspaceProps) {
 function WorkspaceHeader({
   context,
   raw,
+  inlineTabs,
 }: {
   readonly context: UiComponentContext;
   readonly raw: UiEntityWorkspaceProps;
+  readonly inlineTabs: ReactNode;
 }): ReactNode {
   if (raw.header !== undefined) return raw.header as ReactNode;
   if (!raw.title) return null;
   const trail = normalizeTrail(raw.trail);
   const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
+  const fields = WorkspaceHeaderFields(raw);
+  const hasInlineTabs = inlineTabs !== null;
   return (
-    <RecordHeader title={raw.title} className="!mb-0" {...(trail ? { trail } : {})} {...WorkspaceHeaderFields(raw)} />
+    <RecordHeader
+      title={raw.title}
+      className={hasInlineTabs ? "!mb-0 border-b border-line" : "!mb-0"}
+      {...(trail ? { trail } : {})}
+      {...fields}
+      {...(hasInlineTabs ? { actions: inlineTabs } : {})}
+    />
   );
 }
 
@@ -57,9 +67,11 @@ function workspaceTabLabel(raw: UiEntityWorkspaceProps): string {
 function WorkspaceTabs({
   context,
   raw,
+  className,
 }: {
   readonly context: UiComponentContext;
   readonly raw: UiEntityWorkspaceProps;
+  readonly className?: string;
 }): ReactNode {
   if (!raw.tabs?.length) return null;
   const Tabs = context.component<UiTabsProps>("ui.tabs");
@@ -69,6 +81,7 @@ function WorkspaceTabs({
       {...(raw.activeTab ? { activeId: raw.activeTab } : {})}
       items={raw.tabs}
       {...(raw.onSelectTab ? { onSelect: raw.onSelectTab } : {})}
+      {...(className ? { className } : {})}
     />
   );
 }
@@ -131,22 +144,32 @@ function WorkspaceContent({
   );
 }
 
+function shouldInlineTabs(raw: UiEntityWorkspaceProps): boolean {
+  return raw.header === undefined && Boolean(raw.title) && Boolean(raw.tabs?.length) && raw.actions === undefined;
+}
+
 export default function EntityWorkspacePlugin({
   context,
   props,
 }: UiReactComponentProps<UiEntityWorkspaceProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiEntityWorkspaceProps;
+  const useInlineTabs = shouldInlineTabs(raw);
+  const inlineTabs = useInlineTabs ? (
+    <WorkspaceTabs context={context} raw={raw} className="flex-nowrap border-b-0" />
+  ) : null;
   return (
     <section
       data-testid={str(raw.testId) ?? "entity-workspace"}
       className={cn("ui-entity-workspace flex min-w-0 flex-col gap-3", raw.className)}
     >
       <div data-slot="header" className="min-w-0">
-        <WorkspaceHeader context={context} raw={raw} />
+        <WorkspaceHeader context={context} raw={raw} inlineTabs={inlineTabs} />
       </div>
-      <div data-slot="tabs" className="min-w-0">
-        <WorkspaceTabs context={context} raw={raw} />
-      </div>
+      {useInlineTabs ? null : (
+        <div data-slot="tabs" className="min-w-0">
+          <WorkspaceTabs context={context} raw={raw} />
+        </div>
+      )}
       <div data-slot="content" className="flex min-w-0 flex-col gap-4">
         <WorkspaceContent context={context} raw={raw} />
       </div>

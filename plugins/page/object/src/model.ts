@@ -1,4 +1,4 @@
-import { recordTitle } from "@madarch/contract-i18n";
+import { lookupLabel, recordTitle } from "@madarch/contract-i18n";
 import {
   extractBodyFields,
   extractFieldRules,
@@ -137,7 +137,9 @@ function resolveDisplayTitle(
   fallback: string,
 ): string {
   const source = context.operations.find((op) => op.name === sourceOperation);
-  return source?.collection?.label ?? extractTitle(entity, titleField, fallback);
+  const collection = source?.collection;
+  const localized = source ? lookupLabel(source.owner, collection?.locales, "menu") : undefined;
+  return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
 }
 
 function assembleModel(
