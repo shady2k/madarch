@@ -144,13 +144,16 @@ function WorkspaceContent({
   );
 }
 
+function shouldInlineTabs(raw: UiEntityWorkspaceProps): boolean {
+  return raw.header === undefined && Boolean(raw.title) && Boolean(raw.tabs?.length) && raw.actions === undefined;
+}
+
 export default function EntityWorkspacePlugin({
   context,
   props,
 }: UiReactComponentProps<UiEntityWorkspaceProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiEntityWorkspaceProps;
-  const useInlineTabs =
-    raw.header === undefined && Boolean(raw.title) && Boolean(raw.tabs?.length) && raw.actions === undefined;
+  const useInlineTabs = shouldInlineTabs(raw);
   const inlineTabs = useInlineTabs ? (
     <WorkspaceTabs context={context} raw={raw} className="flex-nowrap border-b-0" />
   ) : null;

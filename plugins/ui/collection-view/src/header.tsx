@@ -78,14 +78,22 @@ function hasActiveViewSettings(settings: ViewSpec): boolean {
   return settings.filter !== undefined || settings.sort !== undefined || settings.groupBy !== undefined;
 }
 
+function shouldDescribeView(
+  raw: UiCollectionViewProps,
+  settings: ViewSpec,
+  activeView: UiCollectionViewProps["views"][number] | undefined,
+): boolean {
+  if (!raw.active && !activeView) return false;
+  return hasActiveViewSettings(settings) || activeView?.isDefault === true;
+}
+
 function viewDescription(p: {
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
 }): UiViewDescriptionProps | undefined {
   const activeView = p.raw.views.find((view) => view.ref.id === p.raw.active?.id);
-  if (!p.raw.active && !activeView) return undefined;
-  if (!hasActiveViewSettings(p.settings) && activeView?.isDefault !== true) return undefined;
+  if (!shouldDescribeView(p.raw, p.settings, activeView)) return undefined;
   return {
     ...(activeView?.title ? { title: activeView.title } : {}),
     settings: p.settings,
