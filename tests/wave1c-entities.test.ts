@@ -45,7 +45,12 @@ const WAVE1C_PLUGINS: readonly Entry[] = [
     userStory.entityUserStory,
     userStory.createEntityUserStory,
     "US",
-    { title: "Track product story", asA: "Product manager", iWant: "link stories to features", soThat: "scope is clear" },
+    {
+      title: "Track product story",
+      asA: "Product manager",
+      iWant: "link stories to features",
+      soThat: "scope is clear",
+    },
   ],
   [
     "hypothesis",
