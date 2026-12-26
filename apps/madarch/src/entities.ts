@@ -55,6 +55,11 @@ import { createEntityOrganization, entityOrganization } from "@madarch/plugin-or
 import { createEntityTeam, entityTeam } from "@madarch/plugin-team";
 import { createEntityRole, entityRole } from "@madarch/plugin-role";
 import { createEntityNote, entityNote } from "@madarch/plugin-note";
+import { createEntityScreen, entityScreen } from "@madarch/plugin-screen";
+import { createEntityDesignFrame, entityDesignFrame } from "@madarch/plugin-design-frame";
+import { createEntityUiComponent, entityUiComponent } from "@madarch/plugin-ui-component";
+import { createEntityPullRequest, entityPullRequest } from "@madarch/plugin-pull-request";
+import { createEntityReviewFinding, entityReviewFinding } from "@madarch/plugin-review-finding";
 import { codeEntities } from "./code-entities.ts";
 
 const ENTITY_REGISTRY = {
@@ -109,6 +114,11 @@ const ENTITY_REGISTRY = {
   team: { token: entityTeam, create: createEntityTeam },
   role: { token: entityRole, create: createEntityRole },
   note: { token: entityNote, create: createEntityNote },
+  screen: { token: entityScreen, create: createEntityScreen },
+  "design-frame": { token: entityDesignFrame, create: createEntityDesignFrame },
+  "ui-component": { token: entityUiComponent, create: createEntityUiComponent },
+  "pull-request": { token: entityPullRequest, create: createEntityPullRequest },
+  "review-finding": { token: entityReviewFinding, create: createEntityReviewFinding },
 } as const;
 
 type WiringOptions = Parameters<typeof createEntityTask>[0];

@@ -79,6 +79,7 @@
         "@madarch/plugin-database": "workspace:*",
         "@madarch/plugin-defect": "workspace:*",
         "@madarch/plugin-deployment": "workspace:*",
+        "@madarch/plugin-design-frame": "workspace:*",
         "@madarch/plugin-dev-workspace": "workspace:*",
         "@madarch/plugin-diagram": "workspace:*",
         "@madarch/plugin-directory": "workspace:*",
@@ -137,16 +138,19 @@
         "@madarch/plugin-product": "workspace:*",
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-provenance-badge": "workspace:*",
+        "@madarch/plugin-pull-request": "workspace:*",
         "@madarch/plugin-release": "workspace:*",
         "@madarch/plugin-renderer-charts": "workspace:*",
         "@madarch/plugin-renderer-registry": "workspace:*",
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
+        "@madarch/plugin-review-finding": "workspace:*",
         "@madarch/plugin-role": "workspace:*",
         "@madarch/plugin-rule": "workspace:*",
         "@madarch/plugin-rule-check": "workspace:*",
         "@madarch/plugin-runtime-scenario": "workspace:*",
         "@madarch/plugin-scenario-step": "workspace:*",
+        "@madarch/plugin-screen": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
@@ -190,6 +194,7 @@
         "@madarch/plugin-ui-collection-projection": "workspace:*",
         "@madarch/plugin-ui-collection-tools": "workspace:*",
         "@madarch/plugin-ui-collection-view": "workspace:*",
+        "@madarch/plugin-ui-component": "workspace:*",
         "@madarch/plugin-ui-component-inspector": "workspace:*",
         "@madarch/plugin-ui-confirmation-panel": "workspace:*",
         "@madarch/plugin-ui-copy-key": "workspace:*",
@@ -650,6 +655,13 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/design-frame": {
+      "name": "@madarch/plugin-design-frame",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/diagram": {
       "name": "@madarch/plugin-diagram",
       "dependencies": {
@@ -804,6 +816,13 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/pull-request": {
+      "name": "@madarch/plugin-pull-request",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/release": {
       "name": "@madarch/plugin-release",
       "dependencies": {
@@ -820,6 +839,13 @@
     },
     "plugins/entity/requirement": {
       "name": "@madarch/plugin-requirement",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/review-finding": {
+      "name": "@madarch/plugin-review-finding",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -866,6 +892,13 @@
     },
     "plugins/entity/scenario-step": {
       "name": "@madarch/plugin-scenario-step",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/screen": {
+      "name": "@madarch/plugin-screen",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -972,6 +1005,13 @@
     },
     "plugins/entity/transition": {
       "name": "@madarch/plugin-transition",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/ui-component": {
+      "name": "@madarch/plugin-ui-component",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -2599,6 +2639,8 @@
 
     "@madarch/plugin-deployment": ["@madarch/plugin-deployment@workspace:plugins/entity/deployment"],
 
+    "@madarch/plugin-design-frame": ["@madarch/plugin-design-frame@workspace:plugins/entity/design-frame"],
+
     "@madarch/plugin-dev-workspace": ["@madarch/plugin-dev-workspace@workspace:plugins/preset/dev-workspace"],
 
     "@madarch/plugin-diagram": ["@madarch/plugin-diagram@workspace:plugins/entity/diagram"],
@@ -2715,6 +2757,8 @@
 
     "@madarch/plugin-provenance-badge": ["@madarch/plugin-provenance-badge@workspace:plugins/ui/provenance-badge"],
 
+    "@madarch/plugin-pull-request": ["@madarch/plugin-pull-request@workspace:plugins/entity/pull-request"],
+
     "@madarch/plugin-release": ["@madarch/plugin-release@workspace:plugins/entity/release"],
 
     "@madarch/plugin-renderer-charts": ["@madarch/plugin-renderer-charts@workspace:plugins/renderer/charts"],
@@ -2725,6 +2769,8 @@
 
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
 
+    "@madarch/plugin-review-finding": ["@madarch/plugin-review-finding@workspace:plugins/entity/review-finding"],
+
     "@madarch/plugin-role": ["@madarch/plugin-role@workspace:plugins/entity/role"],
 
     "@madarch/plugin-rule": ["@madarch/plugin-rule@workspace:plugins/entity/rule"],
@@ -2734,6 +2780,8 @@
     "@madarch/plugin-runtime-scenario": ["@madarch/plugin-runtime-scenario@workspace:plugins/entity/runtime-scenario"],
 
     "@madarch/plugin-scenario-step": ["@madarch/plugin-scenario-step@workspace:plugins/entity/scenario-step"],
+
+    "@madarch/plugin-screen": ["@madarch/plugin-screen@workspace:plugins/entity/screen"],
 
     "@madarch/plugin-search": ["@madarch/plugin-search@workspace:plugins/ui/search"],
 
@@ -2820,6 +2868,8 @@
     "@madarch/plugin-ui-collection-tools": ["@madarch/plugin-ui-collection-tools@workspace:plugins/ui/collection-tools"],
 
     "@madarch/plugin-ui-collection-view": ["@madarch/plugin-ui-collection-view@workspace:plugins/ui/collection-view"],
+
+    "@madarch/plugin-ui-component": ["@madarch/plugin-ui-component@workspace:plugins/entity/ui-component"],
 
     "@madarch/plugin-ui-component-inspector": ["@madarch/plugin-ui-component-inspector@workspace:plugins/ui/component-inspector"],
 

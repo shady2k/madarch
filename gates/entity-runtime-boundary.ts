@@ -60,9 +60,9 @@ const isRelationsNoteAccess = (node: ts.Node, value: string): boolean =>
   ((isElementAccessKey(node, "fields") && isInsideNamedScope(node, "relTarget")) ||
     (isElementAccessKey(node, "prev") && isInsideNamedScope(node, "mergeData")));
 
-const isSchemaDepRole = (node: ts.Node, value: string): boolean =>
-  value === "role" &&
-  isPropName(node, "role") &&
+const isSchemaDepKey = (node: ts.Node, value: string): boolean =>
+  (value === "role" || value === "targets") &&
+  isPropName(node, value) &&
   isCallArgObj(
     node,
     (expr) =>
@@ -76,7 +76,7 @@ const isSchemaDepRole = (node: ts.Node, value: string): boolean =>
 const GENERIC_RUNTIME_KEYS: Readonly<Record<string, (node: ts.Node, value: string) => boolean>> = {
   "packages/entity-runtime/src/relation-inputs.ts": isRelationInputsNote,
   "packages/entity-runtime/src/relations.ts": isRelationsNoteAccess,
-  "packages/entity-runtime/src/schema.ts": isSchemaDepRole,
+  "packages/entity-runtime/src/schema.ts": isSchemaDepKey,
 };
 
 function checkMemberName(
