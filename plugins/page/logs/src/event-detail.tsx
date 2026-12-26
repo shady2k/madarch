@@ -317,7 +317,7 @@ function RequestCard({
       content={
         <div className="flex min-w-0 flex-col gap-3">
           <List variant="compact" items={[{ id: "operation", label: t("operation"), value: operation ?? "—" }]} />
-          <Code title="json · safeArgs" language="json" code={args} copy={args} />
+          <Code title="json · safeArgs" language="json" code={args} copy={args} wrap />
         </div>
       }
     />

@@ -223,7 +223,12 @@ export default function CodeFrameComponent({ context, props }: UiReactComponentP
   const lines = normalizeLines(raw, raw.startLine ?? 1);
   const children = raw.children as ReactNode;
   return (
-    <div {...domProps(raw)} data-language={raw.language} className={frameClassName(raw)}>
+    <div
+      {...domProps(raw)}
+      data-language={raw.language}
+      data-wrap={raw.wrap ? "true" : undefined}
+      className={frameClassName(raw)}
+    >
       {frameHeader(raw, context)}
       {frameBody(raw, context, lines, children)}
     </div>
