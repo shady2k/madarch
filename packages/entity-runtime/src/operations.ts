@@ -42,6 +42,7 @@ const op = (
   locales: opLocales(s.prefix, n),
   permission: `${s.prefix}.${mode}`,
   entityKind: s.kind,
+  entityType: s.prefix,
   inputSchema,
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),

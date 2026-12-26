@@ -2,7 +2,7 @@ import { pairingResolved } from "@madarch/contract-auth";
 import { auditUnauthorized, type AuthAudit } from "./auth-audit.ts";
 import type { PlatformEvents } from "@madarch/contract-queue";
 import { browserGrant } from "./oauth-session.ts";
-import type { Operations } from "@madarch/contract-operations";
+import { entityTypeMap, type Operations } from "@madarch/contract-operations";
 import type { pairingStore } from "./pairing-store.ts";
 type Pairing = NonNullable<ReturnType<typeof pairingStore>>;
 const json = (data: unknown, status: number) =>
@@ -242,14 +242,7 @@ async function routePairing(request: Request, path: string, options: RouteOption
   return pairRequest(request, path, pairing, operator?.principalId, pairingTypes(ops), options.events);
 }
 function pairingTypes(ops: Operations) {
-  return [
-    ...new Set(
-      (ops.describeAll?.() ?? []).flatMap(({ name, entityKind }) => {
-        const prefix = name.split(".")[0];
-        return entityKind && prefix ? [prefix] : [];
-      }),
-    ),
-  ];
+  return entityTypeMap(ops.describeAll?.() ?? []).known;
 }
 const operationPath = (path: string) => path.startsWith("/api/operations") || path === "/api/ui/events";
 const isInvocation = (request: Request, path: string) => path === "/api/operations/invoke" && request.method === "POST";

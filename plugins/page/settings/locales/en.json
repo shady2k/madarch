@@ -131,6 +131,7 @@
   "pairing-summary-command": "Command",
   "pairing-summary-source": "Source",
   "pairing-summary-actions": "Actions",
+  "pairing-summary-all-types": "All available",
   "pairing-summary-types": "Record types",
   "pairing-summary-expires": "Validity",
   "pairing-validity": "30 days"

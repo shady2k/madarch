@@ -1,13 +1,18 @@
 import type { Auth, AuthAction } from "@madarch/contract-auth";
+import { canonicalEntityTypes, legacyEntityTypes, type EntityTypeMap } from "@madarch/contract-operations";
 
 export type Fields = Readonly<Record<string, unknown>>;
 export type OAuthRoute = Readonly<{
   readonly auth: () => Auth | undefined;
   readonly scope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
-  readonly types: () => readonly string[];
+  readonly types: () => EntityTypeMap;
   readonly resource: string;
   readonly origin?: string;
 }>;
+export type TypeMap = EntityTypeMap;
+export const typeMap = (route: OAuthRoute): TypeMap => route.types();
+export const canonicalTypes = canonicalEntityTypes;
+export const legacyTypes = legacyEntityTypes;
 const ACTION_NAMES = new Set(["read", "create", "update", "delete"]);
 const RESPONSE_CODE: string = "code";
 

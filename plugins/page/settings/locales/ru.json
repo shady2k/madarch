@@ -131,6 +131,7 @@
   "pairing-summary-command": "Команда",
   "pairing-summary-source": "Источник",
   "pairing-summary-actions": "Действия",
+  "pairing-summary-all-types": "Все доступные",
   "pairing-summary-types": "Типы записей",
   "pairing-summary-expires": "Срок действия",
   "pairing-validity": "30 дней"

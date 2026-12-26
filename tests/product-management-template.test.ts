@@ -5,7 +5,13 @@ import { readHost } from "../apps/madarch/src/host.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
+import type { OperationReceipt } from "../packages/contracts/operation-receipt/src/index.ts";
+import {
+  operations,
+  PublicOperationError,
+  type OperationContext,
+  type Operations,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -75,6 +81,7 @@ export function createProductManagementRuntime(
   storage: ReturnType<typeof createMemoryGraphStorage>,
   permissions: readonly string[],
   now = () => "2026-12-20T00:00:00.000Z",
+  onReceipt?: (receipt: OperationReceipt) => void,
 ) {
   const wiring = buildEntityWiring(scopeOf, "product-management", undefined, now);
   const kernel = createKernel({
@@ -87,6 +94,7 @@ export function createProductManagementRuntime(
         host: hostOf(permissions),
         providers: wiring.providers,
         validator: createContractValidator(),
+        ...(onReceipt && { onReceipt: { append: onReceipt } }),
       }),
     ],
     grants: {
@@ -134,6 +142,119 @@ void test("product-management template creates clean workspace with all 41 produ
     await rt.kernel.stop();
   }
 });
+function pairingTypes(ops: Operations): readonly string[] {
+  return [
+    ...new Set(
+      (ops.describeAll?.() ?? []).flatMap((descriptor) =>
+        descriptor.registeredEntityKind ? [descriptor.registeredEntityKind] : [],
+      ),
+    ),
+  ];
+}
+function legacyPairingTypes(ops: Operations): readonly string[] {
+  return [
+    ...new Set(
+      (ops.describeAll?.() ?? []).flatMap((descriptor) => {
+        const prefix = descriptor.name.slice(0, descriptor.name.indexOf("."));
+        return descriptor.registeredEntityKind && prefix ? [prefix] : [];
+      }),
+    ),
+  ];
+}
+function pairedClient(ops: Operations, types: readonly string[]): Operations {
+  const client = ops.forClient?.({
+    principalId: "pm-owner",
+    grantId: "grant-1",
+    workspaceId: "pm-space-1",
+    revision: "1",
+    actions: ["read", "create"],
+    types,
+    live: () => true,
+  });
+  if (!client) throw new Error("missing forClient");
+  return client;
+}
+function keyEdgeOwners(ops: Operations): readonly string[] {
+  const descriptors = ops.describeAll?.() ?? [];
+  return [...new Set(descriptors.flatMap(({ collection }) => collection?.requiredOwner ?? []))];
+}
+async function verifyPairedKeyEdgeFlow(ops: Operations) {
+  const types = pairingTypes(ops);
+  assert.ok(types.includes("doc.use-case") && types.includes("c4.software-system"));
+  assert.ok(!types.includes("use-case") && !types.includes("software-system"));
+  const client = pairedClient(ops, types);
+  const legacy = pairedClient(ops, legacyPairingTypes(ops));
+  assert.deepEqual([...legacy.list()].sort(), [...client.list()].sort());
+  for (const name of ["glossary-term.list", "api-operation.list", "data-query.list", "state-event.list"]) {
+    assert.ok(client.list().includes(name), `missing namespaced entity operation ${name}`);
+  }
+  const owners = keyEdgeOwners(ops);
+  assert.ok(owners.includes("software-system"));
+  for (const target of owners)
+    assert.ok(client.list().includes(`${target}.list`), `missing keyEdge owner operation ${target}.list`);
+  for (const [index, paired] of [client, legacy].entries()) {
+    const system = (await paired.invoke("software-system.create", {
+      requestId: `system-${String(index)}`,
+      name: `Booking ${String(index)}`,
+    })) as { outcome: string; value: { entity: { id: string } } };
+    assert.equal(system.outcome, "committed");
+    const useCase = (await paired.invoke("use-case.create", {
+      requestId: `usecase-${String(index)}`,
+      identifier: `UC-${String(index)}`,
+      name: "Book a flight",
+      goal: "Reserve a seat",
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+      ownerId: system.value.entity.id,
+    })) as { outcome: string; value: { entity: { id: string } } };
+    assert.equal(useCase.outcome, "committed");
+  }
+}
+void test("paired client gets every active entity type and required keyEdge owner operations", async () => {
+  const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
+  await rt.kernel.start();
+  try {
+    await rt.kernel.use(operations, verifyPairedKeyEdgeFlow);
+  } finally {
+    await rt.kernel.stop();
+  }
+});
+
+void test("use-case.create without ownerId returns owner_id_required and keeps safe receipt arguments", async () => {
+  const receipts: OperationReceipt[] = [];
+  const rt = createProductManagementRuntime(
+    createMemoryGraphStorage(),
+    readHost({}, true).current().permissions,
+    () => "2026-12-20T00:00:00.000Z",
+    (receipt) => void receipts.push(receipt),
+  );
+  await rt.kernel.start();
+  try {
+    const input = {
+      requestId: "missing-owner",
+      identifier: "UC-1",
+      name: "Book a flight",
+      goal: "Reserve a seat",
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+      secretToken: "must-not-leak",
+    };
+    await assert.rejects(
+      () => rt.call("use-case.create", input),
+      (error: unknown) => error instanceof PublicOperationError && error.code === "owner_id_required",
+    );
+    const receipt = receipts.find(({ operation }) => operation === "use-case.create");
+    assert.ok(receipt);
+    assert.equal(receipt.outcome, "failed");
+    assert.deepEqual(receipt.response, { kind: "validation" });
+    const safeArgs = receipt.safeArgs as Record<string, unknown>;
+    assert.equal(safeArgs["identifier"], "UC-1");
+    assert.equal(safeArgs["name"], "Book a flight");
+    assert.equal("ownerId" in safeArgs, false);
+    assert.doesNotMatch(JSON.stringify(receipt), /must-not-leak/);
+  } finally {
+    await rt.kernel.stop();
+  }
+});
+
 async function seedUserSession(storage: ReturnType<typeof createMemoryGraphStorage>) {
   let tick = "2026-12-20T01:00:00.000Z";
   const rt = createProductManagementRuntime(storage, PRODUCT_MANAGEMENT_PRESET.permissions, () => tick);
