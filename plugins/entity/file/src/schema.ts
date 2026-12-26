@@ -14,10 +14,12 @@ export const schema = {
     mode: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     blob: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     bytes: {
       type: "bigint",
@@ -58,6 +60,7 @@ export const schema = {
     removed_at: {
       type: "timestamp",
       nullable: true,
+      technical: true,
     },
   },
   key: ["path"],
