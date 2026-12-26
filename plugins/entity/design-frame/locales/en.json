@@ -18,5 +18,7 @@
   "rel-usesComponent:forward": "Uses component",
   "rel-usesComponent:inverse": "Used in",
   "space": "Entities",
-  "title": "Design frame"
+  "title": "Design frame",
+  "value-1440×900": "1440×900 (desktop)",
+  "value-390×844": "390×844 (mobile)"
 }

@@ -23,8 +23,8 @@ export const schema = {
       nullable: true,
     },
     viewport: {
-      type: "text",
-      nullable: true,
+      type: "value-set-value",
+      values: ["1440×900", "390×844"],
     },
     status: {
       type: "value-set-value",

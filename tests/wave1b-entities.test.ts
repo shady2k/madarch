@@ -160,9 +160,31 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
     await assert.rejects(() => call("pull-request.create", { requestId: `wave1b-${++seq}`, title: "Orphan PR" }));
 
     const screenNode = await mk("screen", { name: "Settings", route: "/settings" });
+    // Only the two Doop breakpoints (1440×900 / 390×844) are allowed for viewport.
+    await assert.rejects(() =>
+      call("design-frame.create", {
+        requestId: `wave1b-${++seq}`,
+        name: "Invalid viewport frame",
+        ownerId: screenNode.id,
+        viewport: "1440x90",
+      }),
+    );
+    await assert.rejects(() =>
+      call("design-frame.create", {
+        requestId: `wave1b-${++seq}`,
+        name: "Null viewport frame",
+        ownerId: screenNode.id,
+        viewport: null,
+      }),
+    );
     const frameNode = await mk(
       "design-frame",
       { name: "Settings desktop", canvasId: "c1", frameId: "f1", viewport: "1440×900", status: "verified" },
+      screenNode.id,
+    );
+    const mobileFrameNode = await mk(
+      "design-frame",
+      { name: "Settings mobile", canvasId: "c1", frameId: "f2", viewport: "390×844", status: "verified" },
       screenNode.id,
     );
     const componentNode = await mk("ui-component", { name: "Button", category: "action" });
@@ -172,6 +194,7 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
     assert.equal(screenNode.identifier, "SCR-001");
     assert.equal(prNode.identifier, "PR-001");
     assert.equal(frameNode.identifier, undefined);
+    assert.equal(mobileFrameNode.identifier, undefined);
     assert.equal(componentNode.identifier, undefined);
     assert.equal(findingNode.identifier, undefined);
 
