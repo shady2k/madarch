@@ -56,6 +56,7 @@ const UNIQUE_KEYS = Object.freeze([
   Object.freeze({ fields: Object.freeze(["tracker", "externalKey"] as const), optional: true }),
 ]);
 export const TASK_TYPE_RULE = Object.freeze({
+  dag: { root: true, dependencies: [] } as const,
   pluginId: "system.entity.task",
   entityType: "task",
   kind: "work.task",

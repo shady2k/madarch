@@ -68,6 +68,7 @@ const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Me
   entityType: s.prefix,
   title: S.string(p.fields[s.titleField]),
   createdAt: cur?.["createdAt"] ?? meta.updatedAt,
+  createdBy: cur ? (cur["createdBy"] ?? null) : meta.updatedBy,
   version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
 });
 const idsOf = ({ id, ro, keyEdgeId, legacyId }: PW) => [

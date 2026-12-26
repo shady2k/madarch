@@ -1,5 +1,6 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "glossary-term",
   catalogId: "local.glossary-term",
   kind: "doc.term",

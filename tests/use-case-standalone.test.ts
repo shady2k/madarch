@@ -2,22 +2,35 @@ import assert from "node:assert/strict";
 import { callApp, withAppServer } from "../test-support/app-server.ts";
 import { serveTest } from "./cli-timeout.ts";
 
-const workspace = { id: "use-case-standalone", plugins: ["graph", "product-management", "use-case"] };
+const workspace = {
+  id: "use-case-standalone",
+  plugins: ["graph", "product-management", "software-system", "use-case"],
+};
 const access = {
   principal: { id: "contract-test" },
   workspaceId: workspace.id,
   revision: "1",
-  permissions: ["use-case.read", "use-case.write"],
+  permissions: ["use-case.read", "use-case.write", "software-system.write"],
 };
 const env = { MADARCH_GRAPH: "memory", MADARCH_CONTRACT_MODE: "strict", MADARCH_HOST_ACCESS: JSON.stringify(access) };
 const steps = JSON.stringify([{ id: "request", order: 1, from: "client", to: "app", label: "Request" }]);
 
 type Entity = { id: string; steps: string | null; version: number };
 
-async function createAndClear(origin: string) {
+async function createAndClear(origin: string, cookie: string) {
   const invoke = (action: string, input: object) =>
-    callApp(origin, ["invoke", `use-case.${action}`, JSON.stringify(input)]);
-  const created = await invoke("create", { requestId: "create", name: "Example", identifier: "UC-1", steps });
+    callApp(origin, ["invoke", `use-case.${action}`, JSON.stringify(input)], cookie);
+  const input = { name: "Example", goal: "Example goal", participants: "[]", identifier: "UC-1", steps };
+  const rejected = await invoke("create", { ...input, requestId: "missing-owner" });
+  assert.equal(rejected.status, 1);
+  const system = await callApp(
+    origin,
+    ["invoke", "software-system.create", JSON.stringify({ name: "Example system", requestId: "create-system" })],
+    cookie,
+  );
+  assert.equal(system.status, 0);
+  const ownerId = (system.output as { value: { entity: Entity } }).value.entity.id;
+  const created = await invoke("create", { ...input, ownerId, requestId: "create" });
   assert.equal(created.status, 0);
   const { id } = (created.output as { value: { entity: Entity } }).value.entity;
   const get = async () => {
@@ -51,13 +64,21 @@ serveTest("compiled app discovers use-case.update and clears steps through its s
   await withAppServer(
     env,
     async ({ origin }) => {
-      const list = await callApp(origin, ["list"]);
-      assert.equal(list.status, 0);
+      const login = await fetch(`${origin}/api/auth/local`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(login.status, 204);
+      const cookie = login.headers.get("set-cookie")?.split(";", 1)[0];
+      assert.ok(cookie);
+      const list = await callApp(origin, ["list"], cookie);
+      assert.equal(list.status, 0, JSON.stringify(list.output));
       assert.ok((list.output as string[]).includes("use-case.update"));
-      const description = await callApp(origin, ["describe", "use-case.update"]);
+      const description = await callApp(origin, ["describe", "use-case.update"], cookie);
       assert.equal(description.status, 0);
       assert.equal((description.output as { name: string }).name, "use-case.update");
-      await createAndClear(origin);
+      await createAndClear(origin, cookie);
     },
     { compiled: true, workspace },
   );

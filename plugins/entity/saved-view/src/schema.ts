@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "saved-view",
   catalogId: "local.saved-view",
   kind: "view.saved-view",

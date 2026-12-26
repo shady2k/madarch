@@ -75,6 +75,30 @@ export type OperationSchema =
       readonly [keyword: string]: unknown;
     }
   | { readonly anyOf: readonly [OperationSchema, ...OperationSchema[]]; readonly [keyword: string]: unknown };
+export const entityBaseAttributes = {
+  id: { en: "Record ID", ru: "ID записи" },
+  shortId: { en: "Code", ru: "Код" },
+  title: { en: "Title", ru: "Название" },
+  summary: { en: "Summary", ru: "Краткое описание" },
+  entityType: { en: "Entity type", ru: "Тип сущности" },
+  createdAt: { en: "Created at", ru: "Создано" },
+  updatedAt: { en: "Updated at", ru: "Изменено" },
+  createdBy: { en: "Created by", ru: "Кто создал" },
+  updatedBy: { en: "Updated by", ru: "Кто изменил" },
+  version: { en: "Version", ru: "Версия" },
+  provenance: { en: "Provenance", ru: "Происхождение" },
+  evidence: { en: "Evidence", ru: "Подтверждения" },
+} as const;
+export interface EntityDependency {
+  readonly relationType: string;
+  readonly role: string;
+  readonly targets: readonly string[];
+  readonly requiredForFillOnly: boolean;
+}
+export interface EntityDependencies {
+  readonly root: boolean;
+  readonly dependencies: readonly EntityDependency[];
+}
 interface CollectionPresentation {
   readonly space: string;
   readonly label: string;

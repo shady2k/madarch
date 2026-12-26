@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { checkAiBoundary } from "./ai-policy.ts";
+import { checkEntityDag } from "./entity-dag.ts";
 import { checkEntityOwnerContracts } from "./entity-owner-contracts.ts";
 import { checkEntityRuntimeBoundary } from "./entity-runtime-boundary.ts";
 import { checkFileIo } from "./file-io-gate.ts";
@@ -43,6 +44,7 @@ export const runAllGates = async (root: string, base?: string): Promise<Violatio
   ...checkTokenBoundary(root),
   ...checkEntityRuntimeBoundary(root),
   ...checkEntityOwnerContracts(root),
+  ...checkEntityDag(root),
   ...runG3G4(root),
   ...checkOwnerBoundary(root),
   ...checkSuppressions(root),

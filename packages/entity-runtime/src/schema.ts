@@ -1,3 +1,4 @@
+import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
@@ -50,6 +51,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly legacyUnscopedId?: true;
   readonly idempotentCreate?: true;
   readonly legacyKey?: readonly string[];
+  readonly dag?: "root" | "dependencies";
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
@@ -135,7 +137,7 @@ export function validateFields(s: EntitySchema, fields: RecordData, patch: boole
   }
   return patch ? fields : requireFields(s, fields);
 }
-const SYSTEM = "id entityType version createdAt updatedAt updatedBy";
+const SYSTEM = "id entityType version createdAt updatedAt createdBy updatedBy";
 const RESERVED = new Set(
   `${SYSTEM} requestId ownerId ownerEvidence requiredRelations evidence validFrom producerId fillMode`.split(" "),
 );
@@ -212,9 +214,33 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   checkRequired(s);
   return s;
 }
+export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relations">): EntityDependencies {
+  const dependencies: EntityDependency[] = [];
+  const edge = s.keyEdge;
+  if (edge && (!edge.optional || edge.requiredForFill))
+    dependencies.push({
+      relationType: edge.relationType,
+      role: edge.role,
+      targets: [edge.target],
+      requiredForFillOnly: Boolean(edge.optional),
+    });
+  for (const [relationType, rule] of Object.entries(s.relations.required ?? {}))
+    dependencies.push({
+      relationType,
+      role: relationType,
+      targets: typeof rule.target === "string" ? [rule.target] : rule.target,
+      requiredForFillOnly: false,
+    });
+  return { root: !dependencies.length, dependencies };
+}
 export const schemaView = (s: EntitySchema) =>
   Object.freeze({
     ...structuredClone(s),
+    dag: describeDependencies(s),
+    baseAttributes: entityBaseAttributes,
+    individualAttributes: Object.keys(s.fields).filter(
+      (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
+    ),
     pluginId: `system.entity.${s.prefix}`,
     entityType: s.prefix,
     owner: s.prefix,

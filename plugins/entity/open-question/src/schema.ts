@@ -1,5 +1,6 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "open-question",
   catalogId: "local.open-question",
   kind: "doc.open-question",

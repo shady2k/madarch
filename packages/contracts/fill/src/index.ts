@@ -269,7 +269,7 @@ export interface FillService {
     producerIds?: Ss,
     workspaceId?: string,
     kinds?: Ss,
-    requiredOwners?: Readonly<Record<string, string>>,
+    requiredOwners?: Readonly<Record<string, string | readonly string[]>>,
     assignments?: Readonly<Record<string, string>>,
   ): FillPlan;
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;

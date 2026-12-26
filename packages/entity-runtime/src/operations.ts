@@ -62,6 +62,14 @@ const full = (
   op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
+function readView(s: S.EntitySchema, node: G.Node) {
+  return {
+    ...node,
+    shortId: s.idPrefix ? (node["identifier"] ?? null) : null,
+    summary: s.summaryField ? (node[s.summaryField] ?? null) : null,
+    createdBy: node["createdBy"] ?? null,
+  };
+}
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
   const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
   const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
@@ -69,7 +77,7 @@ function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
     .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: items.slice(off, off + lim), total: items.length };
+  return { items: items.slice(off, off + lim).map((item) => readView(s, item)), total: items.length };
 }
 function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
   const ro = S.parseOwner(s, i["ownerId"]);
@@ -97,7 +105,19 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   const entity = await readNode(rt, a, s, id);
   if (!entity) return null;
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
-  return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
+  const outgoing = touching(snapshot, id, "fromId");
+  const incoming = touching(snapshot, id, "toId");
+  const owner = s.keyEdge;
+  const missingOwner =
+    owner &&
+    !owner.optional &&
+    !(owner.side === "from" ? outgoing : incoming).some((edge) => edge.relationType === owner.relationType);
+  return {
+    entity: readView(s, entity),
+    outgoing,
+    incoming,
+    ...(missingOwner ? { missingDependency: owner.relationType } : {}),
+  };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
 function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema): readonly string[] {

@@ -4,6 +4,7 @@ const nullable = { ...text, nullable: true } as const;
 const choices = <const T extends readonly string[]>(...values: T) => ({ type: "value-set-value", values }) as const;
 export const availability = choices("available", "changed", "unavailable", "missing");
 export const schema = {
+  dag: "root",
   prefix: "statement",
   catalogId: "local.statement",
   kind: "doc.statement",
