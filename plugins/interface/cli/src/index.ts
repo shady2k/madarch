@@ -2,6 +2,8 @@ import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
 import {
+  PublicOperationError,
+  readOperationErrorCode,
   readOperationValidationIssues,
   type OperationValidationIssue,
   type Operations,
@@ -36,11 +38,15 @@ const fail = (error: string, issues?: readonly OperationValidationIssue[]): CliR
 function validationError(issues: readonly OperationValidationIssue[] | undefined): string | undefined {
   return issues?.length ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}` : undefined;
 }
-const safeError = (err: unknown, issues?: readonly OperationValidationIssue[]): string => {
+function safeError(err: unknown, issues?: readonly OperationValidationIssue[]): string {
   const validation = validationError(issues);
   if (validation) return validation;
+  const code = err instanceof PublicOperationError ? readOperationErrorCode(err) : undefined;
+  if (code === "owner_id_required") return "Invalid input: ownerId is required";
+  if (code === "validation") return "Invalid input";
+  if (code) return `Operation failed: ${code}`;
   return err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
-};
+}
 const safeCommand = (program: Command, arg = "status") =>
   program.commands.some((command) => command.name() === arg) ? arg : "unknown";
 const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, unknown>>) => {

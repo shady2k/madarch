@@ -23,7 +23,17 @@ function renderTableItem(item: UiDefinitionListItem): ReactElement {
   );
 }
 
-function renderItem(item: UiDefinitionListItem, variant: "default" | "compact" | "rows"): ReactElement {
+function renderRuledItem(item: UiDefinitionListItem): ReactElement {
+  return (
+    <div key={item.id} className="ui-definition-row" data-align={item.align ?? "start"}>
+      <dt>{item.label as ReactNode}</dt>
+      <dd>{item.value as ReactNode}</dd>
+    </div>
+  );
+}
+
+function renderItem(item: UiDefinitionListItem, variant: "default" | "compact" | "rows" | "ruled"): ReactElement {
+  if (variant === "ruled") return renderRuledItem(item);
   if (variant === "rows") return renderTableItem(item);
   if (variant === "compact") {
     return (
@@ -58,7 +68,9 @@ export default function DefinitionList({ props }: UiReactComponentProps<UiDefini
       ? "ui-definition-list m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] px-3 py-2 text-meta"
       : variant === "rows"
         ? "ui-definition-list m-0"
-        : "ui-definition-list m-0 grid gap-x-4 gap-y-1 sm:grid-cols-2";
+        : variant === "ruled"
+          ? "ui-definition-list ui-definition-list-ruled m-0"
+          : "ui-definition-list m-0 grid gap-x-4 gap-y-1 sm:grid-cols-2";
   return createElement(
     "dl",
     { ...rest, "data-variant": variant, className: cn(base, className) },

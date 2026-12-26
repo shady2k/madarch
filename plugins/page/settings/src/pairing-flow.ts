@@ -7,6 +7,42 @@ import { INITIAL, pairingReducer, type FlowAction, type PairingFlowState } from 
 
 export type { PairingFlowState };
 
+const PAIRING_TTL_MS = 5 * 60 * 1000;
+type OpenDetails = {
+  readonly suggestedName?: string;
+  readonly expiresAt?: string;
+  readonly actions?: readonly string[];
+  readonly types?: readonly string[];
+};
+type OpenAction = Extract<FlowAction, { readonly type: "open" }>;
+const fallbackExpiry = () => new Date(Date.now() + PAIRING_TTL_MS).toISOString();
+function suggestedNameOf(details?: OpenDetails): string {
+  return details?.suggestedName?.trim() ?? "";
+}
+function openAction(code: string, details?: OpenDetails): OpenAction {
+  return {
+    type: "open",
+    code,
+    suggestedName: suggestedNameOf(details),
+    expiresAt: details?.expiresAt ?? fallbackExpiry(),
+    actions: details?.actions,
+    types: details?.types,
+  };
+}
+function openAndHint(
+  context: UiComponentContext,
+  dispatch: (action: FlowAction) => void,
+  code: string,
+  details?: OpenDetails,
+) {
+  const action = openAction(code, details);
+  dispatch(action);
+  if (action.suggestedName) return;
+  void loadPairingHint(context, code).then((name) => {
+    if (name) dispatch({ type: "hint", code, name });
+  });
+}
+
 const fieldSetter =
   (dispatch: (action: FlowAction) => void, key: "code" | "name") =>
   (value: string): void => {
@@ -48,6 +84,19 @@ async function runReject(
   }
 }
 
+function liveActions(context: UiComponentContext, dispatch: (action: FlowAction) => void) {
+  return {
+    dismiss() {
+      dispatch({ type: "rejected" });
+    },
+    openCode(code: string, details?: OpenDetails) {
+      openAndHint(context, dispatch, code, details);
+    },
+    resolve(approved: boolean) {
+      dispatch({ type: approved ? "approved" : "rejected" });
+    },
+  };
+}
 export function usePairingFlow(context: UiComponentContext, onChanged: () => void) {
   const [flow, dispatch] = useReducer(pairingReducer, INITIAL);
   const open = () => {
@@ -56,10 +105,7 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
       dispatch({ type: "code-error", message: t("pairing-code-required") });
       return;
     }
-    dispatch({ type: "open", code: trimmed });
-    void loadPairingHint(context, trimmed).then((name) => {
-      if (name) dispatch({ type: "hint", code: trimmed, name });
-    });
+    openAndHint(context, dispatch, trimmed);
   };
   const approve = () => {
     const name = flow.name.trim();
@@ -78,6 +124,7 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
   return {
     ...flow,
     open,
+    ...liveActions(context, dispatch),
     approve,
     reject,
     close,

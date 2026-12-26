@@ -13,6 +13,7 @@ import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
@@ -33,6 +34,7 @@ const lookup = createComponentLookup(
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
@@ -193,7 +195,7 @@ async function mount(): Promise<HTMLElement> {
 }
 
 const clickByText = async (el: HTMLElement, re: RegExp) => {
-  const btn = [...el.querySelectorAll("button")].find((b) => re.test(b.textContent));
+  const btn = [...el.querySelectorAll<HTMLElement>("[role=tab]")].find((b) => re.test(b.textContent));
   assert.ok(btn, `Expected button matching ${String(re)}`);
   await SharedReact.act(() => {
     btn.click();
@@ -217,7 +219,7 @@ async function assertRussianFeed() {
   assert.match(ru.textContent, /Ручной запуск автоматизации/);
   assert.doesNotMatch(ru.textContent, /operation\.receipt|automation:manual/);
   assert.doesNotMatch(ru.textContent, /automation\.run/);
-  await clickByText(ru, /^Только ошибки$/);
+  await clickByText(ru, /^Ошибки$/);
   assert.doesNotMatch(ru.textContent, /Visible Task/);
   await clickByText(ru, /^Все$/);
   assert.match(ru.textContent, /Visible Task/);

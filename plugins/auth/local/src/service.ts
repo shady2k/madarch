@@ -16,6 +16,47 @@ const pairCode = () => {
   );
   return `${chars.slice(0, 4).join("")}-${chars.slice(4).join("")}`;
 };
+async function inspectRejected(
+  store: AuthStore,
+  raw: string,
+  audience: string,
+  signal: AbortSignal,
+) {
+  try {
+    if (audience !== "client") return undefined;
+    if (matches(raw, "client") && store.inspectToken) {
+      const row = await store.inspectToken(hash(raw), signal);
+      if (!row) return undefined;
+      const expired = Date.parse(row.expiresAt) <= Date.now();
+      if (!row.revokedAt && !expired) return undefined;
+      return {
+        reason: row.revokedAt ? ("revoked" as const) : ("expired" as const),
+        workspaceId: row.workspaceId,
+        clientId: row.id,
+        clientName: row.name,
+        channel: row.adapter === "mcp" ? ("mcp" as const) : ("cli" as const),
+        expiresAt: row.expiresAt,
+      };
+    }
+    if (matches(raw, "oauth") && store.inspectAccessToken) {
+      const row = await store.inspectAccessToken(hash(raw), signal);
+      if (!row) return undefined;
+      const expired = Date.parse(row.expiresAt) <= Date.now();
+      if (!row.revoked && !expired) return undefined;
+      return {
+        reason: row.revoked ? ("revoked" as const) : ("expired" as const),
+        workspaceId: row.workspaceId,
+        clientId: row.clientId,
+        clientName: row.clientName,
+        channel: "mcp" as const,
+        expiresAt: row.expiresAt,
+      };
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
 async function authenticate(store: AuthStore, raw: string, audience: string, signal: AbortSignal) {
   try {
     if (audience === "browser") return await browserGrant(store, raw, signal);
@@ -46,9 +87,10 @@ const validClient = (g: AuthGrant | undefined) =>
   (g.resource === undefined || validResource(g.resource));
 function sessions(
   s: AuthStore,
-): Pick<Auth, "authenticate" | "createLoginCode" | "openLocalSession" | "login" | "logout"> {
+): Pick<Auth, "authenticate" | "inspectRejected" | "createLoginCode" | "openLocalSession" | "login" | "logout"> {
   return {
     authenticate: (...args) => authenticate(s, ...args),
+    inspectRejected: (...args) => inspectRejected(s, ...args),
     async createLoginCode(sig) {
       const raw = secret("login");
       await s.createLoginCode(hash(raw), sig);
@@ -69,13 +111,17 @@ function sessions(
     },
   };
 }
-export function createService(s: AuthStore): Auth {
+function authPairing(
+  s: AuthStore,
+): Pick<
+  Auth,
+  "createPairing" | "pairingHint" | "approvePairing" | "rejectPairing" | "pairingDecision" | "claimPairing"
+> {
   return {
-    ...sessions(s),
     async createPairing(sig, agent) {
       const [code, claim] = [pairCode(), secret("claim")];
       const input = agent?.previous ? { ...agent, previous: hash(agent.previous) } : agent;
-      return { code, claim, expiresAt: await s.createPairing(hash(code), hash(claim), sig, input) };
+      return { code, claim, expiresAt: await s.createPairing(hash(code), hash(claim), sig, input, code) };
     },
     async pairingHint(code, sig) {
       const canonical = canonicalPairCode(code);
@@ -83,11 +129,18 @@ export function createService(s: AuthStore): Auth {
     },
     approvePairing: async (code, d, sig) => {
       const canonical = canonicalPairCode(code);
-      return validPairCode(canonical) && s.approvePairing(hash(canonical), validateDelegation(d), sig);
+      return validPairCode(canonical) && s.approvePairing(hash(canonical), validateDelegation(d), sig, canonical);
     },
-    rejectPairing: async (code, principal, sig) => {
+    rejectPairing: async (code, principal, sig, workspaceId) => {
       const canonical = canonicalPairCode(code);
-      return validPairCode(canonical) && text(principal) && s.rejectPairing(hash(canonical), principal, sig);
+      return (
+        validPairCode(canonical) &&
+        text(principal) &&
+        s.rejectPairing(hash(canonical), principal, sig, workspaceId, canonical)
+      );
+    },
+    async pairingDecision(claim, workspace, sig) {
+      return matches(claim, "claim") ? s.pairingDecision?.(hash(claim), workspace, sig) : undefined;
     },
     async claimPairing(claim, sig, workspaceId) {
       if (!matches(claim, "claim")) return undefined;
@@ -95,6 +148,13 @@ export function createService(s: AuthStore): Auth {
       const id = await s.claimPairing(hash(claim), hash(raw), sig, workspaceId);
       return id ? { id, secret: raw } : undefined;
     },
+  };
+}
+export function createService(s: AuthStore): Auth {
+  return {
+    ...sessions(s),
+    ...authPairing(s),
+    pendingPairing: async (workspace, signal) => s.pendingPairing?.(workspace, signal),
     async issueToken(d, sig) {
       const raw = secret("client");
       return { id: await s.issueToken(hash(raw), validateDelegation(d), sig), secret: raw };

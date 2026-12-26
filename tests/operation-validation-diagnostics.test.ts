@@ -30,6 +30,7 @@ void test("validation errors list concrete field paths, types and fixes without 
     participants: [],
     ownerId: "owner",
     password: "hunter2",
+    token_test_123: "should-not-leak",
     [huge]: huge,
   };
   let failure: unknown;
@@ -47,12 +48,35 @@ void test("validation errors list concrete field paths, types and fixes without 
   assert.equal(missing.fix, 'add the required field "identifier"');
   assert.ok(issues.some((issue) => issue.path === "$.requestId" && issue.code === "type"));
   assert.ok(issues.some((issue) => issue.path === "$.goal" && issue.code === "type"));
-  assert.ok(issues.some((issue) => issue.path === "$.password" && issue.code === "additionalProperties"));
   assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
   assert.ok(issues.every((issue) => issue.path && issue.code && issue.message && issue.fix));
-  assert.doesNotMatch(JSON.stringify(issues), /hunter2|SECRET_|nested/);
+  assert.doesNotMatch(failure.message, /hunter2|SECRET_|nested|password|token_test_123|should-not-leak/);
+  assert.doesNotMatch(JSON.stringify(issues), /hunter2|SECRET_|nested|password|token_test_123|should-not-leak/);
   assert.ok(Object.isFrozen(issues));
   assert.ok(Object.isFrozen(issues[0]));
+});
+
+void test("validation bounds diagnostics on wide objects with thousands of unknown keys", () => {
+  const assertInput = contract.compile(createUseCase);
+  const wide: Record<string, unknown> = {
+    requestId: "req-wide",
+    name: "Wide",
+    ownerId: "owner",
+  };
+  for (let i = 0; i < 5000; i += 1) {
+    wide[`tok_key_${String(i)}`] = i;
+  }
+  let failure: unknown;
+  try {
+    assertInput(wide);
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof Error);
+  const issues = readOperationValidationIssues(failure);
+  assert.ok(issues && issues.length > 0 && issues.length <= 20);
+  assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
+  assert.doesNotMatch(JSON.stringify(issues), /tok_key_/);
 });
 
 void test("validation rejects getters and non-JSON values without invoking getters", () => {
@@ -185,7 +209,9 @@ async function expectRejectedInvocation(ops: Pick<Operations, "invoke">, huge: s
     ops.invoke("use-case.create", {
       requestId: 7,
       name: "Missing fields",
+      ownerId: "owner",
       password: "hunter2-secret",
+      token_test_123: "secret-key-name",
       payload: huge,
     }),
     (error: unknown) => {
@@ -195,7 +221,9 @@ async function expectRejectedInvocation(ops: Pick<Operations, "invoke">, huge: s
       const issues = readOperationValidationIssues(error);
       assert.ok(issues?.length);
       assert.ok(issues.some((issue) => issue.path === "$.requestId" && issue.code === "type"));
-      assert.ok(issues.some((issue) => issue.path === "$.password" && issue.code === "additionalProperties"));
+      assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
+      assert.doesNotMatch(error.message, /password|hunter2-secret|token_test_123|secret-key-name/);
+      assert.doesNotMatch(JSON.stringify(issues), /password|hunter2-secret|token_test_123|secret-key-name/);
       return true;
     },
   );
@@ -231,7 +259,10 @@ void test("receipts and events retain only safe validation issue summaries", asy
     const recordedIssues = response.issues;
     assert.ok(recordedIssues?.length);
     assert.ok(recordedIssues.some((issue) => issue.path === "$.requestId" && issue.fix.length > 0));
-    assert.doesNotMatch(JSON.stringify(receipts), /hunter2-secret|PRIVATE_|y{100}/);
+    assert.doesNotMatch(
+      JSON.stringify(receipts),
+      /hunter2-secret|token_test_123|secret-key-name|password|PRIVATE_|y{100}/,
+    );
   } finally {
     await kernel.stop();
   }

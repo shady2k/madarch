@@ -106,12 +106,12 @@ test("validation failures return concrete, safe field guidance through MCP", asy
       fix: 'add the required field "requestId"',
     },
     {
-      path: "$.password",
+      path: '$["<field>"]',
       code: "additionalProperties",
       expected: "declared field",
       received: "unknown field",
-      message: 'unknown field "password"',
-      fix: 'remove the unknown field "password" or use a declared field',
+      message: "unknown field",
+      fix: "remove the unknown field or use a declared field",
     },
   ] as const;
   const ops: Operations = {
@@ -132,6 +132,7 @@ test("validation failures return concrete, safe field guidance through MCP", asy
   expect(text).toContain("Invalid input:");
   expect(text).toContain('missing required field "requestId"');
   expect(text).toContain('$.requestId (required): missing required field "requestId"; add the required field');
-  expect(text).toContain('remove the unknown field "password"');
+  expect(text).toContain("remove the unknown field or use a declared field");
+  expect(text).not.toContain("password");
   expect(text).not.toMatch(/hunter2|secret-password/);
 });

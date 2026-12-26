@@ -2,7 +2,12 @@ import type { Plugin, ServiceCall } from "@madarch/plugin-api";
 import { validators } from "../../../../vendor/contract-validator/generated.mjs";
 import { assertCallbackRecord, assertJsonData } from "./json-data.ts";
 import { schemaKey } from "./schema-key.ts";
-import { invalidJsonFailure, validationFailure, validationIssuesFrom } from "./validation.ts";
+import {
+  collectDeclaredPropertyNames,
+  invalidJsonFailure,
+  validationFailure,
+  validationIssuesFrom,
+} from "./validation.ts";
 
 type ValidatorWithErrors = ((input: unknown) => boolean) & { errors?: readonly unknown[] | null };
 
@@ -11,6 +16,7 @@ function compile(schema: unknown): (input: unknown) => void {
   const validator = validators.get(schemaKey(schema)) as ValidatorWithErrors | undefined;
   if (!validator)
     throw new Error("Declare the schema in *.operation-schemas.ts and run bun tools/contract-validator/build.ts");
+  const declaredNames = collectDeclaredPropertyNames(schema);
   return (input) => {
     try {
       assertJsonData(input);
@@ -18,7 +24,7 @@ function compile(schema: unknown): (input: unknown) => void {
       throw invalidJsonFailure();
     }
     if (validator(input)) return;
-    throw validationFailure(validationIssuesFrom(validator, input));
+    throw validationFailure(validationIssuesFrom(validator, input, declaredNames));
   };
 }
 

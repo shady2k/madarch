@@ -108,8 +108,9 @@ export function declaredValueLabel(owner: string, locales: Dictionaries | undefi
 
 /** Metadata received from the plugin registry is untrusted at the UI boundary. */
 export function metadataTitle(plugin: string, key: string, locales: unknown): string {
-  const overlay = { [plugin]: locales };
-  const label = isLocaleOverlay(overlay) ? lookupLabel(plugin, overlay[plugin], "title") : undefined;
+  const namespace = `${plugin}:${key}`;
+  const overlay = { [namespace]: locales };
+  const label = isLocaleOverlay(overlay) ? lookupLabel(namespace, overlay[namespace], "title") : undefined;
   return label ?? missingLabel(plugin, key, "title");
 }
 

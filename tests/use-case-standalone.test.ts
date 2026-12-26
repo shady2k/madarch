@@ -38,7 +38,8 @@ async function createAndClear(origin: string) {
     issues: { path: string; code: string; fix: string }[];
   };
   assert.equal(failure.code, "validation");
-  assert.match(failure.error, /^Invalid input: unknown field "unexpected"/);
+  assert.match(failure.error, /^Invalid input: unknown field/);
+  assert.doesNotMatch(failure.error, /unexpected/);
   assert.ok(
     failure.issues.some((issue) => issue.path === "$.patch.unexpected" && issue.code === "additionalProperties"),
   );

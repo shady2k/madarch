@@ -21,17 +21,94 @@ type IssueContext = {
   readonly segments: readonly PathSegment[];
   readonly path: string;
   readonly label: string;
+  readonly declaredNames?: ReadonlySet<string> | undefined;
 };
 type IssueBuilder = (context: IssueContext, keyword: string, params: IssueParams) => ValidationIssue;
 type Copy = { readonly message: string; readonly fix: string };
 
 const MAX_ISSUES = 20;
+const MAX_RAW_ERRORS = 200;
 const MAX_SEGMENT_LENGTH = 64;
 const MAX_TEXT_LENGTH = 240;
+const MAX_SCHEMA_DEPTH = 32;
 const ARRAY_INDEX_RE = /^(0|[1-9][0-9]*)$/;
 const SAFE_FIELD_RE = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
 const ALLOWED_TYPE_RE = /^[a-z| -]+$/;
 const PRIMITIVE_JSON_TYPES = new Set(["string", "boolean", "undefined", "bigint", "symbol", "function"]);
+const SCHEMA_MAP_KEYS = new Set(["properties", "definitions", "$defs", "dependentSchemas", "patternProperties"]);
+const SCHEMA_NAME_ARRAY_KEYS = new Set(["required"]);
+const SCHEMA_NESTED_KEYS = new Set(["items", "additionalProperties", "not", "if", "then", "else", "contains"]);
+const SCHEMA_LIST_KEYS = new Set(["anyOf", "oneOf", "allOf", "prefixItems"]);
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function collectStrings(value: unknown, out: Set<string>): void {
+  if (!Array.isArray(value)) return;
+  for (const item of value) {
+    if (typeof item === "string") out.add(item);
+  }
+}
+
+function collectProperties(value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+  if (!isPlainRecord(value)) return;
+  for (const [name, child] of Object.entries(value)) {
+    out.add(name);
+    walkSchemaNames(child, out, seen, depth + 1);
+  }
+}
+
+function collectDependentRequired(value: unknown, out: Set<string>): void {
+  if (!isPlainRecord(value)) return;
+  for (const [name, deps] of Object.entries(value)) {
+    out.add(name);
+    collectStrings(deps, out);
+  }
+}
+
+function collectMapChildren(value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+  if (!isPlainRecord(value)) return;
+  for (const child of Object.values(value)) walkSchemaNames(child, out, seen, depth + 1);
+}
+
+function collectListChildren(value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+  if (!Array.isArray(value)) return;
+  for (const item of value) walkSchemaNames(item, out, seen, depth + 1);
+}
+
+function walkSchemaEntry(key: string, value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+  if (key === "properties") {
+    collectProperties(value, out, seen, depth);
+  } else if (key === "dependentRequired") {
+    collectDependentRequired(value, out);
+  } else if (SCHEMA_NAME_ARRAY_KEYS.has(key)) {
+    collectStrings(value, out);
+  } else if (SCHEMA_MAP_KEYS.has(key)) {
+    collectMapChildren(value, out, seen, depth);
+  } else if (SCHEMA_LIST_KEYS.has(key)) {
+    collectListChildren(value, out, seen, depth);
+  } else if (SCHEMA_NESTED_KEYS.has(key)) {
+    walkSchemaNames(value, out, seen, depth + 1);
+  }
+}
+
+function walkSchemaNames(node: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+  if (!node || typeof node !== "object" || depth > MAX_SCHEMA_DEPTH || seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const item of node) walkSchemaNames(item, out, seen, depth + 1);
+    return;
+  }
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    walkSchemaEntry(key, value, out, seen, depth);
+  }
+}
+
+export function collectDeclaredPropertyNames(schema: unknown): ReadonlySet<string> {
+  const names = new Set<string>();
+  walkSchemaNames(schema, names, new Set<object>(), 0);
+  return names;
+}
 
 function text(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, MAX_TEXT_LENGTH) : fallback;
@@ -54,16 +131,17 @@ function pointerSegments(pointer: unknown): readonly string[] {
     .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
 }
 
-function safeSegment(segment: string): string {
+function safeSegment(segment: string, declaredNames?: ReadonlySet<string>): string {
+  if (declaredNames && !declaredNames.has(segment)) return "<field>";
   return SAFE_FIELD_RE.test(segment) && segment.length <= MAX_SEGMENT_LENGTH ? segment : "<field>";
 }
 
-function formatPath(segments: readonly PathSegment[]): string {
+function formatPath(segments: readonly PathSegment[], declaredNames?: ReadonlySet<string>): string {
   let path = "$";
   for (const segment of segments) {
     if (typeof segment === "number") path += `[${String(segment)}]`;
     else {
-      const safe = safeSegment(segment);
+      const safe = safeSegment(segment, declaredNames);
       path += /^[A-Za-z_$]/.test(safe) ? `.${safe}` : `[${JSON.stringify(safe)}]`;
     }
   }
@@ -104,10 +182,10 @@ function expectedType(params: unknown): string {
   return types.length ? types.join(" or ") : "valid value";
 }
 
-function fieldLabel(segments: readonly PathSegment[]): string {
+function fieldLabel(segments: readonly PathSegment[], declaredNames?: ReadonlySet<string>): string {
   const last = segments.at(-1);
   if (last === undefined) return "$";
-  return typeof last === "number" ? `[${String(last)}]` : safeSegment(last);
+  return typeof last === "number" ? `[${String(last)}]` : safeSegment(last, declaredNames);
 }
 
 function baseIssue(
@@ -132,17 +210,27 @@ function paramsOf(error: ValidationError): IssueParams {
   return error.params && typeof error.params === "object" ? (error.params as Record<string, unknown>) : {};
 }
 
-function issueContext(input: unknown, error: ValidationError): IssueContext {
+function issueContext(input: unknown, error: ValidationError, declaredNames?: ReadonlySet<string>): IssueContext {
   const rawSegments = pointerSegments(error.instancePath);
   const segments = segmentsForPath(rawSegments);
-  return { input, rawSegments, segments, path: formatPath(segments), label: fieldLabel(segments) };
+  return {
+    input,
+    rawSegments,
+    segments,
+    path: formatPath(segments, declaredNames),
+    label: fieldLabel(segments, declaredNames),
+    declaredNames,
+  };
 }
 
 function requiredIssue(context: IssueContext, params: IssueParams): ValidationIssue {
   const missing = text(params.missingProperty, "<field>");
   const field = safeSegment(missing);
   return baseIssue(
-    formatPath(segmentsForPath(context.rawSegments, missing)),
+    formatPath(
+      segmentsForPath(context.rawSegments, missing),
+      context.declaredNames ? new Set([...context.declaredNames, field]) : undefined,
+    ),
     "required",
     `missing required field "${field}"`,
     `add the required field "${field}"`,
@@ -150,14 +238,12 @@ function requiredIssue(context: IssueContext, params: IssueParams): ValidationIs
   );
 }
 
-function additionalPropertyIssue(context: IssueContext, params: IssueParams): ValidationIssue {
-  const extra = text(params.additionalProperty, "<field>");
-  const field = safeSegment(extra);
+function additionalPropertyIssue(context: IssueContext): ValidationIssue {
   return baseIssue(
-    formatPath(segmentsForPath(context.rawSegments, extra)),
+    formatPath([...context.segments, "<field>"], context.declaredNames),
     "additionalProperties",
-    `unknown field "${field}"`,
-    `remove the unknown field "${field}" or use a declared field`,
+    "unknown field",
+    "remove the unknown field or use a declared field",
     "declared field",
     "unknown field",
   );
@@ -296,7 +382,7 @@ function defaultIssue(context: IssueContext, keyword: string): ValidationIssue {
 
 const ISSUE_BUILDERS: Readonly<Record<string, IssueBuilder>> = {
   required: (context, _keyword, params) => requiredIssue(context, params),
-  additionalProperties: (context, _keyword, params) => additionalPropertyIssue(context, params),
+  additionalProperties: (context) => additionalPropertyIssue(context),
   type: (context, _keyword, params) => typeIssue(context, params),
   enum: (context, keyword) => enumIssue(context, keyword),
   const: (context, keyword) => enumIssue(context, keyword),
@@ -312,9 +398,13 @@ const ISSUE_BUILDERS: Readonly<Record<string, IssueBuilder>> = {
   multipleOf: (context, keyword) => numberIssue(context, keyword),
 };
 
-function issueForAjvError(input: unknown, error: ValidationError): ValidationIssue {
+function issueForAjvError(
+  input: unknown,
+  error: ValidationError,
+  declaredNames?: ReadonlySet<string>,
+): ValidationIssue {
   const keyword = text(error.keyword, "validation");
-  const context = issueContext(input, error);
+  const context = issueContext(input, error, declaredNames);
   const build = ISSUE_BUILDERS[keyword];
   return build ? build(context, keyword, paramsOf(error)) : defaultIssue(context, keyword);
 }
@@ -368,6 +458,7 @@ function dedupeIssues(issues: readonly ValidationIssue[]): readonly ValidationIs
   const seen = new Set<string>();
   const result: ValidationIssue[] = [];
   for (const issue of issues) {
+    if (result.length >= MAX_ISSUES) break;
     const key = `${issue.path}\u0000${issue.code}\u0000${issue.message}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -376,12 +467,18 @@ function dedupeIssues(issues: readonly ValidationIssue[]): readonly ValidationIs
   return result;
 }
 
-export function validationIssuesFrom(validator: ValidatorWithErrors, input: unknown): readonly ValidationIssue[] {
-  const errors: ValidationError[] = Array.isArray(validator.errors)
-    ? validator.errors.map((raw) => (raw && typeof raw === "object" ? (raw as ValidationError) : {}))
-    : [];
+export function validationIssuesFrom(
+  validator: ValidatorWithErrors,
+  input: unknown,
+  declaredNames?: ReadonlySet<string>,
+): readonly ValidationIssue[] {
+  const rawErrors = Array.isArray(validator.errors) ? validator.errors : [];
+  const bounded = rawErrors.length > MAX_RAW_ERRORS ? rawErrors.slice(0, MAX_RAW_ERRORS) : rawErrors;
+  const errors: ValidationError[] = bounded.map((raw) =>
+    raw && typeof raw === "object" ? (raw as ValidationError) : {},
+  );
   const selected = selectAnyOfBranches(errors);
-  const issues = dedupeIssues(selected.map((error) => issueForAjvError(input, error)));
+  const issues = dedupeIssues(selected.map((error) => issueForAjvError(input, error, declaredNames)));
   if (!issues.length) {
     return Object.freeze([
       baseIssue(
@@ -392,7 +489,7 @@ export function validationIssuesFrom(validator: ValidatorWithErrors, input: unkn
       ),
     ]);
   }
-  return Object.freeze(issues.slice(0, MAX_ISSUES));
+  return Object.freeze(issues);
 }
 
 export function invalidJsonFailure(): Error {

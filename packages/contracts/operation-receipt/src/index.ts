@@ -18,6 +18,11 @@ export interface OperationReceipt {
   readonly id: string;
   readonly workspaceId: string;
   readonly audit?: Audit;
+  readonly traceId?: string;
+  readonly spanId?: string;
+  readonly parentSpanId?: string;
+  readonly requestId?: string;
+  readonly durationMs?: number;
   readonly runId?: string;
   readonly automationId?: string;
   readonly operation: string;

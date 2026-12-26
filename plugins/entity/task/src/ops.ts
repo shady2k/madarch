@@ -1,7 +1,7 @@
 import { unpackCreate } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationContext, type OperationProvider, type OperationSpec } from "@madarch/contract-operations";
 import { checkExternalKey } from "./external-key.ts";
 import {
   createSchema,
@@ -122,7 +122,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const input = unpackCreate(raw);
       checkedScope(rt, ctx);
-      const entity = createTask(input.data, input.id, ctx.principal.id, rt.now());
+      const entity = createTask(input.data, input.id, operationActor(ctx), rt.now());
       const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
       await checkExternalKey(rt, ctx, entity);
@@ -154,7 +154,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
       if (condition?.observedVersion !== expectedVersion)
         return safeApply(rt.backend, scope, requestId, [], signal, condition);
       if (!existing) throw new Error(`Task not found: ${id}`);
-      const entity = patchTask(existing, patch, ctx.principal.id, rt.now());
+      const entity = patchTask(existing, patch, operationActor(ctx), rt.now());
       await checkExternalKey(rt, ctx, entity, existing.id);
       const res = await safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition);
       return condition ? res : settle(res.outcome, { entity });

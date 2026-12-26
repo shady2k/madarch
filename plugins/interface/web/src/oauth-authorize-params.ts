@@ -6,8 +6,11 @@ import {
   parseTypes,
   rawField,
   text,
+  canonicalTypes,
+  typeMap,
   type Fields,
   type OAuthRoute,
+  type TypeMap,
 } from "./oauth-params.ts";
 
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -53,14 +56,15 @@ function composeScope(actionTokens: string[], typeTokens: string[]): ScopeRights
   };
 }
 
-function parseScope(raw: unknown, known: readonly string[]): ScopeRights | undefined {
+function parseScope(raw: unknown, map: TypeMap): ScopeRights | undefined {
   if (raw === undefined) return {};
   const tokens = parseList(raw);
   if (!tokens || tokens.length === 0) return undefined;
   const actionTokens = tokens.filter((token) => ACTION_SCOPE.has(token));
   const typeTokens = tokens.filter((token) => !ACTION_SCOPE.has(token));
-  if (typeTokens.some((token) => !known.includes(token))) return undefined;
-  return composeScope(actionTokens, typeTokens);
+  const parsedTypes = typeTokens.length === 0 ? [] : parseTypes(typeTokens);
+  const types = parsedTypes ? canonicalTypes(parsedTypes, map) : undefined;
+  return types ? composeScope(actionTokens, types) : undefined;
 }
 
 function resolveValue<T>(
@@ -73,19 +77,19 @@ function resolveValue<T>(
   return value === undefined ? { ok: false } : { ok: true, value };
 }
 
-function allowedTypes(value: unknown, known: readonly string[]): string[] | undefined {
+function allowedTypes(value: unknown, map: TypeMap): string[] | undefined {
   const list = parseTypes(value);
-  return list && list.every((item) => known.includes(item)) ? list : undefined;
+  return list && canonicalTypes(list, map);
 }
 
-function scopeRights(fields: Fields, known: readonly string[]): { actions: AuthAction[]; types: string[] } | undefined {
-  const scoped = parseScope(rawField(fields, "scope"), known);
+function scopeRights(fields: Fields, map: TypeMap): { actions: AuthAction[]; types: string[] } | undefined {
+  const scoped = parseScope(rawField(fields, "scope"), map);
   if (!scoped) return undefined;
   const actions = resolveValue(rawField(fields, "actions"), scoped.actions, parseActions);
   if (!actions.ok) return undefined;
-  const types = resolveValue(rawField(fields, "types"), scoped.types, (value) => allowedTypes(value, known));
+  const types = resolveValue(rawField(fields, "types"), scoped.types, (value) => allowedTypes(value, map));
   if (!types.ok) return undefined;
-  return { actions: actions.value ?? ["read"], types: types.value ?? [...known] };
+  return { actions: actions.value ?? ["read"], types: types.value ?? [...map.known] };
 }
 
 function stateValue(fields: Fields): { ok: true; value?: string } | { ok: false } {
@@ -127,7 +131,7 @@ async function validateRequest(
   auth: Auth,
   signal: AbortSignal,
   workspaceId: string,
-  knownTypes: readonly string[],
+  types: TypeMap,
 ): Promise<{ ok: true; value: AuthorizeParams } | { ok: false; error: string }> {
   const clientResult = await clientAndRedirect(fields, auth, signal);
   if (!clientResult.ok) return clientResult;
@@ -138,7 +142,7 @@ async function validateRequest(
   if (field(fields, "resource") !== route.resource) return { ok: false, error: "invalid_target" };
   const state = stateValue(fields);
   if (!state.ok) return { ok: false, error: "invalid_request" };
-  const rights = scopeRights(fields, knownTypes);
+  const rights = scopeRights(fields, types);
   if (!rights) return { ok: false, error: "invalid_request" };
   return {
     ok: true,
@@ -162,9 +166,9 @@ export async function validateAuthorize(
   signal: AbortSignal,
 ): Promise<AuthorizeResult> {
   const scope = route.scope?.();
-  const knownTypes = route.types();
-  if (!scope || !text(scope.workspaceId) || knownTypes.length === 0)
+  const types = typeMap(route);
+  if (!scope || !text(scope.workspaceId) || types.known.length === 0)
     return { ok: false, status: 503, error: "temporarily_unavailable" };
-  const result = await validateRequest(fields, route, auth, signal, scope.workspaceId, knownTypes);
+  const result = await validateRequest(fields, route, auth, signal, scope.workspaceId, types);
   return result.ok ? { ok: true, value: result.value } : { ok: false, status: 400, error: result.error };
 }
