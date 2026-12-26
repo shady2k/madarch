@@ -112,12 +112,10 @@ test("dependency plan keeps plan messages, current states, and missing contracts
       }),
     );
     expect(host.textContent).toContain(t("disable-blocked"));
-    const blocked = seen.at(-1) ?? [];
-    expect(blocked.map((node) => [node.id, node.reason, node.status])).toEqual([
-      ["selected", "selected", "done"],
-      ["consumer", "dependency", "done"],
-    ]);
-    expect(blocked[1]?.summary).toBe(t("missing-contracts", { contracts: "graph@1" }));
+    expect(host.textContent).toContain("Consumer");
+    expect(host.textContent).toContain(t("missing-contracts", { contracts: "graph@1" }));
+    expect(host.textContent).toContain(t("disable-blocked-hint"));
+    expect(seen).toHaveLength(0);
     renderPlan(
       root,
       context,

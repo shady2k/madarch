@@ -4,6 +4,7 @@ import type {
   UiComponentContext,
   UiDependencyNode,
   UiDependencyViewProps,
+  UiIconProps,
   UiPluginDependency,
   UiPluginSwitchProps,
 } from "@madarch/contract-ui";
@@ -12,35 +13,53 @@ import ru from "../locales/ru.json";
 
 export const t = messages("ui.plugin-switch", { en, ru });
 
-function Dependencies({
-  message,
-  plugins,
+function PanelIcon({
+  context,
+  className,
 }: {
-  readonly message: string;
-  readonly plugins: readonly UiPluginDependency[];
-}) {
+  readonly context?: UiComponentContext | undefined;
+  readonly className: string;
+}): ReactElement | null {
+  if (!context) return null;
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return <Icon name="lock" size={16} className={className} />;
+}
+
+function DependencyChip({ plugin }: { readonly plugin: UiPluginDependency }): ReactElement {
+  const contracts = plugin.contracts?.length
+    ? t("missing-contracts", { contracts: plugin.contracts.join(", ") })
+    : undefined;
+  return (
+    <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1 rounded-[var(--radius-pill)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-2 py-0.5 text-small text-ink">
+      <span className="min-w-0 [overflow-wrap:anywhere]">{plugin.label}</span>
+      {contracts ? <span className="text-meta text-muted [overflow-wrap:anywhere]">{contracts}</span> : null}
+    </span>
+  );
+}
+
+function DependencyChips({ plugins }: { readonly plugins: readonly UiPluginDependency[] }): ReactElement | null {
   if (plugins.length === 0) return null;
   return (
-    <div>
-      <div>{message}</div>
-      <ul className="m-0 list-inside list-disc p-0">
-        {plugins.map((plugin) => (
-          <li key={plugin.id}>
-            {plugin.label}
-            {plugin.contracts?.length ? (
-              <span> — {t("missing-contracts", { contracts: plugin.contracts.join(", ") })}</span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+    <div className="flex min-w-0 flex-wrap gap-1.5">
+      {plugins.map((plugin) => (
+        <DependencyChip key={plugin.id} plugin={plugin} />
+      ))}
     </div>
   );
 }
 
-const dependencyList = (plugins: readonly UiPluginDependency[] = []) => plugins;
+function readEnabled(state: UiPluginSwitchProps["state"]): boolean {
+  if ("enabled" in state) return state.enabled;
+  return state.status === "enabled";
+}
+
+function dependencyList(plugins: readonly UiPluginDependency[] | undefined): readonly UiPluginDependency[] {
+  return plugins ?? [];
+}
+
 export function readState(props: UiPluginSwitchProps) {
   const { state, dependents } = props;
-  const enabled = "enabled" in state ? state.enabled : state.status === "enabled";
+  const enabled = readEnabled(state);
   const activeDependents = enabled ? dependencyList(dependents?.plugins) : [];
   const required = enabled ? [] : dependencyList(props.dependenciesToEnable);
   const blocked = dependents?.mode === "blocking" && activeDependents.length > 0;
@@ -55,6 +74,7 @@ function switchFlags(props: UiPluginSwitchProps, enabled: boolean, blocked: bool
 }
 
 export type SwitchDetails = ReturnType<typeof readState>;
+
 function dependencyNode(
   plugin: UiPluginDependency,
   reason: UiDependencyNode["reason"],
@@ -78,13 +98,71 @@ function dependencyNode(
     ...(contracts ? { summary: contracts } : {}),
   };
 }
-function dependencyPlan(label: string, details: SwitchDetails): readonly UiDependencyNode[] {
+
+function requiredPlan(label: string, details: SwitchDetails): readonly UiDependencyNode[] {
   const requiredIds = details.required.map((plugin) => plugin.id);
   const status = details.pending ? "running" : details.enabled ? "done" : "pending";
+  const selected = dependencyNode({ id: "selected", label }, "selected", status, requiredIds);
   const required = details.required.map((plugin) => dependencyNode(plugin, "dependency", "waiting"));
-  const active = details.activeDependents.map((plugin) => dependencyNode(plugin, "dependency", "done"));
-  return [dependencyNode({ id: "selected", label }, "selected", status, requiredIds), ...required, ...active];
+  return [selected, ...required];
 }
+
+function RequiredPlan({
+  context,
+  label,
+  details,
+}: {
+  readonly context?: UiComponentContext | undefined;
+  readonly label: string;
+  readonly details: SwitchDetails;
+}): ReactElement | null {
+  if (!context || context.hasReactComponent?.("ui.dependency-view") !== true) return null;
+  const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
+  return <DependencyView nodes={requiredPlan(label, details)} defaultView="responsive" />;
+}
+
+function DependencyDetails({
+  context,
+  label,
+  details,
+  kind,
+}: {
+  readonly context?: UiComponentContext | undefined;
+  readonly label: string;
+  readonly details: SwitchDetails;
+  readonly kind: "required" | "warning";
+}): ReactElement | null {
+  const plugins = kind === "required" ? details.required : details.activeDependents;
+  if (plugins.length === 0) return null;
+  const message = kind === "required" ? t("enable-dependencies") : t("disable-warning");
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <span className="min-w-0 text-small font-medium text-ink [overflow-wrap:anywhere]">{message}</span>
+      <DependencyChips plugins={plugins} />
+      {kind === "required" ? <RequiredPlan context={context} label={label} details={details} /> : null}
+    </div>
+  );
+}
+
+function BlockedDetails({
+  context,
+  details,
+}: {
+  readonly context?: UiComponentContext | undefined;
+  readonly details: SwitchDetails;
+}): ReactElement {
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 items-start gap-2">
+        <PanelIcon context={context} className="mt-0.5 shrink-0 text-[var(--facet-key)]" />
+        <span className="min-w-0 text-small font-medium text-ink [overflow-wrap:anywhere]">{t("disable-blocked")}</span>
+      </div>
+      <DependencyChips plugins={details.activeDependents} />
+      <span className="text-small text-secondary [overflow-wrap:anywhere]">{t("disable-blocked-hint")}</span>
+    </div>
+  );
+}
+
 function DetailsNotes({
   state,
   details,
@@ -103,53 +181,50 @@ function DetailsNotes({
     </>
   );
 }
-function DependencyFallback({ details }: { readonly details: SwitchDetails }): ReactElement {
-  return (
-    <>
-      <Dependencies message={t("enable-dependencies")} plugins={details.required} />
-      <Dependencies
-        message={details.blocked ? t("disable-blocked") : t("disable-warning")}
-        plugins={details.activeDependents}
-      />
-    </>
-  );
-}
-function hasPlan(context?: UiComponentContext, label?: string, details?: SwitchDetails): boolean {
-  if (!context || !label || !details) return false;
-  if (context.hasReactComponent?.("ui.dependency-view") !== true) return false;
-  return details.required.length > 0 || details.activeDependents.length > 0;
-}
-function DetailsContent({
+
+export function SwitchDetailsBody({
   context,
   label,
   state,
   details,
-  showRetained,
+  showRetained = false,
 }: {
   readonly context?: UiComponentContext | undefined;
   readonly label?: string | undefined;
   readonly state: UiPluginSwitchProps["state"];
   readonly details: SwitchDetails;
-  readonly showRetained: boolean;
+  readonly showRetained?: boolean;
 }): ReactElement {
-  const notes = <DetailsNotes state={state} details={details} showRetained={showRetained} />;
-  if (!hasPlan(context, label, details) || !context || !label) {
-    return (
-      <>
-        {notes}
-        <DependencyFallback details={details} />
-      </>
-    );
-  }
-  const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
+  if (details.blocked) return <BlockedDetails context={context} details={details} />;
   return (
     <>
-      {notes}
-      {details.required.length > 0 ? <div>{t("enable-dependencies")}</div> : null}
+      <DetailsNotes state={state} details={details} showRetained={showRetained} />
       {details.activeDependents.length > 0 ? (
-        <div>{details.blocked ? t("disable-blocked") : t("disable-warning")}</div>
+        <DependencyDetails context={context} label={label ?? ""} details={details} kind="warning" />
       ) : null}
-      <DependencyView nodes={dependencyPlan(label, details)} defaultView="responsive" />
+      {details.required.length > 0 ? (
+        <DependencyDetails context={context} label={label ?? ""} details={details} kind="required" />
+      ) : null}
+    </>
+  );
+}
+
+export function ConfirmationDependencies({
+  context,
+  label,
+  details,
+}: {
+  readonly context?: UiComponentContext | undefined;
+  readonly label: string;
+  readonly details: SwitchDetails;
+}): ReactElement {
+  const kind = details.enabled ? "warning" : "required";
+  return (
+    <>
+      {details.retained ? (
+        <div className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">{t("retained-records")}</div>
+      ) : null}
+      <DependencyDetails context={context} label={label} details={details} kind={kind} />
     </>
   );
 }
@@ -170,8 +245,8 @@ export function Details({
   readonly label?: string | undefined;
 }): ReactElement {
   return (
-    <div id={id} className="grid min-w-0 gap-1 text-small text-secondary [overflow-wrap:anywhere]">
-      <DetailsContent context={context} label={label} state={state} details={details} showRetained={showRetained} />
+    <div id={id} className="grid min-w-0 gap-2 text-small text-secondary [overflow-wrap:anywhere]">
+      <SwitchDetailsBody context={context} label={label} state={state} details={details} showRetained={showRetained} />
     </div>
   );
 }

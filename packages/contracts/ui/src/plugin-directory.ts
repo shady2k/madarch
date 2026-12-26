@@ -21,14 +21,9 @@ export interface UiPluginSwitchProps {
   };
   /** Ask before disabling a type and explain that its records and relations are retained. */
   readonly retainsRecords?: boolean;
-  /**
-   * `stacked` keeps details under the toggle. `row` lets a directory row grid place the toggle in its
-   * control column and render details and confirmation across the full row.
-   */
-  readonly layout?: "stacked" | "row";
 }
 
-export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange" | "state" | "layout"> {
+export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange" | "state"> {
   readonly id: string;
   readonly label: string;
   readonly description?: string;

@@ -37,6 +37,21 @@ const dependents = [
   { id: "diagram", label: "Diagram" },
   { id: "list", label: "List" },
 ];
+const blockedItem = {
+  id: "blocked",
+  label: "Blocked plugin",
+  description: "Blocked by active plugins",
+  meta: "2",
+  state: { status: "enabled" as const },
+  dependents: { mode: "blocking" as const, plugins: dependents },
+};
+const warningItem = {
+  id: "warning",
+  label: "Warning plugin",
+  description: "Used by active plugins",
+  state: { status: "enabled" as const },
+  dependents: { mode: "warning" as const, plugins: dependents },
+};
 
 export function groups(typeState: UiPluginSwitchState): UiPluginDirectoryProps["groups"] {
   return [
@@ -47,6 +62,8 @@ export function groups(typeState: UiPluginSwitchState): UiPluginDirectoryProps["
         {
           id: "type",
           label: "Sample type",
+          description: "Sample records",
+          meta: "4",
           state: typeState,
           href: "#records",
           aboutHref: "#about",
@@ -58,18 +75,8 @@ export function groups(typeState: UiPluginSwitchState): UiPluginDirectoryProps["
           state: { status: "locked", enabled: true, reason: "Required by the workspace" },
         },
         { id: "optional", label: "Optional plugin", state: { status: "disabled" }, dependenciesToEnable: [dependency] },
-        {
-          id: "blocked",
-          label: "Blocked plugin",
-          state: { status: "enabled" },
-          dependents: { mode: "blocking", plugins: dependents },
-        },
-        {
-          id: "warning",
-          label: "Warning plugin",
-          state: { status: "enabled" },
-          dependents: { mode: "warning", plugins: dependents },
-        },
+        blockedItem,
+        warningItem,
       ],
     },
   ];

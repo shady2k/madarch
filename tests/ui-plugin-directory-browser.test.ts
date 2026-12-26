@@ -44,23 +44,37 @@ const about = "document.querySelector('a[href=\"#about\"]')";
 const toggle = 'document.querySelector(\'[role="switch"][aria-label="Sample type"]\')';
 
 type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number };
+type ButtonGeometry = { label: string; box: Box };
 type RowGeometry = {
+  rootDisplay: string;
+  toggleColumn: string;
+  panelRow: string;
+  panelVariant: string;
+  rowWidth: number;
   toggle: Box;
-  details: Box;
-  confirmation: Box | null;
-  buttonBoxes: Box[];
+  panel: Box;
+  panelBelowToggle: boolean;
+  buttons: ButtonGeometry[];
   lineOverlap: boolean;
   buttonOverlap: boolean;
+  actionRight: number;
+  lockIcon: boolean;
+  hint: boolean;
 };
 
-const geometryExpr = `(row, details) => {
+const geometryExpr = `(row) => {
   const box = (el) => {
     const b = el.getBoundingClientRect();
     return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
   };
   const overlap = (a, b) =>
     a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  const lineRects = [...details.querySelectorAll('*')].flatMap((el) =>
+  const root = row.querySelector('[data-state]');
+  const toggle = row.querySelector('[role="switch"]');
+  const describedBy = toggle?.getAttribute('aria-describedby');
+  const panel = describedBy ? document.getElementById(describedBy) : null;
+  if (!root || !toggle || !panel) throw new Error('Switch panel is missing');
+  const lineRects = [...panel.querySelectorAll('*')].flatMap((el) =>
     [...el.childNodes]
       .filter((node) => node.nodeType === 3 && node.textContent?.trim())
       .flatMap((node) => {
@@ -76,18 +90,28 @@ const geometryExpr = `(row, details) => {
         }));
       }),
   );
-  const buttons = [...row.querySelectorAll('button')].filter((el) =>
-    ['Disable', 'Cancel'].includes(el.textContent?.trim() ?? ''),
-  );
-  const confirmation = buttons[0]?.closest('.flex-wrap');
-  const buttonBoxes = buttons.map(box);
+  const buttons = [...panel.querySelectorAll('button')].map((el) => ({
+    label: el.textContent?.trim() ?? '',
+    box: box(el),
+  }));
+  const buttonBoxes = buttons.map((button) => button.box);
+  const action = panel.querySelector('.ui-plugin-switch-actions');
+  const actionRect = action ? action.getBoundingClientRect() : null;
   return {
-    toggle: box(row.querySelector('[role="switch"]')),
-    details: box(details),
-    confirmation: confirmation ? box(confirmation) : null,
-    buttonBoxes,
+    rootDisplay: getComputedStyle(root).display,
+    toggleColumn: getComputedStyle(toggle).gridColumnStart,
+    panelRow: getComputedStyle(panel).gridRowStart,
+    panelVariant: panel.dataset.variant ?? '',
+    rowWidth: box(row).width,
+    toggle: box(toggle),
+    panel: box(panel),
+    panelBelowToggle: box(panel).top >= box(toggle).bottom - 1,
+    buttons,
     lineOverlap: lineRects.some((a, i) => lineRects.slice(i + 1).some((b) => overlap(a, b))),
     buttonOverlap: buttonBoxes.some((a, i) => buttonBoxes.slice(i + 1).some((b) => overlap(a, b))),
+    actionRight: actionRect ? actionRect.right : 0,
+    lockIcon: Boolean(panel.querySelector('[data-icon="lock"]')),
+    hint: (panel.textContent ?? '').includes('Disable the dependent plugins first.'),
   };
 }`;
 
@@ -96,41 +120,67 @@ async function readRowGeometry(page: Awaited<ReturnType<typeof launchCdpPage>>, 
     const geometry = ${geometryExpr};
     const toggle = document.querySelector('[role="switch"][aria-label="${label}"]');
     const row = toggle?.closest("li");
-    const describedBy = toggle?.getAttribute("aria-describedby");
-    const details = describedBy ? document.getElementById(describedBy) : null;
-    if (!row || !details) throw new Error("Switch details are missing for ${label}");
-    return geometry(row, details);
+    if (!row) throw new Error("Row is missing for ${label}");
+    return geometry(row);
   })()`);
 }
 
-function assertDetailsLayout(width: number, label: string, geometry: RowGeometry, withConfirmation: boolean) {
-  assert.ok(
-    geometry.details.width >= 200,
-    `${String(width)}px ${label}: details width ${String(geometry.details.width)}px`,
-  );
-  assert.ok(geometry.details.top >= geometry.toggle.bottom - 1, `${String(width)}px ${label}: details below toggle`);
-  assert.equal(geometry.lineOverlap, false, `${String(width)}px ${label}: details text lines overlap`);
-  if (!withConfirmation) return;
-  const confirmation = geometry.confirmation;
-  assert.ok(confirmation, `${String(width)}px ${label}: confirmation is missing`);
-  assert.ok(
-    confirmation.width >= 200,
-    `${String(width)}px ${label}: confirmation width ${String(confirmation.width)}px`,
-  );
-  assert.ok(confirmation.top >= geometry.details.bottom - 1, `${String(width)}px ${label}: confirmation below details`);
-  assert.equal(geometry.buttonBoxes.length, 2, `${String(width)}px ${label}: confirmation buttons`);
-  assert.equal(geometry.buttonOverlap, false, `${String(width)}px ${label}: confirmation buttons overlap`);
+function byLabel(geometry: RowGeometry, label: string): Box {
+  const button = geometry.buttons.find((entry) => entry.label === label);
+  assert.ok(button, `missing button ${label}`);
+  return button.box;
+}
+
+function assertTrailingColumn(width: number, geometry: RowGeometry, mobileRow: string): void {
+  assert.equal(geometry.rootDisplay, "contents", `${String(width)}px: switch root is flattened`);
+  assert.equal(geometry.toggleColumn, width > 740 ? "5" : "2", `${String(width)}px: switch grid column`);
+  assert.equal(geometry.panelRow, width > 740 ? "2" : mobileRow, `${String(width)}px: panel grid row`);
+  assert.equal(geometry.panelBelowToggle, true, `${String(width)}px: panel sits below toggle`);
+  assert.ok(geometry.panel.width >= 200, `${String(width)}px: panel width`);
+  assert.ok(geometry.panel.width >= geometry.rowWidth - 2, `${String(width)}px: panel spans the row`);
+  assert.equal(geometry.lineOverlap, false, `${String(width)}px: panel text lines overlap`);
+}
+
+function assertBlockedGeometry(width: number, geometry: RowGeometry): void {
+  assertTrailingColumn(width, geometry, "4");
+  assert.equal(geometry.panelVariant, "blocked");
+  assert.equal(geometry.lockIcon, true, `${String(width)}px: blocked panel lock icon`);
+  assert.equal(geometry.hint, true, `${String(width)}px: blocked panel hint`);
+}
+
+function assertConfirmationGeometry(width: number, geometry: RowGeometry): void {
+  assertTrailingColumn(width, geometry, "4");
+  assert.equal(geometry.panelVariant, "confirmation");
+  assert.equal(geometry.buttons.length, 2, `${String(width)}px: confirmation buttons`);
+  assert.equal(geometry.buttonOverlap, false, `${String(width)}px: confirmation buttons overlap`);
+  const cancel = byLabel(geometry, "Cancel");
+  const disable = byLabel(geometry, "Disable");
+  if (width > 740) {
+    assert.ok(Math.abs(cancel.top - disable.top) <= 1, `${String(width)}px: desktop buttons share a row`);
+    assert.ok(cancel.right <= disable.left, `${String(width)}px: cancel precedes disable`);
+    assert.ok(geometry.panel.right - geometry.actionRight <= 20, `${String(width)}px: actions align right`);
+  } else {
+    assert.ok(disable.bottom <= cancel.top + 1, `${String(width)}px: disable sits above cancel`);
+    assert.ok(disable.height >= 43.5 && cancel.height >= 43.5, `${String(width)}px: 44px action height`);
+    assert.ok(disable.width >= geometry.panel.width - 32, `${String(width)}px: actions fill the panel`);
+  }
 }
 
 async function verifyBlockedDetails(page: Awaited<ReturnType<typeof launchCdpPage>>, width: number) {
   const geometry = await readRowGeometry(page, "Blocked plugin");
-  assertDetailsLayout(width, "blocked plugin", geometry, false);
+  assertBlockedGeometry(width, geometry);
   assert.equal(
     await page.evalJs(
       `document.querySelector('[role="switch"][aria-label="Blocked plugin"]').closest("li").textContent.includes("Diagram")`,
     ),
     true,
   );
+  await page.evalJs(`document.querySelector('[role="switch"][aria-label="Warning plugin"]').click()`);
+  await page.waitFor(`Boolean(document.querySelector('.ui-plugin-switch-actions'))`);
+  const warning = await readRowGeometry(page, "Warning plugin");
+  assertTrailingColumn(width, warning, "3");
+  assert.equal(warning.panelVariant, "confirmation");
+  await page.evalJs(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click()`);
 }
 
 async function verifySwitch(page: Awaited<ReturnType<typeof launchCdpPage>>, width: number) {
@@ -140,7 +190,7 @@ async function verifySwitch(page: Awaited<ReturnType<typeof launchCdpPage>>, wid
   })()`);
   await page.clickPoint(point.x, point.y);
   await page.waitFor(`[...document.querySelectorAll('button')].some((b) => b.textContent === 'Disable')`);
-  assertDetailsLayout(width, "open confirmation", await readRowGeometry(page, "Sample type"), true);
+  assertConfirmationGeometry(width, await readRowGeometry(page, "Sample type"));
   await page.evalJs(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Disable').click()`);
   await page.waitFor(`(${toggle}).getAttribute('aria-busy') === 'true'`);
 }
@@ -158,7 +208,7 @@ for (const width of [1280, 1440, 390]) {
         assert.equal(await page.evalJs("document.documentElement.scrollWidth <= innerWidth"), true);
         assert.equal(
           await page.evalJs(`getComputedStyle((${records}).closest('li')).gridTemplateColumns.split(' ').length`),
-          width > 700 ? 6 : 3,
+          width > 740 ? 6 : 3,
         );
         assert.equal(
           await page.evalJs(`(() => {

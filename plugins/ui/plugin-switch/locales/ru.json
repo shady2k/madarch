@@ -2,9 +2,12 @@
   "pending": "Применяем…",
   "enable-dependencies": "Вместе с этим плагином включатся зависимости:",
   "disable-blocked": "Нельзя выключить, пока активны эти плагины:",
+  "disable-blocked-hint": "Сначала выключите зависимые плагины.",
   "missing-contracts": "требуется контракт: {{contracts}}",
   "disable-warning": "Отключение затронет эти активные плагины:",
   "retained-records": "Записи и связи сохранятся после отключения этого типа.",
+  "disable-confirm-title": "Выключить «{{name}}»?",
+  "enable-confirm-title": "Включить «{{name}}»?",
   "enable": "Включить",
   "disable": "Выключить",
   "cancel": "Отмена"

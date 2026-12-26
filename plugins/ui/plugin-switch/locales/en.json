@@ -2,9 +2,12 @@
   "pending": "Applying…",
   "enable-dependencies": "These dependencies will also be enabled:",
   "disable-blocked": "Cannot disable while these plugins are active:",
+  "disable-blocked-hint": "Disable the dependent plugins first.",
   "missing-contracts": "requires contract: {{contracts}}",
   "disable-warning": "Disabling affects these active plugins:",
   "retained-records": "Existing records and relationships are kept when this type is disabled.",
+  "disable-confirm-title": "Disable “{{name}}”?",
+  "enable-confirm-title": "Enable “{{name}}”?",
   "enable": "Enable",
   "disable": "Disable",
   "cancel": "Cancel"
