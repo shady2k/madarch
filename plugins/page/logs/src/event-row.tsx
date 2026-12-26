@@ -59,7 +59,7 @@ const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);
-  return metadataTitle(`operation.${opName}`, opName, op?.locales);
+  return metadataTitle(`operation.${opName}`, opName, op?.locales, true);
 }
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");
@@ -67,7 +67,7 @@ function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | 
   const op = ctx.operations.find((o) => o.name === `${entityType}.list`);
   if (!op) return undefined;
   const locales = op.collection?.locales ?? op.locales;
-  return locales ? metadataTitle(op.owner, entityType, locales) : undefined;
+  return locales ? metadataTitle(op.owner, entityType, locales, true) : undefined;
 }
 function actorLabel(actor?: string): string | undefined {
   return actor
@@ -152,7 +152,7 @@ export function resultTone(): Record<string, string> {
 }
 function namedActor(actor: NonNullable<NonNullable<EventItem["audit"]>["actor"]>) {
   if (actor.name && actor.name !== actor.kind && actor.name !== actor.id) {
-    return recordTitle("page.logs", actor.name, actor.id);
+    return recordTitle("page.logs", actor.name, actor.id, true);
   }
   return actorKindLabel(actor.kind);
 }
