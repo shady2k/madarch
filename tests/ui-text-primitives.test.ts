@@ -7,6 +7,7 @@ import Stack from "../plugins/ui/stack/src/browser.tsx";
 import Text from "../plugins/ui/text/src/browser.tsx";
 import Typography from "../plugins/ui/typography/src/browser.tsx";
 import { renderComponent as render } from "./ui-text-support.ts";
+import { SharedReact } from "./ui-platform-widgets.ts";
 
 void test("ui.stack renders flex layout, spacing and flags", async () => {
   const view = await render(Stack as UiReactComponent, {
@@ -59,6 +60,33 @@ void test("ui.stack renders page layout and unstyled markup", async () => {
     assert.equal(root.textContent, "Raw");
   } finally {
     await plain.cleanup();
+  }
+});
+
+void test("ui.stack steps layout numbers rendered children in order", async () => {
+  const view = await render(Stack as UiReactComponent, {
+    layout: "steps",
+    "data-testid": "step-list",
+    children: [
+      SharedReact.createElement("div", { key: "first" }, "Connect"),
+      SharedReact.createElement("div", { key: "second" }, "Verify"),
+    ],
+  });
+  try {
+    const root = view.host.querySelector<HTMLElement>("ol.ui-stack-steps[data-testid=step-list]");
+    assert.ok(root);
+    const steps = [...root.querySelectorAll<HTMLElement>(":scope > li.ui-stack-step")];
+    assert.equal(steps.length, 2);
+    assert.deepEqual(
+      steps.map((step) => step.querySelector(".ui-stack-step-number")?.textContent),
+      ["01", "02"],
+    );
+    assert.deepEqual(
+      steps.map((step) => step.querySelector(".ui-stack-step-content")?.textContent),
+      ["Connect", "Verify"],
+    );
+  } finally {
+    await view.cleanup();
   }
 });
 

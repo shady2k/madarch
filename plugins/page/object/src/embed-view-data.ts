@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
   record,
   type ObjectRef,
   type RelationScope,
@@ -133,7 +135,8 @@ function initialEmbedQuery(p: EmbedDataArgs, viewKey: string | undefined): Embed
 }
 
 function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string | undefined, data: RowsResult | null) {
-  const initialQuery = useRef(query);
+  const persistKey = JSON.stringify([query.search, query.offset, query.settings, query.active]);
+  const lastPersistKey = useRef(persistKey);
   const { setTabState, scroll } = p.context;
   const saved = p.context.tabState?.collection;
   const restoreTop = useRef(p.list && saved?.viewKey === viewKey ? saved?.scrollTop : undefined);
@@ -155,8 +158,11 @@ function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string 
     remember();
   });
   useEffect(() => {
-    if (query !== initialQuery.current) persist();
-  }, [query]);
+    if (persistKey !== lastPersistKey.current) {
+      lastPersistKey.current = persistKey;
+      persist();
+    }
+  }, [persistKey]);
   useLayoutEffect(() => {
     if (!data || restoreTop.current === undefined || !scroll) return;
     scroll.to(restoreTop.current);
@@ -202,5 +208,15 @@ export function useEmbedData(p: EmbedDataArgs) {
   const reload = useCallback(() => {
     setQuery((prev) => ({ ...prev, tick: prev.tick + 1 }));
   }, []);
+  const liveRevision = useRef<string | undefined>(undefined);
+  const { subscribeEvent, signal } = p.context;
+  useEffect(() => {
+    return subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
+      const next = record(payload)?.revision;
+      if (signal.aborted || typeof next !== "string" || next === liveRevision.current) return;
+      liveRevision.current = next;
+      reload();
+    });
+  }, [subscribeEvent, signal, reload]);
   return { query, patch, reload, rememberPosition, ...rows };
 }

@@ -104,6 +104,7 @@ export interface LoadedObjectModel {
   readonly rawSchema: Readonly<Record<string, unknown>>;
   readonly outgoing: unknown;
   readonly incoming: unknown;
+  readonly hasMissingDependencies?: boolean;
   readonly translation: ObjectTranslationState;
   readonly sourceOperation?: string;
 }
@@ -165,6 +166,7 @@ function assembleModel(
     rawSchema,
     outgoing: binding.detail.outgoingField ? dObj[binding.detail.outgoingField] : undefined,
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
+    hasMissingDependencies: Array.isArray(dObj["missingDependencies"]) && dObj["missingDependencies"].length > 0,
     translation: tr.translation,
     model: {
       ref,
