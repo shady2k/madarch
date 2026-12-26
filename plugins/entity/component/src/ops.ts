@@ -12,7 +12,6 @@ import {
   listComponentsSchema,
 } from "./input.operation-schemas.ts";
 import {
-  COMPONENT_ID_PREFIX,
   COMPONENT_TYPE_RULE,
   buildComponentSummary,
   filterComponents,
@@ -94,7 +93,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["status", "componentKind"],
       schemaOperation: "component.schema",
       titleField: "title",
-      idPrefix: COMPONENT_ID_PREFIX,
       summaryField: "summary",
       locales,
       space: t("space"),

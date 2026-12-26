@@ -4,6 +4,7 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
+import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export { readListRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
@@ -12,6 +13,7 @@ export { countActiveRelations, createRelationOps, filterRelations } from "./rela
 interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
 }
 const readProp = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
@@ -68,6 +70,7 @@ export function defineEntity(
         scope: o.resolveScope,
         signal: life.signal,
         now: o.now ?? (() => new Date().toISOString()),
+        ...(o.idPrefixes ? { idPrefixes: o.idPrefixes } : {}),
       };
       const operations = Object.freeze(operationsFor(rt, def, queries, deletable, batching).map(Object.freeze));
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
@@ -96,5 +99,6 @@ export {
   withPage,
 } from "./input-schema.ts";
 export { relationInputs } from "./relation-inputs.ts";
+export { assertIdPrefix, effectiveIdPrefix, nextIdentifier, type IdPrefixOverrides } from "./id-prefix.ts";
 
 export { readRelatedIds, relationScopeInput } from "./relation-scope.ts";

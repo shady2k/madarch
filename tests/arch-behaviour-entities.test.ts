@@ -30,7 +30,7 @@ type SchemaInfo = {
   entityType: string;
   catalogId: string;
   kind: string;
-  idPrefix: string;
+  idPrefix?: string;
   locales: { en: Record<string, string>; ru: Record<string, string> };
 };
 type EdgeList = { outgoing: Array<{ relationType: string; toId: string }> };
@@ -117,7 +117,6 @@ async function verifyIsolated(entry: Entry): Promise<void> {
   try {
     const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
     assert.equal(schema.entityType, prefix);
-    assert.ok(schema.idPrefix.endsWith("-"));
     assert.ok(schema.locales.en["title"] && schema.locales.ru["title"]);
     let owner: { ownerId: string } | undefined;
     if (ownerPrefix) {
@@ -276,13 +275,10 @@ void it("boots each of the 8 architecture and behaviour entity plugins in isolat
   for (const entry of PLUGINS) await verifyIsolated(entry);
   const env = await bootSubset(PLUGINS);
   try {
-    const prefixes = new Set<string>();
     for (const [prefix] of PLUGINS) {
       const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
-      assert.ok(!prefixes.has(schema.idPrefix), `Duplicate idPrefix: ${schema.idPrefix}`);
-      prefixes.add(schema.idPrefix);
+      assert.equal(schema.idPrefix, undefined);
     }
-    assert.equal(prefixes.size, PLUGINS.length);
   } finally {
     await env.kernel.stop();
   }

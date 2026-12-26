@@ -1,4 +1,4 @@
-import { unpackCreate, withPage } from "@madarch/entity-runtime";
+import { effectiveIdPrefix, nextIdentifier, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
@@ -119,7 +119,17 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const i = unpackCreate(raw);
       checkedScope(rt, ctx);
-      const entity = createAdr(i.data, i.id, ctx.principal.id, rt.now());
+      let data = i.data;
+      if (typeof data["identifier"] !== "string" || !data["identifier"].trim()) {
+        const prefix = effectiveIdPrefix(ADR_TYPE_RULE.createIdPrefix, "adr", ctx, rt.idPrefixes);
+        const all = (await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot;
+        const identifier = nextIdentifier(
+          prefix ?? ADR_TYPE_RULE.createIdPrefix,
+          [...all.entities.values()].map((a) => a.identifier),
+        );
+        data = { ...data, identifier };
+      }
+      const entity = createAdr(data, i.id, ctx.principal.id, rt.now());
       const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
       return settle(

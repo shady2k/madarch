@@ -17,12 +17,12 @@ void it("starts isolated, exposes ru/en locales, and validates block CRUD", asyn
       prefix: string;
       catalogId: string;
       kind: string;
-      idPrefix: string;
+      idPrefix?: string;
       locales: Record<string, { title: string }>;
     }>("block.schema", {});
     assert.deepEqual(
       [schema.prefix, schema.catalogId, schema.kind, schema.idPrefix],
-      ["block", "local.block", "doc.block", "block-"],
+      ["block", "local.block", "doc.block", undefined],
     );
     assert.deepEqual([schema.locales.en?.title, schema.locales.ru?.title], ["Block", "Блок"]);
     const id = await env.create("block", { name: "intro", title: "Overview" });

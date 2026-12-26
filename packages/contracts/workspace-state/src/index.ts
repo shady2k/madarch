@@ -6,6 +6,23 @@ export interface WorkspaceNavigationView {
 }
 
 /** Ordered pages and views included in the shared sidebar. */
+export type IdPrefixMap = Readonly<Record<string, string>>;
+
+const entityTypeKey = /^[a-z][a-z0-9-]*$/;
+const idPrefixValue = /^[A-Z][A-Z0-9]*$/;
+
+export function parseIdPrefixes(raw: unknown): IdPrefixMap {
+  const config = record(raw);
+  if (!config) throw new Error("Invalid idPrefixes configuration");
+  const out: Record<string, string> = {};
+  for (const [type, prefix] of Object.entries(config)) {
+    if (!entityTypeKey.test(type) || typeof prefix !== "string" || !idPrefixValue.test(prefix))
+      throw new Error(`Invalid idPrefixes entry: ${type}`);
+    out[type] = prefix;
+  }
+  return Object.freeze(out);
+}
+
 export interface WorkspaceNavigation {
   readonly pages: readonly string[];
   readonly views: readonly WorkspaceNavigationView[];
@@ -52,6 +69,7 @@ export interface RawWorkspaceRecord {
   readonly updatedAt: string;
   readonly compositionVersion?: 1;
   readonly navigation?: WorkspaceNavigation;
+  readonly idPrefixes?: IdPrefixMap;
   readonly disabledPlugins?: readonly string[];
 }
 

@@ -1,9 +1,9 @@
-import { unpackCreate } from "@madarch/entity-runtime";
+import { effectiveIdPrefix, nextIdentifier, unpackCreate } from "@madarch/entity-runtime";
 import type { OperationSpec } from "@madarch/contract-operations";
 import { derivedId, pickProv, preservesDet, sameProps } from "./meta.ts";
 import { upsertSchema } from "./input.operation-schemas.ts";
 import { ADR_TYPE_RULE, createAdr, patchAdr, type AdrEntity } from "./spec.ts";
-import { loadByIds, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 type Rec = Record<string, unknown>;
 type Raw = ReturnType<typeof unpackCreate>;
 const body = (d: Readonly<Rec>) => Object.fromEntries(Object.entries(d).filter(([k]) => !/^(id|requestId)$/.test(k)));
@@ -16,14 +16,41 @@ const checkSlot = (nodeIds: ReadonlySet<string>, tid: string | undefined, ex: Ad
 };
 const buildAdr = (ex: AdrEntity | undefined, i: Raw, tid: string | undefined, p: string, now: string) =>
   ex ? patchAdr(ex, body(i.data), p, now) : createAdr(i.data, tid, p, now);
+const identifierText = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
+async function allIdentifiers(rt: EntityRuntime, ctx: Parameters<OperationSpec["handler"]>[1]): Promise<unknown[]> {
+  const { snapshot } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", true);
+  return [...snapshot.entities.values()].map((a) => a.identifier);
+}
+async function prepareData(
+  rt: EntityRuntime,
+  ctx: Parameters<OperationSpec["handler"]>[1],
+  i: Raw,
+  originalTid: string | undefined,
+  ex: AdrEntity | undefined,
+): Promise<{ data: Raw["data"]; tid: string | undefined }> {
+  const given = identifierText(i.data["identifier"]);
+  if (given !== undefined) return { data: i.data, tid: originalTid };
+  const prefix =
+    effectiveIdPrefix(ADR_TYPE_RULE.createIdPrefix, "adr", ctx, rt.idPrefixes) ?? ADR_TYPE_RULE.createIdPrefix;
+  const identifier = identifierText(ex?.identifier) ?? nextIdentifier(prefix, await allIdentifiers(rt, ctx));
+  return { data: { ...i.data, identifier }, tid: i.id ?? (await derivedId("adr", [identifier])) };
+}
 async function run(rt: EntityRuntime, i: Raw, ctx: Parameters<OperationSpec["handler"]>[1]) {
-  const tid = await tidOf(i);
-  const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", tid ? [`node:${tid}`] : []);
-  const ex = tid ? snapshot.entities.get(tid) : undefined;
-  checkSlot(snapshot.nodeIds, tid, ex);
-  if (preservesDet(ex, i.data)) return settle("committed", { entity: ex, unchanged: true });
-  const entity = buildAdr(ex, i, tid, ctx.principal.id, rt.now());
-  if (same(ex, entity, i.data)) return settle("committed", { entity: ex, unchanged: true });
+  const originalTid = await tidOf(i);
+  const initial = await loadByIds<AdrEntity>(rt, ctx, "adr", originalTid ? [`node:${originalTid}`] : []);
+  const initialEx = originalTid ? initial.snapshot.entities.get(originalTid) : undefined;
+  const prepared = await prepareData(rt, ctx, i, originalTid, initialEx);
+  const current: Raw = { ...i, data: prepared.data };
+  const { scope, signal, snapshot } =
+    prepared.tid === originalTid
+      ? initial
+      : await loadByIds<AdrEntity>(rt, ctx, "adr", prepared.tid ? [`node:${prepared.tid}`] : []);
+  const ex = prepared.tid ? snapshot.entities.get(prepared.tid) : undefined;
+  checkSlot(snapshot.nodeIds, prepared.tid, ex);
+  if (preservesDet(ex, current.data)) return settle("committed", { entity: ex, unchanged: true });
+  const entity = buildAdr(ex, current, prepared.tid, ctx.principal.id, rt.now());
+  if (same(ex, entity, current.data)) return settle("committed", { entity: ex, unchanged: true });
   const tx = await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal);
   return settle(tx.outcome, { entity });
 }

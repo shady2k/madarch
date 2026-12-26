@@ -65,7 +65,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["format"],
       schemaOperation: "diagram.schema",
       titleField: "title",
-      idPrefix: DIAGRAM_TYPE_RULE.createIdPrefix,
       summaryField: "summary",
       locales,
       space: t("space"),
