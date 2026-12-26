@@ -105,12 +105,18 @@ function savedViewTitle(
 
 function embedListOperation(p: LoadedRowsProps): string | undefined {
   const kind = p.data.entityKind ?? p.item.ref.source.entityKind;
-  return p.item.navigationOperation ?? resolveObjectBinding(p.context.operations, kind)?.listOperation;
+  return (
+    p.item.navigationOperation ?? p.data.operation ?? resolveObjectBinding(p.context.operations, kind)?.listOperation
+  );
+}
+
+function defaultEmbedTitle(p: LoadedRowsProps): string {
+  return p.initialTitle ?? p.listTitle?.model.title ?? t("default-view");
 }
 
 function embedViews(p: LoadedRowsProps): Pick<UiCollectionViewProps, "views" | "active"> {
   const { query, views } = p.state;
-  const fallback = p.initialTitle ?? t("default-view");
+  const fallback = defaultEmbedTitle(p);
   const operation = embedListOperation(p);
   const items = views.map(({ ref, title, isDefault }) => ({
     ref,

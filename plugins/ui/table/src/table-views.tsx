@@ -265,7 +265,10 @@ function MobileTitle(
   return <MobileTitleLink context={p.context} href={mobileTitleHref(p, id, p.controls)} title={title} />;
 }
 function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
-  const raw = formatCellValue(p.row[p.column], isLabelListColumn(p.context, p.operation, p.column));
+  const raw = formatCellValue(
+    p.row[p.column],
+    isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
+  );
   if (!raw || raw === "—") return null;
   const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
   const content =
@@ -368,7 +371,12 @@ function MobileRowHeader(p: MobileRowProps & { readonly header: readonly string[
 
 function MobileRowJoinedMeta(p: MobileRowProps & { readonly cols: readonly string[] }): ReactElement | null {
   const parts = p.cols
-    .map((col) => formatCellValue(p.row[col], isLabelListColumn(p.context, p.operation, col)).trim())
+    .map((col) =>
+      formatCellValue(
+        p.row[col],
+        isLabelListColumn(p.context, p.operation, col, p.presentation.labelListFields),
+      ).trim(),
+    )
     .filter((value) => value.length > 0 && value !== "—");
   if (!parts.length) return null;
   return <p className="m-0 break-words text-meta text-secondary">{parts.join(" · ")}</p>;

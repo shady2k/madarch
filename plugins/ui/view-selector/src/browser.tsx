@@ -50,7 +50,7 @@ function SelectorActions({
   const Icon = context.component<UiIconProps>("ui.icon");
   const className = hasTabs
     ? "flex w-full min-w-0 flex-wrap items-center justify-between gap-1 sm:ml-auto sm:w-auto sm:flex-nowrap sm:justify-end sm:gap-1.5"
-    : "ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 sm:w-auto sm:flex-nowrap sm:gap-1.5";
+    : "flex min-w-0 flex-wrap items-center justify-start gap-1 sm:ml-auto sm:w-auto sm:flex-nowrap sm:gap-1.5";
   return (
     <div className={className} data-testid="view-selector-actions">
       <SaveAsButton context={context} raw={raw} />

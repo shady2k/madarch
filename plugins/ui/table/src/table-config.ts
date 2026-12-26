@@ -26,6 +26,7 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
+  readonly labelListFields?: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
   readonly mobileHeaderColumns?: ReadonlySet<string>;
   readonly mobileFooterColumns?: ReadonlySet<string>;
@@ -75,7 +76,9 @@ export function isLabelListColumn(
   context: Pick<UiComponentContext, "operations">,
   operation: string | undefined,
   column: string,
+  fields?: ReadonlySet<string>,
 ): boolean {
+  if (fields) return fields.has(column);
   if (!operation) return false;
   const descriptor = context.operations.find(({ name }) => name === operation);
   return descriptor?.collection?.labelListFields?.includes(column) === true;
@@ -150,6 +153,7 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
   const titleField = optStr(props.titleField);
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
+    ...(Array.isArray(props.labelListFields) ? { labelListFields: parseStringSet(props.labelListFields) } : {}),
     mobileColumns: parseStringSet(props.mobileColumns),
     mobileHeaderColumns: parseStringSet(props.mobileHeaderColumns),
     mobileFooterColumns: parseStringSet(props.mobileFooterColumns),

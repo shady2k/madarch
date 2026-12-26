@@ -188,7 +188,10 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
 }
 
 function tableCellLabel(p: CellProps): string {
-  const label = formatCellValue(p.value, isLabelListColumn(p.context, p.operation, p.column));
+  const label = formatCellValue(
+    p.value,
+    isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
+  );
   return p.column === p.presentation.titleField ? recordTitle("ui.table", label, recordId(p.row, p.idField)) : label;
 }
 
