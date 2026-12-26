@@ -107,10 +107,7 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
     ],
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     grants: {
-      postgres: {
-        read: [],
-        provide: [storage, eventLog],
-      },
+      postgres: { read: [], provide: [storage, eventLog] },
       ...ai.grants,
       ...g.grants,
       ...start.grants,

@@ -108,6 +108,24 @@ export interface UiCollectionViewProps {
   readonly viewActions?: unknown;
   readonly showSingleView?: boolean;
   readonly hideChrome?: boolean;
+  /** Built-in live stream mode: `none` renders no controls, `live`/`paused` render the toggle. */
+  readonly liveStream?: "none" | "live" | "paused";
+  readonly "live-stream"?: "none" | "live" | "paused";
+  /** Built-in new-events buffer bar visibility mode. */
+  readonly liveBuffer?: "none" | "paused" | "scroll";
+  readonly "live-buffer"?: "none" | "paused" | "scroll";
+  readonly liveLabelLive?: string;
+  readonly "live-label-live"?: string;
+  readonly liveLabelPaused?: string;
+  readonly "live-label-paused"?: string;
+  readonly liveBufferCount?: number;
+  readonly "live-buffer-count"?: number;
+  readonly liveBufferMessage?: string;
+  readonly "live-buffer-message"?: string;
+  readonly liveBufferAction?: string;
+  readonly "live-buffer-action"?: string;
+  readonly onLiveModeChange?: (mode: "live" | "paused") => void;
+  readonly onLiveFlush?: () => void;
 }
 
 export interface UiViewDescriptionProps {

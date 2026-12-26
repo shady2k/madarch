@@ -21,6 +21,7 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import ReaderRoleSwitcher from "../plugins/ui/reader-role-switcher/src/browser.tsx";
+import EntityPagePlugin from "../plugins/ui/entity-page/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -114,18 +115,18 @@ const BINDING: UiObjectBinding = {
   canUpdate: false,
 };
 
-function objectContext(): UiComponentContext {
-  const holder: { context?: UiComponentContext } = {};
-  const components: Record<string, (props: Record<string, unknown>) => ReactElement | null> = {
-    "ui.disclosure": (props) =>
-      SharedReact.createElement(DisclosurePlugin as never, {
-        context: holder.context,
-        props,
-      }),
-    "ui.page-header": (props) => SharedReact.createElement("header", null, text(props.title)),
+function objectComponents(holder: {
+  context?: UiComponentContext;
+}): Record<string, (props: Record<string, unknown>) => ReactElement | null> {
+  return {
+    "ui.entity-page": (props: Record<string, unknown>) =>
+      SharedReact.createElement(EntityPagePlugin as never, { context: holder.context, props }),
+    "ui.disclosure": (props: Record<string, unknown>) =>
+      SharedReact.createElement(DisclosurePlugin as never, { context: holder.context, props }),
+    "ui.page-header": (props: Record<string, unknown>) => SharedReact.createElement("header", null, text(props.title)),
     "ui.breadcrumb": () => SharedReact.createElement("nav", null),
     "ui.button": () => null,
-    "ui.definition-list": (props) =>
+    "ui.definition-list": (props: Record<string, unknown>) =>
       SharedReact.createElement(
         "dl",
         null,
@@ -134,6 +135,11 @@ function objectContext(): UiComponentContext {
         ),
       ),
   };
+}
+
+function objectContext(): UiComponentContext {
+  const holder: { context?: UiComponentContext } = {};
+  const components = objectComponents(holder);
   const context = {
     instanceId: "obj-1",
     componentId: "page.object",
@@ -167,16 +173,16 @@ void test("base object regions expand by reader role and reset for the all role"
     root.render(baseView(context, "analyst"));
   });
   assert.deepEqual(openLabels(), [
-    ["Properties", true],
     ["Content", false],
+    ["Properties", true],
     ["Relations", false],
   ]);
   await SharedReact.act(() => {
     root.render(baseView(context, "architect"));
   });
   assert.deepEqual(openLabels(), [
-    ["Properties", true],
     ["Content", false],
+    ["Properties", true],
     ["Relations", true],
   ]);
   await SharedReact.act(() => {

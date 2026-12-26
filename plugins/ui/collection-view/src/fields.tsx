@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import {
   type JsonValue,
+  type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiFieldHeadingProps,
@@ -42,9 +43,14 @@ export function FieldsView({
   const config = raw.fieldHeading ?? { labelField: "label" };
   const rows = raw.data.rows;
   if (!rows.length) {
+    const text = raw.empty?.title ?? t("empty");
+    if (context.hasReactComponent?.("ui.collection-message")) {
+      const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+      return <Message kind="empty" text={text} testId={emptyLabel(config)} />;
+    }
     return (
       <p data-testid={emptyLabel(config)} className="m-0 text-small text-muted">
-        {raw.empty?.title ?? t("empty")}
+        {text}
       </p>
     );
   }
