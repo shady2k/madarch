@@ -85,34 +85,38 @@ function lineToken(context: UiComponentContext, value: ReactNode, language: stri
   return <SyntaxToken kind="plain">{value}</SyntaxToken>;
 }
 
-function LineRows({
-  context,
-  lines,
-  lineNumbers,
-  language,
-}: {
+function LineNumber({ number }: { readonly number: number }): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className="ui-code-frame-number mr-3 inline-block w-8 shrink-0 select-none text-right tabular-nums text-muted"
+    >
+      {number}
+    </span>
+  );
+}
+
+type LineRowsProps = {
   readonly context: UiComponentContext;
   readonly lines: readonly NormalizedLine[];
   readonly lineNumbers: boolean;
   readonly language?: string | undefined;
-}): ReactElement {
+  readonly wrap: boolean;
+};
+
+function LineRows({ context, lines, lineNumbers, language, wrap }: LineRowsProps): ReactElement {
+  const widthClass = wrap ? "w-full min-w-0" : "w-max min-w-full";
+  const contentClass = wrap ? "min-w-0 whitespace-pre-wrap break-all pr-1" : "shrink-0 whitespace-pre pr-3";
   return (
-    <code className="block w-max min-w-full">
+    <code className={cn("block", widthClass)}>
       {lines.map((line, index) => (
         <span
           key={`${String(line.number)}-${String(index)}`}
-          className="ui-code-frame-line flex min-h-[1.4em] w-max min-w-full items-baseline"
+          className={cn("ui-code-frame-line flex min-h-[1.4em] items-baseline", widthClass)}
           data-tone={line.tone ?? "plain"}
         >
-          {lineNumbers ? (
-            <span
-              aria-hidden="true"
-              className="ui-code-frame-number mr-3 inline-block w-8 shrink-0 select-none text-right tabular-nums text-muted"
-            >
-              {line.number}
-            </span>
-          ) : null}
-          <span className="ui-code-frame-content shrink-0 whitespace-pre pr-3">
+          {lineNumbers ? <LineNumber number={line.number} /> : null}
+          <span className={cn("ui-code-frame-content", contentClass)}>
             {lineToken(context, lineValue(line), language)}
           </span>
         </span>
@@ -175,7 +179,13 @@ function frameBody(
   if (lines.length > 0)
     return (
       <pre className={BODY_CLASS}>
-        <LineRows context={context} lines={lines} lineNumbers={raw.lineNumbers ?? true} language={raw.language} />
+        <LineRows
+          context={context}
+          lines={lines}
+          lineNumbers={raw.lineNumbers ?? true}
+          language={raw.language}
+          wrap={raw.wrap === true}
+        />
       </pre>
     );
   return <div className={BODY_CLASS}>{children}</div>;
@@ -199,11 +209,12 @@ function domProps(raw: UiCodeFrameProps) {
     lineNumbers: _6,
     startLine: _7,
     copy: _8,
-    className: _9,
-    children: _10,
+    wrap: _9,
+    className: _10,
+    children: _11,
     ...rest
   } = raw;
-  void [_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10];
+  void [_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11];
   return rest;
 }
 
@@ -212,7 +223,12 @@ export default function CodeFrameComponent({ context, props }: UiReactComponentP
   const lines = normalizeLines(raw, raw.startLine ?? 1);
   const children = raw.children as ReactNode;
   return (
-    <div {...domProps(raw)} data-language={raw.language} className={frameClassName(raw)}>
+    <div
+      {...domProps(raw)}
+      data-language={raw.language}
+      data-wrap={raw.wrap ? "true" : undefined}
+      className={frameClassName(raw)}
+    >
       {frameHeader(raw, context)}
       {frameBody(raw, context, lines, children)}
     </div>

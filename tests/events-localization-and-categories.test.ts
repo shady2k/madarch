@@ -26,7 +26,7 @@ import ViewToolsPlugin from "../plugins/ui/view-tools/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import { receiptResponseLabel, outcomeLabel } from "../plugins/page/logs/src/messages.ts";
+import { receiptResponseLabel, receiptValidationIssues, outcomeLabel } from "../plugins/page/logs/src/messages.ts";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -294,4 +294,34 @@ void test("client cancellation labels are localized in EN and RU", async () => {
   } finally {
     installLocalization(prior);
   }
+});
+
+void test("event receipts surface only bounded validation issue summaries", () => {
+  const event = {
+    topic: "operation.receipt",
+    payload: {
+      response: {
+        kind: "validation",
+        issues: [
+          {
+            path: "$.requestId",
+            code: "required",
+            message: 'missing required field "requestId"',
+            fix: 'add the required field "requestId"',
+          },
+          { path: "", code: "type", message: "bad", fix: "fix" },
+          { path: "$.goal", code: "type", message: "x".repeat(500), fix: "fix it" },
+        ],
+      },
+    },
+  };
+  const issues = receiptValidationIssues(event);
+  assert.equal(issues.length, 2);
+  assert.equal(issues[0]?.path, "$.requestId");
+  assert.equal(issues[1]?.message.length, 240);
+  assert.deepEqual(receiptValidationIssues({ topic: "graph.supported", payload: event.payload }), []);
+  assert.deepEqual(
+    receiptValidationIssues({ topic: "operation.receipt", payload: { response: { kind: "denied", issues: [] } } }),
+    [],
+  );
 });

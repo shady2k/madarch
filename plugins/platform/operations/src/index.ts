@@ -176,14 +176,19 @@ const publicCode = (error: unknown) =>
   error instanceof O.PublicOperationError ? O.readOperationErrorCode(error) : undefined;
 const wasAborted = (error: unknown, signal?: AbortSignal) => signal?.aborted && hasMessage(error, A.ERR_ABORTED);
 
+function failureResponse(error: unknown, code: O.OperationErrorCode | undefined) {
+  if (!code) return { kind: "internal" } as const;
+  const issues = O.readOperationValidationIssues(error);
+  return { kind: "validation", ...(issues && { issues }) } as const;
+}
 function failure(error: unknown, began: boolean, mode: "read" | "write", signal?: AbortSignal) {
   const code = publicCode(error);
   if (hasMessage(error, A.ERR_NOT_FOUND) || code === "access_denied")
-    return { outcome: "denied", kind: "denied" } as const;
-  if (wasAborted(error, signal)) return { outcome: "aborted", kind: "aborted" } as const;
+    return { outcome: "denied", response: { kind: "denied" } } as const;
+  if (wasAborted(error, signal)) return { outcome: "aborted", response: { kind: "aborted" } } as const;
   return {
     outcome: began && mode === "write" ? "rolled_back" : "failed",
-    kind: code ? "validation" : "internal",
+    response: failureResponse(error, code),
   } as const;
 }
 function responseKind(value: unknown) {
@@ -245,8 +250,8 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     await append(ic, journal, name, e.mode, outcome, parsed, e, { kind }, settled);
     return settled;
   } catch (error) {
-    const { outcome, kind } = failure(error, began, e.mode, call.signal);
-    await append(ic, journal, name, e.mode, outcome, input, e, { kind });
+    const { outcome, response } = failure(error, began, e.mode, call.signal);
+    await append(ic, journal, name, e.mode, outcome, parsed ?? input, e, response);
     throw error;
   }
 }

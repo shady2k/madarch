@@ -5601,6 +5601,10 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   width: max-content;
 }
 
+.ui-code-frame[data-wrap="true"] .ui-code-frame-line {
+  width: 100%;
+}
+
 .ui-code-frame-line[data-tone="added"] {
   background: var(--surface-soft);
 }

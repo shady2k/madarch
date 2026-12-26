@@ -139,5 +139,6 @@ export interface UiCodeFrameProps extends UiHtmlProps {
   readonly lineNumbers?: boolean;
   readonly startLine?: number;
   readonly copy?: string | boolean;
+  readonly wrap?: boolean;
   readonly children?: unknown;
 }

@@ -65,3 +65,46 @@ export function receiptResponseLabel(event: { topic: string; payload?: unknown }
     ? responseLabels[kind as keyof typeof responseLabels]()
     : undefined;
 }
+
+export type ReceiptValidationIssue = {
+  readonly path: string;
+  readonly code: string;
+  readonly expected?: string;
+  readonly received?: string;
+  readonly message: string;
+  readonly fix: string;
+};
+const MAX_RECEIPT_ISSUES = 20;
+const MAX_RECEIPT_TEXT = 240;
+const receiptText = (value: unknown, max = MAX_RECEIPT_TEXT): string | undefined =>
+  typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
+function receiptIssue(raw: unknown): ReceiptValidationIssue | undefined {
+  const issue = record(raw);
+  if (!issue) return undefined;
+  const fields = new Map(Object.entries(issue));
+  const required = ["path", "code", "message", "fix"].map((key) => receiptText(fields.get(key)));
+  if (required.some((value) => !value)) return undefined;
+  const [path, code, message, fix] = required as [string, string, string, string];
+  const expected = receiptText(fields.get("expected"), 80);
+  const received = receiptText(fields.get("received"), 80);
+  return {
+    path,
+    code,
+    ...(expected ? { expected } : {}),
+    ...(received ? { received } : {}),
+    message,
+    fix,
+  };
+}
+export function receiptValidationIssues(event: {
+  topic: string;
+  payload?: unknown;
+}): readonly ReceiptValidationIssue[] {
+  if (event.topic !== "operation.receipt") return [];
+  const response = record(record(event.payload)?.response);
+  if (response?.kind !== "validation" || !Array.isArray(response.issues)) return [];
+  return response.issues.slice(0, MAX_RECEIPT_ISSUES).flatMap((raw) => {
+    const issue = receiptIssue(raw);
+    return issue ? [issue] : [];
+  });
+}

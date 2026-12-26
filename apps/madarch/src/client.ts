@@ -1,5 +1,10 @@
 import { runCli } from "@madarch/plugin-cli";
-import { readOperationErrorCode, PublicOperationError, type OperationDescriptor } from "@madarch/contract-operations";
+import {
+  PublicOperationError,
+  readOperationErrorCode,
+  readOperationValidationIssues,
+  type OperationDescriptor,
+} from "@madarch/contract-operations";
 import { readProfile, saveProfile, serverOrigin } from "./cli-profile.ts";
 import { runMcpApp } from "./mcp.ts";
 import { resolveServerUrl } from "./start-flow.ts";
@@ -100,7 +105,7 @@ function client(explicit?: string, adapter: Adapter = "cli") {
       );
     if (token) headers.set("authorization", `Bearer ${token}`);
     const res = await fetchApi(origin, path, { ...init, headers });
-    return checked(res);
+    return await checked(res);
   }
   const list = async () =>
     (await (await request("/api/operations?include=descriptors")).json()) as OperationDescriptor[];
@@ -128,12 +133,26 @@ export async function runClient(args: readonly string[]) {
   process.exitCode = result.exitCode;
 }
 
-async function checked(res: Response) {
+async function throwResponseError(res: Response): Promise<never> {
   if (res.status === 422) {
-    const code = readOperationErrorCode(await res.json().catch(() => undefined));
-    if (code) throw new PublicOperationError(code);
+    const body: unknown = await res.json().catch(() => undefined);
+    const code = readOperationErrorCode(body);
+    const issues = code === "validation" ? readOperationValidationIssues(body) : undefined;
+    if (code) throw new PublicOperationError(code, undefined, issues);
   }
+  if (res.status !== 404) {
+    const body: unknown = await res.json().catch(() => null);
+    const issues = readOperationValidationIssues(body);
+    if (issues?.length) {
+      const summaries = [...new Set(issues.map((issue) => issue.message))].join("; ");
+      throw Object.assign(new Error(`Invalid input: ${summaries}`), { issues });
+    }
+  }
+  throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
+}
+
+async function checked(res: Response) {
   if (res.status === 401) throw new Error("Connection required. Run madarch connect.");
-  if (!res.ok) throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
+  if (!res.ok) await throwResponseError(res);
   return res;
 }

@@ -1,8 +1,17 @@
 import { mcp } from "@madarch/contract-mcp";
+import { readOperationValidationIssues } from "@madarch/contract-operations";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { invokeTool, listTools } from "./tools.ts";
+
+function failureText(error: unknown): string {
+  const issues = readOperationValidationIssues(error);
+  if (!issues?.length) return "Operation unavailable. Check the input and pairing.";
+  const summaries = [...new Set(issues.map((issue) => issue.message))].join("; ");
+  const details = issues.map((issue) => `${issue.path} (${issue.code}): ${issue.message}; ${issue.fix}`);
+  return [`Invalid input: ${summaries}`, ...details].join("\n");
+}
 
 function createServer(ops: Parameters<typeof listTools>[0], withSpan?: PluginContext["withSpan"]): McpServer {
   const server = new McpServer({ name: "madarch-mcp", version: "0.1.0" }, { capabilities: { tools: {} } });
@@ -19,9 +28,9 @@ function createServer(ops: Parameters<typeof listTools>[0], withSpan?: PluginCon
         content: [{ type: "text", text: JSON.stringify(output ?? null) }],
         ...(structuredContent ? { structuredContent } : {}),
       };
-    } catch {
+    } catch (error) {
       return {
-        content: [{ type: "text", text: "Operation unavailable. Check the input and pairing." }],
+        content: [{ type: "text", text: failureText(error) }],
         isError: true,
       };
     }

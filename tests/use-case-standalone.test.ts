@@ -31,7 +31,19 @@ async function createAndClear(origin: string) {
   const cleared = await get();
   assert.equal(cleared.steps, null);
   const invalid = await invoke("update", { id, requestId: "invalid", patch: { steps, unexpected: true } });
-  assert.deepEqual(invalid, { status: 1, output: { error: "Operation failed. Check the input and current access." } });
+  assert.equal(invalid.status, 1);
+  const failure = invalid.output as {
+    error: string;
+    code: string;
+    issues: { path: string; code: string; fix: string }[];
+  };
+  assert.equal(failure.code, "validation");
+  assert.match(failure.error, /^Invalid input: unknown field/);
+  assert.doesNotMatch(failure.error, /unexpected/);
+  assert.ok(
+    failure.issues.some((issue) => issue.path === "$.patch.unexpected" && issue.code === "additionalProperties"),
+  );
+  assert.ok(failure.issues.every((issue) => issue.fix.trim().length > 0));
   assert.deepEqual(await get(), cleared);
 }
 

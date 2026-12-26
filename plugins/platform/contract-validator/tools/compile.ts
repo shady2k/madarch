@@ -5,7 +5,7 @@ import { assertClosedSchema } from "./schema-profile.ts";
 import { shareDefinitions } from "./shared-definitions.ts";
 
 const AJV_OPTIONS = {
-  allErrors: false,
+  allErrors: true,
   strict: true,
   allowUnionTypes: false,
   coerceTypes: false as const,
