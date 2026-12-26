@@ -316,15 +316,21 @@ function MobileRowTop(
   p: MobileRowProps & {
     readonly primary: string;
     readonly showInspect: boolean;
+    readonly statusColumn?: string | undefined;
     readonly controls?: UiCollectionRowControls | undefined;
   },
 ): ReactElement {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3">
+    <div className={cn("flex min-w-0 justify-between gap-3", p.statusColumn ? "items-start" : "items-center")}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {p.controls?.toggle ? <RowSwitch context={p.context} toggle={p.controls.toggle} /> : null}
         <MobileTitle {...p} primary={p.primary} controls={p.controls} />
       </div>
+      {p.statusColumn ? (
+        <div className="shrink-0">
+          <MobileMetaCell {...p} column={p.statusColumn} />
+        </div>
+      ) : null}
       {p.showInspect ? <MobileInspectBtn {...p} column={p.primary} /> : null}
     </div>
   );
@@ -406,11 +412,17 @@ function MobileBodyContent(
   const split = splitMobileColumns(p, p.secondary);
   const subtitle = p.controls?.subtitle;
   if (!split) {
+    const statusColumn = p.secondary.find((col) => {
+      if (!p.presentation.badgeColumns.has(col.toLowerCase())) return false;
+      const value = text(p.row[col]);
+      return value.length > 0 && value !== "—";
+    });
+    const metaColumns = statusColumn ? p.secondary.filter((col) => col !== statusColumn) : p.secondary;
     return (
       <>
-        <MobileRowTop {...p} />
+        <MobileRowTop {...p} statusColumn={statusColumn} />
         <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-        <MobileRowMeta {...p} secondary={p.secondary} />
+        <MobileRowMeta {...p} secondary={metaColumns} />
       </>
     );
   }

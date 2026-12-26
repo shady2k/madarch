@@ -84,7 +84,8 @@ function viewDescription(p: {
   readonly columns: readonly string[];
 }): UiViewDescriptionProps | undefined {
   const activeView = p.raw.views.find((view) => view.ref.id === p.raw.active?.id);
-  if (!hasActiveViewSettings(p.settings) || (!p.raw.active && !activeView)) return undefined;
+  if (!p.raw.active && !activeView) return undefined;
+  if (!hasActiveViewSettings(p.settings) && activeView?.isDefault !== true) return undefined;
   return {
     ...(activeView?.title ? { title: activeView.title } : {}),
     settings: p.settings,
