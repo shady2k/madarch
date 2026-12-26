@@ -5580,7 +5580,8 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 .ui-code-frame-line {
   display: flex;
-  min-width: 0;
+  min-width: 100%;
+  width: max-content;
 }
 
 .ui-code-frame-line[data-tone="added"] {
@@ -5619,6 +5620,22 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-trace-swatch {
   width: 0.5rem;
   height: 0.5rem;
+}
+.ui-trace-track > [data-role="child"][data-layer="1"],
+.ui-trace-swatch[data-role="child"][data-layer="1"] {
+  background: var(--facet-arch);
+}
+.ui-trace-track > [data-role="child"][data-layer="2"],
+.ui-trace-swatch[data-role="child"][data-layer="2"] {
+  background: var(--facet-code);
+}
+.ui-trace-track > [data-role="child"][data-layer="3"],
+.ui-trace-swatch[data-role="child"][data-layer="3"] {
+  background: var(--facet-proc);
+}
+.ui-trace-track > [data-role="child"][data-layer="4"],
+.ui-trace-swatch[data-role="child"][data-layer="4"] {
+  background: var(--facet-key);
 }
 :is(.ui-trace-track > span, .ui-trace-swatch)[data-role="root"] {
   background: var(--text);
