@@ -154,6 +154,8 @@ function content(element: Element): string {
 function assertConsentHeader(dialog: Element) {
   assert.equal(dialog.querySelector('[data-slot="dialog-header"]'), null);
   assert.equal(content(query(dialog, '[data-testid="pairing-consent-channel"]')), "CLI");
+  assert.equal(query(dialog, '[data-testid="pairing-consent-channel"]').getAttribute("data-variant"), "code");
+  assert.equal(query(dialog, '[data-testid="pairing-consent-timer"]').getAttribute("data-variant"), "attention");
   assert.equal(content(query(dialog, '[data-testid="pairing-consent-code"]')), "ABCD-2345");
   assert.match(content(query(dialog, '[data-testid="pairing-time-left"]')), /^Осталось 5:00$/);
   assert.equal(content(query(dialog, "h1")), "Запрос доступа");
@@ -228,4 +230,11 @@ test("pairing modal reject sends the pairing code", async () => {
   } finally {
     await view.dispose();
   }
+});
+test("pairing modal names full access instead of listing every type", async () => {
+  const view = await mountLive();
+  await view.open({ ...REQUEST, types: ["*"] });
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="pairing-summary"] > div')];
+  assert.equal(content(query(rowAt(rows, 4), "dd")), "Все доступные");
+  await view.dispose();
 });

@@ -277,7 +277,7 @@ function ConsentBadges({ context, channel, code, remaining, onClose }: ConsentBa
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Badge variant="solid" data-testid="pairing-consent-channel">
+      <Badge variant="code" data-testid="pairing-consent-channel">
         {channel === "cli" ? t("pairing-channel-cli") : t("pairing-channel-mcp")}
       </Badge>
       <Badge variant="neutral" data-testid="pairing-consent-code">
@@ -285,7 +285,7 @@ function ConsentBadges({ context, channel, code, remaining, onClose }: ConsentBa
           {code}
         </code>
       </Badge>
-      <Badge variant="outline" data-testid="pairing-consent-timer">
+      <Badge variant="attention" data-testid="pairing-consent-timer">
         <span data-testid="pairing-time-left">{t("pairing-time-left", { time: remaining })}</span>
       </Badge>
       <Button
@@ -346,11 +346,18 @@ function ConsentButtons({
   const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Actions className="!flex-row !justify-end">
-      <Button type="submit" disabled={flow.busy} size="field">
+    <Actions className="!flex-row !justify-start max-[560px]:!flex-col max-[560px]:!items-start">
+      <Button type="submit" disabled={flow.busy} size="field" className="max-[560px]:!w-auto">
         {flow.busy ? t("pairing-busy") : t("pairing-approve")}
       </Button>
-      <Button type="button" variant="outline" disabled={flow.busy} size="field" onClick={onReject}>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={flow.busy}
+        size="field"
+        className="max-[560px]:!w-auto"
+        onClick={onReject}
+      >
         {t("pairing-reject")}
       </Button>
     </Actions>
@@ -375,10 +382,19 @@ function actionBadges(context: UiComponentContext, actions: readonly string[]) {
     </div>
   );
 }
+function typesSummary(context: UiComponentContext, flow: PairingFlow): string {
+  const available = operationTypes(context);
+  const types = flow.types.length ? flow.types : available;
+  if (!types.length) return "—";
+  const unique = new Set(types);
+  const all =
+    types.includes("*") ||
+    (available.length > 0 && unique.size === available.length && available.every((kind) => unique.has(kind)));
+  return all ? t("pairing-summary-all-types") : types.join(", ");
+}
 function summaryRows(context: UiComponentContext, channel: PairingChannel, flow: PairingFlow, workspaceName: string) {
   const origin = originOf();
   const actions = flow.actions.length ? flow.actions : ["read", "create", "update", "delete"];
-  const types = flow.types.length ? flow.types : operationTypes(context);
   const codeClass = "font-mono text-code text-ink";
   const rows: readonly UiDefinitionListItem[] = [
     { id: "workspace", label: t("pairing-summary-workspace"), value: workspaceName || "—" },
@@ -389,7 +405,7 @@ function summaryRows(context: UiComponentContext, channel: PairingChannel, flow:
     },
     { id: "source", label: t("pairing-summary-source"), value: <code className={codeClass}>{origin || "—"}</code> },
     { id: "actions", label: t("pairing-summary-actions"), value: actionBadges(context, actions) },
-    { id: "types", label: t("pairing-summary-types"), value: types.length ? types.join(", ") : "—" },
+    { id: "types", label: t("pairing-summary-types"), value: typesSummary(context, flow) },
     { id: "expires", label: t("pairing-summary-expires"), value: t("pairing-validity") },
   ];
   return rows;
@@ -401,7 +417,7 @@ function ConsentSummary(props: ConsentSummaryProps): ReactElement {
     <List
       variant="rows"
       items={rows}
-      className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] px-4"
+      className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] px-4 max-[560px]:[&_div]:grid-cols-1"
       data-testid="pairing-summary"
     />
   );
