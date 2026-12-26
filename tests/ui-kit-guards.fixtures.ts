@@ -33,6 +33,10 @@ function uiRules(files: Record<string, string>): string[] {
 const PAGE_MOUNTS = [
   'const ids = { table: "ui.table" };',
   "context.component(ids.table);",
+  'const keyed = { table: "ui.log-viewer" };',
+  'context.component(keyed["table"]);',
+  'const list = ["ui.table"];',
+  "context.component(list[0]);",
   "function mount(ctx: { component: (id: string) => unknown }, id: string) { ctx.component(id); }",
   'mount(context, "ui.log-viewer");',
   'const pick = () => "ui.table";',
@@ -42,12 +46,12 @@ const PAGE_MOUNTS = [
 
 function runCollectionFixtures(): number {
   const rules = uiRules({ [PAGE]: PAGE_MOUNTS }).filter((rule) => rule === COLLECTION);
-  assert.equal(rules.length, 4);
+  assert.equal(rules.length, 6);
   const imported = uiRules({
-    "plugins/page/home/src/ids.ts": 'export const ID = "ui.table";',
-    [PAGE]: 'import { ID } from "./ids.ts"; context.component(ID);',
+    "plugins/page/home/src/ids.ts": 'export const ID = "ui.table"; export const LIST = ["ui.log-viewer"];',
+    [PAGE]: 'import { ID, LIST } from "./ids.ts"; context.component(ID); context.component(LIST[0]);',
   }).filter((rule) => rule === COLLECTION);
-  assert.equal(imported.length, 1);
+  assert.equal(imported.length, 2);
   assert.deepEqual(uiRules({ [PAGE]: 'context.component("ui.collection-view");' }), []);
   return 3;
 }
@@ -57,6 +61,8 @@ function runGridFixtures(): number {
   assert.deepEqual(uiRules({ [UI]: grid }), [TABLE_GRID]);
   assert.deepEqual(uiRules({ "plugins/ui/table/src/browser.tsx": grid }), []);
   assert.deepEqual(uiRules({ [PAGE]: '<div className="grid grid-cols-[1fr_1fr_1fr]" />;' }), [TABLE_GRID]);
+  assert.deepEqual(uiRules({ [UI]: '<div className="grid grid-cols-[repeat(6,minmax(0,1fr))]" />;' }), [TABLE_GRID]);
+  assert.deepEqual(uiRules({ [UI]: '<div className="grid grid-cols-[repeat(2,minmax(0,1fr))]" />;' }), []);
   const cards =
     '<div className="grid grid-cols-2">{items.map((item) => <div key={item} className="rounded border bg-panel">{item}</div>)}</div>;';
   assert.deepEqual(uiRules({ [UI]: cards }), [CARD_GRID]);
@@ -67,7 +73,7 @@ function runGridFixtures(): number {
     }),
     [],
   );
-  return 5;
+  return 7;
 }
 
 function runFrozenFixture(): number {
@@ -103,6 +109,15 @@ function runLocaleFixtures(): number {
   return 2;
 }
 
+function runInvalidConfigFixtures(): number {
+  const grid = '<div className="grid grid-cols-[1fr_1fr_1fr]" />;';
+  assert.throws(() => uiRules({ "gates/ui-kit-grid-allowlist.json": "{", [UI]: grid }));
+  assert.throws(() => uiRules({ "docs/doop-ui-kit-map.json": "{", [UI]: grid }));
+  return 2;
+}
+
 export function runUiKitGuardsFixtures(): number {
-  return runCollectionFixtures() + runGridFixtures() + runFrozenFixture() + runLocaleFixtures();
+  return (
+    runCollectionFixtures() + runGridFixtures() + runFrozenFixture() + runLocaleFixtures() + runInvalidConfigFixtures()
+  );
 }

@@ -92,15 +92,66 @@ function identifierStrings(node: ts.Identifier, checker: ts.TypeChecker, seen: S
   return [];
 }
 
-function elementAccessStrings(node: ts.ElementAccessExpression, checker: ts.TypeChecker, seen: Set<ts.Node>): string[] {
-  if (!ts.isStringLiteralLike(node.argumentExpression)) return [];
-  const key = node.argumentExpression.text;
-  const object = unwrapNode(node.expression);
-  if (!ts.isObjectLiteralExpression(object)) return [];
+function declaredContainer(
+  node: ts.Identifier,
+  checker: ts.TypeChecker,
+  seen: Set<ts.Node>,
+): ts.ObjectLiteralExpression | ts.ArrayLiteralExpression | undefined {
+  const declaration = symbolDeclaration(node, checker);
+  if (!declaration) return undefined;
+  if (!ts.isVariableDeclaration(declaration)) return undefined;
+  if (!declaration.initializer) return undefined;
+  return containerExpression(declaration.initializer, checker, seen);
+}
+
+function containerExpression(
+  expr: ts.Expression,
+  checker: ts.TypeChecker,
+  seen = new Set<ts.Node>(),
+): ts.ObjectLiteralExpression | ts.ArrayLiteralExpression | undefined {
+  const node = unwrapNode(expr);
+  if (ts.isObjectLiteralExpression(node)) return node;
+  if (ts.isArrayLiteralExpression(node)) return node;
+  if (!ts.isIdentifier(node)) return undefined;
+  if (seen.has(node)) return undefined;
+  seen.add(node);
+  return declaredContainer(node, checker, seen);
+}
+
+function objectElementStrings(
+  object: ts.ObjectLiteralExpression,
+  key: string,
+  checker: ts.TypeChecker,
+  seen: Set<ts.Node>,
+): string[] {
   const property = object.properties.find(
     (item): item is ts.PropertyAssignment => ts.isPropertyAssignment(item) && propertyName(item.name) === key,
   );
   return property ? resolveComponentStrings(property.initializer, checker, seen) : [];
+}
+
+function arrayElementStrings(
+  array: ts.ArrayLiteralExpression,
+  index: number,
+  checker: ts.TypeChecker,
+  seen: Set<ts.Node>,
+): string[] {
+  const element = array.elements[index];
+  if (!element) return [];
+  if (ts.isSpreadElement(element) || ts.isOmittedExpression(element)) return [];
+  return resolveComponentStrings(element, checker, seen);
+}
+
+function elementAccessStrings(node: ts.ElementAccessExpression, checker: ts.TypeChecker, seen: Set<ts.Node>): string[] {
+  const container = containerExpression(node.expression, checker);
+  if (!container) return [];
+  if (ts.isArrayLiteralExpression(container)) {
+    if (!ts.isNumericLiteral(node.argumentExpression)) return [];
+    const index = Number(node.argumentExpression.text);
+    return Number.isInteger(index) ? arrayElementStrings(container, index, checker, seen) : [];
+  }
+  if (!ts.isStringLiteralLike(node.argumentExpression)) return [];
+  return objectElementStrings(container, node.argumentExpression.text, checker, seen);
 }
 
 function callStrings(node: ts.CallExpression, checker: ts.TypeChecker, seen: Set<ts.Node>): string[] {

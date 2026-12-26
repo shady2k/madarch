@@ -2,6 +2,7 @@ import path from "node:path";
 import ts from "typescript";
 import { add, lineOf, readJson, warn, type Violation } from "./scan.ts";
 import { CARD_TAGS, cardClasses, jsxClasses } from "./ui-kit-classes.ts";
+import { arbitraryTracks, isGridContainer } from "./ui-kit-grid.ts";
 
 const ATOMIC_UI = /^plugins\/ui\/(?:table|collection-view|card|log-viewer|definition-list)\//;
 const UI_FILE = /^plugins\/ui\/[^/]+\//;
@@ -18,61 +19,33 @@ export function loadCompositeEnv(root: string): CompositeEnv {
   return { allowlist: loadAllowlist(root), frozen: loadFrozen(root) };
 }
 
-function loadAllowlist(root: string): Set<string> {
+function readOptionalJson(file: string): Record<string, unknown> | undefined {
   try {
-    const raw = readJson(path.join(root, "gates/ui-kit-grid-allowlist.json"));
-    return new Set(
-      Object.entries(raw)
-        .filter(([, reason]) => typeof reason === "string" && reason.trim() !== "")
-        .map(([file]) => file),
-    );
-  } catch {
-    return new Set();
+    return readJson(file);
+  } catch (error) {
+    if ((error as { code?: string }).code === "ENOENT") return undefined;
+    throw error;
   }
+}
+
+function loadAllowlist(root: string): Set<string> {
+  const raw = readOptionalJson(path.join(root, "gates/ui-kit-grid-allowlist.json"));
+  if (!raw) return new Set();
+  return new Set(
+    Object.entries(raw)
+      .filter(([, reason]) => typeof reason === "string" && reason.trim() !== "")
+      .map(([file]) => file),
+  );
 }
 
 function loadFrozen(root: string): string[] {
-  try {
-    const map = readJson(path.join(root, "docs/doop-ui-kit-map.json"));
-    const plugins = Array.isArray(map.plugins) ? map.plugins : [];
-    return plugins
-      .filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null)
-      .filter((entry) => entry.status === "blocked_doop_regression" && typeof entry.directory === "string")
-      .map((entry) => `plugins/ui/${String(entry.directory)}/`);
-  } catch {
-    return [];
-  }
-}
-
-function countTracks(value: string): number {
-  let tracks = 1;
-  let depth = 0;
-  for (const char of value) {
-    if ("([{".includes(char)) depth += 1;
-    else if (")]}".includes(char)) depth -= 1;
-    else if (char === "_" && depth === 0) tracks += 1;
-  }
-  return tracks;
-}
-
-function arbitraryTracks(classes: readonly string[]): number[] {
-  const counts: number[] = [];
-  for (const token of classes) {
-    const match = /(?:^|:)grid-cols-\[([^\]]+)\]/.exec(token);
-    if (match?.[1]) counts.push(countTracks(match[1]));
-  }
-  return counts;
-}
-
-function isGridContainer(classes: readonly string[]): boolean {
-  const grid = classes.some((token) => token === "grid" || token.endsWith(":grid"));
-  if (!grid) return false;
-  return classes.some((token) => {
-    const fixed = /(?:^|:)grid-cols-(\d+)$/.exec(token);
-    if (fixed) return Number(fixed[1]) >= 2;
-    const arbitrary = /(?:^|:)grid-cols-\[([^\]]+)\]/.exec(token);
-    return arbitrary?.[1] !== undefined && countTracks(arbitrary[1]) >= 2;
-  });
+  const map = readOptionalJson(path.join(root, "docs/doop-ui-kit-map.json"));
+  if (!map) return [];
+  const plugins = Array.isArray(map.plugins) ? map.plugins : [];
+  return plugins
+    .filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null)
+    .filter((entry) => entry.status === "blocked_doop_regression" && typeof entry.directory === "string")
+    .map((entry) => `plugins/ui/${String(entry.directory)}/`);
 }
 
 function cardElementIn(node: ts.Node, checker: ts.TypeChecker): ts.JsxOpeningLikeElement | undefined {
