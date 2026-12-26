@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useId, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import {
   cn,
   type UiButtonProps,
@@ -28,6 +28,7 @@ function Toggle({
   descriptionId,
   details,
   switchRef,
+  placement,
   onClick,
 }: {
   readonly Button: UiComponentType<UiButtonProps>;
@@ -35,6 +36,7 @@ function Toggle({
   readonly descriptionId: string | undefined;
   readonly details: SwitchDetails;
   readonly switchRef: RefObject<HTMLButtonElement | null>;
+  readonly placement?: string | undefined;
   readonly onClick: () => void;
 }): ReactElement {
   return (
@@ -48,7 +50,7 @@ function Toggle({
       aria-busy={details.pending}
       disabled={details.disabled}
       {...(descriptionId ? { "aria-describedby": descriptionId } : {})}
-      className="h-8! w-11! shrink-0 justify-self-end"
+      className={cn("h-8! w-11! shrink-0 justify-self-end", placement)}
       onClick={onClick}
     >
       <SwitchThumb enabled={details.enabled} />
@@ -112,6 +114,57 @@ function Confirmation({
   );
 }
 
+function RowPanel({
+  rowLayout,
+  children,
+}: {
+  readonly rowLayout: boolean;
+  readonly children: ReactNode;
+}): ReactElement {
+  return rowLayout ? <div className="col-span-full min-w-0">{children}</div> : <>{children}</>;
+}
+
+function SwitchPanels({
+  context,
+  Button,
+  props,
+  details,
+  request,
+  descriptionId,
+  rowLayout,
+}: {
+  readonly context: UiReactComponentProps["context"];
+  readonly Button: UiComponentType<UiButtonProps>;
+  readonly props: UiPluginSwitchProps;
+  readonly details: SwitchDetails;
+  readonly request: ReturnType<typeof useRequest>;
+  readonly descriptionId: string;
+  readonly rowLayout: boolean;
+}): ReactElement | null {
+  if (!request.showDetails && !request.confirm) return null;
+  return (
+    <>
+      {request.showDetails ? (
+        <RowPanel rowLayout={rowLayout}>
+          <Details
+            id={descriptionId}
+            state={props.state}
+            details={details}
+            showRetained={request.confirm}
+            context={context}
+            label={props.label}
+          />
+        </RowPanel>
+      ) : null}
+      {request.confirm ? (
+        <RowPanel rowLayout={rowLayout}>
+          <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} />
+        </RowPanel>
+      ) : null}
+    </>
+  );
+}
+
 function SwitchControl({
   context,
   props,
@@ -123,27 +176,32 @@ function SwitchControl({
   const details = readState(props);
   const request = useRequest(details, props.onChange);
   const descriptionId = useId();
+  const rowLayout = props.layout === "row";
   return (
-    <div className="grid min-w-0 justify-items-start gap-1.5" data-state={props.state.status}>
+    <div
+      className={rowLayout ? "contents" : "grid min-w-0 justify-items-start gap-1.5"}
+      data-state={props.state.status}
+    >
       <Toggle
         Button={Button}
         label={props.label}
         descriptionId={request.showDetails ? descriptionId : undefined}
         details={details}
         switchRef={request.switchRef}
+        placement={
+          rowLayout ? "col-start-2 row-start-1 self-start md:col-start-5 md:row-start-1 md:self-center" : undefined
+        }
         onClick={request.toggle}
       />
-      {request.showDetails ? (
-        <Details
-          id={descriptionId}
-          state={props.state}
-          details={details}
-          showRetained={request.confirm}
-          context={context}
-          label={props.label}
-        />
-      ) : null}
-      {request.confirm ? <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} /> : null}
+      <SwitchPanels
+        context={context}
+        Button={Button}
+        props={props}
+        details={details}
+        request={request}
+        descriptionId={descriptionId}
+        rowLayout={rowLayout}
+      />
     </div>
   );
 }

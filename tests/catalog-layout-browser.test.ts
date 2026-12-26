@@ -339,6 +339,57 @@ async function verifyServiceFilter(page: CdpPage): Promise<void> {
   await page.waitFor(`Boolean(${select(rowSelector("requirement"))})`);
 }
 
+type PluginRowDetailsLayout = {
+  detailsWidth: number;
+  confirmationWidth: number;
+  detailsBelowToggle: boolean;
+  confirmationBelowDetails: boolean;
+  buttonsOverlap: boolean;
+  buttons: number;
+};
+
+async function measurePluginRowDetails(page: CdpPage, rowExpr: string, width: number): Promise<PluginRowDetailsLayout> {
+  await page.setViewport(width, 900);
+  return page.evalJs<PluginRowDetailsLayout>(`(() => {
+    const row = ${rowExpr};
+    const toggle = row.querySelector('[role="switch"]');
+    const describedBy = toggle?.getAttribute("aria-describedby");
+    const details = describedBy ? document.getElementById(describedBy) : null;
+    const buttons = [...row.querySelectorAll("button")].filter((el) =>
+      ["Disable", "Cancel"].includes(el.textContent?.trim() ?? ""),
+    );
+    const confirmation = buttons[0]?.closest(".flex-wrap");
+    if (!toggle || !details || !confirmation) throw new Error("plugin switch details are missing");
+    const box = (el) => el.getBoundingClientRect();
+    const t = box(toggle);
+    const d = box(details);
+    const c = box(confirmation);
+    const boxes = buttons.map(box);
+    const overlap = (a, b) =>
+      a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    return {
+      detailsWidth: Math.round(d.width),
+      confirmationWidth: Math.round(c.width),
+      detailsBelowToggle: d.top >= t.bottom - 1,
+      confirmationBelowDetails: c.top >= d.bottom - 1,
+      buttonsOverlap: boxes.some((a, i) => boxes.slice(i + 1).some((b) => overlap(a, b))),
+      buttons: boxes.length,
+    };
+  })()`);
+}
+
+function assertPluginRowDetails(layout: PluginRowDetailsLayout, width: number): void {
+  assert.ok(layout.detailsWidth >= 200, `${String(width)}px: plugin details width ${String(layout.detailsWidth)}px`);
+  assert.ok(
+    layout.confirmationWidth >= 200,
+    `${String(width)}px: plugin confirmation width ${String(layout.confirmationWidth)}px`,
+  );
+  assert.equal(layout.detailsBelowToggle, true, `${String(width)}px: plugin details sit below the toggle`);
+  assert.equal(layout.confirmationBelowDetails, true, `${String(width)}px: confirmation sits below details`);
+  assert.equal(layout.buttons, 2, `${String(width)}px: confirmation buttons`);
+  assert.equal(layout.buttonsOverlap, false, `${String(width)}px: confirmation buttons overlap`);
+}
+
 async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
   const row = rowSelector("requirement");
   const control = select(`${row} [role="switch"]`);
@@ -355,6 +406,10 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
   await page.waitFor(`Boolean(${button("Cancel")})`);
   assert.match(await page.evalJs<string>(`${select(row)}.textContent`), /records and relationships are kept/);
   await assertRetentionNotes(page, 1);
+  for (const width of [1280, 1440]) {
+    assertPluginRowDetails(await measurePluginRowDetails(page, select(row), width), width);
+  }
+  await page.setViewport(1179, 900);
   await clickCenter(page, button("Cancel"));
   assert.equal(await page.evalJs(`${control}.getAttribute("aria-checked")`), "true");
   await assertRetentionNotes(page, 0);
@@ -362,6 +417,14 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
   await clickCenter(page, button("Disable"));
   await page.waitFor(`!${select(row)}`);
   await assert.rejects(() => server.invoke("requirement.list", {}));
+  await reenableRequirement(page, server, control);
+}
+
+async function reenableRequirement(
+  page: CdpPage,
+  server: Awaited<ReturnType<typeof startMemoryWebServer>>,
+  control: string,
+): Promise<void> {
   await page.waitFor(`Boolean(document.querySelector(".cat-page input[type=search]"))`);
   await page.evalJs(`(() => {
     const input = document.querySelector(".cat-page input[type=search]");

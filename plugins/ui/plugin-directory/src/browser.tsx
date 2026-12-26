@@ -133,6 +133,7 @@ function RowSwitch({ context, item, onChange }: RowProps): ReactElement | null {
   return (
     <Switch
       state={item.state}
+      layout="row"
       {...(item.dependenciesToEnable ? { dependenciesToEnable: item.dependenciesToEnable } : {})}
       {...(item.dependents ? { dependents: item.dependents } : {})}
       {...(item.retainsRecords ? { retainsRecords: item.retainsRecords } : {})}

@@ -29,10 +29,16 @@ export const directoryContext: UiComponentContext = {
   renderBlock: () => document.createElement("div"),
   renderComponent: () => Promise.resolve(document.createElement("div")),
   component: lookup,
+  hasReactComponent: (id) => id === "ui.component-inspector",
 };
 
+const dependency = { id: "source", label: "Sample source" };
+const dependents = [
+  { id: "diagram", label: "Diagram" },
+  { id: "list", label: "List" },
+];
+
 export function groups(typeState: UiPluginSwitchState): UiPluginDirectoryProps["groups"] {
-  const dependency = { id: "source", label: "Sample source" };
   return [
     {
       id: "example",
@@ -56,13 +62,13 @@ export function groups(typeState: UiPluginSwitchState): UiPluginDirectoryProps["
           id: "blocked",
           label: "Blocked plugin",
           state: { status: "enabled" },
-          dependents: { mode: "blocking", plugins: [dependency] },
+          dependents: { mode: "blocking", plugins: dependents },
         },
         {
           id: "warning",
           label: "Warning plugin",
           state: { status: "enabled" },
-          dependents: { mode: "warning", plugins: [dependency] },
+          dependents: { mode: "warning", plugins: dependents },
         },
       ],
     },
