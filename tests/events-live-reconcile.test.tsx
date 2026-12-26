@@ -151,3 +151,45 @@ test("load more and live refresh keep loaded pages and cursor", async () => {
   });
   assert.deepEqual(seqs(h.feed().state.items), ["12", "11", "10", "9", "8", "7", "6", "5"]);
 });
+
+test("paused single events advance the reconciled boundary past buffered pages", async () => {
+  const h = await mountFeed([10, 9, 8, 7, 6, 5].map(row));
+  act(() => {
+    h.feed().live.setMode("paused");
+  });
+  h.rows.unshift(...[15, 14, 13, 12, 11].map(row));
+  await h.emit();
+  assert.equal(h.feed().live.pending, 5);
+  assert.equal(h.calls.length, 4);
+  h.rows.unshift(row(16));
+  await h.emit();
+  assert.equal(h.feed().live.pending, 6);
+  assert.equal(h.calls.length, 5);
+  assert.equal(h.calls.at(-1)?.cursor, undefined);
+  h.rows.unshift(row(17));
+  await h.emit();
+  assert.equal(h.feed().live.pending, 7);
+  assert.equal(h.calls.length, 6);
+  assert.equal(h.calls.at(-1)?.cursor, undefined);
+  assert.deepEqual(seqs(h.feed().state.items), ["10", "9"]);
+});
+
+test("filter change resets the reconciled boundary", async () => {
+  const h = await mountFeed([10, 9, 8, 7, 6, 5].map(row));
+  act(() => {
+    h.feed().live.setMode("paused");
+  });
+  h.rows.unshift(row(20));
+  await act(async () => {
+    h.feed().setFilters({ category: "changes", entityType: "task" });
+    await tick();
+  });
+  assert.deepEqual(seqs(h.feed().state.items), ["20", "10"]);
+  assert.equal(h.feed().live.pending, 0);
+  const before = h.calls.length;
+  h.rows.unshift(row(21));
+  await h.emit();
+  assert.equal(h.calls.length, before + 1);
+  assert.equal(h.calls.at(-1)?.cursor, undefined);
+  assert.equal(h.feed().live.pending, 1);
+});

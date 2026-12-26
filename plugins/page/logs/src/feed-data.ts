@@ -122,6 +122,15 @@ const canLoadMore = (cursor: string | undefined, busy: boolean) => !cursor || !b
 const isCurrent = (current: number, id: number, signal: AbortSignal) => current === id && !signal.aborted;
 
 type FeedQuery = Readonly<{ op: string; limit: number; query: string; filters: EventFilters }>;
+type FeedBoundary = { q: FeedQuery; newest: bigint | undefined };
+const readBoundary = (ref: { current: FeedBoundary }, q: FeedQuery): FeedBoundary => {
+  if (ref.current.q !== q) ref.current = { q, newest: undefined };
+  return ref.current;
+};
+const updateBoundary = (ref: { current: FeedBoundary }, q: FeedQuery, seen: bigint | undefined) => {
+  if (seen === undefined || ref.current.q !== q) return;
+  if (ref.current.newest === undefined || seen > ref.current.newest) ref.current.newest = seen;
+};
 type FeedRefs = {
   reqId: number;
   ctrl: AbortController | null;
@@ -217,7 +226,7 @@ function useFeedCommit() {
     stateRef.current = next;
     setState(next);
   }, []);
-  return { state, stateRef, mutate: commit };
+  return { state, mutate: commit };
 }
 
 function useFeedLoad(
@@ -227,6 +236,7 @@ function useFeedLoad(
   namesRef: { current: Names },
   refs: { current: FeedRefs },
   commit: FeedCommit,
+  boundaryRef: { current: FeedBoundary },
 ) {
   return useCallback(
     async (cursor?: string) => {
@@ -234,11 +244,14 @@ function useFeedLoad(
       commit((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
       await runFeedPages(ctx, q, namesRef, refs.current, cursor, async (fetchPage) => {
         const page = await fetchPage(cursor);
-        if (page) commit((p) => updateState(p, page.raw, cursor));
+        if (page) {
+          commit((p) => updateState(p, page.raw, cursor));
+          if (!cursor) readBoundary(boundaryRef, q).newest = newestSeq(asRows(page.raw));
+        }
         return page;
       });
     },
-    [commit, ctx, enabled, namesRef, q, refs],
+    [boundaryRef, commit, ctx, enabled, namesRef, q, refs],
   );
 }
 
@@ -248,7 +261,7 @@ function useFeedRefresh(
   q: FeedQuery,
   namesRef: { current: Names },
   refs: { current: FeedRefs },
-  stateRef: { current: FeedState },
+  boundaryRef: { current: FeedBoundary },
 ) {
   return useCallback(async () => {
     if (!enabled) return null;
@@ -256,12 +269,14 @@ function useFeedRefresh(
     const generation = refsNow.generation;
     await waitIdle(refsNow);
     if (!refsNow.active || refsNow.generation !== generation) return null;
-    const boundary = newestSeq(stateRef.current.items);
+    const boundary = readBoundary(boundaryRef, q).newest;
     const result = await runFeedPages(ctx, q, namesRef, refsNow, undefined, (fetchPage) =>
       collectRefreshPages(fetchPage, boundary),
     );
-    return result ? result.raw : null;
-  }, [ctx, enabled, namesRef, q, refs, stateRef]);
+    if (!result) return null;
+    updateBoundary(boundaryRef, q, newestSeq(asRows(result.raw)));
+    return result.raw;
+  }, [boundaryRef, ctx, enabled, namesRef, q, refs]);
 }
 
 function useFeedMutations(commit: FeedCommit) {
@@ -287,11 +302,12 @@ function useFeedRequest(
   namesRef: { current: Names },
   { query, filters }: { query: string; filters: EventFilters },
 ) {
-  const { state, stateRef, mutate } = useFeedCommit();
+  const { state, mutate } = useFeedCommit();
   const refs = useRef<FeedRefs>(newFeedRefs());
   const q: FeedQuery = useMemo(() => ({ op, limit, query, filters }), [op, limit, query, filters]);
-  const load = useFeedLoad(ctx, enabled, q, namesRef, refs, mutate);
-  const refresh = useFeedRefresh(ctx, enabled, q, namesRef, refs, stateRef);
+  const boundaryRef = useRef<FeedBoundary>({ q, newest: undefined });
+  const load = useFeedLoad(ctx, enabled, q, namesRef, refs, mutate, boundaryRef);
+  const refresh = useFeedRefresh(ctx, enabled, q, namesRef, refs, boundaryRef);
   const { apply, prepend } = useFeedMutations(mutate);
   useInitialFeed(load, refs);
   return { state, load, refresh, apply, prepend };
