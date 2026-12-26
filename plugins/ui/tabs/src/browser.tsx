@@ -57,7 +57,7 @@ function resolveCloseLabel(closeLabel: UiTabsProps["closeLabel"], name: string):
 }
 
 const DEFAULT_LIST =
-  "ui-tabs ui-tabs-list flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line text-secondary [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+  "ui-tabs ui-tabs-list flex max-w-full min-w-0 flex-nowrap items-center gap-0 overflow-x-auto overflow-y-hidden border-b border-line text-secondary [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-1";
 const CHROME_LIST =
   "ui-tabs ui-tabs-list flex shrink-0 min-h-[38px] items-end gap-1 overflow-x-auto border-b border-line bg-chrome px-3 pt-1.5 wide:px-[27px]";
 
