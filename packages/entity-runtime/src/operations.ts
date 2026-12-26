@@ -1,4 +1,4 @@
-import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { deleteEntity } from "./delete.ts";
 import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
 import { relationInputs } from "./relation-inputs.ts";
@@ -42,6 +42,7 @@ const op = (
   locales: opLocales(s.prefix, n),
   permission: `${s.prefix}.${mode}`,
   entityKind: s.kind,
+  entityType: s.prefix,
   inputSchema,
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
@@ -61,6 +62,14 @@ const full = (
   op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
+function readView(s: S.EntitySchema, node: G.Node) {
+  return {
+    ...node,
+    shortId: s.idPrefix ? (node["identifier"] ?? null) : null,
+    summary: s.summaryField ? (node[s.summaryField] ?? null) : null,
+    createdBy: node["createdBy"] ?? null,
+  };
+}
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
   const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
   const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
@@ -68,7 +77,7 @@ function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
     .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: items.slice(off, off + lim), total: items.length };
+  return { items: items.slice(off, off + lim).map((item) => readView(s, item)), total: items.length };
 }
 function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
   const ro = S.parseOwner(s, i["ownerId"]);
@@ -86,7 +95,7 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   const { fields, prov } = S.splitProvenance(patch, s);
   const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
   const next: G.RecordData = { ...cur, ...patched, ...prov };
-  const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
+  const meta = { updatedAt: rt.now(), updatedBy: operationActor(c), version: Number(cur["version"]) + 1 };
   const entity = { ...next, ...meta, title: S.string(next[s.titleField]) };
   const changes = [{ kind: "node", value: entity }];
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
@@ -96,7 +105,19 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   const entity = await readNode(rt, a, s, id);
   if (!entity) return null;
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
-  return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
+  const outgoing = touching(snapshot, id, "fromId");
+  const incoming = touching(snapshot, id, "toId");
+  const owner = s.keyEdge;
+  const missingOwner =
+    owner &&
+    !owner.optional &&
+    !(owner.side === "from" ? outgoing : incoming).some((edge) => edge.relationType === owner.relationType);
+  return {
+    entity: readView(s, entity),
+    outgoing,
+    incoming,
+    ...(missingOwner ? { missingDependency: owner.relationType } : {}),
+  };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
 function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema): readonly string[] {

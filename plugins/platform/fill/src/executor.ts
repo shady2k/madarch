@@ -1,10 +1,11 @@
 import { requiresAiProducer } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
-import type { Operations, RunPrincipal } from "@madarch/contract-operations";
+import type { EntityDependencies, Operations, RunPrincipal } from "@madarch/contract-operations";
 import { noteProblem as note, recordWriteOutcome, type WriteTracker } from "@madarch/fill-plan";
 import type { KindCatalog } from "./plan.ts";
 export { makeTracker, noteProblem as note, type WriteTracker } from "@madarch/fill-plan";
 type Meta = {
+  dag?: EntityDependencies;
   keyEdge?: { relationType: string; target?: string; optional?: boolean; requiredForFill?: boolean };
   relations?: { out?: readonly string[]; in?: readonly string[] };
 };

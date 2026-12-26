@@ -10,6 +10,31 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
+function SaveAsButton({
+  context,
+  raw,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewSelectorProps;
+}): ReactElement | null {
+  if (!raw.canSave) return null;
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={raw.busy === true}
+      data-testid="view-save-as"
+      onClick={raw.onSaveAs}
+    >
+      <Icon name="save" size={14} className="shrink-0" />
+      <span>{t("save-as")}</span>
+    </Button>
+  );
+}
+
 function SelectorActions({
   context,
   raw,
@@ -20,27 +45,22 @@ function SelectorActions({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1.5">
-      {raw.canSave ? (
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1.5 sm:ml-auto sm:w-auto sm:justify-end">
+      <SaveAsButton context={context} raw={raw} />
+      {raw.canAbout ? (
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="sm"
-          disabled={raw.busy === true}
-          data-testid="view-save-as"
-          onClick={raw.onSaveAs}
+          className="order-2 sm:order-none"
+          data-testid="view-about"
+          onClick={raw.onAbout}
         >
-          <Icon name="save" size={14} className="shrink-0" />
-          <span>{t("save-as")}</span>
-        </Button>
-      ) : null}
-      {raw.canAbout ? (
-        <Button type="button" variant="ghost" size="sm" data-testid="view-about" onClick={raw.onAbout}>
           <Icon name="info" size={14} className="shrink-0" />
           <span>{t("about-view")}</span>
         </Button>
       ) : null}
-      {raw.actions as ReactNode}
+      <div className="order-1 flex items-center gap-1.5 sm:order-none">{raw.actions as ReactNode}</div>
     </div>
   );
 }

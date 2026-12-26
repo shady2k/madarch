@@ -1,3 +1,4 @@
+export { graphCountTopic, graphCountUpdates, graphCountVersion } from "./graph-events.ts";
 export type { UiInspection, UiInspectorProps } from "./inspection.ts";
 export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {
@@ -123,6 +124,22 @@ export type {
   UiSheetProps,
   UiSheetSide,
 } from "./components.ts";
+
+export type {
+  UiCollectionProjectionField,
+  UiCollectionProjectionItem,
+  UiCollectionProjectionProps,
+  UiReadingHistoryItem,
+  UiReadingPageProps,
+  UiReadingRecord,
+  UiReadingRouteItem,
+  UiReadingRouteProps,
+  UiReadingTocItem,
+  UiReadingWorkspaceLabels,
+  UiReadingWorkspacePage,
+  UiReadingWorkspaceProps,
+  UiReadingWorkspaceTab,
+} from "./reading-components.ts";
 
 export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
 export type { UiConfirmationPanelProps, UiOfflineActionProps, UiPageLoadingProps } from "./feedback-components.ts";
@@ -270,6 +287,28 @@ export type {
   UiServerFolderPickerProps,
 } from "./server-folder-picker.ts";
 export type {
+  UiCollectionPageProps,
+  UiEntityPageProps,
+  UiEntityWorkspaceProps,
+  UiSchemaViewProps,
+  UiTemplateTitleStyle,
+  UiTypeCatalogProps,
+  UiTypeDefinitionProps,
+} from "./page-templates.ts";
+export type {
+  UiCollectionActionItem,
+  UiCollectionActionsProps,
+  UiCollectionEntryProps,
+  UiCollectionMessageKind,
+  UiCollectionMessageProps,
+  UiCollectionToolsProps,
+  UiEntityRowProps,
+  UiRecordPickerItem,
+  UiRecordPickerPage,
+  UiRecordPickerProps,
+  UiRecordPickerView,
+} from "./collection-primitives.ts";
+export type {
   UiCollectionRowControls,
   UiCollectionViewProps,
   UiIntent,
@@ -330,3 +369,27 @@ export {
   type UiRoleSet,
   type UiRoleSource,
 } from "./roles.ts";
+
+export type {
+  UiAutomationWorkspaceProps,
+  UiAutomationWorkspaceTab,
+  UiDetailInspectorItem,
+  UiDetailInspectorProps,
+  UiEventFeedProps,
+  UiProgressBreakdownProps,
+  UiProgressLink,
+  UiProgressMetric,
+  UiProgressSegment,
+  UiProgressSummaryProps,
+  UiProgressValue,
+  UiRecordInspectorProps,
+  UiStageItem,
+  UiStageItemProps,
+  UiStageListProps,
+  UiWorkCollectionProps,
+  UiWorkViewProps,
+  UiWorkspaceSettingsProps,
+  UiWorkspaceSettingsSection,
+} from "./workspace-components.ts";
+
+export type { TraceSpan, TraceTreeProps } from "./trace-tree.ts";
