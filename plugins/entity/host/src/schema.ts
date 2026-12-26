@@ -1,5 +1,6 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "host",
   catalogId: "c4.deployment-node",
   kind: "ops.host",

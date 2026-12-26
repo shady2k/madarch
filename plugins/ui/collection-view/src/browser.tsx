@@ -1,3 +1,4 @@
+import { localization } from "@madarch/contract-i18n";
 import { useState, type ReactElement, type ReactNode } from "react";
 import {
   type QuerySort,
@@ -263,11 +264,19 @@ function ColumnsButton({
     </Button>
   );
 }
+function localizeFields(input: UiCollectionViewProps): UiCollectionViewProps {
+  const language = localization()?.language().split("-")[0] ?? "en";
+  return {
+    ...input,
+    fields: input.fields.map((field) => ({ ...field, label: field.labels?.[language] ?? field.label })),
+  };
+}
+
 export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
-  const raw = (props ?? context.props) as UiCollectionViewProps;
+  const raw = localizeFields((props ?? context.props) as UiCollectionViewProps);
   const s = useCollectionUiState(raw);
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (

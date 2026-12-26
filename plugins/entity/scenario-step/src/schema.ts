@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "scenario-step",
   catalogId: "arc42.scenario-step",
   kind: "arc42.scenario-step",

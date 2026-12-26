@@ -1,5 +1,6 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "repository",
   catalogId: "local.vcs-repository",
   kind: "code.repository",

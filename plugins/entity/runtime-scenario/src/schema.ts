@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "runtime-scenario",
   catalogId: "arc42.runtime-scenario",
   kind: "arc42.runtime-scenario",

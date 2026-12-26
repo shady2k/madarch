@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "transition",
   catalogId: "uml.transition",
   kind: "uml.transition",

@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "rule-check",
   catalogId: "local.rule-check",
   kind: "arch.rule-check",

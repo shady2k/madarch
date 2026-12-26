@@ -1,5 +1,6 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
   prefix: "file",
   catalogId: "spdx.file",
   kind: "code.file",

@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "bounded-context",
   catalogId: "ddd.bounded-context",
   kind: "ddd.bounded-context",
