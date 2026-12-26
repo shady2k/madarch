@@ -136,6 +136,7 @@ function RowSwitch({ context, item, onChange }: RowProps): ReactElement | null {
       {...(item.dependenciesToEnable ? { dependenciesToEnable: item.dependenciesToEnable } : {})}
       {...(item.dependents ? { dependents: item.dependents } : {})}
       {...(item.retainsRecords ? { retainsRecords: item.retainsRecords } : {})}
+      {...(item.retainedMessage ? { retainedMessage: item.retainedMessage } : {})}
       label={item.label}
       onChange={(enabled) => {
         onChange(item.id, enabled);

@@ -6,7 +6,14 @@ import {
   type UiReactComponentProps,
   type UiComponentType,
 } from "@madarch/contract-ui";
-import { ConfirmationDependencies, SwitchDetailsBody, readState, t, type SwitchDetails } from "./details.tsx";
+import {
+  ConfirmationDependencies,
+  PanelIcon,
+  SwitchDetailsBody,
+  readState,
+  t,
+  type SwitchDetails,
+} from "./details.tsx";
 
 function SwitchThumb({ enabled }: { readonly enabled: boolean }): ReactElement {
   return (
@@ -89,10 +96,18 @@ function ConfirmationContent({
 }): ReactElement {
   return (
     <div className="grid min-w-0 gap-2">
-      <div className="min-w-0 text-small font-semibold text-ink [overflow-wrap:anywhere]">
-        {confirmationTitle(details.enabled, props.label)}
+      <div className="flex min-w-0 items-start gap-2">
+        <PanelIcon context={context} name="info" className="mt-0.5 shrink-0 text-[var(--text-secondary)]" />
+        <span className="min-w-0 text-small font-semibold text-ink [overflow-wrap:anywhere]">
+          {confirmationTitle(details.enabled, props.label)}
+        </span>
       </div>
-      <ConfirmationDependencies context={context} label={props.label} details={details} />
+      <ConfirmationDependencies
+        context={context}
+        label={props.label}
+        details={details}
+        retainedMessage={props.retainedMessage}
+      />
     </div>
   );
 }
@@ -139,7 +154,9 @@ const PANEL_BASE =
   "px-3.5 py-3 text-small";
 const PANEL_TONE: Readonly<Record<PanelKind, string>> = {
   blocked: "border-[var(--facet-key-line)] bg-[var(--facet-key-soft)]",
-  confirmation: "border-[var(--border-strong)] bg-[var(--surface-soft)]",
+  confirmation:
+    "border-[var(--border-strong)] bg-[var(--surface-soft)] min-[741px]:grid-cols-[minmax(0,1fr)_auto] " +
+    "min-[741px]:items-center min-[741px]:gap-x-4",
   details: "border-[var(--border)] bg-[var(--surface-soft)]",
 };
 

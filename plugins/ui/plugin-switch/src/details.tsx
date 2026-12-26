@@ -14,16 +14,18 @@ import ru from "../locales/ru.json";
 
 export const t = messages("ui.plugin-switch", { en, ru });
 
-function PanelIcon({
+export function PanelIcon({
   context,
+  name,
   className,
 }: {
   readonly context?: UiComponentContext | undefined;
+  readonly name: "info" | "lock";
   readonly className: string;
 }): ReactElement | null {
   if (!context) return null;
   const Icon = context.component<UiIconProps>("ui.icon");
-  return <Icon name="lock" size={16} className={className} />;
+  return <Icon name={name} size={16} className={className} />;
 }
 
 function DependencyChip({
@@ -172,7 +174,7 @@ function BlockedDetails({
   return (
     <div className="grid min-w-0 gap-2">
       <div className="flex min-w-0 items-start gap-2">
-        <PanelIcon context={context} className="mt-0.5 shrink-0 text-[var(--facet-key)]" />
+        <PanelIcon context={context} name="lock" className="mt-0.5 shrink-0 text-[var(--facet-key)]" />
         <span className="min-w-0 text-small font-medium text-ink [overflow-wrap:anywhere]">{t("disable-blocked")}</span>
       </div>
       <DependencyChips context={context} plugins={details.activeDependents} />
@@ -231,16 +233,20 @@ export function ConfirmationDependencies({
   context,
   label,
   details,
+  retainedMessage,
 }: {
   readonly context?: UiComponentContext | undefined;
   readonly label: string;
   readonly details: SwitchDetails;
+  readonly retainedMessage?: string | undefined;
 }): ReactElement {
   const kind = details.enabled ? "warning" : "required";
   return (
     <>
       {details.retained ? (
-        <div className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">{t("retained-records")}</div>
+        <div className="min-w-0 text-small text-secondary [overflow-wrap:anywhere]">
+          {retainedMessage ?? t("retained-records")}
+        </div>
       ) : null}
       <DependencyDetails context={context} label={label} details={details} kind={kind} />
     </>

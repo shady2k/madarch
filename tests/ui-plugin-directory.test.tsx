@@ -3,7 +3,13 @@ import { expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
-import type { UiComponentContext, UiDependencyNode, UiPluginSwitchProps } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiComponentContext,
+  UiDependencyNode,
+  UiPluginDirectoryProps,
+  UiPluginSwitchProps,
+} from "../packages/contracts/ui/src/index.ts";
+import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import { Details, readState, t } from "../plugins/ui/plugin-switch/src/details.tsx";
 import { DirectoryFixture, directoryContext } from "./fixtures/plugin-directory/view.tsx";
 
@@ -173,5 +179,49 @@ test("required plugins and blocking dependents cannot be changed; other dependen
     act(() => {
       root.unmount();
     });
+  }
+});
+
+function mountDirectory(groups: UiPluginDirectoryProps["groups"]) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => {
+    root.render(
+      <UiRuntimeContext.Provider value={directoryContext}>
+        <PluginDirectory context={directoryContext} props={{ groups, onChange: () => {} }} />
+      </UiRuntimeContext.Provider>,
+    );
+  });
+  return { host, root };
+}
+
+test("forwards a custom retention explanation to the switch confirmation", () => {
+  const { host, root } = mountDirectory([
+    {
+      id: "example",
+      title: "Example plugins",
+      items: [
+        {
+          id: "custom",
+          label: "Custom type",
+          state: { status: "enabled" },
+          retainsRecords: true,
+          retainedMessage: "Custom retention copy.",
+        },
+      ],
+    },
+  ]);
+  try {
+    act(() => {
+      findButton(host, "Custom type").click();
+    });
+    expect(host.textContent).toContain("Custom retention copy.");
+    expect(host.textContent).not.toContain("Existing records and relationships are kept");
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
   }
 });

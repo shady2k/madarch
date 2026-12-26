@@ -58,7 +58,9 @@ type RowGeometry = {
   lineOverlap: boolean;
   buttonOverlap: boolean;
   actionRight: number;
+  actionCenterOffset: number;
   lockIcon: boolean;
+  infoIcon: boolean;
   hint: boolean;
   badgeCount: number;
   badgesWrapped: boolean;
@@ -137,7 +139,9 @@ const geometryExpr = `(row) => {
     lineOverlap: lineRects.some((a, i) => lineRects.slice(i + 1).some((b) => overlap(a, b))),
     buttonOverlap: buttonBoxes.some((a, i) => buttonBoxes.slice(i + 1).some((b) => overlap(a, b))),
     actionRight: actionRect ? actionRect.right : 0,
+    actionCenterOffset: actionRect ? Math.abs(actionRect.top + actionRect.height / 2 - (panelBox.top + panelBox.height / 2)) : 999,
     lockIcon: Boolean(panel.querySelector('[data-icon="lock"]')),
+    infoIcon: Boolean(panel.querySelector('[data-icon="info"]')),
     hint: (panel.textContent ?? '').includes('Disable the dependent plugins first.'),
     badgeCount: badges.length,
     badgesWrapped: badges.length > 0 && badges.every((badge) => badge.getAttribute('data-wrap') === 'true'),
@@ -190,6 +194,7 @@ function assertBlockedGeometry(width: number, geometry: RowGeometry): void {
 function assertConfirmationGeometry(width: number, geometry: RowGeometry): void {
   assertTrailingColumn(width, geometry, "4");
   assert.equal(geometry.panelVariant, "confirmation");
+  assert.equal(geometry.infoIcon, true, `${String(width)}px: confirmation info icon`);
   assert.equal(geometry.buttons.length, 2, `${String(width)}px: confirmation buttons`);
   assert.equal(geometry.buttonOverlap, false, `${String(width)}px: confirmation buttons overlap`);
   const cancel = byLabel(geometry, "Cancel");
@@ -197,6 +202,11 @@ function assertConfirmationGeometry(width: number, geometry: RowGeometry): void 
   if (width > 740) {
     assert.ok(Math.abs(cancel.top - disable.top) <= 1, `${String(width)}px: desktop buttons share a row`);
     assert.ok(cancel.right <= disable.left, `${String(width)}px: cancel precedes disable`);
+    assert.ok(
+      cancel.left > geometry.panel.left + geometry.panel.width / 2,
+      `${String(width)}px: actions sit right of content`,
+    );
+    assert.ok(geometry.actionCenterOffset <= 2, `${String(width)}px: actions vertically center in panel`);
     assert.ok(geometry.panel.right - geometry.actionRight <= 20, `${String(width)}px: actions align right`);
   } else {
     assert.ok(disable.bottom <= cancel.top + 1, `${String(width)}px: disable sits above cancel`);
