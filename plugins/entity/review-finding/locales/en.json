@@ -1,0 +1,19 @@
+{
+  "description": "Code review or Doop visual comparison finding targeting a pull request, screen, design frame or file",
+  "field-description": "Description",
+  "field-kind": "Kind",
+  "field-location": "Location",
+  "field-recommendation": "Recommendation",
+  "field-severity": "Severity",
+  "field-status": "Status",
+  "field-title": "Title",
+  "menu": "Review findings",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Refined by",
+  "rel-targets:forward": "Targets",
+  "rel-targets:inverse": "Has review finding",
+  "space": "Entities",
+  "title": "Review finding"
+}
