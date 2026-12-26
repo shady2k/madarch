@@ -45,6 +45,7 @@ export const schema = {
       delivers: [["feature"], ["goal"]],
       parent: [["goal"], ["goal"]],
     },
+    acyclic: ["parent"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

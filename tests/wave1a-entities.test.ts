@@ -249,3 +249,63 @@ void it("wave 1A enforces directed relation endpoints on both write surfaces", a
     await kernel.stop();
   }
 });
+
+async function assertGoalParentCycle(api: OpsApi): Promise<void> {
+  const makeGoal = async (key: string) => {
+    const res = (await api.invoke("goal.create", {
+      requestId: `goal-cyc-${key}`,
+      name: `Goal ${key}`,
+      summary: `Summary ${key}`,
+    })) as CreateRes;
+    return String(res.value.entity.id);
+  };
+  const [a, b, c, d] = await Promise.all([makeGoal("A"), makeGoal("B"), makeGoal("C"), makeGoal("D")]);
+  const linkParent = (req: string, fromId: string, toId: string) =>
+    api.invoke("goal.relation.link", { requestId: req, relationType: "parent", fromId, toId });
+
+  const first = (await linkParent("goal-parent-ab", a, b)) as { outcome: string };
+  assert.equal(first.outcome, "committed");
+
+  await assert.rejects(
+    () => linkParent("goal-parent-ba", b, a),
+    /Relation cycle detected|Operation failed/,
+    "reverse parent B->A must reject",
+  );
+
+  const second = (await linkParent("goal-parent-bc", b, c)) as { outcome: string };
+  assert.equal(second.outcome, "committed");
+
+  await assert.rejects(
+    () => linkParent("goal-parent-ca", c, a),
+    /Relation cycle detected|Operation failed/,
+    "transitive parent C->A must reject",
+  );
+
+  const sibling = (await linkParent("goal-parent-db", d, b)) as { outcome: string };
+  assert.equal(sibling.outcome, "committed");
+}
+
+void it("wave 1A goal parent hierarchy rejects direct and transitive cycles", async () => {
+  const plugin = createEntityGoal({ resolveScope });
+  const providers = [{ prefix: "goal", owner: "goal", token: entityGoal }];
+  const host = createTestHost("owner", "presentation", ["goal.read", "goal.write"]);
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [
+      createMemoryGraph().plugin,
+      plugin,
+      createOperations({ host, providers, validator: createContractValidator() }),
+    ],
+    grants: {
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: [entityGoal], provide: [operations] },
+      [plugin.manifest.id]: { read: [graph], provide: plugin.manifest.provides },
+    },
+  });
+  await kernel.start();
+  try {
+    await kernel.use(operations, assertGoalParentCycle);
+  } finally {
+    await kernel.stop();
+  }
+});
