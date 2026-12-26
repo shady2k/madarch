@@ -7,6 +7,8 @@ import {
   type Subscription,
 } from "@madarch/contract-queue";
 import type { Plugin, ServiceConsumer } from "@madarch/plugin-api";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
+import { bridgeEventLog, eventPublisher } from "./appended.ts";
 
 const channel = "events" as const;
 const key = ({ workspaceId, id }: Pick<Subscription, "workspaceId" | "id">): string =>
@@ -144,11 +146,18 @@ export function createEvents({
 }): Plugin {
   const validate = validator(compile);
   return {
-    manifest: { version: "0.1.0", id: "events", requires: [queue], provides: [platformEvents] },
+    manifest: {
+      version: "0.1.0",
+      id: "events",
+      requires: [queue],
+      optional: [eventLog],
+      provides: [{ ...platformEvents, extensions: [eventLogAppended] }],
+    },
     setup(ctx) {
       const broker = ctx.get(queue);
       if (!broker) throw new Error("Missing queue service");
       const listeners: Listeners = new Map();
+      const publisher = eventPublisher(ctx);
       ctx.effect(() => broker.consume(channel, deliveryHandler(listeners, eventRegistry, validate)));
       ctx.provide(
         platformEvents,
@@ -160,6 +169,10 @@ export function createEvents({
         },
         (binding) => forPlugin(broker, listeners, eventRegistry, binding, validate),
       );
+      bridgeEventLog(ctx, async (event, transaction) => {
+        const deliveries = ownedDeliveries(listeners, publisher, event, validate);
+        if (deliveries.length) await broker.stage(transaction, deliveries);
+      });
     },
   };
 }

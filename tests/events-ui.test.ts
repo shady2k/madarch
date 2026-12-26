@@ -20,6 +20,8 @@ import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
+import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
@@ -93,6 +95,8 @@ const lookup = createComponentLookup(
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.event-feed", { render: EventFeed, framework: "react" }],
+    ["ui.collection-projection", { render: CollectionProjection, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
@@ -176,14 +180,14 @@ async function checkEventCollection(invoke: InvokeFn) {
   const el = await mountView(EventsView, "events", invoke, { limit: 2 });
   assert.ok(el.textContent.includes("Ship events v2"));
   assert.deepEqual(
-    [...el.querySelectorAll("thead th")].slice(0, 5).map((header) => header.textContent.trim()),
-    ["Time", "Event", "Result", "Author", "Run via"],
+    [...el.querySelectorAll("thead th")].slice(0, 6).map((header) => header.textContent.trim()),
+    ["Date and time", "Event", "Result", "Author", "Source", "Duration"],
   );
-  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 0);
   await actClick(el, "Load more");
   await SharedReact.act(() => new Promise((r) => setTimeout(r, 20)));
   assert.ok(el.textContent.includes("Ship 100% events"));
-  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 1);
+  assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 0);
   assert.ok(![...el.querySelectorAll("button")].some((button) => button.textContent === "Load more"));
   location.hash = "#?tab=changes";
   const homeEl = await mountView(HomeView, "home", invoke);
@@ -232,7 +236,7 @@ const evItem = (seq: number | string, summary: string) => ({
   occurredAt: "2026-12-21T10:00:00Z",
 });
 const clickBtn = (el: HTMLElement, text: string) => {
-  const btn = [...el.querySelectorAll("button")].find((b) => b.textContent.includes(text));
+  const btn = [...el.querySelectorAll<HTMLElement>("button, [role=tab]")].find((b) => b.textContent.includes(text));
   assert.ok(btn);
   btn.click();
 };
