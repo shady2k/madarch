@@ -1,6 +1,7 @@
 export { graphCountTopic, graphCountUpdates, graphCountVersion } from "./graph-events.ts";
 export type { UiInspection, UiInspectorProps } from "./inspection.ts";
 export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
+export { registeredEntityKind } from "./entity-kind.ts";
 export type {
   UiPluginDependency,
   UiPluginDirectoryItem,

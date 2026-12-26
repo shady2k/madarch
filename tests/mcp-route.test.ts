@@ -23,7 +23,7 @@ let currentGrant: AuthGrant | undefined = {
   principalId: "cli",
   workspaceId: "ws-a",
   actions: ["read"],
-  types: ["task"],
+  types: ["test.task"],
   expiresAt: new Date(Date.now() + FAR_FUTURE).toISOString(),
 };
 const fail = () => Promise.reject(new Error("Unexpected auth store call"));
@@ -68,6 +68,7 @@ const taskToken: ServiceToken<OperationProvider> = { name: "task.operations", ve
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.operations", version: "1.0.0" };
 const softwareSystemToken: ServiceToken<OperationProvider> = { name: "software-system.operations", version: "1.0.0" };
 const repositoryToken: ServiceToken<OperationProvider> = { name: "repository.operations", version: "1.0.0" };
+const mismatchToken: ServiceToken<OperationProvider> = { name: "mismatch.operations", version: "1.0.0" };
 const provider = (token: ServiceToken<OperationProvider>, owner: string, prefix: string, list: OperationSpec[]) =>
   ({
     manifest: { version: "0.1.0", id: owner, requires: [], provides: [token] },
@@ -93,6 +94,9 @@ const softwareSystem = [
   spec("software-system.list", "read", "software-system.read", () => Promise.resolve({ items: ["system-1"] })),
 ];
 const repository = [spec("repository.list", "read", "repository.read", () => Promise.resolve({ items: ["repo-1"] }))];
+const mismatch = [
+  { ...spec("mismatch.list", "read", "software-system.read"), entityKind: "other.kind" } satisfies OperationSpec,
+];
 const permissions = ["task.read", "task.write", "software-system.read", "repository.read"];
 const host = {
   current: () => ({
@@ -111,12 +115,14 @@ const bindings = [
   { token: adrToken, owner: "adr-owner", prefix: "adr" },
   { token: softwareSystemToken, owner: "software-system-owner", prefix: "software-system" },
   { token: repositoryToken, owner: "repository-owner", prefix: "repository" },
+  { token: mismatchToken, owner: "mismatch-owner", prefix: "mismatch" },
 ];
 const providerPlugins = [
   provider(taskToken, "task-owner", "task", task),
   provider(adrToken, "adr-owner", "adr", adr),
   provider(softwareSystemToken, "software-system-owner", "software-system", softwareSystem),
   provider(repositoryToken, "repository-owner", "repository", repository),
+  provider(mismatchToken, "mismatch-owner", "mismatch", mismatch),
 ];
 async function freePort(): Promise<number> {
   const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
@@ -155,8 +161,9 @@ beforeAll(async () => {
       "adr-owner": { read: [], provide: [adrToken] },
       "software-system-owner": { read: [], provide: [softwareSystemToken] },
       "repository-owner": { read: [], provide: [repositoryToken] },
+      "mismatch-owner": { read: [], provide: [mismatchToken] },
       operations: {
-        read: [taskToken, adrToken, softwareSystemToken, repositoryToken],
+        read: [taskToken, adrToken, softwareSystemToken, repositoryToken, mismatchToken],
         provide: [operations],
       },
       web: { read: [operations, auth, mcp], provide: [] },
@@ -238,15 +245,27 @@ test("restricts client operations by grant actions and types", async () => {
 test("allows registered entity types by MCP client grant and denies them without the right", async () => {
   const original = activeGrant();
   try {
-    currentGrant = { ...original, actions: ["read"], types: ["software-system", "repository"] };
+    currentGrant = { ...original, actions: ["read"], types: ["test.software-system", "test.repository"] };
     const list = await rpc("tools/call", { name: "operations.list", arguments: {} });
     const payload = (await list.json()) as { result?: { structuredContent?: { operations: string[] } } };
     expect(payload.result?.structuredContent?.operations.sort()).toEqual(["repository.list", "software-system.list"]);
     expect((await invoke("software-system.list")).body.result?.isError).toBeUndefined();
     expect((await invoke("repository.list")).body.result?.isError).toBeUndefined();
-    currentGrant = { ...original, actions: ["read"], types: ["task"] };
+    currentGrant = { ...original, actions: ["read"], types: ["test.task"] };
     expect((await invoke("software-system.list")).body.result?.isError).toBe(true);
     expect((await invoke("repository.list")).body.result?.isError).toBe(true);
+  } finally {
+    currentGrant = original;
+  }
+});
+test("denies MCP operation whose prefix differs from registered entity kind", async () => {
+  const original = activeGrant();
+  try {
+    currentGrant = { ...original, actions: ["read"], types: ["mismatch", "test.software-system"] };
+    const listed = await rpc("tools/call", { name: "operations.list", arguments: {} });
+    const payload = (await listed.json()) as { result?: { structuredContent?: { operations?: string[] } } };
+    expect(payload.result?.structuredContent?.operations ?? []).not.toContain("mismatch.list");
+    expect((await invoke("mismatch.list")).body.result?.isError).toBe(true);
   } finally {
     currentGrant = original;
   }
@@ -261,12 +280,12 @@ test("rejects extra input on an authorized strict MCP call before the handler", 
 });
 
 test("grants writes only within allowed actions and types", async () => {
-  currentGrant = { ...activeGrant(), actions: ["read", "create"], types: ["task", "adr"] };
+  currentGrant = { ...activeGrant(), actions: ["read", "create"], types: ["test.task", "test.adr"] };
   const created = await invoke("task.create");
   expect(created.body.result?.structuredContent).toEqual({ id: "task-new" });
   expect(writes).toBe(1);
   expect((await invoke("adr.list")).body.result?.isError).toBe(true);
-  currentGrant = { ...activeGrant(), actions: ["read"], types: ["task"] };
+  currentGrant = { ...activeGrant(), actions: ["read"], types: ["test.task"] };
 });
 
 test("rejects revoked and expired client tokens", async () => {

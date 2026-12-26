@@ -61,11 +61,13 @@ function dispatchOf(s: OperationSpec): unknown {
 function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
   if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
+  if (s.entityType !== undefined) assertStr(s.entityType, "entityType", s.name);
   const ex = s.inputExample === undefined ? undefined : cloneEx(s.name, s.inputExample);
   const col = s.collection && s.mode !== "write" ? cloneEx(s.name, s.collection) : undefined;
   const loc = s.locales === undefined ? undefined : cloneEx(s.name, s.locales);
   const optional = {
     entityKind: s.entityKind,
+    entityType: s.entityType,
     objectRole: s.objectRole,
     inputDescription: s.inputDescription,
     inputExample: ex,

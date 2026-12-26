@@ -137,15 +137,15 @@ async function issueCode(clientId: string): Promise<string> {
   const body = (await approve.json()) as { redirect: string };
   return new URL(body.redirect).searchParams.get("code") ?? "";
 }
-test("authorization metadata exposes entity operation prefixes", async () => {
+test("authorization metadata exposes registered entity kinds", async () => {
   const clientId = await register();
   const res = await jsonGet(`/oauth/authorize?${authorizeQuery(clientId)}`);
   expect(res.status).toBe(200);
   const body = (await res.json()) as { types: string[]; actions: string[]; workspaceId: string };
-  expect(body.types).toEqual(["task"]);
+  expect(body.types).toEqual(["work.task"]);
   expect(body.actions).toEqual(["read"]);
   expect(body.workspaceId).toBe("ws-a");
-  const bad = await jsonGet(`/oauth/authorize?${authorizeQuery(clientId, "read work.task")}`);
+  const bad = await jsonGet(`/oauth/authorize?${authorizeQuery(clientId, "read task")}`);
   expect(bad.status).toBe(400);
   expect(((await bad.json()) as { error: string }).error).toBe("invalid_request");
 });

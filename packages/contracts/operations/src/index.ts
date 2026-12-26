@@ -109,6 +109,7 @@ interface OperationMetadata {
   readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
+  readonly entityType?: string;
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
   readonly locales?: OperationLocales;

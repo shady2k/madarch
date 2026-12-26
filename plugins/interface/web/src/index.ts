@@ -11,7 +11,7 @@ import type { McpRoute } from "./mcp-route.ts";
 import type { AuthAudit } from "./auth-audit.ts";
 import type { OAuthRoute } from "./oauth-route.ts";
 import { handler, type Assets, type WebHost } from "./http.ts";
-import { FACET_CLASSES, SIDEBAR_CLASSES } from "@madarch/contract-ui";
+import { FACET_CLASSES, SIDEBAR_CLASSES, registeredEntityKind } from "@madarch/contract-ui";
 import { buildPlatformAssets } from "./platform-assets.ts";
 import { shell } from "./shell.ts";
 import { jsBlob } from "./prebuilt-assets.ts";
@@ -193,11 +193,7 @@ function serveWeb(
 
 function entityTypes(ops: Operations): readonly string[] {
   const descriptors = ops.describeAll?.() ?? ops.list().map((name) => ops.describe(name));
-  const types = descriptors.flatMap((descriptor) => {
-    if (!descriptor?.entityKind) return [];
-    const match = /^([a-z][a-z0-9-]*)\./.exec(descriptor.name);
-    return match?.[1] ? [match[1]] : [];
-  });
+  const types = descriptors.flatMap((descriptor) => (descriptor ? (registeredEntityKind(descriptor) ?? []) : []));
   return [...new Set(types)].sort();
 }
 

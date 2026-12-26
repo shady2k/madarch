@@ -62,14 +62,29 @@ const A = Object.fromEntries(
     .map((x) => x.split("=") as [string, string]),
 );
 const opActs = (op: string) => A[op]?.split(",");
-const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean =>
-  acts !== undefined &&
-  acts.every((a) => r.actions.includes(a)) &&
-  (t === "graph"
-    ? acts.every((a) => a === "read")
-    : typeof descriptor.entityKind === "string" &&
-      descriptor.entityKind.length > 0 &&
-      (r.types.includes("*") || r.types.includes(t)));
+const OPERATION_PREFIX = /^([a-z][a-z0-9-]*)\./;
+const trimmed = (value: string | undefined): string | undefined => {
+  const text = value?.trim();
+  return text ? text : undefined;
+};
+// Operation scope imports contracts type-only; keep this rule aligned with registeredEntityKind in @madarch/contract-ui.
+function entityKindOf(descriptor: O.OperationDescriptor): string | undefined {
+  const kind = trimmed(descriptor.entityKind);
+  const prefix = OPERATION_PREFIX.exec(descriptor.name)?.[1];
+  if (!kind || !prefix) return undefined;
+  const local = kind.slice(kind.lastIndexOf(".") + 1);
+  return [kind, local, trimmed(descriptor.entityType)].includes(prefix) ? kind : undefined;
+}
+const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean => {
+  const kind = entityKindOf(descriptor);
+  return (
+    acts !== undefined &&
+    acts.every((a) => r.actions.includes(a)) &&
+    (t === "graph"
+      ? acts.every((a) => a === "read")
+      : kind !== undefined && (r.types.includes("*") || r.types.includes(kind)))
+  );
+};
 export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
   const m = scope === "workspace" ? /^([a-z][a-z0-9-]*)\.(.+)$/.exec(descriptor.name) : null;
   if (!m) return false;
