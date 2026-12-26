@@ -1,0 +1,4 @@
+{
+  "plugins/ui/component-inspector/src/columns.tsx": "Three independently scrolling inspector panes (29%/38%/33%), not a data table.",
+  "plugins/ui/sequence-view/src/diagram.tsx": "Sequence diagram lane layout (1fr/2fr/1fr), not a data table."
+}

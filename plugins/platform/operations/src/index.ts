@@ -1,5 +1,5 @@
 import type { Audit, Via } from "@madarch/contract-audit";
-import type { Logger, Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { Logger, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import * as O from "@madarch/contract-operations";
 import type { ReceiptSink } from "@madarch/contract-operation-receipt";
 import * as S from "@madarch/operation-scope";
@@ -19,7 +19,11 @@ type Opts = {
   validator?: { compile: (schema: unknown) => (input: unknown) => void; assertInput: (input: unknown) => void };
 };
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void };
-type OpState = A.GenerationState & { receiptSink?: ReceiptSink | undefined; log: Logger };
+type OpState = A.GenerationState & {
+  receiptSink?: ReceiptSink | undefined;
+  log: Logger;
+  tracing: Pick<PluginContext, "withSpan" | "currentSpan">;
+};
 type InvokeCtx = {
   opt: Opts;
   state: OpState;
@@ -27,9 +31,35 @@ type InvokeCtx = {
   client?: boolean;
   via?: Via;
   cause?: Audit["causedBy"];
+  startedAt?: number;
+  span?: ReturnType<NonNullable<PluginContext["currentSpan"]>>;
 };
 const allowedRun = (run: O.RunPrincipal, e: R.CompiledOperation) =>
   e.scope !== "app" && S.canOp(run, e.descriptor.name, e.mode);
+function normalizedTypes(types: readonly string[], table: ReadonlyMap<string, R.CompiledOperation>) {
+  const map = O.entityTypeMap([...table.values()].map(({ descriptor }) => descriptor));
+  let changed = false;
+  const normalized = new Set<string>();
+  for (const type of types) {
+    if (type === "*" || map.known.includes(type)) normalized.add(type);
+    else {
+      changed = true;
+      const kind = map.aliases[type];
+      if (kind) normalized.add(kind);
+    }
+  }
+  return changed ? [...normalized] : undefined;
+}
+function normalizeClientGrant(
+  grant: Readonly<Record<string, unknown>> | null | undefined,
+  table: ReadonlyMap<string, R.CompiledOperation>,
+) {
+  if (!grant || typeof grant !== "object") return grant;
+  const types = grant.types;
+  if (!Array.isArray(types) || !types.every((type): type is string => typeof type === "string")) return grant;
+  const normalized = normalizedTypes(types, table);
+  return normalized ? { ...grant, types: normalized } : grant;
+}
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
@@ -39,7 +69,28 @@ const lookupOp = (ic: InvokeCtx, name: string) => {
   requireReceipt(ic, e.mode);
   return e;
 };
-async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+function traced<T>(ic: InvokeCtx, run: (call: InvokeCtx) => Promise<T>): Promise<T> {
+  const { withSpan, currentSpan } = ic.state.tracing;
+  const operation = () =>
+    withSpan("operations.invoke", () => {
+      const span = currentSpan?.();
+      return run({ ...ic, startedAt: performance.now(), ...(span && { span }) });
+    });
+  if (currentSpan?.()?.requestId) return operation();
+  return withSpan(`request.${sourceOf(ic)}`, operation, { requestId: crypto.randomUUID() });
+}
+function sourceOf(ic: InvokeCtx): Via {
+  if (ic.scope) return ic.scope.binding.audit?.via ?? "automation:event";
+  try {
+    return ic.opt.host.current().via ?? ic.via ?? "system";
+  } catch {
+    return ic.via ?? "system";
+  }
+}
+function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+  return traced(ic, (call) => dispatch(call, name, input, signal));
+}
+async function dispatch(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
   const { opt, scope } = ic;
   const eventId = `op-receipt:${crypto.randomUUID()}`;
   let e: R.CompiledOperation;
@@ -51,9 +102,15 @@ async function execute(ic: InvokeCtx, name: string, input: unknown, signal?: Abo
     await noteDenied(ic, name, eventId);
     throw error;
   }
-  const watcher = A.watch(opt.host, e.scope, access);
-  A.watchScope(watcher, scope);
+  let watcher: ReturnType<typeof A.watch>;
   try {
+    watcher = A.watch(opt.host, e.scope, access);
+  } catch (error) {
+    await noteDenied(ic, name, eventId);
+    throw error;
+  }
+  try {
+    A.watchScope(watcher, scope);
     return await perform(ic, e, access, input, { eventId, signal, watch: watcher.signal });
   } finally {
     if (scope) watcher.signal.removeEventListener("abort", scope.onRevoked);
@@ -134,6 +191,33 @@ function responseKind(value: unknown) {
   if (Array.isArray(value)) return "array";
   return typeof value === "object" ? "object" : "value";
 }
+function missingOwnerId(required: unknown, input: unknown) {
+  return (
+    Array.isArray(required) &&
+    required.includes("ownerId") &&
+    input !== null &&
+    typeof input === "object" &&
+    !Array.isArray(input) &&
+    !Object.hasOwn(input, "ownerId")
+  );
+}
+async function parseOperationInput(
+  ic: InvokeCtx,
+  e: R.CompiledOperation,
+  input: unknown,
+  sig: AbortSignal,
+  check: () => void,
+) {
+  try {
+    return await A.parseInput(e.parse, input, sig, check, ic.opt.validator?.assertInput);
+  } catch (error) {
+    if (!(error instanceof O.PublicOperationError) || error.code !== "validation") throw error;
+    if (missingOwnerId(e.schema["required"], input)) {
+      throw new O.PublicOperationError("owner_id_required");
+    }
+    throw error;
+  }
+}
 async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, input: unknown, call: Call) {
   const journal = { workspaceId: access.workspaceId, audit: auditFor(ic, access), eventId: call.eventId };
   const control = checks(ic, e, access, call);
@@ -143,7 +227,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
   let began = false;
   try {
     check();
-    parsed = await A.parseInput(e.parse, input, sig, check, ic.opt.validator?.assertInput);
+    parsed = await parseOperationInput(ic, e, input, sig, check);
     const ctx = operationContext(ic, access, journal, control);
     check();
     began = true;
@@ -162,7 +246,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     return settled;
   } catch (error) {
     const { outcome, kind } = failure(error, began, e.mode, call.signal);
-    await append(ic, journal, name, e.mode, outcome, parsed, e, { kind });
+    await append(ic, journal, name, e.mode, outcome, input, e, { kind });
     throw error;
   }
 }
@@ -172,7 +256,7 @@ const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operat
   const describe = (ns: Iterable<string>) => discover(opt.host, opt.providerAvailability, state, ns, false, client);
   const ic: InvokeCtx = { opt, state, client, ...(via && { via }) };
   const api: O.Operations = {
-    auditDenied: (name) => noteDenied(ic, name),
+    auditDenied: (name) => traced(ic, (call) => noteDenied(call, name)),
     list: () => describe(state.table.keys()).map((e) => e.name),
     describeAll: () => describe(state.table.keys()),
     describe: (name: string) => describe([name])[0],
@@ -181,7 +265,9 @@ const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operat
   if (!client && !via)
     api.forWeb = (grant) =>
       makeApi(grant ? { ...opt, host: S.clientHost(opt.host, grant, true) } : opt, state, false, "web");
-  if (!client && !via) api.forClient = (grant) => makeApi({ ...opt, host: S.clientHost(opt.host, grant) }, state, true);
+  if (!client && !via)
+    api.forClient = (grant) =>
+      makeApi({ ...opt, host: S.clientHost(opt.host, normalizeClientGrant(grant, state.table)) }, state, true);
   return Object.freeze(api);
 };
 function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
@@ -191,7 +277,7 @@ function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
     const host = opt.ruleHost?.(binding);
     const scope = { binding, onRevoked };
     if (!host) {
-      await noteDenied({ opt, state, scope }, name);
+      await traced({ opt, state, scope }, (call) => noteDenied(call, name));
       throw new Error(A.ERR_NOT_FOUND);
     }
     const scoped = S.scopedHost(host, binding, permissions, A.ERR_NOT_FOUND);
@@ -226,6 +312,7 @@ export function createOperations(options: Opts): Plugin {
         table,
         receiptSink,
         log: ctx.log,
+        tracing: ctx,
       };
       A.assertActive(state);
       active?.abort.abort(new Error(A.ERR_STOPPED));

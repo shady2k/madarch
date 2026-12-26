@@ -1,4 +1,4 @@
-import type { OperationContext } from "@madarch/contract-operations";
+import { operationActor, type OperationContext } from "@madarch/contract-operations";
 import {
   apply,
   readByIds,
@@ -113,7 +113,7 @@ function prepare(
   const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links), ...required];
   return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };
 }
-const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: c.principal.id });
+const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: operationActor(c) });
 const identifierText = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value : undefined;
 const missingIdentifier = (row: RecordData): boolean => {

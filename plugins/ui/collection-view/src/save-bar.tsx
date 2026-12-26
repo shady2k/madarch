@@ -1,5 +1,12 @@
 import { useState, type ReactElement } from "react";
-import { type UiButtonProps, type UiComponentContext, type UiInputProps } from "@madarch/contract-ui";
+import {
+  type UiButtonProps,
+  type UiCollectionActionItem,
+  type UiCollectionActionsProps,
+  type UiCollectionMessageProps,
+  type UiComponentContext,
+  type UiInputProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 function SaveButtons(p: {
@@ -94,30 +101,85 @@ function PageNavButtons(p: {
   );
 }
 
-export function PaginationBar(p: {
+function paginationActions(p: {
+  readonly offset: number;
+  readonly limit: number;
+  readonly total: number;
+  readonly busy: boolean;
+  readonly onPage: (offset: number) => void;
+}): readonly UiCollectionActionItem[] {
+  return [
+    {
+      id: "prev",
+      label: t("prev"),
+      variant: "outline",
+      size: "sm",
+      disabled: p.busy || p.offset <= 0,
+      testId: "collection-page-prev",
+      onClick: () => {
+        p.onPage(Math.max(0, p.offset - p.limit));
+      },
+    },
+    {
+      id: "next",
+      label: t("next"),
+      variant: "outline",
+      size: "sm",
+      disabled: p.busy || p.offset + p.limit >= p.total,
+      testId: "collection-page-next",
+      onClick: () => {
+        p.onPage(p.offset + p.limit);
+      },
+    },
+  ];
+}
+
+interface PaginationProps {
   readonly context: UiComponentContext;
   readonly offset: number;
   readonly limit: number;
   readonly total: number;
   readonly busy: boolean;
   readonly onPage: (offset: number) => void;
-}): ReactElement | null {
+}
+
+function PaginationInfo({ context, info }: { readonly context: UiComponentContext; readonly info: string }) {
+  if (!context.hasReactComponent?.("ui.collection-message"))
+    return <span className="text-meta text-muted">{info}</span>;
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+  return <Message kind="count" text={info} testId="collection-page-info" />;
+}
+
+function PaginationNav(p: PaginationProps) {
+  const { context, offset, limit, total, busy, onPage } = p;
+  const prevDisabled = busy || offset <= 0;
+  const nextDisabled = busy || offset + limit >= total;
+  if (context.hasReactComponent?.("ui.collection-actions")) {
+    const Actions = context.component<UiCollectionActionsProps>("ui.collection-actions");
+    return <Actions align="end" actions={paginationActions(p)} />;
+  }
+  return (
+    <PageNavButtons
+      context={context}
+      prevDisabled={prevDisabled}
+      nextDisabled={nextDisabled}
+      onPrev={() => {
+        onPage(Math.max(0, offset - limit));
+      }}
+      onNext={() => {
+        onPage(offset + limit);
+      }}
+    />
+  );
+}
+
+export function PaginationBar(p: PaginationProps): ReactElement | null {
   if (p.total <= p.limit) return null;
   const info = t("page-info", { from: p.offset + 1, to: Math.min(p.offset + p.limit, p.total), total: p.total });
   return (
     <div className="flex items-center justify-between gap-2 pt-1" data-testid="collection-pagination">
-      <span className="text-meta text-muted">{info}</span>
-      <PageNavButtons
-        context={p.context}
-        prevDisabled={p.busy || p.offset <= 0}
-        nextDisabled={p.busy || p.offset + p.limit >= p.total}
-        onPrev={() => {
-          p.onPage(Math.max(0, p.offset - p.limit));
-        }}
-        onNext={() => {
-          p.onPage(p.offset + p.limit);
-        }}
-      />
+      <PaginationInfo context={p.context} info={info} />
+      <PaginationNav {...p} />
     </div>
   );
 }

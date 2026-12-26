@@ -1,5 +1,5 @@
 import { effectiveIdPrefix, nextIdentifier, unpackCreate } from "@madarch/entity-runtime";
-import type { OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationSpec } from "@madarch/contract-operations";
 import { derivedId, pickProv, preservesDet, sameProps } from "./meta.ts";
 import { upsertSchema } from "./input.operation-schemas.ts";
 import { ADR_TYPE_RULE, createAdr, patchAdr, type AdrEntity } from "./spec.ts";
@@ -49,7 +49,7 @@ async function run(rt: EntityRuntime, i: Raw, ctx: Parameters<OperationSpec["han
   const ex = prepared.tid ? snapshot.entities.get(prepared.tid) : undefined;
   checkSlot(snapshot.nodeIds, prepared.tid, ex);
   if (preservesDet(ex, current.data)) return settle("committed", { entity: ex, unchanged: true });
-  const entity = buildAdr(ex, current, prepared.tid, ctx.principal.id, rt.now());
+  const entity = buildAdr(ex, current, prepared.tid, operationActor(ctx), rt.now());
   if (same(ex, entity, current.data)) return settle("committed", { entity: ex, unchanged: true });
   const tx = await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal);
   return settle(tx.outcome, { entity });

@@ -1,4 +1,4 @@
-import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { deleteEntity } from "./delete.ts";
 import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
 import { relationInputs } from "./relation-inputs.ts";
@@ -42,6 +42,7 @@ const op = (
   locales: opLocales(s.prefix, n),
   permission: `${s.prefix}.${mode}`,
   entityKind: s.kind,
+  entityType: s.prefix,
   inputSchema,
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
@@ -86,7 +87,7 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   const { fields, prov } = S.splitProvenance(patch, s);
   const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
   const next: G.RecordData = { ...cur, ...patched, ...prov };
-  const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
+  const meta = { updatedAt: rt.now(), updatedBy: operationActor(c), version: Number(cur["version"]) + 1 };
   const entity = { ...next, ...meta, title: S.string(next[s.titleField]) };
   const changes = [{ kind: "node", value: entity }];
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
