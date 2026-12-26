@@ -2,7 +2,12 @@ import { withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
-import { operationActor, type OperationContext, type OperationProvider, type OperationSpec } from "@madarch/contract-operations";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import {
   emptySchema,
   idSchema,
@@ -12,7 +17,6 @@ import {
   listComponentsSchema,
 } from "./input.operation-schemas.ts";
 import {
-  COMPONENT_ID_PREFIX,
   COMPONENT_TYPE_RULE,
   buildComponentSummary,
   filterComponents,
@@ -94,7 +98,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["status", "componentKind"],
       schemaOperation: "component.schema",
       titleField: "title",
-      idPrefix: COMPONENT_ID_PREFIX,
       summaryField: "summary",
       locales,
       space: t("space"),

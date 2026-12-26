@@ -7,7 +7,6 @@ export const schema = {
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "rcheck-",
   titleField: "checkedAt",
   summaryField: "outcome",
   fields: {

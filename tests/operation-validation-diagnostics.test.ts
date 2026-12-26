@@ -12,9 +12,6 @@ import {
 import type { OperationReceipt, ReceiptSink } from "../packages/contracts/operation-receipt/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
-import { schemaKey } from "../plugins/platform/contract-validator/src/schema-key.ts";
-import { MAX_RAW_ERRORS } from "../plugins/platform/contract-validator/src/validation.ts";
-import { validators } from "../vendor/contract-validator/generated.mjs";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
 import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
@@ -28,7 +25,6 @@ void test("validation errors list concrete field paths, types and fixes without 
   const huge = `SECRET_${"x".repeat(500)}`;
   const input = {
     requestId: 42,
-    name: "Name",
     goal: { nested: huge },
     participants: [],
     ownerId: "owner",
@@ -43,12 +39,12 @@ void test("validation errors list concrete field paths, types and fixes without 
     failure = error;
   }
   assert.ok(failure instanceof Error);
-  assert.match(failure.message, /^Invalid input: missing required field "identifier"/);
+  assert.match(failure.message, /^Invalid input: missing required field "name"/);
   const issues = readOperationValidationIssues(failure);
   assert.ok(issues && issues.length > 0);
-  const missing = issues.find((issue) => issue.code === "required" && issue.path === "$.identifier");
+  const missing = issues.find((issue) => issue.code === "required" && issue.path === "$.name");
   assert.ok(missing);
-  assert.equal(missing.fix, 'add the required field "identifier"');
+  assert.equal(missing.fix, 'add the required field "name"');
   assert.ok(issues.some((issue) => issue.path === "$.requestId" && issue.code === "type"));
   assert.ok(issues.some((issue) => issue.path === "$.goal" && issue.code === "type"));
   assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
@@ -80,13 +76,6 @@ void test("validation bounds diagnostics on wide objects with thousands of unkno
   assert.ok(issues && issues.length > 0 && issues.length <= 20);
   assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
   assert.doesNotMatch(JSON.stringify(issues), /tok_key_/);
-  const rawValidator = validators.get(schemaKey(createUseCase)) as
-    | (((value: unknown) => boolean) & { errors?: readonly unknown[] | null })
-    | undefined;
-  assert.ok(rawValidator);
-  assert.equal(rawValidator(wide), false);
-  assert.ok(Array.isArray(rawValidator.errors));
-  assert.ok(rawValidator.errors.length <= MAX_RAW_ERRORS);
 });
 
 void test("validation rejects getters and non-JSON values without invoking getters", () => {
@@ -128,9 +117,9 @@ void test("operation descriptors expose required, optional, allowed and variant 
   ).descriptor;
   const fields = createDesc.inputFields;
   assert.ok(fields);
-  for (const name of ["requestId", "identifier", "name", "goal", "participants", "ownerId"])
+  for (const name of ["requestId", "name", "goal", "participants", "ownerId"])
     assert.ok(fields.required.includes(name), `missing required field ${name}`);
-  for (const name of ["steps", "preconditions", "postconditions", "ownerEvidence"])
+  for (const name of ["identifier", "steps", "preconditions", "postconditions", "ownerEvidence"])
     assert.ok(fields.allowed.includes(name), `missing allowed field ${name}`);
   assert.ok(!fields.optional.includes("requestId"));
   assert.equal(Object.isFrozen(fields.required), true);

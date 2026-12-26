@@ -111,20 +111,13 @@ function resolveTemplate(templateEnv?: string, seedEnv?: string): TemplateName {
   return "product-management";
 }
 
-export function buildEntityWiring(
-  resolveScope: (ctx: ScopeInput) => { graphId: string; subject: string; revision: string },
-  templateEnv?: string,
-  seedEnv?: string,
-  now = () => new Date().toISOString(),
-) {
-  const opts = { resolveScope, pageSize: 200, now };
-  const template = resolveTemplate(templateEnv, seedEnv);
-  const preset = template === "dev-workspace" ? DEV_WORKSPACE_PRESET : PRODUCT_MANAGEMENT_PRESET;
-  const entries = preset.plugins.flatMap(({ entityType, owner, prefix }) =>
-    entityType === "service" ? [] : [{ ...ENTITY_REGISTRY[entityType], owner, prefix }],
-  );
-  const entityPlugins = entries.map(({ create }) => create(opts));
-  const entityProviders = entries.map(({ token, owner, prefix }) => ({ token, owner, prefix }));
+type WiringOptions = {
+  readonly resolveScope: (ctx: ScopeInput) => { graphId: string; subject: string; revision: string };
+  readonly pageSize: number;
+  readonly now: () => string;
+  readonly idPrefixes?: (ctx: Pick<ScopeInput, "workspaceId">) => Readonly<Record<string, string>> | undefined;
+};
+function buildPreset(template: TemplateName, opts: WiringOptions) {
   const devSeedRelations = {
     implements: implementsRelation,
     blocks: blocksRelation,
@@ -132,14 +125,32 @@ export function buildEntityWiring(
     describes: describesRelation,
     depends_on: dependsOnRelation,
   };
-  const presetPlugin =
+  const plugin =
     template === "dev-workspace"
       ? createDevWorkspace({ ...opts, relations: devSeedRelations })
       : createProductManagement(opts);
-  const presetProvider =
+  const provider =
     template === "dev-workspace"
       ? { token: devWorkspace, owner: "dev-workspace", prefix: "dev" }
       : { token: productManagement, owner: "product-management", prefix: "template" };
+  const preset = template === "dev-workspace" ? DEV_WORKSPACE_PRESET : PRODUCT_MANAGEMENT_PRESET;
+  return { preset, plugin, provider };
+}
+export function buildEntityWiring(
+  resolveScope: (ctx: ScopeInput) => { graphId: string; subject: string; revision: string },
+  templateEnv?: string,
+  seedEnv?: string,
+  now = () => new Date().toISOString(),
+  idPrefixes?: (ctx: Pick<ScopeInput, "workspaceId">) => Readonly<Record<string, string>> | undefined,
+) {
+  const opts = { resolveScope, pageSize: 200, now, ...(idPrefixes ? { idPrefixes } : {}) };
+  const template = resolveTemplate(templateEnv, seedEnv);
+  const { preset, plugin: presetPlugin, provider: presetProvider } = buildPreset(template, opts);
+  const entries = preset.plugins.flatMap(({ entityType, owner, prefix }) =>
+    entityType === "service" ? [] : [{ ...ENTITY_REGISTRY[entityType], owner, prefix }],
+  );
+  const entityPlugins = entries.map(({ create }) => create(opts));
+  const entityProviders = entries.map(({ token, owner, prefix }) => ({ token, owner, prefix }));
   const code = buildCodeWiring(opts);
   const providers = [...entityProviders, ...code.providers, presetProvider];
   const entityGrants = Object.fromEntries(

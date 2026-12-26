@@ -3,7 +3,13 @@ import { expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
-import type { UiComponentContext, UiDependencyNode, UiPluginSwitchProps } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiComponentContext,
+  UiDependencyNode,
+  UiPluginDirectoryProps,
+  UiPluginSwitchProps,
+} from "../packages/contracts/ui/src/index.ts";
+import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import { Details, readState, t } from "../plugins/ui/plugin-switch/src/details.tsx";
 import { DirectoryFixture, directoryContext } from "./fixtures/plugin-directory/view.tsx";
 
@@ -73,9 +79,14 @@ function dependencyContext(seen: UiDependencyNode[][]): UiComponentContext {
   return {
     ...directoryContext,
     hasReactComponent: (id) => id === "ui.dependency-view",
-    component: ((id: string) => (props: Record<string, unknown>) => {
-      if (id === "ui.dependency-view") seen.push(props.nodes as UiDependencyNode[]);
-      return null;
+    component: ((id: string) => {
+      if (id === "ui.dependency-view") {
+        return (props: Record<string, unknown>) => {
+          seen.push(props.nodes as UiDependencyNode[]);
+          return null;
+        };
+      }
+      return directoryContext.component(id);
     }) as UiComponentContext["component"],
   };
 }
@@ -87,7 +98,11 @@ function switchProps(props: Partial<UiPluginSwitchProps>): UiPluginSwitchProps {
 function renderPlan(root: ReturnType<typeof createRoot>, context: UiComponentContext, props: UiPluginSwitchProps) {
   const details = readState(props);
   act(() => {
-    root.render(<Details id="plan" context={context} label={props.label} state={props.state} details={details} />);
+    root.render(
+      <UiRuntimeContext.Provider value={context}>
+        <Details id="plan" context={context} label={props.label} state={props.state} details={details} />
+      </UiRuntimeContext.Provider>,
+    );
   });
 }
 
@@ -112,12 +127,10 @@ test("dependency plan keeps plan messages, current states, and missing contracts
       }),
     );
     expect(host.textContent).toContain(t("disable-blocked"));
-    const blocked = seen.at(-1) ?? [];
-    expect(blocked.map((node) => [node.id, node.reason, node.status])).toEqual([
-      ["selected", "selected", "done"],
-      ["consumer", "dependency", "done"],
-    ]);
-    expect(blocked[1]?.summary).toBe(t("missing-contracts", { contracts: "graph@1" }));
+    expect(host.textContent).toContain("Consumer");
+    expect(host.textContent).toContain(t("missing-contracts", { contracts: "graph@1" }));
+    expect(host.textContent).toContain(t("disable-blocked-hint"));
+    expect(seen).toHaveLength(0);
     renderPlan(
       root,
       context,
@@ -146,6 +159,9 @@ test("required plugins and blocking dependents cannot be changed; other dependen
     expect(host.textContent).toContain("Required by the workspace");
     expect(findButton(host, "Blocked plugin").disabled).toBe(true);
     expect(host.textContent).toContain("Cannot disable while these plugins are active");
+    const blockedBadges = host.querySelectorAll('.ui-plugin-switch-panel[data-variant="blocked"] .ui-badge');
+    expect(blockedBadges).toHaveLength(2);
+    expect([...blockedBadges].every((badge) => badge.getAttribute("data-wrap") === "true")).toBe(true);
     expect(host.textContent).toContain("These dependencies will also be enabled");
     expect(host.textContent).toContain("Disabling affects these active plugins");
     act(() => {
@@ -163,5 +179,49 @@ test("required plugins and blocking dependents cannot be changed; other dependen
     act(() => {
       root.unmount();
     });
+  }
+});
+
+function mountDirectory(groups: UiPluginDirectoryProps["groups"]) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => {
+    root.render(
+      <UiRuntimeContext.Provider value={directoryContext}>
+        <PluginDirectory context={directoryContext} props={{ groups, onChange: () => {} }} />
+      </UiRuntimeContext.Provider>,
+    );
+  });
+  return { host, root };
+}
+
+test("forwards a custom retention explanation to the switch confirmation", () => {
+  const { host, root } = mountDirectory([
+    {
+      id: "example",
+      title: "Example plugins",
+      items: [
+        {
+          id: "custom",
+          label: "Custom type",
+          state: { status: "enabled" },
+          retainsRecords: true,
+          retainedMessage: "Custom retention copy.",
+        },
+      ],
+    },
+  ]);
+  try {
+    act(() => {
+      findButton(host, "Custom type").click();
+    });
+    expect(host.textContent).toContain("Custom retention copy.");
+    expect(host.textContent).not.toContain("Existing records and relationships are kept");
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
   }
 });

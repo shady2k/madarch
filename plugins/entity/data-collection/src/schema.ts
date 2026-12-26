@@ -8,7 +8,6 @@ export const schema = {
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "col-",
   titleField: "name",
   fields: {
     slug: { type: "text", technical: true },
