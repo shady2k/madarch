@@ -6,7 +6,7 @@ import { z } from "zod";
 import { eventsCatalogSchema, eventsListSchema, eventsTraceSchema } from "./graph-operations.operation-schemas.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
-const okSnapshot = (v: string) => /^\d+:\d+(?::(?:\d+(?:,\d+)*)?)?$/.test(v);
+const okSnapshot = (v: string) => /^\d+:\d+:(?:\d+(?:,\d+)*)?$/.test(v);
 const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
 type Load = NonNullable<Graph["listEvents"]>;
 type EventsListInput = Parameters<Load>[1] & { technical?: boolean };

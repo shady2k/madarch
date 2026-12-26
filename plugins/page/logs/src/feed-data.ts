@@ -17,21 +17,30 @@ type FeedSpec = {
 type FeedCfg = { enabled: boolean; op: string; limit: number };
 export type Names = ReadonlyMap<string, string>;
 const sortDesc = (items: Iterable<EventItem>) => [...items].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
-const SNAPSHOT_RE = /^\d+:\d+(?::(?:\d+(?:,\d+)*)?)?$/;
+const SNAPSHOT_RE = /^\d+:\d+:(?:\d+(?:,\d+)*)?$/;
 const snapshotOf = (raw: unknown): string | undefined => {
   const value = record(raw)?.snapshot;
   return typeof value === "string" && SNAPSHOT_RE.test(value) ? value : undefined;
 };
-const snapshotPair = (value: string): [bigint, bigint] => {
-  const [xmin, xmax] = value.split(":");
-  return [BigInt(xmin ?? "0"), BigInt(xmax ?? "0")];
+type SnapshotParts = { readonly xmin: bigint; readonly xmax: bigint; readonly xips: readonly bigint[] };
+const compareBig = (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0);
+const parseSnapshot = (value: string): SnapshotParts | undefined => {
+  const [xmin, xmax, xip] = value.split(":");
+  if (xmin === undefined || xmax === undefined) return undefined;
+  const xips = xip ? xip.split(",").map((item) => BigInt(item)) : [];
+  return { xmin: BigInt(xmin), xmax: BigInt(xmax), xips };
 };
+const formatSnapshot = ({ xmin, xmax, xips }: SnapshotParts) =>
+  `${String(xmin)}:${String(xmax)}:${xips.map(String).join(",")}`;
 const earlierSnapshot = (a: string | undefined, b: string | undefined): string | undefined => {
   if (!a) return b;
   if (!b) return a;
-  const [aMin, aMax] = snapshotPair(a);
-  const [bMin, bMax] = snapshotPair(b);
-  return aMin < bMin || (aMin === bMin && aMax <= bMax) ? a : b;
+  const [pa, pb] = [parseSnapshot(a), parseSnapshot(b)];
+  if (!pa || !pb) return a;
+  const bounds = compareBig(pa.xmin, pb.xmin) || compareBig(pa.xmax, pb.xmax);
+  if (bounds !== 0) return bounds < 0 ? a : b;
+  const xips = [...new Set([...pa.xips, ...pb.xips])].sort(compareBig);
+  return formatSnapshot({ xmin: pa.xmin, xmax: pa.xmax, xips });
 };
 function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];

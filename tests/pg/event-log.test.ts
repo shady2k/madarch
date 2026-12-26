@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
-import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
@@ -217,6 +217,87 @@ void test("PostgreSQL snapshot boundary returns late commits below newer pages",
       after.items.map((item) => item.id),
       ["late"],
     );
+  });
+});
+
+type LegacyPos = { ctid: string; relfilenode: string };
+async function setupLegacySchema(schema: string, sig: AbortSignal): Promise<LegacyPos> {
+  let before: LegacyPos = { ctid: "", relfilenode: "" };
+  await withStorage("pg-event-upgrade-setup", 1, async (svc) => {
+    const res = await svc.transaction(sig, async (tx) => {
+      const ddl = [
+        `CREATE SCHEMA ${schema}`,
+        `CREATE TABLE ${schema}.madarch_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+        `INSERT INTO ${schema}.madarch_migrations (id, checksum) VALUES ('storage.events.1','storage.events.1'),('storage.events.2','storage.events.2'),('storage.events.3','storage.events.3')`,
+        `CREATE TABLE ${schema}.madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), audit jsonb, UNIQUE (workspace_id, id))`,
+        `INSERT INTO ${schema}.madarch_events (id, workspace_id, topic, payload, occurred_at) VALUES ('historical', 'upgrade-ws', 'entity.updated', '{}'::jsonb, '2026-01-01T00:00:00Z')`,
+      ];
+      for (const sql of ddl) await tx.query(sql);
+      const rows = await tx.query(
+        `SELECT ctid::text AS ctid, (SELECT relfilenode::text FROM pg_class WHERE oid = '${schema}.madarch_events'::regclass) AS relfilenode FROM ${schema}.madarch_events WHERE id = 'historical'`,
+      );
+      return rows.rows[0] as LegacyPos;
+    });
+    if (res.outcome !== "committed") assert.fail("legacy setup did not commit");
+    before = res.value;
+  });
+  return before;
+}
+async function legacyPosition(
+  svc: Storage,
+  schema: string,
+  sig: AbortSignal,
+): Promise<LegacyPos & { xid: string | null }> {
+  const res = await svc.transaction(sig, async (tx) => {
+    const rows = await tx.query(
+      `SELECT ctid::text AS ctid, created_xid::text AS xid, (SELECT relfilenode::text FROM pg_class WHERE oid = '${schema}.madarch_events'::regclass) AS relfilenode FROM ${schema}.madarch_events WHERE id = 'historical'`,
+    );
+    return rows.rows[0] as LegacyPos & { xid: string | null };
+  });
+  if (res.outcome !== "committed") assert.fail("legacy position query did not commit");
+  return res.value;
+}
+async function verifyLegacyUpgrade(url: string, schema: string, before: LegacyPos, sig: AbortSignal) {
+  await withStorage(
+    "pg-event-upgrade",
+    1,
+    async (svc) => {
+      const log = svc.eventLog;
+      assert.ok(log);
+      assert.deepEqual(await legacyPosition(svc, schema, sig), { ...before, xid: null });
+      await log.append(undefined, [
+        {
+          id: "fresh",
+          workspaceId: "upgrade-ws",
+          topic: "entity.updated",
+          payload: {},
+          occurredAt: "2026-01-01T00:00:01Z",
+        },
+      ]);
+      const page = await log.list({ workspaceId: "upgrade-ws", limit: 5 });
+      assert.deepEqual(page.items.map((item) => item.id).sort(), ["fresh", "historical"]);
+      const res = await svc.transaction(sig, async (tx) => {
+        const rows = await tx.query(
+          `SELECT created_xid IS NOT NULL AS present FROM ${schema}.madarch_events WHERE id = 'fresh'`,
+        );
+        return rows.rows[0]?.present;
+      });
+      if (res.outcome !== "committed") assert.fail("fresh row query did not commit");
+      assert.equal(res.value, true);
+    },
+    url,
+  );
+}
+void test("PostgreSQL event snapshot upgrade is metadata-only and preserves history", async () => {
+  const schema = `snap_upgrade_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+  const sig = new AbortController().signal;
+  const before = await setupLegacySchema(schema, sig);
+  const url = new URL(PG_URL);
+  url.searchParams.set("options", `-c search_path=${schema}`);
+  await verifyLegacyUpgrade(url.toString(), schema, before, sig);
+  await withStorage("pg-event-upgrade-cleanup", 1, async (svc) => {
+    const res = await svc.transaction(sig, async (tx) => void (await tx.query(`DROP SCHEMA ${schema} CASCADE`)));
+    if (res.outcome !== "committed") assert.fail("schema cleanup did not commit");
   });
 });
 

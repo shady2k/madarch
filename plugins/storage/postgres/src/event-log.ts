@@ -59,7 +59,8 @@ const SEL = `
     AND ($12::text IS NULL OR e.audit->>'via' = $12)
     AND ($13::text IS NULL OR status.result = $13)
     AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId', progress.value->>'runId'))
-    AND ($16::text IS NULL OR (e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
+    AND ($16::text IS NULL OR (e.created_xid IS NOT NULL
+      AND e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
       AND NOT pg_visible_in_snapshot(e.created_xid, $16::text::pg_snapshot)))
     AND CASE $14::text
       WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId', progress.value->>'runId') IS NOT NULL
@@ -84,14 +85,12 @@ const SEL = `
     END
   ORDER BY e.seq DESC LIMIT $9`;
 export const eventLogSchema =
-  "CREATE TABLE IF NOT EXISTS madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, created_xid xid8 NOT NULL DEFAULT pg_current_xact_id(), id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), UNIQUE (workspace_id, id)); CREATE INDEX IF NOT EXISTS madarch_events_ws_seq ON madarch_events (workspace_id, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_topic ON madarch_events (workspace_id, topic, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_entity ON madarch_events (workspace_id, entity_type, entity_id, seq DESC)";
+  "CREATE TABLE IF NOT EXISTS madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, created_xid xid8 DEFAULT pg_current_xact_id(), id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), UNIQUE (workspace_id, id)); CREATE INDEX IF NOT EXISTS madarch_events_ws_seq ON madarch_events (workspace_id, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_topic ON madarch_events (workspace_id, topic, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_entity ON madarch_events (workspace_id, entity_type, entity_id, seq DESC)";
 export const eventAuditMigration = "ALTER TABLE madarch_events ADD COLUMN audit jsonb";
+// Metadata-only upgrade: historical rows stay NULL (visible in every issued snapshot) and are not rewritten.
 export const eventSnapshotMigration = `
   ALTER TABLE madarch_events ADD COLUMN IF NOT EXISTS created_xid xid8;
-  UPDATE madarch_events SET created_xid = pg_current_xact_id() WHERE created_xid IS NULL;
-  ALTER TABLE madarch_events ALTER COLUMN created_xid SET DEFAULT pg_current_xact_id();
-  ALTER TABLE madarch_events ALTER COLUMN created_xid SET NOT NULL;
-  CREATE INDEX IF NOT EXISTS madarch_events_ws_created_xid ON madarch_events (workspace_id, created_xid)
+  ALTER TABLE madarch_events ALTER COLUMN created_xid SET DEFAULT pg_current_xact_id()
 `;
 export const fillProgressIndexes = `
   CREATE INDEX IF NOT EXISTS madarch_events_fill_run
@@ -144,7 +143,7 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
   if (q.cursor !== undefined && (!/^\d{1,19}$/.test(q.cursor) || BigInt(q.cursor) > 9223372036854775807n))
     throw new Error("Invalid cursor");
   if (q.since !== undefined && !Number.isFinite(Date.parse(q.since))) throw new Error("Invalid since");
-  if (q.afterSnapshot !== undefined && !/^\d+:\d+(?::(?:\d+(?:,\d+)*)?)?$/.test(q.afterSnapshot))
+  if (q.afterSnapshot !== undefined && !/^\d+:\d+:(?:\d+(?:,\d+)*)?$/.test(q.afterSnapshot))
     throw new Error("Invalid snapshot");
   return [
     q.workspaceId,

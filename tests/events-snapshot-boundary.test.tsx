@@ -61,7 +61,7 @@ function makeCtx(entries: Entry[], calls: Input[], hooks: Hooks, clock: { epoch:
     invoke: (_op: string, input: unknown) => {
       const parsed = input as Input;
       calls.push(parsed);
-      const snapshot = `${String(clock.epoch)}:${String(clock.epoch + 1)}`;
+      const snapshot = `${String(clock.epoch)}:${String(clock.epoch + 1)}:`;
       const visible = entries.filter((entry) => entry.commit > 0 && entry.commit <= clock.epoch);
       const after = parsed.afterSnapshot === undefined ? undefined : Number(parsed.afterSnapshot.split(":")[0]);
       const fresh = after === undefined ? visible : visible.filter((entry) => entry.commit > after);
@@ -124,7 +124,7 @@ test("snapshot boundary returns a late commit below newer pages while paused", a
   assert.equal(h.feed().live.pending, 3);
   assert.deepEqual(seqs(h.feed().state.items), ["10", "9"]);
   const refreshCalls = h.calls.slice(1);
-  assert.ok(refreshCalls.every((call) => call.afterSnapshot === "1:2"));
+  assert.ok(refreshCalls.every((call) => call.afterSnapshot === "1:2:"));
   assert.deepEqual(
     refreshCalls.map(({ cursor }) => cursor),
     [undefined, "12"],
@@ -132,7 +132,7 @@ test("snapshot boundary returns a late commit below newer pages while paused", a
   h.commit([row(3)], 3);
   await h.emit();
   assert.equal(h.feed().live.pending, 4);
-  assert.ok(h.calls.at(-1)?.afterSnapshot === "2:3");
+  assert.ok(h.calls.at(-1)?.afterSnapshot === "2:3:");
   assert.equal(h.calls.at(-1)?.cursor, undefined);
   await act(async () => {
     await h.feed().live.flush();
@@ -142,5 +142,78 @@ test("snapshot boundary returns a late commit below newer pages while paused", a
   h.commit([row(14)], 4);
   await h.emit();
   assert.equal(h.calls.length, before + 1);
-  assert.equal(h.calls.at(-1)?.afterSnapshot, "3:4");
+  assert.equal(h.calls.at(-1)?.afterSnapshot, "3:4:");
+});
+
+type SearchInput = Input & { search?: string };
+function makeSearchCtx(calls: Input[], hooks: Hooks, state: { committed: boolean }): UiComponentContext {
+  return {
+    signal: new AbortController().signal,
+    operations: [{ name: "graph.search" }],
+    subscribeEvent: (
+      _topic: string,
+      _version: string,
+      onEvent: (payload: unknown) => void,
+      onReady?: (source: "snapshot" | "stream") => void,
+    ) => {
+      hooks.listener = onEvent;
+      hooks.ready = onReady;
+      return () => undefined;
+    },
+    invoke: (op: string, input: unknown) => {
+      if (op === "graph.search") return Promise.resolve({ items: [{ id: "alias-y" }] });
+      const parsed = input as SearchInput;
+      calls.push(parsed);
+      const alias = parsed.search === "alias-y";
+      const snapshot = alias ? "5:9:5,6" : "5:9:5";
+      const visible = Boolean(state.committed && alias && parsed.afterSnapshot?.includes(",6"));
+      return Promise.resolve({ items: visible ? [row(2)] : [], snapshot });
+    },
+  } as unknown as UiComponentContext;
+}
+async function mountSearch() {
+  const calls: Input[] = [];
+  const hooks: Hooks = { listener: undefined, ready: undefined };
+  const state = { committed: false };
+  const latest: { current?: Hook } = {};
+  const ctx = makeSearchCtx(calls, hooks, state);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => {
+    root.render(createElement(Probe, { ctx, latest }));
+    await tick();
+  });
+  const feed = () => {
+    assert.ok(latest.current);
+    return latest.current;
+  };
+  const emit = async () => {
+    await act(async () => {
+      hooks.listener?.({});
+      await tick();
+    });
+  };
+  return { calls, state, feed, emit };
+}
+test("search aliases keep a boundary safe across snapshots with different active xids", async () => {
+  const h = await mountSearch();
+  await act(async () => {
+    h.feed().setQuery("foo");
+    await tick();
+  });
+  h.calls.splice(0);
+  act(() => {
+    h.feed().live.setMode("paused");
+  });
+  h.state.committed = true;
+  await h.emit();
+  assert.ok(h.calls.length > 0);
+  assert.ok(h.calls.every((call) => call.afterSnapshot === "5:9:5,6"));
+  assert.equal(h.feed().live.pending, 1);
+  await act(async () => {
+    await h.feed().live.flush();
+  });
+  assert.deepEqual(seqs(h.feed().state.items), ["2"]);
 });
