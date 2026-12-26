@@ -16,6 +16,13 @@ import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import DialogPlugin from "../plugins/ui/dialog/src/browser.tsx";
+import SegmentedChoicePlugin from "../plugins/ui/segmented-choice/src/browser.tsx";
+import ViewDescriptionPlugin from "../plugins/ui/view-description/src/browser.tsx";
+import ViewInspectorPlugin from "../plugins/ui/view-inspector/src/browser.tsx";
+import ViewOptionsPlugin from "../plugins/ui/view-options/src/browser.tsx";
+import ViewSelectorPlugin from "../plugins/ui/view-selector/src/browser.tsx";
+import ViewToolsPlugin from "../plugins/ui/view-tools/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
@@ -37,6 +44,13 @@ const lookup = createComponentLookup(
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.dialog", { render: DialogPlugin, framework: "react" }],
+    ["ui.segmented-choice", { render: SegmentedChoicePlugin, framework: "react" }],
+    ["ui.view-description", { render: ViewDescriptionPlugin, framework: "react" }],
+    ["ui.view-inspector", { render: ViewInspectorPlugin, framework: "react" }],
+    ["ui.view-options", { render: ViewOptionsPlugin, framework: "react" }],
+    ["ui.view-selector", { render: ViewSelectorPlugin, framework: "react" }],
+    ["ui.view-tools", { render: ViewToolsPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
@@ -194,6 +208,14 @@ async function mount(): Promise<HTMLElement> {
   return el;
 }
 
+const openFilters = async (el: HTMLElement) => {
+  const btn = el.querySelector<HTMLElement>('[data-testid="view-tool-filters"]');
+  assert.ok(btn, "Expected Filters tool button");
+  await SharedReact.act(() => {
+    btn.click();
+  });
+};
+
 const clickByText = async (el: HTMLElement, re: RegExp) => {
   const btn = [...el.querySelectorAll<HTMLElement>("[role=tab]")].find((b) => re.test(b.textContent));
   assert.ok(btn, `Expected button matching ${String(re)}`);
@@ -206,10 +228,12 @@ async function assertRussianFeed() {
   localStorage.setItem("madarch.language", "ru");
   await bootLocalization({});
   const ru = await mount();
-  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Автор"));
+  await openFilters(ru);
+  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Инициатор"));
   assert.ok(ru.textContent.includes("Visible Task"));
   assert.ok(ru.textContent.includes("Запуск перевода"));
-  assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /[!]Ошибка/i);
+  const attention = [...ru.querySelectorAll('[data-variant="attention"]')].map((item) => item.textContent);
+  assert.ok(attention.some((text) => /Ошибка/i.test(text)));
   assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
   assert.ok(ru.textContent.includes("Операция"));
   assert.ok(ru.textContent.includes("Запуск автоматизации"));
@@ -229,6 +253,7 @@ async function assertEnglishFeed() {
   localStorage.setItem("madarch.language", "en");
   await bootLocalization({});
   const en = await mount();
+  await openFilters(en);
   assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Author"));
   assert.match(en.textContent, /Run translation.*failed/is);
   assert.match(en.textContent, /Run fill.*denied/is);

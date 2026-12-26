@@ -83,11 +83,13 @@ export interface UiCollectionViewProps {
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
   readonly fields: readonly RowFieldMeta[];
+  readonly searchPlaceholder?: string;
   readonly state: { readonly search: string; readonly offset: number; readonly limit: number; readonly busy: boolean };
   readonly allowed: readonly UiIntent["kind"][];
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly mobileColumns?: readonly string[];
+  readonly columnWidths?: Readonly<Record<string, string>>;
   readonly filterPanel?: unknown;
   readonly statusIcons?: boolean;
   readonly showStatusLabels?: boolean;
@@ -158,6 +160,7 @@ export type UiViewToolPanel = "filters" | "sort" | "group" | "columns" | "view";
 
 export interface UiViewToolsProps {
   readonly search: string;
+  readonly searchPlaceholder?: string;
   readonly shownCount: number;
   readonly totalCount: number;
   readonly activePanel?: UiViewToolPanel | null;

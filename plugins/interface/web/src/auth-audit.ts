@@ -39,14 +39,13 @@ async function appendEntry(audit: AuthAudit, request: Request, entry: EventLogEn
   }
 }
 
-function baseEntry(request: Request, workspaceId: string, summary: string, payload: Record<string, unknown>) {
+function baseEntry(request: Request, workspaceId: string, payload: Record<string, unknown>) {
   return {
     id: crypto.randomUUID(),
     workspaceId,
     topic: "auth.request.rejected",
     entityType: "auth.request",
     entityId: new URL(request.url).pathname,
-    summary,
     payload,
     occurredAt: new Date().toISOString(),
   } satisfies EventLogEntry;
@@ -63,11 +62,7 @@ async function auditAnonymous(
   const now = audit.now?.() ?? Date.now();
   const { allowed, count } = rateLimit(audit, `${workspaceId}:${reason}:${path}`, now);
   if (!allowed) return;
-  const entry = baseEntry(request, workspaceId, `unauthorized ${reason} request: ${path} (x${String(count)})`, {
-    reason,
-    source: path,
-    count,
-  });
+  const entry = baseEntry(request, workspaceId, { reason, source: path, count });
   await appendEntry(audit, request, entry);
 }
 
@@ -83,7 +78,6 @@ async function auditKnownRejection(
     topic: "auth.token.rejected",
     entityType: "auth.client",
     entityId: rejection.clientId,
-    summary: `${rejection.channel} token ${rejection.reason}: ${rejection.clientName} (${path})`,
     payload: {
       clientId: rejection.clientId,
       clientName: rejection.clientName,

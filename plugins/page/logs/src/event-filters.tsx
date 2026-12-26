@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiFieldLabelProps, UiInputProps, UiTabsProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiFieldLabelProps, UiInputProps } from "@madarch/contract-ui";
 import { topicFacets, type EventCatalog } from "./event-row.tsx";
 import type { EventFilters } from "./feed-types.ts";
 import { t } from "./messages.ts";
@@ -57,31 +57,13 @@ function MetadataInputs({
   );
 }
 
-const categories = [
+export const eventCategories = [
   ["changes", "category-changes"],
   ["runs", "category-runs"],
   ["errors", "category-errors"],
   ["technical", "category-technical"],
   ["all", "category-all"],
 ] as const;
-
-function CategoryTabs({
-  ctx,
-  category,
-  select,
-}: {
-  ctx: UiComponentContext;
-  category: string;
-  select: (id: string) => void;
-}) {
-  const Tabs = ctx.component<UiTabsProps>("ui.tabs");
-  const items = categories.map(([id, label]) => ({
-    id,
-    label: t(label),
-    active: category === id,
-  }));
-  return <Tabs items={items} activeId={category} label={t("filter-category")} onSelect={select} />;
-}
 
 export function EventFiltersPanel({
   ctx,
@@ -100,14 +82,7 @@ export function EventFiltersPanel({
   const FilterBar = ctx.component("ui.filter-bar");
   const category = feed.filters.category || "changes";
   return (
-    <>
-      <CategoryTabs
-        ctx={ctx}
-        category={category}
-        select={(id) => {
-          feed.setFilters({ ...feed.filters, category: id });
-        }}
-      />
+    <div className="flex min-w-0 flex-col gap-3" data-testid="event-filters-panel">
       <FilterBar
         placeholder={t("search-placeholder")}
         facets={eventFacets(catalog)}
@@ -119,6 +94,6 @@ export function EventFiltersPanel({
         }}
       />
       <MetadataInputs ctx={ctx} filters={feed.filters} onChange={feed.setFilters} />
-    </>
+    </div>
   );
 }

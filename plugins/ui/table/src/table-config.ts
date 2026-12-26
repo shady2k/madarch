@@ -29,6 +29,7 @@ export interface TablePresentation {
   readonly statusIcons: boolean;
   readonly showStatusLabels: boolean;
   readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
+  readonly columnWidths?: Readonly<Record<string, string>>;
   readonly titleField?: string;
 }
 
@@ -97,6 +98,13 @@ function parseVariants(raw: unknown): Readonly<Record<string, UiBadgeVariant>> {
   return Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
 }
 
+function parseWidths(raw: unknown): Readonly<Record<string, string>> {
+  const map = record(raw);
+  if (!map) return {};
+  const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return entries.length ? Object.fromEntries(entries) : {};
+}
+
 function parsePresentation(props: Readonly<Record<string, unknown>>): TablePresentation {
   const titleField = optStr(props.titleField);
   return {
@@ -105,6 +113,7 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
     statusIcons: props.statusIcons === true,
     showStatusLabels: props.showStatusLabels === true,
     statusVariants: parseVariants(props.statusVariants),
+    columnWidths: parseWidths(props.columnWidths),
     ...(titleField ? { titleField } : {}),
   };
 }

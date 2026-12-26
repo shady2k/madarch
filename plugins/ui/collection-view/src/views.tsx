@@ -169,10 +169,14 @@ interface ContentProps {
   readonly onSort: (field: string) => void;
 }
 
+const columnWidthProps = (raw: UiCollectionViewProps) =>
+  raw.columnWidths ? { columnWidths: raw.columnWidths } : {};
+
 function rowControlProps(raw: ContentProps["raw"]) {
   return {
     ...(raw.rowControls ? { rowControls: raw.rowControls } : {}),
     ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
+    ...columnWidthProps(raw),
     ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
     ...(raw.statusIcons ? { statusIcons: true } : {}),
     ...(raw.showStatusLabels ? { showStatusLabels: true } : {}),

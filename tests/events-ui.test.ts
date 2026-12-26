@@ -24,6 +24,13 @@ import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
 import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import DialogPlugin from "../plugins/ui/dialog/src/browser.tsx";
+import SegmentedChoicePlugin from "../plugins/ui/segmented-choice/src/browser.tsx";
+import ViewDescriptionPlugin from "../plugins/ui/view-description/src/browser.tsx";
+import ViewInspectorPlugin from "../plugins/ui/view-inspector/src/browser.tsx";
+import ViewOptionsPlugin from "../plugins/ui/view-options/src/browser.tsx";
+import ViewSelectorPlugin from "../plugins/ui/view-selector/src/browser.tsx";
+import ViewToolsPlugin from "../plugins/ui/view-tools/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
@@ -99,6 +106,13 @@ const lookup = createComponentLookup(
     ["ui.collection-projection", { render: CollectionProjection, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.dialog", { render: DialogPlugin, framework: "react" }],
+    ["ui.segmented-choice", { render: SegmentedChoicePlugin, framework: "react" }],
+    ["ui.view-description", { render: ViewDescriptionPlugin, framework: "react" }],
+    ["ui.view-inspector", { render: ViewInspectorPlugin, framework: "react" }],
+    ["ui.view-options", { render: ViewOptionsPlugin, framework: "react" }],
+    ["ui.view-selector", { render: ViewSelectorPlugin, framework: "react" }],
+    ["ui.view-tools", { render: ViewToolsPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
@@ -268,6 +282,7 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   await actResolve(pending.shift(), { items: [evItem(2, "Repeated event"), evItem("1", "Second page")] });
   assert.match(el.textContent, /First page.*Second page/s);
   assert.doesNotMatch(el.textContent, /Repeated event/);
+  await actClick(el, "Filters");
   await actClick(el, "Created");
   await actClick(el, "Updated");
   const [staleReq, freshReq] = pending.splice(0, 2);

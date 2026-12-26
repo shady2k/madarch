@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   type UiCollectionViewProps,
   type UiComponentContext,
@@ -61,6 +61,7 @@ function ToolsRow(p: {
   return (
     <ViewTools
       search={p.raw.state.search}
+      {...(p.raw.searchPlaceholder ? { searchPlaceholder: p.raw.searchPlaceholder } : {})}
       shownCount={p.raw.data.rows.length}
       totalCount={p.raw.data.total}
       activePanel={p.panel}
@@ -93,6 +94,7 @@ function viewDescription(p: {
 interface CollectionHeaderProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
+  readonly stream?: ReactNode;
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
   readonly panel: ToolPanel;
@@ -120,7 +122,12 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
         views={p.raw.views}
         {...(p.raw.active ? { active: p.raw.active } : {})}
         {...(description ? { description } : {})}
-        actions={p.raw.viewActions}
+        actions={
+          <>
+            {p.stream}
+            {p.raw.viewActions}
+          </>
+        }
         {...(p.raw.showSingleView ? { showSingleView: true } : {})}
         canSave={p.raw.allowed.some((k) => k === "save-as")}
         canAbout={p.raw.allowed.some((k) => k === "about")}

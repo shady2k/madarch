@@ -64,6 +64,16 @@ function GroupSettings(p: SubPanelProps): ReactElement {
 
 function ActiveSubPanel(p: SubPanelProps): ReactElement | null {
   if (p.panel === "filters") {
+    if (p.raw.filterPanel) {
+      return (
+        <div
+          className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-soft)] p-3"
+          data-testid="collection-filter-panel"
+        >
+          {p.raw.filterPanel as ReactNode}
+        </div>
+      );
+    }
     return (
       <FilterPanel
         context={p.context}
@@ -262,13 +272,14 @@ export default function CollectionViewComponent({
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3 pb-4" data-testid="collection-view">
-      <LiveStreamToggle context={context} raw={raw} />
+      {raw.hideChrome ? <LiveStreamToggle context={context} raw={raw} /> : null}
       {raw.columnsOnly ? <ColumnsButton context={context} state={s} /> : null}
       {!raw.hideChrome ? (
         <>
           <CollectionHeader
             context={context}
             raw={raw}
+            stream={<LiveStreamToggle context={context} raw={raw} />}
             settings={s.settings}
             columns={s.columns}
             panel={s.panel}
@@ -280,7 +291,6 @@ export default function CollectionViewComponent({
         </>
       ) : null}
       <LiveBufferBar context={context} raw={raw} />
-      {raw.filterPanel as ReactNode}
       <CollectionBody
         context={context}
         raw={raw}

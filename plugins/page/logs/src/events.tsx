@@ -4,13 +4,19 @@ import {
   staticCollection,
   text,
   type UiAlertProps,
+  type UiBadgeProps,
   type UiCollectionViewProps,
+  type UiComponentContext,
+  type UiDialogProps,
+  type UiEventsProps,
   type UiPageHeaderProps,
+  type UiReactComponentProps,
+  type ViewSpec,
 } from "@madarch/contract-ui";
-import type { UiComponentContext, UiEventsProps, UiReactComponentProps } from "@madarch/contract-ui";
 import { parseEventCatalog, resultTone, toFeedItem, type EventCatalog, type FeedItem } from "./event-row.tsx";
 import { EventDetail, EventTrace } from "./event-detail.tsx";
-import { EventFiltersPanel } from "./event-filters.tsx";
+import { EventFiltersPanel, eventCategories } from "./event-filters.tsx";
+import type { EventFilters } from "./feed-types.ts";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
 import { liveCollectionProps } from "./live-feed.ts";
@@ -47,12 +53,17 @@ function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
   if (!ctx.operations.some(({ name }) => name === "events.catalog")) return {};
   return catalog?.context === ctx ? catalog.catalog : undefined;
 }
-type BodyProps = {
+type FeedProps = {
   ctx: UiComponentContext;
   enabled: boolean;
   feed: ReturnType<typeof useEventFeed>;
   names: Names;
   catalog: EventCatalog | undefined;
+};
+type BodyProps = FeedProps & {
+  settings: ViewSpec;
+  onPreview: (settings: ViewSpec) => void;
+  onAbout: () => void;
 };
 const fields = () =>
   (
@@ -74,61 +85,178 @@ function eventControls(item?: FeedItem) {
     href: item.runHref ?? hashHref("events", item.eventId),
   };
 }
+const sortValue = (row: Record<string, string>, field: string): string => {
+  const value = field === "time" ? row.occurredAt : row[field];
+  return value ?? "";
+};
+const sortRows = (rows: readonly Record<string, string>[], settings: ViewSpec) => {
+  const sort = settings.sort;
+  if (!sort) return [...rows];
+  const sign = sort.direction === "desc" ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const left = sortValue(a, sort.field);
+    const right = sortValue(b, sort.field);
+    if (left === right) return 0;
+    return (left < right ? -1 : 1) * sign;
+  });
+};
+function eventDataView(settings: ViewSpec): NonNullable<UiCollectionViewProps["data"]["view"]> {
+  return {
+    display: "table",
+    density: "normal",
+    ...settings,
+    ...(settings.columns?.length ? { columns: settings.columns } : {}),
+  };
+}
+
+function eventChromeProps(
+  embedded: boolean,
+  ctx: UiComponentContext,
+  catalog: EventCatalog | undefined,
+  filters: EventFilters,
+  feed: { query: string; setQuery: (value: string) => void; setFilters: (value: EventFilters) => void },
+): Partial<UiCollectionViewProps> {
+  if (embedded) return { allowed: ["load-more"] };
+  const category = filters.category || "changes";
+  return {
+    views: eventCategories.map(([id, label]) => ({ ref: { entityKind: "events-category", id }, title: t(label) })),
+    active: { entityKind: "events-category", id: category },
+    allowed: ["load-more", "select-view", "search", "preview", "about"],
+    searchPlaceholder: t("search-placeholder"),
+    filterPanel: <EventFiltersPanel ctx={ctx} catalog={catalog ?? {}} feed={{ ...feed, filters }} />,
+  };
+}
+
+function eventIntent(input: {
+  readonly load: (cursor?: string) => Promise<void> | void;
+  readonly filters: EventFilters;
+  readonly setFilters: (value: EventFilters) => void;
+  readonly setQuery: (value: string) => void;
+  readonly onPreview: (settings: ViewSpec) => void;
+  readonly onAbout: () => void;
+}): UiCollectionViewProps["onIntent"] {
+  return (intent) => {
+    if (intent.kind === "load-more") void input.load(intent.cursor);
+    else if (intent.kind === "select-view") input.setFilters({ ...input.filters, category: intent.ref.id });
+    else if (intent.kind === "search") input.setQuery(intent.text);
+    else if (intent.kind === "preview") input.onPreview(intent.settings);
+    else if (intent.kind === "about") input.onAbout();
+  };
+}
+
+function eventPresentation(): Partial<UiCollectionViewProps> {
+  return {
+    mobileColumns: ["time", "result", "author", "via", "duration"],
+    columnWidths: { time: "9.5rem", result: "8.5rem", author: "10rem", via: "7.5rem", duration: "7.5rem" },
+    badgeColumns: ["result"],
+    statusIcons: false,
+    showStatusLabels: true,
+    statusVariants: resultTone(),
+  };
+}
+
+function eventTableRows(entries: readonly FeedItem[], settings: ViewSpec) {
+  return sortRows(
+    entries.map((item) => ({
+      id: item.id,
+      occurredAt: item.occurredAt,
+      time: item.time,
+      event: item.title,
+      result: item.result,
+      author: item.author,
+      via: item.via,
+      duration: item.duration ?? t("not-measured"),
+    })),
+    settings,
+  );
+}
+
+function eventsEmpty(filtered: boolean, reset: () => void) {
+  return filtered
+    ? { title: t("events-no-matches"), reset }
+    : { title: t("events-empty-title"), description: t("events-empty") };
+}
+
 function eventCollection({
   ctx,
-  feed: { state, filtered, load, reset, live },
+  feed: { state, filtered, load, reset, live, filters, query, setFilters, setQuery },
   names,
   catalog,
-}: BodyProps): UiCollectionViewProps {
+  embedded,
+  settings,
+  onPreview,
+  onAbout,
+}: BodyProps & { readonly embedded: boolean }): UiCollectionViewProps {
   const entries = state.items.map((item) => toFeedItem(ctx, item, names, catalog));
   const byId = new Map(entries.map((item) => [item.id, item]));
-  const rows = entries.map((item) => ({
-    id: item.id,
-    occurredAt: item.occurredAt,
-    time: item.time,
-    event: item.title,
-    result: item.result,
-    author: item.author,
-    via: item.via,
-    duration: item.duration ?? "—",
-  }));
+  const rows = eventTableRows(entries, settings);
   const collection = staticCollection({ entityKind: "page", id: "events" }, rows, fields(), "event");
   return {
     ...collection,
-    allowed: ["load-more"],
-    state: { ...collection.state, busy: state.status === "loadingMore" },
+    data: { ...collection.data, view: eventDataView(settings) },
+    hideChrome: embedded,
+    ...eventChromeProps(embedded, ctx, catalog, filters, { query, setQuery, setFilters }),
+    state: { ...collection.state, search: query, busy: state.status === "loadingMore" },
     pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
-    mobileColumns: ["time", "result", "author", "via", "duration"],
-    badgeColumns: ["result"],
-    statusIcons: true,
-    statusVariants: resultTone(),
-    empty: filtered
-      ? { title: t("events-no-matches"), reset }
-      : { title: t("events-empty-title"), description: t("events-empty") },
+    ...eventPresentation(),
+    empty: eventsEmpty(filtered, reset),
     ...liveCollectionProps(live),
-    onIntent: (intent) => {
-      if (intent.kind === "load-more") void load(intent.cursor);
-    },
+    onIntent: eventIntent({ load, filters, setFilters, setQuery, onPreview, onAbout }),
     rowControls: (row) => eventControls(byId.get(text(row.id))),
   };
 }
 
-function EventFeedBody(p: BodyProps & { embedded: boolean }) {
+function EventsHeader({ ctx, count }: { readonly ctx: UiComponentContext; readonly count: number }) {
+  const Badge = ctx.component<UiBadgeProps>("ui.badge");
+  const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <Header
+      title={t("events-title")}
+      titleControl={
+        <Badge variant="neutral" data-testid="events-count">
+          {count}
+        </Badge>
+      }
+    />
+  );
+}
+
+function EventsAbout({ ctx, open, onOpenChange }: { readonly ctx: UiComponentContext; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+  const Dialog = ctx.component<UiDialogProps>("ui.dialog");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={t("events-title")} closeLabel={t("close-dialog")}>
+      <p className="m-0 text-body text-secondary">{t("events-description")}</p>
+    </Dialog>
+  );
+}
+
+function EventFeedBody(p: FeedProps & { embedded: boolean }) {
   const { ctx, enabled, feed, embedded } = p;
+  const [settings, setSettings] = useState<ViewSpec>({});
+  const [aboutOpen, setAboutOpen] = useState(false);
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
-  const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
   if (!enabled) return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
+  const count = feed.state.items.length;
+  const collection = eventCollection({
+    ...p,
+    embedded,
+    settings,
+    onPreview: setSettings,
+    onAbout: () => {
+      setAboutOpen(true);
+    },
+  });
   return (
     <>
-      {!embedded && <Header title={t("events-title")} description={t("events-description")} />}
+      {!embedded && <EventsHeader ctx={ctx} count={count} />}
       {feed.state.status === "moreError" && <Alert>{t("events-more-error")}</Alert>}
       <Collection
-        {...eventCollection(p)}
+        {...collection}
         {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
         {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
-        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} /> })}
       />
+      {!embedded && aboutOpen ? <EventsAbout ctx={ctx} open={aboutOpen} onOpenChange={setAboutOpen} /> : null}
     </>
   );
 }

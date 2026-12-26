@@ -41,7 +41,7 @@ export function parseEventCatalog(raw: unknown): EventCatalog {
   const entries = (items as unknown[]).flatMap((entry) => {
     const row = record(entry);
     const topic = typeof row?.topic === "string" ? row.topic.trim() : "";
-    return topic ? ([[topic, catalogTitle(topic, row, "page.logs")]] as const) : [];
+    return topic ? ([[topic, catalogTitle(topic, row, "page.logs", true)]] as const) : [];
   });
   return Object.fromEntries(entries);
 }
@@ -60,10 +60,13 @@ function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);
   return metadataTitle(`operation.${opName}`, opName, op?.locales);
 }
-function entityTypeLabel(ctx: UiComponentContext, entityType: string): string {
+function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");
+  if (entityType.startsWith("auth.")) return undefined;
   const op = ctx.operations.find((o) => o.name === `${entityType}.list`);
-  return metadataTitle(op?.owner ?? "page.logs", entityType, op?.collection?.locales ?? op?.locales);
+  if (!op) return undefined;
+  const locales = op.collection?.locales ?? op.locales;
+  return locales ? metadataTitle(op.owner, entityType, locales) : undefined;
 }
 function actorLabel(actor?: string): string | undefined {
   return actor
@@ -72,23 +75,33 @@ function actorLabel(actor?: string): string | undefined {
       : recordTitle("page.logs", actor)
     : undefined;
 }
+function authTopicTitle(topic: string): string | undefined {
+  if (topic === "auth.request.rejected") return t("event-auth-request-rejected");
+  if (topic === "auth.token.rejected") return t("event-auth-token-rejected");
+  return undefined;
+}
 function topicTitle(topic: string, catalog?: EventCatalog): string {
+  const auth = authTopicTitle(topic);
+  if (catalog && Object.hasOwn(catalog, topic))
+    return catalog[topic] ?? auth ?? missingLabel("page.logs", topic, "title", true);
+  if (auth) return auth;
   if (!catalog) return t("loading");
-  return (Object.hasOwn(catalog, topic) ? catalog[topic] : undefined) ?? missingLabel("page.logs", topic, "title");
+  return missingLabel("page.logs", topic, "title", true);
 }
 
 function edgeTitle(i: EventItem, names?: Names) {
   const edge = edgeOf(i);
   if (!edge) return undefined;
-  const from = recordTitle("page.logs", names?.get(edge.fromId), edge.fromId);
-  const to = recordTitle("page.logs", names?.get(edge.toId), edge.toId);
+  const from = recordTitle("page.logs", names?.get(edge.fromId), edge.fromId, true);
+  const to = recordTitle("page.logs", names?.get(edge.toId), edge.toId, true);
   return t("relation-summary", { from, to });
 }
 function eventRecordTitle(id: string, raw: string | undefined, names?: Names) {
   const summary = nonEmpty(raw);
-  return recordTitle("page.logs", summary && summary !== id ? summary : names?.get(id), id);
+  return recordTitle("page.logs", summary && summary !== id ? summary : names?.get(id), id, true);
 }
 function entityTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catalog?: EventCatalog) {
+  if (i.topic.startsWith("auth.")) return topicTitle(i.topic, catalog);
   if (i.topic === "operation.receipt") {
     const operation = parseReceipt(i)?.operation;
     return operation ? operationTitle(ctx, operation) : topicTitle(i.topic, catalog);
@@ -116,7 +129,9 @@ function badgeFor(
 ): { label: string; variant: UiBadgeVariant; status: boolean } {
   const receipt = parseReceipt(item);
   const variant: UiBadgeVariant =
-    receipt?.outcome && ERROR_OUTCOMES.has(receipt.outcome) ? "attention" : badgeVariant(item.topic);
+    (receipt?.outcome && ERROR_OUTCOMES.has(receipt.outcome)) || item.topic.startsWith("auth.")
+      ? "attention"
+      : badgeVariant(item.topic);
   return { label: topicTitle(item.topic, catalog), variant, status: true };
 }
 const SUCCESS_OUTCOMES = new Set(["committed", "success", "succeeded", "completed"]);
@@ -124,6 +139,13 @@ export function resultTone(): Record<string, string> {
   return Object.fromEntries<string>([
     ...[...ERROR_OUTCOMES].map((key) => [outcomeLabel(key), "attention"] as const),
     ...[...SUCCESS_OUTCOMES].map((key) => [outcomeLabel(key), "code"] as const),
+    [t("result-unauthorized"), "attention"],
+    [t("result-deleted"), "attention"],
+    [t("result-revoked"), "attention"],
+    [t("result-created"), "code"],
+    [t("result-write"), "code"],
+    [t("result-updated"), "proc"],
+    [t("result-started"), "proc"],
   ]);
 }
 function eventActor(item: EventItem) {
@@ -150,11 +172,23 @@ function formatTime(iso: string) {
 function explicitOutcome(item: EventItem) {
   return parseReceipt(item)?.outcome ?? nonEmpty(record(item.payload)?.outcome);
 }
+const TOPIC_RESULTS: Readonly<Record<string, () => string>> = {
+  created: () => t("result-created"),
+  updated: () => t("result-updated"),
+  deleted: () => t("result-deleted"),
+  supported: () => t("result-write"),
+  revoked: () => t("result-revoked"),
+  queued: () => t("result-started"),
+  started: () => t("result-started"),
+};
 function eventResult(item: EventItem) {
+  if (item.topic.startsWith("auth.")) return t("result-unauthorized");
   const raw = explicitOutcome(item);
   if (raw) return outcomeLabel(raw);
-  if (item.topic === "fill.chunk.completed" || /\.(queued|started)$/.test(item.topic)) return t("result-pending");
-  return t("result-success");
+  if (item.topic === "fill.chunk.completed") return t("result-started");
+  const suffix = item.topic.split(".").at(-1) ?? "";
+  const result = Object.hasOwn(TOPIC_RESULTS, suffix) ? TOPIC_RESULTS[suffix] : undefined;
+  return result ? result() : t("result-success");
 }
 function fillProgress(item: EventItem) {
   const chunk = item.topic === "fill.chunk.completed";
@@ -174,7 +208,7 @@ function progressLabel(progress?: Record<string, unknown>) {
 function eventOrigin(item: EventItem) {
   return {
     causeId: item.audit?.causedBy?.eventId,
-    author: eventActor(item) ?? "",
+    author: eventActor(item) ?? "—",
     via: item.audit?.via ? viaLabel(item.audit.via) : t("via-unknown"),
   };
 }
@@ -193,9 +227,20 @@ function operationTiming(item: EventItem) {
   const mode = payload?.mode === "read" ? t("mode-read") : payload?.mode === "write" ? t("mode-write") : undefined;
   return { mode, duration };
 }
+function authSubtitle(item: EventItem): string | undefined {
+  const payload = record(item.payload);
+  if (item.topic === "auth.token.rejected") return nonEmpty(payload?.clientName) ?? nonEmpty(payload?.channel);
+  if (item.topic === "auth.request.rejected") return nonEmpty(payload?.source);
+  return undefined;
+}
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names, catalog?: EventCatalog) {
   const { chunk, runId, counters } = fillProgress(item);
   const title = chunk ? t("fill-progress-title") : entityTitle(ctx, item, names, catalog);
+  const tag = item.topic.startsWith("auth.")
+    ? authSubtitle(item)
+    : item.entityType
+      ? entityTypeLabel(ctx, item.entityType)
+      : undefined;
   return {
     ...operationTiming(item),
     id: `${item.id}-${String(item.seq)}`,
@@ -210,7 +255,7 @@ export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Nam
     badge: badgeFor(item, catalog),
     href: entityHref(ctx, item),
     runHref: runEventHref(item),
-    tag: item.entityType ? entityTypeLabel(ctx, item.entityType) : undefined,
+    tag,
   };
 }
 export type FeedItem = ReturnType<typeof toFeedItem>;

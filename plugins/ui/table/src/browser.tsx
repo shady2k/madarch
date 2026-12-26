@@ -347,6 +347,12 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
     >
       <div className={cn(TABLE_SCROLL, cfg.stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small" data-density={cfg.density}>
+          <colgroup>
+            {cfg.columns.map((column) => (
+              <col key={column} style={cfg.presentation.columnWidths?.[column] ? { width: cfg.presentation.columnWidths[column] } : undefined} />
+            ))}
+            {hasActions ? <col className="w-px" /> : null}
+          </colgroup>
           <TableHeaderRow context={context} {...headerPropsOf(cfg, hasActions)} />
           <DesktopRows context={context} cfg={cfg} opt={opt} hasActions={hasActions} controls={rowControlsList} />
         </table>

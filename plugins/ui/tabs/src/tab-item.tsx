@@ -104,7 +104,7 @@ function triggerClass(chrome: boolean, selected: boolean): string {
 }
 
 function rowClass(chrome: boolean, selected: boolean): string {
-  if (!chrome) return "inline-flex items-center";
+  if (!chrome) return "inline-flex shrink-0 items-center";
   return cn(
     "flex min-w-28 max-w-[220px] shrink-0 items-center rounded-t-[var(--radius-row)] border border-b-0",
     selected ? "border-line bg-page text-ink" : "border-transparent text-secondary hover:bg-[var(--surface-hover)]",
