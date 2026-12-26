@@ -106,22 +106,48 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });
 }
+async function findMissingDependencies(
+  rt: G.Runtime,
+  s: S.EntitySchema,
+  a: G.Access,
+  outgoing: readonly G.Edge[],
+  incoming: readonly G.Edge[],
+): Promise<string[]> {
+  const checks = S.describeDependencies(s)
+    .dependencies.filter((dep) => !dep.requiredForFillOnly)
+    .map((dep) => {
+      const inverse = s.keyEdge?.relationType === dep.relationType && s.keyEdge.side === "to";
+      const ids = (inverse ? incoming : outgoing)
+        .filter((edge) => edge.relationType === dep.relationType)
+        .map((edge) => (inverse ? edge.fromId : edge.toId));
+      return { dep, ids, count: s.relations.required?.[dep.relationType]?.count ?? 1 };
+    });
+  const ids = checks.flatMap((check) => check.ids.map((id) => `node:${id}`));
+  const { nodes } = await G.readByIds(rt.graph, a.scope, ids, a.signal);
+  return checks
+    .filter(
+      ({ dep, ids, count }) =>
+        new Set(
+          ids.filter((id) => {
+            const target = nodes.get(id);
+            return target && dep.targets.includes(target.entityType);
+          }),
+        ).size < count,
+    )
+    .map(({ dep }) => dep.relationType);
+}
 async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationContext, id: string) {
   const entity = await readNode(rt, a, s, id);
   if (!entity) return null;
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
   const outgoing = touching(snapshot, id, "fromId");
   const incoming = touching(snapshot, id, "toId");
-  const owner = s.keyEdge;
-  const missingOwner =
-    owner &&
-    !owner.optional &&
-    !(owner.side === "from" ? outgoing : incoming).some((edge) => edge.relationType === owner.relationType);
+  const missingDependencies = await findMissingDependencies(rt, s, a, outgoing, incoming);
   return {
     entity: readView(s, entity),
     outgoing,
     incoming,
-    ...(missingOwner ? { missingDependency: owner.relationType } : {}),
+    ...(missingDependencies.length ? { missingDependency: missingDependencies[0], missingDependencies } : {}),
   };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };

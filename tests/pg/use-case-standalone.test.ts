@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { callApp, withAppServer } from "../test-support/app-server.ts";
+import { callApp, withAppServer } from "../../test-support/app-server.ts";
 import { test } from "node:test";
-import { SERVE_TEST_TIMEOUT_MS } from "./cli-timeout.ts";
+import { SERVE_TEST_TIMEOUT_MS } from "../cli-timeout.ts";
 
 const env = { MADARCH_PG_URL: process.env.MADARCH_TEST_PG_URL };
 const steps = JSON.stringify([{ id: "request", order: 1, from: "client", to: "app", label: "Request" }]);
@@ -44,6 +44,11 @@ async function createAndClear(origin: string, cookie: string) {
   const cleared = await get();
   assert.equal(cleared.steps, null);
   const invalid = await invoke("update", { id, requestId: "invalid", patch: { steps, unexpected: true } });
+  assertUnknownPatchField(invalid);
+  assert.deepEqual(await get(), cleared);
+}
+
+function assertUnknownPatchField(invalid: { status: number; output: unknown }) {
   assert.equal(invalid.status, 1);
   const failure = invalid.output as {
     error: string;
@@ -53,14 +58,15 @@ async function createAndClear(origin: string, cookie: string) {
   assert.equal(failure.code, "validation");
   assert.match(failure.error, /^Invalid input: unknown field/);
   assert.doesNotMatch(failure.error, /unexpected/);
-  assert.ok(failure.issues.some((issue) => issue.code === "additionalProperties"));
+  assert.ok(
+    failure.issues.some((issue) => issue.code === "additionalProperties" && issue.path === '$.patch["<field>"]'),
+  );
   assert.ok(failure.issues.every((issue) => issue.fix.trim().length > 0));
-  assert.deepEqual(await get(), cleared);
 }
 
 void test(
   "compiled app discovers use-case.update and clears steps through its standalone schema",
-  { skip: !env.MADARCH_PG_URL, timeout: SERVE_TEST_TIMEOUT_MS },
+  { timeout: SERVE_TEST_TIMEOUT_MS },
   async () => {
     if (!env.MADARCH_PG_URL) throw new Error("MADARCH_TEST_PG_URL is required");
     await withAppServer(
