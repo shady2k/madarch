@@ -4,6 +4,7 @@ import {
   hashHref,
   objectHrefForOperation,
   record,
+  route as currentRoute,
   type UiAlertProps,
   type UiBadgeProps,
   type UiButtonProps,
@@ -97,8 +98,13 @@ function operationIdOf(event: EventItem): string | undefined {
   return typeof operation === "string" && operation ? operation : undefined;
 }
 
+function sameRoute(a: readonly string[] | undefined, b: readonly string[]): boolean {
+  return Boolean(a && a.length === b.length && a.every((part, index) => part === b[index]));
+}
+
 function tabKeyOf(context: UiComponentContext): string | undefined {
-  return context.activeTab?.key ?? (context.route ? hashHref(...context.route) : undefined);
+  if (!context.route || !sameRoute(context.route, currentRoute())) return undefined;
+  return context.activeTab?.key ?? hashHref(...context.route);
 }
 
 function KpiCards({ context, item, event }: { context: UiComponentContext; item: FeedItem; event: EventItem }) {
@@ -681,6 +687,16 @@ function traceFeedItem(
 ): FeedItem | undefined {
   return event ? toFeedItem(context, event, names, catalog) : undefined;
 }
+function traceTabTitle(
+  trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
+  filled: boolean,
+  traceId: string | undefined,
+): string {
+  if (!trace) return t("trace");
+  if (!filled) return t("trace-unavailable");
+  return traceId ? t("trace-tab", { traceId: traceId.slice(0, 8) }) : t("trace");
+}
+
 function useTraceTitle(
   context: UiComponentContext,
   trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
@@ -688,10 +704,11 @@ function useTraceTitle(
   traceId: string | undefined,
 ): string {
   const title = traceTitle(trace, filled, traceId);
+  const tabTitle = traceTabTitle(trace, filled, traceId);
   const tabKey = tabKeyOf(context);
   useEffect(() => {
-    if (tabKey) context.setPageTitle?.(tabKey, title);
-  }, [context.setPageTitle, tabKey, title]);
+    if (tabKey) context.setPageTitle?.(tabKey, tabTitle);
+  }, [context.setPageTitle, tabKey, tabTitle]);
   return title;
 }
 function traceWhen(event: EventItem | undefined): string | undefined {

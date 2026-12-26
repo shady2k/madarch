@@ -254,7 +254,7 @@ function SpanLabel({
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className={`flex min-w-0 flex-1 items-center gap-1 ${padFor(depth)}`}>
+    <div className={`flex min-w-0 grow basis-full items-center gap-1 lg:basis-0 ${padFor(depth)}`}>
       <SpanToggle context={context} collapsed={collapsed} hasChildren={hasChildren} onToggle={onToggle} />
       <Button
         type="button"
@@ -282,7 +282,7 @@ type SpanRowProps = {
 };
 function SpanRow(props: SpanRowProps) {
   const { context, span, depth, active, extent, collapsed, hasChildren, onToggle, onSelect } = props;
-  const rowClass = `flex min-w-0 items-center gap-2 border-b border-line py-1 last:border-b-0 ${
+  const rowClass = `flex min-w-0 flex-wrap items-center gap-2 border-b border-line py-1 last:border-b-0 lg:flex-nowrap ${
     active ? "bg-[var(--surface-soft)]" : ""
   }`;
   return (
@@ -588,7 +588,7 @@ export default function TraceTree({ context, props }: UiReactComponentProps<Trac
         complete={complete}
         labels={labels}
       />
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)]">
         <Waterfall {...pane} ordered={ordered} byParent={byParent} byId={byId} select={select} />
         <Inspector {...pane} children={byParent.get(selected.spanId) ?? []} eventHref={raw.eventHref} />
       </div>
