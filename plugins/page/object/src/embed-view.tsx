@@ -127,7 +127,6 @@ function LoadedRowsBody(p: LoadedRowsProps): ReactElement {
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
       <View
         {...props}
-        showSingleView={Boolean(p.listTitle)}
         viewActions={createAction}
         allowed={onAbout ? [...props.allowed, "about"] : props.allowed}
         onIntent={(event) => {

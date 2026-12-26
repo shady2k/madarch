@@ -230,6 +230,13 @@ function TableActionCell({
   );
 }
 
+function columnSizingClass(column: string, colIdx: number, primary: string | undefined, opt: RowOpts): string {
+  if (opt.keyColumn && column === opt.keyColumn) return "whitespace-nowrap";
+  if (opt.presentation.badgeColumns.has(column.toLowerCase())) return "whitespace-nowrap";
+  if (column === primary || colIdx === 0) return "min-w-[14rem] max-w-[28rem] whitespace-normal break-words";
+  return "min-w-[8rem] max-w-[24rem] whitespace-normal break-words";
+}
+
 function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
   const primary = primaryColumn(columns, opt);
   const pad =
@@ -244,9 +251,7 @@ function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: T
           key={column}
           className={cn(
             pad,
-            column === primary || colIdx === 0
-              ? "min-w-0 break-words [overflow-wrap:anywhere]"
-              : "whitespace-normal md:whitespace-nowrap",
+            columnSizingClass(column, colIdx, primary, opt),
             cellVisibility(column, colIdx, opt.presentation.mobileColumns),
           )}
         >

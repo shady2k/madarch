@@ -66,7 +66,7 @@ export default function ViewSelectorComponent({
   return createElement(
     "div",
     {
-      className: "ui-view-selector flex min-w-0 flex-col gap-2 border-b border-line pb-2",
+      className: "ui-view-selector flex min-w-0 flex-col gap-1.5",
       "data-testid": "view-selector",
     },
     createElement(

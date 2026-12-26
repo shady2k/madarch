@@ -4,7 +4,7 @@ import { t } from "./messages.ts";
 import { cellVisibility, headerLabel, type TableSort } from "./table-config.ts";
 
 const TABLE_HEAD = "border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted";
-const HEAD_CELL = "px-2 py-2 font-medium md:px-3";
+const HEAD_CELL = "whitespace-nowrap px-2 py-2 font-medium md:px-3";
 
 function SortableHeaderCell(p: {
   readonly context: UiComponentContext;
