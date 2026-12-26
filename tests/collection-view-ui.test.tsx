@@ -16,6 +16,7 @@ import { createCollectionView } from "../plugins/ui/collection-view/src/index.ts
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import InputComponent from "../plugins/ui/input/src/browser.tsx";
 import TableComponent from "../plugins/ui/table/src/browser.tsx";
+import { formatCellValue, isLabelListColumn } from "../plugins/ui/table/src/table-config.ts";
 import TabsComponent from "../plugins/ui/tabs/src/browser.tsx";
 import ViewDescriptionComponent from "../plugins/ui/view-description/src/browser.tsx";
 import ViewInspectorComponent from "../plugins/ui/view-inspector/src/browser.tsx";
@@ -430,4 +431,56 @@ test("view-description handles empty input and marks default views", () => {
   assert.equal(host.querySelector('[data-testid="view-description"]')?.getAttribute("data-default"), "true");
   assert.ok(host.querySelector('[data-testid="view-description-default"]'));
   assert.equal(host.querySelector('[data-testid="view-description-set-default"]'), null);
+});
+
+test("view-selector shows compact default badge without full description when active view is default", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  act(() => {
+    root.render(
+      <ViewSelectorComponent
+        context={ctx}
+        props={{
+          views: [{ ref: { entityKind: "saved-view" as const, id: "v-default" }, title: "List", isDefault: true }],
+          active: { entityKind: "saved-view" as const, id: "v-default" },
+          canSave: true,
+          canAbout: true,
+          onSelect: () => {},
+          onSaveAs: () => {},
+          onAbout: () => {},
+        }}
+      />,
+    );
+  });
+  assert.equal(host.querySelector('[data-testid="view-description"]'), null);
+  assert.equal(host.querySelector('[data-testid="view-description-default"]')?.textContent, "Default view");
+});
+
+test("table formats label-list JSON only for declared labelListFields", () => {
+  const json = '[{"id":"owner","label":"Владелец"},{"id":"agent","label":"Агент"}]';
+  assert.equal(formatCellValue(json), json);
+  assert.equal(formatCellValue(json, false), json);
+  assert.equal(formatCellValue(json, true), "Владелец, Агент");
+  assert.equal(formatCellValue("plain text", true), "plain text");
+
+  const ctx = {
+    operations: [
+      {
+        name: "demo.list",
+        owner: "demo",
+        collection: {
+          space: "Demo",
+          label: "Demo",
+          columns: ["name", "participants", "notes"],
+          labelListFields: ["participants"],
+        },
+      },
+    ],
+  } as unknown as Pick<UiComponentContext, "operations">;
+  assert.equal(isLabelListColumn(ctx, "demo.list", "participants"), true);
+  assert.equal(isLabelListColumn(ctx, "demo.list", "notes"), false);
+  assert.equal(isLabelListColumn(ctx, undefined, "participants"), false);
 });

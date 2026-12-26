@@ -4,6 +4,7 @@ import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
 import {
   cellVisibility,
   formatCellValue,
+  isLabelListColumn,
   readConfig,
   recordId,
   type TablePresentation,
@@ -14,6 +15,7 @@ import { Fragment, useMemo, useSyncExternalStore, type ReactElement } from "reac
 import {
   cn,
   objectHrefForOperation,
+  text,
   type JsonValue,
   type UiButtonProps,
   type UiCollectionRowControls,
@@ -186,8 +188,18 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
 }
 
 function tableCellLabel(p: CellProps): string {
-  const label = formatCellValue(p.value);
+  const label = formatCellValue(p.value, isLabelListColumn(p.context, p.operation, p.column));
   return p.column === p.presentation.titleField ? recordTitle("ui.table", label, recordId(p.row, p.idField)) : label;
+}
+
+function renderKeyCell(p: CellProps, label: string): ReactElement | undefined {
+  if (!p.keyColumn || p.column !== p.keyColumn || !label) return undefined;
+  const rawKey = text(p.value);
+  return (
+    <CopyableKeyCell context={p.context} value={rawKey || label} label={label}>
+      {p.onOpen ? renderPrimary(p, label) : undefined}
+    </CopyableKeyCell>
+  );
 }
 
 function TableCellValue(
@@ -197,13 +209,8 @@ function TableCellValue(
   if (p.isPrimary && hasTitleControls(p.controls)) {
     return <ControlTitle context={p.context} label={label} controls={p.controls} />;
   }
-  if (p.keyColumn && p.column === p.keyColumn && label) {
-    return (
-      <CopyableKeyCell context={p.context} value={label}>
-        {p.onOpen ? renderPrimary(p, label) : undefined}
-      </CopyableKeyCell>
-    );
-  }
+  const keyCell = renderKeyCell(p, label);
+  if (keyCell) return keyCell;
   const primary = renderPrimary(p, label);
   if (primary) return primary;
   return <InspectCellValue {...p} label={label} />;

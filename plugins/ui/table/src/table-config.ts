@@ -71,19 +71,32 @@ function itemDisplayLabel(item: unknown): string | undefined {
   return undefined;
 }
 
-export function formatCellValue(value: unknown): string {
-  const raw = text(value);
+export function isLabelListColumn(
+  context: Pick<UiComponentContext, "operations">,
+  operation: string | undefined,
+  column: string,
+): boolean {
+  if (!operation) return false;
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  return descriptor?.collection?.labelListFields?.includes(column) === true;
+}
+
+function parseLabelList(raw: string): string | undefined {
   const trimmed = raw.trim();
-  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return raw;
+  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return undefined;
   try {
     const parsed: unknown = JSON.parse(trimmed);
-    if (!Array.isArray(parsed) || parsed.length === 0) return raw;
+    if (!Array.isArray(parsed) || parsed.length === 0) return undefined;
     const labels = parsed.map(itemDisplayLabel);
-    if (labels.every((label): label is string => label !== undefined)) return labels.join(", ");
+    return labels.every((label): label is string => label !== undefined) ? labels.join(", ") : undefined;
   } catch {
-    return raw;
+    return undefined;
   }
-  return raw;
+}
+
+export function formatCellValue(value: unknown, formatLabels = false): string {
+  const raw = text(value);
+  return formatLabels ? (parseLabelList(raw) ?? raw) : raw;
 }
 
 export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {

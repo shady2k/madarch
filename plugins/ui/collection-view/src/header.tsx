@@ -84,7 +84,7 @@ function shouldDescribeView(
   activeView: UiCollectionViewProps["views"][number] | undefined,
 ): boolean {
   if (!raw.active && !activeView) return false;
-  return hasActiveViewSettings(settings) || activeView?.isDefault === true;
+  return hasActiveViewSettings(settings);
 }
 
 function viewDescription(p: {

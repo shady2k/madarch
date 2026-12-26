@@ -1,5 +1,6 @@
 import { createElement, type ReactNode, type ReactElement } from "react";
 import {
+  type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiIconProps,
@@ -68,6 +69,25 @@ function SelectorActions({
   );
 }
 
+function DefaultViewBadge({
+  context,
+  raw,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewSelectorProps;
+}): ReactElement | null {
+  if (raw.description) return null;
+  const activeId = raw.active?.id;
+  const activeView = activeId ? raw.views.find((view) => view.ref.id === activeId) : undefined;
+  if (activeView?.isDefault !== true) return null;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return (
+    <Badge variant="neutral" className="shrink-0 whitespace-nowrap" data-testid="view-description-default">
+      {t("default")}
+    </Badge>
+  );
+}
+
 function ViewDescriptionLine({
   context,
   raw,
@@ -94,7 +114,7 @@ export default function ViewSelectorComponent({
     },
     createElement(
       "div",
-      { className: "flex min-w-0 flex-wrap items-center justify-between gap-2" },
+      { className: "flex min-w-0 flex-wrap items-center justify-between gap-1.5 sm:gap-2" },
       raw.views.length > 1 || (raw.showSingleView && raw.views.length === 1) ? (
         <Tabs
           items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
@@ -106,6 +126,7 @@ export default function ViewSelectorComponent({
           }}
         />
       ) : null,
+      <DefaultViewBadge context={context} raw={raw} />,
       <SelectorActions context={context} raw={raw} />,
     ),
     raw.description ? <ViewDescriptionLine context={context} raw={raw.description} /> : null,
