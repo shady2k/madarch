@@ -40,6 +40,10 @@ export const schema = {
   relations: {
     out: ["hasGoal", "hasSystem", "ownedBy", "hasPart", "relatesTo"],
     in: ["partOf", "owns", "documents", "relatesTo"],
+    endpoints: {
+      hasGoal: [["product"], ["goal"]],
+      hasSystem: [["product"], ["software-system"]],
+    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

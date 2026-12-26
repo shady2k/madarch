@@ -163,3 +163,89 @@ for (const entry of WAVE_1A) {
     await verifyIsolatedCrud(entry);
   });
 }
+
+const REL_PREFIXES = new Set(["product", "goal", "feature", "persona", "note"]);
+
+const VALID_ENDPOINT_CASES = [
+  { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
+  { op: "goal.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
+  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "goal" },
+  { op: "goal.relation.link", relationType: "delivers", from: "feature", to: "goal" },
+  { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
+  { op: "persona.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
+] as const;
+
+const INVALID_ENDPOINT_CASES = [
+  { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "note" },
+  { op: "goal.relation.link", relationType: "hasGoal", from: "note", to: "goal" },
+  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "note" },
+  { op: "goal.relation.link", relationType: "delivers", from: "note", to: "goal" },
+  { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "note" },
+  { op: "persona.relation.link", relationType: "forPersona", from: "note", to: "persona" },
+  { op: "product.relation.link", relationType: "hasSystem", from: "product", to: "note" },
+  { op: "feature.relation.link", relationType: "inMilestone", from: "feature", to: "note" },
+] as const;
+
+type OpsApi = { invoke: (op: string, input: Record<string, unknown>) => Promise<unknown> };
+
+async function assertEndpointCases(api: OpsApi, ids: Record<string, string>): Promise<void> {
+  for (const [idx, tc] of VALID_ENDPOINT_CASES.entries()) {
+    const res = (await api.invoke(tc.op, {
+      requestId: `rel-ok-${String(idx)}`,
+      relationType: tc.relationType,
+      fromId: ids[tc.from],
+      toId: ids[tc.to],
+    })) as { outcome: string };
+    assert.equal(res.outcome, "committed", `${tc.op} ${tc.relationType} ${tc.from}->${tc.to} should commit`);
+  }
+  for (const [idx, tc] of INVALID_ENDPOINT_CASES.entries()) {
+    await assert.rejects(
+      () =>
+        api.invoke(tc.op, {
+          requestId: `rel-bad-${String(idx)}`,
+          relationType: tc.relationType,
+          fromId: ids[tc.from],
+          toId: ids[tc.to],
+        }),
+      /Operation failed|Invalid relation direction/,
+      `${tc.op} ${tc.relationType} ${tc.from}->${tc.to} must reject`,
+    );
+  }
+}
+
+void it("wave 1A enforces directed relation endpoints on both write surfaces", async () => {
+  const entries = WAVE_1A.filter((e) => REL_PREFIXES.has(e.prefix));
+  const plugins = entries.map((e) => e.create({ resolveScope }));
+  const providers = entries.map((e) => ({ prefix: e.prefix, owner: e.prefix, token: e.token }));
+  const scopes = entries.flatMap((e) => [`${e.prefix}.read`, `${e.prefix}.write`]);
+  const host = createTestHost("owner", "presentation", scopes);
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [
+      createMemoryGraph().plugin,
+      ...plugins,
+      createOperations({ host, providers, validator: createContractValidator() }),
+    ],
+    grants: {
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: entries.map((e) => e.token), provide: [operations] },
+      ...Object.fromEntries(plugins.map((p) => [p.manifest.id, { read: [graph], provide: p.manifest.provides }])),
+    },
+  });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (api) => {
+      const ids: Record<string, string> = {};
+      for (const entry of entries) {
+        const res = (await api.invoke(`${entry.prefix}.create`, {
+          requestId: `rel-create-${entry.prefix}`,
+          ...entry.input,
+        })) as CreateRes;
+        ids[entry.prefix] = String(res.value.entity.id);
+      }
+      await assertEndpointCases(api, ids);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

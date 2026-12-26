@@ -37,6 +37,11 @@ export const schema = {
   relations: {
     out: ["delivers", "inMilestone", "partOf", "hasPart", "forPersona", "ownedBy", "blocks", "relatesTo"],
     in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo"],
+    endpoints: {
+      delivers: [["feature"], ["goal"]],
+      inMilestone: [["feature"], ["milestone"]],
+      forPersona: [["use-case", "feature"], ["persona"]],
+    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
