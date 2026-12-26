@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider, OperationSpec, Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Graph, Query } from "../packages/contracts/graph/src/index.ts";
 import { readSnapshot } from "../packages/entity-runtime/src/index.ts";
@@ -13,14 +13,41 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
 const noop: OperationSpec["handler"] = () => Promise.resolve("ok");
 const schema = { type: "object", additionalProperties: false } as const;
-const DEFAULT_PERMS = ["task.read", "task.write", "adr.read", "adr.write", "graph.read"];
+const DEFAULT_PERMS = [
+  "task.read",
+  "task.write",
+  "adr.read",
+  "adr.write",
+  "software-system.read",
+  "software-system.write",
+  "repository.read",
+  "repository.write",
+  "mismatch.read",
+  "template.read",
+  "graph.read",
+];
 function makeHost(p = DEFAULT_PERMS, subjects: Record<string, readonly string[]> = { cli: p }) {
   const signal = new AbortController().signal;
   const base = { principal: { id: "alice" }, workspaceId: "ws-a", revision: "1", permissions: p, opaque: {}, signal };
   return { host: { current: () => base, subscribe: () => () => {}, permissionsFor: (id: string) => subjects[id] } };
 }
-function op(name: string, mode: "read" | "write", permission: string, handler = noop): OperationSpec {
-  return { name, description: name, permission, inputSchema: schema, optionalInput: true, mode, handler };
+function op(
+  name: string,
+  mode: "read" | "write",
+  permission: string,
+  handler = noop,
+  entityKind?: string,
+): OperationSpec {
+  return {
+    name,
+    description: name,
+    permission,
+    ...(entityKind ? { entityKind } : {}),
+    inputSchema: schema,
+    optionalInput: true,
+    mode,
+    handler,
+  };
 }
 function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string, s: OperationSpec[]): Plugin {
   return {
@@ -30,36 +57,62 @@ function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string
 }
 const taskToken: ServiceToken<OperationProvider> = { name: "task.ops", version: "1.0.0" };
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.ops", version: "1.0.0" };
+const softwareSystemToken: ServiceToken<OperationProvider> = { name: "software-system.ops", version: "1.0.0" };
+const repositoryToken: ServiceToken<OperationProvider> = { name: "repository.ops", version: "1.0.0" };
+const mismatchToken: ServiceToken<OperationProvider> = { name: "mismatch.ops", version: "1.0.0" };
+const templateToken: ServiceToken<OperationProvider> = { name: "template.ops", version: "1.0.0" };
 const graphToken: ServiceToken<OperationProvider> = { name: "graph.ops", version: "1.0.0" };
-function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
-  const bindings: Binding[] = [
-    { token: taskToken, owner: "task-owner", prefix: "task" },
-    { token: adrToken, owner: "adr-owner", prefix: "adr" },
-    { token: graphToken, owner: "graph-owner", prefix: "graph" },
-  ];
-  const nested =
-    (n: string): OperationSpec["handler"] =>
-    (_i, c) =>
-      c.invoke ? c.invoke(n, {}) : Promise.reject(new Error("missing invoke"));
-  const typeOf = (n: string) => n.slice(0, n.indexOf("."));
-  const read = (n: string, sub?: string) => op(n, "read", `${typeOf(n)}.read`, sub ? nested(sub) : noop);
-  const write = (n: string) => op(n, "write", `${typeOf(n)}.write`);
+const typeOf = (n: string) => n.slice(0, n.indexOf("."));
+const nested =
+  (n: string): OperationSpec["handler"] =>
+  (_i, c) =>
+    c.invoke ? c.invoke(n, {}) : Promise.reject(new Error("missing invoke"));
+const entityKindOf = (n: string) => {
+  const type = typeOf(n);
+  return type === "graph" || type === "template" ? undefined : `test.${type}`;
+};
+const read = (n: string, sub?: string) => op(n, "read", `${typeOf(n)}.read`, sub ? nested(sub) : noop, entityKindOf(n));
+const write = (n: string) => op(n, "write", `${typeOf(n)}.write`, noop, entityKindOf(n));
+const BINDINGS: Binding[] = [
+  { token: taskToken, owner: "task-owner", prefix: "task" },
+  { token: adrToken, owner: "adr-owner", prefix: "adr" },
+  { token: softwareSystemToken, owner: "software-system-owner", prefix: "software-system" },
+  { token: repositoryToken, owner: "repository-owner", prefix: "repository" },
+  { token: mismatchToken, owner: "mismatch-owner", prefix: "mismatch" },
+  { token: templateToken, owner: "template-owner", prefix: "template" },
+  { token: graphToken, owner: "graph-owner", prefix: "graph" },
+];
+function providerPlugins(): Plugin[] {
   const w = (x: string) => write(`task.${x}`);
   const task = [read("task.list"), read("task.get", "task.list"), read("task.relation.list", "adr.list")];
   task.push(...["create", "upsert", "update", "delete", "relation.link", "relation.unlink"].map(w));
   const graph = ["schema", "search", "show", "text"].map((x) => read(`graph.${x}`));
-  const plugins = [
+  return [
     providerPlugin(taskToken, "task-owner", "task", task),
     providerPlugin(adrToken, "adr-owner", "adr", [read("adr.list"), write("adr.create")]),
+    providerPlugin(softwareSystemToken, "software-system-owner", "software-system", [
+      read("software-system.list"),
+      write("software-system.create"),
+    ]),
+    providerPlugin(repositoryToken, "repository-owner", "repository", [
+      read("repository.list"),
+      write("repository.create"),
+    ]),
+    providerPlugin(mismatchToken, "mismatch-owner", "mismatch", [
+      op("mismatch.list", "read", "mismatch.read", noop, "other.kind"),
+    ]),
+    providerPlugin(templateToken, "template-owner", "template", [read("template.describe")]),
     providerPlugin(graphToken, "graph-owner", "graph", graph),
   ];
+}
+function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
   const grants: Record<string, { read?: Plugin["manifest"]["provides"]; provide?: Plugin["manifest"]["provides"] }> = {
-    operations: { read: bindings.map((b) => b.token), provide: [operations] },
+    operations: { read: BINDINGS.map((b) => b.token), provide: [operations] },
   };
-  for (const b of bindings) grants[b.owner] = { provide: [b.token] };
+  for (const b of BINDINGS) grants[b.owner] = { provide: [b.token] };
   const validator = createContractValidator({ mode: strict ? "strict" : "boundary" });
   return createKernel({
-    plugins: [...plugins, createOperations({ host, providers: bindings, validator })],
+    plugins: [...providerPlugins(), createOperations({ host, providers: BINDINGS, validator })],
     grants,
     interceptServiceCall: validator.interceptServiceCall,
   });
@@ -70,7 +123,7 @@ const grant = (over: Record<string, unknown> = {}) => ({
   workspaceId: "ws-a",
   revision: "1",
   actions: ["read"],
-  types: ["task"],
+  types: ["test.task"],
   live: () => true,
   ...over,
 });
@@ -95,12 +148,14 @@ void test("client grant actions and types restrict visibility and invocation", a
     ]);
     assert.equal(read.describe("task.create"), undefined);
     assert.equal(read.describe("adr.list"), undefined);
+    assert.equal(read.describe("software-system.list"), undefined);
+    assert.equal(read.describe("repository.list"), undefined);
     assert.equal(await read.invoke("task.list", {}), "ok");
     assert.equal(await read.invoke("task.get", {}), "ok");
     await assert.rejects(read.invoke("task.relation.list", {}), /Operation failed/);
     await assert.rejects(read.invoke("task.create", {}), /Operation not found/);
     await assert.rejects(read.invoke("adr.list", {}), /Operation not found/);
-    const both = clientFor(ops, grant({ types: ["task", "adr"] }));
+    const both = clientFor(ops, grant({ types: ["test.task", "test.adr"] }));
     assert.equal(await both.invoke("task.relation.list", {}), "ok");
     const create = clientFor(ops, grant({ actions: ["read", "create"] }));
     const names = create.list();
@@ -113,11 +168,110 @@ void test("client grant actions and types restrict visibility and invocation", a
   });
   await kernel.stop();
 });
+void test("client grant allows registered entity operations without exposing non-entity operations", async () => {
+  const kernel = makeKernel(makeHost().host);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const entity = clientFor(
+      ops,
+      grant({ types: ["test.software-system", "test.repository"], actions: ["read", "create"] }),
+    );
+    assert.ok(entity.list().includes("software-system.list"));
+    assert.ok(entity.list().includes("software-system.create"));
+    assert.ok(entity.list().includes("repository.list"));
+    assert.ok(entity.list().includes("repository.create"));
+    assert.ok(!entity.list().includes("template.describe"));
+    assert.equal(await entity.invoke("software-system.create", {}), "ok");
+    assert.equal(await entity.invoke("repository.create", {}), "ok");
+    const legacy = clientFor(ops, grant({ types: ["software-system", "repository"], actions: ["read"] }));
+    assert.ok(legacy.list().includes("software-system.list"));
+    assert.ok(legacy.list().includes("repository.list"));
+    const wildcard = clientFor(ops, grant({ types: ["*"], actions: ["read"] }));
+    assert.ok(wildcard.list().includes("software-system.list"));
+    assert.ok(wildcard.list().includes("repository.list"));
+    assert.ok(!wildcard.list().includes("template.describe"));
+  });
+  await kernel.stop();
+});
+void test("already-issued short client types keep their original scope without widening", async () => {
+  const kernel = makeKernel(makeHost().host);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const legacy = clientFor(
+      ops,
+      grant({ types: ["task", "adr", "software-system", "repository", "template", "mismatch"], actions: ["read"] }),
+    );
+    assert.deepEqual([...legacy.list()].sort(), [
+      "adr.list",
+      "graph.schema",
+      "graph.search",
+      "graph.show",
+      "graph.text",
+      "repository.list",
+      "software-system.list",
+      "task.get",
+      "task.list",
+      "task.relation.list",
+    ]);
+    for (const name of ["task.list", "adr.list", "software-system.list", "repository.list"])
+      assert.equal(await legacy.invoke(name, {}), "ok");
+    assert.equal(await legacy.invoke("task.relation.list", {}), "ok");
+    for (const name of ["template.describe", "mismatch.list"])
+      await assert.rejects(legacy.invoke(name, {}), /Operation not found/);
+  });
+  await kernel.stop();
+});
+void test("ambiguous legacy short client type is denied for both canonical kinds", async () => {
+  const host = makeHost([...DEFAULT_PERMS, "shared.read"]).host;
+  const kernel = createKernel({
+    plugins: [
+      createOperations({ host, allowRegistration: true, validator: createContractValidator({ mode: "boundary" }) }),
+    ],
+    grants: { operations: { read: [], provide: [operations, operationRegistry] } },
+  });
+  await kernel.start();
+  await kernel.use(operationRegistry, (registry) => {
+    const binding = { owner: "shared-owner", prefix: "shared" };
+    registry.register(
+      { ...binding, operations: [op("shared.list", "read", "shared.read", noop, "alpha.shared")] },
+      binding,
+    );
+    registry.register(
+      { ...binding, operations: [op("shared.other", "read", "shared.read", noop, "beta.shared")] },
+      binding,
+    );
+  });
+  await kernel.use(operations, async (ops) => {
+    const denied = clientFor(ops, grant({ types: ["shared"], actions: ["read"] }));
+    assert.deepEqual([...denied.list()], []);
+    await assert.rejects(denied.invoke("shared.list", {}), /Operation not found/);
+    await assert.rejects(denied.invoke("shared.other", {}), /Operation not found/);
+    const alpha = clientFor(ops, grant({ types: ["alpha.shared"], actions: ["read"] }));
+    assert.deepEqual([...alpha.list()], ["shared.list"]);
+    assert.equal(alpha.describe("shared.other"), undefined);
+    await assert.rejects(alpha.invoke("shared.other", {}), /Operation not found/);
+  });
+  await kernel.stop();
+});
+void test("client grant requires operation prefix to match registered entity kind", async () => {
+  const kernel = makeKernel(makeHost().host);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    for (const types of [["mismatch"], ["other.kind"], ["*"]]) {
+      const c = clientFor(ops, grant({ types }));
+      assert.ok(!c.list().includes("mismatch.list"), `mismatch exposed for types ${types.join(",")}`);
+      assert.equal(c.describe("mismatch.list"), undefined);
+      await assert.rejects(c.invoke("mismatch.list", {}), /Operation not found/);
+    }
+  });
+  await kernel.stop();
+});
+
 void test("client grant write actions map to upsert, update, delete, and types", async () => {
   const kernel = makeKernel(makeHost().host);
   await kernel.start();
   await kernel.use(operations, async (ops) => {
-    const up = clientFor(ops, grant({ actions: ["read", "create", "update"], types: ["task", "adr"] }));
+    const up = clientFor(ops, grant({ actions: ["read", "create", "update"], types: ["test.task", "test.adr"] }));
     for (const n of ["task.upsert", "task.update", "adr.create"]) assert.ok(up.list().includes(n));
     assert.equal(await up.invoke("task.upsert", {}), "ok");
     assert.equal(await up.invoke("adr.create", {}), "ok");
@@ -133,7 +287,7 @@ void test("client grants fail closed and use subject permissions, not host", asy
   const kernel = makeKernel(makeHost(DEFAULT_PERMS, { cli: ["adr.read"] }).host);
   await kernel.start();
   await kernel.use(operations, async (ops) => {
-    const c = clientFor(ops, grant({ types: ["task", "adr"] }));
+    const c = clientFor(ops, grant({ types: ["test.task", "test.adr"] }));
     assert.deepEqual([...c.list()], ["adr.list"]);
     assert.equal(await c.invoke("adr.list", {}), "ok");
     await assert.rejects(c.invoke("task.list", {}), /Operation not found/);

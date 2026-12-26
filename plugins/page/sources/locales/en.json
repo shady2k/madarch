@@ -14,6 +14,7 @@
   "cancel": "Cancel",
   "location-required": "Enter a path or address.",
   "validation": "Enter a valid path or address.",
+  "owner_id_required": "An owner is required.",
   "source_absolute_path_required": "Enter an absolute folder path.",
   "source_git_url_invalid": "Enter a valid HTTPS or SSH Git repository URL.",
   "access_denied": "The source type or action is unavailable with your current access.",

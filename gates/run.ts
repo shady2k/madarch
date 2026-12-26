@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { checkAiBoundary } from "./ai-policy.ts";
+import { checkEntityOwnerContracts } from "./entity-owner-contracts.ts";
 import { checkEntityRuntimeBoundary } from "./entity-runtime-boundary.ts";
 import { checkFileIo } from "./file-io-gate.ts";
 import { checkOwnerBoundary } from "./owner-boundary.ts";
@@ -15,6 +16,7 @@ import { runUiArchitecture } from "./ui-architecture.ts";
 import { runUiImportBoundary } from "./ui-import-boundary.ts";
 import { runSdkBoundary } from "./sdk-boundary.ts";
 import { runUiKitReuse } from "./ui-kit-reuse.ts";
+import { runUiLocaleFormat } from "./ui-locale-format.ts";
 import { runUiTypography } from "./ui-typography.ts";
 import { isWarning, TS_EXTS, walkFiles } from "./scan.ts";
 import { checkWorkspacePolicy } from "./workspace-policy.ts";
@@ -40,6 +42,7 @@ export const runAllGates = async (root: string, base?: string): Promise<Violatio
   ...checkMermaidBoundary(root, walkFiles(root, TS_EXTS)),
   ...checkTokenBoundary(root),
   ...checkEntityRuntimeBoundary(root),
+  ...checkEntityOwnerContracts(root),
   ...runG3G4(root),
   ...checkOwnerBoundary(root),
   ...checkSuppressions(root),
@@ -47,6 +50,7 @@ export const runAllGates = async (root: string, base?: string): Promise<Violatio
   ...(await runUiOwnership(root)),
   ...runUiImportBoundary(root),
   ...runUiKitReuse(root),
+  ...runUiLocaleFormat(root),
   ...runUiTypography(root),
   ...runSdkBoundary(root),
   ...runI18n(root),

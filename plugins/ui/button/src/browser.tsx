@@ -203,7 +203,7 @@ function CopyButton({
   return (
     <>
       {renderControl(context, resolveState(props, reasonId), stripCustomProps(props), props)}
-      <Input ref={field} className="sr-only" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
+      <Input ref={field} className="ui-visually-hidden" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
     </>
   );
 }

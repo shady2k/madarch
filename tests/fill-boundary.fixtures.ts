@@ -170,6 +170,10 @@ export function mutable(k: string) { let h = sha256Hex(k); return \`key-\${h}\`;
     [6, 7, 8, 9, 10].map((line): [number, string] => [line, "owning entity plugin"]),
   ],
   "apps/madarch/src/ids.ts": ["export const build = (key: string) => `edge:${key}`;", [[1, "owning entity plugin"]]],
+  "packages/operation-scope/src/entity-whitelist.ts": [
+    "export const TYPES = /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)$/;",
+    [[1, "entity type regex must use public entity metadata: adr"]],
+  ],
 } satisfies Record<string, [string, [number, string][]]>;
 
 const positive = {
@@ -199,6 +203,7 @@ const positive = {
   [graph]: 'export const graph: { name: string } = { name: "graph" }; export function write(): void {}',
   [runtime]: "export const entityId = (key: string) => `node:${key}`;",
   [`${entity}/identity.ts`]: "export const entityId = (key: string) => `node:${key}`;",
+  "packages/operation-scope/src/generic.ts": "export const operationName = /^([a-z][a-z0-9-]*)\\.(.+)$/;",
   [`${repo}/positive.ts`]: `import { repository } from "../../../entity/repository/src/index.ts";
     import { adr } from "../../../entity/adr/src/index.ts";
     export const producer = { produces: [repository.kind, adr.kind] };

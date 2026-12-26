@@ -1,6 +1,7 @@
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { platformEvents, queue, type Delivery, type PlatformEvents } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { eventLog, eventLogAppended } from "../../packages/contracts/event-log/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
 import { createEvents } from "../../plugins/platform/events/src/index.ts";
@@ -69,7 +70,10 @@ export const kernelFor = (worker: boolean, subscribe?: Parameters<typeof eventPl
       postgres: { read: [], provide: [storage] },
       "queue-listener": { read: [platformEvents] },
       "queue-fixture": { read: [platformEvents], provide: [fixtureEventCapability] },
-      events: { read: [queue], provide: [platformEvents] },
+      events: {
+        read: [queue, eventLog],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
       "pg-boss": { read: [storage], provide: [queue] },
     },
   });

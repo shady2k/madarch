@@ -1,10 +1,19 @@
 #!/usr/bin/env bun
+import { platformEvents } from "@madarch/contract-queue";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
 import { eventLog } from "@madarch/contract-event-log";
 import { mcp } from "@madarch/contract-mcp";
-import { auth, authStore } from "@madarch/contract-auth";
+import {
+  auth,
+  authStore,
+  pairingRequested,
+  pairingResolved,
+  requestRejected,
+  tokenRejected,
+  tokensChanged,
+} from "@madarch/contract-auth";
 import { operations, type Operations } from "@madarch/contract-operations";
 import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
@@ -71,14 +80,26 @@ function optionalWiring(
 async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
 }
-const postgresGrants = {
-  postgres: { read: [], provide: [storageGrant, eventLog] },
-  "auth-storage-postgres": { read: [storageGrant], provide: [authStore] },
-  "auth-local": { read: [authStore], provide: [auth, authOperations] },
-};
-const postgresPlugins = (pgUrl: string | undefined) =>
+const postgresGrants = (live: boolean) => ({
+  grants: {
+    postgres: { read: [], provide: [storageGrant, eventLog] },
+    "auth-storage-postgres": {
+      read: [...(live ? [platformEvents] : []), storageGrant],
+      provide: [
+        live
+          ? {
+              ...authStore,
+              extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected],
+            }
+          : authStore,
+      ],
+    },
+    "auth-local": { read: [authStore], provide: [auth, authOperations] },
+  },
+});
+const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
-    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
+    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(live), createLocalAuth()]
     : [];
 async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
@@ -108,7 +129,7 @@ function runtimePlugins(
     runtime.validator,
     ...rendererPlugins(),
     ...(serve ? [createMcp()] : []),
-    ...postgresPlugins(pgUrl),
+    ...postgresPlugins(pgUrl, serve),
   ];
 }
 function composeWeb(
@@ -145,6 +166,9 @@ function buildExtensionInspector(
     return entityNames.has(name) ? entityExtensions : undefined;
   };
 }
+const authProviderOption = (enabled: boolean) =>
+  enabled ? { authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" } } : {};
+
 function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -152,6 +176,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const runtimeOptions = {
     ...BUILTIN_CATALOG_OPT,
     ...seed.options,
+    ...authProviderOption(Boolean(pgUrl) && serve),
     initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
     eventRegistry: () => getKernel().events(),
   };
@@ -174,10 +199,10 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...rendererGrants,
       ...(serve ? { mcp: { read: [], provide: [mcp] } } : {}),
       operations: {
-        read: [...g.opReads, ...start.opReads],
+        read: [...g.opReads, ...start.opReads, ...(runtimeOptions.authProvider ? [authOperations] : [])],
         provide: opProvides,
       },
-      ...(pgUrl ? postgresGrants : {}),
+      ...(pgUrl ? postgresGrants(serve).grants : {}),
     },
   });
   holder.kernel = kernel;

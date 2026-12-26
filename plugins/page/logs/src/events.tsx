@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { hashHref, staticCollection, text, type UiAlertProps, type UiCollectionViewProps } from "@madarch/contract-ui";
-import type { UiComponentContext, UiEventsProps, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  hashHref,
+  staticCollection,
+  text,
+  type UiAlertProps,
+  type UiCollectionViewProps,
+  type UiPageHeaderProps,
+} from "@madarch/contract-ui";
+import type { UiComponentContext, UiEventsProps, UiReactComponentProps } from "@madarch/contract-ui";
 import { parseEventCatalog, resultTone, toFeedItem, type EventCatalog, type FeedItem } from "./event-row.tsx";
-import { EventDetail } from "./event-detail.tsx";
+import { EventDetail, EventTrace } from "./event-detail.tsx";
 import { EventFiltersPanel } from "./event-filters.tsx";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
+import { liveCollectionProps } from "./live-feed.ts";
 import { useEntityNames } from "./names.ts";
 
 const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
 
-function EventHeader({ ctx, embedded }: { ctx: UiComponentContext; embedded: boolean }) {
-  const PageHeader = ctx.component<UiPageHeaderProps>("ui.page-header");
-  if (!embedded) return <PageHeader title={t("events-title")} description={t("events-description")} />;
+function EventHeader({ embedded }: { embedded: boolean }) {
+  if (!embedded) return null;
   return (
     <a href={hashHref("events")} className="text-small text-ink underline">
       {t("all-events")}
@@ -54,7 +61,8 @@ const fields = () =>
       ["event", t("column-event")],
       ["result", t("column-result")],
       ["author", t("column-author")],
-      ["via", t("column-via")],
+      ["via", t("event-source")],
+      ["duration", t("column-duration")],
     ] as const
   ).map(([key, label]) => ({ key, label }));
 
@@ -62,13 +70,13 @@ function eventControls(item?: FeedItem) {
   if (!item) return undefined;
   return {
     testId: "event-row",
+    ...(item.tag && !item.tag.startsWith("[") && { subtitle: item.tag }),
     href: item.runHref ?? hashHref("events", item.eventId),
-    subtitle: [item.progress ?? item.badge.label, item.tag].filter(Boolean).join(" · "),
   };
 }
 function eventCollection({
   ctx,
-  feed: { state, filtered, load, reset },
+  feed: { state, filtered, load, reset, live },
   names,
   catalog,
 }: BodyProps): UiCollectionViewProps {
@@ -82,21 +90,22 @@ function eventCollection({
     result: item.result,
     author: item.author,
     via: item.via,
+    duration: item.duration ?? "—",
   }));
   const collection = staticCollection({ entityKind: "page", id: "events" }, rows, fields(), "event");
   return {
     ...collection,
-    groupByDay: "occurredAt",
     allowed: ["load-more"],
     state: { ...collection.state, busy: state.status === "loadingMore" },
     pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
-    mobileColumns: ["time", "result", "author", "via"],
+    mobileColumns: ["time", "result", "author", "via", "duration"],
     badgeColumns: ["result"],
     statusIcons: true,
     statusVariants: resultTone(),
     empty: filtered
       ? { title: t("events-no-matches"), reset }
       : { title: t("events-empty-title"), description: t("events-empty") },
+    ...liveCollectionProps(live),
     onIntent: (intent) => {
       if (intent.kind === "load-more") void load(intent.cursor);
     },
@@ -108,17 +117,18 @@ function EventFeedBody(p: BodyProps & { embedded: boolean }) {
   const { ctx, enabled, feed, embedded } = p;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
+  const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
   if (!enabled) return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
-  const collection = eventCollection(p);
   return (
     <>
+      {!embedded && <Header title={t("events-title")} description={t("events-description")} />}
+      {feed.state.status === "moreError" && <Alert>{t("events-more-error")}</Alert>}
       <Collection
-        {...collection}
-        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} /> })}
+        {...eventCollection(p)}
         {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
         {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
+        {...(!embedded && { filterPanel: <EventFiltersPanel ctx={ctx} catalog={p.catalog ?? {}} feed={feed} /> })}
       />
-      {feed.state.status === "moreError" ? <Alert>{t("events-more-error")}</Alert> : null}
     </>
   );
 }
@@ -144,20 +154,25 @@ function EventFeed({
   }, [names]);
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <EventHeader ctx={context} embedded={embedded} />
+      <EventHeader embedded={embedded} />
       <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} catalog={catalog} embedded={embedded} />
     </section>
   );
 }
 
 function eventRoute(context: UiComponentContext, opts: UiEventsProps): readonly string[] {
-  return opts.embedded ? [] : (context.route ?? []);
+  return !opts.embedded && context.route?.[0] === "events" ? context.route : [];
 }
+const eventOptions = (context: UiComponentContext) => (context.props ?? {}) as UiEventsProps;
 export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
-  const opts = (props ?? context.props ?? {}) as UiEventsProps;
+  const opts = props ?? eventOptions(context);
   const catalog = useEventCatalog(context);
-  const [page, id, runId] = eventRoute(context, opts);
-  if (page === "events" && id && !runId) {
+  const [, id, runId] = eventRoute(context, opts);
+  if (id && runId === "trace" && id !== "run")
+    return (
+      <EventTrace key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />
+    );
+  if (id && !runId) {
     return (
       <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />
     );
