@@ -50,3 +50,21 @@ export const tokenRejected = {
     },
   },
 } as const;
+
+export const requestRejected = {
+  slot: "event",
+  id: "auth.request.rejected",
+  eventVersion: "1.0.0",
+  description: "Unauthorized request without a known token was rejected",
+  triggerable: false,
+  locales: {
+    en: {
+      title: "Unauthorized request rejected",
+      description: "Unauthorized request without a known token was rejected",
+    },
+    ru: {
+      title: "Запрос без доступа отклонён",
+      description: "Запрос без известного токена отклонён",
+    },
+  },
+} as const;

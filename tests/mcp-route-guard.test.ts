@@ -115,3 +115,42 @@ test("expired grants and missing services fail closed before transport", async (
   }
   expect(handled).toBe(0);
 });
+
+test("401 rejections audit known revoked tokens and rate-limit anonymous requests", async () => {
+  const entries: { topic: string; payload: unknown }[] = [];
+  const rejection = {
+    reason: "revoked" as const,
+    workspaceId: "ws-a",
+    clientId: "client-2",
+    clientName: "Laptop CLI",
+    channel: "mcp" as const,
+  };
+  const auditAuth = {
+    authenticate: () => Promise.resolve(undefined as AuthGrant | undefined),
+    inspectRejected: (credential: string) => Promise.resolve(credential === "client.revoked" ? rejection : undefined),
+  } as unknown as Auth;
+  const route: McpRoute = {
+    ops: baseOps,
+    services: { auth: () => auth(undefined), mcp: () => undefined },
+    resource: "https://mcp.example/mcp",
+    metadataUrl: META,
+    audit: {
+      auth: () => auditAuth,
+      log: {
+        append: (items) => {
+          for (const item of items) entries.push({ topic: item.topic, payload: item.payload });
+          return Promise.resolve();
+        },
+      },
+    },
+  };
+  const revoked = await handleMcpRequest(request("Bearer client.revoked"), url, route);
+  expect(revoked?.status).toBe(401);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]?.topic).toBe("auth.token.rejected");
+  const anonymous = await handleMcpRequest(new Request("https://mcp.example/mcp", { method: "POST" }), url, route);
+  expect(anonymous?.status).toBe(401);
+  await handleMcpRequest(new Request("https://mcp.example/mcp", { method: "POST" }), url, route);
+  expect(entries).toHaveLength(2);
+  expect(entries[1]?.topic).toBe("auth.request.rejected");
+});

@@ -21,6 +21,7 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
+import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
@@ -95,6 +96,7 @@ const lookup = createComponentLookup(
     ["ui.input", { render: InputPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
     ["ui.event-feed", { render: EventFeed, framework: "react" }],
+    ["ui.collection-projection", { render: CollectionProjection, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
@@ -234,7 +236,7 @@ const evItem = (seq: number | string, summary: string) => ({
   occurredAt: "2026-12-21T10:00:00Z",
 });
 const clickBtn = (el: HTMLElement, text: string) => {
-  const btn = [...el.querySelectorAll("button")].find((b) => b.textContent.includes(text));
+  const btn = [...el.querySelectorAll<HTMLElement>("button, [role=tab]")].find((b) => b.textContent.includes(text));
   assert.ok(btn);
   btn.click();
 };

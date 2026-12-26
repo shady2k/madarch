@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
-import { asRows, type EventFilters, type FeedRequest } from "./feed-data.ts";
+import { asRows, type EventFilters, type FeedRequest } from "./feed-types.ts";
+import type { EventItem } from "./event-row.tsx";
 
 export type LiveMode = "live" | "paused";
 export type LiveState = Readonly<{
@@ -26,30 +27,47 @@ export function liveCollectionProps(live: LiveState) {
   } as const;
 }
 
-export function useLiveFeed(
-  ctx: UiComponentContext,
+const hasRaw = (raw: unknown): raw is Record<string, unknown> => typeof raw === "object" && raw !== null;
+
+type ApplyTarget = Readonly<{
+  request: { current: FeedRequest };
+  mode: { current: LiveMode };
+  scrolled: { current: boolean };
+  buffered: { current: Set<bigint> };
+  setPending: (count: number) => void;
+}>;
+
+function freshRows(request: FeedRequest, raw: unknown): EventItem[] {
+  const known = new Set(request.state.items.map((item) => BigInt(item.seq)));
+  return asRows(raw).filter((item) => !known.has(BigInt(item.seq)));
+}
+
+function applyRefresh(raw: unknown, target: ApplyTarget): void {
+  const { request, mode, scrolled, buffered, setPending } = target;
+  const fresh = freshRows(request.current, raw);
+  if (mode.current === "live" && !scrolled.current) {
+    request.current.apply(raw);
+    buffered.current.clear();
+    setPending(0);
+    return;
+  }
+  if (!fresh.length) return;
+  for (const item of fresh) buffered.current.add(BigInt(item.seq));
+  setPending(buffered.current.size);
+}
+
+function useReconcile(
   enabled: boolean,
-  request: FeedRequest,
-  query: string,
-  filters: EventFilters,
-): LiveState {
-  const [mode, setModeState] = useState<LiveMode>("live");
-  const [pending, setPending] = useState(0);
-  const [scrolled, setScrolled] = useState(false);
-  const modeRef = useRef<LiveMode>("live");
-  const scrolledRef = useRef(false);
-  const bufferedRef = useRef(new Set<bigint>());
-  const requestRef = useRef(request);
-  requestRef.current = request;
+  requestRef: { current: FeedRequest },
+  modeRef: { current: LiveMode },
+  scrolledRef: { current: boolean },
+  bufferedRef: { current: Set<bigint> },
+  setPending: (count: number) => void,
+) {
   const runningRef = useRef(false);
   const queuedRef = useRef(false);
-
-  const updateMode = useCallback((next: LiveMode) => {
-    modeRef.current = next;
-    setModeState(next);
-  }, []);
-
-  const reconcile = useCallback(async () => {
+  const queued = () => queuedRef.current;
+  return useCallback(async () => {
     if (!enabled) return;
     if (runningRef.current) {
       queuedRef.current = true;
@@ -60,36 +78,55 @@ export function useLiveFeed(
       do {
         queuedRef.current = false;
         const raw = await requestRef.current.refresh();
-        if (!raw) continue;
-        const fresh = asRows(raw).filter((item) => {
-          const seq = BigInt(item.seq);
-          return !requestRef.current.state.items.some((known) => BigInt(known.seq) === seq);
-        });
-        if (modeRef.current === "live" && !scrolledRef.current) {
-          requestRef.current.apply(raw);
-          bufferedRef.current.clear();
-          setPending(0);
-        } else if (fresh.length) {
-          for (const item of fresh) bufferedRef.current.add(BigInt(item.seq));
-          setPending(bufferedRef.current.size);
+        if (hasRaw(raw)) {
+          const target = {
+            request: requestRef,
+            mode: modeRef,
+            scrolled: scrolledRef,
+            buffered: bufferedRef,
+            setPending,
+          };
+          applyRefresh(raw, target);
         }
-      } while (queuedRef.current);
+      } while (queued());
     } finally {
       runningRef.current = false;
     }
-  }, [enabled]);
+  }, [enabled, requestRef, modeRef, scrolledRef, bufferedRef, setPending]);
+}
 
+function useLiveStateCore(query: string, filters: EventFilters) {
+  const [mode, setModeState] = useState<LiveMode>("live");
+  const [pending, setPending] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+  const modeRef = useRef<LiveMode>("live");
+  const scrolledRef = useRef(false);
+  const bufferedRef = useRef(new Set<bigint>());
+  const updateMode = useCallback((next: LiveMode) => {
+    modeRef.current = next;
+    setModeState(next);
+  }, []);
+  useEffect(() => {
+    bufferedRef.current.clear();
+    setPending(0);
+  }, [query, filters]);
+  return { mode, pending, scrolled, setPending, setScrolled, modeRef, scrolledRef, bufferedRef, updateMode };
+}
+
+type LiveCore = ReturnType<typeof useLiveStateCore>;
+
+function useLiveActions(ctx: UiComponentContext, core: LiveCore, requestRef: { current: FeedRequest }) {
+  const { bufferedRef, scrolledRef, setPending, setScrolled, updateMode } = core;
   const flush = useCallback(async () => {
     const raw = await requestRef.current.refresh();
-    if (raw) requestRef.current.apply(raw);
+    if (hasRaw(raw)) requestRef.current.apply(raw);
     bufferedRef.current.clear();
     setPending(0);
     updateMode("live");
     scrolledRef.current = false;
     setScrolled(false);
     ctx.scroll?.to(0);
-  }, [ctx, updateMode]);
-
+  }, [ctx, updateMode, requestRef, bufferedRef, scrolledRef, setPending, setScrolled]);
   const setMode = useCallback(
     (next: LiveMode) => {
       if (next === "live") void flush();
@@ -97,12 +134,17 @@ export function useLiveFeed(
     },
     [flush, updateMode],
   );
+  const load = useCallback(
+    (cursor?: string) => {
+      if (cursor) updateMode("paused");
+      return requestRef.current.load(cursor);
+    },
+    [updateMode, requestRef],
+  );
+  return { flush, setMode, load };
+}
 
-  const load = useCallback((cursor?: string) => {
-    if (cursor) updateMode("paused");
-    return requestRef.current.load(cursor);
-  }, [updateMode]);
-
+function useLiveSubscription(ctx: UiComponentContext, enabled: boolean, reconcile: () => Promise<void>): void {
   useEffect(() => {
     if (!enabled || !ctx.subscribeEvent) return;
     return ctx.subscribeEvent(
@@ -116,7 +158,14 @@ export function useLiveFeed(
       },
     );
   }, [ctx, enabled, reconcile]);
+}
 
+function useScrollPause(
+  ctx: UiComponentContext,
+  enabled: boolean,
+  core: Pick<LiveCore, "modeRef" | "scrolledRef" | "setScrolled" | "updateMode">,
+): void {
+  const { modeRef, scrolledRef, setScrolled, updateMode } = core;
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
     const onScroll = () => {
@@ -132,12 +181,29 @@ export function useLiveFeed(
     return () => {
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [ctx, enabled, updateMode]);
+  }, [ctx, enabled, modeRef, scrolledRef, setScrolled, updateMode]);
+}
 
-  useEffect(() => {
-    bufferedRef.current.clear();
-    setPending(0);
-  }, [query, filters]);
-
-  return { mode, pending, scrolled, setMode, flush, load };
+export function useLiveFeed(
+  ctx: UiComponentContext,
+  enabled: boolean,
+  request: FeedRequest,
+  query: string,
+  filters: EventFilters,
+): LiveState {
+  const core = useLiveStateCore(query, filters);
+  const requestRef = useRef(request);
+  requestRef.current = request;
+  const { flush, setMode, load } = useLiveActions(ctx, core, requestRef);
+  const reconcile = useReconcile(
+    enabled,
+    requestRef,
+    core.modeRef,
+    core.scrolledRef,
+    core.bufferedRef,
+    core.setPending,
+  );
+  useLiveSubscription(ctx, enabled, reconcile);
+  useScrollPause(ctx, enabled, core);
+  return { mode: core.mode, pending: core.pending, scrolled: core.scrolled, setMode, flush, load };
 }

@@ -1,4 +1,4 @@
-export { pairingRequested, pairingResolved, tokensChanged, tokenRejected } from "./pairing-events.ts";
+export { pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected } from "./pairing-events.ts";
 import type { ServiceToken } from "@madarch/plugin-api";
 type Audience = "browser" | "client";
 export type AuthAction = "read" | "create" | "update" | "delete";

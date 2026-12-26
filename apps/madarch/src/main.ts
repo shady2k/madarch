@@ -10,6 +10,7 @@ import {
   authStore,
   pairingRequested,
   pairingResolved,
+  requestRejected,
   tokenRejected,
   tokensChanged,
 } from "@madarch/contract-auth";
@@ -80,12 +81,21 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
 }
 const postgresGrants = (live: boolean) => ({
-  postgres: { read: [platformEvents], provide: [storageGrant, { ...eventLog, extensions: [eventLogAppended] }] },
-  "auth-storage-postgres": {
-    read: [...(live ? [platformEvents] : []), storageGrant],
-    provide: [live ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected] } : authStore],
+  grants: {
+    postgres: { read: [platformEvents], provide: [storageGrant, { ...eventLog, extensions: [eventLogAppended] }] },
+    "auth-storage-postgres": {
+      read: [...(live ? [platformEvents] : []), storageGrant],
+      provide: [
+        live
+          ? {
+              ...authStore,
+              extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected],
+            }
+          : authStore,
+      ],
+    },
+    "auth-local": { read: [authStore], provide: [auth, authOperations] },
   },
-  "auth-local": { read: [authStore], provide: [auth, authOperations] },
 });
 const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
@@ -192,7 +202,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
         read: [...g.opReads, ...start.opReads, ...(runtimeOptions.authProvider ? [authOperations] : [])],
         provide: opProvides,
       },
-      ...(pgUrl ? postgresGrants(serve) : {}),
+      ...(pgUrl ? postgresGrants(serve).grants : {}),
     },
   });
   holder.kernel = kernel;

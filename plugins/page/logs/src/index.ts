@@ -14,24 +14,31 @@ const page = (id: "logs" | "events", componentId: string, title: string, nav?: U
   nodes: [{ componentId, instanceId: `${id}-main` }],
 });
 const evNav: UiPageNavigation = { icon: "activity", section: "bottom", anyOperation: ["events.list"] };
-const events = {
-  name: "events",
-  version: "1.0.0",
-  extensions: [
-    {
-      slot: "event.subscription",
-      id: eventLogAppended.id,
-      eventVersion: eventLogAppended.eventVersion,
-      accessOperation: "events.list",
-    },
-  ],
-};
-export const createLogs = () => ({
-  ...uiPlugin(logsUi, [
+export const createLogs = (): ReturnType<typeof uiPlugin> => {
+  const plugin = uiPlugin(logsUi, [
     { slot: "component", version: "1.0.0", componentId: "page.logs", framework: "react", entry: logsEntry },
     { slot: "page", version: "1.0.0", pageId: "logs", page: page("logs", "page.logs", t("title")) },
     { slot: "component", version: "1.0.0", componentId: "page.events", framework: "react", entry: eventsEntry },
     { slot: "page", version: "1.0.0", pageId: "events", page: page("events", "page.events", t("events-title"), evNav) },
-  ]),
-  manifest: { ...uiPlugin(logsUi, []).manifest, optional: [events] },
-});
+  ]);
+  return {
+    ...plugin,
+    manifest: {
+      ...plugin.manifest,
+      optional: [
+        {
+          name: "events",
+          version: "1.0.0",
+          extensions: [
+            {
+              slot: "event.subscription",
+              id: eventLogAppended.id,
+              eventVersion: eventLogAppended.eventVersion,
+              accessOperation: "events.list",
+            },
+          ],
+        },
+      ],
+    },
+  };
+};

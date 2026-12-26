@@ -1,20 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
-import { isEventItem, type EventItem } from "./event-row.tsx";
+import type { EventItem } from "./event-row.tsx";
+import { asRows, type EventFilters, type FeedState } from "./feed-types.ts";
 import { matchIds, searchGraphIds } from "./names.ts";
 import { useLiveFeed } from "./live-feed.ts";
 
-export type EventFilters = Readonly<Record<string, string>>;
 const DEFAULT_FILTERS = { category: "changes" };
 type FeedSpec = { op: string; limit: number; filters: EventFilters; q: string; cur: string | undefined };
 type FeedCfg = { enabled: boolean; op: string; limit: number };
 export type Names = ReadonlyMap<string, string>;
-type State = { items: readonly EventItem[]; cursor?: string; status: string };
-export const asRows = (raw: unknown): EventItem[] => {
-  const rows = record(raw)?.items;
-  return Array.isArray(rows) ? rows.map(record).filter(isEventItem) : [];
-};
-function mergePage(prev: State, raw: unknown, cursor?: string): State {
+function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
   const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
   const bySeq = new Map((cursor ? prev.items : []).map((i) => [BigInt(i.seq), i]));
   for (const item of next) if (!bySeq.has(BigInt(item.seq))) bySeq.set(BigInt(item.seq), item);
@@ -69,7 +64,7 @@ async function fetchFeed(
   const pages = await Promise.all([search, ...aliases].map(call));
   return pages.every(Boolean) ? mergeFeeds(pages, limit) : null;
 }
-function updateState(prev: State, raw: unknown, cursor?: string): State {
+function updateState(prev: FeedState, raw: unknown, cursor?: string): FeedState {
   if (raw) return mergePage(prev, raw, cursor);
   if (cursor) return { ...prev, status: "moreError" };
   return { items: [], status: "error" };
@@ -83,62 +78,86 @@ async function findAliases(ctx: UiComponentContext, names: Names, q: string) {
 const canLoadMore = (cursor: string | undefined, busy: boolean) => !cursor || !busy;
 const isCurrent = (current: number, id: number, signal: AbortSignal) => current === id && !signal.aborted;
 
+type FeedQuery = Readonly<{ op: string; limit: number; query: string; filters: EventFilters }>;
+type FeedRefs = { reqId: number; ctrl: AbortController | null; busy: boolean; aliases: readonly string[] };
+
+async function executeFeed(
+  ctx: UiComponentContext,
+  q: FeedQuery,
+  namesRef: { current: Names },
+  aliases: readonly string[],
+  cursor: string | undefined,
+  signal: AbortSignal,
+): Promise<{ raw: unknown; searches: readonly string[] } | null> {
+  const scoped = { ...ctx, signal };
+  const searches = cursor ? aliases : await findAliases(scoped, namesRef.current, q.query);
+  if (signal.aborted) return null;
+  return {
+    raw: await fetchFeed(scoped, { op: q.op, limit: q.limit, filters: q.filters, q: q.query, cur: cursor }, searches),
+    searches,
+  };
+}
+
+async function runFeedCall(
+  ctx: UiComponentContext,
+  q: FeedQuery,
+  namesRef: { current: Names },
+  refs: FeedRefs,
+  cursor: string | undefined,
+): Promise<{ raw: unknown } | null> {
+  const id = ++refs.reqId;
+  const nextCtrl = new AbortController();
+  if (!cursor) refs.ctrl?.abort();
+  refs.ctrl = nextCtrl;
+  refs.busy = true;
+  const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
+  const result = await executeFeed(ctx, q, namesRef, refs.aliases, cursor, signal);
+  if (!result) return null;
+  refs.aliases = result.searches;
+  if (!isCurrent(refs.reqId, id, signal)) return null;
+  refs.busy = false;
+  return { raw: result.raw };
+}
+
+function useInitialFeed(load: (cursor?: string) => Promise<void>, refs: { current: FeedRefs }) {
+  useEffect(() => {
+    void load();
+    return () => {
+      refs.current.ctrl?.abort();
+      refs.current.busy = false;
+    };
+  }, [load, refs]);
+}
+
 function useFeedRequest(
   ctx: UiComponentContext,
   { enabled, op, limit }: FeedCfg,
   namesRef: { current: Names },
   { query, filters }: { query: string; filters: EventFilters },
 ) {
-  const [state, setState] = useState<State>({ items: [], status: "loading" });
-  const [reqId, ctrl, busy] = [useRef(0), useRef<AbortController | null>(null), useRef(false)];
-  const aliases = useRef<readonly string[]>([]);
+  const [state, setState] = useState<FeedState>({ items: [], status: "loading" });
+  const refs = useRef<FeedRefs>({ reqId: 0, ctrl: null, busy: false, aliases: [] });
+  const q: FeedQuery = useMemo(() => ({ op, limit, query, filters }), [op, limit, query, filters]);
   const load = useCallback(
     async (cursor?: string) => {
-      if (!enabled || !canLoadMore(cursor, busy.current)) return;
-      const [id, nextCtrl] = [++reqId.current, new AbortController()];
-      if (!cursor) ctrl.current?.abort();
-      [ctrl.current, busy.current] = [nextCtrl, true];
+      if (!enabled || !canLoadMore(cursor, refs.current.busy)) return;
       setState((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
-      const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
-      const scoped = { ...ctx, signal };
-      const searches = cursor ? aliases.current : await findAliases(scoped, namesRef.current, query);
-      if (signal.aborted) return;
-      aliases.current = searches;
-      const raw = await fetchFeed(scoped, { op, limit, filters, q: query, cur: cursor }, searches);
-      if (!isCurrent(reqId.current, id, signal)) return;
-      busy.current = false;
-      setState((p) => updateState(p, raw, cursor));
+      const result = await runFeedCall(ctx, q, namesRef, refs.current, cursor);
+      if (result) setState((p) => updateState(p, result.raw, cursor));
     },
-    [ctx, enabled, limit, namesRef, op, query, filters],
+    [ctx, enabled, namesRef, q],
   );
   const refresh = useCallback(async () => {
-    if (!enabled || busy.current) return null;
-    const [id, nextCtrl] = [++reqId.current, new AbortController()];
-    ctrl.current = nextCtrl;
-    busy.current = true;
-    const signal = AbortSignal.any([ctx.signal, nextCtrl.signal]);
-    const scoped = { ...ctx, signal };
-    const searches = await findAliases(scoped, namesRef.current, query);
-    if (signal.aborted) return null;
-    aliases.current = searches;
-    const raw = await fetchFeed(scoped, { op, limit, filters, q: query, cur: undefined }, searches);
-    if (!isCurrent(reqId.current, id, signal)) return null;
-    busy.current = false;
-    return raw;
-  }, [ctx, enabled, limit, namesRef, op, query, filters]);
+    if (!enabled || refs.current.busy) return null;
+    const result = await runFeedCall(ctx, q, namesRef, refs.current, undefined);
+    return result ? result.raw : null;
+  }, [ctx, enabled, namesRef, q]);
   const apply = useCallback((raw: unknown) => {
     if (raw) setState((p) => mergePage(p, raw));
   }, []);
-  useEffect(() => {
-    void load();
-    return () => {
-      ctrl.current?.abort();
-      busy.current = false;
-    };
-  }, [load]);
+  useInitialFeed(load, refs);
   return { state, load, refresh, apply };
 }
-export type FeedRequest = ReturnType<typeof useFeedRequest>;
 
 export function useEventFeed(ctx: UiComponentContext, cfg: FeedCfg, namesRef: { current: Names }, runId?: string) {
   const [query, setQuery] = useState("");
