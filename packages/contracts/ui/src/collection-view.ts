@@ -83,11 +83,17 @@ export interface UiCollectionViewProps {
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
   readonly fields: readonly RowFieldMeta[];
+  readonly searchPlaceholder?: string;
   readonly state: { readonly search: string; readonly offset: number; readonly limit: number; readonly busy: boolean };
   readonly allowed: readonly UiIntent["kind"][];
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly mobileColumns?: readonly string[];
+  /** Optional mobile card layout: columns shown on the top row above the primary title. */
+  readonly mobileHeaderColumns?: readonly string[];
+  /** Optional mobile card layout: trailing columns shown on their own bottom row. */
+  readonly mobileFooterColumns?: readonly string[];
+  readonly columnWidths?: Readonly<Record<string, string>>;
   readonly filterPanel?: unknown;
   readonly statusIcons?: boolean;
   readonly showStatusLabels?: boolean;
@@ -108,6 +114,8 @@ export interface UiCollectionViewProps {
   readonly viewActions?: unknown;
   readonly showSingleView?: boolean;
   readonly hideChrome?: boolean;
+  /** Hide the view-description line under the view tabs. */
+  readonly hideViewDescription?: boolean;
   /** Built-in live stream mode: `none` renders no controls, `live`/`paused` render the toggle. */
   readonly liveStream?: "none" | "live" | "paused";
   readonly "live-stream"?: "none" | "live" | "paused";
@@ -158,6 +166,7 @@ export type UiViewToolPanel = "filters" | "sort" | "group" | "columns" | "view";
 
 export interface UiViewToolsProps {
   readonly search: string;
+  readonly searchPlaceholder?: string;
   readonly shownCount: number;
   readonly totalCount: number;
   readonly activePanel?: UiViewToolPanel | null;

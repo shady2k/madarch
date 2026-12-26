@@ -16,6 +16,13 @@ import TableView from "../plugins/ui/table/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import DialogPlugin from "../plugins/ui/dialog/src/browser.tsx";
+import SegmentedChoicePlugin from "../plugins/ui/segmented-choice/src/browser.tsx";
+import ViewDescriptionPlugin from "../plugins/ui/view-description/src/browser.tsx";
+import ViewInspectorPlugin from "../plugins/ui/view-inspector/src/browser.tsx";
+import ViewOptionsPlugin from "../plugins/ui/view-options/src/browser.tsx";
+import ViewSelectorPlugin from "../plugins/ui/view-selector/src/browser.tsx";
+import ViewToolsPlugin from "../plugins/ui/view-tools/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
@@ -41,6 +48,13 @@ const lookup = createComponentLookup(
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputRow, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.dialog", { render: DialogPlugin, framework: "react" }],
+    ["ui.segmented-choice", { render: SegmentedChoicePlugin, framework: "react" }],
+    ["ui.view-description", { render: ViewDescriptionPlugin, framework: "react" }],
+    ["ui.view-inspector", { render: ViewInspectorPlugin, framework: "react" }],
+    ["ui.view-options", { render: ViewOptionsPlugin, framework: "react" }],
+    ["ui.view-selector", { render: ViewSelectorPlugin, framework: "react" }],
+    ["ui.view-tools", { render: ViewToolsPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
@@ -189,10 +203,13 @@ const fmtTime = (lang: string) =>
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-  }).format(new Date(REL_EVENT.occurredAt));
+  })
+    .format(new Date(REL_EVENT.occurredAt))
+    .replace(/\./g, "");
 
 function checkLinksAndFilters(el: HTMLElement) {
-  assert.ok(el.querySelector('input[placeholder="Найти событие…"]'));
+  assert.ok(el.querySelector('input[placeholder="Поиск по событиям"]'));
+  assert.equal(el.querySelector('[data-testid="view-description"]'), null);
   assert.ok(el.querySelector('[data-testid="event-row"] a[href="#events/req-1%3A0"]'));
   assert.ok(!el.querySelector('[role="dialog"]'));
 }
@@ -200,7 +217,7 @@ function checkLinksAndFilters(el: HTMLElement) {
 async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
   const input = el.querySelector<HTMLInputElement>("input");
   assert.ok(input);
-  assert.equal(input.placeholder, "Найти событие…");
+  assert.equal(input.placeholder, "Поиск по событиям");
   await SharedReact.act(async () => {
     input.value = "Task Entity";
     input.dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -211,7 +228,7 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
   assert.ok(calls.some(([n, i]) => n === "events.list" && field(i, "search") === "cmp-entity-task"));
 }
 
-void test("EventsView renders six-column rows, localizes entity type, links to details and resolves names", async () => {
+void test("EventsView renders six-column rows, links to details and resolves names", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const [calls, priorPointer] = [[] as Array<[string, unknown]>, document.body.style.pointerEvents];
   try {
@@ -225,7 +242,6 @@ void test("EventsView renders six-column rows, localizes entity type, links to d
     assert.ok(r0 && r1);
     assert.equal(r0.textContent, "Task Entity → Graph Core");
     assert.equal(r1.textContent, "api:v1:beta");
-    assert.ok(ruEl.textContent.includes("Компонент"));
     assert.ok(!ruEl.textContent.includes("[component]"));
     assert.ok(!ruEl.textContent.includes(RAW_REL));
     assert.equal(ruEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("ru"));
@@ -236,10 +252,77 @@ void test("EventsView renders six-column rows, localizes entity type, links to d
     const enEl = await mountEvents(makeInvoke([], { fail: false }));
     assert.equal(enEl.querySelector('[data-testid="collection-day"]'), null);
     assert.equal(enEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("en"));
-    assert.ok(enEl.textContent.includes("Component"));
     assert.ok(!enEl.textContent.includes("[component]"));
   } finally {
     document.body.style.pointerEvents = priorPointer;
+    document.body.innerHTML = "";
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
+  }
+});
+
+const RECEIPT_EVENT = {
+  seq: 4,
+  id: "req-receipt",
+  topic: "operation.receipt",
+  entityId: "rec-1",
+  occurredAt: "2026-12-26T00:08:41Z",
+  payload: { operation: "translation.run", mode: "write", outcome: "committed", durationMs: 55.14 },
+};
+const AUTH_EVENT = {
+  seq: 5,
+  id: "req-auth",
+  topic: "auth.request.rejected",
+  entityType: "auth.request",
+  entityId: "/api/operations",
+  occurredAt: "2026-12-26T00:07:14Z",
+  payload: { reason: "anonymous", source: "/api/operations", count: 1 },
+};
+const cellText = (row: Element, index: number): string =>
+  row.querySelector(`td:nth-child(${String(index)})`)?.textContent ?? "";
+const resultVariant = (row: Element): string | null =>
+  row.querySelector("td:nth-child(3) [data-variant]")?.getAttribute("data-variant") ?? null;
+
+function checkReceiptRow(row: Element): void {
+  assert.equal(cellText(row, 3), "Запись");
+  assert.equal(resultVariant(row), "code");
+  assert.equal(cellText(row, 6), "55 мс");
+  assert.doesNotMatch(cellText(row, 1), /\./);
+}
+
+function checkAuthRow(row: Element): void {
+  assert.equal(cellText(row, 3), "Ошибка · 401");
+  assert.equal(resultVariant(row), "attention");
+  assert.equal(cellText(row, 4), "—");
+  assert.equal(cellText(row, 5), "—");
+  assert.equal(cellText(row, 6), "не измерено");
+}
+
+void test("Event rows use compact time, rounded durations and outcome-specific results", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    const el = await mountEvents((name) =>
+      Promise.resolve(name === "events.list" ? { items: [RECEIPT_EVENT, AUTH_EVENT] } : { items: [] }),
+    );
+    try {
+      await flush();
+      await flush();
+      const rows = [...el.querySelectorAll('[data-testid="event-row"]')];
+      assert.equal(rows.length, 2);
+      const receipt = rows.find((row) => cellText(row, 3) === "Запись");
+      assert.ok(receipt);
+      checkReceiptRow(receipt);
+      const auth = rows.find((row) => cellText(row, 3) === "Ошибка · 401");
+      assert.ok(auth);
+      checkAuthRow(auth);
+    } finally {
+      el.remove();
+    }
+  } finally {
     document.body.innerHTML = "";
     installLocalization(prior);
     document.documentElement.lang = lang;
@@ -281,5 +364,73 @@ void test("EventsView links automation run events to the run details screen", as
     assert.match(link.textContent, /Fill from sources/);
   } finally {
     el.remove();
+  }
+});
+
+void test("EventsView reflects server total in header badge and view-count", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    const el = await mountEvents((name) =>
+      name === "events.catalog"
+        ? Promise.resolve({ items: CATALOG })
+        : Promise.resolve({ items: [REL_EVENT, COLON_EVENT], cursor: "1", total: 12 }),
+    );
+    try {
+      await flush();
+      assert.equal(el.querySelector('[data-testid="events-count"]')?.textContent.trim(), "12");
+      assert.equal(el.querySelector('[data-testid="view-count"]')?.textContent.trim(), "2 из 12");
+    } finally {
+      el.remove();
+    }
+  } finally {
+    document.body.innerHTML = "";
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
+  }
+});
+
+const ORPHAN_RECEIPT = {
+  seq: 9,
+  id: "receipt-orphan",
+  topic: "operation.receipt",
+  summary: "removed.op (committed)",
+  occurredAt: "2026-12-26T10:00:00Z",
+  payload: { operation: "removed.op", mode: "write", outcome: "committed" },
+};
+
+void test("EventsView reports missing translation and shows historical title for removed operation receipt", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  const [errors, origError] = [[] as string[], console.error];
+  console.error = (...args: unknown[]) =>
+    void errors.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    const el = await mountEvents((name) =>
+      name === "events.catalog" ? Promise.resolve({ items: CATALOG }) : Promise.resolve({ items: [ORPHAN_RECEIPT] }),
+    );
+    try {
+      await flush();
+      assert.ok(
+        errors.some((e) => e.includes("Missing presentation translation") && e.includes("removed.op")),
+        `expected missing translation diagnostic for removed.op, got: ${JSON.stringify(errors)}`,
+      );
+      const rowText = el.querySelector('[data-testid="event-row"] td:nth-child(2)')?.textContent ?? "";
+      assert.equal(rowText, "Историческая операция (removed.op)");
+      assert.ok(!rowText.includes("Название недоступно"));
+    } finally {
+      el.remove();
+    }
+  } finally {
+    console.error = origError;
+    document.body.innerHTML = "";
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
   }
 });

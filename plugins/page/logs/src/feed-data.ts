@@ -42,14 +42,20 @@ const earlierSnapshot = (a: string | undefined, b: string | undefined): string |
   const xips = [...new Set([...pa.xips, ...pb.xips])].sort(compareBig);
   return formatSnapshot({ xmin: pa.xmin, xmax: pa.xmax, xips });
 };
+function pageTotal(prev: FeedState, raw: unknown, cursor?: string): number | undefined {
+  const rawTotal = record(raw)?.total;
+  if (typeof rawTotal === "number" && Number.isFinite(rawTotal)) return rawTotal;
+  return cursor ? prev.total : undefined;
+}
 function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
-  const [next, nextCursor] = [asRows(raw), record(raw)?.cursor];
+  const [next, nextCursor, total] = [asRows(raw), record(raw)?.cursor, pageTotal(prev, raw, cursor)];
   const bySeq = new Map((cursor ? prev.items : []).map((i) => [BigInt(i.seq), i]));
   for (const item of next) if (!bySeq.has(BigInt(item.seq))) bySeq.set(BigInt(item.seq), item);
   const items = sortDesc(bySeq.values());
   return {
     items,
     ...(typeof nextCursor === "string" && nextCursor !== cursor ? { cursor: nextCursor } : {}),
+    ...(total !== undefined ? { total } : {}),
     status: "ready",
   };
 }
@@ -61,10 +67,14 @@ function mergePrepend(prev: readonly EventItem[], items: readonly EventItem[]) {
 function mergeRefresh(prev: FeedState, raw: unknown): FeedState {
   const nextCursor = record(raw)?.cursor;
   const adopt = !prev.items.length && typeof nextCursor === "string";
+  const items = mergePrepend(prev.items, asRows(raw));
+  const added = items.length - prev.items.length;
+  const total = prev.total !== undefined ? prev.total + Math.max(0, added) : undefined;
   return {
     ...prev,
-    items: mergePrepend(prev.items, asRows(raw)),
+    items,
     ...(adopt ? { cursor: nextCursor } : {}),
+    ...(total !== undefined ? { total } : {}),
     status: "ready",
   };
 }

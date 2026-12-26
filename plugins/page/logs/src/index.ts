@@ -13,7 +13,7 @@ const page = (id: "logs" | "events", componentId: string, title: string, nav?: U
   ...(nav ? { nav } : {}),
   nodes: [{ componentId, instanceId: `${id}-main` }],
 });
-const evNav: UiPageNavigation = { icon: "activity", section: "bottom", anyOperation: ["events.list"] };
+const evNav: UiPageNavigation = { icon: "clock", section: "bottom", anyOperation: ["events.list"] };
 export const createLogs = (): ReturnType<typeof uiPlugin> => {
   const plugin = uiPlugin(logsUi, [
     { slot: "component", version: "1.0.0", componentId: "page.logs", framework: "react", entry: logsEntry },

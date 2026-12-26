@@ -79,6 +79,7 @@ interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
   readonly cursor?: string;
   readonly snapshot?: string;
+  readonly total?: number;
 }
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */

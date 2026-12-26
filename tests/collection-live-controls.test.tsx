@@ -11,6 +11,7 @@ import {
 } from "../packages/contracts/ui/src/index.ts";
 import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
 import CollectionViewComponent from "../plugins/ui/collection-view/src/browser.tsx";
+import SegmentedChoiceComponent from "../plugins/ui/segmented-choice/src/browser.tsx";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,10 +35,12 @@ function context(): UiComponentContext {
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
     component: (id) => {
-      if (id !== "ui.button") return (() => null) as never;
+      const component =
+        id === "ui.button" ? ButtonComponent : id === "ui.segmented-choice" ? SegmentedChoiceComponent : undefined;
+      if (!component) return (() => null) as never;
       return ((props: Record<string, unknown>) =>
-        createElement(ButtonComponent as never, {
-          context: { ...ctx, componentId: "ui.button", props } as never,
+        createElement(component as never, {
+          context: { ...ctx, componentId: id, props } as never,
           props: props as UiButtonProps,
         })) as never;
     },
@@ -83,8 +86,8 @@ test("live toggle renders labels, reflects mode and reports only real changes", 
   const paused = host.querySelector('[data-testid="live-stream-paused"]') as HTMLButtonElement;
   assert.equal(live.textContent, "On air");
   assert.equal(paused.textContent, "Pause");
-  assert.equal(live.getAttribute("aria-pressed"), "false");
-  assert.equal(paused.getAttribute("aria-pressed"), "true");
+  assert.equal(live.getAttribute("data-state"), "off");
+  assert.equal(paused.getAttribute("data-state"), "on");
   act(() => {
     paused.click();
   });
@@ -93,6 +96,13 @@ test("live toggle renders labels, reflects mode and reports only real changes", 
     live.click();
   });
   assert.deepEqual(changes, ["live"]);
+});
+
+test("live segment shows the success dot only while live is active", () => {
+  const live = mount({ ...base(), liveStream: "live" });
+  assert.ok(live.querySelector('[data-testid="live-stream-dot"]'));
+  const paused = mount({ ...base(), liveStream: "paused" });
+  assert.equal(paused.querySelector('[data-testid="live-stream-dot"]'), null);
 });
 
 test("buffer bar renders count, custom message and flushes through the callback", () => {
