@@ -381,3 +381,60 @@ void test("memory events attach fill progress to the receipt before filtering", 
     await kernel.stop();
   }
 });
+
+async function seedCategoryReceipts(kernel: ReturnType<typeof makeKernel>, host: ReturnType<typeof makeHost>) {
+  const scope = { graphId: "rejected-read-events", subject: "alice", revision: "1" };
+  const actor = { id: "alice", kind: "user" as const, name: "Alice" };
+  const effectivePrincipal = { id: actor.id, revision: scope.revision, scope: { permissions: [] } };
+  const base = { workspaceId: scope.graphId, audit: { actor, via: "web" as const, effectivePrincipal } };
+  await kernel.use(graphStorage, (store) =>
+    store.transaction(scope, host.current().signal, async (tx) => {
+      await tx.record("rejected-read", "receipts", [
+        {
+          ...base,
+          id: "denied-read",
+          topic: "operation.receipt",
+          entityType: "operation",
+          entityId: "template.state",
+          summary: "Read template state (denied)",
+          occurredAt: "2026-12-23T10:00:00Z",
+          payload: { operation: "template.state", mode: "read", outcome: "denied" },
+        },
+        {
+          ...base,
+          id: "applied-write",
+          topic: "operation.receipt",
+          entityId: "cmp-1",
+          summary: "Update component (committed)",
+          occurredAt: "2026-12-23T10:01:00Z",
+          payload: { operation: "component.update", mode: "write", outcome: "committed" },
+        },
+      ]);
+    }),
+  );
+}
+
+void test("changes excludes rejected read receipts while errors and technical keep them", async () => {
+  const host = makeHost("rejected-read-events");
+  const kernel = makeKernel(host);
+  await kernel.start();
+  try {
+    await seedCategoryReceipts(kernel, host);
+    const list = (input: object) =>
+      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<{ items: Array<{ id: string }> }>);
+    assert.deepEqual(
+      (await list({})).items.map(({ id }) => id),
+      ["applied-write"],
+    );
+    assert.deepEqual(
+      (await list({ category: "errors" })).items.map(({ id }) => id),
+      ["denied-read"],
+    );
+    assert.deepEqual(
+      (await list({ category: "technical" })).items.map(({ id }) => id),
+      ["denied-read"],
+    );
+  } finally {
+    await kernel.stop();
+  }
+});

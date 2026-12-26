@@ -43,7 +43,7 @@ function matchesCategory(e: EventRecord, category: EventQuery["category"], lates
   if (category === "errors") return outcome(e) === "error";
   if (category === "technical") return technical || e.topic === CHUNK;
   if (category !== "changes") return category === "runs" ? isRunEvent(e) : true;
-  return (!technical || outcome(e) === "error") && latestOrRegular(e, latest);
+  return !technical && latestOrRegular(e, latest);
 }
 const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
   e.topic !== CHUNK || !e.entityId || latest.has(e.seq);
