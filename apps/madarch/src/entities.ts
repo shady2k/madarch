@@ -47,6 +47,13 @@ import { createEntityCiWorkflow, entityCiWorkflow } from "@madarch/plugin-ci-wor
 import { createEntityCiJob, entityCiJob } from "@madarch/plugin-ci-job";
 import { createEntityIncident, entityIncident } from "@madarch/plugin-incident";
 import { createEntityKnownIssue, entityKnownIssue } from "@madarch/plugin-known-issue";
+import { createEntityUserStory, entityUserStory } from "@madarch/plugin-user-story";
+import { createEntityHypothesis, entityHypothesis } from "@madarch/plugin-hypothesis";
+import { createEntityRisk, entityRisk } from "@madarch/plugin-risk";
+import { createEntityTechnicalDebt, entityTechnicalDebt } from "@madarch/plugin-technical-debt";
+import { createEntityPractice, entityPractice } from "@madarch/plugin-practice";
+import { createEntitySkill, entitySkill } from "@madarch/plugin-skill";
+import { createEntityHandoff, entityHandoff } from "@madarch/plugin-handoff";
 import { codeEntities } from "./code-entities.ts";
 
 const ENTITY_REGISTRY = {
@@ -93,6 +100,13 @@ const ENTITY_REGISTRY = {
   "ci-job": { token: entityCiJob, create: createEntityCiJob },
   incident: { token: entityIncident, create: createEntityIncident },
   "known-issue": { token: entityKnownIssue, create: createEntityKnownIssue },
+  "user-story": { token: entityUserStory, create: createEntityUserStory },
+  hypothesis: { token: entityHypothesis, create: createEntityHypothesis },
+  risk: { token: entityRisk, create: createEntityRisk },
+  "technical-debt": { token: entityTechnicalDebt, create: createEntityTechnicalDebt },
+  practice: { token: entityPractice, create: createEntityPractice },
+  skill: { token: entitySkill, create: createEntitySkill },
+  handoff: { token: entityHandoff, create: createEntityHandoff },
 } as const;
 
 type WiringOptions = Parameters<typeof createEntityTask>[0];
