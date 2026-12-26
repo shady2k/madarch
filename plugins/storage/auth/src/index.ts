@@ -4,6 +4,8 @@ import {
   pairingRequested,
   pairingResolved,
   tokensChanged,
+  type AgentPairing,
+  type AuthAction,
   type AuthGrant,
   type AuthStore,
   type Delegation,
@@ -17,12 +19,38 @@ import * as SQL from "./statements.ts";
 type Row = Readonly<Record<string, unknown>>;
 const date = (v: unknown) => (v as Date).toISOString();
 const id = (row?: Row) => (typeof row?.id === "string" ? row.id : undefined);
+const nullish = (value: unknown) => (value === undefined ? null : value);
+const trimmed = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 const bind = (d: Delegation) => [d.principalId, d.workspaceId, d.name, d.actions, d.types, d.expiresAt ?? null];
+const ACTIONS = new Set<AuthAction>(["read", "create", "update", "delete"]);
+function stringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list = value.filter((item): item is string => typeof item === "string" && item.length > 0);
+  return list.length ? list : undefined;
+}
+function actionList(value: unknown): AuthAction[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const list = value.filter((item): item is AuthAction => typeof item === "string" && ACTIONS.has(item as AuthAction));
+  return list.length ? list : undefined;
+}
+function grantExtras(row?: Row) {
+  const name = trimmed(row?.name);
+  const actions = actionList(row?.actions);
+  const types = stringList(row?.types);
+  return { ...(name ? { name } : {}), ...(actions ? { actions } : {}), ...(types ? { types } : {}) };
+}
 const adapterOf = (v: unknown): "cli" | "mcp" | "oauth" | undefined =>
   v === "cli" || v === "mcp" || v === "oauth" ? v : undefined;
+function grantIdentity(row: Row) {
+  const adapter = adapterOf(row.adapter);
+  const agentId = typeof row.agent_id === "string" ? row.agent_id : undefined;
+  return {
+    ...(agentId ? { agentId } : {}),
+    ...(adapter === "cli" || adapter === "mcp" ? { adapter } : {}),
+  };
+}
 const grant = (row?: Row): AuthGrant | undefined => {
   if (!row) return undefined;
-  const adapter = adapterOf(row.adapter);
   return {
     grantId: String(row.id),
     principalId: String(row.principal_id),
@@ -30,8 +58,8 @@ const grant = (row?: Row): AuthGrant | undefined => {
     actions: (row.actions as AuthGrant["actions"] | undefined) ?? [],
     types: (row.types as AuthGrant["types"] | undefined) ?? [],
     expiresAt: date(row.expires_at),
-    ...(typeof row.agent_id === "string" ? { agentId: row.agent_id } : {}),
-    ...(adapter === "cli" || adapter === "mcp" ? { adapter } : {}),
+    ...grantExtras(row),
+    ...grantIdentity(row),
   };
 };
 const optionalDate = (v: unknown) => (v === null ? null : date(v));
@@ -101,39 +129,53 @@ function claimPairing(run: StoreRun, publish: Publisher): AuthStore["claimPairin
       )[0],
     );
 }
-function createPairing(run: StoreRun, publish: Publisher): AuthStore["createPairing"] {
-  return async (code, claim, s, agent, requestCode) =>
-    date(
-      (agent
-        ? await run(
-            s,
-            async (handle, rows) => {
-              const expiresAt = rows[0]?.expires_at;
-              if (agent.workspaceId && requestCode)
-                await publish(handle, pairingRequested, agent.workspaceId, {
-                  code: requestCode,
-                  adapter: agent.adapter,
-                  expiresAt: date(expiresAt),
-                });
-            },
-            SQL.AGENT_PAIR,
-            code,
-            claim,
-            agent.adapter,
-            agent.previous ?? null,
-            agent.name ?? null,
-            agent.workspaceId ?? null,
-            agent.workspaceId ? (requestCode ?? null) : null,
-          )
-        : await run(s, undefined, SQL.PAIR, code, claim))[0]?.expires_at,
+function requestedPayload(code: string, adapter: "cli" | "mcp", row: Row | undefined, expiresAt: unknown) {
+  return { code, adapter, expiresAt: date(expiresAt), ...grantExtras(row) };
+}
+function pairChange(publish: Publisher, agent: AgentPairing, requestCode: string | undefined) {
+  return async (handle: symbol, rows: readonly Row[]) => {
+    if (!agent.workspaceId || !requestCode) return;
+    await publish(
+      handle,
+      pairingRequested,
+      agent.workspaceId,
+      requestedPayload(requestCode, agent.adapter, rows[0], rows[0]?.expires_at),
     );
+  };
+}
+function agentPairArgs(code: string, claim: string, agent: AgentPairing, requestCode?: string) {
+  const workspaceId = nullish(agent.workspaceId);
+  return [
+    code,
+    claim,
+    agent.adapter,
+    nullish(agent.previous),
+    nullish(agent.name),
+    workspaceId,
+    agent.workspaceId ? nullish(requestCode) : null,
+    nullish(agent.actions),
+    nullish(agent.types),
+  ];
+}
+function createPairing(run: StoreRun, publish: Publisher): AuthStore["createPairing"] {
+  return async (code, claim, s, agent, requestCode) => {
+    const rows = agent
+      ? await run(
+          s,
+          pairChange(publish, agent, requestCode),
+          SQL.AGENT_PAIR,
+          ...agentPairArgs(code, claim, agent, requestCode),
+        )
+      : await run(s, undefined, SQL.PAIR, code, claim);
+    return date(rows[0]?.expires_at);
+  };
 }
 function resolved(publish: Publisher, workspace: string | undefined, code: string | undefined, decision: string) {
   return code && !code.startsWith("pair.")
     ? publishChange(publish, pairingResolved, workspace, { code, decision })
     : undefined;
 }
-type Topic = typeof pairingRequested | typeof pairingResolved | typeof tokensChanged;
+type Topic = Readonly<{ id: string; eventVersion: string }>;
 type Publisher = (handle: symbol, topic: Topic, workspaceId: string, payload: JsonValue) => Promise<void>;
 function publishChange(publish: Publisher, topic: Topic, workspaceId: string | undefined, payload: JsonValue) {
   return async (handle: symbol, rows: readonly Row[]) => {
@@ -141,12 +183,15 @@ function publishChange(publish: Publisher, topic: Topic, workspaceId: string | u
   };
 }
 
+function parsedPending(row: Row | undefined) {
+  if (!row) return undefined;
+  const code = row.request_code;
+  const adapter = adapterOf(row.adapter);
+  if (typeof code !== "string" || (adapter !== "cli" && adapter !== "mcp")) return undefined;
+  return { code, adapter, expiresAt: date(row.expires_at), ...grantExtras(row) };
+}
 function pendingPairing(run: StoreRun): NonNullable<AuthStore["pendingPairing"]> {
-  return async (workspace, signal) => {
-    const [row] = await run(signal, undefined, SQL.PAIR_PENDING, workspace);
-    if (typeof row?.request_code !== "string" || (row.adapter !== "cli" && row.adapter !== "mcp")) return undefined;
-    return { code: row.request_code, adapter: row.adapter, expiresAt: date(row.expires_at) };
-  };
+  return async (workspace, signal) => parsedPending((await run(signal, undefined, SQL.PAIR_PENDING, workspace))[0]);
 }
 function publisher(events?: PlatformEvents): Publisher {
   return async (handle, topic, workspaceId, payload) => {

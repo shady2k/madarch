@@ -1,7 +1,7 @@
 import { unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationContext, type OperationProvider, type OperationSpec } from "@madarch/contract-operations";
 import { preservesDet } from "./meta.ts";
 import {
   createSchema,
@@ -119,7 +119,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const i = unpackCreate(raw);
       checkedScope(rt, ctx);
-      const entity = createAdr(i.data, i.id, ctx.principal.id, rt.now());
+      const entity = createAdr(i.data, i.id, operationActor(ctx), rt.now());
       const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
       return settle(
@@ -156,7 +156,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         return condition
           ? safeApply(rt.backend, scope, requestId, [], signal, condition)
           : settle("committed", { entity: ex, unchanged: true });
-      const entity = patchAdr(ex, patch, ctx.principal.id, rt.now());
+      const entity = patchAdr(ex, patch, operationActor(ctx), rt.now());
       return safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition).then(
         (res) => (condition ? res : settle(res.outcome, { entity })),
       );

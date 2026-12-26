@@ -316,6 +316,8 @@ export interface UiDialogProps {
   readonly className?: string;
   readonly showCloseLabel?: boolean;
   readonly size?: "default" | "wide" | "picker";
+  readonly hideHeader?: boolean;
+  readonly overlayClassName?: string;
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {

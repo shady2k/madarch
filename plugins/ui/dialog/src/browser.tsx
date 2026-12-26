@@ -67,14 +67,17 @@ export default function Dialog({ context, props }: UiReactComponentProps<UiDialo
     <Modal.Root {...rootProps(props)}>
       {props.trigger ? <Modal.Trigger asChild>{props.trigger}</Modal.Trigger> : null}
       <Modal.Portal>
-        <Modal.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
+        <Modal.Overlay
+          className={cn("fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75", props.overlayClassName)}
+        />
         <Modal.Content
           {...(props.onCloseAutoFocus ? { onCloseAutoFocus: props.onCloseAutoFocus } : {})}
           aria-describedby={undefined}
           className={contentClass}
         >
-          <DialogHeader context={context} props={props} />
+          {props.hideHeader ? null : <DialogHeader context={context} props={props} />}
           <div data-slot="dialog-body" className={BODY_CLASS}>
+            {props.hideHeader ? <Modal.Title className="sr-only">{props.title}</Modal.Title> : null}
             {props.children as ReactNode}
           </div>
         </Modal.Content>
