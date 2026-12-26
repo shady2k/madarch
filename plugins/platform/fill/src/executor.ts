@@ -78,6 +78,18 @@ async function entityTarget(s: RunState, t: WriteTracker, kind: string, ev: F.Fi
   note(t, `Entity plugin ${pfx ? "unreadable" : "unavailable"} for kind: ${kind}`, `kind:${kind}`, locOf(ev));
   return;
 }
+async function resolveRequiredRelations(s: RunState, sc: Meta, item: F.FillEntityIntent) {
+  const resolved: Record<string, readonly string[]> = Object.create(null) as Record<string, readonly string[]>;
+  for (const dep of sc.dag?.dependencies ?? []) {
+    if (!dep.relationType || dep.relationType === sc.keyEdge?.relationType) continue;
+    const refs = item.requiredRelations?.[dep.relationType];
+    if (!refs?.length) return null;
+    const ids = await Promise.all(refs.map((ref) => ownerOf(s, ref)));
+    if (ids.some((id) => id === undefined)) return null;
+    resolved[dep.relationType] = ids.filter((id): id is string => id !== undefined);
+  }
+  return resolved;
+}
 async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent) {
   const tgt = await entityTarget(s, t, item.entityKind, item.evidence);
   if (!tgt) return;
@@ -86,8 +98,14 @@ async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityInt
     note(t, `Missing owner for ${item.entityKind}`, `owner:${item.entityKind}`, locOf(item.evidence));
     return;
   }
+  const required = await resolveRequiredRelations(s, tgt.sc, item);
+  if (!required) {
+    note(t, `Unresolved required relations for ${item.entityKind}`, `parents:${item.entityKind}`, locOf(item.evidence));
+    return;
+  }
+  const relations = Object.keys(required).length ? { requiredRelations: required } : {};
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
-  return { op: `${tgt.pfx}.upsert`, ref: item.ref, body: { ...item.fields, ...own, ...metaOf(t, item) } };
+  return { op: `${tgt.pfx}.upsert`, ref: item.ref, body: { ...item.fields, ...own, ...relations, ...metaOf(t, item) } };
 }
 
 async function pickLink(s: RunState, i: F.FillRelationIntent) {

@@ -74,6 +74,7 @@ export type FillEntityIntent = Ev & {
   readonly ownerRef?: string;
   readonly ownerKind?: string;
   readonly ownerWhere?: Row;
+  readonly requiredRelations?: Readonly<Record<string, readonly FillOwnerRef[]>>;
 };
 export type FillRelationIntent = Ev & {
   readonly intent: "relation";
