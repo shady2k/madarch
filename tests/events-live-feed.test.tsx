@@ -38,6 +38,7 @@ type HarnessState = {
   server: EventItem[];
   loads: Array<string | undefined>;
   requestCalls: number;
+  pageLimit?: number;
 };
 
 function makeState(): HarnessState {
@@ -63,10 +64,16 @@ function makeRequest(state: HarnessState): FeedRequest {
     },
     refresh: () => {
       state.requestCalls += 1;
-      return Promise.resolve({ items: [...state.server] });
+      const items = state.pageLimit ? state.server.slice(-state.pageLimit) : state.server;
+      return Promise.resolve({ items: [...items] });
     },
     apply: (raw) => {
       state.current.items = asRows(raw);
+    },
+    prepend: (items) => {
+      const bySeq = new Map(state.current.items.map((item) => [BigInt(item.seq), item]));
+      for (const item of items) bySeq.set(BigInt(item.seq), item);
+      state.current.items = [...bySeq.values()].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
     },
   };
 }
@@ -137,6 +144,10 @@ function harness() {
     setScrollTop: (value: number) => {
       state.scrollTop = value;
     },
+    setPageLimit: (limit: number) => {
+      state.pageLimit = limit;
+    },
+    items: () => state.current.items,
     ready: () => state.ready,
   };
 }
@@ -202,4 +213,28 @@ test("scrolling down auto-pauses and marks the buffer as scroll", async () => {
   });
   assert.equal(h.get().pending, 2);
   assert.ok(h.requestCalls() >= 3);
+});
+
+test("paused buffer keeps rows across pages and prepends all of them on flush", async () => {
+  const h = harness();
+  h.setPageLimit(1);
+  await h.emit();
+  act(() => {
+    h.get().setMode("paused");
+  });
+  h.server.push(item(3, "Fresh three"));
+  await h.emit();
+  assert.equal(h.get().pending, 1);
+  h.server.push(item(4, "Fresh four"));
+  await h.emit();
+  assert.equal(h.get().pending, 2);
+  await act(async () => {
+    await h.get().flush();
+  });
+  assert.equal(h.get().mode, "live");
+  assert.equal(h.get().pending, 0);
+  assert.deepEqual(
+    h.items().map(({ seq }) => seq),
+    [4, 3, 2],
+  );
 });

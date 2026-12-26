@@ -33,7 +33,7 @@ type ApplyTarget = Readonly<{
   request: { current: FeedRequest };
   mode: { current: LiveMode };
   scrolled: { current: boolean };
-  buffered: { current: Set<bigint> };
+  buffered: { current: Map<bigint, EventItem> };
   setPending: (count: number) => void;
 }>;
 
@@ -44,15 +44,16 @@ function freshRows(request: FeedRequest, raw: unknown): EventItem[] {
 
 function applyRefresh(raw: unknown, target: ApplyTarget): void {
   const { request, mode, scrolled, buffered, setPending } = target;
-  const fresh = freshRows(request.current, raw);
+  if (!hasRaw(raw)) return;
   if (mode.current === "live" && !scrolled.current) {
     request.current.apply(raw);
     buffered.current.clear();
     setPending(0);
     return;
   }
+  const fresh = freshRows(request.current, raw);
   if (!fresh.length) return;
-  for (const item of fresh) buffered.current.add(BigInt(item.seq));
+  for (const item of fresh) buffered.current.set(BigInt(item.seq), item);
   setPending(buffered.current.size);
 }
 
@@ -61,7 +62,7 @@ function useReconcile(
   requestRef: { current: FeedRequest },
   modeRef: { current: LiveMode },
   scrolledRef: { current: boolean },
-  bufferedRef: { current: Set<bigint> },
+  bufferedRef: { current: Map<bigint, EventItem> },
   setPending: (count: number) => void,
 ) {
   const runningRef = useRef(false);
@@ -101,7 +102,7 @@ function useLiveStateCore(query: string, filters: EventFilters) {
   const [scrolled, setScrolled] = useState(false);
   const modeRef = useRef<LiveMode>("live");
   const scrolledRef = useRef(false);
-  const bufferedRef = useRef(new Set<bigint>());
+  const bufferedRef = useRef(new Map<bigint, EventItem>());
   const updateMode = useCallback((next: LiveMode) => {
     modeRef.current = next;
     setModeState(next);
@@ -118,8 +119,14 @@ type LiveCore = ReturnType<typeof useLiveStateCore>;
 function useLiveActions(ctx: UiComponentContext, core: LiveCore, requestRef: { current: FeedRequest }) {
   const { bufferedRef, scrolledRef, setPending, setScrolled, updateMode } = core;
   const flush = useCallback(async () => {
-    const raw = await requestRef.current.refresh();
-    if (hasRaw(raw)) requestRef.current.apply(raw);
+    const buffered = [...bufferedRef.current.values()];
+    if (buffered.length) {
+      requestRef.current.prepend(buffered);
+    } else {
+      const raw = await requestRef.current.refresh();
+      if (!hasRaw(raw)) return;
+      requestRef.current.apply(raw);
+    }
     bufferedRef.current.clear();
     setPending(0);
     updateMode("live");

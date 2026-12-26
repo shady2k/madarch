@@ -44,6 +44,7 @@ test("operation route 401 responses record anonymous rejections through the auth
     ops,
     invoke: () => Promise.resolve(new Response(null, { status: 204 })),
     audit: {
+      workspace: () => "ws-1",
       log: {
         append: (items) => {
           for (const item of items) entries.push({ topic: item.topic, payload: item.payload });
@@ -56,4 +57,5 @@ test("operation route 401 responses record anonymous rejections through the auth
   assert.equal(response.status, 401);
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.topic, "auth.request.rejected");
+  assert.equal((entries[0].payload as Record<string, unknown>).count, 1);
 });

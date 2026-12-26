@@ -15,8 +15,11 @@ export interface EventLogEntry {
   readonly occurredAt: string;
 }
 
+export type EventLogListener = (entries: readonly EventLogEntry[], transaction: symbol) => Promise<void>;
+
 interface EventLogAppender {
   append(entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void>;
+  subscribe(listener: EventLogListener): () => void;
 }
 
 export const eventLog: ServiceToken<EventLogAppender> = { name: "eventLog", version: "1.0.0" };
@@ -39,6 +42,7 @@ export const eventLogAppended = {
   slot: "event",
   id: "event.log.appended",
   eventVersion: "1.0.0",
+  payloadSchema: { type: "object", additionalProperties: false, properties: {}, required: [] },
   description: "A new entry was appended to the event log",
   triggerable: false,
   locales: {

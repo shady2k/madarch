@@ -4,6 +4,8 @@ import type { EventLogEntry } from "@madarch/contract-event-log";
 export interface AuthAudit {
   readonly auth?: () => Auth | undefined;
   readonly log?: { append(entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void> };
+  /** Current workspace used for anonymous rejection aggregates. */
+  readonly workspace?: () => string | undefined;
   /** Test seam for the anonymous-request aggregation window. */
   readonly now?: () => number;
 }
@@ -56,10 +58,12 @@ async function auditAnonymous(
   audit: AuthAudit,
   reason: "anonymous" | "invalid",
 ): Promise<void> {
+  const workspaceId = audit.workspace?.();
+  if (!workspaceId) return;
   const now = audit.now?.() ?? Date.now();
-  const { allowed, count } = rateLimit(audit, `${reason}:${path}`, now);
+  const { allowed, count } = rateLimit(audit, `${workspaceId}:${reason}:${path}`, now);
   if (!allowed) return;
-  const entry = baseEntry(request, "anonymous", `unauthorized ${reason} request: ${path} (x${String(count)})`, {
+  const entry = baseEntry(request, workspaceId, `unauthorized ${reason} request: ${path} (x${String(count)})`, {
     reason,
     source: path,
     count,

@@ -8,6 +8,7 @@ export type FeedRequest = Readonly<{
   load: (cursor?: string) => Promise<void>;
   refresh: () => Promise<unknown>;
   apply: (raw: unknown) => void;
+  prepend: (items: readonly EventItem[]) => void;
 }>;
 
 export const asRows = (raw: unknown): EventItem[] => {

@@ -1,5 +1,4 @@
-import { eventLog, eventLogAppended } from "../../packages/contracts/event-log/src/index.ts";
-import { platformEvents } from "../../packages/contracts/queue/src/index.ts";
+import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { access, withApp } from "./app-server.ts";
 import assert from "node:assert/strict";
@@ -108,10 +107,7 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
     ],
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     grants: {
-      postgres: {
-        read: [platformEvents],
-        provide: [storage, { ...eventLog, extensions: [eventLogAppended] }],
-      },
+      postgres: { read: [], provide: [storage, eventLog] },
       ...ai.grants,
       ...g.grants,
       ...start.grants,

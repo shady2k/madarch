@@ -973,6 +973,7 @@
       "name": "@madarch/plugin-web",
       "dependencies": {
         "@madarch/contract-auth": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-mcp": "workspace:*",
@@ -1036,6 +1037,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
@@ -1119,6 +1121,7 @@
     "plugins/platform/events": {
       "name": "@madarch/plugin-events",
       "dependencies": {
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-queue": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

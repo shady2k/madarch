@@ -36,7 +36,6 @@ export const tokensChanged = event(
 export const tokenRejected = {
   slot: "event",
   id: "auth.token.rejected",
-  eventVersion: "1.0.0",
   description: "Access token was rejected because it is revoked or expired",
   triggerable: false,
   locales: {
@@ -54,7 +53,6 @@ export const tokenRejected = {
 export const requestRejected = {
   slot: "event",
   id: "auth.request.rejected",
-  eventVersion: "1.0.0",
   description: "Unauthorized request without a known token was rejected",
   triggerable: false,
   locales: {

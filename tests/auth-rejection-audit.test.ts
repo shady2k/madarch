@@ -26,6 +26,7 @@ function fakeAudit(onReject: Auth["inspectRejected"], failAppend = false, now?: 
   const entries: EventLogEntry[] = [];
   const audit: AuthAudit = {
     auth: () => ({ inspectRejected: onReject }) as Auth,
+    workspace: () => "ws-1",
     ...(now ? { now } : {}),
     log: {
       append: (items) => {
@@ -85,6 +86,7 @@ test("anonymous, garbage, expired and failing lookups are audited without leakin
   const { audit: anonymous, entries: unknownEntries } = fakeAudit(() => Promise.resolve(undefined));
   await auditUnauthorized(request("/api/operations", "garbage"), "garbage", anonymous);
   assert.equal(unknownEntries[0]?.topic, requestRejected.id);
+  assert.equal(unknownEntries[0].workspaceId, "ws-1");
   assert.doesNotMatch(JSON.stringify(unknownEntries), /garbage/);
   const { audit } = fakeAudit(() => Promise.resolve(rejection), true);
   await auditUnauthorized(request("/api/operations", "client.boom"), "client.boom", audit);

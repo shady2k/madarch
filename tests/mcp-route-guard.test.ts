@@ -136,6 +136,7 @@ test("401 rejections audit known revoked tokens and rate-limit anonymous request
     metadataUrl: META,
     audit: {
       auth: () => auditAuth,
+      workspace: () => "ws-a",
       log: {
         append: (items) => {
           for (const item of items) entries.push({ topic: item.topic, payload: item.payload });

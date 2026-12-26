@@ -3,7 +3,7 @@ import { platformEvents } from "@madarch/contract-queue";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
-import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
+import { eventLog } from "@madarch/contract-event-log";
 import { mcp } from "@madarch/contract-mcp";
 import {
   auth,
@@ -82,7 +82,7 @@ async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void
 }
 const postgresGrants = (live: boolean) => ({
   grants: {
-    postgres: { read: [platformEvents], provide: [storageGrant, { ...eventLog, extensions: [eventLogAppended] }] },
+    postgres: { read: [], provide: [storageGrant, eventLog] },
     "auth-storage-postgres": {
       read: [...(live ? [platformEvents] : []), storageGrant],
       provide: [

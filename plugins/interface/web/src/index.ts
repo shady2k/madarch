@@ -127,7 +127,6 @@ async function setupWeb(
   if (!ops) throw new Error("Missing operations");
   const slotValues = () => tokens.map((token) => ({ owner: token.name, value: ctx.get(token) }));
   const provider = localization ? ctx.get(localizationAssets) : undefined;
-  const hasLocalization = () => provider !== undefined && ctx.get(localizationAssets) === provider;
   if (host.collectPrebuilt) return collectInto(host, provider?.entry, slotValues);
   const assets = await buildAssets(host, provider?.entry);
   const ui = liveAssets(host, slotValues);
@@ -148,7 +147,7 @@ async function setupWeb(
       ops,
       origin,
       ui,
-      hasLocalization,
+      () => provider !== undefined && ctx.get(localizationAssets) === provider,
       route,
       oauthRoute,
       () => ctx.get(auth),
@@ -162,7 +161,11 @@ function authAudit(host: WebHost, ctx: PluginContext): AuthAudit | undefined {
   if (!host.auditAuthLog) return undefined;
   const log = ctx.get(eventLogToken);
   if (!log) return undefined;
-  return { auth: () => ctx.get(auth), log };
+  return {
+    auth: () => ctx.get(auth),
+    log,
+    ...(host.eventWorkspace ? { workspace: host.eventWorkspace } : {}),
+  };
 }
 
 const withEventSource = (host: WebHost, ctx: PluginContext): WebHost => ({
@@ -208,13 +211,7 @@ function oauthRouting(route: McpRoute, ctx: PluginContext, origin: string): OAut
   };
 }
 
-function mcpRouting(
-  host: WebHost,
-  ops: Operations,
-  ctx: PluginContext,
-  origin: string,
-  audit?: AuthAudit,
-): McpRoute {
+function mcpRouting(host: WebHost, ops: Operations, ctx: PluginContext, origin: string, audit?: AuthAudit): McpRoute {
   return {
     ops,
     services: { auth: () => ctx.get(auth), mcp: () => ctx.get(mcpToken) },

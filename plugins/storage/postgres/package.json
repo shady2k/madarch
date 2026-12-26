@@ -10,8 +10,7 @@
     "@madarch/contract-event-log": "workspace:*",
     "@madarch/contract-storage": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
-    "pg": "8.23.1",
-    "@madarch/contract-queue": "workspace:*"
+    "pg": "8.23.1"
   },
   "madarch": {
     "id": "postgres",

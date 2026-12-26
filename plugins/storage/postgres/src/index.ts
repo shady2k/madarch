@@ -1,5 +1,4 @@
-import { eventLog, eventLogAppended, type EventLogEntry } from "@madarch/contract-event-log";
-import { platformEvents, type PlatformEvents } from "@madarch/contract-queue";
+import { eventLog, type EventLogEntry, type EventLogListener } from "@madarch/contract-event-log";
 import { Pool } from "pg";
 import { storage } from "@madarch/contract-storage";
 import { contractReference, type Plugin, type PluginContext } from "@madarch/plugin-api";
@@ -31,32 +30,26 @@ function createPool(config: PostgresConfig): Pool {
   return pool;
 }
 
-function appendHook(events: PlatformEvents) {
-  return async (handle: symbol, entries: readonly EventLogEntry[]): Promise<void> => {
-    const workspaces = new Set(entries.map((entry) => entry.workspaceId));
-    for (const workspaceId of workspaces) {
-      await events.stage(handle, {
-        id: `${eventLogAppended.id}:${workspaceId}:${crypto.randomUUID()}`,
-        topic: eventLogAppended.id,
-        version: eventLogAppended.eventVersion,
-        workspaceId,
-        payload: {},
-      });
-    }
+function eventLogHub() {
+  const listeners = new Set<EventLogListener>();
+  const hooks = {
+    onEventAppend: async (handle: symbol, entries: readonly EventLogEntry[]): Promise<void> => {
+      for (const listener of [...listeners]) await listener(entries, handle);
+    },
   };
+  const subscribe = (listener: EventLogListener): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  return { hooks, subscribe };
 }
 
 function postgresManifest(eventLogEnabled: boolean): Plugin["manifest"] {
-  if (eventLogEnabled) {
-    return {
-      version: "0.1.0",
-      id: "postgres",
-      requires: [],
-      optional: [platformEvents],
-      provides: [storage, { ...eventLog, extensions: [eventLogAppended] }],
-    };
-  }
-  return { version: "0.1.0", id: "postgres", requires: [], provides: [storage] };
+  return eventLogEnabled
+    ? { version: "0.1.0", id: "postgres", requires: [], provides: [storage, eventLog] }
+    : { version: "0.1.0", id: "postgres", requires: [], provides: [storage] };
 }
 export function createPostgres(config: PostgresConfig): Plugin {
   return {
@@ -70,16 +63,18 @@ export function createPostgres(config: PostgresConfig): Plugin {
         await pool.end();
       };
       ctx.effect(() => closePool);
-      const events = config.eventLog ? ctx.get(platformEvents) : undefined;
-      const hooks = events ? { onEventAppend: appendHook(events) } : undefined;
-      const svc = createStorage(pool, config.connectionString, hooks);
+      const hub = eventLogHub();
+      const svc = createStorage(pool, config.connectionString, config.eventLog ? hub.hooks : undefined);
       try {
         await pool.query("SELECT 1");
         const log = svc.eventLog;
         await log?.initialize();
         if (config.eventLog) {
           if (!log) throw new Error("Storage event log unavailable");
-          ctx.provide(eventLog, { append: (entries, signal) => log.append(undefined, entries, signal) });
+          ctx.provide(eventLog, {
+            append: (entries, signal) => log.append(undefined, entries, signal),
+            subscribe: hub.subscribe,
+          });
         }
       } catch (error) {
         await closePool();
