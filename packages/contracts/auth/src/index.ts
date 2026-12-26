@@ -40,15 +40,30 @@ export type AuthGrant = Readonly<
     grantId: string;
     workspaceId: string | null;
     expiresAt: string;
+    name?: string;
     resource?: string;
     agentId?: string;
     adapter?: "cli" | "mcp";
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
-export type PendingPairing = Readonly<{ code: string; adapter: "cli" | "mcp"; expiresAt: string }>;
+export type PendingPairing = Readonly<{
+  code: string;
+  adapter: "cli" | "mcp";
+  expiresAt: string;
+  name?: string;
+  actions?: readonly AuthAction[];
+  types?: readonly string[];
+}>;
 export const pendingPairingOperation = "auth.pairing.pending";
-export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string; name?: string; workspaceId?: string }>;
+export type AgentPairing = Readonly<{
+  adapter: "cli" | "mcp";
+  previous?: string;
+  name?: string;
+  workspaceId?: string;
+  actions?: readonly AuthAction[];
+  types?: readonly string[];
+}>;
 type Pairing = Readonly<{ code: string; claim: string; expiresAt: string }>;
 type Token = Omit<Delegation, "expiresAt"> & {
   readonly id: string;

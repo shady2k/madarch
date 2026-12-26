@@ -1,5 +1,5 @@
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationContext, type OperationDescriptor, type OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
 import { isRec, nonEmpty } from "./eval.ts";
@@ -136,7 +136,7 @@ export function createEnsureDefaultsOp(
       const ts = now();
       const queries: { readonly id: string; readonly owner: string; readonly created: boolean }[] = [];
       for (const desc of sources) {
-        const res = await ensureOneQuery(ctx, scope, desc, space, requestId, ts, context.principal.id, signal);
+        const res = await ensureOneQuery(ctx, scope, desc, space, requestId, ts, operationActor(context), signal);
         await maybeEnsureDefaultView(context, res.id, res.title, space, desc.owner, requestId, signal);
         queries.push({ id: res.id, owner: desc.owner, created: res.created });
       }

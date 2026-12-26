@@ -1,4 +1,4 @@
-import type { OperationContext } from "@madarch/contract-operations";
+import { operationActor, type OperationContext } from "@madarch/contract-operations";
 import { apply, readByIds, type Access, type Node, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId, entityId, keyId, keyOwner, keyRelationAtId } from "./identity.ts";
@@ -103,7 +103,7 @@ function prepare(
   const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links), ...required];
   return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };
 }
-const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: c.principal.id });
+const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: operationActor(c) });
 export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
     const { requestId, ...row } = i;

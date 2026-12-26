@@ -49,10 +49,12 @@ export function pairingStore(identity: () => Identity | undefined, auth: Auth, s
   if (!current) return undefined;
   const { workspaceId } = current;
   return {
-    start: (adapter: "cli" | "mcp", previous: string, name?: string) =>
+    start: (adapter: "cli" | "mcp", previous: string, name?: string, types?: readonly string[]) =>
       auth.createPairing(signal, {
         adapter,
         workspaceId,
+        actions: [...actions],
+        ...(types?.length ? { types: [...types] } : {}),
         ...(previous && { previous }),
         ...(name?.trim() && { name: name.trim() }),
       }),

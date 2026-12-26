@@ -1,9 +1,13 @@
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
+  record,
   staticCollection,
+  type UiBadgeProps,
   type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiDefinitionListItem,
+  type UiDefinitionListProps,
   type UiDialogProps,
   type UiFormActionsProps,
   type UiFormFieldProps,
@@ -17,6 +21,7 @@ import { t } from "./messages.ts";
 import type { PairingFlow } from "./pairing-flow.ts";
 import {
   formatLastUsed,
+  originOf,
   pairingActionLabel,
   pairingClientNew,
   pairingClientType,
@@ -24,6 +29,7 @@ import {
   type PairingClient,
   type PairingState,
 } from "./pairing-model.ts";
+import { hasOperation } from "./pairing-ops.ts";
 
 function CopyCommand({
   context,
@@ -187,21 +193,112 @@ export function PairingCodeForm({
   );
 }
 
-function ConsentCodeSummary({
-  channel,
-  code,
-}: {
+function textValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  return text ? text : undefined;
+}
+
+async function workspaceLabel(
+  context: Pick<UiComponentContext, "invoke" | "operations" | "signal">,
+  fallback: string,
+): Promise<string> {
+  if (!hasOperation({ operations: context.operations }, "workspace.current")) return fallback;
+  try {
+    const raw = await context.invoke("workspace.current", {}, context.signal);
+    const workspace = record(record(raw)?.workspace);
+    return textValue(workspace?.name) ?? textValue(workspace?.id) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function useWorkspaceName(context: UiComponentContext, open: boolean): string {
+  const [name, setName] = useState("");
+  const { invoke, navigation, operations, signal } = context;
+  const fallback = navigation?.workspaceId ?? "";
+  useEffect(() => {
+    if (!open) return undefined;
+    let active = true;
+    const load = async () => {
+      const label = await workspaceLabel({ invoke, operations, signal }, fallback);
+      if (active && !signal.aborted) setName(label);
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [fallback, invoke, open, operations, signal]);
+  return name;
+}
+
+function useRemaining(expiresAt: string | undefined): string {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    if (!expiresAt) return undefined;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [expiresAt]);
+  const expires = expiresAt ? Date.parse(expiresAt) : NaN;
+  if (!Number.isFinite(expires)) return "0:00";
+  const total = Math.max(0, Math.ceil((expires - now) / 1000));
+  return `${String(Math.floor(total / 60))}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function operationTypes(context: UiComponentContext): readonly string[] {
+  return [
+    ...new Set(
+      context.operations.flatMap(({ name, entityKind }) => {
+        const prefix = name.split(".")[0];
+        return entityKind && prefix ? [prefix] : [];
+      }),
+    ),
+  ];
+}
+
+function commandFor(channel: PairingChannel, origin: string): string {
+  const command = channel === "cli" ? "madarch connect" : "madarch connect-mcp";
+  return origin ? `${command} --api-url ${origin}` : command;
+}
+
+type ConsentBadgesProps = {
+  readonly context: UiComponentContext;
   readonly channel: PairingChannel;
   readonly code: string;
-}): ReactElement {
+  readonly remaining: string;
+  readonly onClose: () => void;
+};
+function ConsentBadges({ context, channel, code, remaining, onClose }: ConsentBadgesProps): ReactElement {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="flex flex-wrap items-center gap-2 text-small text-secondary">
-      <span>{t("pairing-code")}:</span>
-      <code className="font-mono text-ink" data-testid="pairing-confirm-code">
-        {code}
-      </code>
-      <span>·</span>
-      <span>{channel === "cli" ? "CLI" : "MCP"}</span>
+    <div className="flex flex-wrap items-center gap-2">
+      <Badge variant="solid" data-testid="pairing-consent-channel">
+        {channel === "cli" ? t("pairing-channel-cli") : t("pairing-channel-mcp")}
+      </Badge>
+      <Badge variant="neutral" data-testid="pairing-consent-code">
+        <code className="font-mono" data-testid="pairing-confirm-code">
+          {code}
+        </code>
+      </Badge>
+      <Badge variant="outline" data-testid="pairing-consent-timer">
+        <span data-testid="pairing-time-left">{t("pairing-time-left", { time: remaining })}</span>
+      </Badge>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={t("pairing-close")}
+        className="ml-auto"
+        onClick={onClose}
+      >
+        ×
+      </Button>
     </div>
   );
 }
@@ -218,12 +315,18 @@ function ConsentNameField({
   const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Field label={t("pairing-name")} {...(flow.nameError ? { error: flow.nameError } : {})} required>
+    <Field
+      label={t("pairing-name")}
+      hint={t("pairing-name-hint")}
+      {...(flow.nameError ? { error: flow.nameError } : {})}
+      required
+    >
       <Input
         value={flow.name}
         placeholder={t("pairing-name-placeholder")}
         autoComplete="off"
         disabled={flow.busy}
+        data-testid="pairing-name-input"
         onChange={(event) => {
           onName(event.target.value);
         }}
@@ -244,47 +347,110 @@ function ConsentButtons({
   const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Actions>
-      <Button type="submit" disabled={flow.busy} size="sm">
+    <Actions className="!flex-row !justify-end">
+      <Button type="submit" disabled={flow.busy} size="field">
         {flow.busy ? t("pairing-busy") : t("pairing-approve")}
       </Button>
-      <Button type="button" variant="outline" disabled={flow.busy} size="sm" onClick={onReject}>
+      <Button type="button" variant="outline" disabled={flow.busy} size="field" onClick={onReject}>
         {t("pairing-reject")}
       </Button>
     </Actions>
   );
 }
 
+type ConsentSummaryProps = {
+  readonly context: UiComponentContext;
+  readonly channel: PairingChannel;
+  readonly flow: PairingFlow;
+  readonly workspaceName: string;
+};
+function actionBadges(context: UiComponentContext, actions: readonly string[]) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {actions.map((action) => (
+        <Badge key={action} variant="outline">
+          {pairingActionLabel(action)}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+function summaryRows(context: UiComponentContext, channel: PairingChannel, flow: PairingFlow, workspaceName: string) {
+  const origin = originOf();
+  const actions = flow.actions.length ? flow.actions : ["read", "create", "update", "delete"];
+  const types = flow.types.length ? flow.types : operationTypes(context);
+  const codeClass = "font-mono text-code text-ink";
+  const rows: readonly UiDefinitionListItem[] = [
+    { id: "workspace", label: t("pairing-summary-workspace"), value: workspaceName || "—" },
+    {
+      id: "command",
+      label: t("pairing-summary-command"),
+      value: <code className={codeClass}>{commandFor(channel, origin)}</code>,
+    },
+    { id: "source", label: t("pairing-summary-source"), value: <code className={codeClass}>{origin || "—"}</code> },
+    { id: "actions", label: t("pairing-summary-actions"), value: actionBadges(context, actions) },
+    { id: "types", label: t("pairing-summary-types"), value: types.length ? types.join(", ") : "—" },
+    { id: "expires", label: t("pairing-summary-expires"), value: t("pairing-validity") },
+  ];
+  return rows;
+}
+function ConsentSummary(props: ConsentSummaryProps): ReactElement {
+  const List = props.context.component<UiDefinitionListProps>("ui.definition-list");
+  const rows = summaryRows(props.context, props.channel, props.flow, props.workspaceName);
+  return (
+    <List
+      variant="rows"
+      items={rows}
+      className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] px-4"
+      data-testid="pairing-summary"
+    />
+  );
+}
+
+type ConsentFormBodyProps = {
+  readonly context: UiComponentContext;
+  readonly channel: PairingChannel;
+  readonly flow: PairingFlow;
+  readonly workspaceName: string;
+  readonly remaining: string;
+  readonly onName: (value: string) => void;
+  readonly onApprove: () => void;
+  readonly onReject: () => void;
+  readonly onClose: () => void;
+};
 function ConsentFormBody({
   context,
   channel,
   flow,
+  workspaceName,
+  remaining,
   onName,
   onApprove,
   onReject,
-}: {
-  readonly context: UiComponentContext;
-  readonly channel: PairingChannel;
-  readonly flow: PairingFlow;
-  readonly onName: (value: string) => void;
-  readonly onApprove: () => void;
-  readonly onReject: () => void;
-}): ReactElement {
+  onClose,
+}: ConsentFormBodyProps): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
-  const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <div className="flex min-w-0 flex-col gap-3" data-flow="device" data-surface="modal">
-      <ConsentCodeSummary channel={channel} code={flow.code} />
+    <div className="flex min-w-0 flex-col gap-4" data-flow="device" data-surface="modal">
+      <ConsentBadges context={context} channel={channel} code={flow.code} remaining={remaining} onClose={onClose} />
+      <PageHeader
+        title={t("pairing-request-title")}
+        description={t("pairing-request-desc", { workspace: workspaceName || "—" })}
+        className="mb-0"
+      />
       <Form
+        embedded
+        stacked
         onSubmit={(event) => {
           event.preventDefault();
           if (!flow.busy) onApprove();
         }}
       >
-        <Layout>
-          <ConsentNameField context={context} flow={flow} onName={onName} />
-          <ConsentButtons context={context} flow={flow} onReject={onReject} />
-        </Layout>
+        <ConsentNameField context={context} flow={flow} onName={onName} />
+        <ConsentSummary context={context} channel={channel} flow={flow} workspaceName={workspaceName} />
+        <ConsentButtons context={context} flow={flow} onReject={onReject} />
       </Form>
     </div>
   );
@@ -299,15 +465,7 @@ function ConsentFallback({
 }): ReactElement {
   const Card = context.component("ui.card");
   return (
-    <Card
-      title={t("pairing-confirm-title")}
-      content={
-        <div className="flex min-w-0 flex-col gap-3">
-          <p className="m-0 text-small text-secondary">{t("pairing-confirm-lead")}</p>
-          {body}
-        </div>
-      }
-    />
+    <Card title={t("pairing-request-title")} content={<div className="flex min-w-0 flex-col gap-3">{body}</div>} />
   );
 }
 
@@ -329,15 +487,27 @@ function ConsentDialog({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={t("pairing-confirm-title")}
-      subtitle={t("pairing-confirm-lead")}
+      title={t("pairing-request-title")}
       closeLabel={t("pairing-close")}
+      hideHeader
+      overlayClassName="!bg-black/60 backdrop-blur-md"
+      className="max-[560px]:w-[calc(100vw-1rem)] max-[560px]:max-h-[calc(100dvh-1rem)]"
     >
       {children}
     </Dialog>
   );
 }
 
+type PairingConsentModalProps = {
+  readonly context: UiComponentContext;
+  readonly open: boolean;
+  readonly channel: PairingChannel;
+  readonly flow: PairingFlow;
+  readonly onName: (value: string) => void;
+  readonly onApprove: () => void;
+  readonly onReject: () => void;
+  readonly onClose: () => void;
+};
 export function PairingConsentModal({
   context,
   open,
@@ -347,24 +517,20 @@ export function PairingConsentModal({
   onApprove,
   onReject,
   onClose,
-}: {
-  readonly context: UiComponentContext;
-  readonly open: boolean;
-  readonly channel: PairingChannel;
-  readonly flow: PairingFlow;
-  readonly onName: (value: string) => void;
-  readonly onApprove: () => void;
-  readonly onReject: () => void;
-  readonly onClose: () => void;
-}): ReactElement | null {
+}: PairingConsentModalProps): ReactElement | null {
+  const workspaceName = useWorkspaceName(context, open);
+  const remaining = useRemaining(flow.expiresAt);
   const body = (
     <ConsentFormBody
       context={context}
       channel={channel}
       flow={flow}
+      workspaceName={workspaceName}
+      remaining={remaining}
       onName={onName}
       onApprove={onApprove}
       onReject={onReject}
+      onClose={onClose}
     />
   );
   if (!context.hasReactComponent?.("ui.dialog")) return open ? <ConsentFallback context={context} body={body} /> : null;

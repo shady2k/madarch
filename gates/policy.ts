@@ -54,7 +54,7 @@ const ER_S =
 const API_S =
   "Plugin,PluginContext,ServiceConsumer,PluginManifest,ServiceToken,Migration,Logger,ExtensionPoint,ExtensionDeclaration,ExtensionInspector,ExtensionMap,ExtensionResolver,checkExtensionGrant,extensionKey,extensionMap,extensionsChecksum,normalizeExtensions,verifyProvidedExtensions,Disposable,ServiceCall,isReleaseVersion,contractReference,snapshotManifest,requireMethods,JSON_DICTIONARY_PATTERN,MAX_JSON_DEPTH,jsonDictionary,jsonValueDefinitions,jsonValueRef";
 const OP_S =
-  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry,OperationErrorCode,isOperationErrorCode,readOperationErrorCode,PublicOperationError";
+  "operations,scopedOperations,ScopedOperations,RunPrincipal,RuleAuthority,Operations,OperationScope,Principal,OperationContext,OperationDescriptor,DispatchField,OperationDispatch,OperationProvider,OperationRegistry,OperationLocales,OperationSchema,OperationSpec,operationRegistry,OperationErrorCode,isOperationErrorCode,readOperationErrorCode,PublicOperationError,operationActor,ActorContext";
 const OSCOPE_S =
   "bindAuthority,isLive,canOp,scopedHost,buildReceipt,safeArgsFrom,clientOperation,clientHost,awaitWithSignal";
 const CG_S =

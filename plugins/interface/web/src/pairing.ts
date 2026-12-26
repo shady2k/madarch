@@ -32,7 +32,7 @@ async function pairRequest(
   if (ADMIN_PATHS.has(path)) return decidePairing(request, path, store, operator, types);
   if (request.headers.has("origin") || request.headers.has("authorization"))
     return json({ error: "Expected uncredentialed client" }, 403);
-  return clientPairing(request, path, store, events);
+  return clientPairing(request, path, store, types, events);
 }
 async function listPairing(request: Request, store: Pairing, operator: string | undefined) {
   if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
@@ -69,13 +69,20 @@ async function decidePairing(
   if (path === "/api/pairing/hint") return json({ name: await store.hint(field(body, "code")) }, 200);
   return revokeDecision(store, body);
 }
-async function clientPairing(request: Request, path: string, store: Pairing, events?: PlatformEvents) {
+async function clientPairing(
+  request: Request,
+  path: string,
+  store: Pairing,
+  types: readonly string[],
+  events?: PlatformEvents,
+) {
   if (path === "/api/pairing/requests" || path === "/api/pairing/mcp/requests") {
     const body = await readBody(request);
     const started = await store.start(
       path === "/api/pairing/mcp/requests" ? "mcp" : "cli",
       field(body, "previousToken"),
       field(body, "name"),
+      types,
     );
     return json(started, 201);
   }
@@ -232,7 +239,7 @@ async function routePairing(request: Request, path: string, options: RouteOption
   const originOk = request.headers.get("origin") === origin;
   const operator =
     session && (LIST_PATHS.has(path) || originOk) ? await browserGrant(request, session.auth) : undefined;
-  return pairRequest(request, path, pairing, operator?.principalId, operator ? pairingTypes(ops) : [], options.events);
+  return pairRequest(request, path, pairing, operator?.principalId, pairingTypes(ops), options.events);
 }
 function pairingTypes(ops: Operations) {
   return [
@@ -259,5 +266,6 @@ const scopeOperations = (ops: Operations, grant: Awaited<ReturnType<Pairing["aut
     revision: grant.revision,
     actions: grant.actions,
     types: grant.types,
+    ...(grant.name ? { name: grant.name } : {}),
     live: grant.live,
   });
