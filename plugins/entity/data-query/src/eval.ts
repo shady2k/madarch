@@ -81,7 +81,7 @@ export function buildFields(desc: OperationDescriptor, rows: readonly Row[]): Ro
       if (!label) return [];
       const localized = Object.entries(col.locales ?? {}).flatMap(([lang, messages]) => {
         const value = messages[`field-${key}`];
-        return value ? [[lang, value]] : [];
+        return value ? [[lang, value] as const] : [];
       });
       return [{ key, label, labels: Object.fromEntries(localized), format: "text", sortable: true }];
     });
