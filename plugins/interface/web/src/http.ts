@@ -28,6 +28,9 @@ export interface WebHost extends DomainHost {
   readonly allowLocalOwnerLogin?: boolean;
   readonly ownerScope?: () => { workspaceId: string; revision: string; ownerId: string } | undefined;
   readonly subscribePlugins?: (listener: () => void) => () => void;
+  readonly uiContribution?: (
+    module: import("@madarch/contract-ui").UiModule,
+  ) => import("@madarch/contract-ui").UiModule;
   readonly isUiSlotEnabled?: (owner: string) => boolean;
   readonly health: () => Health;
   readonly plugins: () => readonly PluginManifest[];

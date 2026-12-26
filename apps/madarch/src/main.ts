@@ -138,6 +138,7 @@ function composeWeb(
   host: Host,
   enabled: (workspace: string, id: string) => boolean,
   pg: boolean,
+  activeTemplate: () => string | undefined,
 ) {
   const isUiSlotEnabled = (owner: string): boolean => {
     const id = uiPluginIds.get(owner);
@@ -153,6 +154,10 @@ function composeWeb(
     host,
     pg,
     () => enabled(host.current().workspaceId, "mcp"),
+    () => {
+      const template = activeTemplate();
+      return template && enabled(host.current().workspaceId, template) ? template : undefined;
+    },
   );
 }
 function buildExtensionInspector(
@@ -184,10 +189,11 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const { g, start, opProvides } = runtime;
   const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
   const plugins = runtimePlugins(runtime, extra, serve, pgUrl);
-  const web = composeWeb(serve, getKernel, host, runtime.pluginEnabled, Boolean(pgUrl));
-  plugins.push(...(web?.plugins ?? []));
+  const web = composeWeb(serve, getKernel, host, runtime.pluginEnabled, Boolean(pgUrl), () =>
+    start.workspace.template(host.current().workspaceId),
+  );
   const kernel = createKernel({
-    plugins,
+    plugins: [...plugins, ...(web?.plugins ?? [])],
     interceptServiceCall: runtime.validator.interceptServiceCall,
     inspectExtensions: buildExtensionInspector(web, g.providers),
     grants: {

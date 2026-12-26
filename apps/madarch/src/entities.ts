@@ -144,8 +144,6 @@ export function compositionPermissions(enabled: ReadonlySet<string> = legacySele
   ];
 }
 
-export const defaultPresetViews = presetEntries[0].views;
-
 export function wireEntityPlugins(opts: WiringOptions, selected?: ReadonlySet<string>) {
   const entries = [...registrations].filter(([id]) => !selected || selected.has(id));
   const recipes = presetEntries.filter(({ id }) => !selected || selected.has(id));

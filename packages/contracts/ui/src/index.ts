@@ -208,6 +208,21 @@ export function uiExtensions(module: UiModule | readonly UiModule[]): readonly E
   );
 }
 
+export function withUiNodeProps(
+  item: UiModule,
+  componentId: string,
+  props: NonNullable<UiComponentNode["props"]>,
+  page?: PageOverrides,
+): UiModule {
+  if (item.slot !== "page" || !item.page.nodes.some((node) => node.componentId === componentId)) return item;
+  const nodes = item.page.nodes.map((node) =>
+    node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
+  );
+  const definition = { ...item.page, nodes };
+  const updated = page ? overridePage(definition, page) : definition;
+  return { ...item, pageId: page?.id ?? item.pageId, page: updated };
+}
+
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
@@ -222,15 +237,7 @@ export function uiPlugin(
       const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];
       return uiPlugin(
         token,
-        modules.map((item) => {
-          if (item.slot !== "page" || !item.page.nodes.some((node) => node.componentId === componentId)) return item;
-          const nodes = item.page.nodes.map((node) =>
-            node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
-          );
-          const definition = { ...item.page, nodes };
-          const updated = page ? overridePage(definition, page) : definition;
-          return { ...item, pageId: page?.id ?? item.pageId, page: updated };
-        }),
+        modules.map((item) => withUiNodeProps(item, componentId, props, page)),
         version,
       );
     },
