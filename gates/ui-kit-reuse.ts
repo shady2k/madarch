@@ -3,6 +3,9 @@ import path from "node:path";
 import ts from "typescript";
 import { add, CODE_EXTS, lineOf, loadTsOptions, walkFiles, type Violation } from "./scan.ts";
 import { isDeadClass, themeClasses } from "./ui-kit-css.ts";
+import { CARD_TAGS, cardClasses } from "./ui-kit-classes.ts";
+import { checkCompositeSurface, loadCompositeEnv } from "./ui-kit-composite.ts";
+import { checkPageCollectionCall } from "./ui-kit-collection-mount.ts";
 import { isRegistrySource, UiKitRegistry } from "./ui-kit-registry.ts";
 import { loadUiContractSymbols } from "./ui-registration.ts";
 import { jsxAttribute, isChoiceMenu, staticStrings } from "./ui-static-values.ts";
@@ -10,18 +13,8 @@ import { checkVisualPrimitives } from "./ui-visual-primitives.ts";
 
 const SURFACE = /^plugins\/(?:page|nav)\//;
 const UI_PLUGIN = /^plugins\/ui\/(?!theme-)[^/]+\//;
-const CARD_TAGS = new Set(["section", "div", "article"]);
 const SPACE_BUTTON = /\b(?:space|spaces|selectedSpace|setSelectedSpace|spaceOptions)\b/i;
-const CARD_MARKER = /^record-section$|--radius-card\b|--surface-card\b|shadow-\[var\(--shadow-low\)\]/;
 const CONTRACT_FILES = ["packages/contracts/ui/src/index.ts", "packages/contracts/ui/src/contribution.ts"];
-
-const CARD_RESET = /^(?:rounded-none|border-(?:0|none|transparent)|bg-(?:transparent|none))$/;
-
-function cardClasses(classes: readonly string[]): boolean {
-  if (classes.some((name) => CARD_MARKER.test(name))) return true;
-  const active = classes.filter((name) => !CARD_RESET.test(name));
-  return ["rounded", "border", "bg-"].every((prefix) => active.some((name) => name.startsWith(prefix)));
-}
 
 function widget(node: ts.JsxOpeningLikeElement, tag: string, classes: readonly string[], checker: ts.TypeChecker) {
   const attr = (name: string) => staticStrings(jsxAttribute(node, name)?.initializer, checker);
@@ -97,25 +90,6 @@ function createUiProgram(root: string, sources: readonly string[]): ts.Program {
   });
 }
 
-function checkCollectionMount(node: ts.CallExpression, file: string, checker: ts.TypeChecker, out: Violation[]): void {
-  const mount = node.expression;
-  const name = ts.isPropertyAccessExpression(mount)
-    ? mount.name.text
-    : ts.isElementAccessExpression(mount) && ts.isStringLiteralLike(mount.argumentExpression)
-      ? mount.argumentExpression.text
-      : "";
-  if (name !== "component") return;
-  const id = staticStrings(node.arguments[0], checker).find((id) => id === "ui.table" || id === "ui.log-viewer");
-  if (id)
-    add(
-      out,
-      "ui-arch/page-collection-view",
-      file,
-      lineOf(node.getSourceFile(), node.getStart()),
-      `Mount ui.collection-view instead of ${id} for page data collections`,
-    );
-}
-
 export function runUiKitReuse(root: string): Violation[] {
   const allFiles = walkFiles(root);
   const files = allFiles.filter((file) => CODE_EXTS.has(path.extname(file)) || path.extname(file) === ".css");
@@ -125,6 +99,8 @@ export function runUiKitReuse(root: string): Violation[] {
   const syms = loadUiContractSymbols(program, root);
   const css = themeClasses(root, files);
   const registry = new UiKitRegistry();
+  const composite = loadCompositeEnv(root);
+  const wrappers = new Map<ts.Node, readonly number[]>();
   const out: Violation[] = [];
   const parsed = sources.flatMap((file) => {
     const source = program.getSourceFile(path.resolve(root, file));
@@ -137,8 +113,10 @@ export function runUiKitReuse(root: string): Violation[] {
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
         if (SURFACE.test(file)) checkSurface(node, file, checker, css, out);
         else checkUiPlugin(node, file, checker, registry, out);
+        checkCompositeSurface(node, file, checker, out, composite);
       }
-      if (file.startsWith("plugins/page/") && ts.isCallExpression(node)) checkCollectionMount(node, file, checker, out);
+      if (file.startsWith("plugins/page/") && ts.isCallExpression(node))
+        checkPageCollectionCall(node, file, checker, out, wrappers);
       ts.forEachChild(node, visit);
     };
     visit(source);
