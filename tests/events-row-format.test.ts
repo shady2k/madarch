@@ -11,6 +11,7 @@ import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -35,6 +36,7 @@ const lookup = createComponentLookup(
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputRow, framework: "react" }],
@@ -181,12 +183,16 @@ const makeInvoke =
   };
 
 const fmtTime = (lang: string) =>
-  new Intl.DateTimeFormat(lang, { timeStyle: "short" }).format(new Date(REL_EVENT.occurredAt));
-const fmtDay = (lang: string) =>
-  new Intl.DateTimeFormat(lang, { dateStyle: "long" }).format(new Date(REL_EVENT.occurredAt));
+  new Intl.DateTimeFormat(lang, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date(REL_EVENT.occurredAt));
 
 function checkLinksAndFilters(el: HTMLElement) {
-  assert.ok(el.querySelector("details:not([open])"));
+  assert.ok(el.querySelector('input[placeholder="Найти событие…"]'));
   assert.ok(el.querySelector('[data-testid="event-row"] a[href="#events/req-1%3A0"]'));
   assert.ok(!el.querySelector('[role="dialog"]'));
 }
@@ -205,7 +211,7 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
   assert.ok(calls.some(([n, i]) => n === "events.list" && field(i, "search") === "cmp-entity-task"));
 }
 
-void test("EventsView renders flat day-grouped rows, localizes entity type, links to details and resolves names", async () => {
+void test("EventsView renders six-column rows, localizes entity type, links to details and resolves names", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const [calls, priorPointer] = [[] as Array<[string, unknown]>, document.body.style.pointerEvents];
   try {
@@ -214,12 +220,13 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, link
     await bootLocalization({});
     const ruEl = await mountEvents(makeInvoke(calls, { fail: false }));
     assert.equal(ruEl.querySelectorAll("section.ui-card").length, 0);
-    assert.equal(ruEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("ru"));
+    assert.equal(ruEl.querySelector('[data-testid="collection-day"]'), null);
     const [r0, r1] = ruEl.querySelectorAll('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child');
     assert.ok(r0 && r1);
     assert.equal(r0.textContent, "Task Entity → Graph Core");
     assert.equal(r1.textContent, "api:v1:beta");
-    assert.ok(ruEl.textContent.includes("Компонент") && !ruEl.textContent.includes("[component]"));
+    assert.ok(ruEl.textContent.includes("Компонент"));
+    assert.ok(!ruEl.textContent.includes("[component]"));
     assert.ok(!ruEl.textContent.includes(RAW_REL));
     assert.equal(ruEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("ru"));
     checkLinksAndFilters(ruEl);
@@ -227,9 +234,10 @@ void test("EventsView renders flat day-grouped rows, localizes entity type, link
     localStorage.setItem("madarch.language", "en");
     await bootLocalization({});
     const enEl = await mountEvents(makeInvoke([], { fail: false }));
-    assert.equal(enEl.querySelector('[data-testid="collection-day"]')?.textContent, fmtDay("en"));
+    assert.equal(enEl.querySelector('[data-testid="collection-day"]'), null);
     assert.equal(enEl.querySelector('[data-testid="event-row"] td:first-child')?.textContent, fmtTime("en"));
     assert.ok(enEl.textContent.includes("Component"));
+    assert.ok(!enEl.textContent.includes("[component]"));
   } finally {
     document.body.style.pointerEvents = priorPointer;
     document.body.innerHTML = "";

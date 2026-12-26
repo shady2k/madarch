@@ -37,6 +37,58 @@
       {
         "name": "ui.tooltip",
         "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-page",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.type-catalog",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.type-definition",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-tools",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-actions",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-message",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.collection-view",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.field-heading",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.action-binding",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.badge",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.page-header",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.button",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.skeleton",
+        "version": "1.0.0"
       }
     ],
     "provides": [

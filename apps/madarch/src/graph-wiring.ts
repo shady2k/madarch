@@ -93,6 +93,12 @@ function legacyGraphOwners() {
   return new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]);
 }
 
+const buildWorkspaceEntityWiring = () =>
+  mergeEntityWiring(
+    buildEntityWiring(resolveScope, "product-management"),
+    buildEntityWiring(resolveScope, "dev-workspace"),
+  );
+
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -102,10 +108,7 @@ function buildGraphWiring(
   isEventRegistered?: (topic: string) => boolean,
   live = false,
 ) {
-  const entities = mergeEntityWiring(
-    buildEntityWiring(resolveScope, "product-management"),
-    buildEntityWiring(resolveScope, "dev-workspace"),
-  );
+  const entities = buildWorkspaceEntityWiring();
   const fillProgress = new Map<string, (event: unknown) => Promise<void>>();
   const fill = buildFillWiring(
     process.env,
@@ -126,7 +129,7 @@ function buildGraphWiring(
       ...sw.grants,
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       "graph-operations": { read: [graph], provide: [graphOperations] },
-      "events-operations": { read: [graph, operationRegistry, translation], provide: [] },
+      "events-operations": { read: [graph, operationRegistry, translation], provide: [], observeLogs: true },
       ...entities.grants,
       ...fill.grants,
     },
@@ -171,6 +174,7 @@ const fillPrefixes = (providers: readonly { prefix: string }[]) =>
 const resolveRuleHost = (host: Host, pg: boolean, override?: (binding: RuleAuthority) => Host | undefined) =>
   override ?? (pg ? (binding: RuleAuthority) => resolveAutomationHost(host, binding) : undefined);
 type WiringOptions = {
+  authProvider?: ProviderBinding;
   worker?: boolean;
   ruleHost?: (binding: RuleAuthority) => Host | undefined;
   startup?: Parameters<typeof createOperations>[0]["startup"];
@@ -298,6 +302,14 @@ function createRuntimeOps(
   });
   return { ops, validator, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
 }
+type ProviderBinding = NonNullable<Parameters<typeof createOperations>[0]["providers"]>[number];
+const operationProviders = (
+  graph: readonly ProviderBinding[],
+  start: readonly ProviderBinding[],
+  automation: readonly ProviderBinding[],
+  auth?: ProviderBinding,
+) => [...graph, ...start, ...automation, ...(auth ? [auth] : [])];
+
 function finalizeWiring(
   host: Host,
   graphMode: "none" | "memory" | "postgres",
@@ -327,7 +339,7 @@ function finalizeWiring(
   );
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
   const g = mergeAutomation(graph, auto);
-  const p = [...g.providers, ...start.providers, ...auto.providers];
+  const p = operationProviders(g.providers, start.providers, auto.providers, options.authProvider);
   return {
     g,
     start,

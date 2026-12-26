@@ -1,4 +1,4 @@
-import { PublicOperationError, type OperationContext } from "@madarch/contract-operations";
+import { operationActor, PublicOperationError, type OperationContext } from "@madarch/contract-operations";
 import { apply, checkAccess, readByIds, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId as hashId } from "./identity.ts";
@@ -125,13 +125,13 @@ export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
     const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
     const sn = await readByIds(rt.graph, a.scope, targetIds(t), a.signal);
-    const { changes, value } = prepare(r, sn, t, { now: rt.now(), actor: c.principal.id, active });
+    const { changes, value } = prepare(r, sn, t, { now: rt.now(), actor: operationActor(c), active });
     return changes.length ? apply(rt.graph, a, reqId, changes, value) : { outcome: "committed" as const, value };
   };
 export const relationBatch = (rt: Runtime, r: RelationRule) => async (i: RecordData, c: OperationContext) => {
   const a = checkAccess(rt, c);
   const targets = await Promise.all(batchEntries(i).map((row) => relTarget(r, row)));
-  const ctx = { now: rt.now(), actor: c.principal.id, active: true };
+  const ctx = { now: rt.now(), actor: operationActor(c), active: true };
   return commitBatch(rt.graph, a, i, targets.flatMap(targetIds), (sn) =>
     targets.map((t) => remember(sn, prepare(r, sn, t, ctx))),
   );

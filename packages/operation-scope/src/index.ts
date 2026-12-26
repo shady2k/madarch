@@ -111,7 +111,12 @@ function clientAccess<A extends AccessLike>(a: A, g: ClientGrant, rights: CR, s:
   const id = g.principalId as string;
   const via = g.via === "mcp" ? "mcp" : "cli";
   if (!a.workspaceId) throw new Error(NF);
-  const actor = { kind: "agent", id: g.grantId as string, name: via === "mcp" ? "MCP client" : "CLI client" } as const;
+  const name = typeof g.name === "string" && g.name.trim() ? g.name.trim() : undefined;
+  const actor = {
+    kind: "agent",
+    id: g.grantId as string,
+    name: name ?? (via === "mcp" ? "MCP client" : "CLI client"),
+  } as const;
   return {
     ...a,
     principal: { id, types },

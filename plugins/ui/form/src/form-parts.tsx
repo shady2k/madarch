@@ -21,9 +21,13 @@ function trimmed(value: string | undefined): string | undefined {
 }
 
 export function renderFormLayout(raw: UiFormLayoutProps): ReactElement {
-  const { className, children, ...rest } = raw;
+  const { className, variant = "default", children, ...rest } = raw;
   return (
-    <div className={cn("ui-form-layout", className)} {...(rest as HTMLAttributes<HTMLDivElement>)}>
+    <div
+      className={cn("ui-form-layout", className)}
+      data-variant={variant}
+      {...(rest as HTMLAttributes<HTMLDivElement>)}
+    >
       {children as ReactNode}
     </div>
   );
