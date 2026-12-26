@@ -100,7 +100,7 @@ const WAVE_1A = [
 type WaveEntry = (typeof WAVE_1A)[number];
 type EntityRec = Record<string, unknown>;
 type CreateRes = { outcome: string; value: { entity: EntityRec } };
-type GetRes = { entity?: EntityRec; id?: unknown };
+type GetRes = { entity?: EntityRec; id?: unknown; entityType?: unknown };
 
 function assertLocalesAndDag(entry: WaveEntry): void {
   assert.equal(entry.schema.dag, "root");
