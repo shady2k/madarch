@@ -78,6 +78,34 @@ void test("validation bounds diagnostics on wide objects with thousands of unkno
   assert.doesNotMatch(JSON.stringify(issues), /tok_key_/);
 });
 
+void test("validation rejects inputs exceeding the JSON node budget before Ajv runs", () => {
+  const assertInput = contract.compile(createUseCase);
+  const huge: Record<string, unknown> = {
+    requestId: "req-too-large",
+    name: "Too many keys",
+    ownerId: "owner",
+  };
+  for (let i = 0; i < 10_500; i += 1) {
+    huge[`arbitrary_key_${String(i)}`] = `val_${String(i)}`;
+  }
+  let failure: unknown;
+  try {
+    assertInput(huge);
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof Error);
+  const issues = readOperationValidationIssues(failure);
+  assert.ok(issues);
+  assert.equal(issues.length, 1);
+  const first = issues[0];
+  assert.ok(first);
+  assert.equal(first.path, "$");
+  assert.equal(first.code, "size");
+  assert.doesNotMatch(failure.message, /arbitrary_key_|val_/);
+  assert.doesNotMatch(JSON.stringify(issues), /arbitrary_key_|val_/);
+});
+
 void test("validation rejects getters and non-JSON values without invoking getters", () => {
   const assertInput = contract.compile(createUseCase);
   let getterCalls = 0;
@@ -212,6 +240,7 @@ async function expectRejectedInvocation(ops: Pick<Operations, "invoke">, huge: s
       password: "hunter2-secret",
       token_test_123: "secret-key-name",
       payload: huge,
+      customUnknownKey: "custom-unknown-value-999",
     }),
     (error: unknown) => {
       assert.ok(error instanceof PublicOperationError);
@@ -221,8 +250,14 @@ async function expectRejectedInvocation(ops: Pick<Operations, "invoke">, huge: s
       assert.ok(issues?.length);
       assert.ok(issues.some((issue) => issue.path === "$.requestId" && issue.code === "type"));
       assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
-      assert.doesNotMatch(error.message, /password|hunter2-secret|token_test_123|secret-key-name/);
-      assert.doesNotMatch(JSON.stringify(issues), /password|hunter2-secret|token_test_123|secret-key-name/);
+      assert.doesNotMatch(
+        error.message,
+        /password|hunter2-secret|token_test_123|secret-key-name|customUnknownKey|custom-unknown-value-999/,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(issues),
+        /password|hunter2-secret|token_test_123|secret-key-name|customUnknownKey|custom-unknown-value-999/,
+      );
       return true;
     },
   );
@@ -248,20 +283,97 @@ void test("receipts and events retain only safe validation issue summaries", asy
       await expectRejectedInvocation(ops, huge);
     });
     assert.equal(handlerCalls, 0);
+    assertSafeValidationReceipt(receipts);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function assertSafeValidationReceipt(receipts: readonly OperationReceipt[]): void {
+  assert.equal(receipts.length, 1);
+  const receipt = receipts[0];
+  assert.ok(receipt);
+  const response = receipt.response;
+  assert.ok(response);
+  assert.equal(receipt.outcome, "failed");
+  assert.equal(response.kind, "validation");
+  const recordedIssues = response.issues;
+  assert.ok(recordedIssues?.length);
+  assert.ok(recordedIssues.some((issue) => issue.path === "$.requestId" && issue.fix.length > 0));
+  assert.equal(
+    receipt.safeArgs && typeof receipt.safeArgs === "object" && "customUnknownKey" in receipt.safeArgs,
+    false,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(receipts),
+    /hunter2-secret|token_test_123|secret-key-name|password|PRIVATE_|y{100}|customUnknownKey|custom-unknown-value-999/,
+  );
+}
+
+function unauthorizedKernel(token: ServiceToken<OperationProvider>, plugin: Plugin, sink: ReceiptSink) {
+  return createKernel({
+    plugins: [
+      plugin,
+      createOperations({
+        host: {
+          current: () => ({
+            principal: { id: "viewer" },
+            workspaceId: "ws-validation",
+            revision: "1",
+            permissions: [],
+            opaque: undefined,
+            signal: new AbortController().signal,
+          }),
+          subscribe: () => () => {},
+        },
+        validator: contract,
+        providers: [{ token, owner: "validation", prefix: "use-case" }],
+        onReceipt: sink,
+      }),
+    ],
+    grants: {
+      "validation-provider": { read: [], provide: [token] },
+      operations: { read: [token], provide: [operations] },
+    },
+  });
+}
+
+async function expectDeniedInvocation(ops: Pick<Operations, "invoke">): Promise<void> {
+  await assert.rejects(
+    ops.invoke("use-case.create", { customUnknownKey: "custom-unknown-value-999" }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, "Operation not found");
+      assert.equal(readOperationValidationIssues(error), undefined);
+      return true;
+    },
+  );
+}
+
+void test("unauthorized invocations fail closed without revealing validation details", async () => {
+  const token: ServiceToken<OperationProvider> = { name: "validation.auth", version: "1.0.0" };
+  let handlerCalls = 0;
+  const plugin = validationProvider(token, () => {
+    handlerCalls += 1;
+  });
+  const receipts: OperationReceipt[] = [];
+  const sink: ReceiptSink = {
+    append: (receipt) => {
+      receipts.push(receipt);
+    },
+  };
+  const kernel = unauthorizedKernel(token, plugin, sink);
+  await kernel.start();
+  try {
+    await kernel.use(operations, expectDeniedInvocation);
+    assert.equal(handlerCalls, 0);
     assert.equal(receipts.length, 1);
     const receipt = receipts[0];
     assert.ok(receipt);
-    const response = receipt.response;
-    assert.ok(response);
-    assert.equal(receipt.outcome, "failed");
-    assert.equal(response.kind, "validation");
-    const recordedIssues = response.issues;
-    assert.ok(recordedIssues?.length);
-    assert.ok(recordedIssues.some((issue) => issue.path === "$.requestId" && issue.fix.length > 0));
-    assert.doesNotMatch(
-      JSON.stringify(receipts),
-      /hunter2-secret|token_test_123|secret-key-name|password|PRIVATE_|y{100}/,
-    );
+    assert.equal(receipt.outcome, "denied");
+    assert.deepEqual(receipt.response, { kind: "denied" });
+    assert.equal(receipt.safeArgs, null);
+    assert.doesNotMatch(JSON.stringify(receipts), /customUnknownKey|custom-unknown-value-999/);
   } finally {
     await kernel.stop();
   }

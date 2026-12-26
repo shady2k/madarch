@@ -22,7 +22,13 @@ import {
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-types.ts";
 import { parseReceipt } from "./receipt.ts";
-import { receiptValidationIssues, t, type ReceiptValidationIssue } from "./messages.ts";
+import {
+  outcomeLabel,
+  receiptResponseLabel,
+  receiptValidationIssues,
+  t,
+  type ReceiptValidationIssue,
+} from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
 
 function useEvent(context: UiComponentContext, operation: string, id: string) {
@@ -200,7 +206,7 @@ function EventPayload({ context, event }: { context: UiComponentContext; event: 
   const source = JSON.stringify(event, null, 2);
   if (context.hasReactComponent?.("ui.code-frame")) {
     const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-    return <CodeFrame code={source} language="json" copy={source} />;
+    return <CodeFrame code={source} language="json" copy={source} wrap />;
   }
   if (context.hasReactComponent?.("ui.technical-text")) {
     const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
@@ -341,28 +347,119 @@ function ContextCard({
   );
 }
 
-function ResponseCard({
-  context,
-  outcome,
-  response,
-  issues,
-}: {
+function responseHttpStatus(kind: string | undefined): number | undefined {
+  // Confirmed web HTTP contract: plugins/interface/web/src/http.ts returns 422 for PublicOperationError("validation").
+  return kind === "validation" ? 422 : undefined;
+}
+
+function responseBadgeLabel(outcome: string | undefined, httpStatus: number | undefined): string {
+  const base = outcome ?? "committed";
+  return base !== "committed" && httpStatus !== undefined ? `${base} · ${String(httpStatus)}` : base;
+}
+
+function responseAlertVariant(outcome: string | undefined, isValidation: boolean): "default" | "warning" | "problem" {
+  if (isValidation) return "problem";
+  if (!outcome || outcome === "committed") return "default";
+  return outcome === "aborted" ? "warning" : "problem";
+}
+
+function responseAlertProps(
+  event: EventItem,
+  outcome: string | undefined,
+  kind: string | undefined,
+  issues: readonly ReceiptValidationIssue[],
+): { readonly variant: "default" | "warning" | "problem"; readonly title: string } {
+  const isValidation = kind === "validation" || issues.length > 0;
+  const fallback = isValidation ? t("response-validation") : outcome ? outcomeLabel(outcome) : t("outcome-committed");
+  return {
+    variant: responseAlertVariant(outcome, isValidation),
+    title: receiptResponseLabel(event) ?? fallback,
+  };
+}
+
+function errorCategoryRow(context: UiComponentContext, kind: string, httpStatus: number | undefined): DefinitionRow {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return {
+    id: "error-category",
+    label: t("error-category"),
+    value: (
+      <span className="flex flex-wrap items-center gap-2">
+        <Badge variant="neutral">{kind}</Badge>
+        {httpStatus !== undefined ? <span className="text-muted">HTTP {String(httpStatus)}</span> : null}
+      </span>
+    ),
+  };
+}
+
+function successMetaRows(context: UiComponentContext, kind?: string, outcome?: string): DefinitionRow[] {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const rows: DefinitionRow[] = [];
+  if (kind)
+    rows.push({ id: "response-kind", label: t("response-kind"), value: <Badge variant="neutral">{kind}</Badge> });
+  if (outcome) {
+    rows.push({
+      id: "execution-outcome",
+      label: t("execution-outcome"),
+      value: (
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge variant="neutral">{outcome}</Badge>
+          <span className="text-secondary">{outcomeLabel(outcome)}</span>
+        </span>
+      ),
+    });
+  }
+  return rows;
+}
+
+function responseMetaRows(
+  context: UiComponentContext,
+  outcome: string | undefined,
+  kind: string | undefined,
+  resultDigest: string | undefined,
+  httpStatus: number | undefined,
+): DefinitionRow[] {
+  const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
+  const isError = outcome !== undefined && outcome !== "committed";
+  const digestRow: DefinitionRow[] = resultDigest
+    ? [{ id: "checksum", label: t("checksum"), value: <CopyKey value={resultDigest} /> }]
+    : [];
+  if (isError) return [...(kind ? [errorCategoryRow(context, kind, httpStatus)] : []), ...digestRow];
+  return [...digestRow, ...successMetaRows(context, kind, outcome)];
+}
+
+type ResponseCardProps = {
   context: UiComponentContext;
+  event: EventItem;
   outcome: string | undefined;
+  kind: string | undefined;
+  resultDigest: string | undefined;
   response: string;
   issues: readonly ReceiptValidationIssue[];
-}) {
+};
+
+function ResponseCard({ context, event, outcome, kind, resultDigest, response, issues }: ResponseCardProps) {
   const Card = context.component("ui.card");
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Code = context.component<UiCodeFrameProps>("ui.code-frame");
+  const httpStatus = responseHttpStatus(kind);
+  const alert = responseAlertProps(event, outcome, kind, issues);
+  const rows = responseMetaRows(context, outcome, kind, resultDigest, httpStatus);
+  const badgeVariant = outcome && outcome !== "committed" ? "attention" : "code";
   return (
     <Card
       title={t("response")}
-      badges={[{ label: outcome ?? "committed", variant: outcome && outcome !== "committed" ? "attention" : "code" }]}
+      badges={[{ label: responseBadgeLabel(outcome, httpStatus), variant: badgeVariant }]}
       content={
         <div className="flex min-w-0 flex-col gap-3">
-          <EventValidationIssues context={context} issues={issues} />
-          <p className="m-0 text-small text-secondary">{t("response-note")}</p>
-          <Code title="json · response" language="json" code={response} copy={response} />
+          <Alert variant={alert.variant} title={alert.title}>
+            <div className="flex min-w-0 flex-col gap-2">
+              {issues.length ? <EventValidationIssues context={context} issues={issues} /> : null}
+              <p className="m-0 text-small text-secondary">{t("response-note")}</p>
+            </div>
+          </Alert>
+          <Code title="json · response" language="json" code={response} copy={response} wrap />
+          {rows.length ? <List variant="rows" items={rows} /> : null}
         </div>
       }
     />
@@ -394,19 +491,33 @@ function receiptOperation(event: EventItem, payload: Record<string, unknown>): s
   return typeof payload.operation === "string" ? payload.operation : undefined;
 }
 
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
 function ReceiptSections({ context, event }: { context: UiComponentContext; event: EventItem }) {
   if (event.topic !== "operation.receipt") return null;
   const payload = record(event.payload);
   if (!payload) return null;
   const args = JSON.stringify(payload.args ?? null, null, 2);
   const outcome = parseReceipt(event)?.outcome;
+  const kind = nonEmptyString(record(payload.response)?.kind);
+  const resultDigest = nonEmptyString(payload.resultDigest);
   const issues = receiptValidationIssues(event);
-  const response = responseJson(payload, record(payload.response)?.kind, outcome, issues);
+  const response = responseJson(payload, kind, outcome, issues);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <RequestCard context={context} operation={receiptOperation(event, payload)} args={args} />
       <ContextCard context={context} event={event} payload={payload} />
-      <ResponseCard context={context} outcome={outcome} response={response} issues={issues} />
+      <ResponseCard
+        context={context}
+        event={event}
+        outcome={outcome}
+        kind={kind}
+        resultDigest={resultDigest}
+        response={response}
+        issues={issues}
+      />
     </div>
   );
 }

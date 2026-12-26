@@ -504,6 +504,18 @@ export function invalidJsonFailure(): Error {
   ]);
 }
 
+export function inputTooLargeFailure(): Error {
+  return validationFailure([
+    baseIssue(
+      "$",
+      "size",
+      "input exceeds the maximum allowed size",
+      "reduce the number of fields or items in the input",
+      "bounded JSON input",
+    ),
+  ]);
+}
+
 export function validationFailure(issues: readonly ValidationIssue[]): Error {
   const total = issues.length;
   const shown = issues.slice(0, MAX_ISSUES);
