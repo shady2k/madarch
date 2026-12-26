@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.diagram-frame"
+    "id": "ui.diagram-frame",
+    "provides": [
+      {
+        "name": "ui.diagram-frame",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

@@ -14,6 +14,7 @@
   "cancel": "Отмена",
   "location-required": "Введите путь или адрес.",
   "validation": "Проверьте путь или адрес.",
+  "owner_id_required": "Необходимо указать владельца.",
   "source_absolute_path_required": "Введите абсолютный путь к папке.",
   "source_git_url_invalid": "Введите корректный HTTPS- или SSH-адрес Git-репозитория.",
   "access_denied": "Тип источника или действие недоступны с вашими текущими правами.",

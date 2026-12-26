@@ -222,6 +222,15 @@ function WorkspaceInspector({ slots, buildSha }: { readonly slots: Slots; readon
   );
 }
 
+function WorkspacePairing({
+  slots,
+  context,
+}: Pick<WorkspaceAppProps, "slots"> & { context: ReturnType<typeof buildRootContext> }) {
+  const Pairing = context.hasReactComponent?.("page.settings.pairing-consent")
+    ? slots.component("page.settings.pairing-consent")
+    : undefined;
+  return Pairing ? <Pairing context={context} /> : null;
+}
 export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {
   const s = useWorkspaceBundle(slots, access);
   const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed, s.activeTab);
@@ -242,6 +251,7 @@ export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: Works
   return (
     <UiRuntimeContext.Provider value={rootCtx}>
       <Root {...rootProps}>{renderPageContent(pageState, JSON.stringify([s.tabId, s.activeTarget?.view]), slots)}</Root>
+      <WorkspacePairing slots={slots} context={rootCtx} />
       <WorkspaceInspector slots={slots} buildSha={buildSha} />
     </UiRuntimeContext.Provider>
   );
