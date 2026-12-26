@@ -26,7 +26,7 @@ function appEnv(extra: NodeJS.ProcessEnv, home: string, origin: string, port: nu
   return {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MADARCH_"))),
     ...extra,
-    MADARCH_PG_URL: undefined,
+    MADARCH_PG_URL: extra.MADARCH_PG_URL,
     MADARCH_HOME: home,
     XDG_CONFIG_HOME: home,
     MADARCH_WEB_ORIGIN: origin,
