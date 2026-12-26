@@ -16,6 +16,7 @@ import { runUiArchitecture } from "./ui-architecture.ts";
 import { runUiImportBoundary } from "./ui-import-boundary.ts";
 import { runSdkBoundary } from "./sdk-boundary.ts";
 import { runUiKitReuse } from "./ui-kit-reuse.ts";
+import { runUiLocaleFormat } from "./ui-locale-format.ts";
 import { runUiTypography } from "./ui-typography.ts";
 import { isWarning, TS_EXTS, walkFiles } from "./scan.ts";
 import { checkWorkspacePolicy } from "./workspace-policy.ts";
@@ -49,6 +50,7 @@ export const runAllGates = async (root: string, base?: string): Promise<Violatio
   ...(await runUiOwnership(root)),
   ...runUiImportBoundary(root),
   ...runUiKitReuse(root),
+  ...runUiLocaleFormat(root),
   ...runUiTypography(root),
   ...runSdkBoundary(root),
   ...runI18n(root),
