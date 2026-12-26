@@ -4,8 +4,11 @@ import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/s
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions, type IdPrefixOverrides } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityDefect, entityDefect } from "../plugins/entity/defect/src/index.ts";
 import { createEntityOpenQuestion, entityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
 import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
@@ -27,6 +30,9 @@ async function boot(idPrefixes?: IdPrefixOverrides) {
   const defs = [
     ["open-question", entityOpenQuestion, createEntityOpenQuestion],
     ["repository", entityRepository, createEntityRepository],
+    ["defect", entityDefect, createEntityDefect],
+    ["adr", entityAdr, createEntityAdr],
+    ["task", entityTask, createEntityTask],
   ] as const;
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const perms = defs.flatMap(([prefix]) => [`${prefix}.read`, `${prefix}.write`]);
@@ -146,4 +152,82 @@ void it("keeps identifier optional in create forms but honors explicit values", 
     identifier: "OQ-009",
     context: "Ctx",
   });
+});
+
+void it("serializes parallel open-question and task creates without identifier", async () => {
+  const env = await boot();
+  try {
+    const oqs = await Promise.all([
+      create(env, { title: "Parallel Q1", context: "Ctx 1" }),
+      create(env, { title: "Parallel Q2", context: "Ctx 2" }),
+      create(env, { title: "Parallel Q3", context: "Ctx 3" }),
+    ]);
+    assert.deepEqual(oqs.map((item) => item.identifier).sort(), ["OQ-001", "OQ-002", "OQ-003"]);
+    assert.equal(new Set(oqs.map((item) => item.id)).size, 3);
+
+    const tasks = await Promise.all([
+      env.call<WriteResult>("task.create", {
+        requestId: crypto.randomUUID(),
+        title: "Parallel Task 1",
+        status: "todo",
+        priority: "medium",
+      }),
+      env.call<WriteResult>("task.create", {
+        requestId: crypto.randomUUID(),
+        title: "Parallel Task 2",
+        status: "todo",
+        priority: "medium",
+      }),
+    ]);
+    assert.deepEqual(tasks.map((res) => res.value.entity.identifier).sort(), ["TASK-001", "TASK-002"]);
+    assert.equal(new Set(tasks.map((res) => res.value.entity.id)).size, 2);
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("serializes parallel adr.create and adr.upsert calls without identifier", async () => {
+  const env = await boot();
+  const base = { status: "proposed", context: "C", decision: "D", consequences: "E" };
+  try {
+    const adrs = await Promise.all([
+      env.call<WriteResult>("adr.create", { ...base, requestId: crypto.randomUUID(), title: "Parallel ADR 1" }),
+      env.call<WriteResult>("adr.create", { ...base, requestId: crypto.randomUUID(), title: "Parallel ADR 2" }),
+      env.call<WriteResult>("adr.upsert", { ...base, requestId: crypto.randomUUID(), title: "Parallel ADR 3" }),
+    ]);
+    assert.deepEqual(adrs.map((res) => res.value.entity.identifier).sort(), ["ADR-001", "ADR-002", "ADR-003"]);
+    assert.equal(new Set(adrs.map((res) => res.value.entity.id)).size, 3);
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("preserves existing identifier on repeated defect.upsert-batch without explicit identifier", async () => {
+  const env = await boot();
+  try {
+    const firstBatch = await env.call<{ outcome: string }>("defect.upsert-batch", {
+      requestId: crypto.randomUUID(),
+      items: [{ name: "Crash on empty input", severity: "high" }],
+      progress: { runId: "r1", producerId: "p", processed: 1, total: 1 },
+    });
+    assert.equal(firstBatch.outcome, "committed");
+
+    const secondBatch = await env.call<{ outcome: string }>("defect.upsert-batch", {
+      requestId: crypto.randomUUID(),
+      items: [
+        { name: "Crash on empty input", severity: "critical" },
+        { name: "Missing tooltip", severity: "low" },
+      ],
+      progress: { runId: "r2", producerId: "p", processed: 2, total: 2 },
+    });
+    assert.equal(secondBatch.outcome, "committed");
+
+    const listed = await env.call<{ items: (Entity & { name?: string; severity?: string })[] }>("defect.list", {});
+    const byName = new Map(listed.items.map((item) => [item.name, item]));
+    assert.equal(byName.get("Crash on empty input")?.identifier, "DEF-001");
+    assert.equal(byName.get("Crash on empty input")?.severity, "critical");
+    assert.equal(byName.get("Missing tooltip")?.identifier, "DEF-002");
+  } finally {
+    await env.kernel.stop();
+  }
 });

@@ -99,6 +99,12 @@ export {
   withPage,
 } from "./input-schema.ts";
 export { relationInputs } from "./relation-inputs.ts";
-export { assertIdPrefix, effectiveIdPrefix, nextIdentifier, type IdPrefixOverrides } from "./id-prefix.ts";
+export {
+  assertIdPrefix,
+  effectiveIdPrefix,
+  nextIdentifier,
+  withIdentifierLock,
+  type IdPrefixOverrides,
+} from "./id-prefix.ts";
 
 export { readRelatedIds, relationScopeInput } from "./relation-scope.ts";

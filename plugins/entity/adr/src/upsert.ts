@@ -1,4 +1,4 @@
-import { effectiveIdPrefix, nextIdentifier, unpackCreate } from "@madarch/entity-runtime";
+import { effectiveIdPrefix, nextIdentifier, unpackCreate, withIdentifierLock } from "@madarch/entity-runtime";
 import { operationActor, type OperationSpec } from "@madarch/contract-operations";
 import { derivedId, pickProv, preservesDet, sameProps } from "./meta.ts";
 import { upsertSchema } from "./input.operation-schemas.ts";
@@ -61,5 +61,10 @@ export const upsertOp = (rt: EntityRuntime): OperationSpec => ({
   permission: "adr.write",
   inputSchema: upsertSchema,
   mode: "write",
-  handler: (r, c) => run(rt, unpackCreate(r), c),
+  handler: (r, c) => {
+    const input = unpackCreate(r);
+    return identifierText(input.data["identifier"]) === undefined
+      ? withIdentifierLock(rt.backend, c, "adr", () => run(rt, input, c))
+      : run(rt, input, c);
+  },
 });

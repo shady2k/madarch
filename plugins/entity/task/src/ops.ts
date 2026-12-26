@@ -1,4 +1,4 @@
-import { effectiveIdPrefix, nextIdentifier, unpackCreate } from "@madarch/entity-runtime";
+import { effectiveIdPrefix, nextIdentifier, unpackCreate, withIdentifierLock } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import {
@@ -127,22 +127,26 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const input = unpackCreate(raw);
       checkedScope(rt, ctx);
-      let data = input.data;
-      if (typeof data["identifier"] !== "string" || !data["identifier"].trim()) {
-        const prefix = effectiveIdPrefix(TASK_TYPE_RULE.createIdPrefix, "task", ctx, rt.idPrefixes);
-        const all = (await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot;
-        const identifier = nextIdentifier(
-          prefix ?? TASK_TYPE_RULE.createIdPrefix,
-          [...all.entities.values()].map((t) => t.identifier),
-        );
-        data = { ...data, identifier };
-      }
-      const entity = createTask(data, input.id, operationActor(ctx), rt.now());
-      const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
-      if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      await checkExternalKey(rt, ctx, entity);
-      const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
-      return settle(res.outcome, { entity });
+      const run = async () => {
+        let data = input.data;
+        if (typeof data["identifier"] !== "string" || !data["identifier"].trim()) {
+          const prefix = effectiveIdPrefix(TASK_TYPE_RULE.createIdPrefix, "task", ctx, rt.idPrefixes);
+          const all = (await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot;
+          const identifier = nextIdentifier(
+            prefix ?? TASK_TYPE_RULE.createIdPrefix,
+            [...all.entities.values()].map((t) => t.identifier),
+          );
+          data = { ...data, identifier };
+        }
+        const entity = createTask(data, input.id, operationActor(ctx), rt.now());
+        const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
+        if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
+        await checkExternalKey(rt, ctx, entity);
+        const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
+        return settle(res.outcome, { entity });
+      };
+      const needsId = typeof input.data["identifier"] !== "string" || !input.data["identifier"].trim();
+      return needsId ? withIdentifierLock(rt.backend, ctx, "task", run) : run();
     },
   };
 }

@@ -11,7 +11,7 @@ import {
 } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId, entityId, keyId, keyOwner, keyRelationAtId } from "./identity.ts";
-import { effectiveIdPrefix, nextIdentifier } from "./id-prefix.ts";
+import { effectiveIdPrefix, nextIdentifier, withIdentifierLock } from "./id-prefix.ts";
 import { resolveWriteTarget } from "./legacy-key.ts";
 import { planRequired, requiredChanges } from "./required-relations.ts";
 import * as S from "./schema.ts";
@@ -173,14 +173,17 @@ export const writeHandler =
     const { requestId, ...rawRow } = i;
     const req = S.string(requestId);
     const prefix = effectiveIdPrefix(s.idPrefix, s.prefix, c, rt.idPrefixes);
-    const row = await autoIdentifier(rt, a, s, prefix, rawRow, upsert);
-    let p = await parseWrite(s, row);
-    const hit = s.legacyKey ? await resolveWriteTarget(rt, a, s, p.fields, p.id) : undefined;
-    const plan = await relationPlan(rt, a, s, p, hit?.id);
-    const snap = await readByIds(rt.graph, a.scope, writeIds(p, plan), a.signal);
-    p = await ensureWriteIdentifier(rt, a, s, p, prefix, hit, snap);
-    const { changes, value } = prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur, plan);
-    return changes.length ? apply(rt.graph, a, req, changes, value) : { outcome: "committed" as const, value };
+    const run = async () => {
+      const row = await autoIdentifier(rt, a, s, prefix, rawRow, upsert);
+      let p = await parseWrite(s, row);
+      const hit = s.legacyKey ? await resolveWriteTarget(rt, a, s, p.fields, p.id) : undefined;
+      const plan = await relationPlan(rt, a, s, p, hit?.id);
+      const snap = await readByIds(rt.graph, a.scope, writeIds(p, plan), a.signal);
+      p = await ensureWriteIdentifier(rt, a, s, p, prefix, hit, snap);
+      const { changes, value } = prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur, plan);
+      return changes.length ? apply(rt.graph, a, req, changes, value) : { outcome: "committed" as const, value };
+    };
+    return prefix !== undefined && missingIdentifier(rawRow) ? withIdentifierLock(rt.graph, c, s.prefix, run) : run();
   };
 type BatchIds = { readonly prefix: string | undefined; readonly known: unknown[]; readonly generated: string[] };
 type BatchRow = { readonly p: PW; readonly plan: Awaited<ReturnType<typeof relationPlan>>; readonly missing: boolean };
@@ -210,7 +213,8 @@ async function prepareBatchRow(
   rawRow: RecordData,
   ids: BatchIds,
 ): Promise<BatchRow> {
-  const row = withAutoId(rawRow, ids);
+  const deferId = ids.prefix !== undefined && !s.key.includes("identifier");
+  const row = deferId ? rawRow : withAutoId(rawRow, ids);
   const p = await parseWrite(s, row);
   const plan = await relationPlan(rt, a, s, p);
   return { p, plan, missing: ids.prefix !== undefined && missingIdentifier(p.fields) };
@@ -230,14 +234,19 @@ function finishBatchRow(s: S.EntitySchema, snap: Snapshot, meta: Meta, row: Batc
 export const writeBatch = (rt: Runtime, s: S.EntitySchema) => async (i: RecordData, a: Access, c: OperationContext) => {
   const prefix = effectiveIdPrefix(s.idPrefix, s.prefix, c, rt.idPrefixes);
   const entries = batchEntries(i);
-  const ids = await batchIds(rt, a, s, prefix, entries);
-  const rows = await Promise.all(entries.map((raw) => prepareBatchRow(rt, a, s, raw, ids)));
-  const meta = writeMeta(rt, c);
-  return commitBatch(
-    rt.graph,
-    a,
-    i,
-    rows.flatMap(({ p, plan }) => writeIds(p, plan)),
-    (snap) => rows.map((row) => finishBatchRow(s, snap, meta, row, ids)),
-  );
+  const run = async () => {
+    const ids = await batchIds(rt, a, s, prefix, entries);
+    const rows = await Promise.all(entries.map((raw) => prepareBatchRow(rt, a, s, raw, ids)));
+    const meta = writeMeta(rt, c);
+    return commitBatch(
+      rt.graph,
+      a,
+      i,
+      rows.flatMap(({ p, plan }) => writeIds(p, plan)),
+      (snap) => rows.map((row) => finishBatchRow(s, snap, meta, row, ids)),
+    );
+  };
+  return prefix !== undefined && entries.some(missingIdentifier)
+    ? withIdentifierLock(rt.graph, c, s.prefix, run)
+    : run();
 };

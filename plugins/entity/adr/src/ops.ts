@@ -1,4 +1,4 @@
-import { effectiveIdPrefix, nextIdentifier, unpackCreate, withPage } from "@madarch/entity-runtime";
+import { effectiveIdPrefix, nextIdentifier, unpackCreate, withIdentifierLock, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import {
@@ -124,23 +124,27 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const i = unpackCreate(raw);
       checkedScope(rt, ctx);
-      let data = i.data;
-      if (typeof data["identifier"] !== "string" || !data["identifier"].trim()) {
-        const prefix = effectiveIdPrefix(ADR_TYPE_RULE.createIdPrefix, "adr", ctx, rt.idPrefixes);
-        const all = (await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot;
-        const identifier = nextIdentifier(
-          prefix ?? ADR_TYPE_RULE.createIdPrefix,
-          [...all.entities.values()].map((a) => a.identifier),
+      const run = async () => {
+        let data = i.data;
+        if (typeof data["identifier"] !== "string" || !data["identifier"].trim()) {
+          const prefix = effectiveIdPrefix(ADR_TYPE_RULE.createIdPrefix, "adr", ctx, rt.idPrefixes);
+          const all = (await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot;
+          const identifier = nextIdentifier(
+            prefix ?? ADR_TYPE_RULE.createIdPrefix,
+            [...all.entities.values()].map((a) => a.identifier),
+          );
+          data = { ...data, identifier };
+        }
+        const entity = createAdr(data, i.id, operationActor(ctx), rt.now());
+        const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
+        if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
+        return settle(
+          (await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal)).outcome,
+          { entity },
         );
-        data = { ...data, identifier };
-      }
-      const entity = createAdr(data, i.id, operationActor(ctx), rt.now());
-      const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
-      if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      return settle(
-        (await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal)).outcome,
-        { entity },
-      );
+      };
+      const needsId = typeof i.data["identifier"] !== "string" || !i.data["identifier"].trim();
+      return needsId ? withIdentifierLock(rt.backend, ctx, "adr", run) : run();
     },
   };
 }

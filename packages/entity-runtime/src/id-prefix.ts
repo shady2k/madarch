@@ -37,3 +37,40 @@ export function nextIdentifier(prefix: string, existing: Iterable<unknown>): str
   }
   return `${prefix}-${String(max + 1).padStart(3, "0")}`;
 }
+
+const identifierLocks = new WeakMap<object, Map<string, Promise<void>>>();
+
+function identifierLockKey(context: Pick<OperationContext, "workspaceId">, entityType: string): string {
+  return `${context.workspaceId}\0${entityType}`;
+}
+
+export async function withIdentifierLock<T>(
+  owner: object,
+  context: Pick<OperationContext, "workspaceId">,
+  entityType: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const key = identifierLockKey(context, entityType);
+  let bucket = identifierLocks.get(owner);
+  if (!bucket) {
+    bucket = new Map();
+    identifierLocks.set(owner, bucket);
+  }
+  const previous = bucket.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(
+    () => current,
+    () => current,
+  );
+  bucket.set(key, tail);
+  await previous.catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (bucket.get(key) === tail) bucket.delete(key);
+  }
+}
