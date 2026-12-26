@@ -2,6 +2,17 @@ import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
 export type Principal = Readonly<{ id: string; types?: readonly string[] }>;
+export type ActorContext = Readonly<{
+  principal: Principal;
+  audit?: Audit;
+}>;
+/** The human or client identity recorded on written facts, never the delegated owner id. */
+export function operationActor({ principal, audit }: ActorContext): string {
+  const actor = audit?.actor;
+  if (!actor || actor.kind === "system") return principal.id;
+  const name = actor.name.trim();
+  return name && name !== actor.kind ? name : actor.id || principal.id;
+}
 export interface OperationContext {
   readonly principal: Principal;
   readonly workspaceId: string;
@@ -177,6 +188,7 @@ export const operationRegistry: ServiceToken<OperationRegistry> = {
 
 const publicErrorCodes = [
   "validation",
+  "owner_id_required",
   "source_absolute_path_required",
   "source_git_url_invalid",
   "access_denied",

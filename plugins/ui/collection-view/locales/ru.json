@@ -21,5 +21,11 @@
   "value": "Значение",
   "load-more": "Показать ещё",
   "reset-filters": "Сбросить фильтры",
-  "no-grouping": "Без группировки"
+  "no-grouping": "Без группировки",
+  "view-settings": "Настройки вида",
+  "live-stream-label": "Обновление в реальном времени",
+  "live-live": "В эфире",
+  "live-paused": "Пауза",
+  "live-buffer-message": "новых",
+  "live-buffer-action": "Показать и в эфир"
 }
