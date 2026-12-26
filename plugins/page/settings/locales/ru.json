@@ -80,6 +80,7 @@
   "plugin-category-fill-and-sources": "Заполнение и источники",
   "plugin-category-interface-and-pages": "Интерфейс и страницы",
   "plugin-category-platform-and-storage": "Платформа и хранилище",
+  "plugin-retained-note": "Данные и правила сохранятся после отключения плагина. Функции станут недоступны участникам пространства.",
   "plugin-required": "Обязателен для работы пространства.",
   "plugin-no-write": "В этой сессии нельзя менять плагины.",
   "plugin-not-available": "Плагин или его зависимость недоступны в этой установке.",
