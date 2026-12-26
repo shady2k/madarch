@@ -1,3 +1,4 @@
+import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { availability } from "./schema.ts";
 import { dependentRows } from "./queries.ts";
@@ -42,7 +43,7 @@ export async function invalidate(a: Access, raw: Data) {
       ...delta,
       version: Number(node["version"]) + 1,
       updatedAt: now,
-      updatedBy: a.context.principal.id,
+      updatedBy: operationActor(a.context),
     };
     return [{ kind: "node", value }];
   });

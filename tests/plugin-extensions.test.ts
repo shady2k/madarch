@@ -55,6 +55,22 @@ void test("page.home declares both component and page slots before startup", () 
   ]);
 });
 
+void test("workspace sidebar and customized object page declare live graph counts", () => {
+  const { plugins } = workspaceUiPlugins();
+  for (const id of ["ui.sidebar", "page.object"]) {
+    const plugin = plugins.find(({ manifest }) => manifest.id === id);
+    assert.ok(plugin, id);
+    assert.ok(
+      plugin.manifest.optional?.some(
+        ({ name, extensions }) =>
+          name === "events" &&
+          extensions?.some((ext) => "countProjection" in ext && ext.countProjection === "graph.counts.live"),
+      ),
+      id,
+    );
+  }
+});
+
 void test("uiPlugin derives explicit slot from module, never from token or id prefix", () => {
   const plugin = uiPlugin(
     { name: "page.not-a-page", version: "1.0.0" },

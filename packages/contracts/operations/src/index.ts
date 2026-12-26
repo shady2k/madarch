@@ -2,6 +2,17 @@ import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
 export type Principal = Readonly<{ id: string; types?: readonly string[] }>;
+export type ActorContext = Readonly<{
+  principal: Principal;
+  audit?: Audit;
+}>;
+/** The human or client identity recorded on written facts, never the delegated owner id. */
+export function operationActor({ principal, audit }: ActorContext): string {
+  const actor = audit?.actor;
+  if (!actor || actor.kind === "system") return principal.id;
+  const name = actor.name.trim();
+  return name && name !== actor.kind ? name : actor.id || principal.id;
+}
 export interface OperationContext {
   readonly principal: Principal;
   readonly workspaceId: string;
@@ -98,6 +109,9 @@ interface OperationMetadata {
   readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
+  readonly entityType?: string;
+  /** Canonical entity kind when the operation prefix matches its registered entity metadata. */
+  readonly registeredEntityKind?: string;
   readonly inputDescription?: string;
   readonly inputExample?: unknown;
   readonly locales?: OperationLocales;
@@ -123,6 +137,70 @@ export interface Operations {
 }
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;
+}
+export type EntityTypeMap = Readonly<{
+  readonly known: readonly string[];
+  readonly aliases: Readonly<Record<string, string>>;
+}>;
+function prefixOf(name: string): string | undefined {
+  const dot = name.indexOf(".");
+  return dot > 0 ? name.slice(0, dot) : undefined;
+}
+function legacyKinds(descriptors: readonly (OperationDescriptor | undefined)[]) {
+  const kinds = new Map<string, Set<string>>();
+  for (const descriptor of descriptors) {
+    const kind = descriptor?.registeredEntityKind;
+    const prefix = descriptor ? prefixOf(descriptor.name) : undefined;
+    if (!kind || !prefix) continue;
+    const found = kinds.get(prefix);
+    if (found) found.add(kind);
+    else kinds.set(prefix, new Set([kind]));
+  }
+  return kinds;
+}
+function aliasOf(kinds: ReadonlySet<string>): string | undefined {
+  return kinds.size === 1 ? [...kinds][0] : undefined;
+}
+export function entityTypeMap(descriptors: readonly (OperationDescriptor | undefined)[]): EntityTypeMap {
+  const known = new Set(
+    descriptors.flatMap((descriptor) => (descriptor?.registeredEntityKind ? [descriptor.registeredEntityKind] : [])),
+  );
+  const entries: [string, string][] = [];
+  for (const [legacy, kinds] of legacyKinds(descriptors)) {
+    const kind = aliasOf(kinds);
+    if (kind && !known.has(legacy) && known.has(kind)) entries.push([legacy, kind]);
+  }
+  return Object.freeze({
+    known: Object.freeze([...known].sort()),
+    aliases: Object.freeze(Object.fromEntries(entries)),
+  });
+}
+export function canonicalEntityTypes(values: readonly string[], map: EntityTypeMap): string[] | undefined {
+  const result: string[] = [];
+  for (const value of values) {
+    const canonical = map.known.includes(value) ? value : map.aliases[value];
+    if (!canonical || !map.known.includes(canonical)) return undefined;
+    if (!result.includes(canonical)) result.push(canonical);
+  }
+  return result;
+}
+function inverseAliases(aliases: Readonly<Record<string, string>>): Map<string, string | undefined> {
+  const inverse = new Map<string, string | undefined>();
+  for (const [legacy, canonical] of Object.entries(aliases)) {
+    if (inverse.has(canonical) && inverse.get(canonical) !== legacy) inverse.set(canonical, undefined);
+    else if (!inverse.has(canonical)) inverse.set(canonical, legacy);
+  }
+  return inverse;
+}
+export function legacyEntityTypes(values: readonly string[], map: EntityTypeMap): string[] | undefined {
+  const inverse = inverseAliases(map.aliases);
+  const result: string[] = [];
+  for (const value of values) {
+    const legacy = inverse.get(value);
+    if (!legacy) return undefined;
+    if (!result.includes(legacy)) result.push(legacy);
+  }
+  return result;
 }
 export interface RunPrincipal {
   readonly runId: string;
@@ -177,6 +255,7 @@ export const operationRegistry: ServiceToken<OperationRegistry> = {
 
 const publicErrorCodes = [
   "validation",
+  "owner_id_required",
   "source_absolute_path_required",
   "source_git_url_invalid",
   "access_denied",

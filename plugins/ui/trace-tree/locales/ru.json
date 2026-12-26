@@ -1,0 +1,20 @@
+{
+  "spans": "Спаны",
+  "root-span": "Корневой спан",
+  "start": "Начало",
+  "tree": "Дерево спанов",
+  "collapse-all": "Свернуть всё",
+  "time": "Время",
+  "span": "Спан",
+  "status": "Статус",
+  "receipt": "Чек события",
+  "span-id": "spanId",
+  "parent-span-id": "parentSpanId",
+  "plugin": "Плагин",
+  "service-method": "Сервис / метод",
+  "offset": "Смещение",
+  "unavailable": "Нет данных",
+  "expand": "Развернуть",
+  "collapse": "Свернуть",
+  "span-json": "json · span.end"
+}
