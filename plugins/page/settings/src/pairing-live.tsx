@@ -1,16 +1,18 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { pairingRequested, pairingResolved, pendingPairingOperation } from "@madarch/contract-auth";
-import { record, type UiReactComponentProps } from "@madarch/contract-ui";
+import { record, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { usePairingFlow } from "./pairing-flow.ts";
 import { PairingConsentModal } from "./pairing-ui.tsx";
 import type { PairingChannel } from "./pairing-model.ts";
 
 const isAborted = (abort: AbortSignal) => abort.aborted;
 
-export default function LivePairing({ context }: UiReactComponentProps) {
+function useLivePairing(
+  context: UiComponentContext,
+  flow: ReturnType<typeof usePairingFlow>,
+  setChannel: (channel: PairingChannel) => void,
+) {
   const { subscribeEvent, signal } = context;
-  const [channel, setChannel] = useState<PairingChannel>("cli");
-  const flow = usePairingFlow(context, () => {});
   const generation = useRef(0);
   const canReadPending = context.operations.some(({ name }) => name === pendingPairingOperation);
   const requested = useEffectEvent((payload: unknown) => {
@@ -18,17 +20,12 @@ export default function LivePairing({ context }: UiReactComponentProps) {
     if (signal.aborted || !input) return;
     generation.current++;
     setChannel(input.adapter);
-    flow.openCode(input.code, {
-      expiresAt: input.expiresAt,
-      ...(input.name ? { suggestedName: input.name } : {}),
-      ...(input.actions ? { actions: input.actions } : {}),
-      ...(input.types ? { types: input.types } : {}),
-    });
+    flow.openCode(input.code, input);
   });
   const resolved = useEffectEvent((payload: unknown) => {
     generation.current++;
     const input = record(payload);
-    if (!signal.aborted && input?.code === flow.code) flow.resolve(input.decision === "approved");
+    if (!signal.aborted && field(input, "code") === flow.code) flow.resolve(field(input, "decision") === "approved");
   });
   const reconcile = useEffectEvent(async () => {
     if (!canReadPending || signal.aborted) return;
@@ -49,30 +46,59 @@ export default function LivePairing({ context }: UiReactComponentProps) {
       offResolve?.();
     };
   }, [canReadPending, subscribeEvent, context.operations, context.invoke, signal]);
+}
+
+export default function LivePairing({ context }: UiReactComponentProps) {
+  const [channel, setChannel] = useState<PairingChannel>("cli");
+  const flow = usePairingFlow(context, () => {});
+  useLivePairing(context, flow, setChannel);
   return <LiveConsent context={context} channel={channel} flow={flow} />;
 }
 
+function field(input: Record<string, unknown> | undefined, key: string): unknown {
+  return input?.[key];
+}
+function text(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
 function textList(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const items = [...new Set(value.filter((item): item is string => typeof item === "string" && item.length > 0))];
   return items.length ? items : undefined;
 }
-function pendingRequest(payload: unknown) {
-  const input = record(payload);
-  if (typeof input?.code !== "string" || typeof input.expiresAt !== "string") return undefined;
-  if (!(Date.parse(input.expiresAt) > Date.now()) || (input.adapter !== "cli" && input.adapter !== "mcp"))
-    return undefined;
-  const rawName = input.name ?? input.suggestedName;
-  const name = typeof rawName === "string" && rawName.trim() ? rawName.trim() : undefined;
-  const actions = textList(input.actions);
-  const types = textList(input.types);
+function adapterValue(value: unknown): PairingChannel | undefined {
+  return value === "cli" || value === "mcp" ? value : undefined;
+}
+function expiryValue(value: unknown): string | undefined {
+  const expiry = text(value);
+  return expiry && Date.parse(expiry) > Date.now() ? expiry : undefined;
+}
+function nameValue(input: Record<string, unknown> | undefined): string | undefined {
+  const rawName = field(input, "name") ?? field(input, "suggestedName");
+  return typeof rawName === "string" && rawName.trim() ? rawName.trim() : undefined;
+}
+function requestDetails(
+  suggestedName: string | undefined,
+  actions: readonly string[] | undefined,
+  types: readonly string[] | undefined,
+) {
   return {
-    code: input.code,
-    adapter: input.adapter,
-    expiresAt: input.expiresAt,
-    ...(name ? { name } : {}),
+    ...(suggestedName ? { suggestedName } : {}),
     ...(actions ? { actions } : {}),
     ...(types ? { types } : {}),
+  };
+}
+function pendingRequest(payload: unknown) {
+  const input = record(payload);
+  const code = text(field(input, "code"));
+  const expiresAt = expiryValue(field(input, "expiresAt"));
+  const adapter = adapterValue(field(input, "adapter"));
+  if (!code || !expiresAt || !adapter) return undefined;
+  return {
+    code,
+    adapter,
+    expiresAt,
+    ...requestDetails(nameValue(input), textList(input?.actions), textList(input?.types)),
   } as const;
 }
 

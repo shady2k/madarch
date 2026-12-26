@@ -23,8 +23,8 @@ export type FlowAction =
       readonly code: string;
       readonly suggestedName?: string;
       readonly expiresAt?: string;
-      readonly actions?: readonly string[];
-      readonly types?: readonly string[];
+      readonly actions?: readonly string[] | undefined;
+      readonly types?: readonly string[] | undefined;
     }
   | { readonly type: "hint"; readonly code: string; readonly name: string }
   | { readonly type: "close" }

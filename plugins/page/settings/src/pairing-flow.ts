@@ -14,7 +14,34 @@ type OpenDetails = {
   readonly actions?: readonly string[];
   readonly types?: readonly string[];
 };
+type OpenAction = Extract<FlowAction, { readonly type: "open" }>;
 const fallbackExpiry = () => new Date(Date.now() + PAIRING_TTL_MS).toISOString();
+function suggestedNameOf(details?: OpenDetails): string {
+  return details?.suggestedName?.trim() ?? "";
+}
+function openAction(code: string, details?: OpenDetails): OpenAction {
+  return {
+    type: "open",
+    code,
+    suggestedName: suggestedNameOf(details),
+    expiresAt: details?.expiresAt ?? fallbackExpiry(),
+    actions: details?.actions,
+    types: details?.types,
+  };
+}
+function openAndHint(
+  context: UiComponentContext,
+  dispatch: (action: FlowAction) => void,
+  code: string,
+  details?: OpenDetails,
+) {
+  const action = openAction(code, details);
+  dispatch(action);
+  if (action.suggestedName) return;
+  void loadPairingHint(context, code).then((name) => {
+    if (name) dispatch({ type: "hint", code, name });
+  });
+}
 
 const fieldSetter =
   (dispatch: (action: FlowAction) => void, key: "code" | "name") =>
@@ -63,19 +90,7 @@ function liveActions(context: UiComponentContext, dispatch: (action: FlowAction)
       dispatch({ type: "rejected" });
     },
     openCode(code: string, details?: OpenDetails) {
-      const suggestedName = details?.suggestedName?.trim() ?? "";
-      dispatch({
-        type: "open",
-        code,
-        suggestedName,
-        expiresAt: details?.expiresAt ?? fallbackExpiry(),
-        ...(details?.actions?.length ? { actions: details.actions } : {}),
-        ...(details?.types?.length ? { types: details.types } : {}),
-      });
-      if (!suggestedName)
-        void loadPairingHint(context, code).then((name) => {
-          if (name) dispatch({ type: "hint", code, name });
-        });
+      openAndHint(context, dispatch, code, details);
     },
     resolve(approved: boolean) {
       dispatch({ type: approved ? "approved" : "rejected" });
@@ -90,10 +105,7 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
       dispatch({ type: "code-error", message: t("pairing-code-required") });
       return;
     }
-    dispatch({ type: "open", code: trimmed, expiresAt: fallbackExpiry() });
-    void loadPairingHint(context, trimmed).then((name) => {
-      if (name) dispatch({ type: "hint", code: trimmed, name });
-    });
+    openAndHint(context, dispatch, trimmed);
   };
   const approve = () => {
     const name = flow.name.trim();

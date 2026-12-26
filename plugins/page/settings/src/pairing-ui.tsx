@@ -199,31 +199,36 @@ function textValue(value: unknown): string | undefined {
   return text ? text : undefined;
 }
 
+async function workspaceLabel(
+  context: Pick<UiComponentContext, "invoke" | "operations" | "signal">,
+  fallback: string,
+): Promise<string> {
+  if (!hasOperation({ operations: context.operations }, "workspace.current")) return fallback;
+  try {
+    const raw = await context.invoke("workspace.current", {}, context.signal);
+    const workspace = record(record(raw)?.workspace);
+    return textValue(workspace?.name) ?? textValue(workspace?.id) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function useWorkspaceName(context: UiComponentContext, open: boolean): string {
   const [name, setName] = useState("");
+  const { invoke, navigation, operations, signal } = context;
+  const fallback = navigation?.workspaceId ?? "";
   useEffect(() => {
     if (!open) return undefined;
     let active = true;
-    const fallback = context.navigation?.workspaceId ?? "";
     const load = async () => {
-      if (!hasOperation(context, "workspace.current")) {
-        if (active) setName(fallback);
-        return;
-      }
-      try {
-        const raw = await context.invoke("workspace.current", {}, context.signal);
-        const workspace = record(record(raw)?.workspace);
-        const label = textValue(workspace?.name) ?? textValue(workspace?.id) ?? fallback;
-        if (active && !context.signal.aborted) setName(label);
-      } catch {
-        if (active && !context.signal.aborted) setName(fallback);
-      }
+      const label = await workspaceLabel({ invoke, operations, signal }, fallback);
+      if (active && !signal.aborted) setName(label);
     };
     void load();
     return () => {
       active = false;
     };
-  }, [context, open]);
+  }, [fallback, invoke, open, operations, signal]);
   return name;
 }
 
@@ -261,19 +266,14 @@ function commandFor(channel: PairingChannel, origin: string): string {
   return origin ? `${command} --api-url ${origin}` : command;
 }
 
-function ConsentBadges({
-  context,
-  channel,
-  code,
-  remaining,
-  onClose,
-}: {
+type ConsentBadgesProps = {
   readonly context: UiComponentContext;
   readonly channel: PairingChannel;
   readonly code: string;
   readonly remaining: string;
   readonly onClose: () => void;
-}): ReactElement {
+};
+function ConsentBadges({ context, channel, code, remaining, onClose }: ConsentBadgesProps): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -287,7 +287,7 @@ function ConsentBadges({
         </code>
       </Badge>
       <Badge variant="outline" data-testid="pairing-consent-timer">
-        {t("pairing-time-left", { time: remaining })}
+        <span data-testid="pairing-time-left">{t("pairing-time-left", { time: remaining })}</span>
       </Badge>
       <Button
         type="button"
@@ -358,62 +358,46 @@ function ConsentButtons({
   );
 }
 
-function ConsentSummary({
-  context,
-  channel,
-  flow,
-  workspaceName,
-}: {
+type ConsentSummaryProps = {
   readonly context: UiComponentContext;
   readonly channel: PairingChannel;
   readonly flow: PairingFlow;
   readonly workspaceName: string;
-}): ReactElement {
+};
+function actionBadges(context: UiComponentContext, actions: readonly string[]) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {actions.map((action) => (
+        <Badge key={action} variant="outline">
+          {pairingActionLabel(action)}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+function summaryRows(context: UiComponentContext, channel: PairingChannel, flow: PairingFlow, workspaceName: string) {
   const origin = originOf();
   const actions = flow.actions.length ? flow.actions : ["read", "create", "update", "delete"];
   const types = flow.types.length ? flow.types : operationTypes(context);
+  const codeClass = "font-mono text-code text-ink";
   const rows: readonly UiDefinitionListItem[] = [
-    {
-      id: "workspace",
-      label: t("pairing-summary-workspace"),
-      value: workspaceName || "—",
-    },
+    { id: "workspace", label: t("pairing-summary-workspace"), value: workspaceName || "—" },
     {
       id: "command",
       label: t("pairing-summary-command"),
-      value: <code className="font-mono text-code text-ink">{commandFor(channel, origin)}</code>,
+      value: <code className={codeClass}>{commandFor(channel, origin)}</code>,
     },
-    {
-      id: "source",
-      label: t("pairing-summary-source"),
-      value: <code className="font-mono text-code text-ink">{origin || "—"}</code>,
-    },
-    {
-      id: "actions",
-      label: t("pairing-summary-actions"),
-      value: (
-        <div className="flex flex-wrap gap-1.5">
-          {actions.map((action) => (
-            <Badge key={action} variant="outline">
-              {pairingActionLabel(action)}
-            </Badge>
-          ))}
-        </div>
-      ),
-    },
-    {
-      id: "types",
-      label: t("pairing-summary-types"),
-      value: types.length ? types.join(", ") : "—",
-    },
-    {
-      id: "expires",
-      label: t("pairing-summary-expires"),
-      value: t("pairing-validity"),
-    },
+    { id: "source", label: t("pairing-summary-source"), value: <code className={codeClass}>{origin || "—"}</code> },
+    { id: "actions", label: t("pairing-summary-actions"), value: actionBadges(context, actions) },
+    { id: "types", label: t("pairing-summary-types"), value: types.length ? types.join(", ") : "—" },
+    { id: "expires", label: t("pairing-summary-expires"), value: t("pairing-validity") },
   ];
+  return rows;
+}
+function ConsentSummary(props: ConsentSummaryProps): ReactElement {
+  const List = props.context.component<UiDefinitionListProps>("ui.definition-list");
+  const rows = summaryRows(props.context, props.channel, props.flow, props.workspaceName);
   return (
     <List
       variant="rows"
@@ -424,6 +408,17 @@ function ConsentSummary({
   );
 }
 
+type ConsentFormBodyProps = {
+  readonly context: UiComponentContext;
+  readonly channel: PairingChannel;
+  readonly flow: PairingFlow;
+  readonly workspaceName: string;
+  readonly remaining: string;
+  readonly onName: (value: string) => void;
+  readonly onApprove: () => void;
+  readonly onReject: () => void;
+  readonly onClose: () => void;
+};
 function ConsentFormBody({
   context,
   channel,
@@ -434,28 +429,12 @@ function ConsentFormBody({
   onApprove,
   onReject,
   onClose,
-}: {
-  readonly context: UiComponentContext;
-  readonly channel: PairingChannel;
-  readonly flow: PairingFlow;
-  readonly workspaceName: string;
-  readonly remaining: string;
-  readonly onName: (value: string) => void;
-  readonly onApprove: () => void;
-  readonly onReject: () => void;
-  readonly onClose: () => void;
-}): ReactElement {
+}: ConsentFormBodyProps): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="flex min-w-0 flex-col gap-4" data-flow="device" data-surface="modal">
-      <ConsentBadges
-        context={context}
-        channel={channel}
-        code={flow.code}
-        remaining={remaining}
-        onClose={onClose}
-      />
+      <ConsentBadges context={context} channel={channel} code={flow.code} remaining={remaining} onClose={onClose} />
       <PageHeader
         title={t("pairing-request-title")}
         description={t("pairing-request-desc", { workspace: workspaceName || "—" })}
@@ -486,10 +465,7 @@ function ConsentFallback({
 }): ReactElement {
   const Card = context.component("ui.card");
   return (
-    <Card
-      title={t("pairing-request-title")}
-      content={<div className="flex min-w-0 flex-col gap-3">{body}</div>}
-    />
+    <Card title={t("pairing-request-title")} content={<div className="flex min-w-0 flex-col gap-3">{body}</div>} />
   );
 }
 
@@ -514,7 +490,7 @@ function ConsentDialog({
       title={t("pairing-request-title")}
       closeLabel={t("pairing-close")}
       hideHeader
-      overlayClassName="!bg-black/50 backdrop-blur-sm"
+      overlayClassName="!bg-black/60 backdrop-blur-md"
       className="max-[560px]:w-[calc(100vw-1rem)] max-[560px]:max-h-[calc(100dvh-1rem)]"
     >
       {children}
@@ -522,6 +498,16 @@ function ConsentDialog({
   );
 }
 
+type PairingConsentModalProps = {
+  readonly context: UiComponentContext;
+  readonly open: boolean;
+  readonly channel: PairingChannel;
+  readonly flow: PairingFlow;
+  readonly onName: (value: string) => void;
+  readonly onApprove: () => void;
+  readonly onReject: () => void;
+  readonly onClose: () => void;
+};
 export function PairingConsentModal({
   context,
   open,
@@ -531,16 +517,7 @@ export function PairingConsentModal({
   onApprove,
   onReject,
   onClose,
-}: {
-  readonly context: UiComponentContext;
-  readonly open: boolean;
-  readonly channel: PairingChannel;
-  readonly flow: PairingFlow;
-  readonly onName: (value: string) => void;
-  readonly onApprove: () => void;
-  readonly onReject: () => void;
-  readonly onClose: () => void;
-}): ReactElement | null {
+}: PairingConsentModalProps): ReactElement | null {
   const workspaceName = useWorkspaceName(context, open);
   const remaining = useRemaining(flow.expiresAt);
   const body = (
