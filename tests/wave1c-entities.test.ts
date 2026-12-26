@@ -142,46 +142,48 @@ function assertLocales(prefix: string, schema: SchemaInfo): void {
   }
 }
 
+async function verifySinglePlugin(entry: Entry, seenPrefixes: Set<string>): Promise<void> {
+  const [prefix, , , expectedPrefix, sample] = entry;
+  const manifestPath = path.resolve(process.cwd(), "plugins/entity", prefix, "package.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
+    madarch?: { id?: string; requires?: Array<{ name: string; version: string }> };
+  };
+  assert.equal(manifest.madarch?.id, prefix);
+  assert.deepEqual(manifest.madarch.requires, [{ name: "graph", version: "1.0.0" }]);
+
+  const env = await bootSingle(entry);
+  try {
+    const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
+    assert.equal(schema.entityType, prefix);
+    assert.equal(schema.idPrefix, expectedPrefix);
+    assert.equal(schema.dag.root, true);
+    assert.deepEqual(schema.dag.dependencies, []);
+    assert.ok(schema.fields.includes(schema.titleField));
+    if (schema.summaryField) assert.ok(schema.fields.includes(schema.summaryField));
+    assertLocales(prefix, schema);
+
+    if (expectedPrefix) {
+      assert.ok(!seenPrefixes.has(expectedPrefix), `Duplicate idPrefix: ${expectedPrefix}`);
+      seenPrefixes.add(expectedPrefix);
+    }
+
+    const created = await env.call<{ outcome: string; value: { entity: { id: string; identifier?: string } } }>(
+      `${prefix}.create`,
+      { requestId: `create-${prefix}`, ...sample },
+    );
+    assert.equal(created.outcome, "committed");
+    assert.ok(created.value.entity.id.startsWith(`${prefix}-`));
+    if (expectedPrefix) assert.equal(created.value.entity.identifier, `${expectedPrefix}-001`);
+
+    const listed = await env.call<{ total: number }>(`${prefix}.list`, {});
+    assert.equal(listed.total, 1);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
 void it("boots each of the 7 wave 1C entity plugins in isolation with valid schema and locales", async () => {
   const seenPrefixes = new Set<string>();
-  for (const entry of WAVE1C_PLUGINS) {
-    const [prefix, , , expectedPrefix, sample] = entry;
-    const manifestPath = path.resolve(process.cwd(), "plugins/entity", prefix, "package.json");
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as {
-      madarch?: { id?: string; requires?: Array<{ name: string; version: string }> };
-    };
-    assert.equal(manifest.madarch?.id, prefix);
-    assert.deepEqual(manifest.madarch?.requires, [{ name: "graph", version: "1.0.0" }]);
-
-    const env = await bootSingle(entry);
-    try {
-      const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
-      assert.equal(schema.entityType, prefix);
-      assert.equal(schema.idPrefix, expectedPrefix);
-      assert.equal(schema.dag.root, true);
-      assert.deepEqual(schema.dag.dependencies, []);
-      assert.ok(schema.fields.includes(schema.titleField));
-      if (schema.summaryField) assert.ok(schema.fields.includes(schema.summaryField));
-      assertLocales(prefix, schema);
-
-      if (expectedPrefix) {
-        assert.ok(!seenPrefixes.has(expectedPrefix), `Duplicate idPrefix: ${expectedPrefix}`);
-        seenPrefixes.add(expectedPrefix);
-      }
-
-      const created = await env.call<{ outcome: string; value: { entity: { id: string; identifier?: string } } }>(
-        `${prefix}.create`,
-        { requestId: `create-${prefix}`, ...sample },
-      );
-      assert.equal(created.outcome, "committed");
-      assert.ok(created.value.entity.id.startsWith(`${prefix}-`));
-      if (expectedPrefix) assert.equal(created.value.entity.identifier, `${expectedPrefix}-001`);
-
-      const listed = await env.call<{ total: number }>(`${prefix}.list`, {});
-      assert.equal(listed.total, 1);
-    } finally {
-      await env.kernel.stop();
-    }
-  }
+  for (const entry of WAVE1C_PLUGINS) await verifySinglePlugin(entry, seenPrefixes);
   assert.deepEqual([...seenPrefixes].sort(), ["DEBT", "HYP", "PRAC", "RISK", "US"]);
 });
