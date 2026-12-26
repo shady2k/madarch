@@ -10,7 +10,7 @@ import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/inde
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
-import { PG_URL, withStorage } from "./pg-helpers.ts";
+import { PG_URL, gate, withStorage } from "./pg-helpers.ts";
 
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,
@@ -126,7 +126,11 @@ async function writeAndRollback(wid: string, otherWid: string) {
   }
 }
 
-type EvPage = { items: Array<{ topic: string; summary: string; actor: string; entityId?: string }>; cursor?: string };
+type EvPage = {
+  items: Array<{ topic: string; summary: string; actor: string; entityId?: string }>;
+  cursor?: string;
+  snapshot?: string;
+};
 
 async function assertFiltersAndIsolation(
   invoke: (name: string, input: unknown) => Promise<unknown>,
@@ -146,6 +150,7 @@ async function assertFiltersAndIsolation(
   const rolledBack = (await invoke("events.list", { search: "Should not persist" })) as EvPage;
   assert.equal(rolledBack.items.length, 0);
   await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
+  await assert.rejects(() => invoke("events.list", { afterSnapshot: "not-a-snapshot" }));
   host.setWorkspace(otherWid);
   const other = (await invoke("events.list", {})) as EvPage;
   assert.equal(other.items.length, 1);
@@ -179,6 +184,40 @@ void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, 
   } finally {
     await k2.stop();
   }
+});
+
+void test("PostgreSQL snapshot boundary returns late commits below newer pages", async () => {
+  await withStorage("pg-event-snapshot", 2, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `snapshot-${crypto.randomUUID()}`;
+    const entry = (id: string) => ({
+      id,
+      workspaceId,
+      topic: "entity.updated",
+      payload: {},
+      occurredAt: "2026-01-01T00:00:00Z",
+    });
+    const [inserted, release] = [gate(), gate()];
+    const late = svc.transaction(new AbortController().signal, async (_tx, handle) => {
+      await log.append(handle, [entry("late")]);
+      inserted.resolve();
+      await release.promise;
+    });
+    await inserted.promise;
+    for (const id of ["new-1", "new-2", "new-3"]) await log.append(undefined, [entry(id)]);
+    const page = await log.list({ workspaceId, limit: 1 });
+    assert.ok(page.snapshot);
+    assert.equal(page.items[0]?.id, "new-3");
+    release.resolve();
+    assert.equal((await late).outcome, "committed");
+    const after = await log.list({ workspaceId, limit: 1, afterSnapshot: page.snapshot });
+    assert.deepEqual(
+      after.items.map((item) => item.id),
+      ["late"],
+    );
+  });
 });
 
 void test("PostgreSQL event pagination keeps the exact bigint cursor above Number.MAX_SAFE_INTEGER", async () => {

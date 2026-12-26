@@ -6,6 +6,7 @@ import { z } from "zod";
 import { eventsCatalogSchema, eventsListSchema, eventsTraceSchema } from "./graph-operations.operation-schemas.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
+const okSnapshot = (v: string) => /^\d+:\d+(?::(?:\d+(?:,\d+)*)?)?$/.test(v);
 const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
 type Load = NonNullable<Graph["listEvents"]>;
 type EventsListInput = Parameters<Load>[1] & { technical?: boolean };
@@ -15,8 +16,12 @@ function validPeriod(since?: string, until?: string): boolean {
   return !since || !until || Date.parse(since) <= Date.parse(until);
 }
 function validateEventsList(raw: unknown): boolean {
-  const { since, until, cursor } = raw as EventsListInput;
-  return validPeriod(since, until) && (cursor === undefined || okCur(cursor));
+  const { since, until, cursor, afterSnapshot } = raw as EventsListInput;
+  return (
+    validPeriod(since, until) &&
+    (cursor === undefined || okCur(cursor)) &&
+    (afterSnapshot === undefined || okSnapshot(afterSnapshot))
+  );
 }
 function inWorkspace(scope: Scope) {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
