@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider, OperationSpec, Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Graph, Query } from "../packages/contracts/graph/src/index.ts";
 import { readSnapshot } from "../packages/entity-runtime/src/index.ts";
@@ -218,6 +218,38 @@ void test("already-issued short client types keep their original scope without w
     assert.equal(await legacy.invoke("task.relation.list", {}), "ok");
     for (const name of ["template.describe", "mismatch.list"])
       await assert.rejects(legacy.invoke(name, {}), /Operation not found/);
+  });
+  await kernel.stop();
+});
+void test("ambiguous legacy short client type is denied for both canonical kinds", async () => {
+  const host = makeHost([...DEFAULT_PERMS, "shared.read"]).host;
+  const kernel = createKernel({
+    plugins: [
+      createOperations({ host, allowRegistration: true, validator: createContractValidator({ mode: "boundary" }) }),
+    ],
+    grants: { operations: { read: [], provide: [operations, operationRegistry] } },
+  });
+  await kernel.start();
+  await kernel.use(operationRegistry, (registry) => {
+    const binding = { owner: "shared-owner", prefix: "shared" };
+    registry.register(
+      { ...binding, operations: [op("shared.list", "read", "shared.read", noop, "alpha.shared")] },
+      binding,
+    );
+    registry.register(
+      { ...binding, operations: [op("shared.other", "read", "shared.read", noop, "beta.shared")] },
+      binding,
+    );
+  });
+  await kernel.use(operations, async (ops) => {
+    const denied = clientFor(ops, grant({ types: ["shared"], actions: ["read"] }));
+    assert.deepEqual([...denied.list()], []);
+    await assert.rejects(denied.invoke("shared.list", {}), /Operation not found/);
+    await assert.rejects(denied.invoke("shared.other", {}), /Operation not found/);
+    const alpha = clientFor(ops, grant({ types: ["alpha.shared"], actions: ["read"] }));
+    assert.deepEqual([...alpha.list()], ["shared.list"]);
+    assert.equal(alpha.describe("shared.other"), undefined);
+    await assert.rejects(alpha.invoke("shared.other", {}), /Operation not found/);
   });
   await kernel.stop();
 });

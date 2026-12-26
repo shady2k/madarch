@@ -36,31 +36,16 @@ type InvokeCtx = {
 };
 const allowedRun = (run: O.RunPrincipal, e: R.CompiledOperation) =>
   e.scope !== "app" && S.canOp(run, e.descriptor.name, e.mode);
-function legacyTypeNames(table: ReadonlyMap<string, R.CompiledOperation>) {
-  const canonical = new Set<string>();
-  const legacy = new Map<string, Set<string>>();
-  for (const { descriptor } of table.values()) {
-    const kind = descriptor.registeredEntityKind;
-    if (!kind) continue;
-    canonical.add(kind);
-    const dot = descriptor.name.indexOf(".");
-    if (dot <= 0) continue;
-    const prefix = descriptor.name.slice(0, dot);
-    const kinds = legacy.get(prefix) ?? new Set<string>();
-    kinds.add(kind);
-    legacy.set(prefix, kinds);
-  }
-  return { canonical, legacy };
-}
 function normalizedTypes(types: readonly string[], table: ReadonlyMap<string, R.CompiledOperation>) {
-  const { canonical, legacy } = legacyTypeNames(table);
+  const map = O.entityTypeMap([...table.values()].map(({ descriptor }) => descriptor));
   let changed = false;
   const normalized = new Set<string>();
   for (const type of types) {
-    if (type === "*" || canonical.has(type)) normalized.add(type);
+    if (type === "*" || map.known.includes(type)) normalized.add(type);
     else {
       changed = true;
-      for (const kind of legacy.get(type) ?? []) normalized.add(kind);
+      const kind = map.aliases[type];
+      if (kind) normalized.add(kind);
     }
   }
   return changed ? [...normalized] : undefined;

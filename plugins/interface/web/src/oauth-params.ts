@@ -1,50 +1,18 @@
 import type { Auth, AuthAction } from "@madarch/contract-auth";
+import { canonicalEntityTypes, legacyEntityTypes, type EntityTypeMap } from "@madarch/contract-operations";
 
 export type Fields = Readonly<Record<string, unknown>>;
 export type OAuthRoute = Readonly<{
   readonly auth: () => Auth | undefined;
   readonly scope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
-  readonly types: () => readonly string[];
-  /** Legacy short type names mapped to their canonical registered entity kinds. */
-  readonly aliases?: () => Readonly<Record<string, string>>;
+  readonly types: () => EntityTypeMap;
   readonly resource: string;
   readonly origin?: string;
 }>;
-export type TypeMap = Readonly<{
-  readonly known: readonly string[];
-  readonly aliases: Readonly<Record<string, string>>;
-}>;
-export function typeMap(route: OAuthRoute): TypeMap {
-  const known = route.types();
-  const raw = route.aliases?.() ?? {};
-  const aliases = Object.fromEntries(
-    Object.entries(raw).filter(([legacy, kind]) => !known.includes(legacy) && known.includes(kind)),
-  );
-  return { known, aliases };
-}
-export function canonicalTypes(values: readonly string[], map: TypeMap): string[] | undefined {
-  const result: string[] = [];
-  for (const value of values) {
-    const canonical = map.known.includes(value) ? value : map.aliases[value];
-    if (!canonical || !map.known.includes(canonical)) return undefined;
-    if (!result.includes(canonical)) result.push(canonical);
-  }
-  return result;
-}
-export function legacyTypes(values: readonly string[], map: TypeMap): string[] | undefined {
-  const inverse = new Map<string, string | undefined>();
-  for (const [legacy, canonical] of Object.entries(map.aliases)) {
-    if (inverse.has(canonical) && inverse.get(canonical) !== legacy) inverse.set(canonical, undefined);
-    else if (!inverse.has(canonical)) inverse.set(canonical, legacy);
-  }
-  const result: string[] = [];
-  for (const value of values) {
-    const legacy = inverse.get(value);
-    if (!legacy) return undefined;
-    if (!result.includes(legacy)) result.push(legacy);
-  }
-  return result;
-}
+export type TypeMap = EntityTypeMap;
+export const typeMap = (route: OAuthRoute): TypeMap => route.types();
+export const canonicalTypes = canonicalEntityTypes;
+export const legacyTypes = legacyEntityTypes;
 const ACTION_NAMES = new Set(["read", "create", "update", "delete"]);
 const RESPONSE_CODE: string = "code";
 

@@ -2,7 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { auth, authStore, type AuthStore } from "../packages/contracts/auth/src/index.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
-import { operations, type OperationProvider, type OperationSpec } from "../packages/contracts/operations/src/index.ts";
+import {
+  entityTypeMap,
+  operations,
+  type OperationProvider,
+  type OperationSpec,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
@@ -157,8 +162,7 @@ const legacyResource = "https://m.example/mcp";
 type Fixture = ReturnType<typeof createOAuthFixture>;
 async function legacyFixture(): Promise<{ fixture: Fixture; origin: string }> {
   const fixture = createOAuthFixture({
-    types: () => ["test.task", "test.adr"],
-    aliases: () => ({ task: "test.task", adr: "test.adr" }),
+    types: () => ({ known: ["test.task", "test.adr"], aliases: { task: "test.task", adr: "test.adr" } }),
   });
   return { fixture, origin: await fixture.start() };
 }
@@ -228,6 +232,33 @@ async function seedLegacyRefresh(fixture: Fixture, clientId: string): Promise<st
   expect(issued?.types).toEqual(["task"]);
   return refreshToken;
 }
+test("rejects an ambiguous legacy short entity type", async () => {
+  const descriptor = (name: string, kind: string) => ({
+    name,
+    owner: "shared-owner",
+    description: name,
+    registeredEntityKind: kind,
+  });
+  const types = entityTypeMap([descriptor("shared.list", "alpha.shared"), descriptor("shared.other", "beta.shared")]);
+  expect(types.aliases).toEqual({});
+  const fixture = createOAuthFixture({ types: () => types });
+  const origin = await fixture.start();
+  try {
+    const clientId = await legacyClient(origin);
+    const denied = await fetch(`${origin}/oauth/authorize?${legacyQuery(clientId, "read shared")}`, {
+      headers: { accept: "application/json" },
+    });
+    expect(denied.status).toBe(400);
+    expect(((await denied.json()) as { error: string }).error).toBe("invalid_request");
+    const allowed = await fetch(`${origin}/oauth/authorize?${legacyQuery(clientId, "read alpha.shared")}`, {
+      headers: { accept: "application/json" },
+    });
+    expect(allowed.status).toBe(200);
+    expect(((await allowed.json()) as { types: string[] }).types).toEqual(["alpha.shared"]);
+  } finally {
+    await fixture.stop();
+  }
+});
 test("translates already-issued short OAuth scopes to registered kinds", async () => {
   const { fixture, origin } = await legacyFixture();
   try {

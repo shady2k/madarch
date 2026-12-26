@@ -136,7 +136,7 @@ export function createOAuthFixture(overrides: Partial<OAuthRoute> = {}) {
   const route: OAuthRoute = {
     auth: () => svc,
     scope: () => ({ workspaceId: "ws-1", revision: "1" }),
-    types: () => ["task", "adr"],
+    types: () => ({ known: ["task", "adr"], aliases: {} }),
     resource: "https://m.example/mcp",
     origin: "https://m.example",
     ...overrides,
