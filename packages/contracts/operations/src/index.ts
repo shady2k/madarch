@@ -102,9 +102,16 @@ interface OperationMetadata {
   readonly inputExample?: unknown;
   readonly locales?: OperationLocales;
 }
+export interface OperationInputFields {
+  readonly required: readonly string[];
+  readonly optional: readonly string[];
+  readonly allowed: readonly string[];
+  readonly variants?: readonly OperationInputFields[];
+}
 export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;
   readonly dispatch?: OperationDispatch;
+  readonly inputFields?: OperationInputFields;
 }
 export interface OperationProvider {
   readonly owner: string;
@@ -196,13 +203,55 @@ export function readOperationErrorCode(error: unknown): OperationErrorCode | und
   const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
   return isOperationErrorCode(code) ? code : undefined;
 }
+export interface OperationValidationIssue {
+  readonly path: string;
+  readonly code: string;
+  readonly expected?: string;
+  readonly received?: string;
+  readonly message: string;
+  readonly fix: string;
+}
+const MAX_VALIDATION_ISSUES = 20;
+const MAX_ISSUE_TEXT = 240;
+function safeIssueText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.slice(0, MAX_ISSUE_TEXT) : undefined;
+}
+function optionalIssueFields(raw: Record<string, unknown>): Pick<OperationValidationIssue, "expected" | "received"> {
+  const expected = safeIssueText(raw.expected);
+  const received = safeIssueText(raw.received);
+  const result: { expected?: string; received?: string } = {};
+  if (expected) result.expected = expected;
+  if (received) result.received = received;
+  return result;
+}
+function readIssue(value: unknown): OperationValidationIssue | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const [path, code, message, fix] = [raw.path, raw.code, raw.message, raw.fix].map(safeIssueText);
+  if (!path || !code || !message || !fix) return undefined;
+  return { path, code, message, fix, ...optionalIssueFields(raw) };
+}
+export function readOperationValidationIssues(error: unknown): readonly OperationValidationIssue[] | undefined {
+  if (!error || typeof error !== "object" || !("issues" in error)) return undefined;
+  const raw = (error as { issues?: unknown }).issues;
+  if (!Array.isArray(raw)) return undefined;
+  const issues = raw
+    .slice(0, MAX_VALIDATION_ISSUES)
+    .map(readIssue)
+    .filter((issue): issue is OperationValidationIssue => issue !== undefined);
+  return issues.length ? Object.freeze(issues.map((issue) => Object.freeze(issue))) : undefined;
+}
 
-/** Only a fixed code crosses the public operation boundary. */
+/** Only a fixed code and safe validation diagnostics cross the public operation boundary. */
 export class PublicOperationError extends Error {
+  readonly issues?: readonly OperationValidationIssue[];
   constructor(
     readonly code: OperationErrorCode,
     message: string = code,
+    issues?: readonly OperationValidationIssue[],
   ) {
     super(message);
+    const safe = readOperationValidationIssues({ issues });
+    if (safe) this.issues = safe;
   }
 }

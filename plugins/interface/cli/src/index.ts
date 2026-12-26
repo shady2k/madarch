@@ -1,7 +1,11 @@
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
-import type { Operations } from "@madarch/contract-operations";
+import {
+  readOperationValidationIssues,
+  type OperationValidationIssue,
+  type Operations,
+} from "@madarch/contract-operations";
 import { addGraphCommands, formatGraph } from "./graph.ts";
 import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types.ts";
 import { agentGuide } from "./guide.ts";
@@ -25,9 +29,18 @@ const SAFE_ERRORS = new Set([
 ]);
 const ok = (output: unknown): CliResult => ({ exitCode: 0, output });
 const textOk = (output: string): CliResult => ({ exitCode: 0, format: "text", output });
-const fail = (error: string): CliResult => ({ exitCode: 1, output: { error } });
-const safeError = (err: unknown): string =>
-  err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
+const fail = (error: string, issues?: readonly OperationValidationIssue[]): CliResult => ({
+  exitCode: 1,
+  output: { error, ...(issues?.length && { issues }) },
+});
+function validationError(issues: readonly OperationValidationIssue[] | undefined): string | undefined {
+  return issues?.length ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}` : undefined;
+}
+const safeError = (err: unknown, issues?: readonly OperationValidationIssue[]): string => {
+  const validation = validationError(issues);
+  if (validation) return validation;
+  return err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
+};
 const safeCommand = (program: Command, arg = "status") =>
   program.commands.some((command) => command.name() === arg) ? arg : "unknown";
 const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, unknown>>) => {
@@ -136,9 +149,10 @@ export async function runCli(args: readonly string[], runtime: CliRuntime, signa
     return sink.result ?? textOk(sink.out.trimEnd());
   } catch (error) {
     if (error instanceof CommanderError) return commanderResult(error, sink);
-    const message = safeError(error);
+    const issues = readOperationValidationIssues(error);
+    const message = safeError(error, issues);
     if (runtime.observability)
       logEvent(runtime.observability, "cli.error", { command: safeCommand(program, args[0]), error: message });
-    return fail(message);
+    return fail(message, issues);
   }
 }

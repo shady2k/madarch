@@ -12,10 +12,11 @@ import {
   type UiPageHeaderProps,
   type UiSkeletonProps,
   type UiTechnicalTextProps,
+  type UiTypographyProps,
 } from "@madarch/contract-ui";
 import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-data.ts";
-import { receiptResponseLabel, t } from "./messages.ts";
+import { receiptResponseLabel, receiptValidationIssues, t, type ReceiptValidationIssue } from "./messages.ts";
 import { edgeOf, useEntityNames } from "./names.ts";
 
 function useEvent(context: UiComponentContext, operation: string, id: string) {
@@ -68,6 +69,43 @@ function RelatedRecord({ context, id, label }: { context: UiComponentContext; id
 }
 
 const EMPTY: readonly EventItem[] = [];
+function EventValidationIssues({
+  context,
+  issues,
+}: {
+  context: UiComponentContext;
+  issues: readonly ReceiptValidationIssue[];
+}) {
+  if (!issues.length) return null;
+  const Typography = context.hasReactComponent?.("ui.typography")
+    ? context.component<UiTypographyProps>("ui.typography")
+    : undefined;
+  const title = t("receipt-issues");
+  return (
+    <section className="flex min-w-0 flex-col gap-2">
+      {Typography ? (
+        <Typography variant="small-title">{title}</Typography>
+      ) : (
+        <p className="m-0 text-small text-ink">{title}</p>
+      )}
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {issues.map((issue, index) => (
+          <li key={`${issue.path}-${String(index)}`} className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap gap-2 text-small">
+              <code className="font-mono text-code">{issue.path}</code>
+              <span className="text-muted">{issue.code}</span>
+            </div>
+            <p className="m-0 break-words">{issue.message}</p>
+            <p className="m-0 break-words text-muted">
+              {t("receipt-issue-fix")}: {issue.fix}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function EventSummary({ item, response }: { item: FeedItem; response: string | undefined }) {
   const when = new Date(item.occurredAt);
   const fields = [
@@ -164,6 +202,7 @@ function EventCard({
     <section className="flex min-w-0 flex-col gap-4">
       <PageHeader title={item.title} description={item.progress ?? item.badge.label} actions={back} />
       <EventSummary item={item} response={receiptResponseLabel(event)} />
+      <EventValidationIssues context={context} issues={receiptValidationIssues(event)} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
         <EventPayload context={context} event={event} />

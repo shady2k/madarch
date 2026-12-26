@@ -132,7 +132,7 @@ test("compiled assertion rejects values outside JSON without leaking details or 
   for (const patch of [accessor, new Live(), { steps: () => null }, { goal: undefined }, { steps: [{ id: "a" }] }]) {
     expect(() => {
       assertInput({ ...base, patch });
-    }).toThrow(/^Invalid input$/);
+    }).toThrow(/^Invalid input:/);
   }
   expect(getterCalls).toBe(0);
   expect(() => {

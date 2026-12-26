@@ -2,20 +2,23 @@ import type { Plugin, ServiceCall } from "@madarch/plugin-api";
 import { validators } from "../../../../vendor/contract-validator/generated.mjs";
 import { assertCallbackRecord, assertJsonData } from "./json-data.ts";
 import { schemaKey } from "./schema-key.ts";
+import { invalidJsonFailure, validationFailure, validationIssuesFrom } from "./validation.ts";
+
+type ValidatorWithErrors = ((input: unknown) => boolean) & { errors?: readonly unknown[] | null };
 
 function compile(schema: unknown): (input: unknown) => void {
   assertJsonData(schema);
-  const validator = validators.get(schemaKey(schema));
+  const validator = validators.get(schemaKey(schema)) as ValidatorWithErrors | undefined;
   if (!validator)
     throw new Error("Declare the schema in *.operation-schemas.ts and run bun tools/contract-validator/build.ts");
   return (input) => {
     try {
       assertJsonData(input);
-      if (validator(input)) return;
     } catch {
-      // Do not expose input or diagnostic paths at this boundary.
+      throw invalidJsonFailure();
     }
-    throw new Error("Invalid input");
+    if (validator(input)) return;
+    throw validationFailure(validationIssuesFrom(validator, input));
   };
 }
 
@@ -54,7 +57,12 @@ export function createContractValidator(options: { mode?: "strict" | "boundary" 
     ...plugin,
     compile,
     assertInput(input: unknown) {
-      if (input !== undefined) assertJsonData(input);
+      if (input === undefined) return;
+      try {
+        assertJsonData(input);
+      } catch {
+        throw invalidJsonFailure();
+      }
     },
     interceptServiceCall: ({ args, controls, service, method }: ServiceCall) => {
       if (mode !== "strict") return;

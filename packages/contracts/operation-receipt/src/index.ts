@@ -1,8 +1,17 @@
 import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 /** Closed vocabulary only: no handler text, keys or values belong in the journal. */
+type ReceiptValidationIssue = {
+  readonly path: string;
+  readonly code: string;
+  readonly expected?: string;
+  readonly received?: string;
+  readonly message: string;
+  readonly fix: string;
+};
 type ReceiptResponse = {
   readonly kind: "aborted" | "validation" | "denied" | "internal" | "object" | "array" | "value" | "empty";
+  readonly issues?: readonly ReceiptValidationIssue[];
 };
 
 export interface OperationReceipt {

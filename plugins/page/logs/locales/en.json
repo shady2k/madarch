@@ -11,6 +11,8 @@
   "filter-topic": "Event type",
   "filter-category": "Categories",
   "outcome-aborted": "Cancelled by client",
+  "receipt-issues": "Validation details",
+  "receipt-issue-fix": "How to fix",
   "receipt-response": "Response / reason",
   "response-validation": "Validation: the operation rejected the input.",
   "response-denied": "Access denied: permission to run the operation was not granted.",

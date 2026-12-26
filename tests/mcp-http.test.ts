@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import { PublicOperationError, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
@@ -94,4 +94,44 @@ test("operations.invoke advertises a closed envelope and delivers arbitrary JSON
     result: { structuredContent: { input: {} } },
   });
   expect(await call({ name: "example.read", extra: 1 })).toMatchObject({ result: { isError: true } });
+});
+
+test("validation failures return concrete, safe field guidance through MCP", async () => {
+  const issues = [
+    {
+      path: "$.requestId",
+      code: "required",
+      expected: "present",
+      message: 'missing required field "requestId"',
+      fix: 'add the required field "requestId"',
+    },
+    {
+      path: "$.password",
+      code: "additionalProperties",
+      expected: "declared field",
+      received: "unknown field",
+      message: 'unknown field "password"',
+      fix: 'remove the unknown field "password" or use a declared field',
+    },
+  ] as const;
+  const ops: Operations = {
+    list: () => ["use-case.create"],
+    describe: () => undefined,
+    invoke: () =>
+      Promise.reject(
+        new PublicOperationError("validation", 'Invalid input: missing required field "requestId"', issues),
+      ),
+  };
+  const res = await handle(
+    request("tools/call", { name: "operations.invoke", arguments: { name: "use-case.create", input: {} } }),
+    ops,
+  );
+  const payload = (await res.json()) as { result: { isError: boolean; content: { text: string }[] } };
+  expect(payload.result.isError).toBe(true);
+  const text = payload.result.content[0]?.text ?? "";
+  expect(text).toContain("Invalid input:");
+  expect(text).toContain('missing required field "requestId"');
+  expect(text).toContain('$.requestId (required): missing required field "requestId"; add the required field');
+  expect(text).toContain('remove the unknown field "password"');
+  expect(text).not.toMatch(/hunter2|secret-password/);
 });

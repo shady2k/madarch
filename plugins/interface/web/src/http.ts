@@ -7,7 +7,12 @@ import { localizationAssetPath } from "@madarch/contract-localization";
 import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
-import { PublicOperationError, isOperationErrorCode, type Operations } from "@madarch/contract-operations";
+import {
+  PublicOperationError,
+  isOperationErrorCode,
+  readOperationValidationIssues,
+  type Operations,
+} from "@madarch/contract-operations";
 import type { PluginManifest } from "@madarch/plugin-api";
 import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
@@ -56,7 +61,11 @@ const jsonValue = (value: unknown) => json({ value: value ?? null });
 function operationFailure(failure: unknown): Response {
   const message = "Operation failed. Check the input and current access.";
   if (failure instanceof PublicOperationError && isOperationErrorCode(failure.code)) {
-    return json({ error: message, code: failure.code }, 422);
+    const issues = failure.code === "validation" ? readOperationValidationIssues(failure) : undefined;
+    const errorMessage = issues
+      ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}`
+      : message;
+    return json({ error: errorMessage, code: failure.code, ...(issues && { issues }) }, 422);
   }
   return error(message, 422);
 }
