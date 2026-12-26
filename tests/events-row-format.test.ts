@@ -366,3 +366,65 @@ void test("EventsView links automation run events to the run details screen", as
     el.remove();
   }
 });
+
+void test("EventsView reflects server total in header badge and view-count", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    const el = await mountEvents((name) =>
+      name === "events.catalog"
+        ? Promise.resolve({ items: CATALOG })
+        : Promise.resolve({ items: [REL_EVENT, COLON_EVENT], cursor: "1", total: 12 }),
+    );
+    try {
+      await flush();
+      assert.equal(el.querySelector('[data-testid="events-count"]')?.textContent.trim(), "12");
+      assert.equal(el.querySelector('[data-testid="view-count"]')?.textContent.trim(), "2 из 12");
+    } finally {
+      el.remove();
+    }
+  } finally {
+    document.body.innerHTML = "";
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
+  }
+});
+
+void test("EventsView reports missing translation when receipt operation is absent from catalog", async () => {
+  const prior = localization();
+  const errors: string[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
+  };
+  try {
+    await bootLocalization({});
+    const orphan = {
+      seq: 9,
+      id: "receipt-orphan",
+      topic: "operation.receipt",
+      summary: "removed.op (committed)",
+      occurredAt: "2026-12-26T10:00:00Z",
+      payload: { operation: "removed.op", mode: "write", outcome: "committed" },
+    };
+    const el = await mountEvents((name) =>
+      name === "events.catalog" ? Promise.resolve({ items: CATALOG }) : Promise.resolve({ items: [orphan] }),
+    );
+    try {
+      await flush();
+      assert.ok(
+        errors.some((e) => e.includes("Missing presentation translation") && e.includes("removed.op")),
+        `expected missing translation diagnostic for removed.op, got: ${JSON.stringify(errors)}`,
+      );
+    } finally {
+      el.remove();
+    }
+  } finally {
+    console.error = origError;
+    document.body.innerHTML = "";
+    installLocalization(prior);
+  }
+});

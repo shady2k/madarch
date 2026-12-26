@@ -51,7 +51,12 @@ export interface Storage {
     list(
       q: EventLogQuery,
       signal?: AbortSignal,
-    ): Promise<{ readonly items: readonly EventLogRecord[]; readonly cursor?: string; readonly snapshot?: string }>;
+    ): Promise<{
+      readonly items: readonly EventLogRecord[];
+      readonly cursor?: string;
+      readonly snapshot?: string;
+      readonly total?: number;
+    }>;
   };
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }

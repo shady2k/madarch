@@ -116,7 +116,7 @@ function renderControlTitleEl(
         type="button"
         variant="ghost"
         size="content"
-        className="justify-start text-left font-semibold text-ink hover:underline"
+        className="justify-start text-left !font-semibold !text-ink hover:underline"
         onClick={controls.onOpen}
       >
         {label}
@@ -130,13 +130,13 @@ function renderControlTitleEl(
         href={controls.href}
         variant="ghost"
         size="content"
-        className="justify-start text-left font-semibold text-ink hover:underline"
+        className="justify-start text-left !font-semibold !text-ink hover:underline"
       >
         {label}
       </Button>
     );
   }
-  return <span className="break-words font-medium text-ink">{label}</span>;
+  return <span className="break-words font-semibold text-ink">{label}</span>;
 }
 
 function ControlTitle(p: {
@@ -233,7 +233,9 @@ function TableActionCell({
 function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
   const primary = primaryColumn(columns, opt);
   const pad =
-    opt.density === "compact" ? "px-2 py-1 align-middle text-ink md:px-3" : "px-2 py-2 align-middle text-ink md:px-3";
+    opt.density === "compact"
+      ? "px-2 py-1 align-middle text-secondary md:px-3"
+      : "px-2 py-2 align-middle text-secondary md:px-3";
   return (
     <tr
       data-testid={controls?.testId}
@@ -349,7 +351,12 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
         <table className="ui-table w-full border-collapse text-left text-small" data-density={cfg.density}>
           <colgroup>
             {cfg.columns.map((column) => (
-              <col key={column} style={cfg.presentation.columnWidths?.[column] ? { width: cfg.presentation.columnWidths[column] } : undefined} />
+              <col
+                key={column}
+                style={
+                  cfg.presentation.columnWidths?.[column] ? { width: cfg.presentation.columnWidths[column] } : undefined
+                }
+              />
             ))}
             {hasActions ? <col className="w-px" /> : null}
           </colgroup>

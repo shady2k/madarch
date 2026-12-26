@@ -484,3 +484,75 @@ void test("a completed fill receipt carries progress and replaces its chunk row 
     await kernel.stop();
   }
 });
+
+function receiptFilterEntries(workspaceId: string) {
+  const sysActor = { kind: "system" as const, id: "system", name: "System" };
+  const sysAudit = {
+    actor: sysActor,
+    effectivePrincipal: { id: "system", revision: "1", scope: { permissions: [] } },
+  };
+  const userAudit = {
+    actor: { kind: "user" as const, id: "u1", name: "Alice" },
+    via: "web" as const,
+    effectivePrincipal: { id: "u1", revision: "1", scope: { permissions: [] } },
+  };
+  const mk = (
+    id: string,
+    mode: string,
+    outcome: string,
+    at: string,
+    audit: {
+      actor: { kind: "system" | "user"; id: string; name: string };
+      via: "web" | "system";
+      effectivePrincipal: typeof sysAudit.effectivePrincipal;
+    },
+  ) => ({
+    id,
+    workspaceId,
+    topic: "operation.receipt",
+    occurredAt: at,
+    payload: { operation: "task.update", mode, outcome },
+    audit,
+  });
+  return [
+    mk("read-denied", "read", "denied", "2026-01-03T01:00:00Z", { ...sysAudit, via: "web" }),
+    mk("system-write-failed", "write", "failed", "2026-01-03T01:01:00Z", { ...sysAudit, via: "system" }),
+    mk("system-write-ok", "write", "committed", "2026-01-03T01:02:00Z", { ...sysAudit, via: "system" }),
+    mk("user-write-ok", "write", "committed", "2026-01-03T01:03:00Z", userAudit),
+  ];
+}
+
+void test("changes feed excludes rejected read receipts but keeps rejected system write receipts and total", async () => {
+  const workspaceId = `event-receipt-filter-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    await kernel.use(storage, (svc) => svc.eventLog?.append(undefined, receiptFilterEntries(workspaceId)));
+    const changes = (await kernel.use(operations, (ops) =>
+      ops.invoke("events.list", { category: "changes", limit: 1 }),
+    )) as ListedEvents & { total?: number; cursor?: string };
+    assert.equal(changes.total, 2);
+    assert.ok(changes.cursor);
+    assert.deepEqual(
+      changes.items.map(({ id }) => id),
+      ["user-write-ok"],
+    );
+    const allChanges = (await kernel.use(operations, (ops) =>
+      ops.invoke("events.list", { category: "changes", limit: 10 }),
+    )) as ListedEvents & { total?: number };
+    assert.equal(allChanges.total, 2);
+    assert.deepEqual(
+      allChanges.items.map(({ id }) => id),
+      ["user-write-ok", "system-write-failed"],
+    );
+    const errors = (await kernel.use(operations, (ops) =>
+      ops.invoke("events.list", { category: "errors", limit: 10 }),
+    )) as ListedEvents;
+    assert.deepEqual(
+      errors.items.map(({ id }) => id),
+      ["system-write-failed", "read-denied"],
+    );
+  } finally {
+    await kernel.stop();
+  }
+});

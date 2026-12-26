@@ -6,7 +6,8 @@ const INS =
 const SEL = `
   SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
          e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
-         e.payload, e.audit, progress.value AS progress, e.occurred_at AS "occurredAt"
+         e.payload, e.audit, progress.value AS progress, e.occurred_at AS "occurredAt",
+         count(*) OVER()::int AS "totalCount"
   FROM madarch_events e
   CROSS JOIN LATERAL (
     SELECT COALESCE(NULLIF(e.payload->>'outcome', ''),
@@ -69,7 +70,7 @@ const SEL = `
         OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
       WHEN 'changes' THEN
         NOT state.reading
-        AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system')
+        AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
           WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
@@ -164,6 +165,26 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
     s(q.afterSnapshot),
   ];
 }
+function pageTotal(q: Parameters<EventLog["list"]>[0], rows: readonly Record<string, unknown>[]): number | undefined {
+  if (q.cursor !== undefined || q.afterSnapshot !== undefined) return undefined;
+  return rows.length > 0 ? Number(rows[0]?.totalCount ?? rows.length) : 0;
+}
+function formatListPage(
+  q: Parameters<EventLog["list"]>[0],
+  rows: readonly Record<string, unknown>[],
+  lim: number,
+  snapshot?: string,
+) {
+  const items = rows.slice(0, lim).map(toRow);
+  const last = rows[lim - 1];
+  const total = pageTotal(q, rows);
+  return {
+    items,
+    ...(rows.length > lim && last ? { cursor: String(last.seq) } : {}),
+    ...(total === undefined ? {} : { total }),
+    ...(snapshot === undefined ? {} : { snapshot }),
+  };
+}
 type TxSvc = Pick<Storage, "transaction">;
 type AppendNotify = (handle: symbol, entries: readonly EvIn[]) => Promise<void>;
 export const createEventLog = (
@@ -195,13 +216,6 @@ export const createEventLog = (
       return { rows: rows.rows, snapshot: typeof snapshot === "string" ? snapshot : undefined };
     });
     if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event list failed");
-    const { rows, snapshot } = r.value;
-    const items = rows.slice(0, lim).map(toRow);
-    const last = rows[lim - 1];
-    return {
-      items,
-      ...(rows.length > lim && last ? { cursor: String(last.seq) } : {}),
-      ...(snapshot === undefined ? {} : { snapshot }),
-    };
+    return formatListPage(q, r.value.rows, lim, r.value.snapshot);
   },
 });

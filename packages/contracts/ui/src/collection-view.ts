@@ -89,6 +89,10 @@ export interface UiCollectionViewProps {
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly mobileColumns?: readonly string[];
+  /** Optional mobile card layout: columns shown on the top row above the primary title. */
+  readonly mobileHeaderColumns?: readonly string[];
+  /** Optional mobile card layout: trailing columns shown on their own bottom row. */
+  readonly mobileFooterColumns?: readonly string[];
   readonly columnWidths?: Readonly<Record<string, string>>;
   readonly filterPanel?: unknown;
   readonly statusIcons?: boolean;

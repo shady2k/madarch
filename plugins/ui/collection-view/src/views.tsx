@@ -169,13 +169,18 @@ interface ContentProps {
   readonly onSort: (field: string) => void;
 }
 
-const columnWidthProps = (raw: UiCollectionViewProps) =>
-  raw.columnWidths ? { columnWidths: raw.columnWidths } : {};
+const columnWidthProps = (raw: UiCollectionViewProps) => (raw.columnWidths ? { columnWidths: raw.columnWidths } : {});
+
+const mobileLayoutProps = (raw: UiCollectionViewProps) => ({
+  ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
+  ...(raw.mobileHeaderColumns ? { mobileHeaderColumns: raw.mobileHeaderColumns } : {}),
+  ...(raw.mobileFooterColumns ? { mobileFooterColumns: raw.mobileFooterColumns } : {}),
+});
 
 function rowControlProps(raw: ContentProps["raw"]) {
   return {
     ...(raw.rowControls ? { rowControls: raw.rowControls } : {}),
-    ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
+    ...mobileLayoutProps(raw),
     ...columnWidthProps(raw),
     ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
     ...(raw.statusIcons ? { statusIcons: true } : {}),

@@ -147,6 +147,8 @@ function eventIntent(input: {
 function eventPresentation(): Partial<UiCollectionViewProps> {
   return {
     mobileColumns: ["time", "result", "author", "via", "duration"],
+    mobileHeaderColumns: ["time", "result"],
+    mobileFooterColumns: ["duration"],
     columnWidths: { time: "9.5rem", result: "8rem", author: "11.5rem", via: "7.5rem", duration: "6rem" },
     badgeColumns: ["result"],
     statusIcons: false,
@@ -191,9 +193,10 @@ function eventCollection({
   const byId = new Map(entries.map((item) => [item.id, item]));
   const rows = eventTableRows(entries, settings);
   const collection = staticCollection({ entityKind: "page", id: "events" }, rows, fields(), "event");
+  const total = state.total ?? rows.length;
   return {
     ...collection,
-    data: { ...collection.data, view: eventDataView(settings) },
+    data: { ...collection.data, total, view: eventDataView(settings) },
     hideChrome: embedded,
     ...eventChromeProps(embedded, ctx, catalog, filters, { query, setQuery, setFilters }),
     state: { ...collection.state, search: query, busy: state.status === "loadingMore" },
@@ -239,6 +242,9 @@ function EventsAbout({
   );
 }
 
+const feedCount = (state: { readonly items: readonly unknown[]; readonly total?: number }) =>
+  state.total ?? state.items.length;
+
 function EventFeedBody(p: FeedProps & { embedded: boolean }) {
   const { ctx, enabled, feed, embedded } = p;
   const [settings, setSettings] = useState<ViewSpec>({});
@@ -246,7 +252,7 @@ function EventFeedBody(p: FeedProps & { embedded: boolean }) {
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
   if (!enabled) return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
-  const count = feed.state.items.length;
+  const count = feedCount(feed.state);
   const collection = eventCollection({
     ...p,
     embedded,
