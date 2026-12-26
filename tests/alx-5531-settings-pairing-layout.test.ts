@@ -1,0 +1,275 @@
+import "./dom.ts";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
+import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
+import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
+import { loadSlots } from "../plugins/interface/web/src/slots.ts";
+import { buildRootContext } from "../plugins/interface/web/src/workspace-node-hooks.ts";
+import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
+import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import CardPlugin from "../plugins/ui/card/src/browser.tsx";
+import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
+import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
+import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
+import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
+import FormPlugin from "../plugins/ui/form/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
+import InputPlugin from "../plugins/ui/input/src/browser.tsx";
+import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import PluginDirectoryPlugin from "../plugins/ui/plugin-directory/src/browser.tsx";
+import PluginSwitchPlugin from "../plugins/ui/plugin-switch/src/browser.tsx";
+import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import StackPlugin from "../plugins/ui/stack/src/browser.tsx";
+import TablePlugin from "../plugins/ui/table/src/browser.tsx";
+import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
+import SettingsView from "../plugins/page/settings/src/browser.tsx";
+import { SharedReact } from "./ui-platform-widgets.ts";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const { createRoot } = __modules["react-dom/client"] as {
+  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
+};
+
+const op = (name: string, owner: string): OperationDescriptor => ({ name, owner, description: name });
+const ADMIN_OPS: readonly OperationDescriptor[] = [
+  op("workspace.current", "workspace"),
+  op("workspace.update-settings", "workspace"),
+  op("workspace.navigation", "workspace"),
+  op("template.state", "product-management"),
+  op("marketplace.list", "marketplace"),
+  op("workspace.plugins", "workspace"),
+  op("pairing.approve", "auth"),
+  op("graph.counts", "graph"),
+];
+
+const DATA: Readonly<Record<string, unknown>> = {
+  "workspace.current": {
+    workspace: {
+      id: "madarch",
+      name: "madarch",
+      template: "product-management",
+      contentLanguage: "en",
+      translationLanguages: ["en"],
+      plugins: [],
+    },
+  },
+  "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
+  "marketplace.list": { sources: [] },
+  "workspace.plugins": { plugins: [] },
+  "graph.counts": {},
+};
+
+const WIDGETS = Object.entries({
+  "ui.alert": AlertPlugin,
+  "ui.badge": BadgePlugin,
+  "ui.button": ButtonPlugin,
+  "ui.card": CardPlugin,
+  "ui.collection-view": CollectionViewPlugin,
+  "ui.definition-list": DefinitionListPlugin,
+  "ui.disclosure": DisclosurePlugin,
+  "ui.field-label": FormPlugin,
+  "ui.form-actions": FormPlugin,
+  "ui.form-layout": FormPlugin,
+  "ui.form-field": FormPlugin,
+  "ui.filter-bar": FilterBarPlugin,
+  "ui.form": FormPlugin,
+  "ui.icon": IconPlugin,
+  "ui.input": InputPlugin,
+  "ui.page-header": PageHeaderPlugin,
+  "ui.plugin-directory": PluginDirectoryPlugin,
+  "ui.plugin-switch": PluginSwitchPlugin,
+  "ui.skeleton": SkeletonPlugin,
+  "ui.stack": StackPlugin,
+  "ui.table": TablePlugin,
+  "ui.textarea": TextareaPlugin,
+  "ui.workspace-settings": WorkspaceSettingsPlugin,
+  "page.settings": SettingsView,
+});
+
+function makeI18n(): Localization {
+  return {
+    language: () => "ru",
+    languages: () => ["ru", "en"],
+    select: () => undefined,
+    subscribe: () => () => undefined,
+    translate: (_ns, dicts, key, vals) =>
+      (dicts.ru?.[key] ?? dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m, k: string) =>
+        vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
+      ),
+  };
+}
+
+async function flush() {
+  for (let i = 0; i < 6; i += 1) {
+    await SharedReact.act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+async function mountSettings(
+  onTitle: (key: string, title: string) => void,
+  invokeOverride?: (name: string) => Promise<unknown>,
+) {
+  installLocalization(makeI18n());
+  const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
+  const slots = loadSlots(
+    WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
+  );
+  const invoke = invokeOverride ?? ((name: string) => Promise.resolve(DATA[name] ?? {}));
+  const ctx = buildRootContext(
+    slots,
+    "page.settings",
+    { operations: ADMIN_OPS, signal: new AbortController().signal },
+    invoke,
+    { route: ["settings"], pages: [], reload: () => undefined, setPageTitle: onTitle },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const view = SharedReact.createElement(
+    UiRuntimeContext.Provider,
+    { value: ctx },
+    SharedReact.createElement(slots.component("page.settings"), { context: ctx }),
+  );
+  await SharedReact.act(() => {
+    root.render(view);
+  });
+  await flush();
+  return {
+    host,
+    text: () => host.textContent,
+    dispose: async () => {
+      await SharedReact.act(() => {
+        root.unmount();
+      });
+      host.remove();
+      installLocalization(undefined);
+    },
+  };
+}
+
+function assertPairingHeader(host: HTMLElement): HTMLElement {
+  const headings = [...host.querySelectorAll("h1")].map((el) => el.textContent.trim());
+  assert.deepEqual(headings, ["Подключение"]);
+  const section = host.querySelector<HTMLElement>('[data-settings-section="pairing"]');
+  assert.ok(section);
+  const labelledBy = section.getAttribute("aria-labelledby");
+  assert.ok(labelledBy);
+  const heading = host.querySelector<HTMLElement>(`[id="${labelledBy}"]`);
+  assert.ok(heading);
+  assert.equal(heading.tagName, "H1");
+  assert.equal(heading.textContent, "Подключение");
+  assert.ok(host.querySelector('[data-testid="settings-mobile-back"]'));
+  return section;
+}
+
+function assertPairingSteps(host: HTMLElement): HTMLElement {
+  const steps = host.querySelector<HTMLElement>('[data-testid="pairing-steps"]');
+  assert.ok(steps);
+  assert.equal(steps.tagName, "OL");
+  assert.ok(steps.classList.contains("ui-stack-steps"));
+  const items = [...steps.querySelectorAll<HTMLElement>(":scope > li.ui-stack-step")];
+  assert.equal(items.length, 3);
+  assert.deepEqual(
+    items.map((step) => step.querySelector(".ui-stack-step-number")?.textContent.trim()),
+    ["01", "02", "03"],
+  );
+  for (const step of items) assert.ok(step.querySelector(".ui-stack-step-content"));
+  const first = items[0];
+  assert.ok(first);
+  return first;
+}
+
+function assertPairingRows(first: HTMLElement): void {
+  const list = first.querySelector<HTMLElement>('dl.ui-definition-list-ruled[data-variant="ruled"]');
+  assert.ok(list);
+  const rows = [...list.querySelectorAll<HTMLElement>(":scope > .ui-definition-row")];
+  assert.equal(rows.length, 2);
+  const channelRow = rows[0];
+  const addressRow = rows[1];
+  assert.ok(channelRow && addressRow);
+  assert.equal(channelRow.getAttribute("data-align"), "center");
+  assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
+  assert.ok(channelRow.querySelector("dd")?.textContent.includes("CLI"));
+  assert.equal(addressRow.getAttribute("data-align"), "start");
+  assert.equal(addressRow.querySelector("dt")?.textContent.trim(), "Адрес пространства");
+  assert.ok(addressRow.querySelector('[data-testid="pairing-origin"]'));
+  assert.ok(addressRow.querySelector('[data-testid^="pairing-command-"]'));
+}
+
+function assertPairingForm(section: HTMLElement): void {
+  const layout = section.querySelector<HTMLElement>(".ui-form-layout");
+  assert.ok(layout);
+  assert.equal(layout.getAttribute("data-variant"), "field-action");
+  assert.equal(layout.className.includes("min-[561px]"), false);
+  const form = section.querySelector<HTMLFormElement>("form.ui-form");
+  assert.ok(form?.classList.contains("ui-form-embedded"));
+  const field = layout.querySelector<HTMLElement>(".ui-form-field");
+  const actions = layout.querySelector<HTMLElement>(".ui-form-actions");
+  assert.ok(field && actions);
+  assert.equal(field.parentElement, layout);
+  assert.equal(actions.parentElement, layout);
+  const submit = actions.querySelector<HTMLButtonElement>('button[type="submit"]');
+  assert.ok(submit);
+  assert.equal(submit.textContent.trim(), "Проверить код");
+  assert.equal(submit.getAttribute("data-size"), "field");
+  assert.equal(submit.className.includes("!h-[var(--control-page)]"), false);
+}
+
+function assertPairingSetup(section: HTMLElement, first: HTMLElement): void {
+  assertPairingRows(first);
+  assertPairingForm(section);
+}
+
+async function assertLoadingHeading(section: string, title: string, pendingOp: string): Promise<void> {
+  location.hash = `#settings?section=${section}`;
+  const never = new Promise<unknown>(() => undefined);
+  const view = await mountSettings(
+    () => undefined,
+    (name) => (name === pendingOp ? never : Promise.resolve(DATA[name] ?? {})),
+  );
+  try {
+    const container = view.host.querySelector<HTMLElement>(`[data-settings-section="${section}"]`);
+    assert.ok(container);
+    const labelledBy = container.getAttribute("aria-labelledby");
+    assert.ok(labelledBy);
+    const heading = view.host.querySelector<HTMLElement>(`h1[id="${labelledBy}"]`);
+    assert.ok(heading);
+    assert.equal(heading.textContent, title);
+    assert.ok(container.querySelector('[role="status"] .ui-skeleton'));
+  } finally {
+    await view.dispose();
+  }
+}
+
+void test("settings sections keep their accessible heading while cold data loads", async () => {
+  const cases = [
+    ["space", "Пространство", "workspace.current"],
+    ["navigation", "Навигация пространства", "workspace.current"],
+    ["plugins", "Плагины пространства", "workspace.plugins"],
+    ["catalogs", "Каталоги плагинов", "marketplace.list"],
+  ] as const;
+  for (const [section, title, pendingOp] of cases) await assertLoadingHeading(section, title, pendingOp);
+});
+
+void test("pairing settings omit the common heading, promote the section title, and align controls to the mockup", async () => {
+  location.hash = "#settings?section=pairing";
+  const titles: Array<readonly [string, string]> = [];
+  const view = await mountSettings((key, title) => {
+    titles.push([key, title]);
+  });
+  try {
+    assert.deepEqual(titles.at(-1), ["#settings", "Настройки · Подключение"]);
+    const section = assertPairingHeader(view.host);
+    const firstStep = assertPairingSteps(view.host);
+    assertPairingSetup(section, firstStep);
+    assert.ok(view.text().includes("Подключённые клиенты"));
+  } finally {
+    await view.dispose();
+  }
+});

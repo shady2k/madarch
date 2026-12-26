@@ -57,11 +57,23 @@ function relationLines(
   const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
   const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
   const lines: string[] = [];
+  const dependencies = record(schema.dag)?.dependencies;
+  if (Array.isArray(dependencies)) {
+    for (const entry of dependencies) {
+      const dep = record(entry);
+      const id = dep?.relationType;
+      if (!dep || typeof id !== "string") continue;
+      ids.delete(id);
+      const style = dep.requiredForFillOnly ? "o|..o{" : "||--o{";
+      for (const target of kindsOf(dep.targets))
+        lines.push(`  ${identifier(target, "related")} ${style} ${entity} : "${quote(labels.get(id) ?? id)}"`);
+    }
+  }
   for (const id of ids) {
     const target = relationTarget(prefix, endpoints[id]);
     if (!target) continue;
     const label = labels.get(id) ?? id;
-    lines.push(`  ${entity} ||--o{ ${identifier(target, "related")} : "${quote(label)}"`);
+    lines.push(`  ${entity} o|..o{ ${identifier(target, "related")} : "${quote(label)}"`);
   }
   return lines;
 }

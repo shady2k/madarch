@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "ci-job",
   catalogId: "otel.cicd-task",
   kind: "code.ci-job",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "cijob-",
   titleField: "name",
   summaryField: "working_directory",
   fields: {

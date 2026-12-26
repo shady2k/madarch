@@ -96,9 +96,9 @@ async function resolveRequiredOwners(
   s: RunState,
   producers: readonly FP.AnyProducer[],
   requestedKinds?: readonly string[],
-): Promise<Record<string, string>> {
+): Promise<Record<string, readonly string[]>> {
   const kindByPrefix = new Map([...s.catalog.writable.entries()].map(([k, pf]) => [pf, k]));
-  const owners: Record<string, string> = {};
+  const owners: Record<string, readonly string[]> = {};
   const hasWildcard = !requestedKinds && producers.some((p) => p.produces === "*");
   const producedKinds = new Set(
     producers.flatMap((p) => (p.produces === "*" ? [...s.catalog.writable.keys()] : [...p.produces])),
@@ -114,17 +114,18 @@ async function resolveRequiredOwners(
     const prefix = s.catalog.writable.get(kind);
     if (!prefix) continue;
     const sc = await loadSchema(s, prefix);
-    const target = sc?.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) ? sc.keyEdge.target : undefined;
-    const ownerKind = target ? kindByPrefix.get(target) : undefined;
-    // A requiredForFill owner is a plan step only when a selected producer can create it;
-    // otherwise the executor resolves an existing owner or reports a missing one without a write.
-    const requiredOwner =
-      sc?.keyEdge &&
-      ownerKind &&
-      (!sc.keyEdge.optional || (sc.keyEdge.requiredForFill && producedKinds.has(ownerKind)));
-    if (requiredOwner && ownerKind) {
-      owners[kind] = ownerKind;
-      if (!visited.has(ownerKind)) queue.push(ownerKind);
+    const parents = new Set<string>();
+    for (const dependency of sc?.dag?.dependencies ?? []) {
+      for (const target of dependency.targets) {
+        const parent = kindByPrefix.get(target);
+        if (!parent || (dependency.requiredForFillOnly && !producedKinds.has(parent))) continue;
+        if (dependency.targets.length > 1 && !producedKinds.has(parent)) continue;
+        parents.add(parent);
+      }
+    }
+    if (parents.size) {
+      owners[kind] = [...parents];
+      queue.push(...parents);
     }
   }
   return owners;
@@ -446,8 +447,8 @@ async function executeRun(
         const queue = [...set];
         while (queue.length > 0) {
           const k = queue.shift()!;
-          const owner = requiredOwners[k];
-          if (owner && !set.has(owner)) {
+          for (const owner of requiredOwners[k] ?? []) {
+            if (set.has(owner)) continue;
             set.add(owner);
             queue.push(owner);
           }
@@ -817,7 +818,7 @@ export function createFillService(rt: FillRt) {
       ids?: readonly string[],
       workspaceId?: string,
       kinds?: readonly string[],
-      requiredOwners?: Readonly<Record<string, string>>,
+      requiredOwners?: Readonly<Record<string, string | readonly string[]>>,
       assignments?: Readonly<Record<string, string>>,
     ) => FP.buildPlan(ordered(workspaceId), active(), ids, kinds, requiredOwners, Boolean(rt.ai), assignments),
     planAsync: async (

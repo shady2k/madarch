@@ -5,6 +5,7 @@ import {
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
+  type UiDetailInspectorProps,
   type UiFieldLabelProps,
   type UiFormProps,
   type UiObjectBinding,
@@ -141,6 +142,6 @@ export function ObjectEditForm(p: {
 }): ReactElement {
   const inner = <EditFormInner context={p.context} loaded={p.loaded} onCancel={p.onCancel} onSaved={p.onSaved} />;
   if (p.plain) return inner;
-  const Card = p.context.component("ui.card");
-  return <Card title={t("edit-object")} content={inner} />;
+  const Inspector = p.context.component<UiDetailInspectorProps>("ui.detail-inspector");
+  return <Inspector title={t("edit-object")} items={[]} form={inner} />;
 }

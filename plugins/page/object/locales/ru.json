@@ -24,6 +24,7 @@
   "no-changes": "Нет изменений для сохранения.",
   "no-relations": "Нет связей.",
   "object": "Объект",
+  "missing-dependencies": "У записи отсутствует обязательная связь.",
   "object-unavailable": "Объект недоступен.",
   "open-list": "Открыть список",
   "outgoing": "Исходящие",

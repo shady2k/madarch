@@ -1,5 +1,7 @@
 import {
+  parseIdPrefixes,
   parseNavigation,
+  type IdPrefixMap,
   type RawWorkspaceRecord,
   type WorkspaceDiskState,
   type WorkspaceNavigation,
@@ -26,6 +28,7 @@ export interface WorkspaceRecord {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly navigation?: WorkspaceNavigation;
+  readonly idPrefixes?: IdPrefixMap;
   readonly compositionVersion?: 1;
   readonly disabledPlugins?: readonly string[];
 }
@@ -38,6 +41,7 @@ export interface CreateWorkspaceInput {
   readonly translationLanguages?: readonly string[];
   readonly timeZone?: string;
   readonly navigation?: WorkspaceNavigation;
+  readonly idPrefixes?: IdPrefixMap;
   readonly plugins?: readonly string[];
 }
 
@@ -53,6 +57,7 @@ export interface UpdateSettingsInput {
   readonly translationLanguages?: readonly string[];
   readonly timeZone?: string;
   readonly navigation?: WorkspaceNavigation;
+  readonly idPrefixes?: IdPrefixMap;
 }
 
 export interface WorkspaceStore {
@@ -84,6 +89,9 @@ function frozenOptOuts(ids: readonly string[] | undefined) {
   return { disabledPlugins: Object.freeze([...ids]) };
 }
 
+function frozenIdPrefixes(idPrefixes: RawWorkspaceRecord["idPrefixes"]) {
+  return idPrefixes === undefined ? {} : { idPrefixes: parseIdPrefixes(idPrefixes) };
+}
 function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
   if (!Array.isArray(r.plugins) || !r.plugins.every((p) => typeof p === "string")) {
     throw new Error("Invalid workspace plugins");
@@ -106,6 +114,7 @@ function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
     plugins: Object.freeze([...r.plugins]),
     ...frozenOptOuts(r.disabledPlugins),
     ...(r.navigation !== undefined ? { navigation: parseNavigation(r.navigation) } : {}),
+    ...frozenIdPrefixes(r.idPrefixes),
   });
 }
 
