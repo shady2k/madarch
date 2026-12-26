@@ -49,7 +49,7 @@ interface GraphEventQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
-  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
   readonly outcome?: "success" | "error" | "in-progress" | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
@@ -57,6 +57,7 @@ interface GraphEventQuery {
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
 interface GraphEventEntry {
@@ -77,6 +78,8 @@ interface GraphEventRecord extends GraphEventEntry {
 interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
   readonly cursor?: string;
+  readonly snapshot?: string;
+  readonly total?: number;
 }
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */

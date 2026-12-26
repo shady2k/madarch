@@ -26,9 +26,12 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
+  readonly mobileHeaderColumns?: ReadonlySet<string>;
+  readonly mobileFooterColumns?: ReadonlySet<string>;
   readonly statusIcons: boolean;
   readonly showStatusLabels: boolean;
   readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
+  readonly columnWidths?: Readonly<Record<string, string>>;
   readonly titleField?: string;
 }
 
@@ -97,14 +100,24 @@ function parseVariants(raw: unknown): Readonly<Record<string, UiBadgeVariant>> {
   return Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
 }
 
+function parseWidths(raw: unknown): Readonly<Record<string, string>> {
+  const map = record(raw);
+  if (!map) return {};
+  const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return entries.length ? Object.fromEntries(entries) : {};
+}
+
 function parsePresentation(props: Readonly<Record<string, unknown>>): TablePresentation {
   const titleField = optStr(props.titleField);
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
     mobileColumns: parseStringSet(props.mobileColumns),
+    mobileHeaderColumns: parseStringSet(props.mobileHeaderColumns),
+    mobileFooterColumns: parseStringSet(props.mobileFooterColumns),
     statusIcons: props.statusIcons === true,
     showStatusLabels: props.showStatusLabels === true,
     statusVariants: parseVariants(props.statusVariants),
+    columnWidths: parseWidths(props.columnWidths),
     ...(titleField ? { titleField } : {}),
   };
 }

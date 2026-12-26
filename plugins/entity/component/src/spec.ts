@@ -39,6 +39,17 @@ export const COMPONENT_SERVICE_KEY = {
   target: "service",
 } as const;
 export const COMPONENT_TYPE_RULE = Object.freeze({
+  dag: {
+    root: false,
+    dependencies: [
+      {
+        relationType: COMPONENT_SERVICE_KEY.relationType,
+        role: COMPONENT_SERVICE_KEY.role,
+        targets: [COMPONENT_SERVICE_KEY.target],
+        requiredForFillOnly: false,
+      },
+    ],
+  } as const,
   pluginId: "system.entity.component",
   entityType: "component",
   kind: "c4.component",

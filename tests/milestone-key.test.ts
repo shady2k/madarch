@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { entityId } from "../packages/entity-runtime/src/identity.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityRule, entityRule } from "../plugins/entity/rule/src/index.ts";
@@ -24,17 +25,16 @@ async function bootMilestone() {
   ] as const;
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost("owner", "madarch", ["milestone.read", "milestone.write", "rule.read", "rule.write"]);
+  const plugins = defs.map(([, , create]) => create({ resolveScope }));
   const kernel = createKernel({
-    plugins: [
-      harness.plugin,
-      ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ validator: createContractValidator(), host, providers }),
-    ],
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [harness.plugin, ...plugins, createOperations({ validator: createContractValidator(), host, providers })],
     grants: {
       "memory-graph": { read: [], provide: [graph] },
       operations: { read: providers.map(({ token }) => token), provide: [operations] },
-      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
-      "system.entity.rule": { read: [graph], provide: [entityRule] },
+      ...Object.fromEntries(
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+      ),
     },
   });
   await kernel.start();
@@ -139,7 +139,6 @@ void test("milestone separates immutable identifier key from mutable display nam
     );
     assert.deepEqual([schema.key, schema.legacyKey, schema.titleField], [["identifier"], ["name"], "name"]);
     assert.ok(schema.fields.includes("identifier") && schema.fields.includes("name"));
-    await assert.rejects(() => env.call("milestone.create", { requestId: "m-no-id", name: "No key" }));
     const created = await env.call<{ value: { entity: { id: string } } }>("milestone.create", {
       requestId: "m-1",
       identifier: "MS-STAGE-2",

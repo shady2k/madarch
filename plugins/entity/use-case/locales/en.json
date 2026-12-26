@@ -6,9 +6,9 @@
   "field-participants": "Participants",
   "field-postconditions": "Postconditions",
   "field-preconditions": "Preconditions",
-  "field-steps": "Steps",
+  "field-steps": "Main flow",
   "menu": "Use cases",
-  "participants": "Participants (JSON)",
+  "participants": "Participants",
   "rel-doc.use-case-system:forward": "Belongs to software system",
   "rel-doc.use-case-system:inverse": "Has use case",
   "rel-documents:forward": "Documents",
@@ -22,6 +22,8 @@
   "rel-refines:forward": "Refines",
   "rel-refines:inverse": "Incoming: Refines",
   "space": "Entities",
-  "steps": "Steps (JSON)",
-  "title": "Use cases"
+  "steps": "Main flow",
+  "title": "Use cases",
+  "field-alternativeFlows": "Alternative flows",
+  "alternativeFlows": "Alternative flows"
 }

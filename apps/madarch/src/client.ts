@@ -1,5 +1,10 @@
 import { runCli } from "@madarch/plugin-cli";
-import type { OperationDescriptor } from "@madarch/contract-operations";
+import {
+  PublicOperationError,
+  readOperationErrorCode,
+  readOperationValidationIssues,
+  type OperationDescriptor,
+} from "@madarch/contract-operations";
 import { readProfile, saveProfile, serverOrigin } from "./cli-profile.ts";
 import { runMcpApp } from "./mcp.ts";
 import { resolveServerUrl } from "./start-flow.ts";
@@ -53,18 +58,38 @@ async function connect(explicit?: string, adapter: Adapter = "cli", name?: strin
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");
   const { code, claim } = (await started.json()) as { code: string; claim: string };
   console.error(`Open ${origin}/#settings?section=pairing and approve this pairing code: ${code}`);
-  const end = Date.now() + 5 * 60_000;
-  while (Date.now() < end) {
-    const response = await fetchApi(origin, "/api/pairing/claim", post({ claim }));
-    if (response.ok) {
-      const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
-      await saveProfile({ origin, token, expiresAt }, adapter);
-      return { connected: true, origin, expiresAt };
+  const signal = AbortSignal.timeout(300_000);
+  const decision = await awaitPairing(origin, claim, signal);
+  if (decision === "rejected") throw new Error("Pairing rejected.");
+  if (decision !== "approved") throw new Error("Pairing timed out. Run madarch connect again.");
+  const response = await fetchApi(origin, "/api/pairing/claim", { ...post({ claim }), signal });
+  if (!response.ok) throw new Error("Pairing claim failed");
+  const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
+  await saveProfile({ origin, token, expiresAt }, adapter);
+  return { connected: true, origin, expiresAt };
+}
+
+// The server sends one terminal SSE frame and closes; reconnect once after interruption.
+async function awaitPairing(origin: string, claim: string, signal: AbortSignal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetchApi(origin, "/api/pairing/wait", { ...post({ claim }), signal }).catch(() => undefined);
+    if (!response) continue;
+    if (!response.ok) throw new Error(`Pairing decision unavailable (HTTP ${String(response.status)}).`);
+    try {
+      const frame = await response.text();
+      if (frame) return parsePairingFrame(frame);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (attempt === 1) throw error;
     }
-    if (response.status !== 409) throw new Error("Pairing claim failed");
-    await Bun.sleep(1000);
   }
-  throw new Error("Pairing timed out. Run madarch connect again.");
+  return undefined;
+}
+
+function parsePairingFrame(frame: string) {
+  if (frame === "data: approved\n\n") return "approved";
+  if (frame === "data: rejected\n\n") return "rejected";
+  return undefined;
 }
 
 function client(explicit?: string, adapter: Adapter = "cli") {
@@ -80,7 +105,7 @@ function client(explicit?: string, adapter: Adapter = "cli") {
       );
     if (token) headers.set("authorization", `Bearer ${token}`);
     const res = await fetchApi(origin, path, { ...init, headers });
-    return checked(res);
+    return await checked(res);
   }
   const list = async () =>
     (await (await request("/api/operations?include=descriptors")).json()) as OperationDescriptor[];
@@ -108,8 +133,26 @@ export async function runClient(args: readonly string[]) {
   process.exitCode = result.exitCode;
 }
 
-function checked(res: Response) {
+async function throwResponseError(res: Response): Promise<never> {
+  if (res.status === 422) {
+    const body: unknown = await res.json().catch(() => undefined);
+    const code = readOperationErrorCode(body);
+    const issues = code === "validation" ? readOperationValidationIssues(body) : undefined;
+    if (code) throw new PublicOperationError(code, undefined, issues);
+  }
+  if (res.status !== 404) {
+    const body: unknown = await res.json().catch(() => null);
+    const issues = readOperationValidationIssues(body);
+    if (issues?.length) {
+      const summaries = [...new Set(issues.map((issue) => issue.message))].join("; ");
+      throw Object.assign(new Error(`Invalid input: ${summaries}`), { issues });
+    }
+  }
+  throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
+}
+
+async function checked(res: Response) {
   if (res.status === 401) throw new Error("Connection required. Run madarch connect.");
-  if (!res.ok) throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
+  if (!res.ok) await throwResponseError(res);
   return res;
 }
