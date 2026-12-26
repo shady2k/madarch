@@ -77,6 +77,7 @@ export interface UiSegmentedChoiceOption {
   readonly value: string;
   readonly label: string;
   readonly disabled?: boolean;
+  readonly dot?: boolean;
   readonly testId?: string;
 }
 

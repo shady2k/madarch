@@ -18,9 +18,7 @@ const viaLabels = {
   "automation:schedule": () => t("via-automation:schedule"),
 } satisfies Record<Via, () => string>;
 export const viaLabel = (value: string): string =>
-  Object.hasOwn(viaLabels, value)
-    ? viaLabels[value as keyof typeof viaLabels]()
-    : missingLabel("page.logs", `via-${value}`);
+  Object.hasOwn(viaLabels, value) ? viaLabels[value as keyof typeof viaLabels]() : t("via-unknown");
 
 export const actorKindLabel = (value: string): string => {
   const key = `actor-kind-${value}`;

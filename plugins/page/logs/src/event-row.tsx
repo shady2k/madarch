@@ -55,6 +55,7 @@ const badgeVariant = (topic: string): UiBadgeVariant => {
 const ERROR_OUTCOMES = new Set(["failed", "denied", "rolled_back", "error"]);
 const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   local: () => t("actor-local"),
+  translation: () => t("actor-translation"),
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);
@@ -144,18 +145,25 @@ export function resultTone(): Record<string, string> {
     [t("result-revoked"), "attention"],
     [t("result-created"), "code"],
     [t("result-write"), "code"],
-    [t("result-updated"), "proc"],
+    [t("result-updated"), "arch"],
     [t("result-started"), "proc"],
+    [t("mode-read"), "neutral"],
   ]);
+}
+function namedActor(actor: NonNullable<NonNullable<EventItem["audit"]>["actor"]>) {
+  if (actor.name && actor.name !== actor.kind && actor.name !== actor.id) {
+    return recordTitle("page.logs", actor.name, actor.id);
+  }
+  return actorKindLabel(actor.kind);
+}
+function systemActor(id: string) {
+  return Object.hasOwn(SYSTEM_ACTORS, id) ? SYSTEM_ACTORS[id]?.() : undefined;
 }
 function eventActor(item: EventItem) {
   const actor = item.audit?.actor;
   if (!actor) return actorLabel(item.actor);
   if (actor.id === "local") return t("actor-local-owner");
-  const kind = actorKindLabel(actor.kind);
-  return actor.name && actor.name !== actor.kind && actor.name !== actor.id
-    ? recordTitle("page.logs", actor.name, actor.id)
-    : kind;
+  return systemActor(actor.id) ?? namedActor(actor);
 }
 function formatTime(iso: string) {
   const ms = Date.parse(iso);
@@ -166,7 +174,9 @@ function formatTime(iso: string) {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
-      }).format(ms)
+      })
+        .format(ms)
+        .replace(/\./g, "")
     : iso;
 }
 function explicitOutcome(item: EventItem) {
@@ -181,8 +191,17 @@ const TOPIC_RESULTS: Readonly<Record<string, () => string>> = {
   queued: () => t("result-started"),
   started: () => t("result-started"),
 };
+function receiptResult(item: EventItem): string | undefined {
+  if (item.topic !== "operation.receipt") return undefined;
+  const raw = explicitOutcome(item);
+  if (!raw) return undefined;
+  if (!SUCCESS_OUTCOMES.has(raw)) return outcomeLabel(raw);
+  return record(item.payload)?.mode === "read" ? t("mode-read") : t("result-write");
+}
 function eventResult(item: EventItem) {
   if (item.topic.startsWith("auth.")) return t("result-unauthorized");
+  const receipt = receiptResult(item);
+  if (receipt) return receipt;
   const raw = explicitOutcome(item);
   if (raw) return outcomeLabel(raw);
   if (item.topic === "fill.chunk.completed") return t("result-started");
@@ -213,13 +232,19 @@ function eventOrigin(item: EventItem) {
   };
 }
 function durationLabel(ms: unknown) {
-  return typeof ms === "number" && Number.isFinite(ms) && ms >= 0
-    ? new Intl.NumberFormat(localization()?.language(), {
-        style: "unit",
-        unit: "millisecond",
-        maximumFractionDigits: 2,
-      }).format(ms)
-    : t("not-measured");
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return t("not-measured");
+  const lang = localization()?.language();
+  if (ms < 1000)
+    return new Intl.NumberFormat(lang, {
+      style: "unit",
+      unit: "millisecond",
+      maximumFractionDigits: 0,
+    }).format(ms);
+  return new Intl.NumberFormat(lang, {
+    style: "unit",
+    unit: "second",
+    maximumFractionDigits: 1,
+  }).format(ms / 1000);
 }
 function operationTiming(item: EventItem) {
   const payload = item.topic === "operation.receipt" ? record(item.payload) : undefined;

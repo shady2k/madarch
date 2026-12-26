@@ -236,11 +236,11 @@ async function assertRussianFeed() {
   assert.ok(attention.some((text) => /Ошибка/i.test(text)));
   assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
   assert.ok(ru.textContent.includes("Операция"));
-  assert.ok(ru.textContent.includes("Запуск автоматизации"));
+  assert.ok(ru.textContent.includes("Автоматизация"));
   assert.ok(ru.textContent.includes("Локально"));
   assert.doesNotMatch(ru.textContent, /translation\.run \(committed\)/);
   assert.doesNotMatch(ru.textContent, /Запуск перевода \(выполнено\)/);
-  assert.match(ru.textContent, /Ручной запуск автоматизации/);
+  assert.match(ru.textContent, /вручную/);
   assert.doesNotMatch(ru.textContent, /operation\.receipt|automation:manual/);
   assert.doesNotMatch(ru.textContent, /automation\.run/);
   await clickByText(ru, /^Ошибки$/);
@@ -258,7 +258,7 @@ async function assertEnglishFeed() {
   assert.match(en.textContent, /Run translation.*failed/is);
   assert.match(en.textContent, /Run fill.*denied/is);
   assert.ok(en.textContent.includes("Operation"));
-  assert.ok(en.textContent.includes("Automation run"));
+  assert.ok(en.textContent.includes("Automation"));
   assert.ok(en.textContent.includes("Local"));
   assert.doesNotMatch(en.textContent, /Run translation \(committed\)/);
 }

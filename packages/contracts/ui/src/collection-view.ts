@@ -110,6 +110,8 @@ export interface UiCollectionViewProps {
   readonly viewActions?: unknown;
   readonly showSingleView?: boolean;
   readonly hideChrome?: boolean;
+  /** Hide the view-description line under the view tabs. */
+  readonly hideViewDescription?: boolean;
   /** Built-in live stream mode: `none` renders no controls, `live`/`paused` render the toggle. */
   readonly liveStream?: "none" | "live" | "paused";
   readonly "live-stream"?: "none" | "live" | "paused";

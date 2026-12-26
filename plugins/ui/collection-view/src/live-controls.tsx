@@ -47,7 +47,7 @@ export function LiveStreamToggle({
         label={label}
         testId="live-stream"
         options={[
-          { value: "live", label: liveLabel, testId: "live-stream-live" },
+          { value: "live", label: liveLabel, dot: true, testId: "live-stream-live" },
           { value: "paused", label: pausedLabel, testId: "live-stream-paused" },
         ]}
         onChange={(next) => {

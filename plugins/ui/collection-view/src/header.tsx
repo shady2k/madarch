@@ -115,7 +115,7 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const onAbout = () => {
     p.raw.onIntent({ kind: "about" });
   };
-  const description = viewDescription(p);
+  const description = p.raw.hideViewDescription === true ? undefined : viewDescription(p);
   return (
     <>
       <ViewSelector

@@ -35,7 +35,8 @@ function context(): UiComponentContext {
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
     component: (id) => {
-      const component = id === "ui.button" ? ButtonComponent : id === "ui.segmented-choice" ? SegmentedChoiceComponent : undefined;
+      const component =
+        id === "ui.button" ? ButtonComponent : id === "ui.segmented-choice" ? SegmentedChoiceComponent : undefined;
       if (!component) return (() => null) as never;
       return ((props: Record<string, unknown>) =>
         createElement(component as never, {
@@ -95,6 +96,13 @@ test("live toggle renders labels, reflects mode and reports only real changes", 
     live.click();
   });
   assert.deepEqual(changes, ["live"]);
+});
+
+test("live segment shows the success dot only while live is active", () => {
+  const live = mount({ ...base(), liveStream: "live" });
+  assert.ok(live.querySelector('[data-testid="live-stream-dot"]'));
+  const paused = mount({ ...base(), liveStream: "paused" });
+  assert.equal(paused.querySelector('[data-testid="live-stream-dot"]'), null);
 });
 
 test("buffer bar renders count, custom message and flushes through the callback", () => {

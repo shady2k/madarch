@@ -81,7 +81,6 @@ function eventControls(item?: FeedItem) {
   if (!item) return undefined;
   return {
     testId: "event-row",
-    ...(item.tag && !item.tag.startsWith("[") && { subtitle: item.tag }),
     href: item.runHref ?? hashHref("events", item.eventId),
   };
 }
@@ -123,6 +122,7 @@ function eventChromeProps(
     active: { entityKind: "events-category", id: category },
     allowed: ["load-more", "select-view", "search", "preview", "about"],
     searchPlaceholder: t("search-placeholder"),
+    hideViewDescription: true,
     filterPanel: <EventFiltersPanel ctx={ctx} catalog={catalog ?? {}} feed={{ ...feed, filters }} />,
   };
 }
@@ -147,7 +147,7 @@ function eventIntent(input: {
 function eventPresentation(): Partial<UiCollectionViewProps> {
   return {
     mobileColumns: ["time", "result", "author", "via", "duration"],
-    columnWidths: { time: "9.5rem", result: "8.5rem", author: "10rem", via: "7.5rem", duration: "7.5rem" },
+    columnWidths: { time: "9.5rem", result: "8rem", author: "11.5rem", via: "7.5rem", duration: "6rem" },
     badgeColumns: ["result"],
     statusIcons: false,
     showStatusLabels: true,
@@ -211,6 +211,7 @@ function EventsHeader({ ctx, count }: { readonly ctx: UiComponentContext; readon
   const Header = ctx.component<UiPageHeaderProps>("ui.page-header");
   return (
     <Header
+      className="!mb-0"
       title={t("events-title")}
       titleControl={
         <Badge variant="neutral" data-testid="events-count">
@@ -221,7 +222,15 @@ function EventsHeader({ ctx, count }: { readonly ctx: UiComponentContext; readon
   );
 }
 
-function EventsAbout({ ctx, open, onOpenChange }: { readonly ctx: UiComponentContext; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+function EventsAbout({
+  ctx,
+  open,
+  onOpenChange,
+}: {
+  readonly ctx: UiComponentContext;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
   const Dialog = ctx.component<UiDialogProps>("ui.dialog");
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t("events-title")} closeLabel={t("close-dialog")}>
