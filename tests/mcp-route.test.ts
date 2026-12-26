@@ -57,6 +57,7 @@ const schema = { type: "object", additionalProperties: false } as const;
 const spec = (name: string, mode: "read" | "write", permission: string, handler?: OperationSpec["handler"]) => ({
   name,
   description: name,
+  entityKind: `test.${name.slice(0, name.indexOf("."))}`,
   mode,
   permission,
   inputSchema: schema,

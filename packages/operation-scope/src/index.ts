@@ -62,18 +62,20 @@ const A = Object.fromEntries(
     .map((x) => x.split("=") as [string, string]),
 );
 const opActs = (op: string) => A[op]?.split(",");
-const TYPES =
-  /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)$/;
-const okOp = (acts: readonly string[] | undefined, t: string, r: CR): boolean =>
+const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean =>
   acts !== undefined &&
   acts.every((a) => r.actions.includes(a)) &&
-  (t === "graph" ? acts.every((a) => a === "read") : TYPES.test(t) && (r.types.includes("*") || r.types.includes(t)));
+  (t === "graph"
+    ? acts.every((a) => a === "read")
+    : typeof descriptor.entityKind === "string" &&
+      descriptor.entityKind.length > 0 &&
+      (r.types.includes("*") || r.types.includes(t)));
 export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
   const m = scope === "workspace" ? /^([a-z][a-z0-9-]*)\.(.+)$/.exec(descriptor.name) : null;
   if (!m) return false;
   const [, t, op] = m;
   if (!t || !op || !r || !r.actions.length || !r.types.length) return false;
-  return okOp(opActs(op), t, r);
+  return okOp(opActs(op), t, descriptor, r);
 };
 const grants = (g: ClientGrant | null | undefined) => {
   if (!g || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);

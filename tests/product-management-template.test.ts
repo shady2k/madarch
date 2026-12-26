@@ -134,6 +134,66 @@ void test("product-management template creates clean workspace with all 41 produ
     await rt.kernel.stop();
   }
 });
+function pairingTypes(ops: Operations): readonly string[] {
+  return [
+    ...new Set(
+      (ops.describeAll?.() ?? []).flatMap(({ name, entityKind }) => {
+        const prefix = name.split(".")[0];
+        return entityKind && prefix ? [prefix] : [];
+      }),
+    ),
+  ];
+}
+function pairedClient(ops: Operations, types: readonly string[]): Operations {
+  const client = ops.forClient?.({
+    principalId: "pm-owner",
+    grantId: "grant-1",
+    workspaceId: "pm-space-1",
+    revision: "1",
+    actions: ["read", "create"],
+    types,
+    live: () => true,
+  });
+  if (!client) throw new Error("missing forClient");
+  return client;
+}
+function keyEdgeOwners(ops: Operations): readonly string[] {
+  const descriptors = ops.describeAll?.() ?? [];
+  return [...new Set(descriptors.flatMap(({ collection }) => collection?.requiredOwner ?? []))];
+}
+async function verifyPairedKeyEdgeFlow(ops: Operations) {
+  const types = pairingTypes(ops);
+  assert.ok(types.includes("use-case") && types.includes("software-system"));
+  const client = pairedClient(ops, types);
+  const owners = keyEdgeOwners(ops);
+  assert.ok(owners.includes("software-system"));
+  for (const target of owners)
+    assert.ok(client.list().includes(`${target}.list`), `missing keyEdge owner operation ${target}.list`);
+  const system = (await client.invoke("software-system.create", { requestId: "system-1", name: "Booking" })) as {
+    outcome: string;
+    value: { entity: { id: string } };
+  };
+  assert.equal(system.outcome, "committed");
+  const useCase = (await client.invoke("use-case.create", {
+    requestId: "usecase-1",
+    identifier: "UC-1",
+    name: "Book a flight",
+    goal: "Reserve a seat",
+    participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+    ownerId: system.value.entity.id,
+  })) as { outcome: string; value: { entity: { id: string } } };
+  assert.equal(useCase.outcome, "committed");
+}
+void test("paired client gets every active entity type and required keyEdge owner operations", async () => {
+  const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
+  await rt.kernel.start();
+  try {
+    await rt.kernel.use(operations, verifyPairedKeyEdgeFlow);
+  } finally {
+    await rt.kernel.stop();
+  }
+});
+
 async function seedUserSession(storage: ReturnType<typeof createMemoryGraphStorage>) {
   let tick = "2026-12-20T01:00:00.000Z";
   const rt = createProductManagementRuntime(storage, PRODUCT_MANAGEMENT_PRESET.permissions, () => tick);

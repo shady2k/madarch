@@ -13,14 +13,38 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 type Binding = { readonly token: ServiceToken<OperationProvider>; readonly owner: string; readonly prefix: string };
 const noop: OperationSpec["handler"] = () => Promise.resolve("ok");
 const schema = { type: "object", additionalProperties: false } as const;
-const DEFAULT_PERMS = ["task.read", "task.write", "adr.read", "adr.write", "graph.read"];
+const DEFAULT_PERMS = [
+  "task.read",
+  "task.write",
+  "adr.read",
+  "adr.write",
+  "software-system.read",
+  "software-system.write",
+  "template.read",
+  "graph.read",
+];
 function makeHost(p = DEFAULT_PERMS, subjects: Record<string, readonly string[]> = { cli: p }) {
   const signal = new AbortController().signal;
   const base = { principal: { id: "alice" }, workspaceId: "ws-a", revision: "1", permissions: p, opaque: {}, signal };
   return { host: { current: () => base, subscribe: () => () => {}, permissionsFor: (id: string) => subjects[id] } };
 }
-function op(name: string, mode: "read" | "write", permission: string, handler = noop): OperationSpec {
-  return { name, description: name, permission, inputSchema: schema, optionalInput: true, mode, handler };
+function op(
+  name: string,
+  mode: "read" | "write",
+  permission: string,
+  handler = noop,
+  entityKind?: string,
+): OperationSpec {
+  return {
+    name,
+    description: name,
+    permission,
+    ...(entityKind ? { entityKind } : {}),
+    inputSchema: schema,
+    optionalInput: true,
+    mode,
+    handler,
+  };
 }
 function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string, s: OperationSpec[]): Plugin {
   return {
@@ -30,20 +54,29 @@ function providerPlugin(t: ServiceToken<OperationProvider>, o: string, p: string
 }
 const taskToken: ServiceToken<OperationProvider> = { name: "task.ops", version: "1.0.0" };
 const adrToken: ServiceToken<OperationProvider> = { name: "adr.ops", version: "1.0.0" };
+const softwareSystemToken: ServiceToken<OperationProvider> = { name: "software-system.ops", version: "1.0.0" };
+const templateToken: ServiceToken<OperationProvider> = { name: "template.ops", version: "1.0.0" };
 const graphToken: ServiceToken<OperationProvider> = { name: "graph.ops", version: "1.0.0" };
+const typeOf = (n: string) => n.slice(0, n.indexOf("."));
+const nested =
+  (n: string): OperationSpec["handler"] =>
+  (_i, c) =>
+    c.invoke ? c.invoke(n, {}) : Promise.reject(new Error("missing invoke"));
+const entityKindOf = (n: string) => {
+  const type = typeOf(n);
+  return type === "graph" || type === "template" ? undefined : `test.${type}`;
+};
+const read = (n: string, sub?: string) =>
+  op(n, "read", `${typeOf(n)}.read`, sub ? nested(sub) : noop, entityKindOf(n));
+const write = (n: string) => op(n, "write", `${typeOf(n)}.write`, noop, entityKindOf(n));
 function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
   const bindings: Binding[] = [
     { token: taskToken, owner: "task-owner", prefix: "task" },
     { token: adrToken, owner: "adr-owner", prefix: "adr" },
+    { token: softwareSystemToken, owner: "software-system-owner", prefix: "software-system" },
+    { token: templateToken, owner: "template-owner", prefix: "template" },
     { token: graphToken, owner: "graph-owner", prefix: "graph" },
   ];
-  const nested =
-    (n: string): OperationSpec["handler"] =>
-    (_i, c) =>
-      c.invoke ? c.invoke(n, {}) : Promise.reject(new Error("missing invoke"));
-  const typeOf = (n: string) => n.slice(0, n.indexOf("."));
-  const read = (n: string, sub?: string) => op(n, "read", `${typeOf(n)}.read`, sub ? nested(sub) : noop);
-  const write = (n: string) => op(n, "write", `${typeOf(n)}.write`);
   const w = (x: string) => write(`task.${x}`);
   const task = [read("task.list"), read("task.get", "task.list"), read("task.relation.list", "adr.list")];
   task.push(...["create", "upsert", "update", "delete", "relation.link", "relation.unlink"].map(w));
@@ -51,6 +84,11 @@ function makeKernel(host: ReturnType<typeof makeHost>["host"], strict = false) {
   const plugins = [
     providerPlugin(taskToken, "task-owner", "task", task),
     providerPlugin(adrToken, "adr-owner", "adr", [read("adr.list"), write("adr.create")]),
+    providerPlugin(softwareSystemToken, "software-system-owner", "software-system", [
+      read("software-system.list"),
+      write("software-system.create"),
+    ]),
+    providerPlugin(templateToken, "template-owner", "template", [read("template.describe")]),
     providerPlugin(graphToken, "graph-owner", "graph", graph),
   ];
   const grants: Record<string, { read?: Plugin["manifest"]["provides"]; provide?: Plugin["manifest"]["provides"] }> = {
@@ -113,6 +151,22 @@ void test("client grant actions and types restrict visibility and invocation", a
   });
   await kernel.stop();
 });
+void test("client grant allows registered entity operations without exposing non-entity operations", async () => {
+  const kernel = makeKernel(makeHost().host);
+  await kernel.start();
+  await kernel.use(operations, async (ops) => {
+    const entity = clientFor(ops, grant({ types: ["software-system"], actions: ["read", "create"] }));
+    assert.ok(entity.list().includes("software-system.list"));
+    assert.ok(entity.list().includes("software-system.create"));
+    assert.ok(!entity.list().includes("template.describe"));
+    assert.equal(await entity.invoke("software-system.create", {}), "ok");
+    const wildcard = clientFor(ops, grant({ types: ["*"], actions: ["read"] }));
+    assert.ok(wildcard.list().includes("software-system.list"));
+    assert.ok(!wildcard.list().includes("template.describe"));
+  });
+  await kernel.stop();
+});
+
 void test("client grant write actions map to upsert, update, delete, and types", async () => {
   const kernel = makeKernel(makeHost().host);
   await kernel.start();
