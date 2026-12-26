@@ -5,6 +5,7 @@ import type {
   UiPluginSwitchState,
 } from "../../../packages/contracts/ui/src/index.ts";
 import { createComponentLookup } from "../../../plugins/interface/web/src/react-registry.tsx";
+import Badge from "../../../plugins/ui/badge/src/browser.tsx";
 import Button from "../../../plugins/ui/button/src/browser.tsx";
 import Card from "../../../plugins/ui/card/src/browser.tsx";
 import Icon from "../../../plugins/ui/icon/src/browser.tsx";
@@ -13,6 +14,7 @@ import PluginSwitch from "../../../plugins/ui/plugin-switch/src/browser.tsx";
 
 const lookup = createComponentLookup(
   new Map([
+    ["ui.badge", { render: Badge, framework: "react" }],
     ["ui.button", { render: Button, framework: "react" }],
     ["ui.card", { render: Card, framework: "react" }],
     ["ui.icon", { render: Icon, framework: "react" }],

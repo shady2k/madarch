@@ -73,9 +73,14 @@ function dependencyContext(seen: UiDependencyNode[][]): UiComponentContext {
   return {
     ...directoryContext,
     hasReactComponent: (id) => id === "ui.dependency-view",
-    component: ((id: string) => (props: Record<string, unknown>) => {
-      if (id === "ui.dependency-view") seen.push(props.nodes as UiDependencyNode[]);
-      return null;
+    component: ((id: string) => {
+      if (id === "ui.dependency-view") {
+        return (props: Record<string, unknown>) => {
+          seen.push(props.nodes as UiDependencyNode[]);
+          return null;
+        };
+      }
+      return directoryContext.component(id);
     }) as UiComponentContext["component"],
   };
 }
@@ -87,7 +92,11 @@ function switchProps(props: Partial<UiPluginSwitchProps>): UiPluginSwitchProps {
 function renderPlan(root: ReturnType<typeof createRoot>, context: UiComponentContext, props: UiPluginSwitchProps) {
   const details = readState(props);
   act(() => {
-    root.render(<Details id="plan" context={context} label={props.label} state={props.state} details={details} />);
+    root.render(
+      <UiRuntimeContext.Provider value={context}>
+        <Details id="plan" context={context} label={props.label} state={props.state} details={details} />
+      </UiRuntimeContext.Provider>,
+    );
   });
 }
 
@@ -144,6 +153,9 @@ test("required plugins and blocking dependents cannot be changed; other dependen
     expect(host.textContent).toContain("Required by the workspace");
     expect(findButton(host, "Blocked plugin").disabled).toBe(true);
     expect(host.textContent).toContain("Cannot disable while these plugins are active");
+    const blockedBadges = host.querySelectorAll('.ui-plugin-switch-panel[data-variant="blocked"] .ui-badge');
+    expect(blockedBadges).toHaveLength(2);
+    expect([...blockedBadges].every((badge) => badge.getAttribute("data-wrap") === "true")).toBe(true);
     expect(host.textContent).toContain("These dependencies will also be enabled");
     expect(host.textContent).toContain("Disabling affects these active plugins");
     act(() => {

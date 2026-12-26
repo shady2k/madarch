@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { messages } from "@madarch/contract-i18n";
 import type {
+  UiBadgeProps,
   UiComponentContext,
   UiDependencyNode,
   UiDependencyViewProps,
@@ -25,24 +26,41 @@ function PanelIcon({
   return <Icon name="lock" size={16} className={className} />;
 }
 
-function DependencyChip({ plugin }: { readonly plugin: UiPluginDependency }): ReactElement {
+function DependencyChip({
+  context,
+  plugin,
+}: {
+  readonly context: UiComponentContext;
+  readonly plugin: UiPluginDependency;
+}): ReactElement {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   const contracts = plugin.contracts?.length
     ? t("missing-contracts", { contracts: plugin.contracts.join(", ") })
     : undefined;
   return (
-    <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1 rounded-[var(--radius-pill)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-2 py-0.5 text-small text-ink">
+    <Badge
+      variant="outline"
+      wrap
+      className="max-w-full flex-wrap items-center gap-x-1 !bg-[var(--surface-card)] !px-2 !text-ink"
+    >
       <span className="min-w-0 [overflow-wrap:anywhere]">{plugin.label}</span>
       {contracts ? <span className="text-meta text-muted [overflow-wrap:anywhere]">{contracts}</span> : null}
-    </span>
+    </Badge>
   );
 }
 
-function DependencyChips({ plugins }: { readonly plugins: readonly UiPluginDependency[] }): ReactElement | null {
-  if (plugins.length === 0) return null;
+function DependencyChips({
+  context,
+  plugins,
+}: {
+  readonly context?: UiComponentContext | undefined;
+  readonly plugins: readonly UiPluginDependency[];
+}): ReactElement | null {
+  if (!context || plugins.length === 0) return null;
   return (
     <div className="flex min-w-0 flex-wrap gap-1.5">
       {plugins.map((plugin) => (
-        <DependencyChip key={plugin.id} plugin={plugin} />
+        <DependencyChip key={plugin.id} context={context} plugin={plugin} />
       ))}
     </div>
   );
@@ -138,7 +156,7 @@ function DependencyDetails({
   return (
     <div className="grid min-w-0 gap-1.5">
       <span className="min-w-0 text-small font-medium text-ink [overflow-wrap:anywhere]">{message}</span>
-      <DependencyChips plugins={plugins} />
+      <DependencyChips context={context} plugins={plugins} />
       {kind === "required" ? <RequiredPlan context={context} label={label} details={details} /> : null}
     </div>
   );
@@ -157,7 +175,7 @@ function BlockedDetails({
         <PanelIcon context={context} className="mt-0.5 shrink-0 text-[var(--facet-key)]" />
         <span className="min-w-0 text-small font-medium text-ink [overflow-wrap:anywhere]">{t("disable-blocked")}</span>
       </div>
-      <DependencyChips plugins={details.activeDependents} />
+      <DependencyChips context={context} plugins={details.activeDependents} />
       <span className="text-small text-secondary [overflow-wrap:anywhere]">{t("disable-blocked-hint")}</span>
     </div>
   );

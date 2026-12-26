@@ -60,6 +60,10 @@ type RowGeometry = {
   actionRight: number;
   lockIcon: boolean;
   hint: boolean;
+  badgeCount: number;
+  badgesWrapped: boolean;
+  badgesInsidePanel: boolean;
+  badgeTokens: boolean;
 };
 
 const geometryExpr = `(row) => {
@@ -97,6 +101,29 @@ const geometryExpr = `(row) => {
   const buttonBoxes = buttons.map((button) => button.box);
   const action = panel.querySelector('.ui-plugin-switch-actions');
   const actionRect = action ? action.getBoundingClientRect() : null;
+  const panelBox = box(panel);
+  const badges = [...panel.querySelectorAll('.ui-badge')];
+  const badgeBoxes = badges.map((badge) => box(badge));
+  const probe = document.createElement('span');
+  probe.style.cssText = 'color: var(--text); background-color: var(--surface-card); border-color: var(--border-strong)';
+  panel.append(probe);
+  const probeStyle = getComputedStyle(probe);
+  const badgeTokens =
+    badges.length > 0 &&
+    badges.every((badge) => {
+      const style = getComputedStyle(badge);
+      return (
+        style.backgroundColor === probeStyle.backgroundColor &&
+        style.color === probeStyle.color &&
+        style.borderTopColor === probeStyle.borderTopColor
+      );
+    });
+  probe.remove();
+  const inside = (inner, outer) =>
+    inner.left >= outer.left - 1 &&
+    inner.right <= outer.right + 1 &&
+    inner.top >= outer.top - 1 &&
+    inner.bottom <= outer.bottom + 1;
   return {
     rootDisplay: getComputedStyle(root).display,
     toggleColumn: getComputedStyle(toggle).gridColumnStart,
@@ -112,6 +139,10 @@ const geometryExpr = `(row) => {
     actionRight: actionRect ? actionRect.right : 0,
     lockIcon: Boolean(panel.querySelector('[data-icon="lock"]')),
     hint: (panel.textContent ?? '').includes('Disable the dependent plugins first.'),
+    badgeCount: badges.length,
+    badgesWrapped: badges.length > 0 && badges.every((badge) => badge.getAttribute('data-wrap') === 'true'),
+    badgesInsidePanel: badgeBoxes.every((badgeBox) => inside(badgeBox, panelBox)),
+    badgeTokens,
   };
 }`;
 
@@ -146,6 +177,14 @@ function assertBlockedGeometry(width: number, geometry: RowGeometry): void {
   assert.equal(geometry.panelVariant, "blocked");
   assert.equal(geometry.lockIcon, true, `${String(width)}px: blocked panel lock icon`);
   assert.equal(geometry.hint, true, `${String(width)}px: blocked panel hint`);
+  assert.ok(geometry.badgeCount >= 2, `${String(width)}px: blocked dependency chips use ui.badge`);
+  assert.equal(geometry.badgesWrapped, true, `${String(width)}px: dependency badges wrap`);
+  assert.equal(geometry.badgesInsidePanel, true, `${String(width)}px: dependency badges stay inside panel`);
+  assert.equal(
+    geometry.badgeTokens,
+    true,
+    `${String(width)}px: dependency badges use card, ink and strong border tokens`,
+  );
 }
 
 function assertConfirmationGeometry(width: number, geometry: RowGeometry): void {
@@ -180,6 +219,10 @@ async function verifyBlockedDetails(page: Awaited<ReturnType<typeof launchCdpPag
   const warning = await readRowGeometry(page, "Warning plugin");
   assertTrailingColumn(width, warning, "3");
   assert.equal(warning.panelVariant, "confirmation");
+  assert.ok(warning.badgeCount >= 2, `${String(width)}px: warning chips use ui.badge`);
+  assert.equal(warning.badgesWrapped, true, `${String(width)}px: warning badges wrap`);
+  assert.equal(warning.badgesInsidePanel, true, `${String(width)}px: warning badges stay inside panel`);
+  assert.equal(warning.badgeTokens, true, `${String(width)}px: warning badges use card, ink and strong border tokens`);
   await page.evalJs(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click()`);
 }
 
