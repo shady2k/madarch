@@ -71,14 +71,14 @@ async function verifyFields(
     `document.documentElement?.lang === ${JSON.stringify(lang)} && Boolean(document.querySelector(".ui-object-page h1"))`,
   );
   await page.waitFor(
-    `Array.from(document.querySelectorAll(".ui-object-page dt"), e => e.textContent).includes(${JSON.stringify(labels[0])})`,
+    `Array.from(document.querySelectorAll(".ui-object-page dt"), e => (e.querySelector(".field-heading-label") ?? e).textContent.trim()).includes(${JSON.stringify(labels[0])})`,
   );
   const actualPrimary = await page.evalJs<string[]>(
-    `Array.from(document.querySelectorAll('.ui-object-page dt'), e => e.closest('[data-region="technical-properties"]') ? null : e.textContent.trim()).filter(Boolean)`,
+    `Array.from(document.querySelectorAll('.ui-object-page dt'), e => e.closest('[data-region="technical-properties"]') ? null : (e.querySelector(".field-heading-label") ?? e).textContent.trim()).filter(Boolean)`,
   );
   for (const label of labels) assert.ok(actualPrimary.includes(label), `${lang}: missing primary ${label}`);
   const actualTechnical = await page.evalJs<string[]>(
-    `Array.from(document.querySelectorAll('.ui-object-page [data-region="technical-properties"] dt'), e => e.textContent.trim())`,
+    `Array.from(document.querySelectorAll('.ui-object-page [data-region="technical-properties"] dt'), e => (e.querySelector(".field-heading-label") ?? e).textContent.trim())`,
   );
   for (const label of expectedTechnical) {
     assert.ok(actualTechnical.includes(label), `${lang}: missing technical ${label}`);
