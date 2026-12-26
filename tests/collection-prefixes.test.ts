@@ -63,6 +63,14 @@ import { createEntityCiWorkflow, entityCiWorkflow } from "../plugins/entity/ci-w
 import { createEntityCiJob, entityCiJob } from "../plugins/entity/ci-job/src/index.ts";
 import { createEntityIncident, entityIncident } from "../plugins/entity/incident/src/index.ts";
 import { createEntityKnownIssue, entityKnownIssue } from "../plugins/entity/known-issue/src/index.ts";
+import { createEntityProduct, entityProduct } from "../plugins/entity/product/src/index.ts";
+import { createEntityGoal, entityGoal } from "../plugins/entity/goal/src/index.ts";
+import { createEntityPersona, entityPersona } from "../plugins/entity/persona/src/index.ts";
+import { createEntityFeature, entityFeature } from "../plugins/entity/feature/src/index.ts";
+import { createEntityOrganization, entityOrganization } from "../plugins/entity/organization/src/index.ts";
+import { createEntityTeam, entityTeam } from "../plugins/entity/team/src/index.ts";
+import { createEntityRole, entityRole } from "../plugins/entity/role/src/index.ts";
+import { createEntityNote, entityNote } from "../plugins/entity/note/src/index.ts";
 
 const cases = [
   ["adr", entityAdr, createEntityAdr],
@@ -114,6 +122,14 @@ const cases = [
   ["ci-job", entityCiJob, createEntityCiJob],
   ["incident", entityIncident, createEntityIncident],
   ["known-issue", entityKnownIssue, createEntityKnownIssue],
+  ["product", entityProduct, createEntityProduct],
+  ["goal", entityGoal, createEntityGoal],
+  ["persona", entityPersona, createEntityPersona],
+  ["feature", entityFeature, createEntityFeature],
+  ["organization", entityOrganization, createEntityOrganization],
+  ["team", entityTeam, createEntityTeam],
+  ["role", entityRole, createEntityRole],
+  ["note", entityNote, createEntityNote],
 ] as const;
 
 const resolveScope = (context: OperationContext) => ({
@@ -127,10 +143,13 @@ const EXPECTED_ID_PREFIXES: Readonly<Record<string, string>> = {
   adr: "ADR",
   defect: "DEF",
   document: "DOC",
+  feature: "FEAT",
   "glossary-term": "GT",
+  goal: "GOAL",
   incident: "INC",
   milestone: "MS",
   "open-question": "OQ",
+  product: "PROD",
   requirement: "FR",
   rule: "RULE",
   task: "TASK",

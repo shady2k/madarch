@@ -22,6 +22,12 @@ const isModuleSpec = (node: ts.Node): boolean => {
 
 const isDomainValue = (val: string, terms: ReadonlySet<string>): boolean => terms.has(val) || DOMAIN_NS.test(val);
 
+const GENERIC_RUNTIME_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
+  "packages/entity-runtime/src/relation-inputs.ts": new Set(["note"]),
+  "packages/entity-runtime/src/relations.ts": new Set(["note"]),
+  "packages/entity-runtime/src/schema.ts": new Set(["role"]),
+};
+
 function checkMemberName(
   node: ts.PropertyAssignment | ts.MethodDeclaration | ts.PropertyDeclaration,
   terms: ReadonlySet<string>,
@@ -96,7 +102,9 @@ export function checkEntityRuntimeBoundary(root: string): Violation[] {
     const sf = parseTs(root, file);
     const bindings = collectBindings(sf);
     const seen = new Set<string>();
+    const allowed = GENERIC_RUNTIME_KEYS[file];
     const report = (node: ts.Node, value: string): void => {
+      if (allowed?.has(value)) return;
       const line = lineOf(sf, node.getStart(sf));
       const key = `${file}:${String(line)}:${value}`;
       if (seen.has(key)) return;

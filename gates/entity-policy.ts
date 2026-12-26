@@ -1,5 +1,5 @@
 const extendedEntities =
-  "SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation StateMachine State Transition StateEvent RuntimeScenario ScenarioStep ExternalSystem Technology AcceptanceCriterion Commit TestCase TestResult Defect Release CiWorkflow CiJob Incident KnownIssue RuleCheck".split(
+  "SoftwareSystem CrosscuttingConcept Domain BoundedContext Contract ApiOperation StateMachine State Transition StateEvent RuntimeScenario ScenarioStep ExternalSystem Technology AcceptanceCriterion Commit TestCase TestResult Defect Release CiWorkflow CiJob Incident KnownIssue RuleCheck Product Goal Persona Feature Organization Team Role Note".split(
     " ",
   );
 const entityDir = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
@@ -140,7 +140,13 @@ const PAGE_SPECS = (ui: string, cob: string, co: string, react: { react: string 
   [
     ["plugins/page/object", "@madarch/plugin-page-object", "createPageObject,pageObjectUi", `${ui},${cob}`, react],
     ["plugins/page/automations", "@madarch/plugin-page-automations", "createAutomationsView,automationsUi", ui, react],
-    ["plugins/page/logs", "@madarch/plugin-page-logs", "createLogs,logsUi", `${ui},packages/contracts/audit,packages/contracts/event-log`, react],
+    [
+      "plugins/page/logs",
+      "@madarch/plugin-page-logs",
+      "createLogs,logsUi",
+      `${ui},packages/contracts/audit,packages/contracts/event-log`,
+      react,
+    ],
     ["plugins/page/sources", "@madarch/plugin-page-sources", "createSources,sourcesUi", `${ui},${co}`, react],
     ["plugins/page/home", "@madarch/plugin-page-home", "createHome,homeUi", ui, react],
   ] as const;

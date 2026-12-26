@@ -47,6 +47,14 @@ import { createEntityCiWorkflow, entityCiWorkflow } from "@madarch/plugin-ci-wor
 import { createEntityCiJob, entityCiJob } from "@madarch/plugin-ci-job";
 import { createEntityIncident, entityIncident } from "@madarch/plugin-incident";
 import { createEntityKnownIssue, entityKnownIssue } from "@madarch/plugin-known-issue";
+import { createEntityProduct, entityProduct } from "@madarch/plugin-product";
+import { createEntityGoal, entityGoal } from "@madarch/plugin-goal";
+import { createEntityPersona, entityPersona } from "@madarch/plugin-persona";
+import { createEntityFeature, entityFeature } from "@madarch/plugin-feature";
+import { createEntityOrganization, entityOrganization } from "@madarch/plugin-organization";
+import { createEntityTeam, entityTeam } from "@madarch/plugin-team";
+import { createEntityRole, entityRole } from "@madarch/plugin-role";
+import { createEntityNote, entityNote } from "@madarch/plugin-note";
 import { codeEntities } from "./code-entities.ts";
 
 const ENTITY_REGISTRY = {
@@ -93,6 +101,14 @@ const ENTITY_REGISTRY = {
   "ci-job": { token: entityCiJob, create: createEntityCiJob },
   incident: { token: entityIncident, create: createEntityIncident },
   "known-issue": { token: entityKnownIssue, create: createEntityKnownIssue },
+  product: { token: entityProduct, create: createEntityProduct },
+  goal: { token: entityGoal, create: createEntityGoal },
+  persona: { token: entityPersona, create: createEntityPersona },
+  feature: { token: entityFeature, create: createEntityFeature },
+  organization: { token: entityOrganization, create: createEntityOrganization },
+  team: { token: entityTeam, create: createEntityTeam },
+  role: { token: entityRole, create: createEntityRole },
+  note: { token: entityNote, create: createEntityNote },
 } as const;
 
 type WiringOptions = Parameters<typeof createEntityTask>[0];
