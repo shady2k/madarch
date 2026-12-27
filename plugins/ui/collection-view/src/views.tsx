@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { localization, recordTitle } from "@madarch/contract-i18n";
+import { declaredValueLabel, localization, recordTitle } from "@madarch/contract-i18n";
 import {
   text,
   type JsonValue,
@@ -25,10 +25,27 @@ const rowRef = (row: Row, data: RowsResult): ObjectRef | undefined => {
 const rowLabel = (row: Row, data: RowsResult, cols: readonly string[]): string =>
   recordTitle("ui.collection-view", text(row[data.titleField ?? cols[0] ?? ""]), row[data.idField ?? "id"]);
 
-function groupRows(rows: readonly Row[], groupField: string): readonly (readonly [string, readonly Row[]])[] {
+function displayGroupValue(
+  context: Pick<UiComponentContext, "operations">,
+  operation: string | undefined,
+  groupField: string,
+  rawValue: string,
+): string {
+  if (!rawValue) return t("ungrouped");
+  const descriptor = operation ? context.operations.find(({ name }) => name === operation) : undefined;
+  if (!descriptor?.collection?.enumFields?.includes(groupField)) return rawValue;
+  return declaredValueLabel(descriptor.owner, descriptor.collection.locales, rawValue);
+}
+
+function groupRows(
+  context: Pick<UiComponentContext, "operations">,
+  operation: string | undefined,
+  rows: readonly Row[],
+  groupField: string,
+): readonly (readonly [string, readonly Row[]])[] {
   const map = new Map<string, Row[]>();
   for (const row of rows) {
-    const k = text(row[groupField]) || t("ungrouped");
+    const k = displayGroupValue(context, operation, groupField, text(row[groupField]));
     const bucket = map.get(k) ?? [];
     bucket.push(row);
     map.set(k, bucket);
@@ -106,7 +123,7 @@ function BoardView(p: GroupedProps): ReactElement {
   const pad = p.density === "compact" ? "p-2" : "p-3";
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-3" data-testid="collection-board" data-density={p.density}>
-      {groupRows(p.data.rows, p.groupField).map(([group, rows]) => (
+      {groupRows(p.context, p.data.operation, p.data.rows, p.groupField).map(([group, rows]) => (
         <div key={group} className="flex flex-col gap-2 rounded-[var(--radius-card)] border border-line p-2">
           <div className="flex items-center justify-between text-meta font-semibold text-muted">
             <span>{group}</span>
@@ -147,7 +164,7 @@ function TreeView(p: GroupedProps): ReactElement {
       data-testid="collection-tree"
       data-density={p.density}
     >
-      {groupRows(p.data.rows, p.groupField).map(([group, rows]) => (
+      {groupRows(p.context, p.data.operation, p.data.rows, p.groupField).map(([group, rows]) => (
         <div key={group} className="flex flex-col gap-1">
           <div className="text-meta font-semibold text-muted">{`${group} (${String(rows.length)})`}</div>
           <ul className="m-0 list-none space-y-0.5 pl-4">
@@ -217,10 +234,10 @@ function daySeparators(rows: readonly Row[], field: string): readonly (string | 
   });
 }
 
-function tableRows(raw: UiCollectionViewProps, groupBy?: string) {
+function tableRows(context: Pick<UiComponentContext, "operations">, raw: UiCollectionViewProps, groupBy?: string) {
   const { rows } = raw.data;
   if (groupBy) {
-    const groups = groupRows(rows, groupBy);
+    const groups = groupRows(context, raw.data.operation, rows, groupBy);
     return {
       rows: groups.flatMap(([, members]) => members),
       separators: groups.flatMap(([name, members]) => members.map((_, index) => (index === 0 ? name : null))),
@@ -241,7 +258,7 @@ function TableSlot(p: ContentProps): ReactElement {
       : undefined;
   return (
     <Table
-      {...tableRows(raw, settings.groupBy)}
+      {...tableRows(p.context, raw, settings.groupBy)}
       hideRecordCount={!raw.hideChrome}
       titleField={tableTitleField(titleField, p.columns)}
       onOpen={onOpen}

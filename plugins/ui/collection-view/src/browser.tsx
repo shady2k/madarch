@@ -1,6 +1,7 @@
-import { localization } from "@madarch/contract-i18n";
+import { localization, lookupLabel } from "@madarch/contract-i18n";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import {
+  schemaPresentation,
   type QuerySort,
   type UiButtonProps,
   type UiCollectionMessageProps,
@@ -240,7 +241,7 @@ function InspectorOverlay(p: { readonly rightOffset: number | undefined; readonl
   return (
     <div
       style={style}
-      className="absolute inset-x-0 top-0 z-30 md:inset-x-auto md:right-[var(--inspector-right,0px)] md:w-[322px]"
+      className="fixed inset-x-3 top-24 z-40 max-h-[calc(100dvh-7rem)] overflow-y-auto md:absolute md:inset-x-auto md:right-[var(--inspector-right,0px)] md:top-0 md:z-30 md:max-h-none md:w-[322px] md:overflow-visible"
       data-testid="view-inspector-overlay"
     >
       {p.children}
@@ -331,11 +332,36 @@ function ColumnsButton({
     </Button>
   );
 }
-function localizeFields(input: UiCollectionViewProps): UiCollectionViewProps {
+function lookupFieldLabel(
+  fieldKey: string,
+  descriptor: UiComponentContext["operations"][number] | undefined,
+): string | undefined {
+  const key = `field-${encodeURIComponent(fieldKey)}`;
+  const plugin = descriptor ? `entity.${descriptor.owner}` : "ui.collection-view";
+  return (
+    lookupLabel(plugin, descriptor?.collection?.locales, key) ??
+    lookupLabel(schemaPresentation.namespace, schemaPresentation.locales, key)
+  );
+}
+
+function resolveFieldLabel(
+  field: UiCollectionViewProps["fields"][number],
+  language: string,
+  descriptor: UiComponentContext["operations"][number] | undefined,
+): string {
+  const explicit = field.labels?.[language];
+  if (explicit) return explicit;
+  if (field.label && field.label !== field.key) return field.label;
+  return lookupFieldLabel(field.key, descriptor) ?? field.label;
+}
+
+function localizeFields(input: UiCollectionViewProps, context: UiComponentContext): UiCollectionViewProps {
   const language = localization()?.language().split("-")[0] ?? "en";
+  const opName = input.data.operation;
+  const descriptor = opName ? context.operations.find(({ name }) => name === opName) : undefined;
   return {
     ...input,
-    fields: input.fields.map((field) => ({ ...field, label: field.labels?.[language] ?? field.label })),
+    fields: input.fields.map((field) => ({ ...field, label: resolveFieldLabel(field, language, descriptor) })),
   };
 }
 
@@ -343,7 +369,7 @@ export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
-  const raw = localizeFields((props ?? context.props) as UiCollectionViewProps);
+  const raw = localizeFields((props ?? context.props) as UiCollectionViewProps, context);
   const s = useCollectionUiState(raw);
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (

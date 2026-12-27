@@ -264,10 +264,7 @@ test("collection-view renders selector, tools, inspector, sortable table, and is
   assert.ok(instA.querySelector('[data-testid="view-inspector"]'));
   assert.equal(instB.querySelector('[data-testid="view-inspector"]'), null);
   act(() => {
-    (instA.querySelector('[data-testid="view-tool-view"]') as HTMLElement).click();
-  });
-  act(() => {
-    (instA.querySelector('[data-testid="view-mode-board"]') as HTMLElement).click();
+    (instA.querySelector('[data-testid="view-display-board"]') as HTMLElement).click();
     (instA.querySelector('[data-testid="table-sort-title"]') as HTMLElement).click();
   });
   assert.equal(
@@ -589,4 +586,77 @@ test("collection-view renders centered empty state with custom action", () => {
   assert.ok(emptyEl.className.includes("text-center"));
   assert.ok(!emptyEl.className.includes("border-line"));
   assert.equal(emptyEl.querySelector('[data-testid="empty-create"]')?.textContent, "+ Создать запись");
+});
+
+function localizedBoardContext(): UiComponentContext {
+  const op = {
+    name: "task.list",
+    owner: "task",
+    version: "1.0.0",
+    description: "List tasks",
+    kind: "read",
+    exposure: ["public"],
+    inputSchema: { type: "object" },
+    outputSchema: { type: "object" },
+    handler: () => ({}),
+    collection: {
+      title: "Tasks",
+      columns: ["title", "status"],
+      enumFields: ["status"],
+      locales: {
+        en: { "field-title": "Title", "field-status": "Status", "value-todo": "To do", "value-done": "Done" },
+        ru: { "field-title": "Название", "field-status": "Статус", "value-todo": "К выполнению", "value-done": "Готово" },
+      },
+    },
+  } as unknown as UiComponentContext["operations"][number];
+  return { ...makeContext(), operations: [op] };
+}
+
+const LOCALIZED_BOARD_PROPS: UiCollectionViewProps = {
+  ...BASE_PROPS,
+  allowed: ALL_ALLOWED,
+  onIntent: () => {},
+  fields: [
+    { key: "title", label: "title", format: "text", sortable: true },
+    { key: "status", label: "status", format: "text", sortable: true },
+    { key: "id", label: "id", format: "text", sortable: true },
+    { key: "version", label: "version", format: "text", sortable: true },
+    { key: "createdAt", label: "createdAt", format: "text", sortable: true },
+  ],
+  data: {
+    ...BASE_PROPS.data,
+    operation: "task.list",
+    rows: [
+      { id: "t1", title: "One", status: "todo" },
+      { id: "t2", title: "Two", status: "done" },
+    ],
+    total: 2,
+    view: { display: "board", groupBy: "status", columns: ["title", "status"] },
+  },
+};
+
+function labelOf(host: HTMLElement, field: string): string {
+  return (host.querySelector(`[data-testid="inspector-col-${field}"]`)?.textContent ?? "").trim();
+}
+
+test("collection-view renders inline display switcher, mobile configure button, and localizes system fields and board groups", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  act(() => {
+    root.render(<CollectionViewComponent context={localizedBoardContext()} props={LOCALIZED_BOARD_PROPS} />);
+  });
+  assert.ok(host.querySelector('[data-testid="view-display-switcher"]'));
+  assert.ok(host.querySelector('[data-testid="view-tool-configure"]'));
+  assert.equal(host.querySelector('[data-testid="view-tool-view"]'), null);
+  const boardText = host.querySelector('[data-testid="collection-board"]')?.textContent ?? "";
+  assert.ok(/To do|К выполнению/.test(boardText));
+  assert.ok(!boardText.includes("todo"));
+  act(() => {
+    host.querySelector<HTMLButtonElement>('[data-testid="view-tool-columns"]')?.click();
+  });
+  assert.notEqual(labelOf(host, "id"), "id");
+  assert.notEqual(labelOf(host, "version"), "version");
+  assert.notEqual(labelOf(host, "createdAt"), "createdAt");
 });
