@@ -58,6 +58,52 @@ function AboutButton({ context, item }: Pick<RowProps, "context" | "item">): Rea
   );
 }
 
+function RowTitleControl({
+  context,
+  item,
+  hideAbout,
+  underline,
+}: {
+  readonly context: RowProps["context"];
+  readonly item: UiPluginDirectoryItem;
+  readonly hideAbout: boolean;
+  readonly underline: "always" | "hover";
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const targetHref = item.href ?? (hideAbout ? item.aboutHref : undefined);
+  if (targetHref) {
+    return (
+      <Button
+        href={targetHref}
+        variant="link"
+        underline={underline}
+        size="content"
+        className="min-w-0 text-body text-ink"
+      >
+        {item.label}
+      </Button>
+    );
+  }
+  if (hideAbout && item.onAbout) {
+    return (
+      <Button
+        ref={trigger}
+        variant="link"
+        underline={underline}
+        size="content"
+        className="min-w-0 text-body text-ink"
+        onClick={() => {
+          if (trigger.current) item.onAbout?.(trigger.current);
+        }}
+      >
+        {item.label}
+      </Button>
+    );
+  }
+  return <span className="min-w-0 text-body font-medium text-ink">{item.label}</span>;
+}
+
 function RowTitle({
   context,
   item,
@@ -67,22 +113,12 @@ function RowTitle({
   readonly hideAbout: boolean;
   readonly plainLinks: boolean;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  const { label, href, icon } = item;
-  const linkClass = plainLinks
-    ? "min-w-0 text-body text-ink !no-underline hover:!underline hover:underline-offset-2"
-    : "min-w-0 text-body text-ink";
+  const underline = plainLinks ? "hover" : "always";
   return (
     <div className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
-      {icon ? <Icon name={icon} className="shrink-0 text-muted" /> : null}
-      {href ? (
-        <Button href={href} variant="link" size="content" className={linkClass}>
-          {label}
-        </Button>
-      ) : (
-        <span className="min-w-0 text-body font-medium text-ink">{label}</span>
-      )}
+      {item.icon ? <Icon name={item.icon} className="shrink-0 text-muted" /> : null}
+      <RowTitleControl context={context} item={item} hideAbout={hideAbout} underline={underline} />
       {hideAbout ? null : <AboutButton context={context} item={item} />}
     </div>
   );

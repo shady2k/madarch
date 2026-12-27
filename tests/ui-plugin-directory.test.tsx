@@ -172,6 +172,7 @@ test("table options hide info icons, remove permanent underlines, render all col
   document.body.append(host);
   const root = createRoot(host);
   const changes: [string, boolean][] = [];
+  let aboutClicked = false;
   try {
     act(() => {
       root.render(
@@ -200,6 +201,22 @@ test("table options hide info icons, remove permanent underlines, render all col
                       dependents: { mode: "blocking", plugins: [{ id: "consumer", label: "Consumer" }] },
                       testId: "row-dep",
                     },
+                    {
+                      id: "about-only",
+                      label: "About Link",
+                      description: "Routed to type details only",
+                      aboutHref: "#catalog?type=about-only",
+                      testId: "row-about-link",
+                    },
+                    {
+                      id: "inspect-only",
+                      label: "Inspect Action",
+                      description: "No route, callback only",
+                      onAbout: () => {
+                        aboutClicked = true;
+                      },
+                      testId: "row-inspect",
+                    },
                   ],
                 },
               ],
@@ -215,6 +232,15 @@ test("table options hide info icons, remove permanent underlines, render all col
     expect(host.querySelector('[data-icon="info"]')).toBeNull();
     const link = host.querySelector('a[href="#records"]');
     expect(link?.className).toContain("no-underline");
+    const aboutLink = host.querySelector('[data-testid="row-about-link"] a[href="#catalog?type=about-only"]');
+    expect(aboutLink).not.toBeNull();
+    expect(aboutLink?.className).toContain("no-underline");
+    const inspectBtn = host.querySelector<HTMLButtonElement>('[data-testid="row-inspect"] button');
+    expect(inspectBtn).not.toBeNull();
+    act(() => {
+      inspectBtn?.click();
+    });
+    expect(aboutClicked).toBe(true);
     expect(host.textContent).not.toContain(t("disable-blocked"));
     const sw = findButton(host, "Dependent");
     expect(sw.disabled).toBe(false);

@@ -35,6 +35,7 @@ export type UiButtonSize = "default" | "sm" | "lg" | "content" | "icon" | "icon-
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
   readonly size?: UiButtonSize;
+  readonly underline?: "always" | "hover" | "none";
   readonly type?: "button" | "submit" | "reset";
   readonly target?: string;
   readonly rel?: string;

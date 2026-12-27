@@ -220,16 +220,20 @@ async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, 
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row);
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
-    const links = row.querySelectorAll('a.ui-button[href="#object/fixture.query/glossary"]');
-    assert.equal(links.length, 2);
-    assert.equal(links[0]?.className.includes("no-underline"), true);
-    assert.equal(links[1]?.textContent, texts[0]);
-    assert.equal(links[1]?.className.includes("no-underline"), true);
+    const titleButton = row.querySelector<HTMLButtonElement>("button.ui-button");
+    assert.ok(titleButton, "routed active type must keep a clickable title for details");
+    assert.equal(titleButton.className.includes("no-underline"), true);
+    const countLink = row.querySelector('a.ui-button[href="#object/fixture.query/glossary"]');
+    assert.ok(countLink);
+    assert.equal(countLink.textContent, texts[0]);
+    assert.equal(countLink.className.includes("no-underline"), true);
     const unrouted = view.host.querySelector('[data-testid="catalog-row-task"]');
     assert.ok(unrouted);
-    assert.equal(unrouted.querySelector("a"), null);
-    assert.match(unrouted.textContent, /18/);
     assert.equal(unrouted.querySelector('[data-icon="info"]'), null);
+    assert.match(unrouted.textContent, /18/);
+    const unroutedTitle = unrouted.querySelector<HTMLButtonElement>("button.ui-button");
+    assert.ok(unroutedTitle, "unrouted active type must keep a clickable title for details");
+    assert.equal(unroutedTitle.className.includes("no-underline"), true);
   } finally {
     await view.stop();
     sessionStorage.clear();
@@ -238,11 +242,18 @@ async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, 
 }
 
 async function assertReloadedCatalog(lang: "en" | "ru", expected: readonly string[]) {
-  const second = await mountCatalog(lang, "#catalog?type=glossary-term.list");
+  const view = await mountCatalog(lang);
   try {
+    const titleButton = view.host.querySelector<HTMLButtonElement>(
+      '[data-testid="catalog-row-glossary-term"] button.ui-button',
+    );
+    assert.ok(titleButton, "catalog row title must open type details");
+    await SharedReact.act(() => {
+      titleButton.click();
+    });
     assertTypePage(lang, expected, "#object/fixture.query/glossary");
   } finally {
-    await second.stop();
+    await view.stop();
     sessionStorage.clear();
     location.hash = "";
   }

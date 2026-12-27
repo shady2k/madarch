@@ -33,13 +33,7 @@ function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElem
   const Tooltip = context.component<UiTooltipProps>("ui.tooltip");
   const Button = context.component<UiButtonProps>("ui.button");
   const control = href ? (
-    <Button
-      href={href}
-      variant="link"
-      size="content"
-      aria-label={label}
-      className="tabular-nums !no-underline hover:!underline hover:underline-offset-2"
-    >
+    <Button href={href} variant="link" underline="hover" size="content" aria-label={label} className="tabular-nums">
       {count}
     </Button>
   ) : (
@@ -83,7 +77,6 @@ function directoryItem(
   labels: ReadonlyMap<string, string>,
 ): UiPluginDirectoryItem {
   const plugin = p.plugins.get(entry.pluginId);
-  const href = entryHref(entry);
   const aboutHref = catalogTypeLocation(p.context.pages, entry.listOp)?.typeHref;
   const enabled = entry.enabled ? enabledItem(p, entry, aboutHref) : {};
   return {
@@ -91,7 +84,6 @@ function directoryItem(
     label: entry.label,
     description: entry.about,
     testId: `catalog-row-${entry.prefix}`,
-    ...(href ? { href } : {}),
     ...enabled,
     ...(p.admin && plugin?.entity ? switchProps(plugin, entry.enabled, p.update.pending !== "", labels) : {}),
   };
@@ -200,7 +192,9 @@ export function CatalogFilters({
       <SegmentedChoice
         label={t("status-label")}
         testId="catalog-status"
-        className="max-w-full [&_.dg-seg-options]:h-[var(--control-page)] [&_.dg-seg-options]:w-fit [&_button]:px-2 [&_button]:text-small"
+        size="compact"
+        fit
+        className="max-w-full"
         value={state.selected}
         options={state.statuses.map((value) => ({ value, label: statusLabel(value) }))}
         onChange={state.pickStatus}

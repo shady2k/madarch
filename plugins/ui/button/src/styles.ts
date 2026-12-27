@@ -71,9 +71,28 @@ function navStateClasses(size: UiButtonSize, active: boolean, disabled: boolean)
   return cn("font-normal text-secondary", !disabled && "hover:bg-[var(--surface-hover)] hover:text-ink");
 }
 
-function variantClasses(variant: UiButtonVariant, isLink: boolean, active: boolean): string {
+const LINK_UNDERLINE_CLASSES = {
+  always: "underline underline-offset-2",
+  hover: "no-underline hover:underline hover:underline-offset-2",
+  none: "no-underline",
+} as const;
+
+function variantClasses(
+  variant: UiButtonVariant,
+  isLink: boolean,
+  active: boolean,
+  underline: "always" | "hover" | "none",
+): string {
   if (variant === "ghost") return ghostClasses(isLink, active);
-  return (isLink ? LINK_VARIANT_CLASSES : VARIANT_CLASSES)[variant];
+  const base = (isLink ? LINK_VARIANT_CLASSES : VARIANT_CLASSES)[variant];
+  if (variant !== "link" || underline === "always") return base;
+  return cn(
+    base
+      .split(" ")
+      .filter((tok) => tok !== "underline" && tok !== "underline-offset-2")
+      .join(" "),
+    LINK_UNDERLINE_CLASSES[underline],
+  );
 }
 
 function sizeClasses(variant: UiButtonVariant, size: UiButtonSize): string {
@@ -101,6 +120,7 @@ function widthClasses(fit: boolean, fullWidth: boolean): string | false {
 interface ButtonClassInput {
   readonly variant: UiButtonVariant;
   readonly size: UiButtonSize;
+  readonly underline?: "always" | "hover" | "none";
   readonly fit: boolean;
   readonly fullWidth: boolean;
   readonly isLink: boolean;
@@ -110,13 +130,13 @@ interface ButtonClassInput {
 }
 
 export function buildButtonClassName(input: ButtonClassInput): string {
-  const { variant, size, fit, fullWidth, isLink, disabled, active, extra } = input;
+  const { variant, size, underline = "always", fit, fullWidth, isLink, disabled, active, extra } = input;
   const linkDisabled = isLink && disabled ? "pointer-events-none opacity-50" : false;
   return cn(
     BASE_BUTTON,
     layoutClasses(variant, size, extra),
     radiusClasses(variant, size),
-    variantClasses(variant, isLink, active),
+    variantClasses(variant, isLink, active, underline),
     navClasses(variant, size, active, disabled),
     sizeClasses(variant, size),
     focusOffsetClasses(size),

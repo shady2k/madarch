@@ -186,20 +186,17 @@ async function verifyFilterPersistence(page: CdpPage): Promise<void> {
   await page.waitFor(`location.hash.includes("area=tasks")`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='catalog-row-task']"))`);
   const row = `document.querySelector("[data-testid='catalog-row-task']")`;
-  const objectLinks = `${row}.querySelectorAll("a[href^='#object/']")`;
-  const titleLink = `${objectLinks}[0]`;
-  const countLink = `${objectLinks}[1]`;
-  const href = await page.evalJs<string>(`${titleLink}.getAttribute("href")`);
-  assert.equal(href, await page.evalJs(`${countLink}.getAttribute("href")`));
+  const titleLink = `${row}.querySelector("a[href*='type=task.list']")`;
+  const countLink = `${row}.querySelector("a[href^='#object/']")`;
+  assert.equal(await page.evalJs(`Boolean(${titleLink})`), true, "title links to type details");
+  const href = await page.evalJs<string>(`${countLink}.getAttribute("href")`);
   assert.equal(await page.evalJs(`${row}.querySelector("[data-icon='info']")`), null, "no inline info icon");
-  for (const link of [titleLink, countLink]) {
-    await clickCenter(page, link);
-    await page.waitFor(`!document.querySelector(".cat-page") && location.hash === ${JSON.stringify(href)}`);
-    await page.evalJs(`history.back()`);
-    await page.waitFor(
-      `location.hash.includes("area=tasks") && Boolean(document.querySelector("[data-testid='catalog-row-task']"))`,
-    );
-  }
+  await clickCenter(page, countLink);
+  await page.waitFor(`!document.querySelector(".cat-page") && location.hash === ${JSON.stringify(href)}`);
+  await page.evalJs(`history.back()`);
+  await page.waitFor(
+    `location.hash.includes("area=tasks") && Boolean(document.querySelector("[data-testid='catalog-row-task']"))`,
+  );
   await page.evalJs(`sessionStorage.clear();`);
 }
 

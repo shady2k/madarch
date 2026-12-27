@@ -85,6 +85,8 @@ export interface UiSegmentedChoiceProps extends UiHtmlProps {
   readonly value: string;
   readonly options: readonly UiSegmentedChoiceOption[];
   readonly onChange: (value: string) => void;
+  readonly size?: "default" | "compact";
+  readonly fit?: boolean;
   readonly disabled?: boolean;
   readonly testId?: string;
 }
