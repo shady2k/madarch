@@ -488,7 +488,7 @@ function useFrameState(props: Ui.UiDiagramFrameProps) {
   const [localMode, setLocalMode] = useState<DiagramMode>(props.defaultMode ?? "diagram");
   const [renderError, setRenderError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [zoomState, setZoomState] = useState<ZoomState>(INITIAL);
+  const [zoomState, setZoomState] = useState<ZoomState>(props.defaultZoom === "actual" ? ACTUAL_NORMAL : INITIAL);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const activeEngine = resolveActiveEngine(engines, props.activeEngine ?? selectedEngine, fallback);
   const mode = props.mode ?? localMode;

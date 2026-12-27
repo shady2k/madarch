@@ -104,7 +104,7 @@ export function CatalogDependencySection(p: Props): ReactElement | null {
           {summaryText(page)}
         </p>
       )}
-      <Frame title={title} format="mermaid" source={page.source} />
+      <Frame title={title} format="mermaid" source={page.source} defaultZoom="actual" />
     </section>
   );
 }

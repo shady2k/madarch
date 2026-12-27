@@ -57,7 +57,7 @@ function makeContext(): UiComponentContext {
   } as unknown as UiComponentContext;
 }
 
-async function mountFrame(): Promise<HTMLDivElement> {
+async function mountFrame(extraProps: { readonly defaultZoom?: "fit" | "actual" } = {}): Promise<HTMLDivElement> {
   const host = document.body.appendChild(document.createElement("div"));
   const context = makeContext();
   await SharedReact.act(() => {
@@ -66,7 +66,7 @@ async function mountFrame(): Promise<HTMLDivElement> {
         () =>
           SharedReact.createElement(DiagramFrame, {
             context,
-            props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B" },
+            props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", ...extraProps },
           }),
         context,
       ),
@@ -174,6 +174,21 @@ void describe("diagram-frame fit vs actual size modes", () => {
       await clickLabel(host, "Fit");
       await clickLabel(host, "Zoom in");
       assertMode(host, "actual", "32%", null);
+    } finally {
+      host.remove();
+    }
+  });
+});
+
+void describe("diagram-frame defaultZoom option", () => {
+  void it("opens in 100% actual size when defaultZoom is actual and toggles cleanly with fit", async () => {
+    const host = await mountFrame({ defaultZoom: "actual" });
+    try {
+      assertMode(host, "actual", "100%", "Actual size");
+      await clickLabel(host, "Fit");
+      assertMode(host, "fit", null, "Fit");
+      await clickLabel(host, "Actual size");
+      assertMode(host, "actual", "100%", "Actual size");
     } finally {
       host.remove();
     }
