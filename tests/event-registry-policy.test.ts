@@ -210,6 +210,12 @@ void test("stageAutomationEvents fails closed when registry is missing or topic 
   assert.equal(staged.length, 0);
   await stageAutomationEvents(broker, Symbol("tx"), [event], (topic) => topic === "entity.created");
   assert.equal(staged.length, 2);
+  staged.length = 0;
+  await stageAutomationEvents(broker, Symbol("tx"), [{ ...event, translationChanged: false }], () => true);
+  assert.deepEqual(
+    staged.map((item) => item.subscriptionId),
+    ["automation.event"],
+  );
 });
 
 function makeMockStore(
