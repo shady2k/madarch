@@ -64,12 +64,14 @@ export function CreateRecordForm(p: CreateProps): ReactElement {
       {failed ? <Alert variant="problem">{t("create-failed")}</Alert> : null}
       {schema ? (
         <Form
+          dialog
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
           <EditFields
+            dialog
             context={context}
             binding={binding}
             fields={schema.fields}

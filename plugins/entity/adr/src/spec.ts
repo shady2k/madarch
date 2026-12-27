@@ -90,13 +90,15 @@ const BODY_FIELDS = Object.freeze([
   Object.freeze({ field: "body", format: "markdown" }),
 ]);
 export const ADR_TYPE_RULE = Object.freeze({
+  dag: { root: true, dependencies: [] } as const,
   pluginId: "system.entity.adr",
   entityType: "adr",
   kind: "doc.adr",
   title: t("title"),
   owner: "adr",
   prefix: "adr",
-  createIdPrefix: "adr-",
+  createIdPrefix: "ADR",
+  idPrefix: "ADR",
   key: Object.freeze(["identifier"]),
   fields: FIELDS,
   statuses: ADR_STATUSES,

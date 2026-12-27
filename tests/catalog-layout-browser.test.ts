@@ -339,6 +339,79 @@ async function verifyServiceFilter(page: CdpPage): Promise<void> {
   await page.waitFor(`Boolean(${select(rowSelector("requirement"))})`);
 }
 
+type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number };
+type PluginRowDetailsLayout = {
+  rowWidth: number;
+  panelWidth: number;
+  panelRight: number;
+  panelRow: string;
+  panelVariant: string;
+  panelBelowToggle: boolean;
+  toggleColumn: string;
+  actionRight: number;
+  buttonsOverlap: boolean;
+  buttons: Array<{ label: string; box: Box }>;
+};
+
+async function measurePluginRowDetails(page: CdpPage, rowExpr: string, width: number): Promise<PluginRowDetailsLayout> {
+  await page.setViewport(width, 900);
+  return page.evalJs<PluginRowDetailsLayout>(`(() => {
+    const row = ${rowExpr};
+    const toggle = row.querySelector('[role="switch"]');
+    const describedBy = toggle?.getAttribute("aria-describedby");
+    const panel = describedBy ? document.getElementById(describedBy) : null;
+    const action = panel?.querySelector('.ui-plugin-switch-actions');
+    const buttons = [...(panel?.querySelectorAll('button') ?? [])].filter((el) =>
+      ["Disable", "Cancel"].includes(el.textContent?.trim() ?? ""),
+    );
+    if (!toggle || !panel || !action) throw new Error("plugin switch panel is missing");
+    const box = (el) => {
+      const b = el.getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+    };
+    const t = box(toggle);
+    const p = box(panel);
+    const boxes = buttons.map((el) => ({ label: el.textContent?.trim() ?? "", box: box(el) }));
+    const overlap = (a, b) =>
+      a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    return {
+      rowWidth: box(row).width,
+      panelWidth: p.width,
+      panelRight: p.right,
+      panelRow: getComputedStyle(panel).gridRowStart,
+      panelVariant: panel.dataset.variant ?? "",
+      panelBelowToggle: p.top >= t.bottom - 1,
+      toggleColumn: getComputedStyle(toggle).gridColumnStart,
+      actionRight: box(action).right,
+      buttonsOverlap: boxes.some((a, i) => boxes.slice(i + 1).some((b) => overlap(a.box, b.box))),
+      buttons: boxes,
+    };
+  })()`);
+}
+
+function assertPluginRowDetails(layout: PluginRowDetailsLayout, width: number): void {
+  assert.equal(layout.panelVariant, "confirmation");
+  assert.ok(layout.panelWidth >= 200, `${String(width)}px: plugin panel width ${String(layout.panelWidth)}px`);
+  assert.ok(layout.panelWidth >= layout.rowWidth - 2, `${String(width)}px: plugin panel spans the row`);
+  assert.equal(layout.panelBelowToggle, true, `${String(width)}px: plugin panel sits below the toggle`);
+  assert.equal(layout.panelRow, width > 740 ? "2" : "4", `${String(width)}px: plugin panel row`);
+  assert.equal(layout.toggleColumn, width > 740 ? "5" : "2", `${String(width)}px: switch column`);
+  assert.equal(layout.buttons.length, 2, `${String(width)}px: confirmation buttons`);
+  assert.equal(layout.buttonsOverlap, false, `${String(width)}px: confirmation buttons overlap`);
+  const cancel = layout.buttons.find((button) => button.label === "Cancel")?.box;
+  const disable = layout.buttons.find((button) => button.label === "Disable")?.box;
+  assert.ok(cancel && disable, `${String(width)}px: confirmation buttons present`);
+  if (width > 740) {
+    assert.ok(Math.abs(cancel.top - disable.top) <= 1, `${String(width)}px: buttons share a row`);
+    assert.ok(cancel.right <= disable.left, `${String(width)}px: cancel precedes disable`);
+    assert.ok(layout.panelRight - layout.actionRight <= 20, `${String(width)}px: actions align right`);
+  } else {
+    assert.ok(disable.bottom <= cancel.top + 1, `${String(width)}px: disable sits above cancel`);
+    assert.ok(disable.height >= 43.5 && cancel.height >= 43.5, `${String(width)}px: 44px button height`);
+    assert.ok(disable.width >= layout.panelWidth - 32, `${String(width)}px: actions fill the panel`);
+  }
+}
+
 async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
   const row = rowSelector("requirement");
   const control = select(`${row} [role="switch"]`);
@@ -355,6 +428,10 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
   await page.waitFor(`Boolean(${button("Cancel")})`);
   assert.match(await page.evalJs<string>(`${select(row)}.textContent`), /records and relationships are kept/);
   await assertRetentionNotes(page, 1);
+  for (const width of [1280, 1440, 390]) {
+    assertPluginRowDetails(await measurePluginRowDetails(page, select(row), width), width);
+  }
+  await page.setViewport(1179, 900);
   await clickCenter(page, button("Cancel"));
   assert.equal(await page.evalJs(`${control}.getAttribute("aria-checked")`), "true");
   await assertRetentionNotes(page, 0);
@@ -362,6 +439,14 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
   await clickCenter(page, button("Disable"));
   await page.waitFor(`!${select(row)}`);
   await assert.rejects(() => server.invoke("requirement.list", {}));
+  await reenableRequirement(page, server, control);
+}
+
+async function reenableRequirement(
+  page: CdpPage,
+  server: Awaited<ReturnType<typeof startMemoryWebServer>>,
+  control: string,
+): Promise<void> {
   await page.waitFor(`Boolean(document.querySelector(".cat-page input[type=search]"))`);
   await page.evalJs(`(() => {
     const input = document.querySelector(".cat-page input[type=search]");
