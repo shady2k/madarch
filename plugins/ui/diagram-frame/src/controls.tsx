@@ -74,7 +74,7 @@ export function ToolbarDivider(): ReactElement {
     <span
       aria-hidden="true"
       data-testid="diagram-frame-divider"
-      className="hidden h-4 w-px shrink-0 bg-[var(--border-strong)] sm:block"
+      className="block h-4 w-px shrink-0 bg-[var(--border-strong)]"
     />
   );
 }
@@ -159,24 +159,40 @@ interface DiagramExportButtonProps {
   readonly onExportSvg: () => void;
 }
 
+function renderExportMenuTrigger(context: Ui.UiComponentContext, title: string, label: string): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={`${t("export")} ${title}`}
+      data-testid="diagram-export-trigger"
+      className="px-2 sm:px-2.5"
+    >
+      {Icon ? <Icon name="download" size={14} className="sm:hidden" /> : null}
+      <span className={Icon ? "hidden sm:inline" : undefined}>{label}</span>
+    </Button>
+  );
+}
+
 export function DiagramExportButton(p: DiagramExportButtonProps): ReactElement {
   const { copied, copy } = useCopyAction(p.source);
   const Button = p.context.component<Ui.UiButtonProps>("ui.button");
   const label = copied ? t("copied") : t("export");
-  if (p.context.hasReactComponent?.("ui.dropdown-menu") !== true) {
+  const copyLabel = copied ? t("copied") : t("copy-source");
+  if (!p.context.hasReactComponent?.("ui.dropdown-menu")) {
     return (
       <Button variant="ghost" size="sm" data-testid="diagram-export-trigger" onClick={copy}>
-        {copied ? t("copied") : t("copy-source")}
+        {copyLabel}
       </Button>
     );
   }
   const DropdownMenu = p.context.component<Ui.UiDropdownMenuProps>("ui.dropdown-menu");
   const items: Ui.UiDropdownMenuItem[] = [
     ...(p.canExportSvg ? [{ id: "svg", label: t("export-svg"), icon: "file-text" }] : []),
-    { id: "copy", label: copied ? t("copied") : t("copy-source"), icon: "copy" },
+    { id: "copy", label: copyLabel, icon: "copy" },
   ];
-  const Icon =
-    p.context.hasReactComponent?.("ui.icon") === true ? p.context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
     <DropdownMenu
       label={t("export")}
@@ -188,18 +204,7 @@ export function DiagramExportButton(p: DiagramExportButtonProps): ReactElement {
         if (id === "svg") p.onExportSvg();
         else copy();
       }}
-      trigger={
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={`${t("export")} ${p.title}`}
-          data-testid="diagram-export-trigger"
-          className="px-2 sm:px-2.5"
-        >
-          {Icon ? <Icon name="download" size={14} className="sm:hidden" /> : null}
-          <span className={Icon ? "hidden sm:inline" : undefined}>{label}</span>
-        </Button>
-      }
+      trigger={renderExportMenuTrigger(p.context, p.title, label)}
     />
   );
 }
@@ -265,10 +270,42 @@ export function DiagramCodePane({
 interface ErrorPaneProps {
   readonly context: Ui.UiComponentContext;
   readonly message: string;
-  readonly fallbackEngine?: DiagramEngineOption;
+  readonly fallbackEngine?: DiagramEngineOption | undefined;
   readonly onRetry: () => void;
   readonly onOpenCode: () => void;
-  readonly onSwitchEngine?: (engineId: string) => void;
+  readonly onSwitchEngine?: ((engineId: string) => void) | undefined;
+}
+
+function RecoveryActions({
+  context,
+  fallbackEngine,
+  onRetry,
+  onOpenCode,
+  onSwitchEngine,
+}: Omit<ErrorPaneProps, "message">): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <Button variant="outline" size="sm" data-testid="diagram-retry" onClick={onRetry}>
+        {t("retry")}
+      </Button>
+      <Button variant="ghost" size="sm" data-testid="diagram-open-code" onClick={onOpenCode}>
+        {t("open-code")}
+      </Button>
+      {fallbackEngine && onSwitchEngine ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          data-testid="diagram-switch-engine"
+          onClick={() => {
+            onSwitchEngine(fallbackEngine.id);
+          }}
+        >
+          {t("switch-engine", { engine: fallbackEngine.label })}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 function RecoveryCard({
@@ -279,7 +316,6 @@ function RecoveryCard({
   onOpenCode,
   onSwitchEngine,
 }: ErrorPaneProps): ReactElement {
-  const Button = context.component<Ui.UiButtonProps>("ui.button");
   const detail = message.trim();
   return (
     <div
@@ -290,26 +326,13 @@ function RecoveryCard({
         <p className="m-0 text-body font-semibold text-ink">{t("error-title")}</p>
         <p className="m-0 break-words text-small text-secondary">{t("error-fallback")}</p>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Button variant="outline" size="sm" data-testid="diagram-retry" onClick={onRetry}>
-          {t("retry")}
-        </Button>
-        <Button variant="ghost" size="sm" data-testid="diagram-open-code" onClick={onOpenCode}>
-          {t("open-code")}
-        </Button>
-        {fallbackEngine && onSwitchEngine ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid="diagram-switch-engine"
-            onClick={() => {
-              onSwitchEngine(fallbackEngine.id);
-            }}
-          >
-            {t("switch-engine", { engine: fallbackEngine.label })}
-          </Button>
-        ) : null}
-      </div>
+      <RecoveryActions
+        context={context}
+        fallbackEngine={fallbackEngine}
+        onRetry={onRetry}
+        onOpenCode={onOpenCode}
+        onSwitchEngine={onSwitchEngine}
+      />
       {detail ? (
         <details className="w-full text-left" data-testid="diagram-error-details">
           <summary className="cursor-pointer select-none text-center text-meta text-muted">

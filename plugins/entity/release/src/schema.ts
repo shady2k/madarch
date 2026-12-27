@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "release",
   catalogId: "local.release",
   kind: "ops.release",
@@ -28,8 +28,19 @@ export const schema = {
     },
   },
   key: ["name"],
+  keyEdge: {
+    role: "repository",
+    relationType: "ops.release-repository",
+    side: "from",
+    target: "repository",
+    optional: true,
+    requiredForFill: true,
+  },
   relations: {
-    out: ["contains", "hasDistributionArtifact"],
+    out: ["contains", "hasDistributionArtifact", "ops.release-repository"],
     in: ["contains"],
+    endpoints: {
+      "ops.release-repository": [["release"], ["repository"]],
+    },
   },
 } as const;

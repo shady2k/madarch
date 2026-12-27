@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "feature",
   catalogId: "local.feature",
   kind: "feature",
@@ -34,13 +34,28 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  unscopedKey: true,
+  keyEdge: {
+    role: "goal",
+    relationType: "delivers",
+    side: "from",
+    target: "goal",
+    optional: true,
+    requiredForFill: true,
+    linkable: true,
+  },
   relations: {
-    out: ["delivers", "inMilestone", "partOf", "hasPart", "forPersona", "ownedBy", "blocks", "relatesTo"],
+    out: ["delivers", "inMilestone", "partOf", "hasPart", "forPersona", "ownedBy", "blocks", "implements", "relatesTo"],
     in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo"],
+    legacyIds: ["implements"],
     endpoints: {
       delivers: [["feature"], ["goal"]],
       inMilestone: [["feature"], ["milestone"]],
       forPersona: [["use-case", "feature"], ["persona"]],
+      implements: [
+        ["task", "feature"],
+        ["feature", "requirement", "use-case"],
+      ],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

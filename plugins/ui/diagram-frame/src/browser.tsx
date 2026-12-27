@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { cn, showToast } from "@madarch/contract-ui";
+import { cn, dismissToast, showToast } from "@madarch/contract-ui";
 import type * as Ui from "@madarch/contract-ui";
 import {
   DiagramCodePane,
@@ -177,17 +177,14 @@ function EngineSegmentedSwitch(p: {
     ...(disabled === undefined ? {} : { disabled }),
   }));
   return (
-    <>
-      <SegmentedSwitch
-        context={p.context}
-        label={t("engine-label")}
-        value={p.activeEngine.id}
-        options={options}
-        onChange={p.onEngineSelect}
-        testId="diagram-engine-switch"
-      />
-      <ToolbarDivider />
-    </>
+    <SegmentedSwitch
+      context={p.context}
+      label={t("engine-label")}
+      value={p.activeEngine.id}
+      options={options}
+      onChange={p.onEngineSelect}
+      testId="diagram-engine-switch"
+    />
   );
 }
 
@@ -234,6 +231,7 @@ function EngineAndModeSwitches(p: {
         activeEngine={p.activeEngine}
         onEngineSelect={p.onEngineSelect}
       />
+      {p.engines.length > 1 ? <ToolbarDivider /> : null}
       <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2 sm:[&_.dg-seg-options>button]:px-2.5">
         <SegmentedSwitch
           context={p.context}
@@ -253,6 +251,41 @@ function EngineAndModeSwitches(p: {
   );
 }
 
+function MobileZoomRow({
+  context,
+  state,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly state: FrameState;
+}): ReactElement {
+  const [percent] = ZOOM[state.zoomState.step] ?? ZOOM[NORMAL];
+  return (
+    <div
+      className="flex min-w-0 items-center justify-between gap-2 border-t border-line/60 px-2 py-1 sm:hidden"
+      data-testid="diagram-mobile-zoom"
+    >
+      <output className="text-meta tabular-nums text-secondary">
+        {state.zoomState.mode === "actual" ? `${String(percent)}%` : t("fit")}
+      </output>
+      <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2">
+        <SegmentedSwitch
+          context={context}
+          label={t("zoom-in")}
+          value={state.zoomState.mode}
+          options={[
+            { value: "fit", label: t("fit") },
+            { value: "actual", label: t("actual-size-short") },
+          ]}
+          onChange={(next) => {
+            state.setZoomState(next === "actual" ? ACTUAL_NORMAL : INITIAL);
+          }}
+          testId="diagram-mobile-zoom-switch"
+        />
+      </div>
+    </div>
+  );
+}
+
 interface FrameHeaderProps {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
@@ -261,47 +294,48 @@ interface FrameHeaderProps {
   readonly allowFullscreen: boolean;
 }
 
-function FrameHeader({ context, props, state, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
+function FrameActions({ context, props, state, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
   return (
-    <div
-      className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 border-b border-line bg-[var(--surface-subtle)] px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2"
-      data-testid="diagram-frame-header"
-    >
-      <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
-        <span className="hidden truncate text-small font-medium text-ink sm:inline">{props.title}</span>
-        <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
-          <EngineAndModeSwitches
-            context={context}
-            engines={state.engines}
-            activeEngine={state.activeEngine}
-            mode={state.mode}
-            onEngineSelect={state.onEngineSelect}
-            onModeSelect={state.onModeSelect}
-          />
+    <div className="flex shrink-0 items-center gap-1 sm:min-w-0 sm:flex-wrap sm:gap-1.5">
+      {showZoom ? (
+        <div className="hidden sm:flex">
+          <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={state.boxRef} />
         </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1 sm:min-w-0 sm:flex-wrap sm:gap-1.5">
-        {showZoom ? (
-          <div className="hidden sm:flex">
-            <ZoomToolbar
-              context={context}
-              state={state.zoomState}
-              setState={state.setZoomState}
-              boxRef={state.boxRef}
+      ) : null}
+      <DiagramExportButton
+        context={context}
+        title={props.title}
+        source={state.activeEngine.source}
+        canExportSvg={state.mode !== "code" && state.activeError === undefined}
+        onExportSvg={() => {
+          downloadDiagramSvg(state.boxRef.current, props.title);
+        }}
+      />
+      {allowFullscreen ? <FullscreenTrigger context={context} props={props} state={state} /> : null}
+    </div>
+  );
+}
+
+function FrameHeader(p: FrameHeaderProps): ReactElement {
+  return (
+    <div className="min-w-0 border-b border-line bg-[var(--surface-subtle)]" data-testid="diagram-frame-header">
+      <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2">
+        <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
+          <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span>
+          <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <EngineAndModeSwitches
+              context={p.context}
+              engines={p.state.engines}
+              activeEngine={p.state.activeEngine}
+              mode={p.state.mode}
+              onEngineSelect={p.state.onEngineSelect}
+              onModeSelect={p.state.onModeSelect}
             />
           </div>
-        ) : null}
-        <DiagramExportButton
-          context={context}
-          title={props.title}
-          source={state.activeEngine.source}
-          canExportSvg={state.mode !== "code" && state.activeError === undefined}
-          onExportSvg={() => {
-            downloadDiagramSvg(state.boxRef.current, props.title);
-          }}
-        />
-        {allowFullscreen ? <FullscreenTrigger context={context} props={props} state={state} /> : null}
+        </div>
+        <FrameActions {...p} />
       </div>
+      {p.showZoom ? <MobileZoomRow context={p.context} state={p.state} /> : null}
     </div>
   );
 }
@@ -380,6 +414,23 @@ function sourceFingerprint(source: string): string {
   return `${String(source.length)}:${(hash >>> 0).toString(36)}`;
 }
 
+function renderFullscreenButton(context: Ui.UiComponentContext): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={t("fullscreen")}
+      data-testid="diagram-fullscreen-trigger"
+      className="px-2 sm:px-2.5"
+    >
+      {Icon ? <Icon name="maximize-2" size={14} className="sm:hidden" /> : null}
+      <span className={Icon ? "hidden sm:inline" : undefined}>{t("fullscreen-short")}</span>
+    </Button>
+  );
+}
+
 function FullscreenTrigger({
   context,
   props,
@@ -390,7 +441,6 @@ function FullscreenTrigger({
   readonly state: FrameState;
 }): ReactElement {
   const Dialog = context.component("ui.dialog");
-  const Button = context.component<Ui.UiButtonProps>("ui.button");
   const fullscreenProps: Ui.UiDiagramFrameProps = {
     ...props,
     activeEngine: state.activeEngine.id,
@@ -399,25 +449,8 @@ function FullscreenTrigger({
     onModeChange: state.onModeSelect,
     onRetry: state.onRetry,
   };
-  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
-    <Dialog
-      title={props.title}
-      closeLabel={t("close")}
-      size="full"
-      trigger={
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={t("fullscreen")}
-          data-testid="diagram-fullscreen-trigger"
-          className="px-2 sm:px-2.5"
-        >
-          {Icon ? <Icon name="maximize-2" size={14} className="sm:hidden" /> : null}
-          <span className={Icon ? "hidden sm:inline" : undefined}>{t("fullscreen-short")}</span>
-        </Button>
-      }
-    >
+    <Dialog title={props.title} closeLabel={t("close")} size="full" trigger={renderFullscreenButton(context)}>
       <FrameBody context={context} props={fullscreenProps} allowFullscreen={false} fullscreen />
     </Dialog>
   );
@@ -502,17 +535,33 @@ function useErrorToast(
   renderKey: string,
 ): void {
   const lastToastRef = useRef<string | undefined>(undefined);
+  const toastIdRef = useRef<string | undefined>(undefined);
   const hasToast = context.hasReactComponent?.("ui.toast") === true;
   useEffect(() => {
     if (!hasToast || mode === "code" || activeError === undefined) {
       lastToastRef.current = undefined;
+      if (toastIdRef.current !== undefined) {
+        dismissToast(toastIdRef.current);
+        toastIdRef.current = undefined;
+      }
       return;
     }
     const toastKey = `${renderKey}:${activeError}`;
     if (lastToastRef.current === toastKey) return;
     lastToastRef.current = toastKey;
-    showToast({ variant: "alert", message: t("error-toast") });
+    const toastId = `diagram-frame-error:${toastKey}`;
+    toastIdRef.current = toastId;
+    showToast({ id: toastId, variant: "alert", message: t("error-toast") });
   }, [hasToast, mode, activeError, renderKey]);
+  useEffect(
+    () => () => {
+      if (toastIdRef.current !== undefined) {
+        dismissToast(toastIdRef.current);
+        toastIdRef.current = undefined;
+      }
+    },
+    [],
+  );
 }
 
 function FrameBody({

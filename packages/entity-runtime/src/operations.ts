@@ -24,6 +24,7 @@ const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   create: ["Create", "Создание"],
   upsert: ["Save", "Сохранение"],
   update: ["Update", "Изменение"],
+  confirm: ["Confirm version", "Подтвердить версию"],
   delete: ["Delete", "Удаление"],
   "upsert-batch": ["Save batch", "Сохранение пакета"],
   "relation.link-batch": ["Link batch", "Добавление пакета связей"],
@@ -68,8 +69,10 @@ const full = (
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
 export function readView(s: Pick<S.EntitySchema, "idPrefix" | "summaryField">, node: G.Node) {
+  const { confirmation, ...fields } = node;
   return {
-    ...node,
+    ...fields,
+    ...(G.isRecord(confirmation) && confirmation["version"] === node["version"] ? { confirmation } : {}),
     shortId: s.idPrefix ? (node["identifier"] ?? null) : null,
     summary: s.summaryField ? (node[s.summaryField] ?? null) : null,
     createdBy: node["createdBy"] ?? null,
@@ -105,6 +108,32 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   const changes = [{ kind: "node", value: entity }];
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });
+}
+function permitsEntityType(types: OperationContext["principal"]["types"], prefix: string) {
+  return !types || types.includes("*") || types.includes(prefix);
+}
+function requireConfirmationAccess(c: OperationContext, prefix: string) {
+  if (!permitsEntityType(c.principal.types, prefix)) throw new Error("Forbidden");
+  if (
+    c.runPrincipal ||
+    [c.audit?.actor.kind, c.audit?.causedBy?.actor.kind].some((kind) => kind === "agent" || kind === "automation")
+  )
+    throw new Error("Forbidden");
+}
+async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
+  const id = S.string(i["id"]);
+  const expectedVersion = S.integer(i["expectedVersion"], 0, 1, Number.MAX_SAFE_INTEGER, "expectedVersion");
+  const requestId = S.string(i["requestId"]);
+  requireConfirmationAccess(c, s.prefix);
+  const current = await readNode(rt, a, s, id);
+  const observedVersion = observed(current);
+  const condition = { id, expectedVersion, observedVersion, patch: { confirm: true } };
+  // Confirmation records a review of this content version without changing its provenance.
+  const confirmation = { version: expectedVersion, by: c.principal.id, at: rt.now() };
+  const changes =
+    current && observedVersion === expectedVersion ? [{ kind: "node", value: { ...current, confirmation } }] : [];
+  const { outcome, conflict } = await G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
+  return conflict ? { outcome, conflict } : { outcome };
 }
 function endpointLabel(node: G.Node): string | undefined {
   const title = ["title", "name", "label"]
@@ -247,6 +276,7 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     op(rt, s, "create", "write", inputs.create, writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", inputs.upsert, writeHandler(rt, s, true)),
     op(rt, s, "update", "write", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
+    op(rt, s, "confirm", "write", entityDeleteInput, (i, a, c) => confirm(rt, s, i, a, c)),
     ...(deletable ? [createDeleteOp(rt, s)] : []),
     rel(true),
     rel(false),

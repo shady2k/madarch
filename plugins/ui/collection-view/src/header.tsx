@@ -126,7 +126,7 @@ function selectorDescription(p: CollectionHeaderProps): Pick<UiViewSelectorProps
   return description ? { description } : {};
 }
 
-function HeaderSelector(p: CollectionHeaderProps): ReactElement {
+function HeaderSelector(p: CollectionHeaderProps & { readonly hideViewActions?: boolean }): ReactElement {
   const ViewSelector = p.context.component<UiViewSelectorProps>("ui.view-selector");
   return (
     <ViewSelector
@@ -136,7 +136,7 @@ function HeaderSelector(p: CollectionHeaderProps): ReactElement {
       actions={
         <>
           {p.stream}
-          {p.raw.viewActions}
+          {p.hideViewActions ? null : p.raw.viewActions}
         </>
       }
       {...(p.raw.showSingleView ? { showSingleView: true } : {})}
@@ -159,17 +159,19 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
     p.onToggleSave();
     p.raw.onIntent({ kind: "save-as", title, settings: { ...p.settings, columns: p.columns } });
   };
+  const hideViewActions = Boolean(p.raw.empty?.action && p.raw.data.rows.length === 0);
   const inlineCreate = Boolean(p.raw.hideViewDescription && p.raw.viewActions);
+  const showInlineActions = inlineCreate && !hideViewActions;
   return (
     <>
-      {inlineCreate ? null : <HeaderSelector {...p} />}
+      {inlineCreate ? null : <HeaderSelector {...p} hideViewActions={hideViewActions} />}
       {p.saving ? <SaveAsBar context={p.context} onSave={onSave} onCancel={p.onToggleSave} /> : null}
       <ToolsRow
         context={p.context}
         raw={p.raw}
         settings={p.settings}
         panel={p.panel}
-        {...(inlineCreate ? { inlineActions: p.raw.viewActions as ReactNode } : {})}
+        {...(showInlineActions ? { inlineActions: p.raw.viewActions as ReactNode } : {})}
         onTogglePanel={p.onTogglePanel}
       />
     </>

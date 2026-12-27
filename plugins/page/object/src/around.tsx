@@ -10,7 +10,6 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDiagramFrameProps,
-  type UiDisclosureProps,
   type UiPageHeaderProps,
   type UiObjectModel,
   type UiPresentation,
@@ -28,7 +27,6 @@ interface RelationGroup {
   readonly relationKey: string;
   readonly entityKind: string;
   readonly label: string;
-  readonly relationTitle: string;
   readonly items: readonly UiObjectRelation[];
 }
 
@@ -54,7 +52,6 @@ function groupRelations(
       relationKey: string;
       entityKind: string;
       label: string;
-      relationTitle: string;
       items: UiObjectRelation[];
     }
   >();
@@ -69,7 +66,6 @@ function groupRelations(
         relationKey: rel.key,
         entityKind: rel.target.entityKind,
         label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
-        relationTitle,
         items: [],
       };
       map.set(id, group);
@@ -121,32 +117,32 @@ function AroundGroupRow({
   readonly listHref?: string;
 }): ReactElement {
   const heading = `${group.label} · ${new Intl.NumberFormat().format(group.items.length)}`;
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
-  const content = (
-    <div className="flex flex-col gap-2" data-around-group={group.id} data-around-count={String(group.items.length)}>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted">
-        <Badge variant="outline">{group.relationTitle}</Badge>
-        {listHref ? (
-          <Button href={listHref} variant="link" size="sm" data-testid="around-list-link">
-            {t("open-list")}
-          </Button>
-        ) : null}
-      </div>
-      <AroundGroupItems context={context} items={group.items} />
+  const collection = context.operations.find((op) => op.entityKind === group.entityKind && op.collection)?.collection;
+  const list = listHref ? { href: listHref, label: heading } : undefined;
+  return (
+    <div data-around-group={group.id} data-around-count={String(group.items.length)}>
+      <AroundGroupItems
+        context={context}
+        items={group.items}
+        badge={collection?.idPrefix ?? collection?.label}
+        list={list}
+      />
     </div>
   );
-
-  return <Disclosure label={heading}>{content}</Disclosure>;
 }
+
+type GroupListLink = { readonly href: string; readonly label: string };
 
 function AroundGroupItems({
   context,
   items,
+  badge,
+  list,
 }: {
   readonly context: UiComponentContext;
   readonly items: readonly UiObjectRelation[];
+  readonly badge: string | undefined;
+  readonly list?: GroupListLink | undefined;
 }) {
   const [visibleCount, setVisibleCount] = useState(GROUP_PAGE_SIZE);
   const visible = items.slice(0, visibleCount);
@@ -154,15 +150,7 @@ function AroundGroupItems({
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <>
-      <ul className="m-0 list-none space-y-1 p-0">
-        {visible.map((rel, idx) => (
-          <li key={`${rel.target.id}:${String(idx)}`} className="text-small">
-            <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
-              {rel.label}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <RelationRows context={context} items={visible} badge={badge} list={list} />
       {remaining > 0 ? (
         <div>
           <Button
@@ -178,6 +166,46 @@ function AroundGroupItems({
         </div>
       ) : null}
     </>
+  );
+}
+
+function RelationRows({
+  context,
+  items,
+  badge,
+  list,
+}: {
+  readonly context: UiComponentContext;
+  readonly items: readonly UiObjectRelation[];
+  readonly badge: string | undefined;
+  readonly list?: GroupListLink | undefined;
+}) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <ul className="m-0 list-none space-y-1 p-0">
+      {items.map((rel, idx) => (
+        <li key={`${rel.target.id}:${String(idx)}`} className="flex min-w-0 flex-wrap items-baseline gap-2 text-small">
+          {idx === 0 && list ? (
+            <Button
+              variant="outline"
+              size="content"
+              href={list.href}
+              aria-label={`${t("open-list")}: ${list.label}`}
+              title={list.label}
+              data-testid="around-list-link"
+            >
+              {badge ?? t("open-list")}
+            </Button>
+          ) : badge ? (
+            <Badge variant="outline">{badge}</Badge>
+          ) : null}
+          <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
+            {rel.label}
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -224,19 +252,46 @@ function AroundDiagram({
 }
 
 function AroundGroupRows({
+  sections,
   context,
   groups,
   queryHrefs,
   origin,
 }: {
   readonly context: UiComponentContext;
+  readonly sections?: UiObjectModel["schema"]["relationSections"];
   readonly groups: readonly RelationGroup[];
   readonly queryHrefs: ReadonlyMap<string, string>;
   readonly origin: ObjectRef;
 }) {
+  return (["context", "implementation", "backlinks", "mentions"] as const).map((section) => (
+    <AroundDirectionRows
+      key={section}
+      context={context}
+      section={section}
+      groups={groups.filter(
+        (group) =>
+          (sections?.[`${group.direction}:${group.relationKey}`] ??
+            (group.direction === "in" ? "backlinks" : "context")) === section,
+      )}
+      queryHrefs={queryHrefs}
+      origin={origin}
+    />
+  ));
+}
+
+function AroundDirectionRows({
+  context,
+  groups,
+  queryHrefs,
+  origin,
+  section,
+}: Parameters<typeof AroundGroupRows>[0] & { section: "context" | "implementation" | "backlinks" | "mentions" }) {
+  if (!groups.length) return null;
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <>
-      {" "}
+      <Header variant="section" title={t(`relation-section-${section}`)} />
       {groups.map((group) => {
         const listHref = groupListHref(context, queryHrefs, origin, group);
         return <AroundGroupRow key={group.id} context={context} group={group} {...(listHref ? { listHref } : {})} />;
@@ -249,28 +304,76 @@ export function AroundRelations({
   context,
   model,
   queryHrefs: initialQueryHrefs,
+  linkAction,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly queryHrefs?: ReadonlyMap<string, string>;
+  readonly linkAction?: ReactElement | undefined;
 }): ReactElement | null {
   const sources = useMemo(() => relationSources(context.operations), [context.operations]);
   const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
   const groups = useMemo(() => groupRelations(context, model, sources, preset), [context, model, sources, preset]);
   const queryHrefs = useAroundQueryHrefs(context, groups.length, initialQueryHrefs);
-  if (groups.length === 0) return null;
+  return (
+    <AroundPanel context={context} model={model} groups={groups} queryHrefs={queryHrefs} linkAction={linkAction} />
+  );
+}
 
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const canDiagram = context.hasReactComponent?.("ui.diagram-frame") === true;
+interface AroundPanelProps {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly groups: readonly RelationGroup[];
+  readonly queryHrefs: ReadonlyMap<string, string>;
+  readonly linkAction?: ReactElement | undefined;
+}
+
+function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundPanelProps) {
+  const [graphOpen, setGraphOpen] = useState(false);
+  if (!groups.length && !linkAction) return null;
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const canDiagram = groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
+  const toggle = () => {
+    setGraphOpen((open) => !open);
+  };
+  const diagramAction = canDiagram ? <DiagramAction context={context} open={graphOpen} onToggle={toggle} /> : null;
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
-      <PageHeader variant="section" title={t("around")} />
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex min-w-0 flex-col gap-2">
-          <AroundGroupRows context={context} groups={groups} queryHrefs={queryHrefs} origin={model.ref} />
-        </div>
-        {canDiagram ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
-      </div>
+      <Header
+        variant="section"
+        title={t("around")}
+        actions={
+          <>
+            {diagramAction}
+            {linkAction}
+          </>
+        }
+      />
+      {canDiagram && graphOpen ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
+      <AroundGroupRows
+        sections={model.schema.relationSections}
+        context={context}
+        groups={groups}
+        queryHrefs={queryHrefs}
+        origin={model.ref}
+      />
     </section>
+  );
+}
+
+function DiagramAction({
+  context,
+  open,
+  onToggle,
+}: {
+  readonly context: UiComponentContext;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button variant="ghost" size="content" aria-expanded={open} onClick={onToggle}>
+      {t("around-diagram")}
+    </Button>
   );
 }

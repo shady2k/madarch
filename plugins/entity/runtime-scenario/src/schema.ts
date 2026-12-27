@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "runtime-scenario",
   catalogId: "arc42.runtime-scenario",
   kind: "arc42.runtime-scenario",
@@ -24,12 +24,21 @@ export const schema = {
     },
   },
   key: ["name"],
+  keyEdge: {
+    role: "software-system",
+    relationType: "arc42.runtime-scenario-system",
+    side: "from",
+    target: "software-system",
+    optional: true,
+    requiredForFill: true,
+  },
   relations: {
-    out: ["hasPart", "realises", "implements"],
+    out: ["hasPart", "realises", "implements", "arc42.runtime-scenario-system"],
     in: ["documents", "defines", "scenario-step-scenario"],
     keyOnly: ["scenario-step-scenario"],
     endpoints: {
       "scenario-step-scenario": [["scenario-step"], ["runtime-scenario"]],
+      "arc42.runtime-scenario-system": [["runtime-scenario"], ["software-system"]],
     },
   },
 } as const;

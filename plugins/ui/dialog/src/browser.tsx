@@ -59,18 +59,16 @@ function DialogHeader({ context, props }: { readonly context: UiComponentContext
   );
 }
 
+const SIZE_CLASSES: Readonly<Record<NonNullable<UiDialogProps["size"]>, string>> = {
+  default: CONTENT_CLASS,
+  wide: WIDE_CONTENT_CLASS,
+  full: FULL_CONTENT_CLASS,
+  picker: PICKER_CONTENT_CLASS,
+};
+
 export default function Dialog({ context, props }: UiReactComponentProps<UiDialogProps>): ReactElement | null {
   if (!props) return null;
-  const contentClass = cn(
-    props.size === "picker"
-      ? PICKER_CONTENT_CLASS
-      : props.size === "full"
-        ? FULL_CONTENT_CLASS
-        : props.size === "wide"
-          ? WIDE_CONTENT_CLASS
-          : CONTENT_CLASS,
-    props.className,
-  );
+  const contentClass = cn(SIZE_CLASSES[props.size ?? "default"], props.className);
   return (
     <Modal.Root {...rootProps(props)}>
       {props.trigger ? <Modal.Trigger asChild>{props.trigger}</Modal.Trigger> : null}

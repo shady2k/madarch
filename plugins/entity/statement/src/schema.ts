@@ -17,6 +17,8 @@ export const schema = {
     page: text,
     name: text,
     section: nullable,
+    fragmentField: nullable,
+    fragmentStepId: nullable,
     order: { type: "integer" },
     text,
     language: text,
