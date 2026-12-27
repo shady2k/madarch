@@ -483,7 +483,7 @@ test("editor resolves only visible links on opening, show more and unlink", asyn
     render();
     await waitForEffects();
     assert.deepEqual(new Set(requests), new Set(edges.slice(0, 20).map(({ targetId }) => targetId)));
-    const next = [...host.querySelectorAll("button")].find((node) => node.textContent?.startsWith("Show more"));
+    const next = [...host.querySelectorAll("button")].find((node) => node.textContent.startsWith("Show more"));
     assert.ok(next instanceof HTMLElement);
     next.click();
     await waitForEffects();
@@ -496,10 +496,7 @@ test("editor resolves only visible links on opening, show more and unlink", asyn
     unlink.click();
     await waitForEffects();
     assert.equal(edges.length, 2752);
-    assert.deepEqual(
-      requests.slice(40),
-      [edges[39]?.targetId],
-    );
+    assert.deepEqual(requests.slice(40), [edges[39]?.targetId]);
     assert.equal(host.querySelectorAll("li").length, 40);
   } finally {
     root.unmount();

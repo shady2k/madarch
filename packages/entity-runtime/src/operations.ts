@@ -132,7 +132,8 @@ async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.A
   const confirmation = { version: expectedVersion, by: c.principal.id, at: rt.now() };
   const changes =
     current && observedVersion === expectedVersion ? [{ kind: "node", value: { ...current, confirmation } }] : [];
-  return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
+  const { outcome, conflict } = await G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
+  return conflict ? { outcome, conflict } : { outcome };
 }
 function endpointLabel(node: G.Node): string | undefined {
   const title = ["title", "name", "label"]

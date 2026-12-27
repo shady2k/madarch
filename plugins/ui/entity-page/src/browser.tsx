@@ -23,6 +23,10 @@ function slots(raw: UiEntityPageProps): {
   };
 }
 
+function optionalSlot(name: string, children: unknown) {
+  return children === undefined ? null : <div data-slot={name}>{children as ReactNode}</div>;
+}
+
 export default function EntityPagePlugin({ context, props }: UiReactComponentProps<UiEntityPageProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiEntityPageProps;
   const { main, aside, hasAside } = slots(raw);
@@ -31,7 +35,7 @@ export default function EntityPagePlugin({ context, props }: UiReactComponentPro
       data-testid={str(raw.testId) ?? "entity-page"}
       className={cn("ui-entity-page flex min-w-0 flex-col gap-4", raw.className)}
     >
-      {raw.header !== undefined ? <div data-slot="header">{raw.header as ReactNode}</div> : null}
+      {optionalSlot("header", raw.header)}
       {raw.tabs !== undefined ? (
         <div data-slot="tabs" className="min-w-0">
           {raw.tabs as ReactNode}
@@ -53,7 +57,7 @@ export default function EntityPagePlugin({ context, props }: UiReactComponentPro
           </div>
         ) : null}
       </div>
-      {raw.footer !== undefined ? <div data-slot="footer">{raw.footer as ReactNode}</div> : null}
+      {optionalSlot("footer", raw.footer)}
     </article>
   );
 }

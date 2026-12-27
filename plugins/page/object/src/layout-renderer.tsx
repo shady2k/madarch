@@ -16,7 +16,14 @@ import type { ObjectEditActions } from "./edit-actions.tsx";
 import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { FragmentInspector, type FragmentAddress } from "./fragment-inspector.tsx";
 import { t } from "./messages.ts";
-import { BodyRegion, CollapsedProperties, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+import {
+  BodyRegion,
+  CollapsedProperties,
+  FormatValue,
+  PropertiesRegion,
+  RelationsRegion,
+  TitleRegion,
+} from "./regions.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
 
 interface BoundaryProps {

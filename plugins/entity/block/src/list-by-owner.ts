@@ -106,7 +106,12 @@ async function readReference(
   return referenceView(kind, id, entity[detail.titleField ?? "title"], entity["summary"]);
 }
 
-function referenceView(entityKind: string, id: string, label: unknown, description: unknown): FragmentReference | undefined {
+function referenceView(
+  entityKind: string,
+  id: string,
+  label: unknown,
+  description: unknown,
+): FragmentReference | undefined {
   if (typeof label !== "string" || !label.trim()) return undefined;
   return {
     ref: { entityKind, id },

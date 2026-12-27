@@ -201,7 +201,11 @@ function FragmentReferences({
   return (
     <Disclosure label={t("fragment-references")} defaultOpen>
       {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
-      {roles.length ? <Disclosure label={t("fragment-all-roles")} defaultOpen>{list(roles)}</Disclosure> : null}
+      {roles.length ? (
+        <Disclosure label={t("fragment-all-roles")} defaultOpen>
+          {list(roles)}
+        </Disclosure>
+      ) : null}
     </Disclosure>
   );
 }

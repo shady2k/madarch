@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { createRequestId, record, type UiAlertProps, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  createRequestId,
+  record,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
 import { t } from "./messages.ts";
 
@@ -10,11 +16,19 @@ function useConfirmation(context: UiComponentContext, actions: ObjectEditActions
   const confirm = async () => {
     setBusy(true);
     setError(undefined);
-    const result = record(await context.invoke(operation, {
-      id: ref.id,
-      expectedVersion: revision,
-      requestId: createRequestId(),
-    }, context.signal).catch(() => null));
+    const result = record(
+      await context
+        .invoke(
+          operation,
+          {
+            id: ref.id,
+            expectedVersion: revision,
+            requestId: createRequestId(),
+          },
+          context.signal,
+        )
+        .catch(() => null),
+    );
     setBusy(false);
     if (result?.outcome === "committed") actions.onChanged();
     else setError(result?.conflict === "version" ? "confirmation-conflict" : "confirmation-failed");
@@ -44,7 +58,15 @@ export function Confirmation({ context, actions }: { context: UiComponentContext
   const Alert = context.component<UiAlertProps>("ui.alert");
   return (
     <>
-      <Button variant="outline" disabled={busy} onClick={() => { void confirm(); }}>{t("confirm-version")}</Button>
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() => {
+          void confirm();
+        }}
+      >
+        {t("confirm-version")}
+      </Button>
       {error ? <Alert variant="problem">{t(error)}</Alert> : null}
     </>
   );
