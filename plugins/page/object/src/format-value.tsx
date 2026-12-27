@@ -184,7 +184,14 @@ function renderRecordList(
   return (
     <Stack gap={1.5}>
       {title ? <Header variant="section" title={title} /> : null}
-      <Table rows={rows} columns={columns} columnLabels={columnLabels} hideRecordCount titleField={columns[0]} />
+      <Table
+        rows={rows}
+        columns={columns}
+        columnLabels={columnLabels}
+        mobileColumns={columns}
+        hideRecordCount
+        titleField={columns[0]}
+      />
     </Stack>
   );
 }
