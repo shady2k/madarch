@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 import type { UiDialogProps, UiReactComponentProps, UiTabsProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { readSequence, type SequenceItem } from "./data.ts";
@@ -34,9 +34,12 @@ function Details({
   );
 }
 
-function SequenceTabs(p: SequenceProps): ReactElement {
+function SequenceTabs(p: SequenceProps & { readonly stepsContent?: ReactNode }): ReactElement {
   const Tabs = p.context.component<UiTabsProps>("ui.tabs");
   const [tab, setTab] = useState("steps");
+  const steps = p.stepsContent ?? <InteractiveSequence {...p} />;
+  if (!p.sequence.diagramSteps.length || p.context.rendererFormats?.has("mermaid-sequence") === false)
+    return <>{steps}</>;
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={t("sequence")}>
       <Tabs
@@ -48,18 +51,20 @@ function SequenceTabs(p: SequenceProps): ReactElement {
         label={t("sequence")}
         onSelect={setTab}
       />
-      {tab === "diagram" ? <MermaidSequence {...p} /> : <InteractiveSequence {...p} />}
+      {tab === "diagram" ? <MermaidSequence {...p} /> : steps}
     </section>
   );
 }
 
-export default function SequenceView({ context }: UiReactComponentProps): ReactElement | null {
-  const sequence = useMemo(() => readSequence(context.props), [context.props]);
+export default function SequenceView({ context, props }: UiReactComponentProps): ReactElement | null {
+  const input = props ?? context.props;
+  const sequence = useMemo(() => readSequence(input), [input]);
+  const stepsContent = input?.children as ReactNode;
   const [item, setItem] = useState<SequenceItem>();
-  if (!sequence) return null;
+  if (!sequence) return stepsContent == null ? null : <>{stepsContent}</>;
   return (
     <>
-      <SequenceTabs context={context} sequence={sequence} select={setItem} />
+      <SequenceTabs context={context} sequence={sequence} select={setItem} stepsContent={stepsContent} />
       {item && (
         <Details
           item={item}

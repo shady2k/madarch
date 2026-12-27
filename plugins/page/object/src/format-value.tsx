@@ -1,5 +1,11 @@
 import type { ReactElement } from "react";
-import type { JsonValue, UiComponentContext, UiInlineContentProps, UiStackProps } from "@madarch/contract-ui";
+import type {
+  JsonValue,
+  UiButtonProps,
+  UiComponentContext,
+  UiInlineContentProps,
+  UiStackProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export function safeText(value: JsonValue): string {
@@ -11,7 +17,7 @@ export function safeText(value: JsonValue): string {
 }
 
 function renderReading(context: UiComponentContext, format: string, source: string): ReactElement {
-  if (context.hasReactComponent?.("ui.reading-content")) {
+  if (context.rendererFormats?.has(format) !== false && context.hasReactComponent?.("ui.reading-content")) {
     const ReadingContent = context.component("ui.reading-content");
     return <ReadingContent source={source} format={format} />;
   }
@@ -79,26 +85,6 @@ function escapeMdText(value: string): string {
   return value.replaceAll("\n", " ").trim();
 }
 
-function addLabelsFromItem(
-  map: Map<string, string>,
-  item: { readonly format: string; readonly value: JsonValue },
-): void {
-  if (item.format !== "label-list" || typeof item.value !== "string") return;
-  for (const row of parseJsonArray(item.value) ?? []) {
-    const id = stringField(row, "id");
-    const label = stringField(row, "label").trim();
-    if (id && label) map.set(id, label);
-  }
-}
-
-export function extractLabelMap(
-  items: readonly { readonly format: string; readonly value: JsonValue }[],
-): ReadonlyMap<string, string> {
-  const map = new Map<string, string>();
-  for (const item of items) addLabelsFromItem(map, item);
-  return map;
-}
-
 function formatLabelListMarkdown(source: string): string | undefined {
   const rows = parseJsonArray(source);
   if (!rows?.length) return undefined;
@@ -115,27 +101,18 @@ function stepOrder(row: Record<string, unknown>): number {
   return typeof row["order"] === "number" ? row["order"] : 0;
 }
 
-function stepRoute(row: Record<string, unknown>, labelMap?: ReadonlyMap<string, string>): string {
-  const fromRaw = stringField(row, "from");
-  const toRaw = stringField(row, "to");
-  if (!fromRaw || !toRaw) return "";
-  const from = labelMap?.get(fromRaw) ?? fromRaw;
-  const to = labelMap?.get(toRaw) ?? toRaw;
-  return ` *(${escapeMdText(from)} → ${escapeMdText(to)})*`;
-}
-
-function formatStepLine(row: Record<string, unknown>, index: number, labelMap?: ReadonlyMap<string, string>): string[] {
+function formatStepLine(row: Record<string, unknown>, index: number): string[] {
   const label = escapeMdText(stringField(row, "label"));
   if (!label) return [];
   const note = escapeMdText(stringField(row, "note"));
-  return [`${String(index + 1)}. ${label}${stepRoute(row, labelMap)}${note ? ` — ${note}` : ""}`];
+  return [`${String(index + 1)}. ${label}${note ? ` — ${note}` : ""}`];
 }
 
-function formatStepListMarkdown(source: string, labelMap?: ReadonlyMap<string, string>): string | undefined {
+function formatStepListMarkdown(source: string): string | undefined {
   const rows = parseJsonArray(source);
   if (!rows?.length) return undefined;
   const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
-  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx, labelMap));
+  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx));
   return lines.length ? lines.join("\n") : undefined;
 }
 
@@ -144,9 +121,14 @@ function renderListValue(
   format: string,
   source: string,
   title: string | undefined,
-  labelMap?: ReadonlyMap<string, string>,
+  onStep?: (id: string, order: number) => void,
+  activeStep?: string,
 ): ReactElement {
-  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source, labelMap);
+  if (format === "step-list" && onStep) {
+    const rows = parseJsonArray(source);
+    if (rows?.length) return <SelectableSteps context={context} rows={rows} onStep={onStep} activeStep={activeStep} />;
+  }
+  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
   return renderMarkdown(context, "markdown", md ?? source, title);
 }
 
@@ -170,21 +152,40 @@ function renderEmbeddedValue(
   );
 }
 
+function sequenceList(
+  context: UiComponentContext,
+  list: ReactElement,
+  participants: JsonValue | undefined,
+  steps: string,
+) {
+  if (participants === undefined || !context.hasReactComponent?.("ui.sequence-view")) return list;
+  const Sequence = context.component("ui.sequence-view");
+  return (
+    <Sequence participants={participants} steps={steps}>
+      {list}
+    </Sequence>
+  );
+}
+
 export function FormatValue({
   context,
   format,
   value,
   title,
   strict,
-  labelMap,
   onMissingComponent,
+  onStep,
+  activeStep,
+  sequenceParticipants,
 }: {
   readonly context: UiComponentContext;
   readonly format: string;
   readonly value: JsonValue;
   readonly title?: string;
   readonly strict?: boolean;
-  readonly labelMap?: ReadonlyMap<string, string>;
+  readonly onStep?: ((id: string, order: number) => void) | undefined;
+  readonly activeStep?: string | undefined;
+  readonly sequenceParticipants?: JsonValue | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
   const source = typeof value === "string" ? value : safeText(value);
@@ -192,8 +193,56 @@ export function FormatValue({
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
   if (format === "label-list" || format === "step-list") {
-    return renderListValue(context, format, source, title, labelMap);
+    const list = renderListValue(context, format, source, title, onStep, activeStep);
+    return sequenceList(context, list, sequenceParticipants, source);
   }
   if (format === "markdown") return renderMarkdown(context, format, source, title);
   return renderReading(context, format, source);
+}
+
+function stepText(row: Record<string, unknown>): string {
+  const label = stringField(row, "label");
+  const note = stringField(row, "note");
+  return note ? `${label} — ${note}` : label;
+}
+
+function SelectableSteps({
+  context,
+  rows,
+  onStep,
+  activeStep,
+}: {
+  readonly context: UiComponentContext;
+  readonly rows: readonly Record<string, unknown>[];
+  readonly onStep: (id: string, order: number) => void;
+  readonly activeStep?: string | undefined;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <ol data-slot="record-steps">
+      {[...rows]
+        .sort((a, b) => stepOrder(a) - stepOrder(b))
+        .map((row, index) => {
+          const id = stringField(row, "id");
+          const text = stepText(row);
+          return (
+            <li key={id || index}>
+              {id ? (
+                <Button
+                  variant="ghost"
+                  aria-current={id === activeStep ? "step" : false}
+                  onClick={() => {
+                    onStep(id, index + 1);
+                  }}
+                >
+                  {text}
+                </Button>
+              ) : (
+                text
+              )}
+            </li>
+          );
+        })}
+    </ol>
+  );
 }

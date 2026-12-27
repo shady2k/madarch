@@ -35,6 +35,7 @@ export type UiButtonSize = "default" | "sm" | "lg" | "field" | "content" | "icon
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
   readonly size?: UiButtonSize;
+  readonly underline?: "always" | "hover" | "none";
   readonly type?: "button" | "submit" | "reset";
   readonly target?: string;
   readonly rel?: string;
@@ -127,6 +128,7 @@ export interface UiRecordHeaderProps extends UiHtmlProps {
   readonly compact?: boolean;
   readonly badgePosition?: "above" | "inline";
   readonly titleControl?: unknown;
+  readonly titleControlBefore?: boolean;
   readonly lead?: unknown;
   readonly description?: string;
   readonly badge?: unknown;
@@ -194,6 +196,7 @@ export interface UiActionBindingProps extends UiHtmlProps {
 }
 
 export interface UiDisclosureProps {
+  readonly appearance?: "card" | "plain";
   readonly label: string;
   readonly defaultOpen?: boolean;
   readonly children?: unknown;
@@ -327,7 +330,9 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly hideTitle?: boolean;
   readonly compact?: boolean;
   readonly titleStyle?: "serif" | "sans";
+  readonly inlineActions?: boolean;
   readonly titleControl?: unknown;
+  readonly titleControlBefore?: boolean;
   readonly lead?: unknown;
   readonly description?: string;
   readonly badge?: unknown;

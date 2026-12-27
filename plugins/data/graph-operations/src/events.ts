@@ -1,6 +1,7 @@
+import { snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
-import { graph, type Graph, type Scope } from "@madarch/contract-graph";
+import { eventRelation, graph, type Graph, type Scope } from "@madarch/contract-graph";
 import { operationRegistry, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { z } from "zod";
 import { eventsCatalogSchema, eventsListSchema, eventsTraceSchema } from "./graph-operations.operation-schemas.ts";
@@ -56,6 +57,38 @@ async function projectEvent(
     },
   };
 }
+const labelIds = (item: EventPage["items"][number]): readonly string[] => {
+  const edge = eventRelation(item);
+  if (edge) return [edge.fromId, edge.toId];
+  return item.entityId && (!item.summary || item.summary === item.entityId) ? [item.entityId] : [];
+};
+async function eventLabels(
+  backend: Graph,
+  scope: Scope,
+  page: EventPage,
+  context: OperationContext,
+  signal: AbortSignal,
+) {
+  const targets = page.items.map(labelIds);
+  const ids = [...new Set(targets.flat())];
+  if (!ids.length) return targets.map(() => ({}));
+  const nodes = await backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
+  const { nodes: visible } = snapshotOf(nodes.items, context.principal.types);
+  return targets.map((row) =>
+    Object.fromEntries(
+      row.flatMap((id) => {
+        const node = visible.get(id);
+        if (!node) return [];
+        const { title, name, path } = node.fields;
+        const label = [title, name, path].find((v) => typeof v === "string" && v.trim());
+        return typeof label === "string" && label.trim() && label !== id ? [[id, label]] : [];
+      }),
+    ),
+  );
+}
+function withLabels<T>(event: T, names: Record<string, string> | undefined) {
+  return names && Object.keys(names).length ? { ...event, labels: names } : event;
+}
 function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
   return async (raw: unknown, context: OperationContext) => {
     const sig = AbortSignal.any([life, context.signal]);
@@ -67,7 +100,11 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
     const page = await load(sc, { category: query.id ? "all" : "changes", ...query }, sig);
     const visible = causeLookup(page, (id) => load(sc, { id, limit: 1 }, sig));
     const detail = technical === true && context.can?.("events.audit.read") === true;
-    return { ...page, items: await Promise.all(page.items.map((event) => projectEvent(event, visible, detail))) };
+    const [items, labels] = await Promise.all([
+      Promise.all(page.items.map((event) => projectEvent(event, visible, detail))),
+      eventLabels(backend, sc, page, context, sig),
+    ]);
+    return { ...page, items: items.map((event, index) => withLabels(event, labels[index])) };
   };
 }
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };

@@ -1,7 +1,8 @@
 import { platformEvents } from "@madarch/contract-queue";
-import { operationRegistry, operations } from "@madarch/contract-operations";
+import { operationRegistry, operationWriteTransaction, operations } from "@madarch/contract-operations";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
 import { gitSource, worktreeSource } from "@madarch/contract-source";
+import { groundProposedStatement } from "@madarch/plugin-statement";
 import { createFill } from "@madarch/plugin-fill";
 import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
 import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema";
@@ -82,6 +83,7 @@ function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean, 
         ...(live ? [platformEvents] : []),
         operations,
         operationRegistry,
+        ...(useAgent ? [operationWriteTransaction] : []),
         gitSource,
         worktreeSource,
         ...producers,
@@ -163,7 +165,7 @@ export function buildFillWiring(
     connections,
     readTools,
     ...producerGate(pluginEnabled),
-    ...(useAgent ? { agentToken: fillAgent } : {}),
+    ...(useAgent ? { agentToken: fillAgent, ground: groundProposedStatement } : {}),
     ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
   });
   return {

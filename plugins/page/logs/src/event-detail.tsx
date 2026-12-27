@@ -1,5 +1,5 @@
 import { localization, recordTitle } from "@madarch/contract-i18n";
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
   hashHref,
   objectHrefForOperation,
@@ -29,7 +29,7 @@ import {
   t,
   type ReceiptValidationIssue,
 } from "./messages.ts";
-import { edgeOf, useEntityNames } from "./names.ts";
+import { edgeOf, entityNames } from "./names.ts";
 
 function useEvent(context: UiComponentContext, operation: string, id: string) {
   const [items, setItems] = useState<readonly EventItem[]>();
@@ -876,7 +876,7 @@ function traceDescription(item: FeedItem | undefined, event: EventItem | undefin
 export function EventTrace({ context, id, operation = "events.list", catalog }: EventTraceProps) {
   const trace = useTrace(context, id);
   const items = useEvent(context, operation, id);
-  const names = useEntityNames(context, items ?? EMPTY, 0);
+  const names = useMemo(() => entityNames(items ?? EMPTY), [items]);
   const event = items?.[0];
   const item = traceFeedItem(context, event, names, catalog);
   const traceId = traceIdOf(event, trace);
@@ -1004,7 +1004,7 @@ export function EventDetail({
   catalog: EventCatalog | undefined;
 }) {
   const items = useEvent(context, operation, id);
-  const names = useEntityNames(context, items ?? EMPTY, 0);
+  const names = useMemo(() => entityNames(items ?? EMPTY), [items]);
   const event = items?.[0];
   const item = event ? toFeedItem(context, event, names, catalog) : undefined;
   const title = item?.title ?? t("details");

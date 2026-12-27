@@ -67,6 +67,38 @@ async function readLiveEdges(tx: StorageTx, graphId: string, id: string, at: str
     .filter((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time))
     .map(toJustification);
 }
+async function readGraphRows(tx: StorageTx, graphId: string) {
+  const { rows } = await tx.query(SQL.READ_SNAPSHOT, [graphId, null]);
+  return rows[0]?.id === null ? [] : rows.map(toJustification);
+}
+function nodeLookup(
+  graphId: string,
+  nodeType: string,
+  nodeFields?: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
+) {
+  const nf = nodeFields?.map((p) => ({
+    f: p.field,
+    v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
+    ic: Boolean(p.ignoreCase),
+  }));
+  const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
+  const params =
+    indexed && nf
+      ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
+      : [graphId, nodeType];
+  return [indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params] as const;
+}
+function transactionReads(
+  tx: StorageTx,
+  graphId: string,
+): Pick<GraphTransaction, "read" | "readNodes" | "readEdges" | "getByIds"> {
+  return {
+    read: () => readGraphRows(tx, graphId),
+    readNodes: async (type, fields) => (await tx.query(...nodeLookup(graphId, type, fields))).rows.map(toJustification),
+    readEdges: async (id) => (await tx.query(SQL.SELECT_EDGES, [graphId, id])).rows.map(toJustification),
+    getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
+  };
+}
 function makeGraphTx(
   tx: StorageTx,
   handle: symbol,
@@ -82,7 +114,7 @@ function makeGraphTx(
     hasLiveEdges: async (id, at) => (await liveEdges(id, at)).length > 0,
     orderedEdges: async (id, type, incoming) =>
       (await tx.query(SQL.selectOrderedEdges(incoming), [graphId, id, type])).rows.map(toJustification),
-    getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
+    ...transactionReads(tx, graphId),
     async upsert(items) {
       await tx.query(SQL.UPSERT_BATCH, [
         graphId,
@@ -150,17 +182,7 @@ function createPgGraphStorage(
     read: createSnapshotReader(svc),
     ...countMethods(svc),
     readNodes({ graphId }, nodeType, signal, nodeFields) {
-      const nf = nodeFields?.map((p) => ({
-        f: p.field,
-        v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
-        ic: Boolean(p.ignoreCase),
-      }));
-      const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
-      const params =
-        indexed && nf
-          ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
-          : [graphId, nodeType];
-      return readTx(signal, indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params);
+      return readTx(signal, ...nodeLookup(graphId, nodeType, nodeFields));
     },
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>

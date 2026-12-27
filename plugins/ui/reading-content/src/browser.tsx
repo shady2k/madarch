@@ -52,7 +52,11 @@ function RenderedBlock({
     const options: UiRenderOptions | undefined = interactive
       ? { onActivate: (binding) => activationRef.current?.(binding) }
       : undefined;
-    if (ref.current) ref.current.replaceChildren(renderBlock(format, source, options));
+    const block = renderBlock(format, source, options);
+    if (format === "markdown" && block.tagName === "PRE") {
+      block.className = "m-0 whitespace-pre-wrap break-words font-sans text-body text-ink";
+    }
+    ref.current?.replaceChildren(block);
   }, [format, source, renderBlock, interactive]);
 
   return <div ref={ref} className="ui-reading-content reading" data-compact={compact || undefined} />;

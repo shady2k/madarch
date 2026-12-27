@@ -116,6 +116,27 @@ export const eventsTraceSchema = {
   properties: { eventId: { type: "string", minLength: 1, maxLength: 128 } },
 } as const;
 
+export const evidenceBatchSchema = {
+  ...closed,
+  required: ["writes"],
+  definitions: jsonValueDefinitions(payloadDepth),
+  properties: {
+    writes: {
+      type: "array",
+      minItems: 1,
+      maxItems: 200,
+      items: {
+        ...closed,
+        required: ["operation", "input"],
+        properties: {
+          operation: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.(create|upsert|update|relation\\.link)$" },
+          input: jsonValueRef(payloadDepth),
+        },
+      },
+    },
+  },
+} as const;
+
 export const operationSchemas = [
   eventsTraceSchema,
   eventsListSchema,
@@ -123,6 +144,7 @@ export const operationSchemas = [
   countsSchema,
   nodesSchema,
   readSchema,
+  evidenceBatchSchema,
   supportOnly,
   revokeOnly,
   both,

@@ -2,7 +2,7 @@ import { createElement, type HTMLAttributes, type ReactElement, type ReactNode }
 import { cn, type UiPageHeaderProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
 const HEADING_SIZE = "!text-[21px] min-[741px]:!text-[26px]";
-const SANS_HEADING = "![font-family:var(--font-sans)] !text-[24px] !leading-[1.25]";
+const SANS_HEADING = "![font-family:var(--font-sans)] !text-[20px] min-[741px]:!text-[24px] !leading-[1.25]";
 const SERIF_HEADING = `leading-[var(--fs-h1-line)] [font-family:var(--font-serif)] ${HEADING_SIZE}`;
 const SECTION_HEADING =
   "m-0 break-words [overflow-wrap:anywhere] text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]";
@@ -16,6 +16,14 @@ const headingClass = (raw: UiPageHeaderProps): string =>
     Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
   );
 
+function titleLayout(raw: UiPageHeaderProps) {
+  return cn(
+    "page-heading flex w-full min-w-0 flex-wrap items-center min-[640px]:w-auto min-[640px]:flex-1",
+    raw.compact ? "!gap-1" : "gap-2",
+    raw.titleControlBefore && "max-[639px]:flex-col max-[639px]:items-start",
+  );
+}
+
 function HeadlineTitle({
   raw,
   inlineBadge,
@@ -26,12 +34,8 @@ function HeadlineTitle({
   const badge = inlineBadge ? (raw.badge as ReactNode) : null;
   const control = raw.titleControl as ReactNode;
   return (
-    <div
-      className={cn(
-        "page-heading flex w-full min-w-0 flex-wrap items-center min-[640px]:w-auto min-[640px]:flex-1",
-        raw.compact ? "!gap-1" : "gap-2",
-      )}
-    >
+    <div className={titleLayout(raw)}>
+      {raw.titleControlBefore ? control : null}
       <h1 id={raw.id} className={headingClass(raw)}>
         {raw.title}
         {!control && badge ? (
@@ -41,7 +45,7 @@ function HeadlineTitle({
           </>
         ) : null}
       </h1>
-      {control}
+      {raw.titleControlBefore ? null : control}
       {control && badge ? <div className="flex shrink-0 items-center">{badge}</div> : null}
     </div>
   );
@@ -57,7 +61,10 @@ function PageHeadline({
   return (
     <div
       className={cn(
-        "page-headline flex flex-col items-start min-[640px]:flex-row min-[640px]:flex-wrap min-[640px]:items-center min-[640px]:justify-between",
+        "page-headline flex",
+        raw.inlineActions
+          ? "flex-row flex-nowrap items-center justify-between"
+          : "flex-col items-start min-[640px]:flex-row min-[640px]:flex-wrap min-[640px]:items-center min-[640px]:justify-between",
         raw.compact ? "!gap-1" : "gap-x-3 gap-y-2",
       )}
     >
