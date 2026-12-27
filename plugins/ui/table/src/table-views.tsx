@@ -13,6 +13,7 @@ import {
   type UiRowToggle,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { CopyableKeyCell } from "./table-cells.tsx";
 import {
   badgeVariant,
   displayValue,
@@ -191,6 +192,7 @@ interface MobileListProps extends TableRowActions {
   readonly rows: readonly Record<string, unknown>[];
   readonly operation?: string;
   readonly idField?: string;
+  readonly keyColumn?: string;
   readonly presentation: TablePresentation;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
 }
@@ -416,31 +418,58 @@ function mobileSecondaryColumns(p: MobileRowProps, primary: string): string[] {
       );
 }
 
-function MobileBodyContent(
-  p: MobileRowProps & {
-    readonly primary: string;
-    readonly secondary: readonly string[];
-    readonly showInspect: boolean;
-    readonly controls?: UiCollectionRowControls | undefined;
-  },
-): ReactElement {
-  const split = splitMobileColumns(p, p.secondary);
+function MobileBodyKeyFooter(p: MobileRowProps & { readonly keyCol: string; readonly rest: readonly string[] }) {
+  const rawKey = text(p.row[p.keyCol]);
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted">
+      {rawKey ? <CopyableKeyCell context={p.context} value={rawKey} label={rawKey} /> : null}
+      {p.rest.map((col) => (
+        <MobileMetaCell key={col} {...p} column={col} />
+      ))}
+    </div>
+  );
+}
+
+function isDateColumnValue(value: unknown): boolean {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value);
+}
+
+type MobileContentProps = MobileRowProps & {
+  readonly primary: string;
+  readonly secondary: readonly string[];
+  readonly showInspect: boolean;
+  readonly controls?: UiCollectionRowControls | undefined;
+};
+
+function splitDefaultRows(p: MobileContentProps) {
+  const statusColumn = p.secondary.find(
+    (col) => p.presentation.badgeColumns.has(col.toLowerCase()) && text(p.row[col]) && text(p.row[col]) !== "—",
+  );
+  const withoutStatus = statusColumn ? p.secondary.filter((col) => col !== statusColumn) : p.secondary;
+  const keyCol = p.keyColumn && withoutStatus.includes(p.keyColumn) ? p.keyColumn : undefined;
+  if (!keyCol) return { statusColumn, keyCol, middleCols: withoutStatus, footerCols: [] as string[] };
+  const others = withoutStatus.filter((col) => col !== keyCol);
+  const footerCols = others.filter((col) => isDateColumnValue(p.row[col]));
+  return { statusColumn, keyCol, middleCols: others.filter((col) => !footerCols.includes(col)), footerCols };
+}
+
+function MobileDefaultLayout(p: MobileContentProps): ReactElement {
   const subtitle = p.controls?.subtitle;
-  if (!split) {
-    const statusColumn = p.secondary.find((col) => {
-      if (!p.presentation.badgeColumns.has(col.toLowerCase())) return false;
-      const value = text(p.row[col]);
-      return value.length > 0 && value !== "—";
-    });
-    const metaColumns = statusColumn ? p.secondary.filter((col) => col !== statusColumn) : p.secondary;
-    return (
-      <>
-        <MobileRowTop {...p} statusColumn={statusColumn} />
-        <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-        <MobileRowMeta {...p} secondary={metaColumns} />
-      </>
-    );
-  }
+  const { statusColumn, keyCol, middleCols, footerCols } = splitDefaultRows(p);
+  return (
+    <>
+      <MobileRowTop {...p} statusColumn={statusColumn} />
+      <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
+      <MobileRowMeta {...p} secondary={middleCols} />
+      {keyCol ? <MobileBodyKeyFooter {...p} keyCol={keyCol} rest={footerCols} /> : null}
+    </>
+  );
+}
+
+function MobileBodyContent(p: MobileContentProps): ReactElement {
+  const split = splitMobileColumns(p, p.secondary);
+  if (!split) return <MobileDefaultLayout {...p} />;
+  const subtitle = p.controls?.subtitle;
   return (
     <>
       <MobileRowHeader {...p} header={split.header} />

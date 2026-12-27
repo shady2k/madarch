@@ -605,7 +605,12 @@ function localizedBoardContext(): UiComponentContext {
       enumFields: ["status"],
       locales: {
         en: { "field-title": "Title", "field-status": "Status", "value-todo": "To do", "value-done": "Done" },
-        ru: { "field-title": "Название", "field-status": "Статус", "value-todo": "К выполнению", "value-done": "Готово" },
+        ru: {
+          "field-title": "Название",
+          "field-status": "Статус",
+          "value-todo": "К выполнению",
+          "value-done": "Готово",
+        },
       },
     },
   } as unknown as UiComponentContext["operations"][number];
@@ -659,4 +664,56 @@ test("collection-view renders inline display switcher, mobile configure button, 
   assert.notEqual(labelOf(host, "id"), "id");
   assert.notEqual(labelOf(host, "version"), "version");
   assert.notEqual(labelOf(host, "createdAt"), "createdAt");
+  const overlay = host.querySelector('[data-testid="view-inspector-overlay"]');
+  assert.ok(overlay);
+  assert.ok(overlay.className.includes("absolute inset-x-0 top-0"));
+  assert.ok(!overlay.className.includes("fixed"));
+  assert.ok(!overlay.className.includes("top-24"));
+});
+
+const BOARD_CARD_PROPS: UiCollectionViewProps = {
+  ...LOCALIZED_BOARD_PROPS,
+  data: {
+    ...LOCALIZED_BOARD_PROPS.data,
+    keyField: "shortId",
+    titleField: "title",
+    badgeColumns: ["priority"],
+    rows: [
+      {
+        id: "t1",
+        shortId: "TSK-001",
+        title: "One",
+        status: "todo",
+        priority: "high",
+        updatedAt: "2026-12-27T10:00:00Z",
+      },
+    ],
+    total: 1,
+    view: { display: "board", groupBy: "status", columns: ["shortId", "title", "status", "priority", "updatedAt"] },
+  },
+  fields: [
+    { key: "shortId", label: "Code", format: "text", sortable: true },
+    { key: "title", label: "Title", format: "text", sortable: true },
+    { key: "status", label: "Status", format: "text", sortable: true },
+    { key: "priority", label: "Priority", format: "text", sortable: true },
+    { key: "updatedAt", label: "Updated", format: "text", sortable: true },
+  ],
+};
+
+test("board cards render key copy button, enum badge, title, and updatedAt according to visible columns", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  act(() => {
+    root.render(<CollectionViewComponent context={localizedBoardContext()} props={BOARD_CARD_PROPS} />);
+  });
+  const card = host.querySelector('[data-testid="board-card"]');
+  assert.ok(card);
+  assert.ok(card.querySelector('[data-testid="board-copy-key-TSK-001"]'));
+  assert.ok(card.textContent.includes("high"));
+  assert.ok(card.textContent.includes("One"));
+  assert.ok(card.querySelector('[data-testid="board-card-field-updatedAt"]'));
+  const colBtn = host.querySelector('[data-testid="view-tool-columns"]')?.textContent ?? "";
+  assert.ok(/Card fields|Поля карточки/.test(colBtn));
 });

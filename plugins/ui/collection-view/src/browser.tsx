@@ -241,7 +241,7 @@ function InspectorOverlay(p: { readonly rightOffset: number | undefined; readonl
   return (
     <div
       style={style}
-      className="fixed inset-x-3 top-24 z-40 max-h-[calc(100dvh-7rem)] overflow-y-auto md:absolute md:inset-x-auto md:right-[var(--inspector-right,0px)] md:top-0 md:z-30 md:max-h-none md:w-[322px] md:overflow-visible"
+      className="absolute inset-x-0 top-0 z-30 md:inset-x-auto md:right-[var(--inspector-right,0px)] md:top-0 md:w-[322px]"
       data-testid="view-inspector-overlay"
     >
       {p.children}

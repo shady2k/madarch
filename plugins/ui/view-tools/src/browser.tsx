@@ -19,11 +19,11 @@ interface ToolCommand {
   readonly label: string;
 }
 
-const buildCommands = (includeView: boolean): readonly ToolCommand[] => [
+const buildCommands = (includeView: boolean, display?: ViewDisplayMode): readonly ToolCommand[] => [
   { id: "filters", icon: "filter", label: t("filters") },
   { id: "sort", icon: "arrow-up-down", label: t("sort") },
   { id: "group", icon: "layers", label: t("group") },
-  { id: "columns", icon: "columns-3", label: t("columns") },
+  { id: "columns", icon: "columns-3", label: t(display === "board" ? "card-fields" : "columns") },
   ...(includeView ? [{ id: "view" as const, icon: "layout-grid", label: t("view") }] : []),
 ];
 
@@ -128,12 +128,24 @@ function ToolButtons({
   );
 }
 
-function ConfigureTrigger({ context, active }: { readonly context: UiComponentContext; readonly active: boolean }) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
+const configureItems = (raw: UiViewToolsProps, commands: readonly ToolCommand[]) =>
+  commands.map((cmd) => ({
+    id: cmd.id,
+    label: cmd.label,
+    icon: cmd.icon,
+    ...(isCommandActive(raw, cmd.id) ? { checked: true } : {}),
+  }));
+
+function MobileConfigureMenu(p: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewToolsProps;
+  readonly commands: readonly ToolCommand[];
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const trigger = (
     <Button
       type="button"
-      variant={active ? "default" : "outline"}
+      variant={p.raw.activePanel ? "default" : "outline"}
       size="sm"
       className="shrink-0 whitespace-nowrap"
       data-testid="view-tool-configure"
@@ -141,35 +153,17 @@ function ConfigureTrigger({ context, active }: { readonly context: UiComponentCo
       {t("configure")}
     </Button>
   );
-}
-
-function MobileConfigureMenu({
-  context,
-  raw,
-  commands,
-}: {
-  readonly context: UiComponentContext;
-  readonly raw: UiViewToolsProps;
-  readonly commands: readonly ToolCommand[];
-}): ReactElement {
-  const trigger = <ConfigureTrigger context={context} active={Boolean(raw.activePanel)} />;
-  if (!context.hasReactComponent?.("ui.dropdown-menu")) return <div className="shrink-0 md:hidden">{trigger}</div>;
-  const DropdownMenu = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
-  const items = commands.map((cmd) => ({
-    id: cmd.id,
-    label: cmd.label,
-    icon: cmd.icon,
-    ...(isCommandActive(raw, cmd.id) ? { checked: true } : {}),
-  }));
+  if (!p.context.hasReactComponent?.("ui.dropdown-menu")) return <div className="shrink-0 md:hidden">{trigger}</div>;
+  const DropdownMenu = p.context.component<UiDropdownMenuProps>("ui.dropdown-menu");
   return (
     <div className="shrink-0 md:hidden">
       <DropdownMenu
         label={t("configure")}
         align="end"
-        items={items}
+        items={configureItems(p.raw, p.commands)}
         trigger={trigger}
         onSelect={(id) => {
-          raw.onTogglePanel(id as UiViewToolPanel);
+          p.raw.onTogglePanel(id as UiViewToolPanel);
         }}
       />
     </div>
@@ -206,7 +200,7 @@ function SearchAndCount(p: {
 
 export default function ViewToolsComponent({ context, props }: UiReactComponentProps<UiViewToolsProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewToolsProps;
-  const commands = buildCommands(!raw.onDisplayChange);
+  const commands = buildCommands(!raw.onDisplayChange, raw.display);
   const actions = raw.actions ? (
     <div className="flex shrink-0 items-center gap-1.5 [&_button]:whitespace-nowrap">{raw.actions as ReactNode}</div>
   ) : null;

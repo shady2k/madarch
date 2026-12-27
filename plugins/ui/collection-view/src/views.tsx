@@ -5,6 +5,7 @@ import {
   type JsonValue,
   type ObjectRef,
   type RowsResult,
+  type UiBadgeProps,
   type UiButtonProps,
   type UiCollectionMessageProps,
   type UiCollectionViewProps,
@@ -118,6 +119,128 @@ interface GroupedProps {
   readonly onOpen: (ref: ObjectRef) => void;
 }
 
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+function formatBoardValue(
+  context: Pick<UiComponentContext, "operations">,
+  data: RowsResult,
+  field: string,
+  value: JsonValue | undefined,
+): string {
+  const raw = text(value);
+  if (!raw) return "";
+  if (ISO_DATETIME.test(raw)) {
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms)) {
+      return new Intl.DateTimeFormat(localization()?.language() || undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(ms);
+    }
+  }
+  return displayGroupValue(context, data.operation, field, raw);
+}
+
+function BoardCardKey({
+  context,
+  value,
+}: {
+  readonly context: UiComponentContext;
+  readonly value: string;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1 font-mono text-meta text-muted">
+      <span className="truncate">{value}</span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={value}
+        title={value}
+        data-testid={`board-copy-key-${value}`}
+        copyValue={value}
+      />
+    </span>
+  );
+}
+
+function BoardCardBadge({
+  context,
+  label,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+}): ReactElement {
+  if (!context.hasReactComponent?.("ui.badge")) {
+    return <span className="shrink-0 text-meta text-muted">{label}</span>;
+  }
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return <Badge variant="neutral">{label}</Badge>;
+}
+
+function boardBadgeSet(context: Pick<UiComponentContext, "operations">, data: RowsResult): ReadonlySet<string> {
+  const descriptor = data.operation ? context.operations.find(({ name }) => name === data.operation) : undefined;
+  const raw = data.badgeColumns?.length ? data.badgeColumns : (descriptor?.collection?.enumFields ?? []);
+  return new Set(raw.map((c) => c.toLowerCase()));
+}
+
+function boardCardFields(
+  context: Pick<UiComponentContext, "operations">,
+  data: RowsResult,
+  row: Row,
+  columns: readonly string[],
+  groupField: string,
+) {
+  const titleCol = data.titleField ?? columns[0];
+  const keyCol = data.keyField && columns.includes(data.keyField) ? data.keyField : undefined;
+  const keyVal = keyCol ? text(row[keyCol]) : "";
+  const badges = boardBadgeSet(context, data);
+  const rest = columns.filter((col) => col !== titleCol && col !== keyCol && col !== groupField && text(row[col]));
+  const badgeCol = rest.find((col) => badges.has(col.toLowerCase()));
+  const badgeVal = badgeCol ? formatBoardValue(context, data, badgeCol, row[badgeCol]) : "";
+  return { keyVal, badgeVal, metaCols: rest.filter((col) => col !== badgeCol) };
+}
+
+function BoardCard(p: {
+  readonly context: UiComponentContext;
+  readonly row: Row;
+  readonly data: RowsResult;
+  readonly columns: readonly string[];
+  readonly groupField: string;
+  readonly pad: string;
+  readonly canOpen: boolean;
+  readonly onOpen: (ref: ObjectRef) => void;
+}): ReactElement {
+  const { keyVal, badgeVal, metaCols } = boardCardFields(p.context, p.data, p.row, p.columns, p.groupField);
+  return (
+    <div
+      className={`flex flex-col gap-1.5 rounded-[var(--radius-control)] border border-line bg-[var(--surface-card)] ${p.pad}`}
+      data-testid="board-card"
+    >
+      {keyVal || badgeVal ? (
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          {keyVal ? <BoardCardKey context={p.context} value={keyVal} /> : <span />}
+          {badgeVal ? <BoardCardBadge context={p.context} label={badgeVal} /> : null}
+        </div>
+      ) : null}
+      <RowLink
+        context={p.context}
+        row={p.row}
+        data={p.data}
+        columns={p.columns}
+        canOpen={p.canOpen}
+        onOpen={p.onOpen}
+      />
+      {metaCols.map((col) => (
+        <span key={col} className="break-words text-meta text-muted" data-testid={`board-card-field-${col}`}>
+          {formatBoardValue(p.context, p.data, col, p.row[col])}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function BoardView(p: GroupedProps): ReactElement {
   if (!p.data.rows.length) return <EmptyCopy context={p.context} />;
   const pad = p.density === "compact" ? "p-2" : "p-3";
@@ -130,16 +253,17 @@ function BoardView(p: GroupedProps): ReactElement {
             <span>{rows.length}</span>
           </div>
           {rows.map((row, idx) => (
-            <div key={String(idx)} className={`rounded-[var(--radius-control)] border border-line ${pad}`}>
-              <RowLink
-                context={p.context}
-                row={row}
-                data={p.data}
-                columns={p.columns}
-                canOpen={p.canOpen}
-                onOpen={p.onOpen}
-              />
-            </div>
+            <BoardCard
+              key={String(idx)}
+              context={p.context}
+              row={row}
+              data={p.data}
+              columns={p.columns}
+              groupField={p.groupField}
+              pad={pad}
+              canOpen={p.canOpen}
+              onOpen={p.onOpen}
+            />
           ))}
         </div>
       ))}

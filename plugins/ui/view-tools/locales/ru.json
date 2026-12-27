@@ -1,4 +1,5 @@
 {
+  "card-fields": "Поля карточки",
   "columns": "Столбцы",
   "configure": "Настроить",
   "count": "{{shown}} из {{total}}",

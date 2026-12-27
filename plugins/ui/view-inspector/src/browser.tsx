@@ -41,7 +41,7 @@ function ColumnList(p: {
     (f) => !p.needle || f.label.toLowerCase().includes(p.needle) || f.key.toLowerCase().includes(p.needle),
   );
   return (
-    <div className="flex max-h-60 flex-col overflow-y-auto">
+    <div className="flex max-h-80 flex-col overflow-y-auto">
       {list.map((field) => (
         <ColumnRow
           key={field.key}
