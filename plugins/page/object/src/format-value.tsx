@@ -167,16 +167,28 @@ function sequenceList(
   );
 }
 
+function recordCell(value: unknown): string {
+  if (typeof value === "boolean") return t(value ? "record-yes" : "record-no");
+  if (Array.isArray(value)) return (value as unknown[]).map(recordCell).filter(Boolean).join(", ");
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return "";
+}
+function recordRows(value: JsonValue): Record<string, string>[] {
+  const rows: readonly unknown[] = Array.isArray(value) ? value : [];
+  return rows.flatMap((row) =>
+    row && typeof row === "object" && !Array.isArray(row)
+      ? [Object.fromEntries(Object.entries(row).map(([key, val]) => [key, recordCell(val)]))]
+      : [],
+  );
+}
 function renderRecordList(
   context: UiComponentContext,
   value: JsonValue,
   title?: string,
   columnLabel?: (key: string) => string,
 ): ReactElement {
-  const rows: readonly unknown[] = Array.isArray(value) ? value : [];
-  const columns = [
-    ...new Set(rows.flatMap((row) => (row && typeof row === "object" && !Array.isArray(row) ? Object.keys(row) : []))),
-  ];
+  const rows = recordRows(value);
+  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
   const columnLabels = Object.fromEntries(columns.map((key) => [key, columnLabel?.(key) ?? key]));
   const Table = context.component("ui.table");
   const Header = context.component("ui.page-header");
@@ -189,6 +201,7 @@ function renderRecordList(
         columns={columns}
         columnLabels={columnLabels}
         mobileColumns={columns}
+        scrollOnMobile
         hideRecordCount
         titleField={columns[0]}
       />

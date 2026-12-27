@@ -87,12 +87,11 @@ function pgType(type: Ast, bytes: Uint8Array, end: number | undefined): string {
     (names[0] === "pg_catalog" ? names.slice(1) : names).join(".") + "[]".repeat(list(type.arrayBounds).length);
   return boundedSql(bytes, number(type.location), end) || canonical;
 }
-function pgColumn(table: ParsedTable, col: Ast, bytes: Uint8Array, boundaryAfterColumn?: number): void {
+function pgColumn(table: ParsedTable, col: Ast, bytes: Uint8Array, afterColumn?: number): void {
   const name = text(col.colname);
   if (!name) return;
   const type = obj(col.typeName);
   const constraints = list(col.constraints).map((n) => obj(n.Constraint));
-  const afterColumn = cleanEnd(bytes, boundaryAfterColumn);
   const column = makeColumn(name, pgType(type, bytes, number(constraints[0]?.location) ?? afterColumn));
   table.columns.push(column);
   for (const [i, constraint] of constraints.entries()) {
@@ -109,7 +108,7 @@ function pgChanges(raw: unknown, sql: string, location: Location): SchemaChange[
     location.lineStart + decoder.decode(bytes.subarray(0, offset)).split("\n").length - 1;
   return list(obj(obj(raw).parse_tree).stmts).flatMap((entry): SchemaChange[] => {
     const stmt = obj(entry.stmt);
-    const change = pgCreate(entry, stmt, bytes, location, line) ?? pgIndex(stmt) ?? pgAlter(stmt, bytes);
+    const change = pgCreate(entry, stmt, bytes, location, line) ?? pgIndex(stmt) ?? pgAlter(stmt, bytes, entry);
     return change ? [change] : [];
   });
 }
@@ -141,7 +140,7 @@ function pgElements(table: ParsedTable, elements: Ast[], bytes: Uint8Array, end:
     if (!el.ColumnDef) continue;
     const next = elements[i + 1];
     const after = elementLocation(next) ?? end;
-    pgColumn(table, obj(el.ColumnDef), bytes, after);
+    pgColumn(table, obj(el.ColumnDef), bytes, cleanEnd(bytes, after));
   }
   for (const el of elements) if (el.Constraint) pgConstraint(table, obj(el.Constraint));
 }
@@ -162,20 +161,41 @@ function pgIndex(stmt: Ast): SchemaChange | undefined {
     };
   return undefined;
 }
-function pgAlter(stmt: Ast, bytes: Uint8Array): SchemaChange | undefined {
+function alterBoundaries(sql: string): number[] {
+  const { tokens } = pg.scan(sql);
+  const ends: number[] = [];
+  let depth = 0;
+  try {
+    for (let i = 0; i < tokens.size(); i++) {
+      const token = tokens.get(i);
+      if (token.text === "(" || token.text === "[") depth++;
+      if (token.text === ")" || token.text === "]") depth--;
+      if (depth === 0 && token.text === ",") ends.push(token.start);
+    }
+  } finally {
+    tokens.delete();
+  }
+  return ends;
+}
+function pgAlter(stmt: Ast, bytes: Uint8Array, entry: Ast): SchemaChange | undefined {
   const alter = obj(stmt.AlterTableStmt);
   const owner = tableKey(alter.relation, true);
   if (!owner) return;
   return {
     ...owner,
     apply(t) {
-      for (const { AlterTableCmd } of list(alter.cmds)) applyPgAlter(t, obj(AlterTableCmd), bytes);
+      const start = number(entry.stmt_location) ?? 0;
+      const end = start + (number(entry.stmt_len) ?? bytes.length - start);
+      const boundaries = alterBoundaries(decode(bytes, start, end));
+      for (const [i, { AlterTableCmd }] of list(alter.cmds).entries()) {
+        applyPgAlter(t, obj(AlterTableCmd), bytes, start + (boundaries[i] ?? end - start));
+      }
     },
   };
 }
-function applyPgAlter(t: ParsedTable, cmd: Ast, bytes: Uint8Array): void {
+function applyPgAlter(t: ParsedTable, cmd: Ast, bytes: Uint8Array, end: number): void {
   if (cmd.subtype === "AT_AddConstraint") pgConstraint(t, obj(obj(cmd.def).Constraint));
-  if (cmd.subtype === "AT_AddColumn") pgColumn(t, obj(obj(cmd.def).ColumnDef), bytes);
+  if (cmd.subtype === "AT_AddColumn") pgColumn(t, obj(obj(cmd.def).ColumnDef), bytes, end);
   const column = t.columns.find((c) => c.name === cmd.name);
   if (column && cmd.subtype === "AT_SetNotNull") column.nullable = false;
   if (column && cmd.subtype === "AT_DropNotNull") column.nullable = true;

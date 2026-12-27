@@ -353,12 +353,15 @@ function DesktopRows({
   );
 }
 
+const showMobileCards = (desktop: boolean, context: UiComponentContext) =>
+  !desktop && context.props?.scrollOnMobile !== true;
+
 export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
   const cfg = useMemo(() => readConfig(context), [context]);
   const isDesktop = useIsDesktop();
   if (!cfg.rows.length) return <p className="m-0 text-small text-muted">{cfg.emptyMessage}</p>;
   const opt = tableOpt(cfg);
-  if (!isDesktop)
+  if (showMobileCards(isDesktop, context))
     return (
       <MobileRecordList context={context} columns={cfg.columns} rows={cfg.rows} separators={cfg.separators} {...opt} />
     );

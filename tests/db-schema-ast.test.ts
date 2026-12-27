@@ -61,3 +61,17 @@ test("madarch OAuth DDL includes columns, implicit FK targets and expiry index",
   expect(codes?.columns[1]?.references).toEqual({ schema: null, table: "auth_oauth_clients", column: null });
   expect(codes?.indexes[0]?.columns).toEqual(["expires_at"]);
 });
+
+test("focused ER includes tables that reference it", () => {
+  const tables = parse("CREATE TABLE parent(id int PRIMARY KEY); CREATE TABLE child(parent_id int REFERENCES parent);");
+  const diagram = erDiagram(tables, tables[0]);
+  expect(diagram).toContain('["child"]');
+  expect(diagram).toContain(': "parent_id"');
+});
+
+test("ALTER TABLE retains defaults in multiple ADD COLUMN clauses", () => {
+  const [table] = parse(
+    "CREATE TABLE t (id int); ALTER TABLE t ADD COLUMN a text DEFAULT concat('a', 'b'), ADD COLUMN b int DEFAULT (7);",
+  );
+  expect(table?.columns.slice(1).map((c) => c.default)).toEqual(["concat('a', 'b')", "(7)"]);
+});

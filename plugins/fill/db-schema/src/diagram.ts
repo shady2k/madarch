@@ -7,7 +7,7 @@ const token = (value: string) => `_${value.replaceAll(/[^a-zA-Z0-9_]/g, "_")}`;
 export function erDiagram(tables: readonly ParsedTable[], focus?: ParsedTable): string {
   const byName = new Map(tables.map((t) => [key(t.schema, t.name), t]));
   const related = (t: ParsedTable) => relatedTables(t, byName);
-  const visible = focus ? new Set([focus, ...related(focus).map(({ to }) => to)]) : new Set(byName.values());
+  const visible = focus ? neighbors(focus, byName) : new Set(byName.values());
   const ordered = [...visible].sort((a, b) => key(a.schema, a.name).localeCompare(key(b.schema, b.name), "en"));
   const ids = new Map(ordered.map((t, i) => [t, `T${String(i + 1)}`]));
   const lines = ["erDiagram"];
@@ -15,7 +15,13 @@ export function erDiagram(tables: readonly ParsedTable[], focus?: ParsedTable): 
     const id = ids.get(t);
     if (!id) continue;
     lines.push(...entityLines(t, id, focus !== undefined));
-    if (!focus || t === focus) lines.push(...edges(id, related(t), ids));
+    lines.push(
+      ...edges(
+        id,
+        related(t).filter(({ to }) => !focus || t === focus || to === focus),
+        ids,
+      ),
+    );
   }
   return lines.join("\n");
 }
@@ -27,6 +33,13 @@ const relatedTables = (t: ParsedTable, byName: ReadonlyMap<string, ParsedTable>)
     const to = byName.get(key(r.schema ?? t.schema, r.table)) ?? byName.get(key(r.schema, r.table));
     return to ? [{ to, col }] : [];
   });
+function neighbors(focus: ParsedTable, tables: ReadonlyMap<string, ParsedTable>): Set<ParsedTable> {
+  const visible = new Set([focus, ...relatedTables(focus, tables).map(({ to }) => to)]);
+  for (const table of tables.values()) {
+    if (relatedTables(table, tables).some(({ to }) => to === focus)) visible.add(table);
+  }
+  return visible;
+}
 function entityLines(t: ParsedTable, id: string, detailed: boolean): string[] {
   const name = label(t.schema ? `${t.schema}.${t.name}` : t.name);
   const header = `  ${id}["${name}"]`;
