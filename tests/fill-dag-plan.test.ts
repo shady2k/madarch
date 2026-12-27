@@ -459,6 +459,7 @@ void test("Missing mandatory owner producer skips dependent child instead of run
     },
     new AbortController().signal,
   );
+  assert.ok(rep.diagnostics?.some((d) => d.code === "missing_parent" && d.kind === "kind.child"));
   assert.equal(childRan, false);
   const finalChild = rep.nodes?.find((n) => n.kind === "kind.child");
   assert.equal(finalChild?.status, "skipped");
@@ -784,6 +785,7 @@ void test("Single producer covering two kinds extracts once and writes cross-kin
 });
 
 void test("Sequential AI nodes receive full remaining budget and distinct sessionId", async () => {
+  const parentSnapshots: unknown[] = [];
   const opened: Array<{ runId: string; sessionId?: string; maxTokens?: number }> = [];
   const mkAiProd = (id: string, kind: string): FillProducer => ({
     id,
@@ -793,13 +795,30 @@ void test("Sequential AI nodes receive full remaining budget and distinct sessio
     requiresAi: true,
     capabilities: ["ai"],
     run: (_input, ctx) =>
-      ctx.runAgentSession!(() =>
-        Promise.resolve({
+      ctx.runAgentSession!(({ committedParents }) => {
+        parentSnapshots.push(committedParents);
+        return Promise.resolve({
           task: { instructions: "do", initialMessage: "go" },
           handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
-          finish: () => ({ producerId: id, commitSha: "sha1", intents: [] }),
-        }),
-      ),
+          finish: () => ({
+            producerId: id,
+            commitSha: "sha1",
+            intents:
+              kind === "kind.owner"
+                ? [
+                    {
+                      intent: "entity",
+                      entityKind: kind,
+                      ref: "root",
+                      fields: {},
+                      evidence: ev,
+                      validFrom: ev.verifiedAt,
+                    },
+                  ]
+                : [],
+          }),
+        });
+      }),
   });
   let idx = 0;
   const spends = [700, 200];
@@ -868,6 +887,7 @@ void test("Sequential AI nodes receive full remaining budget and distinct sessio
   );
   assert.equal(rep.status, "completed");
   assert.equal(opened.length, 2);
+  assert.deepEqual(parentSnapshots, [undefined, [{ kind: "kind.owner", ref: "root", id: "id-1" }]]);
   assert.deepEqual(
     opened.map((o) => o.maxTokens),
     [1000, 300],
@@ -1783,4 +1803,100 @@ void test("Scheduler flushes ready cross-kind relations for unblocked dependent 
   assert.ok(doneXIdx >= 0, `Expected done:prod-x in ${JSON.stringify(events)}`);
   assert.ok(relWriteIdx < runCIdx, JSON.stringify(events));
   assert.ok(runCIdx < doneXIdx, JSON.stringify(events));
+});
+
+const runParentScenario = (svc: ReturnType<typeof createFillService>, kinds?: readonly string[]) =>
+  svc.run(
+    {
+      source: { kind: "directory", path: "/tmp" },
+      scope: { graphId: "ws1", subject: "u1", revision: "1" },
+      ...(kinds ? { kinds } : {}),
+    },
+    new AbortController().signal,
+  );
+const sameBatchParentProducer: FillProducer = {
+  id: "items",
+  name: "Items",
+  coverage: "full",
+  produces: ["item"],
+  run: () =>
+    Promise.resolve({
+      producerId: "items",
+      commitSha: ev.commitSha,
+      intents: [
+        ["child", "parent"],
+        ["parent", "existing"],
+      ].map(([key = "", parent = ""]) => ({
+        intent: "entity",
+        entityKind: "item",
+        ref: key,
+        fields: { key },
+        evidence: ev,
+        validFrom: ev.verifiedAt,
+        requiredRelations: { parent: [{ ref: parent, kind: "item", where: { key: parent } }] },
+      })),
+    }),
+};
+void test("Alternative parents allow a child to run when another producer fails", async () => {
+  const calls: string[] = [];
+  const producer = (kind: string, fails = false): FillProducer => ({
+    id: kind,
+    name: kind,
+    coverage: "full",
+    produces: [kind],
+    run: () => {
+      calls.push(kind);
+      if (fails) throw new Error("unavailable");
+      return Promise.resolve({ producerId: kind, commitSha: "sha1", intents: [] });
+    },
+  });
+  const svc = createFillService({
+    ops: mockOps({
+      a: {},
+      b: {},
+      c: {},
+      child: {
+        dag: {
+          dependencies: [
+            { relationType: "alternative", targets: ["a", "b"] },
+            { relationType: "mandatory", targets: ["c"] },
+          ],
+        },
+      },
+    }),
+    producers: [producer("a", true), producer("b"), producer("c"), producer("child")],
+    lifecycle: new AbortController().signal,
+    now: () => ev.verifiedAt,
+    readTools: [],
+  });
+  const report = await runParentScenario(svc, ["child"]);
+  assert.equal(report.nodes?.find((n) => n.kind === "child")?.status, "done");
+  assert.ok(calls.indexOf("b") < calls.indexOf("child"));
+  assert.ok(calls.indexOf("c") < calls.indexOf("child"));
+});
+
+void test("Same-kind required relation resolves a parent committed in an earlier wave", async () => {
+  const writes: unknown[] = [];
+  const base = mockOps({ item: { dag: { dependencies: [{ relationType: "parent", targets: ["item"] }] } } });
+  const svc = createFillService({
+    ops: {
+      ...base,
+      invoke: (op, input, signal) => {
+        if (op === "item.resolve" && (input as { key?: string }).key === "existing")
+          return Promise.resolve({ entity: { id: "existing-id" } });
+        if (op === "item.upsert") writes.push((input as { requiredRelations: unknown }).requiredRelations);
+        return base.invoke(op, input, signal);
+      },
+    },
+    producers: [sameBatchParentProducer],
+    lifecycle: new AbortController().signal,
+    now: () => ev.verifiedAt,
+    readTools: [],
+  });
+  const report = await runParentScenario(svc);
+  assert.equal(report.status, "completed");
+  assert.deepEqual(
+    writes.map((v) => ({ ...(v as object) })),
+    [{ parent: ["existing-id"] }, { parent: ["id-1"] }],
+  );
 });

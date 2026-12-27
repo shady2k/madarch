@@ -14,6 +14,7 @@ export type RunState = {
   ops: Operations;
   catalog: KindCatalog;
   refToId: Map<string, string>;
+  committedByKind: Map<string, Map<string, string>>;
   schemas: Map<string, Meta>;
   signal: AbortSignal;
   runPrincipal?: RunPrincipal | undefined;
@@ -56,15 +57,21 @@ const readPfx = (s: RunState, k?: string, w?: Row) =>
   k && w && s.catalog.readable.has(s.catalog.writable.get(k) ?? "") ? s.catalog.writable.get(k) : undefined;
 const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
   o ? resolveRef(s, o.ref, o.kind, o.where) : Promise.resolve(undefined);
+const typedRef = (kind: string, ref: string) => JSON.stringify([kind, ref]);
+const cacheRefKey = (ref: string, kind?: string) => (kind ? typedRef(kind, ref) : ref);
+const cachedRef = (s: RunState, ref: string, key: string, kind?: string) =>
+  (kind ? s.committedByKind.get(kind)?.get(ref) : undefined) ?? s.refToId.get(key);
 async function resolveRef(s: RunState, ref: string, k?: string, w?: Row, o?: F.FillOwnerRef) {
-  if (s.refToId.has(ref)) return s.refToId.get(ref);
+  const cacheKey = cacheRefKey(ref, k);
+  const cached = cachedRef(s, ref, cacheKey, k);
+  if (cached) return cached;
   const pfx = readPfx(s, k, w);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
   if (!pfx || !sc) return undefined;
   const oid = await ownerOf(s, o);
   if (needsOwner(sc, oid)) return undefined;
   const id = idOf(await invOpt(s, `${pfx}.resolve`, oid ? { ...w, ownerId: oid } : { ...w }));
-  return (id && s.refToId.set(ref, id), id);
+  return (id && s.refToId.set(cacheKey, id), id);
 }
 const changedOf = (rc: Row, v?: Row) =>
   v ? v.unchanged !== true : typeof rc.unchanged === "boolean" ? !rc.unchanged : undefined;
@@ -113,7 +120,12 @@ async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityInt
   }
   const relations = Object.keys(required).length ? { requiredRelations: required } : {};
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
-  return { op: `${tgt.pfx}.upsert`, ref: item.ref, body: { ...item.fields, ...own, ...relations, ...metaOf(t, item) } };
+  return {
+    op: `${tgt.pfx}.upsert`,
+    ref: item.ref,
+    kind: item.entityKind,
+    body: { ...item.fields, ...own, ...relations, ...metaOf(t, item) },
+  };
 }
 
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
@@ -150,12 +162,17 @@ async function prepareRelation(s: RunState, t: WriteTracker, item: F.FillRelatio
   return { op: `${pfx}.relation.link`, body };
 }
 
-type Pending = { op: string; body: Row; ref?: string };
+type Pending = { op: string; body: Row; ref?: string; kind?: string };
 type Progress = { runId: string; producerId: string; processed: number; total: number };
 const CHUNK = 200;
 function count(s: RunState, t: WriteTracker, row: Pending, raw: unknown) {
   const { writtenId, outcome, changed } = parseRes(raw);
-  if (outcome === "committed" && writtenId && row.ref) s.refToId.set(row.ref, writtenId);
+  if (outcome === "committed" && writtenId && row.ref && row.kind) {
+    s.refToId.set(row.ref, writtenId);
+    const committed = s.committedByKind.get(row.kind) ?? new Map<string, string>();
+    committed.set(row.ref, writtenId);
+    s.committedByKind.set(row.kind, committed);
+  }
   if (recordWriteOutcome(t, outcome, changed)) {
     if (row.ref !== undefined) t.nodesWritten++;
     else t.edgesWritten++;
@@ -251,8 +268,15 @@ export async function executeIntents(
   let pending = entities;
   while (pending.length && !t.stopped && !s.signal.aborted) {
     const refs = new Set(pending.map((e) => e.ref));
-    const ready = pending.filter((e) => !e.ownerRef || !refs.has(e.ownerRef));
-    if (!ready.length) throw new Error("Cyclic fill entity ownership");
+    const typedRefs = new Set(pending.map((e) => typedRef(e.entityKind, e.ref)));
+    const ready = pending.filter(
+      (e) =>
+        (!e.ownerRef || !(e.ownerKind ? typedRefs.has(typedRef(e.ownerKind, e.ownerRef)) : refs.has(e.ownerRef))) &&
+        !Object.values(e.requiredRelations ?? {}).some((parents) =>
+          parents.some((parent) => typedRefs.has(typedRef(parent.kind, parent.ref))),
+        ),
+    );
+    if (!ready.length) throw new Error("Cyclic fill entity parent references");
     await wave(s, t, ready, progress, prepareEntity);
     const done = new Set(ready.map((e) => e.ref));
     pending = pending.filter((e) => !done.has(e.ref));
