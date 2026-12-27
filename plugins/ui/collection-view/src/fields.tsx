@@ -103,7 +103,10 @@ function FieldsDesktopRow({
   const key = fieldText(row, config.keyField);
   const purpose = purposeField ? fieldText(row, purposeField) : undefined;
   return (
-    <div role="row" className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} px-3 py-1.5 text-small`}>
+    <div
+      role="row"
+      className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} px-3 py-1.5 text-small md:items-center md:py-1`}
+    >
       <div role="cell" className="min-w-0">
         <Heading label={label} {...(key ? { name: key } : {})} />
       </div>
@@ -142,7 +145,7 @@ function FieldsDesktopTable({
     >
       <div
         role="row"
-        className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} border-b border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-meta font-medium text-secondary`}
+        className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} border-b border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-meta font-medium text-secondary md:py-1`}
       >
         <div role="columnheader">{labelCol}</div>
         <div role="columnheader">{typeCol}</div>

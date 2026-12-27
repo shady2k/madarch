@@ -47,7 +47,7 @@ function TypeMetadataRow({
   const mobileActions = TypeActions({ context, entry });
   return (
     <div
-      className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-line pb-3"
+      className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-line pb-3 min-[741px]:pb-2"
       data-testid="type-passport"
     >
       <dl className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1 text-meta">
@@ -124,6 +124,11 @@ function RelationBadgesList({
   );
 }
 
+const RELATION_COL_CLASS =
+  "flex min-w-0 flex-col gap-2 px-3 py-2.5 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
+const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-3.5 text-body text-ink min-[741px]:gap-2";
+const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-2 min-[741px]:gap-1";
+
 function RelationGroupColumn({
   context,
   id,
@@ -140,7 +145,7 @@ function RelationGroupColumn({
   const visible = overflow && !expanded ? displayItems.slice(0, RELATION_PREVIEW_LIMIT) : displayItems;
   const Button = overflow ? context.component<UiButtonProps>("ui.button") : undefined;
   return (
-    <div data-testid={`type-relations-${id}`} className="flex min-w-0 flex-col gap-2 px-3 py-2.5">
+    <div data-testid={`type-relations-${id}`} className={RELATION_COL_CLASS}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
         <Badge variant="neutral">{displayItems.length}</Badge>
@@ -242,7 +247,7 @@ function TypeHeader({
   if (context.hasReactComponent?.("ui.record-header") === true) {
     const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
     return (
-      <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2 min-[741px]:gap-1">
         <RecordHeader
           title={entry.label}
           titleStyle="sans"
@@ -255,7 +260,7 @@ function TypeHeader({
   }
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2 min-[741px]:gap-1">
       <Header
         title={entry.label}
         titleStyle="sans"
@@ -268,6 +273,30 @@ function TypeHeader({
   );
 }
 
+function TypeAboutText({
+  context,
+  aboutText,
+}: {
+  readonly context: UiComponentContext;
+  readonly aboutText: string;
+}): ReactElement {
+  const Typography = context.hasReactComponent?.("ui.typography")
+    ? context.component<UiTypographyProps>("ui.typography")
+    : undefined;
+  const InlineContent = context.hasReactComponent?.("ui.inline-content")
+    ? context.component<UiInlineContentProps>("ui.inline-content")
+    : undefined;
+  const about = InlineContent ? <InlineContent source={aboutText} inline /> : aboutText;
+  if (Typography) {
+    return (
+      <Typography variant="paragraph" tone="secondary" className="m-0 max-w-[var(--prose)] min-[741px]:leading-snug">
+        {about}
+      </Typography>
+    );
+  }
+  return <p className="m-0 max-w-[var(--prose)] text-body text-secondary min-[741px]:leading-snug">{aboutText}</p>;
+}
+
 export function CatalogTypePage({
   context,
   entry,
@@ -276,31 +305,18 @@ export function CatalogTypePage({
   readonly entry: CatalogEntry;
 }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Typography = context.hasReactComponent?.("ui.typography")
-    ? context.component<UiTypographyProps>("ui.typography")
-    : undefined;
-  const InlineContent = context.hasReactComponent?.("ui.inline-content")
-    ? context.component<UiInlineContentProps>("ui.inline-content")
-    : undefined;
-  const about = InlineContent ? <InlineContent source={entry.about} inline /> : entry.about;
   return (
-    <section className="cat-preview flex min-w-0 flex-col gap-3.5 text-body text-ink" data-testid="catalog-type-page">
-      <div className="flex min-w-0 flex-col gap-2">
+    <section className={TYPE_PAGE_CLASS} data-testid="catalog-type-page">
+      <div className={TYPE_SECTION_CLASS}>
         <TypeHeader context={context} entry={entry} />
-        {Typography ? (
-          <Typography variant="paragraph" tone="secondary" className="m-0 max-w-[var(--prose)]">
-            {about}
-          </Typography>
-        ) : (
-          <p className="m-0 max-w-[var(--prose)] text-body text-secondary">{entry.about}</p>
-        )}
+        <TypeAboutText context={context} aboutText={entry.about} />
         <TypeMetadataRow context={context} entry={entry} />
       </div>
-      <section className="flex min-w-0 flex-col gap-2">
+      <section className={TYPE_SECTION_CLASS}>
         <Header variant="section" titleStyle="sans" title={t("relations")} className="!mb-0" />
         <RelationGroups context={context} relations={entry.relations} />
       </section>
-      <section className="flex min-w-0 flex-col gap-2">
+      <section className={TYPE_SECTION_CLASS}>
         <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />
         <FieldsList context={context} fields={entry.fields} />
       </section>
