@@ -184,6 +184,7 @@ const collection = (s: S.EntitySchema) => ({
   idPrefix: s.idPrefix,
   columns: defaultListColumns(s),
   fieldKeys: [...Object.keys(entityBaseAttributes), ...individualColumns(s)],
+  ...(s.labelListFields ? { labelListFields: s.labelListFields } : {}),
   enumFields: Object.keys(s.fields).filter((name) => s.fields[name]?.values !== undefined),
   ...keyFieldOf(s),
   schemaOperation: `${s.prefix}.schema`,

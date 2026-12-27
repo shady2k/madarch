@@ -74,14 +74,24 @@ function ToolsRow(p: {
   );
 }
 
-function viewDescription(p: {
-  readonly raw: UiCollectionViewProps;
-  readonly settings: ViewSpec;
-  readonly columns: readonly string[];
-}): UiViewDescriptionProps | undefined {
-  const activeId = p.raw.active?.id;
-  const activeView = p.raw.views.find((view) => view.ref.id === activeId);
-  if (!p.raw.active && !activeView) return undefined;
+function hasActiveViewSettings(settings: ViewSpec): boolean {
+  return settings.filter !== undefined || settings.sort !== undefined || settings.groupBy !== undefined;
+}
+
+function shouldDescribeView(
+  raw: UiCollectionViewProps,
+  settings: ViewSpec,
+  activeView: UiCollectionViewProps["views"][number] | undefined,
+): boolean {
+  if (!raw.active && !activeView) return false;
+  return hasActiveViewSettings(settings);
+}
+
+function viewDescription(
+  p: Pick<CollectionHeaderProps, "raw" | "settings" | "columns">,
+  activeView: UiCollectionViewProps["views"][number] | undefined,
+): UiViewDescriptionProps | undefined {
+  if (!shouldDescribeView(p.raw, p.settings, activeView)) return undefined;
   return {
     ...(activeView?.title ? { title: activeView.title } : {}),
     settings: p.settings,
@@ -103,6 +113,13 @@ interface CollectionHeaderProps {
   readonly onTogglePanel: (next: Exclude<ToolPanel, null>) => void;
 }
 
+function selectorDescription(p: CollectionHeaderProps): Pick<UiViewSelectorProps, "description" | "hideDefaultBadge"> {
+  const active = p.raw.views.find(({ ref }) => ref.id === p.raw.active?.id);
+  if (p.raw.hideViewDescription || (p.raw.data.systemView && active?.isDefault)) return { hideDefaultBadge: true };
+  const description = viewDescription(p, active);
+  return description ? { description } : {};
+}
+
 export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const ViewSelector = p.context.component<UiViewSelectorProps>("ui.view-selector");
   const onSave = (title: string) => {
@@ -115,13 +132,12 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const onAbout = () => {
     p.raw.onIntent({ kind: "about" });
   };
-  const description = p.raw.hideViewDescription === true ? undefined : viewDescription(p);
   return (
     <>
       <ViewSelector
         views={p.raw.views}
+        {...selectorDescription(p)}
         {...(p.raw.active ? { active: p.raw.active } : {})}
-        {...(description ? { description } : {})}
         actions={
           <>
             {p.stream}
