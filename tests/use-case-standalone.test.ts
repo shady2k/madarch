@@ -39,9 +39,9 @@ serveTest("compiled app discovers use-case.update and clears steps through its s
   await withAppServer(
     env,
     async ({ origin }) => {
-      const list = await callApp(origin, ["list"]);
+      const list = await callApp(origin, ["list", "--type", "use-case"]);
       assert.equal(list.status, 0);
-      assert.ok((list.output as string[]).includes("use-case.update"));
+      assert.ok((list.output as { operations: string[] }).operations.includes("use-case.update"));
       const description = await callApp(origin, ["describe", "use-case.update"]);
       assert.equal(description.status, 0);
       assert.equal((description.output as { name: string }).name, "use-case.update");

@@ -94,7 +94,8 @@ function client(explicit?: string, adapter: Adapter = "cli") {
     return ((await r.json()) as { value: unknown }).value;
   };
   return {
-    list: async () => (await list()).map(({ name }) => name),
+    describeAll: list,
+    list: async () => (await (await request("/api/operations")).json()) as string[],
     describe: async (name: string) => (await list()).find((entry) => entry.name === name),
     invoke,
     health: async () => (await (await request("/health")).json()) as { live: boolean; ready: boolean },

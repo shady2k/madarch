@@ -32,6 +32,7 @@ export const textSchema = {
     field: nonEmpty,
     lineStart: positiveInt,
     lineEnd: positiveInt,
+    columnStart: positiveInt,
   },
 } as const;
 

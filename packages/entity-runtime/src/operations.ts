@@ -135,7 +135,11 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
       relationOpHandler(rt, s, on)(i, c),
     );
   return [
-    { ...op(rt, s, "schema", "read", inputs.schema, describe), description: `Describe ${s.prefix}`, handler: describe },
+    {
+      ...op(rt, s, "schema", "read", inputs.schema, describe),
+      description: `Describe fields accepted when creating ${s.prefix} records`,
+      handler: describe,
+    },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
     { ...full(rt, s, "list", inputs.list, (i, sn) => list(sn, s, i)), collection: collection(s) },

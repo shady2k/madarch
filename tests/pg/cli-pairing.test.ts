@@ -48,7 +48,7 @@ async function pair(
   assert.equal(await pairing.exited, 0);
 }
 async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
-  const descriptions = await call(["list"]);
+  const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&

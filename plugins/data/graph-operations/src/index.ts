@@ -1,5 +1,5 @@
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { graph, type ApplyOutcome, type Change, type Graph, type Scope } from "@madarch/contract-graph";
+import { graph, type ApplyOutcome, type Change, type Graph, type Query, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
@@ -203,6 +203,26 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
   const runtime = { backend, cursors, searchCursors, resolveScope: options.resolveScope, lifecycle: lifecycle.signal };
   return { runtime, stop };
 }
+function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
+  return async (context: OperationContext, target?: string) => {
+    const { scope, signal } = readAccess(rt, context);
+    const read = async (query: Query) => {
+      const page = await rt.backend.read(scope, { ...query, includeJustifications: true }, signal);
+      signal.throwIfAborted();
+      if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
+      return snapshotOf(page.items, context.principal.types);
+    };
+    const snapshot = await read(target === undefined ? {} : { ids: [`node:${target}`] });
+    return {
+      snapshot:
+        target !== undefined && !snapshot.nodes.has(target)
+          ? await read({ nodeFields: [{ field: "key", value: target }] })
+          : snapshot,
+      scope,
+      signal,
+    };
+  };
+}
 export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   if (options.mode === "events")
     return createEventsOperationsPlugin(
@@ -221,13 +241,7 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
       if (!backend) throw new Error("Missing graph");
       const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
       ctx.effect(() => stop);
-      const reads = progressiveReads(async (context) => {
-        const { scope, signal } = readAccess(rt, context);
-        const page = await backend.read(scope, { includeJustifications: true }, signal);
-        signal.throwIfAborted();
-        if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
-        return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };
-      }, rt.searchCursors);
+      const reads = progressiveReads(snapshotLoader(rt), rt.searchCursors);
       const ops = Object.freeze([
         buildReadOp(rt),
         buildCountsOp(rt),

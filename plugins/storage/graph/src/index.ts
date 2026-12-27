@@ -130,6 +130,38 @@ function countMethods(svc: Storage): Pick<GraphStorage, "countNodes" | "countNod
   const count = createCounter(svc);
   return { countNodesWithRevision: count, countNodes: async (...args) => (await count(...args))?.counts };
 }
+type ReadRows = (signal: AbortSignal, sql: string, params: unknown[]) => Promise<Justification[]>;
+function nodeReader(svc: Storage, read: ReadRows): NonNullable<GraphStorage["readNodes"]> {
+  return (scope, nodeType, signal, fields) => {
+    const { graphId } = scope;
+    if (nodeType === undefined) return readUntypedNodes(svc, read, scope, signal, fields);
+    const nf = fields?.map((p) => ({
+      f: p.field,
+      v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
+      ic: Boolean(p.ignoreCase),
+    }));
+    if (!nf?.length || nf.some((p) => p.v.length > 256)) return read(signal, SQL.SELECT_NODES, [graphId, nodeType]);
+    return read(signal, SQL.SELECT_NODES_BY_FIELDS, [
+      graphId,
+      nodeType,
+      nf.map((p) => p.f),
+      nf.map((p) => p.v),
+      nf.map((p) => p.ic),
+    ]);
+  };
+}
+function readUntypedNodes(
+  svc: Storage,
+  read: ReadRows,
+  scope: Parameters<GraphStorage["read"]>[0],
+  signal: AbortSignal,
+  fields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
+) {
+  const key = fields?.[0];
+  return fields?.length === 1 && key?.field === "key" && !key.ignoreCase
+    ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim()])
+    : createSnapshotReader(svc)(scope, signal);
+}
 function createPgGraphStorage(
   svc: Storage,
   broker?: Queue,
@@ -149,19 +181,7 @@ function createPgGraphStorage(
     },
     read: createSnapshotReader(svc),
     ...countMethods(svc),
-    readNodes({ graphId }, nodeType, signal, nodeFields) {
-      const nf = nodeFields?.map((p) => ({
-        f: p.field,
-        v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
-        ic: Boolean(p.ignoreCase),
-      }));
-      const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
-      const params =
-        indexed && nf
-          ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
-          : [graphId, nodeType];
-      return readTx(signal, indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params);
-    },
+    readNodes: nodeReader(svc, readTx),
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),

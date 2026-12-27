@@ -74,7 +74,14 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
     dispatch: dispatchOf(s),
   };
   const present = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
-  return Object.freeze({ name: s.name, owner: b.owner, description: s.description, ...present });
+  return Object.freeze({
+    name: s.name,
+    owner: b.owner,
+    description: s.description,
+    mode: s.mode ?? "read",
+    inputSchema: cloneEx(s.name, s.inputSchema) as OperationSpec["inputSchema"],
+    ...present,
+  });
 }
 const hasExplicitInvalid = (value: unknown, allowed: readonly string[]): boolean =>
   value !== undefined && (typeof value !== "string" || !allowed.includes(value));

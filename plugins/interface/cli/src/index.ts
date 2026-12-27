@@ -1,7 +1,7 @@
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
-import type { Operations } from "@madarch/contract-operations";
+import { listOperations, type Operations } from "@madarch/contract-operations";
 import { addGraphCommands, formatGraph } from "./graph.ts";
 import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types.ts";
 import { agentGuide } from "./guide.ts";
@@ -80,6 +80,20 @@ function addConnectCommands(program: Command, rt: CliRuntime, sink: ParseSink, u
   add("connect", "Pair CLI with the server", "cli");
   add("connect-mcp", "Pair the stdio MCP adapter with the server", "mcp");
 }
+function addListCommand(program: Command, ops: () => ReturnType<typeof target>, sink: ParseSink) {
+  program
+    .command("list")
+    .description("List permitted operations (default 50, maximum 100 per page)")
+    .option("--query <text>", "Search names and descriptions")
+    .option("--prefix <prefix>", "Match the start of the operation name")
+    .option("--type <type>", "Match the entity type or operation namespace")
+    .option("--mode <mode>", "Read or write operations (read/write)")
+    .option("--limit <n>", "Page size", Number)
+    .option("--cursor <cursor>", "Continue with the previous page cursor and the same filters")
+    .action(async (input: Record<string, unknown>) => {
+      sink.result = ok(await listOperations(ops(), input));
+    });
+}
 function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?: AbortSignal) {
   program.option("--api-url <origin>", "Use the running server at this origin");
   const url = () => program.opts<{ apiUrl?: string }>().apiUrl;
@@ -91,7 +105,7 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
     const remote = rt.client?.(url());
     return remote ? ok(await remote.health()) : handleStatus(rt);
   });
-  add("list", "List permitted operations", async () => ok(await ops().list()));
+  addListCommand(program, ops, sink);
   add("describe <operation>", "Show operation metadata", async (name = "") => {
     const info = await ops().describe(name);
     return info ? ok(info) : fail("Operation not found");

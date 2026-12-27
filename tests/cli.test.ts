@@ -120,7 +120,7 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
     const st = await run([]);
     assert.equal(st.exitCode, 0);
     assert.deepEqual(st.output, { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
     assert.equal((await run(["describe", "graph.read"])).exitCode, 1);
     assert.equal((await run(["invoke", "graph.read", "{}"])).exitCode, 1);
     assert.equal((await run(["unknown"])).exitCode, 1);
@@ -155,10 +155,24 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: ["echo.read"] });
+    assert.deepEqual(await run(["list", "--type", "echo", "--mode", "read", "--query", "text", "--limit", "1"]), {
+      exitCode: 0,
+      output: { operations: ["echo.read"] },
+    });
     assert.deepEqual(await run(["describe", "echo.read"]), {
       exitCode: 0,
-      output: { name: "echo.read", owner: "echo", description: "Echo text" },
+      output: {
+        name: "echo.read",
+        owner: "echo",
+        description: "Echo text",
+        mode: "read",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text"],
+          properties: { text: { type: "string" } },
+        },
+      },
     });
     assert.deepEqual(await run(["invoke", "echo.read", '{"text":"hi"}']), {
       exitCode: 0,
@@ -166,7 +180,7 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
     });
     assert.equal((await run(["invoke", "echo.read", "{bad"])).exitCode, 1);
     h.revoke();
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
     assert.equal((await run(["invoke", "echo.read", '{"text":"hi"}'])).exitCode, 1);
   });
   await kernel.stop();

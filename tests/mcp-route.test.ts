@@ -1,3 +1,5 @@
+import { listTools, invokeTool } from "../plugins/interface/mcp/src/tools.ts";
+import { textSchema } from "../packages/graph-query/src/graph-query.operation-schemas.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { auth, authStore, type AuthGrant, type AuthStore } from "../packages/contracts/auth/src/index.ts";
@@ -202,7 +204,10 @@ test("lists tools and calls scoped operations through MCP", async () => {
   const tools = payload.result?.tools?.map(({ name }) => name) ?? [];
   expect(tools).toContain("operations.list");
   expect(tools).toContain("operations.invoke");
-  const visible = await rpc("tools/call", { name: "operations.list", arguments: {} });
+  const visible = await rpc("tools/call", {
+    name: "operations.list",
+    arguments: { prefix: "task.", type: "task", mode: "read", limit: 1 },
+  });
   expect(((await visible.json()) as Result).result?.structuredContent).toEqual({ operations: ["task.list"] });
 });
 
@@ -257,4 +262,28 @@ test("binds OAuth tokens to the configured canonical resource", async () => {
   currentGrant = { ...valid, resource: "https://evil.example/mcp" };
   expect((await rpc("tools/list", undefined, OAUTH, { host: "evil.example" })).status).toBe(403);
   currentGrant = valid;
+});
+
+test("MCP advertises registry parameters and paginates permitted matching operations", async () => {
+  const ops = {
+    list: () => ["graph.text", "graph.show", "other.write"],
+    describe: (name: string) =>
+      name === "graph.text" || name === "graph.show"
+        ? { name, owner: "graph", description: "Read indexed text", inputSchema: textSchema, mode: "read" as const }
+        : undefined,
+    invoke: () => Promise.resolve(null),
+  };
+  const { tools } = await listTools(ops);
+  expect(tools.find(({ name }) => name === "graph.text")).toEqual({
+    name: "graph.text",
+    description: "Read indexed text",
+    inputSchema: textSchema,
+  });
+  const signal = new AbortController().signal;
+  const args = { prefix: "graph.", mode: "read", query: "indexed", limit: 1 };
+  const page = await invokeTool(ops, "operations.list", args, signal);
+  expect(page).toEqual({ operations: ["graph.show"], cursor: "graph.show" });
+  expect(await invokeTool(ops, "operations.list", { ...args, cursor: "graph.show" }, signal)).toEqual({
+    operations: ["graph.text"],
+  });
 });

@@ -31,7 +31,8 @@ function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: Abo
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
-  if (q.nodeType !== undefined && st.readNodes) return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
+  if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
+    return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
 function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {

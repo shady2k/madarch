@@ -22,6 +22,7 @@ function facts(deployed: boolean) {
     { id: "file", entityType: "file", title: PATH, key: PATH, evidence },
     {
       id: "symbol",
+      key: "task.create symbol",
       entityType: "symbol",
       title: "task.create",
       text: code,
@@ -94,8 +95,9 @@ function runCli(args: string[], env: NodeJS.ProcessEnv) {
 type Run = (args: string[]) => string;
 function cliRoute(run: Run) {
   assert.match(run(["ls"]), /use-case\s+1/);
-  const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[] };
+  const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[]; freshness: { commitSha: string } };
   assert.ok(schema.relations.includes("implemented-in"));
+  assert.equal(schema.freshness.commitSha, SHA);
   const found = JSON.parse(run(["grep", "Создание задачи", "--type", "use-case", "--json"])) as {
     items: { id: string }[];
   };
@@ -111,9 +113,12 @@ function cliRoute(run: Run) {
   };
   assert.ok(code.traversal.nodes.some((node) => node.title === PATH));
   assert.ok(code.traversal.nodes.some((node) => node.title === "task.create"));
-  assert.match(run(["cat", "symbol", "--lines", `${String(createLine)}-${String(createLine)}`]), /task\.create/);
+  assert.match(
+    run(["cat", "task.create symbol", "--lines", `${String(createLine)}-${String(createLine)}`]),
+    /task\.create/,
+  );
   const source = JSON.parse(
-    run(["cat", "symbol", "--lines", `${String(createLine)}-${String(createLine)}`, "--json"]),
+    run(["cat", "task.create symbol", "--lines", `${String(createLine)}-${String(createLine)}`, "--json"]),
   ) as {
     evidence: unknown;
   };
@@ -123,7 +128,13 @@ function cliRoute(run: Run) {
 function mcpRequests(env: NodeJS.ProcessEnv) {
   const requests = [
     { method: "tools/list" },
-    { method: "tools/call", params: { name: "graph.show", arguments: { id: "symbol", depth: 2, direction: "out" } } },
+    {
+      method: "tools/call",
+      params: {
+        name: "graph.show",
+        arguments: { id: "symbol", key: "task.create symbol", depth: 2, direction: "out" },
+      },
+    },
     {
       method: "tools/call",
       params: { name: "operations.invoke", arguments: { name: "graph.show", input: { id: "deployment" } } },

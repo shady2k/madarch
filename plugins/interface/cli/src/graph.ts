@@ -36,12 +36,40 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .option("--depth <n>", "Traverse 1 to 3 steps", positive)
     .option("--direction <direction>", "Traversal direction (in, out, both)")
     .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.show", { id, ...input }, !!json));
-  command("cat", "Read a graph text field")
+  addCat(program, invoke);
+}
+function addCat(program: Command, invoke: Invoke) {
+  program
+    .command("cat")
+    .description("Read a graph text field")
+    .option("--json", "Write JSON to stdout")
     .argument("<id>")
     .option("--field <name>", "Name of the text field")
+    .option("--line-start <n>", "Resume at this line", positive)
+    .option("--column-start <n>", "Resume within the first line (UTF-16 units)", positive)
     .option("--lines <start-end>", "Inclusive line range", lines)
-    .action((id: string, opts: { json?: boolean; field?: string; lines?: ReturnType<typeof lines> }) =>
-      invoke("graph.text", { id, field: opts.field, ...opts.lines }, !!opts.json),
+    .action(
+      (
+        id: string,
+        opts: {
+          json?: boolean;
+          field?: string;
+          lineStart?: number;
+          columnStart?: number;
+          lines?: ReturnType<typeof lines>;
+        },
+      ) =>
+        invoke(
+          "graph.text",
+          {
+            id,
+            ...(opts.field && { field: opts.field }),
+            ...(opts.lineStart && { lineStart: opts.lineStart }),
+            ...(opts.columnStart && { columnStart: opts.columnStart }),
+            ...opts.lines,
+          },
+          !!opts.json,
+        ),
     );
 }
 type Row = Record<string, unknown>;
@@ -54,7 +82,8 @@ function table(rows: unknown[], columns: string[]): string[] {
 export function formatGraph(output: unknown): string {
   const row = output as Row;
   if (row.status === "unknown") return "unknown";
-  if (typeof row.text === "string") return row.text;
+  if (typeof row.text === "string")
+    return row.truncated ? `${row.text}\n[truncated; continuation: ${JSON.stringify(row.continuation)}]` : row.text;
   if (Array.isArray(row.types)) return table(row.types, ["type", "count"]).join("\n");
   if (Array.isArray(row.items)) {
     const items = table(row.items, ["id", "type", "title", "snippet"]);
