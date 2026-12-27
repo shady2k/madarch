@@ -170,6 +170,11 @@ export default function EntityWorkspacePlugin({
           <WorkspaceTabs context={context} raw={raw} />
         </div>
       )}
+      {raw.lead !== undefined && !activeDefinitionTab(raw) ? (
+        <div data-slot="lead" className="min-w-0">
+          {raw.lead as ReactNode}
+        </div>
+      ) : null}
       <div data-slot="content" className="flex min-w-0 flex-col gap-4">
         <WorkspaceContent context={context} raw={raw} />
       </div>

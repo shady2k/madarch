@@ -84,14 +84,26 @@ test("EntityWorkspace switches records and definition tabs", () => {
     records: createElement("div", { "data-list": "1" }),
     definition: createElement("div", { "data-definition": "1" }),
   };
-  const records = renderWith(EntityWorkspace, { ...base, activeTab: "records" });
+  const records = renderWith(EntityWorkspace, {
+    ...base,
+    activeTab: "records",
+    lead: createElement("div", { "data-lead": "1" }),
+  });
   expect(records).toContain('data-record-header="Tasks"');
   expect(records).toContain('data-ws-actions="1"');
   expect(records).toContain('data-tabs="Tasks tabs"');
   expect(records).toContain('data-active="records"');
+  expect(records).toContain('data-lead="1"');
   expect(records).toContain('data-list="1"');
-  const definition = renderWith(EntityWorkspace, { ...base, activeTab: "type" });
+  expect(records.indexOf('data-slot="header"')).toBeLessThan(records.indexOf('data-slot="lead"'));
+  expect(records.indexOf('data-slot="lead"')).toBeLessThan(records.indexOf('data-slot="content"'));
+  const definition = renderWith(EntityWorkspace, {
+    ...base,
+    activeTab: "type",
+    lead: createElement("div", { "data-lead": "1" }),
+  });
   expect(definition).toContain('data-definition="1"');
+  expect(definition).not.toContain('data-lead="1"');
   expect(definition).not.toContain('data-list="1"');
 });
 

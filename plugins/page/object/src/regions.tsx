@@ -248,41 +248,77 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
   );
 }
 
+function wrapRecordSummary(context: UiComponentContext, content: ReactElement): ReactElement {
+  if (context.hasReactComponent?.("ui.record-summary") !== true) return content;
+  const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
+  return <RecordSummary>{content}</RecordSummary>;
+}
+
+function renderBodyValue(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  item: Extract<UiObjectModel["body"][number], { kind: "value" }>,
+  labelMap: ReadonlyMap<string, string>,
+): ReactElement {
+  return (
+    <div key={item.id} data-body-item={item.id}>
+      <FormatValue
+        context={context}
+        format={item.format}
+        value={item.value}
+        title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
+        {...(labelMap.size ? { labelMap } : {})}
+      />
+    </div>
+  );
+}
+
+function buildListLead(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  valueItems: readonly Extract<UiObjectModel["body"][number], { kind: "value" }>[],
+  labelMap: ReadonlyMap<string, string>,
+): ReactElement {
+  return wrapRecordSummary(
+    context,
+    <div className="flex flex-col gap-3">
+      {valueItems.map((item) => renderBodyValue(context, binding, item, labelMap))}
+    </div>,
+  );
+}
+
 export function BodyRegion({
   context,
   model,
   binding,
   listTitle,
 }: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
-  const labelMap = extractLabelMap(model.body.filter((item) => item.kind === "value"));
+  const valueItems = model.body.filter((item) => item.kind === "value");
+  const labelMap = extractLabelMap(valueItems);
+  const hoist = Boolean(
+    listTitle && valueItems.length > 0 && model.body.some((item) => item.kind === "embed" && item.id === "self-embed"),
+  );
+  const effectiveListTitle =
+    hoist && listTitle ? { ...listTitle, lead: buildListLead(context, binding, valueItems, labelMap) } : listTitle;
+  const items = hoist ? model.body.filter((item) => item.kind !== "value") : model.body;
   const section = (
     <section data-region="body" className="flex flex-col gap-3">
-      {model.body.map((item) =>
+      {items.map((item) =>
         item.kind === "embed" ? (
           <EmbedItemView
             key={item.id}
             context={context}
             item={item}
             parentRef={model.ref}
-            listTitle={item.id === "self-embed" ? listTitle : undefined}
+            listTitle={item.id === "self-embed" ? effectiveListTitle : undefined}
           />
         ) : (
-          <div key={item.id} data-body-item={item.id}>
-            <FormatValue
-              context={context}
-              format={item.format}
-              value={item.value}
-              title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
-              {...(labelMap.size ? { labelMap } : {})}
-            />
-          </div>
+          renderBodyValue(context, binding, item, labelMap)
         ),
       )}
     </section>
   );
-  if (context.hasReactComponent?.("ui.record-summary") !== true) return section;
-  const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
-  return <RecordSummary>{section}</RecordSummary>;
+  return hoist ? section : wrapRecordSummary(context, section);
 }
 
 function RelationsEditorToggle({

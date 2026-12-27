@@ -5,6 +5,7 @@ import type { UiComponentContext, UiObjectModel } from "../packages/contracts/ui
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import { BaseLayoutView } from "../plugins/page/object/src/layout-renderer.tsx";
 import { ListTitleRegion } from "../plugins/page/object/src/list-title.tsx";
+import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
 import { makeContext } from "../test-support/alx-5525-ui-stubs.tsx";
 
 const ENTRY = {
@@ -114,4 +115,28 @@ test("page/object list workspace requires ui.entity-workspace", () => {
       createElement(ListTitleRegion, { ...props, context: makeContext(["ui.entity-workspace"]) } as never),
     ),
   ).toThrow();
+});
+
+test("page/object list body hoists description under EntityWorkspace title", () => {
+  const context = makeContext();
+  const listModel = {
+    ...MODEL,
+    title: "Active tasks",
+    body: [
+      { kind: "value", id: "description", format: "markdown", value: "Long collection description" },
+      { kind: "embed", id: "self-embed", ref: { source: MODEL.ref } },
+    ],
+  } as unknown as UiObjectModel;
+  const html = renderToStaticMarkup(
+    createElement(BodyRegion, {
+      context,
+      model: listModel,
+      binding: BINDING,
+      listTitle: { context, model: listModel, binding: BINDING },
+    } as never),
+  );
+  const titleIdx = html.indexOf('data-entity-workspace="Active tasks"');
+  const descIdx = html.indexOf('data-body-item="description"');
+  expect(titleIdx).toBeGreaterThanOrEqual(0);
+  expect(descIdx).toBeGreaterThan(titleIdx);
 });

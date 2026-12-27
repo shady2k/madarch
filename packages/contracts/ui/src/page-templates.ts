@@ -37,6 +37,7 @@ export interface UiEntityWorkspaceProps extends UiHtmlProps {
   readonly badge?: unknown;
   readonly metadata?: unknown;
   readonly description?: string;
+  readonly lead?: unknown;
   readonly titleControl?: unknown;
   readonly actions?: unknown;
   readonly tabs?: readonly UiTabItem[];
