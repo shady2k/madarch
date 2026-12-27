@@ -4,6 +4,7 @@ import type {
   UiButtonProps,
   UiComponentContext,
   UiInlineContentProps,
+  UiDefinitionListProps,
   UiStackProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -167,6 +168,49 @@ function sequenceList(
   );
 }
 
+function recordCell(value: unknown): string {
+  if (typeof value === "boolean") return t(value ? "record-yes" : "record-no");
+  if (Array.isArray(value)) return (value as unknown[]).map(recordCell).filter(Boolean).join(", ");
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  return "";
+}
+function recordRows(value: JsonValue): Record<string, string>[] {
+  const rows: readonly unknown[] = Array.isArray(value) ? value : [];
+  return rows.flatMap((row) =>
+    row && typeof row === "object" && !Array.isArray(row)
+      ? [Object.fromEntries(Object.entries(row).map(([key, val]) => [key, recordCell(val)]))]
+      : [],
+  );
+}
+function renderRecordList(
+  context: UiComponentContext,
+  value: JsonValue,
+  title?: string,
+  columnLabel?: (key: string) => string,
+): ReactElement {
+  const rows = recordRows(value);
+  const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
+  const Header = context.component("ui.page-header");
+  const Stack = context.component<UiStackProps>("ui.stack");
+  return (
+    <Stack gap={1.5}>
+      {title ? <Header variant="section" title={title} /> : null}
+      {rows.map((row, index) => (
+        <DefinitionList
+          key={index}
+          variant="compact"
+          items={Object.entries(row)
+            .filter(([, val]) => val !== "")
+            .map(([key, val]) => ({ id: key, label: columnLabel?.(key) ?? key, value: val }))}
+        />
+      ))}
+    </Stack>
+  );
+}
+
+const isRecordList = (format: string, context: UiComponentContext) =>
+  format === "record-list" && context.hasReactComponent?.("ui.definition-list");
+
 export function FormatValue({
   context,
   format,
@@ -177,6 +221,7 @@ export function FormatValue({
   onStep,
   activeStep,
   sequenceParticipants,
+  columnLabel,
 }: {
   readonly context: UiComponentContext;
   readonly format: string;
@@ -185,9 +230,11 @@ export function FormatValue({
   readonly strict?: boolean;
   readonly onStep?: ((id: string, order: number) => void) | undefined;
   readonly activeStep?: string | undefined;
+  readonly columnLabel?: (key: string) => string;
   readonly sequenceParticipants?: JsonValue | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
+  if (isRecordList(format, context)) return renderRecordList(context, value, title, columnLabel);
   const source = typeof value === "string" ? value : safeText(value);
   if (format === "mermaid" || format === "sequence") {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
@@ -196,8 +243,13 @@ export function FormatValue({
     const list = renderListValue(context, format, source, title, onStep, activeStep);
     return sequenceList(context, list, sequenceParticipants, source);
   }
-  if (format === "markdown") return renderMarkdown(context, format, source, title);
-  return renderReading(context, format, source);
+  return renderProse(context, format, source, title);
+}
+
+function renderProse(context: UiComponentContext, format: string, source: string, title?: string) {
+  return format === "markdown"
+    ? renderMarkdown(context, format, source, title)
+    : renderReading(context, format, source);
 }
 
 function stepText(row: Record<string, unknown>): string {

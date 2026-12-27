@@ -322,6 +322,7 @@ function BodyValue({
         activeStep={activeStep}
         onStep={onStep}
         title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
+        columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
       />
     </div>
   );

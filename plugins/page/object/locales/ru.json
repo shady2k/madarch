@@ -1,4 +1,6 @@
 {
+  "record-yes": "Да",
+  "record-no": "Нет",
   "relation-section-context": "Контекст",
   "relation-section-implementation": "Реализация и проверка",
   "relation-section-backlinks": "Обратные ссылки",

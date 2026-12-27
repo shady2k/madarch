@@ -1,4 +1,6 @@
 {
+  "record-yes": "Yes",
+  "record-no": "No",
   "relation-section-context": "Context",
   "relation-section-implementation": "Implementation and verification",
   "relation-section-backlinks": "Backlinks",

@@ -37,9 +37,11 @@ function renderItem(item: UiDefinitionListItem, variant: "default" | "compact" |
   if (variant === "rows") return renderTableItem(item);
   if (variant === "compact") {
     return (
-      <div key={item.id} className="flex min-w-0 items-baseline gap-1.5">
+      <div key={item.id} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
         <dt className="shrink-0 text-muted">{item.label as ReactNode}:</dt>
-        <dd className={item.mono ? "m-0 break-all font-mono text-ink" : "m-0 break-words text-ink"}>
+        <dd
+          className={item.mono ? "m-0 break-all font-mono text-ink" : "m-0 min-w-0 [overflow-wrap:anywhere] text-ink"}
+        >
           {item.value as ReactNode}
         </dd>
       </div>

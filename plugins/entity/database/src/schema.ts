@@ -10,6 +10,8 @@ export const schema = {
   summaryField: "dbms",
   titleField: "name",
   fields: {
+    erDiagram: { type: "text", nullable: true },
+
     name: {
       type: "text",
     },
@@ -39,5 +41,5 @@ export const schema = {
     in: ["dependsOn", "partOf", "code.table-database"],
     keyOnly: ["code.table-database"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [{ field: "erDiagram", format: "mermaid" }] },
 } as const;
