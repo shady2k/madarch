@@ -108,19 +108,15 @@ export default function ViewInspectorComponent({
   const ViewOptions = context.component<UiViewOptionsProps>("ui.view-options");
   const showColumns = raw.section !== "view";
   const showView = raw.section !== "columns";
+  const titleKey = showColumns ? (raw.display === "board" ? "card-fields" : "columns") : "title";
   useEscapeClose(raw.onClose);
   return (
     <aside
-      aria-label={t("title")}
+      aria-label={t(titleKey)}
       className="ui-view-inspector flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 shadow-lg md:w-[322px]"
       data-testid="view-inspector"
     >
-      <InspectorHeader
-        context={context}
-        title={t(showColumns ? "columns" : "title")}
-        onReset={raw.onReset}
-        onClose={raw.onClose}
-      />
+      <InspectorHeader context={context} title={t(titleKey)} onReset={raw.onReset} onClose={raw.onClose} />
       {showColumns ? <InspectorColumns context={context} raw={raw} /> : null}
       {showView ? (
         <div className={showColumns ? "border-t border-line pt-3" : undefined}>
