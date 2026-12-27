@@ -118,7 +118,12 @@ export interface GraphTransaction {
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
-  record(requestId: string, payload: string, events?: readonly GraphEventEntry[]): Promise<void>;
+  record(
+    requestId: string,
+    payload: string,
+    events?: readonly GraphEventEntry[],
+    dispatch?: readonly GraphEventEntry[],
+  ): Promise<void>;
 }
 /** Implementations serialize per graph and commit changed justifications and one receipt atomically.
  * Cancellation before commit rolls back; loss of commit confirmation returns unknown.

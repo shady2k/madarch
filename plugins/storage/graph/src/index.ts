@@ -128,12 +128,12 @@ function makeGraphTx(
       const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
       return typeof payload === "string" ? payload : undefined;
     },
-    async record(requestId, payload, events) {
+    async record(requestId, payload, events, dispatch = events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
       if (!events?.length) return;
       await svc.eventLog?.append(handle, events);
       if (live) await stageGraphCommit(live, handle, graphId, requestId);
-      if (broker) await stageAutomationEvents(broker, handle, events, isEventRegistered);
+      if (broker) await stageAutomationEvents(broker, handle, dispatch ?? [], isEventRegistered);
     },
   };
 }
