@@ -150,11 +150,26 @@ function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
   if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
   return input.tag === undefined || adr.tags.includes(input.tag);
 }
+export type AdrListItem = Omit<AdrEntity, "context" | "decision" | "consequences"> & {
+  readonly shortId: string;
+  readonly summary: string;
+  readonly createdBy: string;
+};
+const ADR_LIST_OMIT = new Set(["context", "decision", "consequences"]);
+function toAdrListItem(adr: AdrEntity): AdrListItem {
+  const rest = Object.fromEntries(Object.entries(adr).filter(([k]) => !ADR_LIST_OMIT.has(k)));
+  return Object.freeze({
+    ...(rest as Omit<AdrEntity, "context" | "decision" | "consequences">),
+    shortId: adr.identifier ?? adr.id,
+    summary: adr.summary ?? "",
+    createdBy: adr.createdBy ?? adr.updatedBy,
+  });
+}
 export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((adr) => matchesAdr(adr, input))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+  return { items: matched.slice(input.offset, input.offset + input.limit).map(toAdrListItem), total: matched.length };
 }
 function adrSearchText(a: AdrEntity): string {
   const parts = [a.id, a.identifier ?? "", a.title, a.summary ?? "", a.body ?? "", ...a.tags, a.status, a.context];

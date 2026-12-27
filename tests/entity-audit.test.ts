@@ -131,6 +131,27 @@ async function verifyTaskGuardsAndStatuses(call: Caller): Promise<void> {
   assert.equal(summary.byStatus["tombstone"], 1);
 }
 
+type AdrListRow = AdrEntity & { shortId: string; summary: string; createdBy: string };
+
+async function assertAdrListContract(call: Caller): Promise<void> {
+  const byId = await call<ListView<AdrListRow>>("adr.list", { identifier: "ADR-0033" });
+  assert.equal(byId.total, 1);
+  const item = byId.items[0];
+  assert.ok(item);
+  assert.equal(item.shortId, "ADR-0033");
+  assert.equal(item.title, "Compat");
+  assert.equal(item.summary, "");
+  assert.ok(typeof item.createdBy === "string" && item.createdBy.length > 0);
+  for (const heavy of ["context", "decision", "consequences"]) assert.equal(heavy in item, false);
+  assert.equal(item.outcome, "superseded");
+  assert.equal(item.decision_reason, "Matches legacy");
+  assert.equal(item.decided_at, "2026-12-19T18:00:00Z");
+  const full = await call<{ entity: AdrEntity }>("adr.get", { id: "adr-compat" });
+  assert.deepEqual([full.entity.context, full.entity.decision, full.entity.consequences], ["Import", "Store", ""]);
+  const plain = (await call<ListView<AdrListRow>>("adr.list", {})).items.find((a) => a.id === "adr-plain");
+  assert.equal(plain?.shortId, "adr-plain");
+}
+
 async function verifyAdrCompatFields(call: Caller): Promise<void> {
   const schema = await call<{ fields: readonly string[] }>("adr.schema", {});
   for (const field of ["identifier", "outcome", "decision_reason", "decided_at"]) {
@@ -149,13 +170,7 @@ async function verifyAdrCompatFields(call: Caller): Promise<void> {
     decided_at: "2026-12-19T18:00:00Z",
   });
   await call("adr.update", { requestId: "a-upd", id: "adr-compat", patch: { outcome: "superseded" } });
-  const byId = await call<ListView<AdrEntity>>("adr.list", { identifier: "ADR-0033" });
-  assert.equal(byId.total, 1);
-  const item = byId.items[0];
-  assert.ok(item);
-  assert.equal(item.outcome, "superseded");
-  assert.equal(item.decision_reason, "Matches legacy");
-  assert.equal(item.decided_at, "2026-12-19T18:00:00Z");
+  await assertAdrListContract(call);
   const found = await call<ListView<AdrEntity>>("adr.search", { query: "matches legacy" });
   assert.deepEqual(
     found.items.map((a) => a.id),

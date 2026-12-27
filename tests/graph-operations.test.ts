@@ -310,3 +310,35 @@ void test("operations.invoke preserves the graph.apply depth limit over MCP HTTP
     await kernel.stop();
   }
 });
+
+void test("graph.search returns identifier as key when key is absent (adr)", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const changes = [
+        {
+          kind: "support",
+          value: {
+            id: "sup-adr-9",
+            validFrom: T0,
+            fact: {
+              kind: "node",
+              value: { id: "adr-0009", entityType: "adr", identifier: "ADR-0009", title: "Storage", version: 1 },
+            },
+          },
+        },
+      ];
+      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-adr-9", changes }), { outcome: "committed" });
+      const res = (await ops.invoke("graph.search", { type: "adr" })) as {
+        items: Array<{ id: string; type: string; key: string | null; title: string }>;
+      };
+      assert.deepEqual(
+        res.items.map((item) => ({ id: item.id, key: item.key })),
+        [{ id: "adr-0009", key: "ADR-0009" }],
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

@@ -18,6 +18,7 @@ export interface EntityBase {
   readonly tags: readonly string[];
   readonly version: number;
   readonly createdAt: string;
+  readonly createdBy?: string;
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
