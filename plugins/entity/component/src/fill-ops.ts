@@ -1,5 +1,5 @@
 import { entityId, keyRelation, unpackCreate } from "@madarch/entity-runtime";
-import type { OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationSpec } from "@madarch/contract-operations";
 import { pickProv } from "./meta.ts";
 import { createSchema } from "./input.operation-schemas.ts";
 import { COMPONENT_SERVICE_KEY, createComponent, type ComponentEntity } from "./spec.ts";
@@ -52,7 +52,7 @@ export function createOp(rt: EntityRuntime, upsert = false): OperationSpec {
       const ownerId = componentOwner(snapshot, rawOwner);
       const existing = componentExisting(snapshot, input, id, upsert);
       if (existing) return settle("committed", { entity: existing, unchanged: true });
-      const { entity, relation } = await buildFacts(rt, input, id, ownerId, ctx.principal.id);
+      const { entity, relation } = await buildFacts(rt, input, id, ownerId, operationActor(ctx));
       const res = await safeApply(
         rt.backend,
         scope,
