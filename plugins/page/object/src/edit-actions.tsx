@@ -119,8 +119,12 @@ function AboutTypeAction({
 
 export function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
   const href = returnHref(context);
-  const Breadcrumb = context.component("ui.breadcrumb");
-  return <Breadcrumb items={[{ label: t("back-to-list"), href }]} />;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="link" size="content" fit>
+      {t("back-to-list")}
+    </Button>
+  );
 }
 
 export function TitleActions({
