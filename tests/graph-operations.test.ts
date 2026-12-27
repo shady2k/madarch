@@ -22,6 +22,7 @@ import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 
 interface Hooks {
   loseNextConfirmation?: boolean;
+  onRead?: (ids?: readonly string[]) => void;
   onBeforeCommit?: () => Promise<void>;
 }
 
@@ -124,7 +125,17 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
         next.release();
       }
     },
+    getByIds(scope, ids) {
+      hooks.onRead?.(ids);
+      return Promise.resolve(
+        ids.flatMap((id) => {
+          const row = rows.get(scope.graphId)?.get(id);
+          return row ? [row] : [];
+        }),
+      );
+    },
     read(scope, signal) {
+      hooks.onRead?.();
       signal.throwIfAborted();
       return Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]);
     },
@@ -366,6 +377,35 @@ void test("graph.search returns identifier as key and graph.show/text resolve it
         { status: text.status, id: text.id, field: text.field, text: text.text },
         { status: "found", id: "adr-0009", field: "description", text: "Storage decision" },
       );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("summary-only graph.show reads the canonical node without a graph snapshot", async () => {
+  const reads: (readonly string[] | undefined)[] = [];
+  const kernel = makeStack(hostFixture(), { onRead: (ids) => void reads.push(ids) });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("graph.apply", {
+        requestId: "seed-target",
+        changes: adrNineSeed.map((change) => ({ ...change, value: { ...change.value, id: "node:adr-0009" } })),
+      });
+      reads.length = 0;
+      assert.deepEqual(await ops.invoke("graph.show", { id: "adr-0009", include: [] }), {
+        status: "found",
+        id: "adr-0009",
+        type: "adr",
+        key: "ADR-0009",
+        title: "Storage",
+      });
+      assert.deepEqual(reads, [["node:adr-0009"]]);
+      reads.length = 0;
+      const alias = await ops.invoke("graph.show", { id: "ADR-0009", include: [] });
+      assert.equal((alias as { status: string }).status, "found");
+      assert.deepEqual(reads, [["node:ADR-0009"], undefined]);
     });
   } finally {
     await kernel.stop();
