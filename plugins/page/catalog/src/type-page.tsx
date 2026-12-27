@@ -45,13 +45,13 @@ function TypeMetadataRow({
   readonly entry: CatalogEntry;
 }): ReactElement {
   const items = passportItems(entry);
-  const mobileActions = TypeActions({ context, entry });
+  const actions = TypeActions({ context, entry });
   return (
     <div
       className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-line pb-1 min-[741px]:gap-x-4 min-[741px]:gap-y-1 min-[741px]:pb-1.5"
       data-testid="type-passport"
     >
-      <dl className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0 text-[11px] leading-tight min-[741px]:flex-initial min-[741px]:gap-x-4 min-[741px]:gap-y-0.5 min-[741px]:text-meta min-[741px]:leading-snug">
+      <dl className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0 text-[11px] leading-tight min-[741px]:gap-x-4 min-[741px]:gap-y-0.5 min-[741px]:text-meta min-[741px]:leading-snug">
         {items.map((item) => (
           <div key={item.id} className="flex min-w-0 items-baseline gap-1">
             <dt className="shrink-0 text-muted">{String(item.label)}:</dt>
@@ -61,9 +61,9 @@ function TypeMetadataRow({
           </div>
         ))}
       </dl>
-      {mobileActions ? (
-        <div className="shrink-0 min-[741px]:hidden [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-0.5 [&_a]:text-[11px] [&_a]:leading-tight [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_button]:leading-tight">
-          {mobileActions}
+      {actions ? (
+        <div className="shrink-0 [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-0.5 [&_a]:text-[11px] [&_a]:leading-tight [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_button]:leading-tight min-[741px]:[&_a]:px-2.5 min-[741px]:[&_a]:text-meta min-[741px]:[&_button]:px-2.5 min-[741px]:[&_button]:text-meta">
+          {actions}
         </div>
       ) : null}
     </div>
@@ -288,8 +288,6 @@ function TypeHeader({
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
 }): ReactElement {
-  const actions = TypeActions({ context, entry });
-  const desktopActions = actions ? <div className="hidden shrink-0 min-[741px]:flex">{actions}</div> : undefined;
   const tabs = TypeTabs({ context, entry });
   const headerNode =
     context.hasReactComponent?.("ui.record-header") === true
@@ -303,11 +301,8 @@ function TypeHeader({
         })();
   return (
     <div className="flex min-w-0 flex-col gap-1 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-3">
-      <div className="flex min-w-0 flex-col gap-1 min-[741px]:flex-row min-[741px]:items-center min-[741px]:gap-3">
-        {headerNode}
-        {tabs}
-      </div>
-      {desktopActions}
+      {headerNode}
+      {tabs}
     </div>
   );
 }
