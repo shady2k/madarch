@@ -47,12 +47,30 @@ async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string
   return nodes;
 }
 
+type AuthorizedStatement = {
+  readonly entity: Data;
+  readonly grounds: readonly Data[];
+};
+
+function groundingEdges(raw: unknown): Data[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (edge: unknown): edge is Data =>
+      typeof edge === "object" &&
+      edge !== null &&
+      "active" in edge &&
+      "relationType" in edge &&
+      edge.active === true &&
+      edge.relationType === "grounded-in",
+  );
+}
+
 async function fetchAuthorizedStatements(
   stmtIds: readonly string[],
   reads: readonly OperationDescriptor[],
   context: OperationContext,
   signal: AbortSignal,
-): Promise<ReadonlyMap<string, Data>> {
+): Promise<ReadonlyMap<string, AuthorizedStatement>> {
   if (!stmtIds.length) return new Map();
   const binding = resolveEntityDescriptors(reads, "doc.statement");
   if (!binding || !context.invoke) throw new Error("Statement read forbidden");
@@ -60,12 +78,14 @@ async function fetchAuthorizedStatements(
   const results = await Promise.all(
     uniq.map(async (id) => {
       const raw = await context.invoke?.(binding.detail.operation, { [binding.detail.inputField]: id }, signal);
-      return [id, unwrapDetailEntity(raw, binding.detail)] as const;
+      const entity = unwrapDetailEntity(raw, binding.detail);
+      const outgoing = raw && typeof raw === "object" && "outgoing" in raw ? raw.outgoing : undefined;
+      return [id, entity, groundingEdges(outgoing)] as const;
     }),
   );
-  const map = new Map<string, Data>();
-  for (const [id, entity] of results) {
-    if (entity && entity[binding.detail.idField] === id) map.set(id, entity);
+  const map = new Map<string, AuthorizedStatement>();
+  for (const [id, entity, grounds] of results) {
+    if (entity && entity[binding.detail.idField] === id) map.set(id, { entity, grounds });
   }
   return map;
 }
@@ -100,24 +120,32 @@ const blockSummary = (block: Node) => ({
 function formatBlocks(
   ordered: readonly Node[],
   edgeLists: readonly (readonly Edge[])[],
-  stmtMap: ReadonlyMap<string, Data>,
+  stmtMap: ReadonlyMap<string, AuthorizedStatement>,
 ) {
   const items: BlockBodyItem[] = [];
-  const blocks: { readonly id: string; readonly title: string; readonly name: string }[] = [];
+  const blocks: ReturnType<typeof blockSummary>[] = [];
+  const statements: { blockId: string; statement: Data; grounds: readonly Data[] }[] = [];
   for (let i = 0; i < ordered.length; i += 1) {
     const block = ordered[i];
     if (!block) continue;
     blocks.push(blockSummary(block));
+    const authorized = (edgeLists[i] ?? []).flatMap((edge) => {
+      const statement = stmtMap.get(edge.toId);
+      return statement ? [statement] : [];
+    });
+    for (const { entity, grounds } of authorized) statements.push({ blockId: block.id, statement: entity, grounds });
     const embed = blockEmbedItem(block);
     if (embed) {
       items.push(embed);
       continue;
     }
-    const stmts = (edgeLists[i] ?? []).map((e) => stmtMap.get(e.toId)).filter((s): s is Data => s !== undefined);
-    const value = blockValue(block, stmts);
+    const value = blockValue(
+      block,
+      authorized.map(({ entity }) => entity),
+    );
     if (value) items.push({ kind: "value", id: block.id, format: "plain", value });
   }
-  return { items, blocks };
+  return { items, blocks, statements };
 }
 
 async function loadOrderedBlocks(
@@ -130,7 +158,7 @@ async function loadOrderedBlocks(
 ) {
   const ownerSnap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: ownerId, limit: 200 });
   const blockEdges = orderedTargets(ownerSnap.edges.values(), ownerId, "has-block");
-  if (!blockEdges.length) return { items: [], blocks: [] };
+  if (!blockEdges.length) return { items: [], blocks: [], statements: [] };
   const blockNodes = await readNodesByIds(
     backend,
     scope,
