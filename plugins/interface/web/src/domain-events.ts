@@ -149,21 +149,15 @@ export function subscribeDomain(
     try {
       const authorize = monitorAccess(verify, close, cleanups, host);
       for (const [topic, { version, declaration }] of subscriptions(bus, host.eventSubscriptions ?? [], allowed)) {
-        cleanups.push(
-          subscribeTopic(
-            bus,
-            ops,
-            workspace,
-            topic,
-            version,
-            declaration,
-            () => allowed(declaration),
-            send,
-            close,
-            host.compileEventPayload,
-            authorize,
-          ),
+        const sub = subscribeTopic(
+          { host, bus, ops, workspaceId: workspace, topic, version, declaration },
+          () => allowed(declaration),
+          send,
+          close,
+          host.compileEventPayload,
+          authorize,
         );
+        cleanups.push(sub);
       }
     } catch (error) {
       stop();
@@ -173,13 +167,55 @@ export function subscribeDomain(
   };
 }
 
-function subscribeTopic(
+type FanoutListener = (event: Parameters<Parameters<PlatformEvents["subscribe"]>[1]>[0]) => Promise<void>;
+type FanoutChannel = { readonly listeners: Set<FanoutListener>; readonly off: () => void };
+const sharedChannels = new WeakMap<DomainHost, Map<string, FanoutChannel>>();
+
+function subscribeShared(
+  host: DomainHost,
   bus: PlatformEvents,
-  ops: Operations,
   workspaceId: string,
   topic: string,
-  version: string,
-  { extension }: Declaration,
+  listener: FanoutListener,
+): () => void {
+  let byKey = sharedChannels.get(host);
+  if (!byKey) {
+    byKey = new Map();
+    sharedChannels.set(host, byKey);
+  }
+  const channelKey = JSON.stringify([workspaceId, topic]);
+  let channel = byKey.get(channelKey);
+  if (!channel) {
+    const listeners = new Set<FanoutListener>();
+    const off = bus.subscribe({ id: `sse:${topic}`, workspaceId, topic, ephemeral: true }, async (event) => {
+      await Promise.allSettled([...listeners].map((fn) => fn(event)));
+    });
+    channel = { listeners, off };
+    byKey.set(channelKey, channel);
+  }
+  const active = channel;
+  active.listeners.add(listener);
+  return () => {
+    active.listeners.delete(listener);
+    if (active.listeners.size === 0 && byKey.get(channelKey) === active) {
+      byKey.delete(channelKey);
+      active.off();
+    }
+  };
+}
+
+type TopicTarget = {
+  readonly host: DomainHost;
+  readonly bus: PlatformEvents;
+  readonly ops: Operations;
+  readonly workspaceId: string;
+  readonly topic: string;
+  readonly version: string;
+  readonly declaration: Declaration;
+};
+
+function subscribeTopic(
+  { host, bus, ops, workspaceId, topic, version, declaration: { extension } }: TopicTarget,
   allowed: () => boolean,
   send: Parameters<DomainSubscribe>[0],
   close: () => void,
@@ -201,7 +237,7 @@ function subscribeTopic(
           authorize,
         )
       : undefined;
-  const off = bus.subscribe({ id: crypto.randomUUID(), workspaceId, topic }, async (event) => {
+  const off = subscribeShared(host, bus, workspaceId, topic, async (event) => {
     if (event.version !== version || !allowed()) return;
     checkEvent(event.payload);
     if (counts) return counts.refresh();

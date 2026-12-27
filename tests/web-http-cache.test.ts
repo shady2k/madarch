@@ -64,6 +64,29 @@ void test("does not compress event streams", async () => {
   assert.equal(await result.text(), body);
 });
 
+void test("passes through open SSE streams with no-cache, no-store without buffering", async () => {
+  const encoder = new TextEncoder();
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+      c.enqueue(encoder.encode("event: ready\ndata: {}\n\n"));
+    },
+  });
+  const response = new Response(stream, {
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-store" },
+  });
+  const result = await finalizeHttpResponse(request("/api/ui/events?host=2", { "accept-encoding": "br" }), response);
+  assert.equal(result.headers.get("content-encoding"), null);
+  assert.equal(result.headers.get("etag"), null);
+  const reader = result.body?.getReader();
+  assert.ok(reader);
+  const first = await reader.read();
+  assert.equal(new TextDecoder().decode(first.value), "event: ready\ndata: {}\n\n");
+  controller?.close();
+  await reader.cancel();
+});
+
 const decode = async (response: Response, encoding: string | null) => {
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (encoding === "br") return brotliDecompressSync(bytes).toString();

@@ -5,6 +5,7 @@ import { eventLog, eventLogAppended } from "../../packages/contracts/event-log/s
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
 import { createEvents } from "../../plugins/platform/events/src/index.ts";
+import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import { PG_URL } from "./pg-helpers.ts";
 import type { Plugin, ServiceToken } from "../../packages/plugin-api/src/index.ts";
 export const publisher: ServiceToken<Pick<PlatformEvents, "emit" | "stage">> = {
@@ -63,7 +64,13 @@ export const kernelFor = (worker: boolean, subscribe?: Parameters<typeof eventPl
       createPostgres({ connectionString: url, max: 1 }),
       ...(worker ? [createPgBossQueue()] : []),
       ...(subscribe
-        ? [createEvents({ eventRegistry: () => holder.kernel?.events() ?? [] }), ...eventPlugins(subscribe)]
+        ? [
+            createEvents({
+              eventRegistry: () => holder.kernel?.events() ?? [],
+              compile: createContractValidator().compile,
+            }),
+            ...eventPlugins(subscribe),
+          ]
         : []),
     ],
     grants: {

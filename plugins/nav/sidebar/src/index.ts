@@ -19,5 +19,12 @@ export function createSidebar() {
       entry: new URL("./pin-button.tsx", import.meta.url).pathname,
     },
   ]);
-  return { ...view, manifest: { ...view.manifest, optional: [graphCountUpdates] } };
+  const events = {
+    ...graphCountUpdates,
+    extensions: [
+      { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
+      ...graphCountUpdates.extensions,
+    ],
+  };
+  return { ...view, manifest: { ...view.manifest, optional: [events] } };
 }

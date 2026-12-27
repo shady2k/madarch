@@ -31,5 +31,12 @@ export function createPageObject() {
 }
 
 function withCountUpdates(view: ReturnType<ReturnType<typeof uiPlugin>["withNodeProps"]>) {
-  return { ...view, manifest: { ...view.manifest, optional: [graphCountUpdates] } };
+  const events = {
+    ...graphCountUpdates,
+    extensions: [
+      { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
+      ...graphCountUpdates.extensions,
+    ],
+  };
+  return { ...view, manifest: { ...view.manifest, optional: [events] } };
 }
