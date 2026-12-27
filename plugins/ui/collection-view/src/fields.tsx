@@ -80,9 +80,9 @@ interface TablePartProps {
   readonly rows: readonly FieldRow[];
 }
 
-const TABLE_GRID = "grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.4fr)] items-start gap-3";
+const TABLE_GRID = "grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,0.6fr)_minmax(0,1.2fr)] items-start gap-3";
 const TABLE_GRID_WITH_PURPOSE =
-  "grid min-w-0 grid-cols-[minmax(0,1.3fr)_minmax(0,0.75fr)_minmax(0,1.25fr)_minmax(0,1.4fr)] items-start gap-3";
+  "grid min-w-0 grid-cols-[minmax(0,1.65fr)_minmax(0,0.45fr)_minmax(0,0.75fr)_minmax(0,2.15fr)] items-start gap-3";
 
 function FieldsDesktopRow({
   context,
