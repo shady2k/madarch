@@ -4,6 +4,7 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
+export { readView, type ReadViewSpec } from "./operations.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export { readListRows, rowSetHints } from "./list-rows.ts";

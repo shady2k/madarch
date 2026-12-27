@@ -52,4 +52,13 @@ export const schema = {
     out: ["affects", "fixedBy", "hasPart", "work.depends-on"],
     in: ["foundBy", "partOf", "work.depends-on"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "steps", format: "markdown" },
+      { field: "expected", format: "markdown" },
+      { field: "actual", format: "markdown" },
+    ],
+  },
 } as const;

@@ -47,4 +47,12 @@ export const schema = {
       targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "description", format: "markdown" },
+      { field: "recommendation", format: "markdown" },
+    ],
+  },
 } as const;

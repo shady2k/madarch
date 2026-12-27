@@ -52,5 +52,12 @@ export const schema = {
       authoredBy: [["document"], ["person"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "content", format: "markdown" },
+      { field: "commands", format: "plain" },
+    ],
+  },
 } as const;

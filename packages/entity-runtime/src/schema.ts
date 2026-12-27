@@ -1,4 +1,5 @@
 import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
+import { resolvePresentation } from "./body-fields.ts";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
@@ -248,6 +249,7 @@ export const schemaView = (s: EntitySchema) =>
     translatableFields: Object.keys(s.fields).filter((k) => s.fields[k]?.translatable),
     fieldRules: structuredClone(s.fields),
     fields: Object.keys(s.fields),
+    presentation: resolvePresentation(s),
     content: { field: s.titleField, format: "text" },
     navigation: { label: s.menu, collection: s.prefix },
   });

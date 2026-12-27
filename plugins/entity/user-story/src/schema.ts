@@ -48,5 +48,14 @@ export const schema = {
     out: ["partOf", "refines", "forPersona"],
     in: ["verifies", "documents", "implements", "refines"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "summary", format: "markdown" },
+      { field: "asA", format: "markdown" },
+      { field: "iWant", format: "markdown" },
+      { field: "soThat", format: "markdown" },
+    ],
+  },
 } as const;

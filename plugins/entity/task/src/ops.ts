@@ -16,7 +16,7 @@ import {
   updateSchema,
   listTasksSchema,
 } from "./input.operation-schemas.ts";
-import { buildTaskSummary, listTasks, searchTasks } from "./query.ts";
+import { buildTaskSummary, listTasks, projectTask, searchTasks } from "./query.ts";
 import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, normalizeTaskList, patchTask } from "./spec.ts";
 import type { TaskEntity } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
@@ -45,7 +45,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
       if (!entity) return null;
       const { snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task", { edgeEndpointId: id });
       return {
-        entity,
+        entity: projectTask(entity),
         outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
         incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
       };

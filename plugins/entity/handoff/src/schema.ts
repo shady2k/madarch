@@ -40,5 +40,12 @@ export const schema = {
     out: ["references", "partOf", "dependsOn"],
     in: ["documents", "references"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "summary", format: "markdown" },
+      { field: "nextAction", format: "markdown" },
+    ],
+  },
 } as const;

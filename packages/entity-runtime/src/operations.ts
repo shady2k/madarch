@@ -67,12 +67,18 @@ const full = (
   op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
-function readView(s: S.EntitySchema, node: G.Node) {
+export interface ReadViewSpec {
+  readonly idPrefix?: string;
+  readonly summaryField?: string;
+}
+
+export function readView<T extends object>(s: ReadViewSpec, node: T) {
+  const rec = node as Readonly<Record<string, unknown>>;
   return {
     ...node,
-    shortId: s.idPrefix ? (node["identifier"] ?? null) : null,
-    summary: s.summaryField ? (node[s.summaryField] ?? null) : null,
-    createdBy: node["createdBy"] ?? null,
+    shortId: s.idPrefix ? (rec["identifier"] ?? null) : null,
+    summary: s.summaryField ? (rec[s.summaryField] ?? null) : (rec["summary"] ?? null),
+    createdBy: rec["createdBy"] ?? null,
   };
 }
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
