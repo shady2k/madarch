@@ -1,6 +1,16 @@
-import { useRef, useState, type ReactElement, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { cn } from "@madarch/contract-ui";
 import type * as Ui from "@madarch/contract-ui";
+import {
+  DiagramCodePane,
+  DiagramErrorPane,
+  resolveActiveEngine,
+  resolveEngines,
+  SegmentedSwitch,
+  ToolbarDivider,
+  type DiagramEngineOption,
+  type DiagramMode,
+} from "./controls.tsx";
 import { t } from "./messages.ts";
 
 type ZoomState = { readonly mode: "actual" | "fit"; readonly step: number };
@@ -105,8 +115,8 @@ function ZoomToolbar({
   const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
   const readout = state.mode === "fit" ? t("fit") : `${String(percent)}%`;
   return (
-    <div className="dg-zoom-bar flex items-center gap-1">
-      <output className="tabular-nums">{readout}</output>
+    <div className="dg-zoom-bar flex flex-wrap items-center gap-1">
+      <output className="min-w-10 text-right text-meta tabular-nums text-secondary">{readout}</output>
       {stepButtons(state, boxRef).map(({ label, text, resolve, disabled, pressed }) => (
         <Button
           key={label}
@@ -126,28 +136,335 @@ function ZoomToolbar({
   );
 }
 
-function ZoomPane({
+function useRenderError(
+  boxRef: RefObject<HTMLDivElement | null>,
+  key: string,
+  onError: (detail: string | undefined) => void,
+): void {
+  const callbackRef = useRef(onError);
+  useEffect(() => {
+    callbackRef.current = onError;
+  }, [onError]);
+  useEffect(() => {
+    const node = boxRef.current;
+    if (!node) return undefined;
+    const inspect = () => {
+      const marker = node.querySelector("[data-diagram-error='1']");
+      if (!marker) return;
+      const detail = marker.getAttribute("data-diagram-error-detail") ?? "";
+      callbackRef.current(detail || undefined);
+    };
+    inspect();
+    if (typeof MutationObserver === "undefined") return undefined;
+    const observer = new MutationObserver(inspect);
+    observer.observe(node, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, [boxRef, key]);
+}
+
+function EngineSwitch({
   context,
-  format,
-  source,
-  onActivate,
-}: Ui.UiDiagramFrameProps & { readonly context: Ui.UiComponentContext }): ReactElement {
-  const ReadingContent = context.component<Ui.UiReadingContentProps>("ui.reading-content");
-  const [state, setState] = useState<ZoomState>(INITIAL);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const [, zoomClass] = ZOOM[state.step] ?? ZOOM[NORMAL];
-  const contentClass =
-    state.mode === "fit"
-      ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,72vh))]"
-      : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
+  engines,
+  activeEngine,
+  onEngineSelect,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly engines: readonly DiagramEngineOption[];
+  readonly activeEngine: DiagramEngineOption;
+  readonly onEngineSelect: (id: string) => void;
+}): ReactElement | null {
+  if (engines.length <= 1) return null;
+  const options = engines.map(({ id, label, disabled }) => ({
+    value: id,
+    label,
+    ...(disabled === undefined ? {} : { disabled }),
+  }));
   return (
-    <div className="min-w-0">
-      <ZoomToolbar context={context} state={state} setState={setState} boxRef={boxRef} />
-      <div ref={boxRef} className="dg-zoom-box max-h-[72vh] overflow-auto" data-diagram-mode={state.mode}>
-        <div className={contentClass}>
-          <ReadingContent format={format} source={source} onActivate={onActivate} />
-        </div>
+    <>
+      <SegmentedSwitch
+        context={context}
+        label={t("engine-label")}
+        value={activeEngine.id}
+        options={options}
+        onChange={onEngineSelect}
+        testId="diagram-engine-switch"
+      />
+      <ToolbarDivider />
+    </>
+  );
+}
+
+function EngineAndModeSwitches(p: {
+  readonly context: Ui.UiComponentContext;
+  readonly engines: readonly DiagramEngineOption[];
+  readonly activeEngine: DiagramEngineOption;
+  readonly mode: DiagramMode;
+  readonly onEngineSelect: (id: string) => void;
+  readonly onModeSelect: (next: DiagramMode) => void;
+}): ReactElement {
+  return (
+    <>
+      <EngineSwitch
+        context={p.context}
+        engines={p.engines}
+        activeEngine={p.activeEngine}
+        onEngineSelect={p.onEngineSelect}
+      />
+      <SegmentedSwitch
+        context={p.context}
+        label={t("mode-label")}
+        value={p.mode}
+        options={[
+          { value: "diagram", label: t("mode-diagram") },
+          { value: "code", label: t("mode-code") },
+        ]}
+        onChange={(next) => {
+          p.onModeSelect(next === "code" ? "code" : "diagram");
+        }}
+        testId="diagram-mode-switch"
+      />
+    </>
+  );
+}
+
+interface FrameHeaderProps {
+  readonly context: Ui.UiComponentContext;
+  readonly title: string;
+  readonly engines: readonly DiagramEngineOption[];
+  readonly activeEngine: DiagramEngineOption;
+  readonly mode: DiagramMode;
+  readonly showZoom: boolean;
+  readonly zoomState: ZoomState;
+  readonly setZoomState: (state: ZoomState) => void;
+  readonly boxRef: RefObject<HTMLDivElement | null>;
+  readonly onEngineSelect: (id: string) => void;
+  readonly onModeSelect: (next: DiagramMode) => void;
+}
+
+function FrameHeader(p: FrameHeaderProps): ReactElement {
+  return (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-[var(--surface-subtle)] px-3 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="truncate text-small font-medium text-ink">{p.title}</span>
+        <EngineAndModeSwitches
+          context={p.context}
+          engines={p.engines}
+          activeEngine={p.activeEngine}
+          mode={p.mode}
+          onEngineSelect={p.onEngineSelect}
+          onModeSelect={p.onModeSelect}
+        />
       </div>
+      {p.showZoom ? (
+        <ZoomToolbar context={p.context} state={p.zoomState} setState={p.setZoomState} boxRef={p.boxRef} />
+      ) : null}
+    </div>
+  );
+}
+
+function zoomContentClass(mode: ZoomState["mode"], step: number): string {
+  const [, zoomClass] = ZOOM[step] ?? ZOOM[NORMAL];
+  return mode === "fit"
+    ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,72vh))]"
+    : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
+}
+
+interface ViewportProps {
+  readonly context: Ui.UiComponentContext;
+  readonly title: string;
+  readonly activeEngine: DiagramEngineOption;
+  readonly fallbackEngine?: DiagramEngineOption;
+  readonly mode: DiagramMode;
+  readonly activeError?: string;
+  readonly renderKey: string;
+  readonly zoomState: ZoomState;
+  readonly boxRef: RefObject<HTMLDivElement | null>;
+  readonly onActivate?: Ui.UiRenderOptions["onActivate"];
+  readonly onRetry: () => void;
+  readonly onOpenCode: () => void;
+  readonly onSwitchEngine: (id: string) => void;
+}
+
+function FrameViewport(p: ViewportProps): ReactElement {
+  if (p.mode === "code") {
+    return (
+      <DiagramCodePane
+        context={p.context}
+        title={p.title}
+        language={p.activeEngine.format}
+        source={p.activeEngine.source}
+      />
+    );
+  }
+  if (p.activeError !== undefined) {
+    return (
+      <DiagramErrorPane
+        context={p.context}
+        message={p.activeError}
+        {...(p.fallbackEngine ? { fallbackEngine: p.fallbackEngine, onSwitchEngine: p.onSwitchEngine } : {})}
+        onRetry={p.onRetry}
+        onOpenCode={p.onOpenCode}
+      />
+    );
+  }
+  const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
+  return (
+    <div
+      key={p.renderKey}
+      ref={p.boxRef}
+      className="dg-zoom-box max-h-[72vh] overflow-auto p-3"
+      data-diagram-mode={p.zoomState.mode}
+    >
+      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step)}>
+        <ReadingContent format={p.activeEngine.format} source={p.activeEngine.source} onActivate={p.onActivate} />
+      </div>
+    </div>
+  );
+}
+
+function FullscreenTrigger({
+  context,
+  props,
+  activeEngine,
+  mode,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly props: Ui.UiDiagramFrameProps;
+  readonly activeEngine: DiagramEngineOption;
+  readonly mode: DiagramMode;
+}): ReactElement {
+  const Dialog = context.component("ui.dialog");
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  return (
+    <Dialog
+      title={props.title}
+      closeLabel={t("close")}
+      trigger={
+        <Button variant="outline" size="sm">
+          {t("fullscreen")}
+        </Button>
+      }
+    >
+      <FrameBody context={context} props={{ ...props, activeEngine: activeEngine.id, mode }} allowFullscreen={false} />
+    </Dialog>
+  );
+}
+
+function FrameFooter(p: {
+  readonly context: Ui.UiComponentContext;
+  readonly props: Ui.UiDiagramFrameProps;
+  readonly activeEngine: DiagramEngineOption;
+  readonly mode: DiagramMode;
+}): ReactElement {
+  return (
+    <div className="flex items-center justify-end border-t border-line bg-[var(--surface-subtle)] px-3 py-1.5">
+      <FullscreenTrigger context={p.context} props={p.props} activeEngine={p.activeEngine} mode={p.mode} />
+    </div>
+  );
+}
+
+function useFrameHandlers(
+  props: Ui.UiDiagramFrameProps,
+  setSelectedEngine: (id: string) => void,
+  setLocalMode: (next: DiagramMode) => void,
+  setRenderError: (value: string | null) => void,
+  setAttempt: (fn: (prev: number) => number) => void,
+) {
+  return {
+    onEngineSelect: (id: string) => {
+      setSelectedEngine(id);
+      setRenderError(null);
+      props.onEngineChange?.(id);
+    },
+    onModeSelect: (next: DiagramMode) => {
+      setLocalMode(next);
+      props.onModeChange?.(next);
+    },
+    onRetry: () => {
+      setRenderError(null);
+      setAttempt((prev) => prev + 1);
+      props.onRetry?.();
+    },
+  };
+}
+
+function useFrameState(props: Ui.UiDiagramFrameProps) {
+  const engines = resolveEngines(props);
+  const fallback = { id: props.format, label: props.format, format: props.format, source: props.source };
+  const [selectedEngine, setSelectedEngine] = useState<string | undefined>(props.activeEngine);
+  const [localMode, setLocalMode] = useState<DiagramMode>(props.defaultMode ?? "diagram");
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [zoomState, setZoomState] = useState<ZoomState>(INITIAL);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const activeEngine = resolveActiveEngine(engines, props.activeEngine ?? selectedEngine, fallback);
+  const mode = props.mode ?? localMode;
+  const activeError = props.error ?? (renderError === null ? undefined : renderError);
+  const renderKey = `${activeEngine.id}:${activeEngine.format}:${String(attempt)}:${String(activeEngine.source.length)}`;
+  useRenderError(boxRef, renderKey, (detail) => {
+    setRenderError(detail ?? "");
+  });
+  const handlers = useFrameHandlers(props, setSelectedEngine, setLocalMode, setRenderError, setAttempt);
+  return { engines, activeEngine, mode, activeError, renderKey, zoomState, setZoomState, boxRef, ...handlers };
+}
+
+function buildViewportProps(
+  context: Ui.UiComponentContext,
+  props: Ui.UiDiagramFrameProps,
+  s: ReturnType<typeof useFrameState>,
+): ViewportProps {
+  const altEngine = s.engines.find((item) => item.id !== s.activeEngine.id && item.disabled !== true);
+  return {
+    context,
+    title: props.title,
+    activeEngine: s.activeEngine,
+    mode: s.mode,
+    renderKey: s.renderKey,
+    zoomState: s.zoomState,
+    boxRef: s.boxRef,
+    onRetry: s.onRetry,
+    onOpenCode: () => {
+      s.onModeSelect("code");
+    },
+    onSwitchEngine: s.onEngineSelect,
+    ...(altEngine ? { fallbackEngine: altEngine } : {}),
+    ...(s.activeError !== undefined ? { activeError: s.activeError } : {}),
+    ...(props.onActivate ? { onActivate: props.onActivate } : {}),
+  };
+}
+
+function FrameBody({
+  context,
+  props,
+  allowFullscreen,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly props: Ui.UiDiagramFrameProps;
+  readonly allowFullscreen: boolean;
+}): ReactElement {
+  const s = useFrameState(props);
+  const headerProps: FrameHeaderProps = {
+    context,
+    title: props.title,
+    engines: s.engines,
+    activeEngine: s.activeEngine,
+    mode: s.mode,
+    showZoom: s.mode !== "code" && s.activeError === undefined,
+    zoomState: s.zoomState,
+    setZoomState: s.setZoomState,
+    boxRef: s.boxRef,
+    onEngineSelect: s.onEngineSelect,
+    onModeSelect: s.onModeSelect,
+  };
+  return (
+    <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
+      <FrameHeader {...headerProps} />
+      <FrameViewport {...buildViewportProps(context, props, s)} />
+      {allowFullscreen ? (
+        <FrameFooter context={context} props={props} activeEngine={s.activeEngine} mode={s.mode} />
+      ) : null}
     </div>
   );
 }
@@ -156,23 +473,10 @@ export default function DiagramFrame({
   context,
   props,
 }: Ui.UiReactComponentProps<Ui.UiDiagramFrameProps>): ReactElement | null {
-  const Dialog = context.component("ui.dialog");
-  const Button = context.component<Ui.UiButtonProps>("ui.button");
   if (!props) return null;
   return (
     <div className="diagram-frame min-w-0">
-      <ZoomPane context={context} {...props} />
-      <Dialog
-        title={props.title}
-        closeLabel={t("close")}
-        trigger={
-          <Button variant="outline" size="sm">
-            {t("fullscreen")}
-          </Button>
-        }
-      >
-        <ZoomPane context={context} {...props} />
-      </Dialog>
+      <FrameBody context={context} props={props} allowFullscreen />
     </div>
   );
 }

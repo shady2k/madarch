@@ -19,31 +19,29 @@ export function FieldsList({
 }): ReactElement {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const heading = context.hasReactComponent?.("ui.field-heading") === true;
-  const rows = fields.map(({ name, label, kind }) => ({ id: name, name, label, kind }));
-  const base = staticCollection(
-    { entityKind: "page", id: "catalog-fields" },
-    rows,
-    heading
-      ? [{ key: "label", label: t("fields") }]
-      : [
-          { key: "label", label: t("fields") },
-          { key: "kind", label: t("schema-column-format") },
-        ],
-  );
+  const rows = fields.map(({ name, label, kind, rules }) => ({
+    id: name,
+    name,
+    label,
+    kind,
+    rules: rules?.length ? rules.join(" · ") : t("no-rule"),
+  }));
+  const columns = [
+    { key: "label", label: t("schema-column-field") },
+    { key: "kind", label: t("schema-column-format") },
+    { key: "rules", label: t("schema-column-rules") },
+  ];
+  const base = staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, columns);
+  const headingProps = heading
+    ? {
+        presentation: "fields" as const,
+        fieldHeading: { labelField: "label", keyField: "name", typeField: "kind", testId: "catalog-fields" },
+      }
+    : {};
   return (
     <Collection
       {...base}
-      {...(heading
-        ? {
-            presentation: "fields" as const,
-            fieldHeading: {
-              labelField: "label",
-              keyField: "name",
-              typeField: "kind",
-              testId: "catalog-fields",
-            },
-          }
-        : {})}
+      {...headingProps}
       empty={{ title: t("no-fields"), ...(heading ? { testId: "catalog-fields-empty" } : {}) }}
     />
   );

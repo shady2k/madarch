@@ -5,6 +5,7 @@ export interface FieldEntry {
   readonly name: string;
   readonly label: string;
   readonly kind: string;
+  readonly rules?: readonly string[];
 }
 
 const HEADER = "erDiagram";

@@ -1,0 +1,218 @@
+import { expect, test } from "bun:test";
+import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { UiCollectionViewProps, UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
+import type { CatalogEntry } from "../plugins/page/catalog/src/model.ts";
+import { groupRelations } from "../plugins/page/catalog/src/presentation.ts";
+import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
+import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+
+type StubProps = Readonly<Record<string, unknown>>;
+type StubComponent = ComponentType<StubProps>;
+
+const asStr = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
+
+function makeContext(registry: Readonly<Record<string, StubComponent>>): UiComponentContext {
+  return {
+    component: (name: string) => registry[name] ?? (() => null),
+    hasReactComponent: (name: string) => Object.hasOwn(registry, name),
+    operations: [],
+    pages: [],
+    route: [],
+    theme: "dark",
+    invoke: () => Promise.resolve({}),
+    navigate: () => undefined,
+    renderBlock: () => document.createElement("div"),
+  } as unknown as UiComponentContext;
+}
+
+const ButtonStub: StubComponent = (props) =>
+  createElement(
+    "button",
+    {
+      type: "button",
+      "data-testid": props["data-testid"],
+      "aria-label": props["aria-label"],
+      "aria-pressed": props["aria-pressed"],
+    },
+    props.children as ReactNode,
+  );
+
+const BadgeStub: StubComponent = (props) =>
+  createElement("span", { "data-badge": asStr(props.variant) }, props.children as ReactNode);
+
+const sampleEntry: CatalogEntry = {
+  pluginId: "system.entity.state",
+  enabled: true,
+  listOp: "state.list",
+  prefix: "state",
+  label: "State",
+  areaId: "architecture",
+  areaLabel: "Architecture",
+  areaOrder: 1,
+  pageId: "states",
+  openLabel: "Open records",
+  section: "Architecture",
+  about: "State machine node",
+  count: 12,
+  keyFields: ["name"],
+  idPrefix: "st",
+  fields: [
+    { name: "name", label: "Name", kind: "Text", rules: ["Key", "Required"] },
+    { name: "note", label: "Note", kind: "Text", rules: ["Optional"] },
+  ],
+  relations: [
+    { id: "constrains", label: "Constrains", direction: "forward" },
+    { id: "hasPart", label: "Part of", direction: "inverse" },
+    { id: "transition-from", label: "Transition source", direction: "inverse", role: "managed" },
+  ],
+  schemaDiagram: "erDiagram\n  state { text name }",
+};
+
+function catalogRegistry(): Record<string, StubComponent> {
+  return {
+    "ui.record-header": (p) =>
+      createElement("header", { "data-record-header": asStr(p.title) }, p.actions as ReactNode),
+    "ui.page-header": (p) => createElement("h2", { "data-section": asStr(p.title) }),
+    "ui.definition-list": (p) => {
+      const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; value: string }[]) : [];
+      return createElement(
+        "dl",
+        { "data-definition-list": asStr(p.variant) },
+        items.map((item) => createElement("div", { key: item.id }, `${item.label}:${item.value}`)),
+      );
+    },
+    "ui.badge": BadgeStub,
+    "ui.button": ButtonStub,
+    "ui.collection-view": (p) => {
+      const fields = Array.isArray(p.fields) ? (p.fields as { key: string }[]) : [];
+      return createElement("div", {
+        "data-collection": "catalog-fields",
+        "data-cols": fields.map((f) => f.key).join(","),
+      });
+    },
+  };
+}
+
+function diagramRegistry(): Record<string, StubComponent> {
+  return {
+    "ui.button": ButtonStub,
+    "ui.reading-content": (p) => createElement("div", { "data-reading": asStr(p.format) }, asStr(p.source)),
+    "ui.dialog": (p) => createElement("div", { "data-dialog": "1" }, p.trigger as ReactNode),
+    "ui.segmented-choice": (p) => {
+      const options = Array.isArray(p.options) ? (p.options as { value: string; label: string }[]) : [];
+      return createElement(
+        "div",
+        { "data-testid": asStr(p.testId), "data-value": asStr(p.value) },
+        options.map((o) => createElement("span", { key: o.value }, o.label)),
+      );
+    },
+    "ui.code-frame": (p) => createElement("pre", { "data-code-frame": asStr(p.language) }, asStr(p.source)),
+    "ui.alert": (p) => createElement("div", { "data-alert": asStr(p.variant) }, p.children as ReactNode),
+  };
+}
+
+const engines = [
+  { id: "likec4", label: "LikeC4", format: "likec4", source: "model { a = component }" },
+  { id: "mermaid", label: "Mermaid", format: "mermaid", source: "flowchart LR\nA-->B" },
+  { id: "archify", label: "Archify", format: "archify", source: "graph { a -> b }" },
+];
+
+test("groupRelations splits outgoing, incoming, and managed/key-only relations", () => {
+  const groups = groupRelations([
+    { id: "blocks", label: "Blocks", direction: "forward" },
+    { id: "owner", label: "Owner", direction: "forward", role: "required" },
+    { id: "depends", label: "Depends on", direction: "inverse" },
+    { id: "transition-from", label: "From state", direction: "inverse", role: "managed" },
+    { id: "parent-key", label: "Parent", direction: "inverse", role: "key-only" },
+  ]);
+  expect(groups.map((g) => g.id)).toEqual(["outgoing", "incoming", "managed"]);
+  expect(groups[0]?.items.map((r) => r.label)).toEqual(["Blocks", "Owner"]);
+  expect(groups[1]?.items.map((r) => r.label)).toEqual(["Depends on"]);
+  expect(groups[2]?.items.map((r) => r.label)).toEqual(["From state", "Parent"]);
+});
+
+test("CatalogTypePage renders type passport, 3 relation groups, and rules column", () => {
+  const context = makeContext(catalogRegistry());
+  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: sampleEntry }));
+  expect(html).toContain('data-testid="type-passport"');
+  expect(html).toContain("st");
+  expect(html).toContain('data-testid="type-relations-outgoing"');
+  expect(html).toContain('data-testid="type-relations-incoming"');
+  expect(html).toContain('data-testid="type-relations-managed"');
+  expect(html).toContain("Transition source");
+  expect(html).toContain('data-cols="label,kind,rules"');
+});
+
+test("FieldsView renders table and mobile cards when rules column is provided", () => {
+  const context = makeContext({
+    "ui.field-heading": (p) => createElement("div", { "data-field-heading": asStr(p.label) }, asStr(p.name)),
+    "ui.badge": BadgeStub,
+  });
+  const raw = {
+    presentation: "fields",
+    fields: [
+      { key: "label", label: "Поле" },
+      { key: "kind", label: "Тип поля" },
+      { key: "rules", label: "Правила" },
+    ],
+    fieldHeading: { labelField: "label", keyField: "name", typeField: "kind", testId: "catalog-fields" },
+    data: { rows: [{ id: "name", name: "name", label: "Имя", kind: "Текст", rules: "Ключевое · Обязательное" }] },
+    empty: { title: "Нет полей", testId: "catalog-fields-empty" },
+  } as unknown as UiCollectionViewProps;
+  const html = renderToStaticMarkup(createElement(FieldsView, { context, raw }));
+  expect(html).toContain('role="table"');
+  expect(html).toContain("Правила");
+  expect(html).toContain('data-testid="catalog-fields-cards"');
+  expect(html).toContain("Ключевое");
+  expect(html).toContain("Обязательное");
+});
+
+test("DiagramFrame renders engine switcher, visual divider, and mode switcher", () => {
+  const context = makeContext(diagramRegistry());
+  const html = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", engines, activeEngine: "mermaid" },
+    }) as ReactElement,
+  );
+  expect(html).toContain('data-testid="diagram-engine-switch"');
+  expect(html).toContain("LikeC4");
+  expect(html).toContain("Mermaid");
+  expect(html).toContain("Archify");
+  expect(html).toContain('data-testid="diagram-frame-divider"');
+  expect(html).toContain('data-testid="diagram-mode-switch"');
+  expect(html).toContain('data-reading="mermaid"');
+});
+
+test("DiagramFrame renders code pane and error recovery pane", () => {
+  const context = makeContext(diagramRegistry());
+  const codeHtml = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", engines, mode: "code" },
+    }) as ReactElement,
+  );
+  expect(codeHtml).toContain('data-testid="diagram-code-pane"');
+  expect(codeHtml).toContain('data-code-frame="likec4"');
+  const errorHtml = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: {
+        title: "Pipeline",
+        format: "mermaid",
+        source: "broken",
+        engines,
+        activeEngine: "mermaid",
+        error: "Syntax error on line 1",
+      },
+    }) as ReactElement,
+  );
+  expect(errorHtml).toContain('data-testid="diagram-error-pane"');
+  expect(errorHtml).toContain('data-alert="problem"');
+  expect(errorHtml).toContain("Syntax error on line 1");
+  expect(errorHtml).toContain('data-testid="diagram-retry"');
+  expect(errorHtml).toContain('data-testid="diagram-open-code"');
+  expect(errorHtml).toContain('data-testid="diagram-switch-engine"');
+});

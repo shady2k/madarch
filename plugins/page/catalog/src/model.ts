@@ -35,6 +35,9 @@ export interface CatalogEntry {
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
   readonly schemaDiagram: string;
+  readonly keyFields?: readonly string[];
+  readonly idPrefix?: string;
+  readonly ownerRelation?: string;
 }
 
 export interface CatalogArea {
@@ -49,15 +52,56 @@ function kindLabel(rule: unknown): string {
   return translate(schemaPresentation, `type-${kind}`, kind);
 }
 
+function enumValuesRule(values: unknown): string | undefined {
+  if (!Array.isArray(values)) return undefined;
+  const vals = values.filter((item): item is string => typeof item === "string");
+  if (!vals.length) return undefined;
+  const summary = vals.length > 4 ? `${vals.slice(0, 4).join(", ")}…` : vals.join(", ");
+  return t("rule-values", { values: summary });
+}
+
+function keyRule(name: string, keys: ReadonlySet<string>, legacyKeys: ReadonlySet<string>): string | undefined {
+  if (keys.has(name)) return t("rule-key");
+  return legacyKeys.has(name) ? t("rule-legacy-key") : undefined;
+}
+
+function nullabilityRule(nullable: unknown): string | undefined {
+  if (nullable === false) return t("rule-required");
+  return nullable === true ? t("rule-optional") : undefined;
+}
+
+function fieldRulesList(
+  name: string,
+  rule: unknown,
+  keys: ReadonlySet<string>,
+  legacyKeys: ReadonlySet<string>,
+): readonly string[] {
+  const row = record(rule);
+  const candidates = [
+    keyRule(name, keys, legacyKeys),
+    nullabilityRule(row?.nullable),
+    row?.technical === true ? t("rule-technical") : undefined,
+    row?.translatable === true ? t("rule-translatable") : undefined,
+    enumValuesRule(row?.values),
+  ];
+  return candidates.filter((item): item is string => item !== undefined);
+}
+
 function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEntry[] {
   const rules = record(raw.fieldRules) ?? {};
+  const keys = new Set(stringItems(raw.key));
+  const legacyKeys = new Set(stringItems(raw.legacyKey));
   const list = stringItems(raw.fields);
   const names = list.length ? list : Object.keys(rules);
-  return names.map((name) => ({
-    name,
-    label: catalogFieldLabel(op.owner, op.collection?.locales, name),
-    kind: kindLabel(rules[name]),
-  }));
+  return names.map((name) => {
+    const fieldRules = fieldRulesList(name, rules[name], keys, legacyKeys);
+    return {
+      name,
+      label: catalogFieldLabel(op.owner, op.collection?.locales, name),
+      kind: kindLabel(rules[name]),
+      ...(fieldRules.length > 0 ? { rules: fieldRules } : {}),
+    };
+  });
 }
 
 async function fetchCounts(
@@ -78,6 +122,19 @@ async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Rec
   const opName = op.collection?.schemaOperation;
   if (!opName || !context.operations.some(({ name }) => name === opName)) return undefined;
   return record(await context.invoke(opName, {}, context.signal).catch(() => null));
+}
+
+function passportMeta(schema: Record<string, unknown> | undefined) {
+  if (!schema) return {};
+  const keyFields = stringItems(schema.key);
+  const idPrefix = typeof schema.idPrefix === "string" ? schema.idPrefix : undefined;
+  const keyEdge = record(schema.keyEdge);
+  const ownerRelation = keyEdge && typeof keyEdge.relationType === "string" ? keyEdge.relationType : undefined;
+  return {
+    ...(keyFields.length > 0 ? { keyFields } : {}),
+    ...(idPrefix ? { idPrefix } : {}),
+    ...(ownerRelation ? { ownerRelation } : {}),
+  };
 }
 
 function toEntry(
@@ -102,6 +159,7 @@ function toEntry(
     about: translate(presentation, "description", op.description),
     ...placement(op, config),
     ...navigation(op, config),
+    ...passportMeta(schema),
     ...(queryHref ? { queryHref } : {}),
     ...(count !== undefined ? { count } : {}),
     fields,

@@ -1,0 +1,211 @@
+import { useState, type ReactElement } from "react";
+import { cn } from "@madarch/contract-ui";
+import type * as Ui from "@madarch/contract-ui";
+import { t } from "./messages.ts";
+
+export type DiagramMode = "diagram" | "code";
+export type DiagramEngineOption = NonNullable<Ui.UiDiagramFrameProps["engines"]>[number];
+
+export function resolveEngines(props: Ui.UiDiagramFrameProps): readonly DiagramEngineOption[] {
+  return props.engines && props.engines.length > 0
+    ? props.engines
+    : [{ id: props.format, label: props.format, format: props.format, source: props.source }];
+}
+
+export function resolveActiveEngine(
+  engines: readonly DiagramEngineOption[],
+  selectedId: string | undefined,
+  fallback: DiagramEngineOption,
+): DiagramEngineOption {
+  return engines.find((item) => item.id === selectedId) ?? engines[0] ?? fallback;
+}
+
+interface SwitchProps {
+  readonly context: Ui.UiComponentContext;
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly { readonly value: string; readonly label: string; readonly disabled?: boolean }[];
+  readonly onChange: (next: string) => void;
+  readonly testId: string;
+}
+
+function SegmentedFallback({ context, label, value, options, onChange, testId }: SwitchProps): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  return (
+    <div role="group" aria-label={label} data-testid={testId} className="inline-flex min-w-0 items-center gap-0.5">
+      {options.map((option) => (
+        <Button
+          key={option.value}
+          variant={option.value === value ? "outline" : "ghost"}
+          size="sm"
+          aria-pressed={option.value === value}
+          {...(option.disabled === undefined ? {} : { disabled: option.disabled })}
+          data-testid={`${testId}-${option.value}`}
+          onClick={() => {
+            onChange(option.value);
+          }}
+        >
+          {option.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+export function SegmentedSwitch(props: SwitchProps): ReactElement {
+  if (props.context.hasReactComponent?.("ui.segmented-choice") === true) {
+    const Segmented = props.context.component<Ui.UiSegmentedChoiceProps>("ui.segmented-choice");
+    return (
+      <Segmented
+        label={props.label}
+        value={props.value}
+        options={props.options}
+        onChange={props.onChange}
+        testId={props.testId}
+        className="min-w-0"
+      />
+    );
+  }
+  return <SegmentedFallback {...props} />;
+}
+
+export function ToolbarDivider(): ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="diagram-frame-divider"
+      className="h-4 w-px shrink-0 bg-[var(--border-strong)]"
+    />
+  );
+}
+
+function CopySourceButton({
+  context,
+  source,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly source: string;
+}): ReactElement {
+  const [copied, setCopied] = useState(false);
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const handleCopy = () => {
+    void navigator.clipboard.writeText(source).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => {
+          setCopied(false);
+        }, 1500);
+      },
+      () => undefined,
+    );
+  };
+  return (
+    <Button variant="ghost" size="sm" data-testid="diagram-copy-source" onClick={handleCopy}>
+      {copied ? t("copied") : t("copy-source")}
+    </Button>
+  );
+}
+
+export function DiagramCodePane({
+  context,
+  title,
+  language,
+  source,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly title: string;
+  readonly language: string;
+  readonly source: string;
+}): ReactElement {
+  const copyAction = <CopySourceButton context={context} source={source} />;
+  if (context.hasReactComponent?.("ui.code-frame") === true) {
+    const CodeFrame = context.component<Ui.UiCodeFrameProps>("ui.code-frame");
+    return (
+      <div className="min-w-0 p-2 sm:p-3" data-testid="diagram-code-pane">
+        <CodeFrame title={title} language={language} source={source} lineNumbers actions={copyAction} />
+      </div>
+    );
+  }
+  return (
+    <div className="min-w-0 p-2 sm:p-3" data-testid="diagram-code-pane">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="truncate font-mono text-meta text-muted">{language}</span>
+        {copyAction}
+      </div>
+      <pre className="m-0 overflow-x-auto rounded-[var(--radius-card)] border border-line bg-[var(--surface-code)] p-3 font-mono text-code text-[var(--code-ink)]">
+        <code>{source}</code>
+      </pre>
+    </div>
+  );
+}
+
+interface ErrorPaneProps {
+  readonly context: Ui.UiComponentContext;
+  readonly message: string;
+  readonly fallbackEngine?: DiagramEngineOption;
+  readonly onRetry: () => void;
+  readonly onOpenCode: () => void;
+  readonly onSwitchEngine?: (engineId: string) => void;
+}
+
+function ErrorAlertBody({
+  context,
+  message,
+  fallbackEngine,
+  onRetry,
+  onOpenCode,
+  onSwitchEngine,
+}: ErrorPaneProps): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="m-0 font-semibold text-ink">{t("error-title")}</p>
+        <p className="m-0 break-words text-small text-secondary">{message || t("error-fallback")}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" data-testid="diagram-retry" onClick={onRetry}>
+          {t("retry")}
+        </Button>
+        <Button variant="ghost" size="sm" data-testid="diagram-open-code" onClick={onOpenCode}>
+          {t("open-code")}
+        </Button>
+        {fallbackEngine && onSwitchEngine ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid="diagram-switch-engine"
+            onClick={() => {
+              onSwitchEngine(fallbackEngine.id);
+            }}
+          >
+            {t("switch-engine", { engine: fallbackEngine.label })}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function DiagramErrorPane(props: ErrorPaneProps): ReactElement {
+  const body = <ErrorAlertBody {...props} />;
+  if (props.context.hasReactComponent?.("ui.alert") === true) {
+    const Alert = props.context.component<Ui.UiAlertProps>("ui.alert");
+    return (
+      <div className="min-w-0 p-3" data-testid="diagram-error-pane">
+        <Alert variant="problem" role="alert">
+          {body}
+        </Alert>
+      </div>
+    );
+  }
+  return (
+    <div
+      role="alert"
+      data-testid="diagram-error-pane"
+      className={cn("m-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-3")}
+    >
+      {body}
+    </div>
+  );
+}

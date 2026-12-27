@@ -54,8 +54,12 @@ async function drawDiagram(
     const panel = document.createElement("details");
     panel.append(el("summary", "Diagram source"), el("pre", source));
     node.replaceChildren(safe, panel);
-  } catch {
-    node.prepend(el("p", "Diagram could not be rendered."));
+  } catch (error) {
+    const notice = el("p", "Diagram could not be rendered.");
+    notice.setAttribute("data-diagram-error", "1");
+    const detail = error instanceof Error ? error.message.trim() : "";
+    if (detail) notice.setAttribute("data-diagram-error-detail", detail.slice(0, 240));
+    node.prepend(notice);
   }
 }
 export default ((format, source, _dispatch, options) => {

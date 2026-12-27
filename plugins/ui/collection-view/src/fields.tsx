@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import {
   type JsonValue,
+  type UiBadgeProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiFieldHeadingProps,
@@ -32,6 +33,133 @@ function emptyLabel(config: HeadingConfig): string {
   return `${config.testId ?? "collection-fields"}-empty`;
 }
 
+function RuleBadges({
+  context,
+  value,
+}: {
+  readonly context: UiComponentContext;
+  readonly value: string;
+}): ReactElement {
+  const parts = value
+    .split(" · ")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (!parts.length || (parts.length === 1 && parts[0] === "—")) {
+    return <span className="text-meta text-muted">—</span>;
+  }
+  const Badge = context.hasReactComponent?.("ui.badge") ? context.component<UiBadgeProps>("ui.badge") : undefined;
+  if (!Badge) return <span className="text-meta text-secondary">{parts.join(" · ")}</span>;
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {parts.map((part) => (
+        <Badge key={part} variant="outline">
+          {part}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+interface TablePartProps {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionViewProps;
+  readonly config: HeadingConfig;
+  readonly rows: readonly FieldRow[];
+}
+
+const TABLE_GRID = "grid min-w-0 grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.4fr)] items-start gap-3";
+
+function FieldsDesktopRow({
+  context,
+  row,
+  config,
+}: {
+  readonly context: UiComponentContext;
+  readonly row: FieldRow;
+  readonly config: HeadingConfig;
+}): ReactElement | null {
+  const label = fieldText(row, config.labelField);
+  if (!label) return null;
+  const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
+  const key = fieldText(row, config.keyField);
+  return (
+    <div role="row" className={`${TABLE_GRID} px-3 py-2 text-small`}>
+      <div role="cell" className="min-w-0">
+        <Heading label={label} {...(key ? { name: key } : {})} />
+      </div>
+      <div role="cell" className="min-w-0 whitespace-nowrap text-meta text-secondary">
+        {fieldText(row, config.typeField) ?? "—"}
+      </div>
+      <div role="cell" className="min-w-0">
+        <RuleBadges context={context} value={fieldText(row, "rules") ?? "—"} />
+      </div>
+    </div>
+  );
+}
+
+function FieldsDesktopTable({ context, raw, config, rows }: TablePartProps): ReactElement {
+  const labelCol = raw.fields.find((f) => f.key === config.labelField)?.label ?? config.labelField;
+  const typeCol = raw.fields.find((f) => f.key === (config.typeField ?? "kind"))?.label ?? "";
+  const rulesCol = raw.fields.find((f) => f.key === "rules")?.label ?? "";
+  return (
+    <div
+      role="table"
+      aria-label={labelCol}
+      className="hidden overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] md:block"
+    >
+      <div
+        role="row"
+        className={`${TABLE_GRID} border-b border-line bg-[var(--surface-subtle)] px-3 py-2 text-meta font-medium text-secondary`}
+      >
+        <div role="columnheader">{labelCol}</div>
+        <div role="columnheader">{typeCol}</div>
+        <div role="columnheader">{rulesCol}</div>
+      </div>
+      <div role="rowgroup" className="divide-y divide-line">
+        {rows.map((row, index) => (
+          <FieldsDesktopRow
+            key={`${fieldText(row, config.labelField) ?? "row"}-${String(index)}`}
+            context={context}
+            row={row}
+            config={config}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FieldsMobileCards({
+  context,
+  config,
+  rows,
+  testId,
+}: Omit<TablePartProps, "raw"> & { readonly testId: string }): ReactElement {
+  const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
+  return (
+    <ul className="m-0 flex list-none flex-col gap-2 p-0 md:hidden" data-testid={`${testId}-cards`}>
+      {rows.map((row, index) => {
+        const label = fieldText(row, config.labelField);
+        if (!label) return null;
+        return (
+          <li
+            key={`${label}-${String(index)}`}
+            className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3"
+          >
+            <Heading {...headingProps(row, config, label)} />
+            <RuleBadges context={context} value={fieldText(row, "rules") ?? "—"} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function hasRulesField(raw: UiCollectionViewProps): boolean {
+  const fields: unknown = raw.fields;
+  return Array.isArray(fields) && fields.some((item: { readonly key?: unknown }) => item.key === "rules");
+}
+
 export function FieldsView({
   context,
   raw,
@@ -48,9 +176,18 @@ export function FieldsView({
       </p>
     );
   }
+  const testId = config.testId ?? "collection-fields";
+  if (hasRulesField(raw)) {
+    return (
+      <div data-testid={testId} className="min-w-0">
+        <FieldsDesktopTable context={context} raw={raw} config={config} rows={rows} />
+        <FieldsMobileCards context={context} config={config} rows={rows} testId={testId} />
+      </div>
+    );
+  }
   const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
   return (
-    <ul data-testid={config.testId ?? "collection-fields"} className="m-0 flex list-none flex-col gap-2 p-0">
+    <ul data-testid={testId} className="m-0 flex list-none flex-col gap-2 p-0">
       {rows.map((row, index) => {
         const label = fieldText(row, config.labelField);
         if (!label) return null;
