@@ -329,6 +329,7 @@ const immutableHeaders = {
 };
 function assetHeaders(url: URL): typeof headers {
   if (url.searchParams.get("v")) return immutableHeaders;
+  if (url.pathname.startsWith("/ui/theme/") && url.pathname.endsWith(".woff2")) return immutableHeaders;
   if (url.pathname === "/web.css" || url.pathname.startsWith("/ui/theme/")) return mutableHeaders;
   return headers;
 }

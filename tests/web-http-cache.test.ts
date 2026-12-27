@@ -95,7 +95,14 @@ function webHandler() {
     ],
     workspaceItems: () => Promise.resolve([]),
     css: () => Promise.resolve(css),
-    asset: (path: string) => Promise.resolve(path.startsWith("/ui/component.js") ? module : undefined),
+    asset: (path: string) =>
+      Promise.resolve(
+        path.startsWith("/ui/component.js")
+          ? module
+          : path.endsWith(".woff2")
+            ? new Blob(["font"], { type: "font/woff2" })
+            : undefined,
+      ),
   } as unknown as Parameters<typeof handler>[4];
   const operations = {
     list: () => [],
@@ -145,6 +152,9 @@ void test("handler marks versioned assets immutable and compresses css and ui li
   assert.equal(immutableModule.headers.get("cache-control"), IMMUTABLE_CACHE);
   assert.equal(immutableModule.headers.get("content-encoding"), "br");
   assert.match(await decode(immutableModule, "br"), /export default/);
+
+  const font = await call("/ui/theme/SourceSerif4Variable-Roman.woff2");
+  assert.equal(font.headers.get("cache-control"), IMMUTABLE_CACHE);
 
   const listing = await call("/api/ui", { "accept-encoding": "br" });
   assert.equal(listing.headers.get("cache-control"), "no-store");
