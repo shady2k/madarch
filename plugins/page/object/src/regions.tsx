@@ -22,6 +22,7 @@ import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import { FragmentEvidence, fragmentSources, type FragmentAddress } from "./fragment-inspector.tsx";
+import { Confirmation } from "./confirmation.tsx";
 import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
 
@@ -84,21 +85,13 @@ function metadataContent(
   ) : (
     renderStatusBadge(context, model, binding)
   );
-  if (!prov)
-    return statusBadge && trBadge ? (
-      <>
-        {statusBadge}
-        {trBadge}
-      </>
-    ) : (
-      (statusBadge ?? trBadge)
-    );
-  const Provenance = context.component("ui.provenance-badge");
+  const Provenance = prov ? context.component("ui.provenance-badge") : undefined;
   return (
     <>
       {statusBadge}
-      <Provenance {...prov} />
+      {Provenance && prov ? <Provenance {...prov} /> : null}
       {trBadge}
+      {actions ? <Confirmation context={context} actions={actions} /> : null}
     </>
   );
 }

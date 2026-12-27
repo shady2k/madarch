@@ -74,5 +74,12 @@
   "inspect-fragment": "Разобрать фрагмент",
   "all-card-relations": "Все связи карточки",
   "fragment-evidence": "На чём основано",
-  "no-fragment-evidence": "Нет связанных источников"
+  "no-fragment-evidence": "Нет связанных источников",
+  "confirm-version": "Подтвердить",
+  "confirmation-done": "Подтверждено {{date}}",
+  "confirmation-conflict": "Карточка изменилась. Откройте её заново и проверьте текущую версию.",
+  "confirmation-failed": "Не удалось подтвердить версию.",
+  "fragment-references": "Термины и роли из фрагмента",
+  "no-fragment-references": "Нет связанных терминов или ролей.",
+  "fragment-all-roles": "Все роли"
 }

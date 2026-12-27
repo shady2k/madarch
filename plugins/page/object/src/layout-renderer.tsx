@@ -68,7 +68,7 @@ function useFragment(model: UiObjectModel) {
     clear: () => {
       setSelection(undefined);
     },
-    body: model.fragmentStatements?.length ? { onFragment } : {},
+    body: { onFragment },
   };
 }
 

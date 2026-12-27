@@ -147,6 +147,55 @@ export function FragmentEvidence({
   );
 }
 
+function fragmentReferences(rows: readonly unknown[], address: FragmentAddress) {
+  const links = new Map<string, { href: string; label: string; description: string | undefined; role: boolean }>();
+  for (const row of rows) {
+    if (!matches(row, address)) continue;
+    const references = record(row)?.references;
+    if (!Array.isArray(references)) continue;
+    for (const reference of references as readonly unknown[]) {
+      const link = record(reference);
+      const ref = record(link?.ref);
+      if (typeof ref?.entityKind !== "string" || typeof ref.id !== "string" || typeof link?.label !== "string") continue;
+      const href = targetHref({ kind: "object", ref: { entityKind: ref.entityKind, id: ref.id } });
+      links.set(href, {
+        href,
+        label: link.label,
+        description: typeof link.description === "string" ? link.description : undefined,
+        role: link.role === true,
+      });
+    }
+  }
+  return [...links.values()];
+}
+
+function FragmentReferences({ context, model, address }: {
+  context: UiComponentContext;
+  model: UiObjectModel;
+  address: FragmentAddress;
+}) {
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const links = fragmentReferences(model.fragmentStatements ?? [], address);
+  const roles = links.filter((link) => link.role);
+  const list = (items: typeof links) => (
+    <ul>
+      {items.map(({ href, label, description }) => (
+        <li key={href}>
+          <Button variant="link" href={href}>{label}</Button>
+          {description ? <p>{description}</p> : null}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <Disclosure label={t("fragment-references")} defaultOpen>
+      {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
+      {roles.length ? <Disclosure label={t("fragment-all-roles")}>{list(roles)}</Disclosure> : null}
+    </Disclosure>
+  );
+}
+
 export function FragmentInspector({
   context,
   model,
@@ -165,6 +214,7 @@ export function FragmentInspector({
         ← {t("all-card-relations")}
       </Button>
       <FragmentEvidence context={context} sources={fragmentSources(model.fragmentStatements ?? [], address)} />
+      <FragmentReferences context={context} model={model} address={address} />
     </section>
   );
 }

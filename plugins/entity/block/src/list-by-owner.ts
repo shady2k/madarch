@@ -50,9 +50,10 @@ async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string
 type AuthorizedStatement = {
   readonly entity: Data;
   readonly grounds: readonly Data[];
+  readonly aboutIds: readonly string[];
 };
 
-function groundingEdges(raw: unknown): Data[] {
+function statementEdges(raw: unknown, type: string): Data[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
     (edge: unknown): edge is Data =>
@@ -61,8 +62,44 @@ function groundingEdges(raw: unknown): Data[] {
       "active" in edge &&
       "relationType" in edge &&
       edge.active === true &&
-      edge.relationType === "grounded-in",
+      edge.relationType === type,
   );
+}
+
+type FragmentReference = {
+  readonly ref: { readonly entityKind: string; readonly id: string };
+  readonly label: string;
+  readonly description?: string;
+  readonly role: boolean;
+};
+
+async function fetchReferences(
+  nodes: ReadonlyMap<string, Node>,
+  reads: readonly OperationDescriptor[],
+  context: OperationContext,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, FragmentReference>> {
+  const result = new Map<string, FragmentReference>();
+  for (const node of nodes.values()) {
+    const collection = reads.find((op) => op.entityType === node.entityType && op.collection?.detail);
+    const kind = collection?.entityKind;
+    const binding = kind && resolveEntityDescriptors(reads, kind);
+    if (!kind || !binding || !context.invoke) continue;
+    const detail = binding.detail;
+    const raw = await context.invoke(detail.operation, { [detail.inputField]: node.id }, signal);
+    const entity = unwrapDetailEntity(raw, detail);
+    if (entity?.[detail.idField] !== node.id) continue;
+    const label = entity[detail.titleField ?? "title"];
+    if (typeof label !== "string" || !label.trim()) continue;
+    const description = collection.collection?.summaryField && entity[collection.collection.summaryField];
+    result.set(node.id, {
+      ref: { entityKind: kind, id: node.id },
+      label,
+      role: kind === "org.role",
+      ...(typeof description === "string" && description.trim() ? { description } : {}),
+    });
+  }
+  return result;
 }
 
 async function fetchAuthorizedStatements(
@@ -80,12 +117,15 @@ async function fetchAuthorizedStatements(
       const raw = await context.invoke?.(binding.detail.operation, { [binding.detail.inputField]: id }, signal);
       const entity = unwrapDetailEntity(raw, binding.detail);
       const outgoing = raw && typeof raw === "object" && "outgoing" in raw ? raw.outgoing : undefined;
-      return [id, entity, groundingEdges(outgoing)] as const;
+      const aboutIds = statementEdges(outgoing, "about").flatMap((edge) =>
+        typeof edge["toId"] === "string" ? [edge["toId"]] : [],
+      );
+      return [id, entity, { grounds: statementEdges(outgoing, "grounded-in"), aboutIds }] as const;
     }),
   );
   const map = new Map<string, AuthorizedStatement>();
-  for (const [id, entity, grounds] of results) {
-    if (entity && entity[binding.detail.idField] === id) map.set(id, { entity, grounds });
+  for (const [id, entity, links] of results) {
+    if (entity && entity[binding.detail.idField] === id) map.set(id, { entity, ...links });
   }
   return map;
 }
@@ -121,10 +161,11 @@ function formatBlocks(
   ordered: readonly Node[],
   edgeLists: readonly (readonly Edge[])[],
   stmtMap: ReadonlyMap<string, AuthorizedStatement>,
+  references: ReadonlyMap<string, FragmentReference>,
 ) {
   const items: BlockBodyItem[] = [];
   const blocks: ReturnType<typeof blockSummary>[] = [];
-  const statements: { blockId: string; statement: Data; grounds: readonly Data[] }[] = [];
+  const statements: { blockId: string; statement: Data; grounds: readonly Data[]; references: FragmentReference[] }[] = [];
   for (let i = 0; i < ordered.length; i += 1) {
     const block = ordered[i];
     if (!block) continue;
@@ -133,7 +174,13 @@ function formatBlocks(
       const statement = stmtMap.get(edge.toId);
       return statement ? [statement] : [];
     });
-    for (const { entity, grounds } of authorized) statements.push({ blockId: block.id, statement: entity, grounds });
+    for (const { entity, grounds, aboutIds } of authorized) {
+      const links = aboutIds.flatMap((id) => {
+        const reference = references.get(id);
+        return reference ? [reference] : [];
+      });
+      statements.push({ blockId: block.id, statement: entity, grounds, references: links });
+    }
     const embed = blockEmbedItem(block);
     if (embed) {
       items.push(embed);
@@ -173,7 +220,10 @@ async function loadOrderedBlocks(
     }),
   );
   const stmtIds = edgeLists.flatMap((list) => list.map((e) => e.toId));
-  return formatBlocks(ordered, edgeLists, await fetchAuthorizedStatements(stmtIds, reads, context, signal));
+  const statements = await fetchAuthorizedStatements(stmtIds, reads, context, signal);
+  const targetIds = [...statements.values()].flatMap(({ aboutIds }) => aboutIds);
+  const nodes = await readNodesByIds(backend, scope, targetIds, signal);
+  return formatBlocks(ordered, edgeLists, statements, await fetchReferences(nodes, reads, context, signal));
 }
 
 export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
