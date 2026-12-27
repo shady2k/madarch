@@ -21,7 +21,7 @@ type RowProps = {
 };
 
 const ROW_GRID =
-  "ui-plugin-directory-row grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] items-start gap-x-3 gap-y-1 py-2.5 " +
+  "ui-plugin-directory-row relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_1rem] items-start gap-x-3 gap-y-1 py-2.5 " +
   "md:min-h-[53px] md:grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)_4.5rem_2rem_2.75rem_1rem] md:items-center md:py-2";
 const HEAD_GRID =
   "hidden min-h-7 grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)_4.5rem_2rem_2.75rem_1rem] items-center gap-x-3 " +

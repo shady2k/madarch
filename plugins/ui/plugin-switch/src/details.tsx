@@ -126,15 +126,17 @@ function DetailsContent({
   state,
   details,
   showRetained,
+  compact,
 }: {
   readonly context?: UiComponentContext | undefined;
   readonly label?: string | undefined;
   readonly state: UiPluginSwitchProps["state"];
   readonly details: SwitchDetails;
   readonly showRetained: boolean;
+  readonly compact: boolean;
 }): ReactElement {
   const notes = <DetailsNotes state={state} details={details} showRetained={showRetained} />;
-  if (!hasPlan(context, label, details) || !context || !label) {
+  if (compact || !hasPlan(context, label, details) || !context || !label) {
     return (
       <>
         {notes}
@@ -160,6 +162,7 @@ export function Details({
   state,
   details,
   showRetained = false,
+  compact = false,
   context,
   label,
 }: {
@@ -167,12 +170,20 @@ export function Details({
   readonly state: UiPluginSwitchProps["state"];
   readonly details: SwitchDetails;
   readonly showRetained?: boolean;
+  readonly compact?: boolean;
   readonly context?: UiComponentContext | undefined;
   readonly label?: string | undefined;
 }): ReactElement {
   return (
     <div id={id} className="grid min-w-0 gap-1 text-small text-secondary [overflow-wrap:anywhere]">
-      <DetailsContent context={context} label={label} state={state} details={details} showRetained={showRetained} />
+      <DetailsContent
+        context={context}
+        label={label}
+        state={state}
+        details={details}
+        showRetained={showRetained}
+        compact={compact}
+      />
     </div>
   );
 }
