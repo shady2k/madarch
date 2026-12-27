@@ -33,12 +33,14 @@ function RenderedBlock({
   format,
   source,
   renderBlock,
+  invoke,
   compact,
   onActivate,
 }: {
   format: string;
   source: string;
   renderBlock: UiReactComponentProps["context"]["renderBlock"];
+  invoke: UiReactComponentProps["context"]["invoke"];
   compact: boolean;
   onActivate: UiReadingContentProps["onActivate"];
 }): ReactElement {
@@ -49,11 +51,15 @@ function RenderedBlock({
   }, [onActivate]);
   const interactive = onActivate !== undefined;
   useEffect(() => {
-    const options: UiRenderOptions | undefined = interactive
-      ? { onActivate: (binding) => activationRef.current?.(binding) }
-      : undefined;
+    const controller = new AbortController();
+    const options: UiRenderOptions = {
+      invoke,
+      signal: controller.signal,
+      ...(interactive ? { onActivate: (binding) => activationRef.current?.(binding) } : {}),
+    };
     if (ref.current) ref.current.replaceChildren(renderBlock(format, source, options));
-  }, [format, source, renderBlock, interactive]);
+    return () => controller.abort();
+  }, [format, source, renderBlock, interactive, invoke]);
 
   return <div ref={ref} className="ui-reading-content reading" data-compact={compact || undefined} />;
 }
@@ -97,6 +103,7 @@ export default function ReadingContentComponent({
         format={format}
         source={source}
         renderBlock={context.renderBlock}
+        invoke={context.invoke}
         compact={compact}
         onActivate={props?.onActivate}
       />
