@@ -23,7 +23,7 @@
   "records": "Records",
   "relations": "Relations",
   "required-plugin": "Required by the workspace.",
-  "search-placeholder": "Find type, field, or relation",
+  "search-placeholder": "Find type or field",
   "service-types": "Service types",
   "settings": "Plugins",
   "status-active": "Active",
