@@ -1,12 +1,12 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "repository",
   catalogId: "local.vcs-repository",
   kind: "code.repository",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "repo-",
   summaryField: "url",
   titleField: "name",
   listColumns: ["name", "url", "default_branch", "tree_snapshot"],

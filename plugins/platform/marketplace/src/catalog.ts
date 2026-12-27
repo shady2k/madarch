@@ -96,12 +96,14 @@ function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin"
   const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
   const provides = contracts(meta.provides, "provides");
   const requires = contracts(meta.requires, "requires");
+  const optional = contracts(meta.optional, "optional");
   const extensions = parseExtensions(meta.extensions);
   const locales = parseItemLocales(meta.locales);
   return {
     ...(plugins ? { plugins } : {}),
     ...(provides ? { provides } : {}),
     ...(requires ? { requires } : {}),
+    ...(optional ? { optional } : {}),
     ...(extensions ? { extensions } : {}),
     ...(locales ? { locales } : {}),
   };

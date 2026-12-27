@@ -4,7 +4,7 @@
   "description": "Goals, target dates, and acceptance criteria",
   "due-date": "Due: {{date}}",
   "field-criteria": "Completion criteria",
-  "field-criterion": "Completion criteria",
+  "field-criterion": "Completion criterion",
   "field-identifier": "Identifier",
   "field-name": "Name",
   "field-status": "Status",
