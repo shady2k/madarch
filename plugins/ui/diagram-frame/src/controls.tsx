@@ -159,15 +159,7 @@ interface DiagramExportButtonProps {
   readonly onExportSvg: () => void;
 }
 
-function ExportMenuTrigger({
-  context,
-  title,
-  label,
-}: {
-  readonly context: Ui.UiComponentContext;
-  readonly title: string;
-  readonly label: string;
-}): ReactElement {
+function renderExportMenuTrigger(context: Ui.UiComponentContext, title: string, label: string): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   const Icon = context.hasReactComponent("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
@@ -212,7 +204,7 @@ export function DiagramExportButton(p: DiagramExportButtonProps): ReactElement {
         if (id === "svg") p.onExportSvg();
         else copy();
       }}
-      trigger={<ExportMenuTrigger context={p.context} title={p.title} label={label} />}
+      trigger={renderExportMenuTrigger(p.context, p.title, label)}
     />
   );
 }

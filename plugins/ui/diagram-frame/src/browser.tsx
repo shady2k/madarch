@@ -381,7 +381,7 @@ function sourceFingerprint(source: string): string {
   return `${String(source.length)}:${(hash >>> 0).toString(36)}`;
 }
 
-function FullscreenButton({ context }: { readonly context: Ui.UiComponentContext }): ReactElement {
+function renderFullscreenButton(context: Ui.UiComponentContext): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
@@ -417,7 +417,7 @@ function FullscreenTrigger({
     onRetry: state.onRetry,
   };
   return (
-    <Dialog title={props.title} closeLabel={t("close")} size="full" trigger={<FullscreenButton context={context} />}>
+    <Dialog title={props.title} closeLabel={t("close")} size="full" trigger={renderFullscreenButton(context)}>
       <FrameBody context={context} props={fullscreenProps} allowFullscreen={false} fullscreen />
     </Dialog>
   );
