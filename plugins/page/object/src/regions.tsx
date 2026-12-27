@@ -16,7 +16,8 @@ import {
   type UiRecordSummaryProps,
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
-import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { returnHref } from "./return-href.ts";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
@@ -113,7 +114,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
   const Breadcrumb = context.component("ui.breadcrumb");
   const metadata = renderHeaderMetadata(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
-  const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
+  const crumbs = [{ label: binding.collection.label, href: returnHref(context) }, { label: model.title }];
   const headerActions = <TitleActions context={context} {...(actions ? { actions } : {})} />;
   if (context.hasReactComponent?.("ui.record-header") === true) {
     const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
@@ -122,7 +123,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         <RecordHeader
           variant="entity"
           title={model.title}
-          breadcrumbs={<BackToListAction context={context} />}
+          trail={crumbs}
           {...(metadata ? { metadata } : {})}
           {...(titleControl ? { titleControl, titleControlBefore: true } : {})}
           actions={headerActions}
@@ -138,12 +139,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         breadcrumbs={<Breadcrumb items={crumbs} />}
         {...(metadata ? { metadata } : {})}
         {...(titleControl ? { titleControl } : {})}
-        actions={
-          <>
-            {headerActions}
-            <BackToListAction context={context} />
-          </>
-        }
+        actions={headerActions}
       />
     </div>
   );

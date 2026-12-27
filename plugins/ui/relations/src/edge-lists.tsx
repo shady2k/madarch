@@ -157,9 +157,22 @@ function RetryLinks({ context, enabled, retry }: { context: UiComponentContext; 
   ) : null;
 }
 
+function excludeIncomingDuplicates(
+  outgoing: readonly EdgeRecord[] | undefined,
+  incoming: readonly EdgeRecord[] | undefined,
+): readonly EdgeRecord[] {
+  if (!incoming?.length || !outgoing?.length) return incoming ?? EMPTY_EDGES;
+  const seen = new Set(outgoing.map((edge) => edge.targetId).filter(Boolean));
+  return seen.size ? incoming.filter((edge) => !edge.targetId || !seen.has(edge.targetId)) : incoming;
+}
+
 export function EdgeRelationLists(p: EdgeListsProps): ReactElement | null {
+  const dedupedIncoming = useMemo(
+    () => excludeIncomingDuplicates(p.outgoingEdges, p.incomingEdges),
+    [p.outgoingEdges, p.incomingEdges],
+  );
   const { unresolved: outIds, ...out } = useEdgeGroups(p.outgoingEdges);
-  const { unresolved: inIds, ...incoming } = useEdgeGroups(p.incomingEdges);
+  const { unresolved: inIds, ...incoming } = useEdgeGroups(dedupedIncoming);
   const unresolved = useMemo(() => [...outIds, ...inIds], [outIds, inIds]);
   const sources = useMemo(() => relationSources(p.context.operations), [p.context.operations]);
   const { links, loading, retry, canRetry } = useResolvedLinks(

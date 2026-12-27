@@ -64,6 +64,18 @@ function RelationGroup({
   );
 }
 
+function dedupeIncomingReferences(outgoing: unknown, incoming: unknown): unknown {
+  if (!Array.isArray(outgoing) || !Array.isArray(incoming)) return incoming;
+  const seen = new Set(
+    outgoing.map((entry) => reference(entry)?.id).filter((id): id is string => typeof id === "string" && id.length > 0),
+  );
+  if (!seen.size) return incoming;
+  return incoming.filter((entry) => {
+    const id = reference(entry)?.id;
+    return !id || !seen.has(id);
+  });
+}
+
 export default function RelationsView({
   context,
   props,
@@ -72,11 +84,12 @@ export default function RelationsView({
   if (merged.outgoingEdges !== undefined || merged.incomingEdges !== undefined) {
     return <EdgeRelationLists context={context} {...merged} />;
   }
+  const incoming = dedupeIncomingReferences(merged.outgoing, merged.incoming);
   return (
     <aside aria-label={t("relations")} className="ui-relations-view">
       <div className="flex flex-col gap-3">
         <RelationGroup context={context} label={t("outgoing-links")} references={merged.outgoing} />
-        <RelationGroup context={context} label={t("backlinks")} references={merged.incoming} />
+        <RelationGroup context={context} label={t("backlinks")} references={incoming} />
       </div>
     </aside>
   );
