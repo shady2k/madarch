@@ -78,6 +78,31 @@ const openConn = (s: RunCtx, mcp: ACP.McpOverAcpProvider, ac: AbortController, s
   };
   return conn;
 };
+async function applyConfig(
+  conn: ReturnType<typeof openConn>,
+  input: RunCtx["input"],
+  created: ACP.NewSessionResponse,
+  sig: AbortSignal,
+): Promise<void> {
+  const config = [
+    ["model", input.model],
+    ["thought_level", input.thoughtLevel],
+  ] as const;
+  for (const [key, value] of config) {
+    if (!value) continue;
+    try {
+      await raceAbort(
+        conn.agent.request("session/set_config_option", { sessionId: created.sessionId, configId: key, value }),
+        sig,
+      );
+    } catch (error) {
+      if (!(error instanceof ACP.RequestError) || error.code !== -32601) throw error;
+      if (key === "model")
+        await raceAbort(conn.agent.request("session/set_model", { sessionId: created.sessionId, model: value }), sig);
+    }
+  }
+}
+
 export async function executeAcpPrompt(
   s: RunCtx,
   ac: AbortController,
@@ -98,19 +123,7 @@ export async function executeAcpPrompt(
     sig,
   );
   s.sessionId = created.sessionId;
-  const config = [
-    ["model", s.input.model],
-    ["thought_level", s.input.thoughtLevel],
-  ] as const;
-  for (const [key, value] of config) {
-    if (!value) continue;
-    try {
-      await raceAbort(conn.agent.request("session/set_config_option", { sessionId: created.sessionId, configId: key, value }), sig);
-    } catch (error) {
-      if (!(error instanceof ACP.RequestError) || error.code !== -32601) throw error;
-      if (key === "model") await raceAbort(conn.agent.request("session/set_model", { sessionId: created.sessionId, model: value }), sig);
-    }
-  }
+  await applyConfig(conn, s.input, created, sig);
   s.sendCancel = () => conn.agent.notify(ACP.methods.agent.session.cancel, { sessionId: created.sessionId });
   await emit(s, { kind: "started" });
   const prompt = [{ type: "text" as const, text: safePrompt(s.input.goal, s.input.context) }];

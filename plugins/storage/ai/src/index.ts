@@ -48,24 +48,28 @@ async function syncPolicies(svc: Storage, policies: readonly AiPolicy[], signal:
 function toPolicy(row: Row): AiPolicy {
   if (typeof row.workspace_id !== "string" || typeof row.enabled !== "boolean")
     throw new Error("Invalid AI policy row");
-  const [profileId, driverId, model, thoughtLevel] = [
-    optStr(row.profile_id),
-    optStr(row.driver_id),
-    optStr(row.model),
-    optStr(row.thought_level),
-  ];
   const [maxTurns, maxTokens, timeoutMs] = [optPos(row.max_turns), optPos(row.max_tokens), optPos(row.timeout_ms)];
   return Object.freeze({
     workspaceId: row.workspace_id,
     enabled: row.enabled,
-    ...(profileId ? { profileId } : {}),
-    ...(driverId ? { driverId } : {}),
-    ...(model ? { model } : {}),
-    ...(thoughtLevel ? { thoughtLevel } : {}),
+    ...policySelection(row),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
   });
+}
+
+function policySelection(row: Row): Partial<Pick<AiPolicy, "profileId" | "driverId" | "model" | "thoughtLevel">> {
+  const profileId = optStr(row.profile_id);
+  const driverId = optStr(row.driver_id);
+  const model = optStr(row.model);
+  const thoughtLevel = optStr(row.thought_level);
+  return {
+    ...(profileId ? { profileId } : {}),
+    ...(driverId ? { driverId } : {}),
+    ...(model ? { model } : {}),
+    ...(thoughtLevel ? { thoughtLevel } : {}),
+  };
 }
 
 function parseUsed(row: Row | undefined): number {
