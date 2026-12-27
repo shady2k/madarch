@@ -9,6 +9,7 @@ export type Broker = {
   translations?: boolean;
   /** Returns configured target locales; empty means translation dispatch is disabled. */
   translationLanguages?: ((workspaceId: string, signal: AbortSignal) => Promise<readonly string[]>) | undefined;
+  translationEligible?: ((event: Delivery["event"], fields: readonly string[], signal: AbortSignal) => Promise<boolean>) | undefined;
   safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
   workspaceEnabled?: ((id: string) => boolean) | undefined;
   eventAvailable?: ((topic: string, workspaceId?: string) => boolean) | undefined;
@@ -128,6 +129,11 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
   if (!b.translations) return;
   if (b.translationLanguages && (await b.translationLanguages(d.event.workspaceId, signal)).length === 0) return;
   if (b.eventAvailable && !b.eventAvailable(d.event.topic, d.event.workspaceId)) return;
+  const payload = d.event.payload;
+  const envelope = payload && typeof payload === "object" && !Array.isArray(payload) && "target" in payload ? payload : undefined;
+  const fields = envelope?.fields;
+  const event = { ...d.event, payload: envelope?.target ?? payload };
+  if (b.translationEligible && !(await b.translationEligible(event, Array.isArray(fields) ? fields.filter((key): key is string => typeof key === "string") : [], signal))) return;
   const job: Delivery = {
     channel: "automation",
     subscriptionId: TRANSLATION_RUN,
@@ -137,7 +143,7 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
       workspaceId: d.event.workspaceId,
       topic: TRANSLATION_RUN,
       sourceTopic: d.event.topic,
-      payload: d.event.payload,
+      payload: event.payload,
       ...(d.event.cause && { cause: d.event.cause }),
     },
   };

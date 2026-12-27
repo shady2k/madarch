@@ -34,7 +34,7 @@ export const stageAutomationEvents = (
     channel: "automation" as const,
     subscriptionId: "translation.event",
     notBefore: entry.occurredAt,
-    event: toQueue(entry),
+    event: { ...toQueue(entry), payload: { target: entry.payload as JsonValue, fields: [...(entry.changedTextFields ?? [])] } },
   }));
   return broker.stage(handle, [...automation, ...translation]);
 };

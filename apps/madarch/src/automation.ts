@@ -21,6 +21,7 @@ import type { Host } from "./host.ts";
 import {
   RUN_TTL_MS,
   createTranslationTrigger,
+  translationEligibility,
   failureOutcome,
   statusOf,
   type FillSourceContract,
@@ -217,6 +218,7 @@ export function automationWiring(
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,
         translationLanguages,
+        worker ? translationEligibility(host, fillPrefixes) : undefined,
       ),
       createAutomationRunOperations(),
     ],

@@ -37,6 +37,23 @@ function translationAuthority(
   };
 }
 
+export function translationEligibility(host: Host, prefixes: readonly string[]) {
+  const create: NonNullable<Parameters<typeof createQueuedAutomation>[5]> = (scoped) => async (event, fields, signal) => {
+    const access = triggerAccess(host, event);
+    const payload = event.payload;
+    if (!access || !payload || typeof payload !== "object" || !("entityType" in payload)) return false;
+    const kind = payload.entityType;
+    if (typeof kind !== "string" || !prefixes.includes(kind) || !fields.length) return false;
+    const name = `${kind}.schema`;
+    let revoked = false;
+    const result = await scoped.invoke(translationAuthority(access.workspaceId, access.principalId, event.id, [name], []), access.permissions, name, {}, signal, () => { revoked = true; });
+    if (revoked || !result || typeof result !== "object" || !("translatableFields" in result)) return false;
+    const declared = result.translatableFields;
+    return Array.isArray(declared) && fields.some((field) => declared.includes(field));
+  };
+  return create;
+}
+
 export function createTranslationTrigger(host: Host, entityPrefixes: readonly string[]): TranslateFn {
   const reads = [
     "workspace.translation-settings",

@@ -72,6 +72,7 @@ interface GraphEventEntry {
   readonly summary?: string;
   /** Internal dispatch hint; not included in the event payload. */
   readonly translationChanged?: boolean;
+  readonly changedTextFields?: readonly string[];
   readonly payload: unknown;
   readonly occurredAt: string;
 }
