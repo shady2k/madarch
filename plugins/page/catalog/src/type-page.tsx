@@ -167,7 +167,14 @@ function SchemaDiagram({
   const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   return (
     <section className="flex min-w-0 flex-col gap-2" data-testid="type-schema-diagram">
-      <Frame title={t("schema-diagram")} format="mermaid" source={entry.schemaDiagram} />
+      <Frame
+        title={t("schema-diagram")}
+        format="mermaid"
+        source={entry.schemaDiagram}
+        {...(entry.schemaDiagrams && entry.schemaDiagrams.length > 0
+          ? { engines: entry.schemaDiagrams, defaultEngine: "mermaid" }
+          : {})}
+      />
     </section>
   );
 }

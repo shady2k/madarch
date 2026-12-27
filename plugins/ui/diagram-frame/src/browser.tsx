@@ -407,7 +407,7 @@ function useFrameHandlers(
 function useFrameState(props: Ui.UiDiagramFrameProps) {
   const engines = resolveEngines(props);
   const fallback = { id: props.format, label: props.format, format: props.format, source: props.source };
-  const [selectedEngine, setSelectedEngine] = useState<string | undefined>(props.activeEngine);
+  const [selectedEngine, setSelectedEngine] = useState<string | undefined>(props.activeEngine ?? props.defaultEngine);
   const [localMode, setLocalMode] = useState<DiagramMode>(props.defaultMode ?? "diagram");
   const [renderError, setRenderError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

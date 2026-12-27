@@ -5,6 +5,7 @@ import type { UiCollectionViewProps, UiComponentContext } from "../packages/cont
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import type { CatalogEntry } from "../plugins/page/catalog/src/model.ts";
 import { groupRelations } from "../plugins/page/catalog/src/presentation.ts";
+import { buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-diagram.ts";
 import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
 import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
 
@@ -271,4 +272,88 @@ test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer
   expect(typeof captured.props?.onEngineChange).toBe("function");
   expect(typeof captured.props?.onModeChange).toBe("function");
   expect(typeof captured.props?.onRetry).toBe("function");
+});
+
+test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sources", () => {
+  const result = buildSchemaDiagramEngines({
+    prefix: "state",
+    schema: {
+      fieldRules: { name: { type: "text" }, count: { type: "number" } },
+      relations: { endpoints: { constrains: [["entity.state"], ["entity.rule"]] } },
+    },
+    fields: [
+      { name: "name", label: "Name", kind: "Text" },
+      { name: "count", label: "Count", kind: "Number" },
+    ],
+    relations: [{ id: "constrains", label: "Constrains", direction: "forward" }],
+  });
+  expect(result.map((e) => e.id)).toEqual(["likec4", "mermaid", "archify"]);
+  expect(result[0]?.source).toContain("element entity");
+  expect(result[0]?.source).toContain('state -> entity_rule "Constrains"');
+  expect(result[1]?.source).toContain("erDiagram");
+  expect(result[1]?.source).toContain('text name "Name"');
+  const archify = JSON.parse(result[2]?.source ?? "{}") as { diagram_type?: string; entities?: unknown[] };
+  expect(archify.diagram_type).toBe("erd");
+  expect(archify.entities?.length).toBe(2);
+});
+
+test("DiagramFrame hides engine switch and divider for single-engine callers", () => {
+  const context = makeContext(diagramRegistry());
+  const html = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: { title: "Single", format: "mermaid", source: "flowchart LR\nA-->B" },
+    }) as ReactElement,
+  );
+  expect(html).not.toContain('data-testid="diagram-engine-switch"');
+  expect(html).not.toContain('data-testid="diagram-frame-divider"');
+  expect(html).toContain('data-testid="diagram-mode-switch"');
+});
+
+test("DiagramFrame honors defaultEngine without locking controlled selection", () => {
+  const context = makeContext(diagramRegistry());
+  const html = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: {
+        title: "Defaulted",
+        format: "mermaid",
+        source: "flowchart LR\nA-->B",
+        engines,
+        defaultEngine: "mermaid",
+      },
+    }) as ReactElement,
+  );
+  expect(html).toContain('data-testid="diagram-engine-switch" data-value="mermaid"');
+  expect(html).toContain('data-testid="diagram-frame-divider"');
+  expect(html).toContain('data-reading="mermaid"');
+});
+
+test("CatalogTypePage passes multi-engine schemaDiagrams to DiagramFrame", () => {
+  const schemaDiagrams = buildSchemaDiagramEngines({
+    prefix: "state",
+    schema: {
+      fieldRules: { name: { type: "text" } },
+      relations: { endpoints: { constrains: [["entity.state"], ["entity.rule"]] } },
+    },
+    fields: [{ name: "name", label: "Name", kind: "Text" }],
+    relations: [{ id: "constrains", label: "Constrains", direction: "forward" }],
+  });
+  const captured: { props?: StubProps | undefined } = {};
+  const registry = catalogRegistry();
+  registry["ui.diagram-frame"] = (p) => {
+    captured.props = p;
+    return createElement("div", { "data-testid": "stub-diagram-frame" });
+  };
+  const context = makeContext(registry);
+  const html = renderToStaticMarkup(
+    createElement(CatalogTypePage, { context, entry: { ...sampleEntry, schemaDiagrams } }),
+  );
+  expect(html).toContain('data-testid="stub-diagram-frame"');
+  expect(captured.props?.defaultEngine).toBe("mermaid");
+  expect((captured.props?.engines as { id: string }[] | undefined)?.map((e) => e.id)).toEqual([
+    "likec4",
+    "mermaid",
+    "archify",
+  ]);
 });

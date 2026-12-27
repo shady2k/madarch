@@ -225,6 +225,7 @@ export interface UiDiagramFrameProps {
     readonly source: string;
     readonly disabled?: boolean;
   }[];
+  readonly defaultEngine?: string;
   readonly activeEngine?: string;
   readonly onEngineChange?: (engineId: string) => void;
   readonly defaultMode?: "diagram" | "code";

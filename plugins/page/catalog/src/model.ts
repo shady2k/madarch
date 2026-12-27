@@ -1,6 +1,11 @@
 import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 import { catalogFieldLabel } from "./field-labels.ts";
-import { buildSchemaDiagram, type FieldEntry } from "./schema-diagram.ts";
+import {
+  buildSchemaDiagram,
+  buildSchemaDiagramEngines,
+  type DiagramEngineSource,
+  type FieldEntry,
+} from "./schema-diagram.ts";
 import { t } from "./messages.ts";
 import { navigation, placement, type CatalogBindings } from "./bindings.ts";
 
@@ -35,6 +40,7 @@ export interface CatalogEntry {
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
   readonly schemaDiagram: string;
+  readonly schemaDiagrams?: readonly DiagramEngineSource[];
   readonly keyFields?: readonly string[];
   readonly idPrefix?: string;
   readonly ownerRelation?: string;
@@ -137,6 +143,19 @@ function passportMeta(schema: Record<string, unknown> | undefined) {
   };
 }
 
+function schemaDiagramMeta(
+  prefix: string,
+  schema: Record<string, unknown> | undefined,
+  fields: readonly FieldEntry[],
+  relations: readonly CatalogRelation[],
+) {
+  if (!schema) return { schemaDiagram: "" };
+  return {
+    schemaDiagram: buildSchemaDiagram({ prefix, schema, fields, relations }),
+    schemaDiagrams: buildSchemaDiagramEngines({ prefix, schema, fields, relations }),
+  };
+}
+
 function toEntry(
   op: OpDesc,
   count: number | undefined,
@@ -164,7 +183,7 @@ function toEntry(
     ...(count !== undefined ? { count } : {}),
     fields,
     relations,
-    schemaDiagram: schema ? buildSchemaDiagram({ prefix, schema, fields, relations }) : "",
+    ...schemaDiagramMeta(prefix, schema, fields, relations),
   };
 }
 
