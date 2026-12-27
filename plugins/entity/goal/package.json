@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "goal",
+    "title": "Goal",
+    "description": "Measurable outcome tracked separately from milestone dates",
+    "locales": {
+      "en": {
+        "title": "Goal",
+        "description": "Measurable outcome tracked separately from milestone dates"
+      },
+      "ru": {
+        "title": "Цель",
+        "description": "Измеримый результат, отдельно от контрольной даты вехи"
+      }
+    },
     "requires": [
       {
         "name": "graph",

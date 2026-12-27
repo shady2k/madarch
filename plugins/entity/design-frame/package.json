@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "design-frame",
+    "title": "Design frame",
+    "description": "Doop design frame for a screen with canvas and frame IDs, breakpoint (1440×900 / 390×844) and verification status",
+    "locales": {
+      "en": {
+        "title": "Design frame",
+        "description": "Doop design frame for a screen with canvas and frame IDs, breakpoint (1440×900 / 390×844) and verification status"
+      },
+      "ru": {
+        "title": "Макет",
+        "description": "Конкретный фрейм Doop для экрана (canvas/frame ID, брейкпоинт 1440×900 / 390×844, статус сверки)"
+      }
+    },
     "requires": [
       {
         "name": "graph",

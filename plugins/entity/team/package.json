@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "team",
+    "title": "Team",
+    "description": "Team of people or agents owning a product or service",
+    "locales": {
+      "en": {
+        "title": "Team",
+        "description": "Team of people or agents owning a product or service"
+      },
+      "ru": {
+        "title": "Команда",
+        "description": "Команда людей или агентов, владеющая продуктом или сервисом"
+      }
+    },
     "requires": [
       {
         "name": "graph",

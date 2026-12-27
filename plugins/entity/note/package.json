@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "note",
+    "title": "Note",
+    "description": "Lightweight quick note without document overhead",
+    "locales": {
+      "en": {
+        "title": "Note",
+        "description": "Lightweight quick note without document overhead"
+      },
+      "ru": {
+        "title": "Заметка",
+        "description": "Лёгкая быстрая заметка"
+      }
+    },
     "requires": [
       {
         "name": "graph",

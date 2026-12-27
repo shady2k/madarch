@@ -360,7 +360,9 @@ function itemMetaProps(item: UiRecordPickerItem): Partial<UiCollectionEntryProps
 function itemHandlerProps(
   raw: UiRecordPickerProps,
   item: UiRecordPickerItem,
+  disabled: boolean,
 ): Pick<UiCollectionEntryProps, "onSelect" | "onOpen"> {
+  if (disabled) return {};
   return {
     ...(raw.onSelect
       ? {
@@ -385,20 +387,21 @@ function entryPropsOf(
   selected: boolean,
   testId: string,
 ): UiCollectionEntryProps {
+  const disabled = item.disabled === true || raw.loading === true;
   return {
     id: `${testId}-item-${item.id}`,
     label: item.label,
     selected,
-    disabled: item.disabled === true,
+    disabled,
     role: "option",
     testId: `${testId}-item`,
     ...itemMetaProps(item),
-    ...itemHandlerProps(raw, item),
+    ...itemHandlerProps(raw, item, disabled),
   };
 }
 
 function fallbackKeyDown(raw: UiRecordPickerProps, item: UiRecordPickerItem, key: string): void {
-  if (item.disabled) return;
+  if (item.disabled || raw.loading) return;
   if (key === "Enter") (raw.onOpen ?? raw.onSelect)?.(item.id);
   else if (key === " ") raw.onSelect?.(item.id);
 }
@@ -414,17 +417,21 @@ function PickerItemFallback({
   readonly selected: boolean;
   readonly testId: string;
 }): ReactElement {
+  const disabled = item.disabled === true || raw.loading === true;
   return (
     <div
       id={`${testId}-item-${item.id}`}
       role="option"
       aria-selected={selected}
-      aria-disabled={item.disabled === true}
-      tabIndex={item.disabled ? -1 : 0}
+      aria-disabled={disabled}
+      tabIndex={disabled ? -1 : 0}
       data-testid={`${testId}-item`}
-      className="flex cursor-pointer flex-col gap-0.5 px-2 py-1.5 hover:bg-[var(--surface-hover)]"
+      className={cn(
+        "flex flex-col gap-0.5 px-2 py-1.5",
+        disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-[var(--surface-hover)]",
+      )}
       onClick={() => {
-        if (!item.disabled) raw.onSelect?.(item.id);
+        if (!disabled) raw.onSelect?.(item.id);
       }}
       onKeyDown={(event) => {
         fallbackKeyDown(raw, item, event.key);

@@ -1,6 +1,6 @@
 {
   "description": "Измеримый результат, отдельно от контрольной даты вехи",
-  "field-identifier": "Идентификатор",
+  "field-identifier": "Код",
   "field-metric": "Метрика",
   "field-name": "Название",
   "field-status": "Статус",

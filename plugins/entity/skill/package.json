@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "skill",
+    "title": "Skill",
+    "description": "Reusable agent skill referencing its source and version",
+    "locales": {
+      "en": {
+        "title": "Skill",
+        "description": "Reusable agent skill referencing its source and version"
+      },
+      "ru": {
+        "title": "Навык",
+        "description": "Переиспользуемый навык агента со ссылкой на источник и версию"
+      }
+    },
     "requires": [
       {
         "name": "graph",

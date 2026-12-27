@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   createRequestId,
   invokeFormWrite,
@@ -60,6 +60,7 @@ interface EditFieldsProps {
   readonly binding: UiObjectBinding;
   readonly submitLabel?: string;
   readonly dialog?: boolean;
+  readonly leading?: ReactNode;
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
   readonly busy: boolean;
@@ -77,6 +78,7 @@ export function EditFields(p: EditFieldsProps): ReactElement {
   return (
     <>
       <Fields {...(p.dialog ? { className: "min-h-0 flex-1 overflow-y-auto overscroll-contain" } : {})}>
+        {p.leading}
         {p.fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
             {fieldLabel(field.name, p.binding.owner, p.binding.collection.locales)}

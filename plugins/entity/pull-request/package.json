@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "pull-request",
+    "title": "Pull request",
+    "description": "Pull request in a repository linking tasks, commits and review findings",
+    "locales": {
+      "en": {
+        "title": "Pull request",
+        "description": "Pull request in a repository linking tasks, commits and review findings"
+      },
+      "ru": {
+        "title": "Pull Request",
+        "description": "Pull Request в репозитории, связывающий задачи, коммиты и замечания ревью"
+      }
+    },
     "requires": [
       {
         "name": "graph",
