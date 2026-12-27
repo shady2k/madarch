@@ -224,36 +224,46 @@ function AroundDiagram({
 }
 
 function AroundGroupRows({
+  sections,
   context,
   groups,
   queryHrefs,
   origin,
 }: {
   readonly context: UiComponentContext;
+  readonly sections?: UiObjectModel["schema"]["relationSections"];
   readonly groups: readonly RelationGroup[];
   readonly queryHrefs: ReadonlyMap<string, string>;
   readonly origin: ObjectRef;
 }) {
-  return (["out", "in"] as const).map((direction) => (
+  return (["context", "implementation", "backlinks", "mentions"] as const).map((section) => (
     <AroundDirectionRows
-      key={direction}
+      key={section}
       context={context}
-      groups={groups.filter((group) => group.direction === direction)}
+      section={section}
+      groups={groups.filter(
+        (group) =>
+          (sections?.[`${group.direction}:${group.relationKey}`] ??
+            (group.direction === "in" ? "backlinks" : "context")) === section,
+      )}
       queryHrefs={queryHrefs}
       origin={origin}
     />
   ));
 }
 
-function AroundDirectionRows({ context, groups, queryHrefs, origin }: Parameters<typeof AroundGroupRows>[0]) {
+function AroundDirectionRows({
+  context,
+  groups,
+  queryHrefs,
+  origin,
+  section,
+}: Parameters<typeof AroundGroupRows>[0] & { section: "context" | "implementation" | "backlinks" | "mentions" }) {
   if (!groups.length) return null;
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <>
-      <Header
-        variant="section"
-        title={t(groups[0]?.direction === "in" ? "incoming-relations" : "outgoing-relations")}
-      />
+      <Header variant="section" title={t(`relation-section-${section}`)} />
       {groups.map((group) => {
         const listHref = groupListHref(context, queryHrefs, origin, group);
         return <AroundGroupRow key={group.id} context={context} group={group} {...(listHref ? { listHref } : {})} />;
@@ -285,7 +295,13 @@ export function AroundRelations({
       <PageHeader variant="section" title={t("around")} />
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-col gap-2">
-          <AroundGroupRows context={context} groups={groups} queryHrefs={queryHrefs} origin={model.ref} />
+          <AroundGroupRows
+            sections={model.schema.relationSections}
+            context={context}
+            groups={groups}
+            queryHrefs={queryHrefs}
+            origin={model.ref}
+          />
         </div>
         {canDiagram ? (
           <Disclosure label={t("around-diagram")}>

@@ -50,6 +50,7 @@ function buildSchema(
     bodyFields,
     acceptsBlocks,
     ...presentationExtras(id.presentation),
+    relationSections: id.presentation?.relationSections,
   };
 }
 

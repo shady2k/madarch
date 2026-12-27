@@ -49,6 +49,7 @@ export const schema = {
   presentation: {
     version: "1.0.0",
     acceptsBlocks: true,
+    relationSections: { "in:realises": "implementation", "in:documents": "mentions" },
     bodyFields: [
       { field: "goal", format: "markdown" },
       { field: "preconditions", format: "markdown" },

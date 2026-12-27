@@ -6,6 +6,7 @@ import type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  ObjectPresentation,
 } from "@madarch/contract-object";
 
 export type UiLayout = ObjectLayout;
@@ -18,6 +19,7 @@ export interface UiObjectSchema {
   readonly fieldRules: Readonly<Record<string, FieldRule>>;
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
+  readonly relationSections?: ObjectPresentation["relationSections"];
   readonly selfEmbed?: true;
   readonly navigationSourceField?: string;
   readonly layout?: UiLayout;

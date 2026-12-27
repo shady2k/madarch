@@ -1,4 +1,8 @@
 {
+  "relation-section-context": "Context",
+  "relation-section-implementation": "Implementation and verification",
+  "relation-section-backlinks": "Backlinks",
+  "relation-section-mentions": "Mentioned in",
   "outgoing-relations": "Outgoing links",
   "incoming-relations": "Backlinks",
   "records": "Records",
