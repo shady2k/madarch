@@ -17,10 +17,26 @@ function needsEvidence(scope: Scope, row: Justification) {
   return value["fillMode"] === "agent" || (isStatement(value) && value["authorKind"] === "agent");
 }
 
+const locatorKeys = ["source", "path", "commitSha"];
+const locatorFields = (locator: Row) =>
+  locatorKeys.every((key) => {
+    const value = locator[key];
+    return typeof value === "string" && value.trim() !== "";
+  });
 const sameLocator = (locator: Row, source: Row) =>
-  ["source", "path", "commitSha"].every(
-    (key) => typeof locator[key] === "string" && locator[key] !== "" && locator[key] === source[key],
+  locatorFields(locator) && locatorKeys.every((key) => locator[key] === source[key]);
+function validSourceEvidence(evidence: Row) {
+  const { digest, lineStart, lineEnd } = evidence;
+  return (
+    locatorFields(evidence) &&
+    typeof digest === "string" &&
+    /^[a-f\d]{64}$/i.test(digest) &&
+    Number.isSafeInteger(lineStart) &&
+    Number.isSafeInteger(lineEnd) &&
+    Number(lineStart) > 0 &&
+    Number(lineEnd) >= Number(lineStart)
   );
+}
 
 function sourceFragments(source: Row, evidence: Row) {
   const sourceEvidence = object(source["evidence"]);
@@ -91,7 +107,7 @@ async function confirmed(state: ProofState, id: unknown) {
   const value = await node(state, id);
   if (!value) return false;
   const evidence = object(value["evidence"]);
-  if (value["fillMode"] === "deterministic") return typeof evidence["digest"] === "string";
+  if (value["fillMode"] === "deterministic") return validSourceEvidence(evidence);
   return grounded(state, isStatement(value) ? id : value["evidence"]);
 }
 

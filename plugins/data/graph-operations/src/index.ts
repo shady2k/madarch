@@ -2,6 +2,7 @@ import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { graph, type ApplyOutcome, type Change, type Graph, type Scope } from "@madarch/contract-graph";
 import {
   operationWriteTransaction,
+  readOperationErrorCode,
   type OperationContext,
   type OperationProvider,
   type OperationSpec,
@@ -201,6 +202,23 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
     },
   });
 type EvidenceBatch = { writes: readonly { operation: string; input: unknown }[] };
+async function runEvidenceWrite(
+  rt: OpRuntime,
+  invoke: NonNullable<OperationContext["invoke"]>,
+  { operation, input }: EvidenceBatch["writes"][number],
+  signal: AbortSignal,
+) {
+  const owner = operation.split(".", 1)[0];
+  if (!owner || !rt.writeOwners.has(owner)) return "outside_batch";
+  try {
+    const result = await invoke(operation, input, signal);
+    const { outcome } = extractOutcome(result);
+    return outcome === "committed" ? undefined : outcome;
+  } catch (error) {
+    return readOperationErrorCode(error) ?? "operation_failed";
+  }
+}
+
 const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
   name: "graph.apply-evidence",
   description: "Apply typed evidence-backed writes in dependency order in one graph transaction",
@@ -215,14 +233,16 @@ const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
     const atomic = rt.backend.atomic?.bind(rt.backend);
     const { invoke, audit } = context;
     if (!atomic || !invoke || audit?.actor.kind !== "agent") throw new Error("Forbidden");
-    return atomic(scope, signal, async () => {
-      for (const { operation, input } of (raw as EvidenceBatch).writes) {
-        const owner = operation.split(".", 1)[0];
-        if (!owner || !rt.writeOwners.has(owner)) throw new Error("Operation is outside the graph write batch");
-        const result = await invoke(operation, input, signal);
-        if (extractOutcome(result).outcome !== "committed") throw new Error("Evidence-backed write rejected");
+    let failure: { index: number; operation: string; code: string } | undefined;
+    const result = await atomic(scope, signal, async () => {
+      for (const [index, write] of (raw as EvidenceBatch).writes.entries()) {
+        const code = await runEvidenceWrite(rt, invoke, write, signal);
+        if (!code) continue;
+        failure = { index, operation: write.operation, code };
+        throw new Error("Evidence-backed write rejected");
       }
     });
+    return result.outcome === "rolled_back" && failure ? { ...result, failure } : result;
   },
 });
 

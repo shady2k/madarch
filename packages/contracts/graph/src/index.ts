@@ -85,6 +85,7 @@ interface GraphEventPage {
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
+  readonly reason?: "unconfirmed_statement";
   readonly conflict?: "version" | "relations" | "placement" | "source" | "overlay";
   readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
@@ -111,6 +112,8 @@ export interface GraphTransaction {
   hasLiveEdges?(id: string, at: string): Promise<boolean>;
   orderedEdges?(id: string, relationType: string, incoming: boolean): Promise<readonly Justification[]>;
   read?(): Promise<readonly Justification[]>;
+  readNodes?(nodeType: string, fields?: Query["nodeFields"]): Promise<readonly Justification[]>;
+  readEdges?(endpointId: string): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;

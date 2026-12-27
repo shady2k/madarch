@@ -120,6 +120,7 @@ async function assertClientBatch(
   assert.deepEqual(await client.invoke(unsupported.operation, unsupported.input), { outcome: "rolled_back" });
   assert.deepEqual(await client.invoke("graph.apply-evidence", { writes: [...writes, unsupported] }), {
     outcome: "rolled_back",
+    failure: { index: writes.length, operation: unsupported.operation, code: "rolled_back" },
   });
   assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, via === "cli" ? 0 : 1);
   assert.deepEqual(await client.invoke("graph.apply-evidence", { writes }), { outcome: "committed" });

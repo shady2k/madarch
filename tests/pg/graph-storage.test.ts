@@ -286,3 +286,67 @@ void test("evidence checks reject a late unsupported fact and roll back earlier 
     assert.equal((await graph.apply(external, "after-statement", changes.slice(0, 3), signal)).outcome, "committed");
   });
 });
+
+void test("transactional node and edge queries see pending PostgreSQL writes", async () => {
+  const ws = scope(crypto.randomUUID());
+  const signal = NO_ABORT();
+  await withGraph("madarch_atomic_queries", 1, async (graph) => {
+    const atomic = graph.atomic?.bind(graph);
+    assert.ok(atomic);
+    const result = await atomic(ws, signal, async () => {
+      const item = { id: "indexed", entityType: "example", name: "Needle" };
+      const other = { ...item, id: "other", name: "Haystack" };
+      const edge = { id: "edge", relationType: "example", fromId: item.id, toId: other.id, active: true };
+      const write = await graph.apply(
+        ws,
+        "indexed",
+        [
+          { kind: "node", value: item },
+          { kind: "node", value: other },
+          { kind: "edge", value: edge },
+        ],
+        signal,
+      );
+      assert.equal(write.outcome, "committed");
+      const nodes = await graph.read(
+        ws,
+        {
+          nodeType: "example",
+          nodeFields: [{ field: "name", value: " needle ", ignoreCase: true }],
+        },
+        signal,
+      );
+      assert.deepEqual(nodes.items, [{ kind: "node", value: item }]);
+      const edges = await graph.read(ws, { edgeEndpointId: other.id }, signal);
+      assert.deepEqual(edges.items, [{ kind: "edge", value: edge }]);
+    });
+    assert.equal(result.outcome, "committed");
+  });
+});
+
+void test("an agent relationship cannot use a deterministic endpoint with a malformed locator", async () => {
+  const { ws, external, source, changes } = evidenceFixture();
+  const signal = NO_ABORT();
+  const broken = {
+    ...source,
+    value: { ...source.value, id: "broken", evidence: { ...source.value.evidence, digest: "" } },
+  };
+  const edge = {
+    kind: "edge",
+    value: {
+      id: "proof-edge",
+      relationType: "example",
+      fromId: "parent",
+      toId: "broken",
+      active: true,
+      evidence: "statement",
+    },
+  };
+  await withGraph("madarch_bad_locator", 1, async (graph) => {
+    assert.equal((await graph.apply(ws, "seed", [source, broken], signal)).outcome, "committed");
+    assert.equal((await graph.apply(external, "parent", changes.slice(0, 3), signal)).outcome, "committed");
+    assert.equal((await graph.apply(external, "broken-edge", [edge], signal)).outcome, "rolled_back");
+    const valid = { ...edge, value: { ...edge.value, toId: "source" } };
+    assert.equal((await graph.apply(external, "valid-edge", [valid], signal)).outcome, "committed");
+  });
+});
