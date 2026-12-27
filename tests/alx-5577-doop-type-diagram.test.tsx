@@ -80,8 +80,13 @@ const sampleEntry: CatalogEntry = {
 function catalogRegistry(): Record<string, StubComponent> {
   return {
     "ui.record-header": (p) =>
-      createElement("header", { "data-record-header": asStr(p.title) }, p.actions as ReactNode),
-    "ui.page-header": (p) => createElement("h2", { "data-section": asStr(p.title) }),
+      createElement(
+        "header",
+        { "data-record-header": asStr(p.title), "data-title-style": asStr(p.titleStyle) },
+        p.actions as ReactNode,
+      ),
+    "ui.page-header": (p) =>
+      createElement("h2", { "data-section": asStr(p.title), "data-title-style": asStr(p.titleStyle) }),
     "ui.definition-list": (p) => {
       const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; value: string }[]) : [];
       return createElement(
@@ -163,6 +168,11 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain("Transition");
   expect(html).not.toContain("Transition source");
   expect(html).toContain('data-cols="label,kind,rules,purpose"');
+  expect(html).toContain('data-title-style="serif"');
+  expect(html).toContain('data-section="System context and relations"');
+  expect(html).toContain('data-section="Type fields"');
+  expect(html).toContain("<ul");
+  expect(html).not.toContain('data-badge="outline">Transition');
 });
 
 test("CatalogTypePage caps long relation columns and renders toggle button", () => {
@@ -173,8 +183,8 @@ test("CatalogTypePage caps long relation columns and renders toggle button", () 
     relations: [{ id: "links", label: "Links", direction: "forward", targetTypes }],
   };
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry }));
-  expect(html).toContain("Type 8");
-  expect(html).not.toContain("Type 9");
+  expect(html).toContain("Type 5");
+  expect(html).not.toContain("Type 6");
   expect(html).toContain('data-testid="type-relations-outgoing-toggle"');
   expect(html).toContain("12");
 });

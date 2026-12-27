@@ -17,7 +17,7 @@ import { entryHref, type CatalogEntry } from "./model.ts";
 import { groupRelations, type CatalogRelation } from "./presentation.ts";
 import { FieldsList, TypeActions } from "./record-parts.tsx";
 
-const RELATION_PREVIEW_LIMIT = 8;
+const RELATION_PREVIEW_LIMIT = 5;
 const MOBILE_RELATION_PREVIEW_LIMIT = 4;
 
 function passportItems(entry: CatalogEntry): UiDefinitionListItem[] {
@@ -48,21 +48,21 @@ function TypeMetadataRow({
   const actions = TypeActions({ context, entry });
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-line pb-1 min-[741px]:gap-x-4 min-[741px]:gap-y-1 min-[741px]:pb-1.5"
+      className="flex min-w-0 flex-col gap-1 border-b border-line pb-1.5 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-x-4 min-[741px]:gap-y-1"
       data-testid="type-passport"
     >
-      <dl className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0 text-[11px] leading-tight min-[741px]:gap-x-4 min-[741px]:gap-y-0.5 min-[741px]:text-meta min-[741px]:leading-snug">
+      <dl className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11px] leading-snug min-[741px]:flex-1 min-[741px]:gap-x-4 min-[741px]:text-meta">
         {items.map((item) => (
-          <div key={item.id} className="flex min-w-0 items-baseline gap-1">
-            <dt className="shrink-0 text-muted">{String(item.label)}:</dt>
-            <dd className={item.mono ? "m-0 break-words font-mono text-ink" : "m-0 break-words text-ink"}>
+          <div key={item.id} className="flex min-w-0 max-w-full items-baseline gap-1">
+            <dt className="shrink-0 whitespace-nowrap text-muted">{String(item.label)}:</dt>
+            <dd className={item.mono ? "m-0 break-all font-mono text-ink min-[741px]:break-words" : "m-0 text-ink"}>
               {String(item.value)}
             </dd>
           </div>
         ))}
       </dl>
       {actions ? (
-        <div className="shrink-0 [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-0.5 [&_a]:text-[11px] [&_a]:leading-tight [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_button]:leading-tight min-[741px]:[&_a]:px-2.5 min-[741px]:[&_a]:text-meta min-[741px]:[&_button]:px-2.5 min-[741px]:[&_button]:text-meta">
+        <div className="shrink-0 self-start [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-0.5 [&_a]:text-[11px] [&_a]:leading-tight [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_button]:leading-tight min-[741px]:self-auto min-[741px]:[&_a]:px-2.5 min-[741px]:[&_a]:text-meta min-[741px]:[&_button]:px-2.5 min-[741px]:[&_button]:text-meta">
           {actions}
         </div>
       ) : null}
@@ -108,7 +108,7 @@ function relationDisplayItems(items: readonly CatalogRelation[]): readonly Relat
   return out;
 }
 
-function RelationBadgesList({
+function RelationItemsList({
   context,
   items,
   expanded,
@@ -120,26 +120,30 @@ function RelationBadgesList({
   const Badge = context.component<UiBadgeProps>("ui.badge");
   if (!items.length) return <p className="m-0 text-meta text-muted">{t("relations-group-empty")}</p>;
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
       {items.map((item, index) => (
-        <div
+        <li
           key={item.key}
           className={
             !expanded && index >= MOBILE_RELATION_PREVIEW_LIMIT
-              ? "hidden flex-wrap items-center gap-1 min-[741px]:inline-flex"
-              : "inline-flex flex-wrap items-center gap-1"
+              ? "hidden min-w-0 items-center justify-between gap-2 text-meta leading-[18px] min-[741px]:flex"
+              : "flex min-w-0 items-center justify-between gap-2 text-meta leading-[18px]"
           }
         >
-          <Badge variant="outline">{item.label}</Badge>
-          {item.roleLabel ? <Badge variant="neutral">{item.roleLabel}</Badge> : null}
-        </div>
+          <span className="min-w-0 truncate text-ink">{item.label}</span>
+          {item.roleLabel ? (
+            <span className="shrink-0">
+              <Badge variant="neutral">{item.roleLabel}</Badge>
+            </span>
+          ) : null}
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
 const RELATION_COL_CLASS =
-  "flex min-w-0 flex-col gap-0.5 px-2 py-0.5 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
+  "flex min-w-0 flex-col gap-1 px-2.5 py-1.5 min-[741px]:gap-1 min-[741px]:px-3 min-[741px]:py-1.5";
 const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-1.5 text-body text-ink min-[741px]:gap-2";
 const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-0.5 min-[741px]:gap-1";
 
@@ -194,15 +198,14 @@ function RelationGroupColumn({
   ) : null;
   return (
     <div data-testid={`type-relations-${id}`} className={RELATION_COL_CLASS}>
-      <div className="flex items-center justify-between gap-1.5">
-        <span className="min-w-0 whitespace-nowrap text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {toggle ? <span className="inline-flex min-[741px]:hidden">{toggle}</span> : null}
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
+        <span className="shrink-0">
           <Badge variant="neutral">{displayItems.length}</Badge>
-        </div>
+        </span>
       </div>
-      <RelationBadgesList context={context} items={visible} expanded={expanded} />
-      {overflow && toggle ? <div className="hidden min-[741px]:flex">{toggle}</div> : null}
+      <RelationItemsList context={context} items={visible} expanded={expanded} />
+      {toggle ? <div className={overflow ? "flex pt-0.5" : "flex pt-0.5 min-[741px]:hidden"}>{toggle}</div> : null}
     </div>
   );
 }
@@ -293,11 +296,11 @@ function TypeHeader({
     context.hasReactComponent?.("ui.record-header") === true
       ? (() => {
           const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
-          return <RecordHeader title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" />;
+          return <RecordHeader title={entry.label} titleStyle="serif" className="!mb-0 shrink-0" />;
         })()
       : (() => {
           const Header = context.component<UiPageHeaderProps>("ui.page-header");
-          return <Header title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" inlineActions />;
+          return <Header title={entry.label} titleStyle="serif" className="!mb-0 shrink-0" inlineActions />;
         })();
   return (
     <div className="flex min-w-0 flex-col gap-1 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-3">
@@ -347,11 +350,11 @@ export function CatalogTypePage({
         <TypeMetadataRow context={context} entry={entry} />
       </div>
       <section className={TYPE_SECTION_CLASS}>
-        <Header variant="section" titleStyle="sans" title={t("relations")} className="!mb-0" />
+        <Header variant="section" titleStyle="serif" title={t("relations")} className="!mb-0" />
         <RelationGroups context={context} relations={entry.relations} />
       </section>
       <section className={TYPE_SECTION_CLASS}>
-        <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />
+        <Header variant="section" titleStyle="serif" title={t("fields")} className="!mb-0" />
         <FieldsList context={context} fields={entry.fields} />
       </section>
       {entry.schemaDiagram ? <SchemaDiagram context={context} entry={entry} /> : null}
