@@ -667,7 +667,10 @@ test("collection-view renders inline display switcher, mobile configure button, 
   const overlay = host.querySelector('[data-testid="view-inspector-overlay"]');
   assert.ok(overlay);
   assert.ok(overlay.className.includes("top-[var(--inspector-top,18rem)]"));
+  assert.ok(overlay.className.includes("left-[var(--inspector-left,1rem)]"));
+  assert.ok(overlay.className.includes("right-[var(--inspector-mobile-right,1rem)]"));
   assert.ok(overlay.className.includes("md:absolute"));
+  assert.ok(overlay.className.includes("md:left-auto"));
   assert.ok(!overlay.className.includes("top-24"));
 });
 
@@ -716,4 +719,10 @@ test("board cards render key copy button, enum badge, title, and updatedAt accor
   assert.ok(card.querySelector('[data-testid="board-card-field-updatedAt"]'));
   const colBtn = host.querySelector('[data-testid="view-tool-columns"]')?.textContent ?? "";
   assert.ok(/Card fields|Поля карточки/.test(colBtn));
+  const summaryPanel = host.querySelector('[data-testid="board-summary-panel"]');
+  assert.ok(summaryPanel);
+  assert.ok(summaryPanel.classList.contains("lg:sticky"));
+  assert.ok(summaryPanel.classList.contains("lg:top-4"));
+  assert.ok(host.querySelector('[data-testid="board-summary-grouping"]')?.textContent.includes("Status"));
+  assert.ok(host.querySelector('[data-testid="board-summary-on-card"]')?.textContent.includes("Updated"));
 });

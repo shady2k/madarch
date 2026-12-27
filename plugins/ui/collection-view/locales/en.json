@@ -27,5 +27,14 @@
   "live-live": "Live",
   "live-paused": "Paused",
   "live-buffer-message": "new",
-  "live-buffer-action": "Show and go live"
+  "live-buffer-action": "Show and go live",
+  "board-summary-title": "Board",
+  "board-summary-close": "Close",
+  "board-summary-records": "Records",
+  "board-records-all": "All records of this type",
+  "board-records-filtered": "Filtered ({{count}})",
+  "board-summary-order": "Order",
+  "board-order-source": "Source order",
+  "board-summary-grouping": "Grouping",
+  "board-summary-on-card": "On card"
 }

@@ -19,7 +19,9 @@ function InspectorHeader(p: {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="text-small font-semibold text-ink">{p.title}</span>
+      <span className="text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]">
+        {p.title}
+      </span>
       <div className="flex items-center gap-1">
         <Button type="button" variant="ghost" size="sm" data-testid="inspector-reset" onClick={p.onReset}>
           {t("reset")}
@@ -41,7 +43,7 @@ function ColumnList(p: {
     (f) => !p.needle || f.label.toLowerCase().includes(p.needle) || f.key.toLowerCase().includes(p.needle),
   );
   return (
-    <div className="flex max-h-80 flex-col overflow-y-auto">
+    <div className="flex max-h-[342px] flex-col divide-y divide-line overflow-y-auto">
       {list.map((field) => (
         <ColumnRow
           key={field.key}
@@ -108,19 +110,15 @@ export default function ViewInspectorComponent({
   const ViewOptions = context.component<UiViewOptionsProps>("ui.view-options");
   const showColumns = raw.section !== "view";
   const showView = raw.section !== "columns";
+  const titleKey = showColumns ? (raw.display === "board" ? "card-fields" : "columns") : "title";
   useEscapeClose(raw.onClose);
   return (
     <aside
-      aria-label={t("title")}
-      className="ui-view-inspector flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 shadow-lg md:w-[322px]"
+      aria-label={t(titleKey)}
+      className="ui-view-inspector flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3.5 shadow-lg md:w-[344px]"
       data-testid="view-inspector"
     >
-      <InspectorHeader
-        context={context}
-        title={t(showColumns ? "columns" : "title")}
-        onReset={raw.onReset}
-        onClose={raw.onClose}
-      />
+      <InspectorHeader context={context} title={t(titleKey)} onReset={raw.onReset} onClose={raw.onClose} />
       {showColumns ? <InspectorColumns context={context} raw={raw} /> : null}
       {showView ? (
         <div className={showColumns ? "border-t border-line pt-3" : undefined}>

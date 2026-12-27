@@ -160,7 +160,7 @@ export default function EntityWorkspacePlugin({
   return (
     <section
       data-testid={str(raw.testId) ?? "entity-workspace"}
-      className={cn("ui-entity-workspace flex min-w-0 flex-col gap-3", raw.className)}
+      className={cn("ui-entity-workspace flex min-w-0 flex-col gap-2", raw.className)}
     >
       <div data-slot="header" className="min-w-0">
         <WorkspaceHeader context={context} raw={raw} inlineTabs={inlineTabs} />
