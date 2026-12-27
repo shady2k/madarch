@@ -128,6 +128,7 @@ export interface UiRecordHeaderProps extends UiHtmlProps {
   readonly compact?: boolean;
   readonly badgePosition?: "above" | "inline";
   readonly titleControl?: unknown;
+  readonly titleControlBefore?: boolean;
   readonly lead?: unknown;
   readonly description?: string;
   readonly badge?: unknown;
@@ -195,6 +196,7 @@ export interface UiActionBindingProps extends UiHtmlProps {
 }
 
 export interface UiDisclosureProps {
+  readonly appearance?: "card" | "plain";
   readonly label: string;
   readonly defaultOpen?: boolean;
   readonly children?: unknown;
@@ -330,6 +332,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly titleStyle?: "serif" | "sans";
   readonly inlineActions?: boolean;
   readonly titleControl?: unknown;
+  readonly titleControlBefore?: boolean;
   readonly lead?: unknown;
   readonly description?: string;
   readonly badge?: unknown;

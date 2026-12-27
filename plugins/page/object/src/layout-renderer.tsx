@@ -1,4 +1,4 @@
-import { Component, type ReactElement, type ReactNode } from "react";
+import { Component, useState, type ReactElement, type ReactNode } from "react";
 import {
   validateLayout,
   type LayoutAvailable,
@@ -14,8 +14,16 @@ import {
 import type { UiRoleDefinition } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
 import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
+import { FragmentInspector, type FragmentAddress } from "./fragment-inspector.tsx";
 import { t } from "./messages.ts";
-import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+import {
+  BodyRegion,
+  CollapsedProperties,
+  FormatValue,
+  PropertiesRegion,
+  RelationsRegion,
+  TitleRegion,
+} from "./regions.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
 
 interface BoundaryProps {
@@ -56,25 +64,56 @@ interface LayoutSharedProps {
   readonly role?: UiRoleDefinition | undefined;
 }
 
+function useFragment(model: UiObjectModel) {
+  const [selection, setSelection] = useState<{ owner: string; address: FragmentAddress }>();
+  const owner = JSON.stringify(model.ref);
+  const onFragment = (address: FragmentAddress) => {
+    setSelection({ owner, address });
+  };
+  return {
+    address: selection?.owner === owner ? selection.address : undefined,
+    clear: () => {
+      setSelection(undefined);
+    },
+    body: { onFragment, selectedFragment: selection?.owner === owner ? selection.address : undefined },
+  };
+}
+
 export function BaseLayoutView({ context, model, binding, actions, role }: LayoutSharedProps): ReactElement {
+  const fragment = useFragment(model);
   const extra = actions ? { actions } : {};
   const wrap = (key: string, label: string, body: ReactElement) => wrapRoleRegion(context, role, key, label, body);
   const header = <TitleRegion context={context} model={model} binding={binding} {...extra} />;
-  const document = wrap("body", t("body"), <BodyRegion context={context} model={model} binding={binding} />);
+  const document = wrap(
+    "body",
+    t("body"),
+    <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />,
+  );
   const properties = wrap(
     "properties",
     t("properties"),
-    <PropertiesRegion context={context} model={model} binding={binding} {...extra} />,
+    <CollapsedProperties context={context} model={model} binding={binding} {...extra} />,
   );
-  const relations = wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />);
+  const relations = fragment.address ? (
+    <FragmentInspector context={context} model={model} address={fragment.address} onBack={fragment.clear} />
+  ) : (
+    wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />)
+  );
   const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
+  const asideJumpLabel = model.relations.length ? t("jump-to-relations") : undefined;
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
     >
-      <EntityPage header={header} document={document} properties={properties} relations={relations} />
+      <EntityPage
+        header={header}
+        document={document}
+        footer={properties}
+        relations={relations}
+        {...(asideJumpLabel ? { asideJumpLabel } : {})}
+      />
     </div>
   );
 }
