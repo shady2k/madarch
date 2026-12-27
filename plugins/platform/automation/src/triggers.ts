@@ -7,6 +7,8 @@ export type Broker = {
   store: AutomationStore;
   queue: Queue;
   translations?: boolean;
+  /** Returns configured target locales; empty means translation dispatch is disabled. */
+  translationLanguages?: ((workspaceId: string, signal: AbortSignal) => Promise<readonly string[]>) | undefined;
   safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
   workspaceEnabled?: ((id: string) => boolean) | undefined;
   eventAvailable?: ((topic: string, workspaceId?: string) => boolean) | undefined;
@@ -124,6 +126,7 @@ async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonl
 }
 async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   if (!b.translations) return;
+  if (b.translationLanguages && (await b.translationLanguages(d.event.workspaceId, signal)).length === 0) return;
   if (b.eventAvailable && !b.eventAvailable(d.event.topic, d.event.workspaceId)) return;
   const job: Delivery = {
     channel: "automation",
