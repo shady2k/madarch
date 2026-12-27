@@ -33,6 +33,7 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
   command("show", "Inspect a graph node by ID or key")
     .argument("<id>")
     .option("--include <sections>", "Comma-separated fields,edges,backlinks,evidence", (raw) => raw.split(","))
+    .option("--limit <n>", "Maximum edges per section (default 25, up to 100)", positive)
     .option("--depth <n>", "Traverse 1 to 3 steps", positive)
     .option("--direction <direction>", "Traversal direction (in, out, both)")
     .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.show", { id, ...input }, !!json));
@@ -51,6 +52,45 @@ function cell(value: unknown): string {
 function table(rows: unknown[], columns: string[]): string[] {
   return (rows as Row[]).map((row) => columns.map((column) => cell(row[column])).join("\t"));
 }
+function relations(name: string, rows: unknown[], total: unknown, direction?: string): string[] {
+  return [
+    `${name} ${String(rows.length)}/${String(typeof total === "number" ? total : rows.length)}`,
+    ...(rows as Row[]).map(({ relationType, fromId, toId, neighbor, evidence }) => {
+      const { type, title } = (neighbor ?? {}) as Row;
+      const { path, lineStart } = (evidence ?? {}) as Row;
+      const location =
+        typeof path === "string" ? `${path}${typeof lineStart === "number" ? `:${String(lineStart)}` : ""}` : "";
+      const endpoint = direction === "←" ? fromId : toId;
+      return [relationType, direction ?? `${cell(fromId)} →`, type, title ?? endpoint, location]
+        .map((value) => cell(value).replace(/[\t\r\n]/g, " "))
+        .join("\t");
+    }),
+  ];
+}
+
+function showLines(row: Row): string[] {
+  const { edges, edgesTotal, backlinks, backlinksTotal, traversal } = row;
+  const sections = new Set([
+    "edges",
+    "edgesTotal",
+    "edgesHasMore",
+    "backlinks",
+    "backlinksTotal",
+    "backlinksHasMore",
+    "traversal",
+  ]);
+  const lines = Object.entries(row)
+    .filter(([key]) => !sections.has(key))
+    .map(([key, value]) => `${key}\t${cell(value)}`);
+  if (Array.isArray(edges)) lines.push(...relations("edges", edges, edgesTotal, "→"));
+  if (Array.isArray(backlinks)) lines.push(...relations("backlinks", backlinks, backlinksTotal, "←"));
+  if (traversal && typeof traversal === "object") {
+    const { edges, total, nodes } = traversal as Row;
+    if (Array.isArray(nodes)) lines.push("traversal nodes", ...table(nodes, ["id", "type", "title"]));
+    if (Array.isArray(edges)) lines.push(...relations("traversal edges", edges, total));
+  }
+  return lines;
+}
 export function formatGraph(output: unknown): string {
   const row = output as Row;
   if (row.status === "unknown") return "unknown";
@@ -60,6 +100,7 @@ export function formatGraph(output: unknown): string {
     const items = table(row.items, ["id", "type", "title", "snippet"]);
     return [...items, `${String(row.count)}/${String(row.total)} matches`].join("\n");
   }
+  if (row.status === "found") return showLines(row).join("\n");
   return Object.entries(row)
     .map(([key, value]) => `${key}\t${typeof value === "string" ? value : JSON.stringify(value)}`)
     .join("\n");

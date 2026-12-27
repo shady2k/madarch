@@ -1,4 +1,4 @@
-import { findNode, record, summary, withoutEvidence, type Snapshot } from "./snapshot.ts";
+import { findNode, record, summary, withoutEvidence, type Entry, type Snapshot } from "./snapshot.ts";
 
 export function schemaFor(snapshot: Snapshot) {
   const types = new Map<unknown, { count: number; fields: Set<string>; kinds: Set<unknown> }>();
@@ -22,6 +22,9 @@ export function schemaFor(snapshot: Snapshot) {
 }
 
 type Direction = "in" | "out" | "both";
+export const DEFAULT_SHOW_LIMIT = 25;
+export const MAX_SHOW_LIMIT = 100;
+
 type Section = "fields" | "edges" | "backlinks" | "evidence";
 
 function adjacent(snapshot: Snapshot, ids: Set<unknown>, direction: Direction) {
@@ -30,48 +33,141 @@ function adjacent(snapshot: Snapshot, ids: Set<unknown>, direction: Direction) {
   );
 }
 
-function traversal(snapshot: Snapshot, id: unknown, depth: number, direction: Direction, includeEvidence: boolean) {
+function projectEdge(snapshot: Snapshot, edge: Entry, origin: unknown, includeEvidence: boolean) {
+  const { id, fromId, toId, relationType, note } = edge.fields;
+  const neighbor = snapshot.nodes.get(String(fromId === origin ? toId : fromId));
+  const { type, title } = neighbor ? summary(neighbor) : { type: undefined, title: undefined };
+  const { source, path, lineStart, commitSha, verifiedAt } = edge.evidence;
+  return {
+    id,
+    fromId,
+    toId,
+    relationType,
+    ...(neighbor ? { neighbor: { type, title } } : {}),
+    ...(typeof note === "string" ? { note: previewText(note) } : {}),
+    ...(includeEvidence ? { evidence: { source, path, lineStart, commitSha, verifiedAt } } : {}),
+  };
+}
+
+function pageInfo(total: number, shown: number) {
+  return { total, hasMore: total > shown };
+}
+
+function walk(snapshot: Snapshot, id: unknown, depth: number, direction: Direction) {
   const visited = new Set([id]);
-  const links = new Map<unknown, unknown>();
+  const links = new Map<unknown, { edge: Entry; origin: unknown }>();
   let frontier = visited;
-  for (let step = 0; step < depth && frontier.size; step++) {
+  for (let step = 0; step < depth; step++) {
     const next = new Set<unknown>();
-    for (const { fields, evidence } of adjacent(snapshot, frontier, direction)) {
-      links.set(fields.id, includeEvidence ? { ...fields, evidence } : withoutEvidence(fields));
-      const target = frontier.has(fields.fromId) ? fields.toId : fields.fromId;
+    for (const edge of adjacent(snapshot, frontier, direction)) {
+      const { id: edgeId, fromId, toId } = edge.fields;
+      const origin = frontier.has(fromId) ? fromId : toId;
+      if (links.has(edgeId)) continue;
+      links.set(edgeId, { edge, origin });
+      const target = origin === fromId ? toId : fromId;
       if (!visited.has(target)) next.add(target);
     }
     for (const target of next) visited.add(target);
     frontier = next;
   }
+  return links;
+}
+
+function traversal(
+  snapshot: Snapshot,
+  id: unknown,
+  depth: number,
+  direction: Direction,
+  includeEvidence: boolean,
+  limit: number,
+) {
+  const links = walk(snapshot, id, depth, direction);
+  const shown = [...links.values()].slice(0, limit);
+  const nodeIds = new Set([id]);
+  for (const { edge } of shown) {
+    nodeIds.add(edge.fields.fromId);
+    nodeIds.add(edge.fields.toId);
+  }
   return {
-    nodes: [...snapshot.nodes.values()].filter((node) => visited.has(node.fields.id)).map(summary),
-    edges: [...links.values()],
+    ...pageInfo(links.size, shown.length),
+    nodes: [...snapshot.nodes.values()].filter((node) => nodeIds.has(node.fields.id)).map(summary),
+    edges: shown.map(({ edge, origin }) => projectEdge(snapshot, edge, origin, includeEvidence)),
   };
+}
+
+function previewText(value: string) {
+  return value.length > 256 ? value.slice(0, 255) + "…" : value;
+}
+
+function boundedFields(data: Readonly<Record<string, unknown>>) {
+  let remaining = 1024;
+  let truncated = false;
+  const entries: [string, unknown][] = [];
+  for (const [key, value] of Object.entries(data)) {
+    if (value === undefined) continue;
+    const preview = typeof value === "string" ? previewText(value) : value;
+    const size = JSON.stringify(key).length + JSON.stringify(preview).length + 2;
+    if (size > remaining) {
+      truncated = true;
+      continue;
+    }
+    remaining -= size;
+    entries.push([key, preview]);
+    if (preview !== value) truncated = true;
+  }
+  return { values: Object.fromEntries(entries), truncated };
+}
+
+function previewFields(data: Readonly<Record<string, unknown>>) {
+  const { fields: nested, ...outer } = data;
+  const customFields = record(nested);
+  if (nested !== customFields) {
+    const top = boundedFields(data);
+    return { fields: top.values, ...(top.truncated ? { fieldsTruncated: true } : {}) };
+  }
+  const top = boundedFields(outer);
+  const custom = boundedFields(customFields);
+  return {
+    fields: { ...top.values, fields: custom.values },
+    ...(top.truncated || custom.truncated ? { fieldsTruncated: true } : {}),
+  };
+}
+
+function edgeSection(
+  snapshot: Snapshot,
+  id: unknown,
+  input: { include: Section[] },
+  name: "edges" | "backlinks",
+  limit: number,
+) {
+  if (!input.include.includes(name)) return {};
+  const edges = adjacent(snapshot, new Set([id]), name === "edges" ? "out" : "in");
+  const items = edges
+    .slice(0, limit)
+    .map((edge) => projectEdge(snapshot, edge, id, input.include.includes("evidence")));
+  const { total, hasMore } = pageInfo(edges.length, items.length);
+  return { [name]: items, [`${name}Total`]: total, [`${name}HasMore`]: hasMore };
 }
 
 export function showNode(
   snapshot: Snapshot,
-  input: { id: string; include: Section[]; depth?: number | undefined; direction: Direction },
+  input: { id: string; include: Section[]; depth?: number | undefined; direction: Direction; limit?: number },
 ) {
   const node = findNode(snapshot, input.id);
-  if (!node) return { status: "unknown" };
+  if (!node) return { status: "unknown" } as const;
   const id = node.fields.id;
-  const edges = (direction: Direction) =>
-    adjacent(snapshot, new Set([id]), direction).map(({ fields, evidence }) => ({
-      ...withoutEvidence(fields),
-      ...(input.include.includes("evidence") ? { evidence } : {}),
-    }));
+  const limit = input.limit ?? DEFAULT_SHOW_LIMIT;
+  const includeEvidence = input.include.includes("evidence");
   return {
     ...summary(node),
-    status: "found",
-    ...(input.include.includes("fields") ? { fields: withoutEvidence(node.fields) } : {}),
-    ...(input.include.includes("edges") ? { edges: edges("out") } : {}),
-    ...(input.include.includes("backlinks") ? { backlinks: edges("in") } : {}),
-    ...(input.include.includes("evidence") ? { evidence: node.evidence } : {}),
+    status: "found" as const,
+    ...(input.include.includes("fields") ? previewFields(withoutEvidence(node.fields)) : {}),
+    ...edgeSection(snapshot, id, input, "edges", limit),
+    ...edgeSection(snapshot, id, input, "backlinks", limit),
+    ...(includeEvidence ? { evidence: node.evidence } : {}),
     ...(input.depth === undefined
       ? {}
-      : { traversal: traversal(snapshot, id, input.depth, input.direction, input.include.includes("evidence")) }),
+      : { traversal: traversal(snapshot, id, input.depth, input.direction, includeEvidence, limit) }),
   };
 }
 

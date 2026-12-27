@@ -12,6 +12,7 @@ import {
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createArchify } from "../plugins/renderer/archify/src/index.ts";
 import { createLikeC4 } from "../plugins/renderer/likec4/src/index.ts";
@@ -157,6 +158,7 @@ function makeGraphRendererKernel() {
     }),
     createOperations({
       host: makeHost(),
+      validator: createContractValidator(),
       providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
     }),
     createArchify(),

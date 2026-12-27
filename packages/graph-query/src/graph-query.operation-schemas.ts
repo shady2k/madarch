@@ -1,4 +1,5 @@
 import { jsonDictionary } from "@madarch/plugin-api";
+import { MAX_SHOW_LIMIT } from "./inspect.ts";
 
 const nonEmpty = { type: "string", minLength: 1 } as const;
 const positiveInt = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
@@ -18,6 +19,7 @@ export const showSchema = {
       type: "array",
       items: { type: "string", enum: ["fields", "edges", "backlinks", "evidence"] },
     },
+    limit: { ...positiveInt, maximum: MAX_SHOW_LIMIT },
     depth: { type: "integer", minimum: 1, maximum: 3 },
     direction: { type: "string", enum: ["in", "out", "both"] },
   },
