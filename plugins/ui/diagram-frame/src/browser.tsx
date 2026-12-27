@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { cn, showToast } from "@madarch/contract-ui";
+import { cn, dismissToast, showToast } from "@madarch/contract-ui";
 import type * as Ui from "@madarch/contract-ui";
 import {
   DiagramCodePane,
@@ -535,17 +535,33 @@ function useErrorToast(
   renderKey: string,
 ): void {
   const lastToastRef = useRef<string | undefined>(undefined);
+  const toastIdRef = useRef<string | undefined>(undefined);
   const hasToast = context.hasReactComponent?.("ui.toast") === true;
   useEffect(() => {
     if (!hasToast || mode === "code" || activeError === undefined) {
       lastToastRef.current = undefined;
+      if (toastIdRef.current !== undefined) {
+        dismissToast(toastIdRef.current);
+        toastIdRef.current = undefined;
+      }
       return;
     }
     const toastKey = `${renderKey}:${activeError}`;
     if (lastToastRef.current === toastKey) return;
     lastToastRef.current = toastKey;
-    showToast({ variant: "alert", message: t("error-toast") });
+    const toastId = `diagram-frame-error:${toastKey}`;
+    toastIdRef.current = toastId;
+    showToast({ id: toastId, variant: "alert", message: t("error-toast") });
   }, [hasToast, mode, activeError, renderKey]);
+  useEffect(
+    () => () => {
+      if (toastIdRef.current !== undefined) {
+        dismissToast(toastIdRef.current);
+        toastIdRef.current = undefined;
+      }
+    },
+    [],
+  );
 }
 
 function FrameBody({

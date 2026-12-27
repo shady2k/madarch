@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { subscribeToToasts, type UiButtonProps, type UiReactComponentProps, type UiToast } from "@madarch/contract-ui";
+import {
+  subscribeToToastDismiss,
+  subscribeToToasts,
+  type UiButtonProps,
+  type UiReactComponentProps,
+  type UiToast,
+} from "@madarch/contract-ui";
 import { messages } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
@@ -8,7 +14,16 @@ const t = messages("ui.toast", { en, ru });
 
 export default function ToastPlugin({ context }: UiReactComponentProps): ReactElement {
   const [toast, setToast] = useState<UiToast>();
-  useEffect(() => subscribeToToasts(setToast), []);
+  useEffect(() => {
+    const offShow = subscribeToToasts(setToast);
+    const offDismiss = subscribeToToastDismiss((id) => {
+      setToast((current) => (!current ? current : id === undefined || current.id === id ? undefined : current));
+    });
+    return () => {
+      offShow();
+      offDismiss();
+    };
+  }, []);
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className="ui-toast-viewport" data-testid="ui-toast">
