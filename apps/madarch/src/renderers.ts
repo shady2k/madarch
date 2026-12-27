@@ -1,3 +1,4 @@
+import { archifyPreviewInput } from "./archify-preview.operation-schemas.ts";
 import { operationRegistry } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { archifyRenderer, likec4Renderer, mermaidRenderer, renderer } from "@madarch/contract-renderer";
@@ -39,12 +40,7 @@ function archifyPreview(): Plugin {
               permission: "diagram.read",
               scope: "workspace",
               mode: "read",
-              inputSchema: {
-                type: "object",
-                properties: { source: { type: "string", maxLength: 100000 } },
-                required: ["source"],
-                additionalProperties: false,
-              },
+              inputSchema: archifyPreviewInput,
               async handler(input, context) {
                 const source = (input as { source: string }).source;
                 const model = JSON.parse(source) as {
