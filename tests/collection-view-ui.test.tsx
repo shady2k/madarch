@@ -587,5 +587,6 @@ test("collection-view renders centered empty state with custom action", () => {
   assert.ok(emptyEl);
   assert.ok(emptyEl.className.includes("items-center"));
   assert.ok(emptyEl.className.includes("text-center"));
+  assert.ok(!emptyEl.className.includes("border-line"));
   assert.equal(emptyEl.querySelector('[data-testid="empty-create"]')?.textContent, "+ Создать запись");
 });

@@ -473,7 +473,7 @@ function MobileRecordRow(p: MobileRowProps): ReactElement {
   const controls = p.rowControls?.(p.row as Readonly<Record<string, JsonValue>>);
   return (
     <div
-      className="flex min-w-0 flex-col gap-1.5 px-1 py-2.5 transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]"
+      className="flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]"
       data-testid={controls?.testId ?? "mobile-record-row"}
     >
       <MobileRowBody {...p} controls={controls} />
@@ -486,10 +486,7 @@ export function MobileRecordList({
   ...rest
 }: MobileListProps & { readonly separators: readonly unknown[] }): ReactElement {
   return (
-    <div
-      className="flex min-w-0 w-full flex-col divide-y divide-line border-y border-line"
-      data-testid="mobile-record-list"
-    >
+    <div className="flex min-w-0 w-full flex-col gap-2" data-testid="mobile-record-list">
       {rows.map((row, idx) => {
         const separator = separators[idx];
         return (

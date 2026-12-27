@@ -1,11 +1,12 @@
 import { localization } from "@madarch/contract-i18n";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import {
   type QuerySort,
   type UiButtonProps,
   type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiIconProps,
   type UiReactComponentProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
@@ -121,6 +122,15 @@ function emptyActionNode(context: UiComponentContext, empty: NonNullable<UiColle
   );
 }
 
+const EMPTY_STATE_CLASS =
+  "min-h-[clamp(18rem,55dvh,32rem)] w-full flex-1 items-center justify-center gap-2 px-4 py-12 text-center";
+
+function EmptyIcon({ context }: { readonly context: UiComponentContext }): ReactElement | null {
+  if (!context.hasReactComponent?.("ui.icon")) return null;
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return <Icon name="file-text" size={32} className="mb-1 text-muted" />;
+}
+
 function MessageEmpty({
   context,
   empty,
@@ -130,15 +140,19 @@ function MessageEmpty({
 }): ReactElement {
   const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
   const action = emptyActionNode(context, empty);
+  const testId = empty.testId ?? "collection-empty";
   return (
-    <Message
-      kind="empty"
-      title={empty.title}
-      className="items-center justify-center rounded-[var(--radius-card)] border border-line px-4 py-12 text-center"
-      {...(empty.description ? { description: empty.description } : {})}
-      testId={empty.testId ?? "collection-empty"}
-      {...(action ? { action } : {})}
-    />
+    <div className={`flex flex-col ${EMPTY_STATE_CLASS}`} data-testid={testId}>
+      <EmptyIcon context={context} />
+      <Message
+        kind="empty"
+        title={empty.title}
+        className="items-center gap-2 text-center"
+        {...(empty.description ? { description: empty.description } : {})}
+        testId={`${testId}-message`}
+        {...(action ? { action } : {})}
+      />
+    </div>
   );
 }
 
@@ -156,9 +170,10 @@ function CollectionEmpty({
   return (
     <div
       role="status"
-      className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-line px-4 py-12 text-center"
+      className={`flex flex-col ${EMPTY_STATE_CLASS}`}
       {...(empty.testId ? { "data-testid": empty.testId } : {})}
     >
+      <EmptyIcon context={context} />
       <p className="m-0 text-body font-medium text-ink">{empty.title}</p>
       {empty.description ? <p className="m-0 text-small text-secondary">{empty.description}</p> : null}
       {action ? <div className="mt-1">{action}</div> : null}
@@ -185,8 +200,57 @@ function CursorMore({ context, raw }: Pick<BodyProps, "context" | "raw">) {
   );
 }
 
+function useInspectorAnchorRight(inspector: "columns" | "view" | null) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [rightOffset, setRightOffset] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!inspector) {
+      setRightOffset(undefined);
+      return;
+    }
+    const update = () => {
+      const body = bodyRef.current;
+      const root = body?.closest("[data-testid='collection-view']");
+      const trigger = root?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
+      if (!body || !trigger) {
+        setRightOffset(undefined);
+        return;
+      }
+      const bodyRect = body.getBoundingClientRect();
+      const triggerRect = trigger.getBoundingClientRect();
+      if (!bodyRect.width || !triggerRect.width) {
+        setRightOffset(undefined);
+        return;
+      }
+      const next = Math.max(0, Math.round(bodyRect.right - triggerRect.right));
+      setRightOffset(next);
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("resize", update);
+    };
+  }, [inspector]);
+  return { bodyRef, rightOffset };
+}
+
+function InspectorOverlay(p: { readonly rightOffset: number | undefined; readonly children: ReactNode }): ReactElement {
+  const style =
+    p.rightOffset !== undefined ? ({ "--inspector-right": `${String(p.rightOffset)}px` } as CSSProperties) : undefined;
+  return (
+    <div
+      style={style}
+      className="absolute inset-x-0 top-0 z-30 md:inset-x-auto md:right-[var(--inspector-right,0px)] md:w-[322px]"
+      data-testid="view-inspector-overlay"
+    >
+      {p.children}
+    </div>
+  );
+}
+
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
+  const { bodyRef, rightOffset } = useInspectorAnchorRight(p.inspector);
   const onSort = (f: string) => {
     p.emit({ sort: toggleSort(settings.sort, f) });
   };
@@ -203,8 +267,8 @@ function CollectionBody(p: BodyProps): ReactElement {
   };
   const inspProps = { context: p.context, raw, settings, columns: p.columns, onPreview: p.emit, onClose: p.onClose };
   return (
-    <div className="relative min-w-0">
-      <div className="min-w-0">
+    <div ref={bodyRef} className="relative flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         {raw.empty && !raw.data.rows.length ? (
           <CollectionEmpty context={p.context} empty={raw.empty} />
         ) : (
@@ -213,12 +277,9 @@ function CollectionBody(p: BodyProps): ReactElement {
         {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
       </div>
       {p.inspector ? (
-        <div
-          className="absolute inset-x-0 top-0 z-30 md:inset-x-auto md:right-0 md:w-[322px]"
-          data-testid="view-inspector-overlay"
-        >
+        <InspectorOverlay rightOffset={rightOffset}>
           <InspectorSlot {...inspProps} section={p.inspector} />
-        </div>
+        </InspectorOverlay>
       ) : null}
     </div>
   );
