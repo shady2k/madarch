@@ -39,6 +39,8 @@ export interface Query {
   /** Restrict results to node facts whose trimmed string fields match all predicates. */
   readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
 }
+export const GRAPH_DEFAULT_LIMIT = 100;
+export const GRAPH_MAX_LIMIT = 500;
 export interface Page {
   readonly items: readonly unknown[];
   readonly cursor?: string;
@@ -136,6 +138,7 @@ export interface GraphStorage {
     nodeType: string,
     signal: AbortSignal,
     nodeFields?: Query["nodeFields"],
+    page?: { readonly limit: number; readonly offset: number },
   ): Promise<readonly Justification[]>;
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;

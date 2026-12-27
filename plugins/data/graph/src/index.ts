@@ -1,5 +1,13 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graph, GRAPH_EVENTS, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
+import {
+  graph,
+  GRAPH_EVENTS,
+  GRAPH_DEFAULT_LIMIT,
+  GRAPH_MAX_LIMIT,
+  graphStorage,
+  type Graph,
+  type GraphStorage,
+} from "@madarch/contract-graph";
 import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
 import { isVisible } from "./placement.ts";
@@ -42,13 +50,14 @@ function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {
 }
 function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: readonly unknown[]): Page {
   if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit <= 0)) throw new Error("Invalid limit");
+  const limit = Math.min(q.limit ?? GRAPH_DEFAULT_LIMIT, GRAPH_MAX_LIMIT);
   const key = JSON.stringify([sc.graphId, sc.subject, sc.revision, q.nodeType, q.edgeEndpointId, q.nodeFields]);
   const start = offset(cs, key, q.cursor);
-  const end = q.limit === undefined ? rows.length : start + q.limit;
-  if (end >= rows.length) return { items: rows.slice(start) };
+  const page = rows.slice(start, start + limit + 1);
+  if (page.length <= limit) return { items: page };
   const cursor = crypto.randomUUID();
-  cs.set(cursor, { scopeKey: key, offset: end });
-  return { cursor, items: rows.slice(start, end) };
+  cs.set(cursor, { scopeKey: key, offset: start + limit });
+  return { cursor, items: page.slice(0, limit) };
 }
 const matchAll = (f: Fact, q: Query) =>
   f?.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
