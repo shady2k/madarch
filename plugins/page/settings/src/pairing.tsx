@@ -39,15 +39,15 @@ function pairingRows(
 ): readonly UiDefinitionListItem[] {
   return [
     {
+      id: "address",
+      label: t("pairing-workspace-address"),
+      value: <PairingCommands context={context} channel={channel} origin={origin} />,
+    },
+    {
       id: "channel",
       label: t("pairing-channel"),
       value: <PairingChannelSwitch context={context} channel={channel} onChange={onChannel} />,
       align: "center",
-    },
-    {
-      id: "address",
-      label: t("pairing-workspace-address"),
-      value: <PairingCommands context={context} channel={channel} origin={origin} />,
     },
   ];
 }

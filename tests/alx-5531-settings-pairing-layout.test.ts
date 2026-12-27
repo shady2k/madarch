@@ -182,6 +182,7 @@ function assertPairingSteps(host: HTMLElement): HTMLElement {
     ["01", "02", "03"],
   );
   assert.ok(items[0]?.textContent.includes("Запустите команду"));
+  assert.ok(items[0]?.textContent.includes("Выполните команду выше"));
   assert.ok(items[1]?.textContent.includes("Введите короткий код"));
   assert.ok(items[2]?.textContent.includes("Проверьте имя клиента"));
   return container;
@@ -192,20 +193,23 @@ function assertPairingRows(container: HTMLElement): void {
   assert.ok(list);
   const rows = [...list.querySelectorAll<HTMLElement>(":scope > .ui-definition-row")];
   assert.equal(rows.length, 2);
-  const channelRow = rows[0];
-  const addressRow = rows[1];
-  assert.ok(channelRow && addressRow);
-  assert.equal(channelRow.getAttribute("data-align"), "center");
-  assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
-  assert.ok(channelRow.querySelector("dd")?.textContent.includes("CLI"));
+  const addressRow = rows[0];
+  const channelRow = rows[1];
+  assert.ok(addressRow && channelRow);
   assert.equal(addressRow.getAttribute("data-align"), "start");
   assert.equal(addressRow.querySelector("dt")?.textContent.trim(), "Адрес сервера");
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin"]'));
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin-copy"]'));
   assert.ok(addressRow.querySelector('[data-testid^="pairing-command-"]'));
+  assert.equal(channelRow.getAttribute("data-align"), "center");
+  assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
+  assert.ok(channelRow.querySelector("dd")?.textContent.includes("CLI"));
 }
 
 function assertPairingForm(section: HTMLElement): void {
+  const confirmSection = section.querySelector<HTMLElement>('[data-testid="pairing-confirm-section"]');
+  assert.ok(confirmSection);
+  assert.ok(confirmSection.textContent.includes("Подтвердить запрос"));
   const layout = section.querySelector<HTMLElement>(".ui-form-layout");
   assert.ok(layout);
   assert.equal(layout.getAttribute("data-variant"), "inline");

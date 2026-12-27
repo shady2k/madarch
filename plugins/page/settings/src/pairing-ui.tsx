@@ -337,21 +337,25 @@ export function PairingCodeForm({
   readonly onCode: (value: string) => void;
   readonly onSubmit: () => void;
 }): ReactElement {
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Form = context.component<UiFormProps>("ui.form");
   const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
   return (
-    <Form
-      embedded
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit();
-      }}
-    >
-      <Layout variant="inline">
-        <PairingCodeField context={context} code={code} error={error} onCode={onCode} />
-        <PairingSubmit context={context} label={t("pairing-continue")} />
-      </Layout>
-    </Form>
+    <div className="flex min-w-0 flex-col gap-2" data-testid="pairing-confirm-section">
+      <Header variant="section" title={t("pairing-confirm-request")} />
+      <Form
+        embedded
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <Layout variant="inline">
+          <PairingCodeField context={context} code={code} error={error} onCode={onCode} />
+          <PairingSubmit context={context} label={t("pairing-continue")} />
+        </Layout>
+      </Form>
+    </div>
   );
 }
 
