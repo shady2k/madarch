@@ -275,6 +275,41 @@ test("AroundRelations groups relations with counts, paginates, offers a collapse
   });
 });
 
+test("AroundRelations renders all four sections and uses direction in declarations", () => {
+  const base = emptyRepository();
+  const model: UiObjectModel = {
+    ...base,
+    schema: {
+      ...base.schema,
+      relationSections: { "in:contains": "implementation", "out:references": "mentions" },
+    },
+    relations: (
+      [
+        ["out", "references", "Mention target"],
+        ["in", "references", "Backlink target"],
+        ["in", "contains", "Implementation target"],
+        ["out", "contains", "Context target"],
+      ] as const
+    ).map(([direction, key, label], i) => ({
+      direction,
+      key,
+      label,
+      target: { entityKind: "code.file", id: `file-${String(i)}` },
+    })),
+  };
+  const context = makeContext({
+    component: ((id: string) =>
+      id === "ui.page-header"
+        ? (p: { title: ReactNode }) => createElement("h2", null, label(p.title))
+        : (components.get(id) ?? (() => null))) as UiComponentContext["component"],
+  });
+  const html = renderToStaticMarkup(createElement(AroundRelations, { context, model }));
+  assert.match(
+    html,
+    /<h2>Context<\/h2>.*Context target.*<h2>Implementation and verification<\/h2>.*Implementation target.*<h2>Backlinks<\/h2>.*Backlink target.*<h2>Mentioned in<\/h2>.*Mention target/,
+  );
+});
+
 function editorActions(model: UiObjectModel): ObjectEditActions {
   return {
     loaded: {
