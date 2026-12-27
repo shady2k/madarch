@@ -3,12 +3,14 @@ import {
   catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
+  type UiCollectionActionItem,
+  type UiCollectionActionsProps,
+  type UiCollectionMessageProps,
+  type UiCollectionToolsProps,
   type UiComponentContext,
   type UiDropdownMenuProps,
-  type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
-  type UiTextProps,
   type UiTooltipProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -108,42 +110,32 @@ export function CatalogDirectory(p: DirectoryProps): ReactElement {
   );
 }
 
-function ServiceFilter({ context, state }: { readonly context: UiComponentContext; readonly state: CatalogState }) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-pressed={state.showingService}
-      data-testid="catalog-service"
-      onClick={state.toggleService}
-    >
-      {t("service-types")}
-    </Button>
-  );
-}
-
 const statusLabel = (value: string) =>
   t(value === "active" ? "status-active" : value === "available" ? "status-available" : "status-all");
 
-function CatalogSummary({
-  context,
-  summary,
-}: {
-  readonly context: UiComponentContext;
-  readonly summary: string;
-}): ReactElement {
-  const Text = context.hasReactComponent?.("ui.text") ? context.component<UiTextProps>("ui.text") : undefined;
-  if (Text)
-    return (
-      <Text size="small" tone="secondary" tabular pushed className="whitespace-nowrap" data-testid="catalog-summary">
-        {summary}
-      </Text>
-    );
+function serviceAction(state: CatalogState): UiCollectionActionItem {
+  return {
+    id: "service",
+    label: t("service-types"),
+    variant: "outline",
+    size: "sm",
+    pressed: state.showingService,
+    testId: "catalog-service",
+    onClick: state.toggleService,
+  };
+}
+
+function StatusDropdown({ context, state }: { readonly context: UiComponentContext; readonly state: CatalogState }) {
+  const Dropdown = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
   return (
-    <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
-      {summary}
-    </span>
+    <Dropdown
+      label={t("status-label")}
+      labelled
+      testId="catalog-status"
+      value={state.selected}
+      items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
+      onSelect={state.pickStatus}
+    />
   );
 }
 
@@ -156,30 +148,29 @@ export function CatalogToolbar({
   readonly state: CatalogState;
   readonly showServiceFilter: boolean;
 }): ReactElement {
-  const Input = context.component<UiInputProps>("ui.input");
-  const Dropdown = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
+  const Tools = context.component<UiCollectionToolsProps>("ui.collection-tools");
+  const Actions = context.component<UiCollectionActionsProps>("ui.collection-actions");
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+  const summary = formatAreaCounts(state.visible);
+  const actions = showServiceFilter ? <Actions actions={[serviceAction(state)]} /> : undefined;
+  const message = (
+    <Message
+      kind="count"
+      text={summary}
+      className="ml-auto whitespace-nowrap text-small text-secondary"
+      testId="catalog-summary"
+    />
+  );
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-      <Input
-        type="search"
-        aria-label={t("search-placeholder")}
-        placeholder={t("search-placeholder")}
-        value={state.query}
-        className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
-        onChange={(event) => {
-          state.setQuery(event.target.value);
-        }}
-      />
-      <Dropdown
-        label={t("status-label")}
-        labelled
-        testId="catalog-status"
-        value={state.selected}
-        items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
-        onSelect={state.pickStatus}
-      />
-      {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
-      <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
-    </div>
+    <Tools
+      search={state.query}
+      onSearch={state.setQuery}
+      searchLabel={t("search-placeholder")}
+      searchPlaceholder={t("search-placeholder")}
+      inputClassName="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
+      filters={<StatusDropdown context={context} state={state} />}
+      {...(actions ? { actions } : {})}
+      message={message}
+    />
   );
 }

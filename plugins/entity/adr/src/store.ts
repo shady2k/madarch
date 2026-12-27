@@ -1,4 +1,5 @@
-import { readSnapshot, type Edge } from "@madarch/entity-runtime";
+import { readSnapshot, type IdPrefixOverrides } from "@madarch/entity-runtime";
+import type { Edge } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
@@ -42,6 +43,7 @@ export interface EntityRuntime {
   readonly maxPages: number;
   readonly pageSize: number;
   readonly now: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
 }
 interface MutableSnapshot<T extends EntityBase> {
   readonly nodeIds: Set<string>;
