@@ -103,7 +103,7 @@ function FieldsDesktopRow({
   const key = fieldText(row, config.keyField);
   const purpose = purposeField ? fieldText(row, purposeField) : undefined;
   return (
-    <div role="row" className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} px-3 py-2 text-small`}>
+    <div role="row" className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} px-3 py-1.5 text-small`}>
       <div role="cell" className="min-w-0">
         <Heading label={label} {...(key ? { name: key } : {})} />
       </div>
@@ -142,7 +142,7 @@ function FieldsDesktopTable({
     >
       <div
         role="row"
-        className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} border-b border-line bg-[var(--surface-subtle)] px-3 py-2 text-meta font-medium text-secondary`}
+        className={`${purposeField ? TABLE_GRID_WITH_PURPOSE : TABLE_GRID} border-b border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-meta font-medium text-secondary`}
       >
         <div role="columnheader">{labelCol}</div>
         <div role="columnheader">{typeCol}</div>
@@ -165,32 +165,74 @@ function FieldsDesktopTable({
   );
 }
 
+function FieldsMobileCard({
+  context,
+  row,
+  config,
+  rulesField,
+  rulesCol,
+  purposeField,
+}: {
+  readonly context: UiComponentContext;
+  readonly row: FieldRow;
+  readonly config: HeadingConfig;
+  readonly rulesField: string;
+  readonly rulesCol: string;
+  readonly purposeField?: string;
+}): ReactElement | null {
+  const label = fieldText(row, config.labelField);
+  if (!label) return null;
+  const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
+  const type = fieldText(row, config.typeField);
+  const key = fieldText(row, config.keyField);
+  const copy = fieldText(row, config.copyField);
+  const purpose = purposeField ? fieldText(row, purposeField) : undefined;
+  const hasRules = ruleParts(row[rulesField]).length > 0;
+  return (
+    <li className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <Heading label={label} {...(key ? { name: key } : {})} {...(copy ? { copyValue: copy } : {})} />
+        </div>
+        {type ? <span className="shrink-0 whitespace-nowrap text-meta text-secondary">{type}</span> : null}
+      </div>
+      {hasRules ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {rulesCol ? <span className="shrink-0 text-meta text-muted">{rulesCol}:</span> : null}
+          <RuleBadges context={context} value={row[rulesField]} />
+        </div>
+      ) : null}
+      {purpose ? <p className="m-0 break-words text-meta text-secondary">{purpose}</p> : null}
+    </li>
+  );
+}
+
 function FieldsMobileCards({
   context,
+  raw,
   config,
   rulesField,
   purposeField,
   rows,
   testId,
-}: Omit<TablePartProps, "raw"> & { readonly testId: string; readonly purposeField?: string }): ReactElement {
-  const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
+}: TablePartProps & { readonly testId: string; readonly purposeField?: string }): ReactElement {
+  const rulesCol = raw.fields.find((f) => f.key === rulesField)?.label ?? "";
   return (
-    <ul className="m-0 flex list-none flex-col gap-2 p-0 md:hidden" data-testid={`${testId}-cards`}>
-      {rows.map((row, index) => {
-        const label = fieldText(row, config.labelField);
-        if (!label) return null;
-        const purpose = purposeField ? fieldText(row, purposeField) : undefined;
-        return (
-          <li
-            key={`${label}-${String(index)}`}
-            className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3"
-          >
-            <Heading {...headingProps(row, config, label)} />
-            <RuleBadges context={context} value={row[rulesField]} />
-            {purpose ? <p className="m-0 break-words text-meta text-secondary">{purpose}</p> : null}
-          </li>
-        );
-      })}
+    <ul
+      className="m-0 list-none divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-0 md:hidden"
+      data-testid={`${testId}-cards`}
+    >
+      {rows.map((row, index) => (
+        <FieldsMobileCard
+          key={`${fieldText(row, config.labelField) ?? "row"}-${String(index)}`}
+          context={context}
+          row={row}
+          config={config}
+          rulesField={rulesField}
+          rulesCol={rulesCol}
+          {...(purposeField ? { purposeField } : {})}
+        />
+      ))}
     </ul>
   );
 }
@@ -233,7 +275,7 @@ export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
     return (
       <div data-testid={testId} className="min-w-0">
         <FieldsDesktopTable {...tableProps} raw={raw} />
-        <FieldsMobileCards {...tableProps} testId={testId} />
+        <FieldsMobileCards {...tableProps} raw={raw} testId={testId} />
       </div>
     );
   }

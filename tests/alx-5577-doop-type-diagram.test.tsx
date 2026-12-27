@@ -92,6 +92,14 @@ function catalogRegistry(): Record<string, StubComponent> {
     },
     "ui.badge": BadgeStub,
     "ui.button": ButtonStub,
+    "ui.tabs": (p) => {
+      const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; active?: boolean }[]) : [];
+      return createElement(
+        "nav",
+        { "data-testid": asStr(p.testId), "data-active-tab": asStr(p.activeId) },
+        items.map((item) => createElement("span", { key: item.id }, item.label)),
+      );
+    },
     "ui.collection-view": (p) => {
       const fields = Array.isArray(p.fields) ? (p.fields as { key: string }[]) : [];
       return createElement("div", {
@@ -144,6 +152,8 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   const context = makeContext(catalogRegistry());
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: sampleEntry }));
   expect(html).toContain('data-testid="type-passport"');
+  expect(html).toContain('data-testid="type-page-tabs"');
+  expect(html).toContain("About type");
   expect(html).toContain("st");
   expect(html).toContain('data-testid="type-relations-required"');
   expect(html).toContain('data-testid="type-relations-outgoing"');
@@ -151,6 +161,20 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain("Transition");
   expect(html).not.toContain("Transition source");
   expect(html).toContain('data-cols="label,kind,rules,purpose"');
+});
+
+test("CatalogTypePage caps long relation columns and renders toggle button", () => {
+  const context = makeContext(catalogRegistry());
+  const targetTypes = Array.from({ length: 12 }, (_, idx) => `Type ${String(idx + 1)}`);
+  const entry: CatalogEntry = {
+    ...sampleEntry,
+    relations: [{ id: "links", label: "Links", direction: "forward", targetTypes }],
+  };
+  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry }));
+  expect(html).toContain("Type 8");
+  expect(html).not.toContain("Type 9");
+  expect(html).toContain('data-testid="type-relations-outgoing-toggle"');
+  expect(html).toContain("12");
 });
 
 test("FieldsView renders table and mobile cards when rules column is provided", () => {
