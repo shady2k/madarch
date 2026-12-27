@@ -3,7 +3,16 @@ import { serveTest } from "./cli-timeout.ts";
 
 import { callApp, withAppServer, type AppCommand } from "../test-support/app-server.ts";
 
-const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "events.list", "events.catalog"];
+const GRAPH_READS = [
+  "graph.schema",
+  "graph.search",
+  "graph.show",
+  "graph.neighbors",
+  "graph.batch_get",
+  "graph.text",
+  "events.list",
+  "events.catalog",
+];
 
 const DEV_READS = ["task.read", "adr.read", "diagram.read", "component.read", "service.read", "dev.read"];
 const DEV_ACCESS = JSON.stringify({

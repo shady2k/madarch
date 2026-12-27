@@ -411,3 +411,56 @@ void test("summary-only graph.show reads the canonical node without a graph snap
     await kernel.stop();
   }
 });
+
+type BatchPage = { items: { id: string; node: unknown }[]; processed: number; total: number; hasMore: boolean };
+
+const batchSeedIds = ["first", "second", "oversized"];
+const batchSeedChanges = batchSeedIds.map((id, index) => ({
+  kind: "support",
+  value: {
+    id: `node:${id}`,
+    validFrom: T0,
+    fact: { kind: "node", value: { id, fields: { text: "я".repeat(index === 2 ? 40_000 : 20_000) } } },
+  },
+}));
+
+void test("graph.batch_get preserves order and bounds UTF-8 response bytes across projected cards", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const changes = batchSeedChanges;
+      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "batch-seed", changes }), { outcome: "committed" });
+      const input = { ids: ["missing", ...batchSeedIds], fields: ["text"] };
+      const result = (await ops.invoke("graph.batch_get", input)) as BatchPage;
+      assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 64 * 1024);
+      assert.equal(result.hasMore, true);
+      assert.equal(result.processed, 2);
+      assert.equal(result.total, 4);
+      assert.deepEqual(
+        result.items.map(({ id }) => id),
+        ["missing", "first"],
+      );
+      assert.equal(result.items[0]?.node, null);
+      const next = (await ops.invoke("graph.batch_get", {
+        ...input,
+        ids: input.ids.slice(result.processed),
+      })) as typeof result;
+      assert.equal(next.hasMore, true);
+      assert.deepEqual(
+        next.items.map(({ id }) => id),
+        ["second"],
+      );
+      const oversized = (await ops.invoke("graph.batch_get", { ...input, ids: ["oversized"] })) as typeof result;
+      assert.equal(oversized.hasMore, false);
+      assert.equal(oversized.processed, 1);
+      assert.deepEqual(oversized.items, [{ status: "too_large", node: null }]);
+      await assert.rejects(
+        () => ops.invoke("graph.batch_get", { ids: Array<string>(101).fill("first") }),
+        /Invalid input/,
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

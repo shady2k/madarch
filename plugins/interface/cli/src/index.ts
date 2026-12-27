@@ -127,7 +127,7 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   }
   addGraphCommands(program, async (name, input, json) => {
     const result = await ops().invoke(name, input, signal);
-    sink.result = json ? ok(result) : textOk(formatGraph(result));
+    sink.result = json ? ok(result) : textOk(formatGraph(result, name));
   });
   program
     .command("agent-guide")
