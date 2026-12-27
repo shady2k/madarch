@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   type UiCollectionViewProps,
   type UiComponentContext,
@@ -61,6 +61,7 @@ function ToolsRow(p: {
   return (
     <ViewTools
       search={p.raw.state.search}
+      {...(p.raw.searchPlaceholder ? { searchPlaceholder: p.raw.searchPlaceholder } : {})}
       shownCount={p.raw.data.rows.length}
       totalCount={p.raw.data.total}
       activePanel={p.panel}
@@ -73,14 +74,24 @@ function ToolsRow(p: {
   );
 }
 
-function viewDescription(p: {
-  readonly raw: UiCollectionViewProps;
-  readonly settings: ViewSpec;
-  readonly columns: readonly string[];
-}): UiViewDescriptionProps | undefined {
-  const activeId = p.raw.active?.id;
-  const activeView = p.raw.views.find((view) => view.ref.id === activeId);
-  if (!p.raw.active && !activeView) return undefined;
+function hasActiveViewSettings(settings: ViewSpec): boolean {
+  return settings.filter !== undefined || settings.sort !== undefined || settings.groupBy !== undefined;
+}
+
+function shouldDescribeView(
+  raw: UiCollectionViewProps,
+  settings: ViewSpec,
+  activeView: UiCollectionViewProps["views"][number] | undefined,
+): boolean {
+  if (!raw.active && !activeView) return false;
+  return hasActiveViewSettings(settings);
+}
+
+function viewDescription(
+  p: Pick<CollectionHeaderProps, "raw" | "settings" | "columns">,
+  activeView: UiCollectionViewProps["views"][number] | undefined,
+): UiViewDescriptionProps | undefined {
+  if (!shouldDescribeView(p.raw, p.settings, activeView)) return undefined;
   return {
     ...(activeView?.title ? { title: activeView.title } : {}),
     settings: p.settings,
@@ -93,12 +104,20 @@ function viewDescription(p: {
 interface CollectionHeaderProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
+  readonly stream?: ReactNode;
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
   readonly panel: ToolPanel;
   readonly saving: boolean;
   readonly onToggleSave: () => void;
   readonly onTogglePanel: (next: Exclude<ToolPanel, null>) => void;
+}
+
+function selectorDescription(p: CollectionHeaderProps): Pick<UiViewSelectorProps, "description" | "hideDefaultBadge"> {
+  const active = p.raw.views.find(({ ref }) => ref.id === p.raw.active?.id);
+  if (p.raw.hideViewDescription || (p.raw.data.systemView && active?.isDefault)) return { hideDefaultBadge: true };
+  const description = viewDescription(p, active);
+  return description ? { description } : {};
 }
 
 export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
@@ -113,14 +132,18 @@ export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const onAbout = () => {
     p.raw.onIntent({ kind: "about" });
   };
-  const description = viewDescription(p);
   return (
     <>
       <ViewSelector
         views={p.raw.views}
+        {...selectorDescription(p)}
         {...(p.raw.active ? { active: p.raw.active } : {})}
-        {...(description ? { description } : {})}
-        actions={p.raw.viewActions}
+        actions={
+          <>
+            {p.stream}
+            {p.raw.viewActions}
+          </>
+        }
         {...(p.raw.showSingleView ? { showSingleView: true } : {})}
         canSave={p.raw.allowed.some((k) => k === "save-as")}
         canAbout={p.raw.allowed.some((k) => k === "about")}

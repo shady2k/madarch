@@ -1,10 +1,11 @@
 import { requiresAiProducer } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
-import type { Operations, RunPrincipal } from "@madarch/contract-operations";
+import type { EntityDependencies, Operations, RunPrincipal } from "@madarch/contract-operations";
 import { noteProblem as note, recordWriteOutcome, type WriteTracker } from "@madarch/fill-plan";
 import type { KindCatalog } from "./plan.ts";
 export { makeTracker, noteProblem as note, type WriteTracker } from "@madarch/fill-plan";
 type Meta = {
+  dag?: EntityDependencies;
   keyEdge?: { relationType: string; target?: string; optional?: boolean; requiredForFill?: boolean };
   relations?: { out?: readonly string[]; in?: readonly string[] };
 };
@@ -18,6 +19,14 @@ export type RunState = {
   runPrincipal?: RunPrincipal | undefined;
   usage?: (usage: NonNullable<F.FillRunReport["usage"]>) => void;
   scopedInvoke?: Operations["invoke"] | undefined;
+};
+const canBatch = (s: RunState, op: string) => {
+  const name = `${op}-batch`;
+  const principal = s.runPrincipal;
+  return (
+    s.catalog.names.has(name) &&
+    (!principal || (principal.allowedOperations.includes(name) && principal.writeOperations.includes(name)))
+  );
 };
 const isRec = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
 const idOf = (r: unknown) => (isRec(r) && isRec(r.entity) && typeof r.entity.id === "string" ? r.entity.id : undefined);
@@ -77,6 +86,18 @@ async function entityTarget(s: RunState, t: WriteTracker, kind: string, ev: F.Fi
   note(t, `Entity plugin ${pfx ? "unreadable" : "unavailable"} for kind: ${kind}`, `kind:${kind}`, locOf(ev));
   return;
 }
+async function resolveRequiredRelations(s: RunState, sc: Meta, item: F.FillEntityIntent) {
+  const resolved: Record<string, readonly string[]> = Object.create(null) as Record<string, readonly string[]>;
+  for (const dep of sc.dag?.dependencies ?? []) {
+    if (!dep.relationType || dep.relationType === sc.keyEdge?.relationType) continue;
+    const refs = item.requiredRelations?.[dep.relationType];
+    if (!refs?.length) return null;
+    const ids = await Promise.all(refs.map((ref) => ownerOf(s, ref)));
+    if (ids.some((id) => id === undefined)) return null;
+    resolved[dep.relationType] = ids.filter((id): id is string => id !== undefined);
+  }
+  return resolved;
+}
 async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent) {
   const tgt = await entityTarget(s, t, item.entityKind, item.evidence);
   if (!tgt) return;
@@ -85,8 +106,14 @@ async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityInt
     note(t, `Missing owner for ${item.entityKind}`, `owner:${item.entityKind}`, locOf(item.evidence));
     return;
   }
+  const required = await resolveRequiredRelations(s, tgt.sc, item);
+  if (!required) {
+    note(t, `Unresolved required relations for ${item.entityKind}`, `parents:${item.entityKind}`, locOf(item.evidence));
+    return;
+  }
+  const relations = Object.keys(required).length ? { requiredRelations: required } : {};
   const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
-  return { op: `${tgt.pfx}.upsert`, ref: item.ref, body: { ...item.fields, ...own, ...metaOf(t, item) } };
+  return { op: `${tgt.pfx}.upsert`, ref: item.ref, body: { ...item.fields, ...own, ...relations, ...metaOf(t, item) } };
 }
 
 async function pickLink(s: RunState, i: F.FillRelationIntent) {
@@ -136,7 +163,7 @@ function count(s: RunState, t: WriteTracker, row: Pending, raw: unknown) {
 }
 async function write(s: RunState, t: WriteTracker, op: string, rows: Pending[], progress: Progress) {
   const requestId = `${t.reqPrefix}:chunk:${String(t.seq++)}:${op}`;
-  if (!s.catalog.names.has(`${op}-batch`)) {
+  if (!canBatch(s, op)) {
     const row = rows[0];
     if (row) count(s, t, row, await s.ops.invoke(op, { ...row.body, requestId }, s.signal));
     return;
@@ -187,7 +214,7 @@ async function flush(s: RunState, t: WriteTracker, rows: Pending[], progress: Pr
     else groups.set(row.op, [row]);
   }
   for (const [op, group] of groups) {
-    const size = s.catalog.names.has(`${op}-batch`) ? CHUNK : 1;
+    const size = canBatch(s, op) ? CHUNK : 1;
     for (let start = 0; start < group.length; start += size) {
       if (s.signal.aborted || t.stopped) return;
       const items = group.slice(start, start + size);

@@ -1,4 +1,4 @@
-import { messages } from "@madarch/contract-i18n";
+import { lookupLabel, messages } from "@madarch/contract-i18n";
 import type { ReactElement, ReactNode } from "react";
 import {
   resolveObjectBinding,
@@ -62,7 +62,8 @@ function aboutTypeHref(
   data: RowsResult,
 ): string | undefined {
   const kind = data.entityKind ?? item.ref.source.entityKind;
-  const operation = item.navigationOperation ?? resolveObjectBinding(context.operations, kind)?.listOperation;
+  const operation =
+    data.operation ?? item.navigationOperation ?? resolveObjectBinding(context.operations, kind)?.listOperation;
   return operation ? catalogTypeLocation(context.pages, operation)?.typeHref : undefined;
 }
 
@@ -89,15 +90,44 @@ function embedIntent(
   } else dispatchIntent(intent, event);
 }
 
+function defaultEmbedTitle(p: LoadedRowsProps, localized?: string): string {
+  return p.initialTitle ?? localized ?? p.listTitle?.model.title ?? t("default-view");
+}
+
+function isGeneratedViewTitle(
+  collection: NonNullable<UiComponentContext["operations"][number]["collection"]>,
+  title: string,
+) {
+  return title === collection.label || title === collection.locales?.en?.["menu"];
+}
+
+function embedViewTitle(p: LoadedRowsProps, title: string, isDefault: boolean): string {
+  if (!p.data.systemView || !isDefault) return title;
+  const source = p.context.operations.find((op) => op.name === p.data.operation);
+  const collection = source?.collection;
+  if (!source || !collection || !isGeneratedViewTitle(collection, title)) return title;
+  return defaultEmbedTitle(p, lookupLabel(source.owner, collection.locales, "menu"));
+}
+
 function embedViews(p: LoadedRowsProps): Pick<UiCollectionViewProps, "views" | "active"> {
   const { query, views } = p.state;
-  const items = views.map(({ ref, title, isDefault }) => ({ ref, title, isDefault }));
-  if (!p.listTitle) return { views: items, ...(query.active ? { active: query.active } : {}) };
+  const fallback = defaultEmbedTitle(p);
+  const items = views.map(({ ref, title, isDefault }) => ({
+    ref,
+    title: embedViewTitle(p, title, isDefault),
+    isDefault,
+  }));
   const savedDefault = views.find((view) => view.isDefault && !p.initialSettings);
-  if (!savedDefault) {
-    items.unshift({ ref: p.item.ref.source, title: p.initialTitle ?? t("default-view"), isDefault: false });
+  if (p.listTitle && !savedDefault) {
+    items.unshift({ ref: p.item.ref.source, title: fallback, isDefault: false });
   }
-  return { views: items, active: query.active ?? savedDefault?.ref ?? p.item.ref.source };
+  const active = query.active ?? defaultEmbedRef(p, savedDefault?.ref);
+  return { views: items, ...(active ? { active } : {}) };
+}
+
+function defaultEmbedRef(p: LoadedRowsProps, ref: ObjectRef | undefined): ObjectRef | undefined {
+  if (p.listTitle) return ref ?? p.item.ref.source;
+  return p.data.systemView ? ref : undefined;
 }
 
 function embedViewProps(p: LoadedRowsProps): UiCollectionViewProps {
@@ -112,6 +142,7 @@ function embedViewProps(p: LoadedRowsProps): UiCollectionViewProps {
   };
   return {
     data: p.data,
+    ...(p.listTitle ? { hideViewDescription: true } : {}),
     ...embedViews(p),
     fields: p.data.fields ?? [],
     state: { search: query.search, offset: query.offset, limit, busy },
@@ -127,7 +158,6 @@ function LoadedRowsBody(p: LoadedRowsProps): ReactElement {
     <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
       <View
         {...props}
-        showSingleView={Boolean(p.listTitle)}
         viewActions={createAction}
         allowed={onAbout ? [...props.allowed, "about"] : props.allowed}
         onIntent={(event) => {
@@ -140,6 +170,7 @@ function LoadedRowsBody(p: LoadedRowsProps): ReactElement {
   return p.listTitle ? (
     <ListTitleRegion
       {...p.listTitle}
+      sourceOperation={p.data.operation}
       total={p.data.total}
       viewTitle={props.views.find(({ ref }) => ref.id === props.active?.id)?.title}
       renderBody={renderView}

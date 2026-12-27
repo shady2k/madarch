@@ -20,6 +20,7 @@ export interface BootHandle {
   readonly bindEvents: typeof bindEvents;
   readonly applyUpdate: (changed: readonly BrowserContribution[], removed?: SlotUpdate["removed"]) => void;
   readonly invalidateAccess: () => void;
+  readonly whenReady?: Promise<boolean>;
 }
 
 function mountConsent(
@@ -28,7 +29,7 @@ function mountConsent(
   access: ReturnType<typeof createVersionBus>,
 ): BootHandle {
   mountWorkspaceRoot(app, createElement(OAuthConsentRoot, { slots }));
-  return liveHandle(slots, access.bump);
+  return liveHandle(slots, access.bump, Promise.resolve(false));
 }
 
 function mountWorkspace(
@@ -37,7 +38,7 @@ function mountWorkspace(
   access: ReturnType<typeof createVersionBus>,
   rootComponentId: string,
   buildSha: string | undefined,
-): void {
+): Promise<boolean> | undefined {
   const workspace = createElement(WorkspaceApp, {
     slots,
     access,
@@ -46,9 +47,9 @@ function mountWorkspace(
   });
   if (!document.querySelector('meta[name="madarch-owner-session"]')) {
     mountWorkspaceRoot(app, workspace);
-    return;
+    return undefined;
   }
-  void fetch("/api/auth/local")
+  return fetch("/api/auth/local")
     .then(async (response) =>
       response.ok
         ? ((await response.json()) as { authenticated?: boolean; configured?: boolean; requiresSecret?: boolean })
@@ -56,9 +57,10 @@ function mountWorkspace(
     )
     .catch(() => null)
     .then((state) => {
+      const authenticated = state?.authenticated === true;
       mountWorkspaceRoot(
         app,
-        state?.authenticated
+        authenticated
           ? workspace
           : createElement(OwnerLoginRoot, {
               slots,
@@ -67,6 +69,7 @@ function mountWorkspace(
               ...(buildSha ? { buildSha } : {}),
             }),
       );
+      return authenticated;
     });
 }
 
@@ -101,18 +104,23 @@ export function boot(
       renderUnavailable(app, problem);
       return undefined;
     }
-    mountWorkspace(app, slots, access, rootComponentId, buildSha);
-    return liveHandle(slots, access.bump);
+    const whenReady = mountWorkspace(app, slots, access, rootComponentId, buildSha);
+    return liveHandle(slots, access.bump, whenReady);
   } catch (err: unknown) {
     renderUnavailable(app, err instanceof Error ? err.message : "Workspace boot failed");
     return undefined;
   }
 }
 
-function liveHandle(slots: ReturnType<typeof loadSlots>, invalidateAccess: () => void): BootHandle {
+function liveHandle(
+  slots: ReturnType<typeof loadSlots>,
+  invalidateAccess: () => void,
+  whenReady?: Promise<boolean>,
+): BootHandle {
   return {
     bindEvents,
     invalidateAccess,
+    ...(whenReady ? { whenReady } : {}),
     applyUpdate(changed, removed = []) {
       try {
         slots.update({ changed, removed });

@@ -1,0 +1,23 @@
+{
+  "name": "@madarch/plugin-ui-stage-list",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-stage-list",
+    "provides": [
+      {
+        "name": "ui.stage-list",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}
