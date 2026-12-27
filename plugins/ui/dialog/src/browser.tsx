@@ -13,6 +13,7 @@ const BASE_CONTENT_CLASS =
   "ui-dialog fixed left-1/2 top-1/2 wiki-modal-layer flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-[var(--surface-menu)] text-ink shadow-[var(--shadow-high)]";
 const CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(36rem,calc(100dvh-2rem))] w-[min(32rem,calc(100vw-2rem))]`;
 const WIDE_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(48rem,calc(100dvh-2rem))] w-[min(44rem,calc(100vw-2rem))]`;
+const FULL_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[calc(100dvh-2rem)] w-[min(92rem,calc(100vw-2rem))]`;
 const PICKER_CONTENT_CLASS = `${BASE_CONTENT_CLASS} sf-dialog`;
 const HEADER_CLASS =
   "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] py-4 pl-5 pr-3";
@@ -61,7 +62,13 @@ function DialogHeader({ context, props }: { readonly context: UiComponentContext
 export default function Dialog({ context, props }: UiReactComponentProps<UiDialogProps>): ReactElement | null {
   if (!props) return null;
   const contentClass = cn(
-    props.size === "picker" ? PICKER_CONTENT_CLASS : props.size === "wide" ? WIDE_CONTENT_CLASS : CONTENT_CLASS,
+    props.size === "picker"
+      ? PICKER_CONTENT_CLASS
+      : props.size === "full"
+        ? FULL_CONTENT_CLASS
+        : props.size === "wide"
+          ? WIDE_CONTENT_CLASS
+          : CONTENT_CLASS,
     props.className,
   );
   return (

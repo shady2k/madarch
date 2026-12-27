@@ -13,7 +13,7 @@ export default function ToastPlugin({ context }: UiReactComponentProps): ReactEl
   return (
     <div className="ui-toast-viewport" data-testid="ui-toast">
       <div className={toast ? "ui-toast" : undefined}>
-        <div>
+        <div className="min-w-0 flex-1">
           <div role="status">{toast?.variant !== "alert" && toast?.message}</div>
           <div role="alert">{toast?.variant === "alert" && toast.message}</div>
         </div>
@@ -21,6 +21,7 @@ export default function ToastPlugin({ context }: UiReactComponentProps): ReactEl
           <Button
             type="button"
             variant="outline"
+            className="shrink-0 whitespace-nowrap"
             onClick={() => {
               setToast(undefined);
             }}
