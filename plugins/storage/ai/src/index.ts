@@ -107,6 +107,12 @@ function createPgAiStore(svc: Storage): AiStore {
       if (res.outcome !== "committed") throw new Error("AI policy load failed");
       return res.value;
     },
+    async savePolicy(policy, signal) {
+      const res = await svc.transaction(signal, async (tx) => {
+        await tx.query(SQL.UPSERT_POLICY, policyParams(policy));
+      });
+      if (res.outcome !== "committed") throw new Error("AI policy save failed");
+    },
     reserve: (input, signal) => reservePg(svc, input, signal),
     async settle(input: AiSettleInput, signal): Promise<void> {
       const res = await svc.transaction(signal, async (tx) => {

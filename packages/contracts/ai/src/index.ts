@@ -164,6 +164,7 @@ export type AiReserveResult = { readonly outcome: "reserved" | "exceeded"; reado
 export type AiSettleInput = { readonly workspaceId: string; readonly reservationId: string; readonly usage: AiUsage };
 export interface AiStore {
   loadPolicy(ws: string, s: AbortSignal): Promise<AiPolicy | undefined>;
+  savePolicy(policy: AiPolicy, s: AbortSignal): Promise<void>;
   reserve(i: AiReserveInput, s: AbortSignal): Promise<AiReserveResult>;
   settle(i: AiSettleInput, s: AbortSignal): Promise<void>;
 }
