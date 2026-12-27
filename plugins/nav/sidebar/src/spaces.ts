@@ -106,6 +106,34 @@ function getSharedCounts(
   return pending;
 }
 
+const LIVE_DEBOUNCE_MS = 200;
+
+function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"], signal: AbortSignal): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) setTick((n) => n + 1);
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      if (typeof record(payload)?.revision === "string") schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal]);
+  return tick;
+}
+
 export function useSectionCounts(
   context: UiComponentContext,
   groups: readonly SpaceGroup[],
@@ -115,7 +143,8 @@ export function useSectionCounts(
     operations: UiComponentContext["operations"];
     counts: ReadonlyMap<string, number>;
   }>();
-  const { operations, invoke, signal } = context;
+  const { operations, invoke, signal, subscribeEvent } = context;
+  const liveTick = useLiveRefreshTick(subscribeEvent, signal);
 
   useEffect(() => {
     const collections = collectCountTargets(groups, operations, config);
@@ -127,7 +156,7 @@ export function useSectionCounts(
     return () => {
       active = false;
     };
-  }, [operations, invoke, groups, config, signal, context.route]);
+  }, [operations, invoke, groups, config, signal, context.route, liveTick]);
 
   return result?.operations === operations ? result.counts : new Map();
 }

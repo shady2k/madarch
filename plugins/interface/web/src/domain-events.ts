@@ -135,6 +135,42 @@ export function subscribeDomain(host: DomainHost, ops: Operations): DomainSubscr
   };
 }
 
+type FanoutListener = (event: Parameters<Parameters<PlatformEvents["subscribe"]>[1]>[0]) => Promise<void>;
+type FanoutChannel = { readonly listeners: Set<FanoutListener>; readonly off: () => void };
+const sharedChannels = new WeakMap<PlatformEvents, Map<string, FanoutChannel>>();
+
+function subscribeShared(
+  bus: PlatformEvents,
+  workspaceId: string,
+  topic: string,
+  listener: FanoutListener,
+): () => void {
+  let byKey = sharedChannels.get(bus);
+  if (!byKey) {
+    byKey = new Map();
+    sharedChannels.set(bus, byKey);
+  }
+  const channelKey = JSON.stringify([workspaceId, topic]);
+  let channel = byKey.get(channelKey);
+  if (!channel) {
+    const listeners = new Set<FanoutListener>();
+    const off = bus.subscribe({ id: `sse:${topic}`, workspaceId, topic, ephemeral: true }, async (event) => {
+      await Promise.allSettled([...listeners].map((fn) => fn(event)));
+    });
+    channel = { listeners, off };
+    byKey.set(channelKey, channel);
+  }
+  const active = channel;
+  active.listeners.add(listener);
+  return () => {
+    active.listeners.delete(listener);
+    if (active.listeners.size === 0 && byKey.get(channelKey) === active) {
+      byKey.delete(channelKey);
+      active.off();
+    }
+  };
+}
+
 function subscribeTopic(
   bus: PlatformEvents,
   ops: Operations,
@@ -161,7 +197,7 @@ function subscribeTopic(
           close,
         )
       : undefined;
-  const off = bus.subscribe({ id: crypto.randomUUID(), workspaceId, topic }, (event) => {
+  const off = subscribeShared(bus, workspaceId, topic, (event) => {
     if (event.version !== version || !allowed()) return Promise.resolve();
     checkEvent(event.payload);
     if (counts) return counts.refresh();

@@ -4,7 +4,7 @@ import { pageLocales, t } from "./messages.ts";
 export const pageObjectUi: UiToken = { name: "page.object", version: "1.0.0" };
 
 export function createPageObject() {
-  return uiPlugin(pageObjectUi, [
+  const view = uiPlugin(pageObjectUi, [
     {
       slot: "component",
       version: "1.0.0",
@@ -24,4 +24,19 @@ export function createPageObject() {
       },
     },
   ]);
+  const events = {
+    name: "events",
+    version: "1.0.0",
+    extensions: [
+      { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
+      {
+        slot: "event.subscription",
+        id: "graph.committed",
+        eventVersion: "1.0.0",
+        accessOperation: "graph.counts",
+        countProjection: "graph.counts.live",
+      },
+    ],
+  };
+  return { ...view, manifest: { ...view.manifest, optional: [events] } };
 }

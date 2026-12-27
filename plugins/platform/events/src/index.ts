@@ -9,8 +9,13 @@ import {
 import type { Plugin, ServiceConsumer } from "@madarch/plugin-api";
 
 const channel = "events" as const;
+const EPHEMERAL_PREFIX = "ephemeral:";
 const key = ({ workspaceId, id }: Pick<Subscription, "workspaceId" | "id">): string =>
   JSON.stringify([workspaceId, id]);
+const deliverySubscriptionId = ({ id, ephemeral }: Subscription): string =>
+  ephemeral && !id.startsWith(EPHEMERAL_PREFIX) ? `${EPHEMERAL_PREFIX}${id}` : id;
+const listenerId = (subscriptionId: string): string =>
+  subscriptionId.startsWith(EPHEMERAL_PREFIX) ? subscriptionId.slice(EPHEMERAL_PREFIX.length) : subscriptionId;
 type Listener = {
   binding: ServiceConsumer;
   subscription: Subscription;
@@ -46,7 +51,7 @@ function ownedDeliveries(listeners: Listeners, binding: ServiceConsumer, event: 
     const entry = [...group].find(active);
     if (!entry || entry.subscription.workspaceId !== event.workspaceId || entry.subscription.topic !== event.topic)
       return [];
-    return [{ channel, event, subscriptionId: entry.subscription.id }];
+    return [{ channel, event, subscriptionId: deliverySubscriptionId(entry.subscription) }];
   });
 }
 function checkSubscription({ id, workspaceId, topic }: Subscription, binding: ServiceConsumer) {
@@ -99,8 +104,12 @@ function forPlugin(
     async stage(transaction, event) {
       await broker.stage(transaction, ownedDeliveries(listeners, binding, event, validate));
     },
-    subscribe: ({ id, workspaceId, topic }, handler) =>
-      listen(listeners, { subscription: { id, workspaceId, topic }, handler, binding }),
+    subscribe: ({ id, workspaceId, topic, ephemeral }, handler) =>
+      listen(listeners, {
+        subscription: { id, workspaceId, topic, ...(ephemeral ? { ephemeral } : {}) },
+        handler,
+        binding,
+      }),
   };
 }
 function requirePlugin(): never {
@@ -118,7 +127,9 @@ function deliveryHandler(
       eventRegistry().find((item) => item.topic === event.topic),
     );
     validate(contract, event);
-    const group = listeners.get(key({ workspaceId: event.workspaceId, id: subscriptionId }));
+    const isEphemeral = subscriptionId.startsWith(EPHEMERAL_PREFIX);
+    const id = listenerId(subscriptionId);
+    const group = listeners.get(key({ workspaceId: event.workspaceId, id }));
     const entry = group && [...group].find(active);
     if (
       entry?.subscription.topic !== event.topic ||
@@ -126,8 +137,10 @@ function deliveryHandler(
         (ext) =>
           ext.slot === "event.subscription" && ext.id === event.topic && ext.eventVersion === contract.eventVersion,
       )
-    )
+    ) {
+      if (isEphemeral) return;
       throw new Error("Event subscription not available");
+    }
     const live = AbortSignal.any([entry.binding.signal, signal]);
     live.throwIfAborted();
     await entry.handler(event, live);

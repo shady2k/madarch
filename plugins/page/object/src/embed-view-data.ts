@@ -190,6 +190,8 @@ function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
   return { ...res, busy, limit };
 }
 
+const LIVE_DEBOUNCE_MS = 200;
+
 export function useEmbedData(p: EmbedDataArgs) {
   const target = p.context.activeTarget;
   const viewKey = target?.kind === "object" ? target.view : undefined;
@@ -202,5 +204,27 @@ export function useEmbedData(p: EmbedDataArgs) {
   const reload = useCallback(() => {
     setQuery((prev) => ({ ...prev, tick: prev.tick + 1 }));
   }, []);
+  const { subscribeEvent, signal } = p.context;
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) reload();
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      if (typeof record(payload)?.revision === "string") schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal, reload]);
   return { query, patch, reload, rememberPosition, ...rows };
 }

@@ -8,6 +8,15 @@ export const outboxSchema = `CREATE TABLE IF NOT EXISTS madarch_outbox (
 );
 CREATE INDEX IF NOT EXISTS madarch_outbox_pending ON madarch_outbox (pending_id) WHERE payload IS NOT NULL`;
 
+export const outboxDeliveredMigration = `ALTER TABLE madarch_outbox ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+CREATE INDEX IF NOT EXISTS madarch_outbox_delivered ON madarch_outbox (delivered_at) WHERE payload IS NULL AND delivered_at IS NOT NULL`;
+
+export const OUTBOX_PRUNE_SQL = `DELETE FROM madarch_outbox WHERE key IN (
+  SELECT key FROM madarch_outbox
+  WHERE payload IS NULL AND delivered_at IS NOT NULL AND delivered_at < now() - interval '1 day'
+  LIMIT 1000
+)`;
+
 export function createOutbox(
   pool: Pool,
   resolve: (handle: symbol) => StorageTransaction,
@@ -39,9 +48,10 @@ export function createOutbox(
           return payload;
         }),
       );
-      await tx.query("UPDATE madarch_outbox SET payload = NULL WHERE key = ANY($1::text[])", [
+      await tx.query("UPDATE madarch_outbox SET payload = NULL, delivered_at = now() WHERE key = ANY($1::text[])", [
         rows.map(({ key }) => key),
       ]);
+      await tx.query(OUTBOX_PRUNE_SQL);
       return rows.length;
     },
   };

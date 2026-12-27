@@ -189,3 +189,49 @@ void test("a blocked automation worker does not delay events in another workspac
     await kernel.stop();
   }
 });
+
+void test(
+  "outbox stamps delivered_at, prunes stale delivered rows and keeps recent keys for dedup",
+  { timeout: 15000 },
+  async () => {
+    const staleKey = `stale:${crypto.randomUUID()}`;
+    const delivery = fixture();
+    const recentKey = JSON.stringify([
+      delivery.event.workspaceId,
+      delivery.event.id,
+      delivery.subscriptionId,
+      delivery.channel,
+    ]);
+    const kernel = kernelFor(false);
+    await kernel.start();
+    try {
+      await kernel.use(storage, async (store) => {
+        await store.outbox.initialize();
+        await seedOutboxRows(store, staleKey, recentKey, delivery);
+        const relayed = await store.transaction(NO_ABORT(), (_tx, handle) =>
+          store.outbox.relay(handle, () => Promise.resolve()),
+        );
+        assert.equal(relayed.outcome, "committed");
+        const check = await store.transaction(NO_ABORT(), async (tx) => ({
+          stale: (await tx.query("SELECT 1 FROM madarch_outbox WHERE key = $1", [staleKey])).rows.length,
+          recent: (await tx.query("SELECT payload, delivered_at FROM madarch_outbox WHERE key = $1", [recentKey]))
+            .rows[0],
+        }));
+        assert.equal(check.outcome, "committed");
+        assert.equal(check.value.stale, 0);
+        assert.ok(check.value.recent && check.value.recent.payload === null && check.value.recent.delivered_at);
+      });
+    } finally {
+      await kernel.stop();
+    }
+  },
+);
+
+async function seedOutboxRows(store: Storage, staleKey: string, recentKey: string, delivery: Delivery) {
+  await store.transaction(NO_ABORT(), async (tx, handle) => {
+    await tx.query("INSERT INTO madarch_outbox (key, payload, delivered_at) VALUES ($1, NULL, now() - interval '2 days')", [
+      staleKey,
+    ]);
+    await store.outbox.stage(handle, [{ key: recentKey, payload: JSON.stringify(delivery) }]);
+  });
+}
