@@ -132,7 +132,7 @@ const EMPTY_STATE_CLASS =
 function EmptyIcon({ context }: { readonly context: UiComponentContext }): ReactElement | null {
   if (!context.hasReactComponent?.("ui.icon")) return null;
   const Icon = context.component<UiIconProps>("ui.icon");
-  return <Icon name="file-text" size={32} className="mb-1 text-muted" />;
+  return <Icon name="document-lines" size={36} className="mb-1 stroke-[1.5] text-muted" />;
 }
 
 function MessageEmpty({
