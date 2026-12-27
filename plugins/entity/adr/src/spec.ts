@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { countActiveRelations } from "@madarch/entity-runtime";
+import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import { assertAllowedKeys, checkEntityId, optEnum, optString, reqString, type JsonRecord } from "./validators.ts";
@@ -90,13 +90,15 @@ const BODY_FIELDS = Object.freeze([
   Object.freeze({ field: "body", format: "markdown" }),
 ]);
 export const ADR_TYPE_RULE = Object.freeze({
+  dag: { root: true, dependencies: [] } as const,
   pluginId: "system.entity.adr",
   entityType: "adr",
   kind: "doc.adr",
   title: t("title"),
   owner: "adr",
   prefix: "adr",
-  createIdPrefix: "adr-",
+  createIdPrefix: "ADR",
+  idPrefix: "ADR",
   key: Object.freeze(["identifier"]),
   fields: FIELDS,
   statuses: ADR_STATUSES,
@@ -150,20 +152,18 @@ function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
   if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
   return input.tag === undefined || adr.tags.includes(input.tag);
 }
-export type AdrListItem = Omit<AdrEntity, "context" | "decision" | "consequences"> & {
-  readonly shortId: string;
-  readonly summary: string;
-  readonly createdBy: string;
+export type AdrListItem = Omit<AdrEntity, "context" | "decision" | "consequences" | "summary" | "createdBy"> & {
+  readonly shortId: string | null;
+  readonly summary: string | null;
+  readonly createdBy: string | null;
 };
 const ADR_LIST_OMIT = new Set(["context", "decision", "consequences"]);
+const ADR_READ_VIEW = { idPrefix: ADR_TYPE_RULE.createIdPrefix, summaryField: "summary" } as const;
 function toAdrListItem(adr: AdrEntity): AdrListItem {
-  const rest = Object.fromEntries(Object.entries(adr).filter(([k]) => !ADR_LIST_OMIT.has(k)));
-  return Object.freeze({
-    ...(rest as Omit<AdrEntity, "context" | "decision" | "consequences">),
-    shortId: adr.identifier ?? adr.id,
-    summary: adr.summary ?? "",
-    createdBy: adr.createdBy ?? adr.updatedBy,
-  });
+  const view = readView(ADR_READ_VIEW, { ...adr });
+  return Object.freeze(
+    Object.fromEntries(Object.entries(view).filter(([k]) => !ADR_LIST_OMIT.has(k))) as unknown as AdrListItem,
+  );
 }
 export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
   const matched = [...snapshot.entities.values()]

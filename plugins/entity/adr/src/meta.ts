@@ -76,7 +76,7 @@ export function patchMeta(ex: EntityBase, patch: JsonRecord, actor: string, now:
     tags: optStringArray(patch, "tags") ?? ex.tags,
     version: ex.version + 1,
     createdAt: ex.createdAt,
-    createdBy: ex.createdBy ?? ex.updatedBy,
+    ...(ex.createdBy !== undefined ? { createdBy: ex.createdBy } : {}),
     updatedAt: now,
     updatedBy: actor,
   };

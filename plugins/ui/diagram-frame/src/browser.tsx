@@ -103,10 +103,9 @@ function ZoomToolbar({
 }): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
-  const readout = state.mode === "fit" ? t("fit") : `${String(percent)}%`;
   return (
     <div className="dg-zoom-bar flex items-center gap-1">
-      <output className="tabular-nums">{readout}</output>
+      {state.mode === "actual" ? <output className="tabular-nums">{`${String(percent)}%`}</output> : null}
       {stepButtons(state, boxRef).map(({ label, text, resolve, disabled, pressed }) => (
         <Button
           key={label}
