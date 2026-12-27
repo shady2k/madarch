@@ -11,6 +11,7 @@ import { createCatalog } from "../plugins/page/catalog/src/index.ts";
 import { createPageObject } from "../plugins/page/object/src/index.ts";
 import { useEmbedData } from "../plugins/page/object/src/embed-view-data.ts";
 import { subscribeDomain } from "../plugins/interface/web/src/domain-events.ts";
+import { createSseResponse } from "../plugins/interface/web/src/ui-sse.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import type { PlatformEvents, Subscription } from "../packages/contracts/queue/src/index.ts";
 
@@ -236,26 +237,69 @@ function createE2eUiContext(
   };
 }
 
+function parseSseFrames(chunk: string): Array<{ event: string; data: unknown }> {
+  const frames: Array<{ event: string; data: unknown }> = [];
+  for (const block of chunk.split("\n\n")) {
+    let event = "message";
+    let data = "";
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data += line.slice(5).trim();
+    }
+    if (data) frames.push({ event, data: JSON.parse(data) as unknown });
+  }
+  return frames;
+}
+
+function dispatchSseBlock(
+  block: string,
+  sseListeners: Map<string, Set<(payload: unknown) => void>>,
+): void {
+  for (const frame of parseSseFrames(block)) {
+    if (frame.event !== "domain-event" || !frame.data || typeof frame.data !== "object") continue;
+    const d = frame.data as { topic?: string; payload?: unknown };
+    if (typeof d.topic !== "string") continue;
+    for (const fn of sseListeners.get(d.topic) ?? []) fn(d.payload);
+  }
+}
+
+async function startSsePump(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  sseListeners: Map<string, Set<(payload: unknown) => void>>,
+): Promise<void> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    const idx = buffer.lastIndexOf("\n\n");
+    if (idx === -1) continue;
+    dispatchSseBlock(buffer.slice(0, idx + 2), sseListeners);
+    buffer = buffer.slice(idx + 2);
+  }
+}
+
 function createE2eDomainFixture() {
   const bus = createE2eBus();
   const state = { rev: "1", count: 2, rowsCalls: 0 };
   const domain = createE2eDomainHandle(bus, () => state);
   const sseListeners = new Map<string, Set<(payload: unknown) => void>>();
-  const stopDomain = domain(
-    (frame) => {
-      for (const fn of sseListeners.get(frame.topic) ?? []) fn(frame.payload);
-    },
-    () => {},
+  const reqController = new AbortController();
+  const response = createSseResponse(
+    new Request("http://localhost/api/ui/events", { signal: reqController.signal }),
+    { subscribe: () => () => {}, readyEvent: () => ({ changed: [], removed: [], revision: 0 }) },
+    {},
+    false,
+    domain,
   );
+  const reader = response.body?.getReader();
+  assert.ok(reader, "expected SSE response body stream");
+  const pump = startSsePump(reader, sseListeners);
   const ac = new AbortController();
-  const context = createE2eUiContext(
-    sseListeners,
-    ac.signal,
-    () => state.count,
-    () => {
-      state.rowsCalls++;
-    },
-  );
+  const context = createE2eUiContext(sseListeners, ac.signal, () => state.count, () => {
+    state.rowsCalls++;
+  });
   return {
     bus,
     context,
@@ -264,14 +308,15 @@ function createE2eDomainFixture() {
       state.rev = nextRev;
       state.count = nextCount;
     },
-    stop: () => {
-      stopDomain();
+    stop: async () => {
+      reqController.abort();
       ac.abort();
+      await pump.catch(() => {});
     },
   };
 }
 
-void test("sidebar counts and object list refresh end-to-end through subscribeDomain fanout", async () => {
+void test("sidebar counts and object list refresh end-to-end through /api/ui/events SSE on fill.changed", async () => {
   const fx = createE2eDomainFixture();
   const config = readSidebarConfig([]);
   const observed: { count: number | undefined; total: number | undefined } = {
@@ -294,13 +339,13 @@ void test("sidebar counts and object list refresh end-to-end through subscribeDo
   try {
     await act(async () => {
       root.render(<Probe />);
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 40));
     });
     assert.deepEqual([observed.count, observed.total, fx.rowsCalls()], [2, 2, 1]);
     fx.bump("2", 9);
     await act(async () => {
-      await fx.bus.emit({ id: "gc-2", topic: "graph.committed", version: "1.0.0", workspaceId: "ws-1", payload: {} });
-      await new Promise((r) => setTimeout(r, 300));
+      await fx.bus.emit({ id: "fc-1", topic: "fill.changed", version: "1.0.0", workspaceId: "ws-1", payload: {} });
+      await new Promise((r) => setTimeout(r, 320));
     });
     assert.deepEqual([observed.count, observed.total, fx.rowsCalls()], [9, 9, 2]);
   } finally {
@@ -308,6 +353,6 @@ void test("sidebar counts and object list refresh end-to-end through subscribeDo
       root.unmount();
     });
     container.remove();
-    fx.stop();
+    await fx.stop();
   }
 });

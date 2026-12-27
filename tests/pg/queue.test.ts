@@ -323,14 +323,16 @@ async function queryBurstCounts(store: Storage, ws: string) {
 }
 
 void test(
-  "ephemeral deliveries coalesce in madarch_outbox and madarch_pgboss.job under burst",
+  "ephemeral deliveries coalesce while pending, delete on relay, and never drop a follow-up in the same second",
   { timeout: 20000 },
   async () => {
     const ws = `burst-${crypto.randomUUID()}`;
+    const received: string[] = [];
     const kernel = kernelFor(true, (events) => {
-      events.subscribe({ id: "sse:change", workspaceId: ws, topic: "change", ephemeral: true }, () =>
-        Promise.resolve(),
-      );
+      events.subscribe({ id: "sse:change", workspaceId: ws, topic: "change", ephemeral: true }, (event) => {
+        received.push(event.id);
+        return Promise.resolve();
+      });
     });
     await kernel.start();
     try {
@@ -340,16 +342,34 @@ void test(
         event: { id: `burst-${String(i)}`, topic: "change", workspaceId: ws, payload: null },
       }));
       await kernel.use(queue, (broker) => broker.enqueue(deliveries, NO_ABORT()));
-      await Bun.sleep(1500);
+      // Wait for relay + consumer to deliver the first coalesced batch
+      await waitUntil(() => received.length >= 1, 5000);
+      // Immediately enqueue a final event in the same wall-clock second
+      const finalEvent: Delivery = {
+        channel: "events",
+        subscriptionId: "ephemeral:sse:change",
+        event: { id: "burst-final", topic: "change", workspaceId: ws, payload: null },
+      };
+      await kernel.use(queue, (broker) => broker.enqueue([finalEvent], NO_ABORT()));
+      await waitUntil(() => received.includes("burst-final"), 5000);
       const counts = await kernel.use(storage, (store) => queryBurstCounts(store, ws));
-      assert.ok(counts.outbox <= 2, `expected <= 2 outbox rows, got ${String(counts.outbox)}`);
-      assert.ok(counts.jobs <= 2, `expected <= 2 pg-boss jobs, got ${String(counts.jobs)}`);
+      assert.equal(counts.outbox, 0, `expected 0 remaining ephemeral outbox rows, got ${String(counts.outbox)}`);
+      assert.ok(counts.jobs <= 4, `expected <= 4 pg-boss jobs, got ${String(counts.jobs)}`);
       assert.equal(counts.failed, 0, "expected 0 failed pg-boss jobs");
+      assert.ok(received.includes("burst-final"), `expected final event delivered, got ${JSON.stringify(received)}`);
     } finally {
       await kernel.stop();
     }
   },
 );
+
+async function waitUntil(predicate: () => boolean, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error(`Timed out after ${String(timeoutMs)}ms`);
+    await Bun.sleep(50);
+  }
+}
 
 async function queryJobState(store: Storage, subscriptionId: string) {
   const res = await store.transaction(

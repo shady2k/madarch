@@ -6,7 +6,13 @@ import {
   fillProgressIndexes,
   fillReceiptIndex,
 } from "./event-log.ts";
-import { createOutbox, outboxDeliveredMigration, outboxSchema, runActive } from "./outbox.ts";
+import {
+  createOutbox,
+  outboxCoalesceMigration,
+  outboxDeliveredMigration,
+  outboxSchema,
+  runActive,
+} from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
 import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
 import type { EventLogEntry } from "@madarch/contract-event-log";
@@ -170,6 +176,7 @@ export function createStorage(pool: Pool, connectionString: string, hooks?: Stor
     outbox: createOutbox(pool, resolve, async () => {
       await mig("storage.outbox.1", outboxSchema)();
       await mig("storage.outbox.2", outboxDeliveredMigration)();
+      await mig("storage.outbox.3", outboxCoalesceMigration)();
     }),
     eventLog: createEventLog(
       { transaction: txRun },

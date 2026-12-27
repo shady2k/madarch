@@ -9,6 +9,7 @@ export interface StorageTransaction {
 export interface OutboxEntry {
   readonly key: string;
   readonly payload: string;
+  readonly coalesce?: boolean;
 }
 interface EventLogQuery {
   readonly id?: string | undefined;

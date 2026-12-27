@@ -1,7 +1,6 @@
 import type { Delivery } from "@madarch/contract-queue";
 
 const EPHEMERAL_PREFIX = "ephemeral:";
-const EPHEMERAL_BUCKET_MS = 1000;
 
 export const isEphemeralDelivery = ({ channel, subscriptionId }: Delivery): boolean =>
   channel === "events" && subscriptionId.startsWith(EPHEMERAL_PREFIX);
@@ -12,14 +11,7 @@ export const ephemeralCoalesceKey = ({ event, channel, subscriptionId }: Deliver
 export const deliveryKey = (delivery: Delivery): string => {
   const { event, channel, subscriptionId } = delivery;
   if (isEphemeralDelivery(delivery)) {
-    const bucket = Math.floor(Date.now() / EPHEMERAL_BUCKET_MS);
-    return JSON.stringify([
-      event.workspaceId,
-      `${EPHEMERAL_PREFIX}${String(bucket)}`,
-      subscriptionId,
-      event.topic,
-      channel,
-    ]);
+    return JSON.stringify([event.workspaceId, EPHEMERAL_PREFIX, subscriptionId, event.topic, channel]);
   }
   return JSON.stringify([event.workspaceId, event.id, subscriptionId, channel]);
 };

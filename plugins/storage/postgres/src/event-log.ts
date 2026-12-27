@@ -233,12 +233,14 @@ export const createEventLog = (
 ): EventLog => ({
   initialize,
   async append(handle, es, sig) {
-    if (!es.length) return;
     if (handle !== undefined) {
-      await resolve(handle).query(INS, batch(es));
+      const tx = resolve(handle);
+      if (!es.length) return;
+      await tx.query(INS, batch(es));
       if (notify) await notify(handle, es);
       return;
     }
+    if (!es.length) return;
     const r = await svc.transaction(sig ?? new AbortController().signal, async (t, h) => {
       await t.query(INS, batch(es));
       if (notify) await notify(h, es);
