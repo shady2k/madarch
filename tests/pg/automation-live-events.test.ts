@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { automationStore, type AutomationRun } from "../../packages/contracts/automation/src/index.ts";
 import { platformEvents, queue, type PlatformEvent } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { eventLog, eventLogAppended } from "../../packages/contracts/event-log/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import { createEvents } from "../../plugins/platform/events/src/index.ts";
@@ -45,7 +46,7 @@ function fixture(workspaceId: string, seen: PlatformEvent[]) {
     grants: {
       ...PG_GRANTS,
       "pg-boss": { read: [storage], provide: [queue] },
-      events: { read: [queue], provide: [platformEvents] },
+      events: { read: [queue, eventLog], provide: [{ ...platformEvents, extensions: [eventLogAppended] }] },
       "automation-storage-postgres": { read: [storage, platformEvents], provide: store.manifest.provides },
       listener: { read: [subscription] },
     },

@@ -1,0 +1,21 @@
+{
+  "description": "Working practice for the team or agents, optionally enforced by rules and checks",
+  "field-identifier": "Identifier",
+  "field-scope": "Scope",
+  "field-status": "Status",
+  "field-summary": "Summary",
+  "field-title": "Title",
+  "menu": "Practices",
+  "rel-dependsOn:forward": "Depends on",
+  "rel-dependsOn:inverse": "Depended on by",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-enforcedBy:forward": "Enforced by",
+  "rel-enforcedBy:inverse": "Enforces",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Refined by",
+  "rel-uses:forward": "Uses",
+  "rel-uses:inverse": "Used by",
+  "space": "Entities",
+  "title": "Practice"
+}

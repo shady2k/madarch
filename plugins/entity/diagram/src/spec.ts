@@ -27,6 +27,7 @@ export interface DiagramListInput {
 }
 const FIELDS = ["title", "summary", "body", "tags", "format", "content", "description"] as const;
 export const DIAGRAM_TYPE_RULE = Object.freeze({
+  dag: { root: true, dependencies: [] } as const,
   pluginId: "system.entity.diagram",
   entityType: "diagram",
   kind: "doc.diagram",

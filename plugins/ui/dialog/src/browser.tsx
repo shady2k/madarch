@@ -16,7 +16,8 @@ const WIDE_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(48rem,calc(100dvh-2
 const PICKER_CONTENT_CLASS = `${BASE_CONTENT_CLASS} sf-dialog`;
 const HEADER_CLASS =
   "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] py-4 pl-5 pr-3";
-const BODY_CLASS = "grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary";
+const BODY_CLASS =
+  "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary";
 
 function rootProps(props: UiDialogProps) {
   return {
@@ -67,14 +68,17 @@ export default function Dialog({ context, props }: UiReactComponentProps<UiDialo
     <Modal.Root {...rootProps(props)}>
       {props.trigger ? <Modal.Trigger asChild>{props.trigger}</Modal.Trigger> : null}
       <Modal.Portal>
-        <Modal.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
+        <Modal.Overlay
+          className={cn("fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75", props.overlayClassName)}
+        />
         <Modal.Content
           {...(props.onCloseAutoFocus ? { onCloseAutoFocus: props.onCloseAutoFocus } : {})}
           aria-describedby={undefined}
           className={contentClass}
         >
-          <DialogHeader context={context} props={props} />
+          {props.hideHeader ? null : <DialogHeader context={context} props={props} />}
           <div data-slot="dialog-body" className={BODY_CLASS}>
+            {props.hideHeader ? <Modal.Title className="sr-only">{props.title}</Modal.Title> : null}
             {props.children as ReactNode}
           </div>
         </Modal.Content>
