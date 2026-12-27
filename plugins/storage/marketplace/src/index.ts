@@ -45,13 +45,27 @@ function readSources(file: string | undefined): readonly MarketplaceSourceRecord
   );
 }
 
+function readPackageLocales(pkgDir: string): Readonly<Record<string, unknown>> | undefined {
+  const localesDir = path.join(pkgDir, "locales");
+  if (!fs.existsSync(localesDir)) return undefined;
+  const entries = fs
+    .readdirSync(localesDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((entry) => [entry.name.slice(0, -5), readJson(path.join(localesDir, entry.name))] as const);
+  return entries.length ? Object.freeze(Object.fromEntries(entries)) : undefined;
+}
+
 function readPackages(pluginsRoot: string): readonly MarketplacePackage[] {
   const out: MarketplacePackage[] = [];
   for (const category of listDirs(pluginsRoot)) {
     const catDir = path.join(pluginsRoot, category);
     for (const dirName of listDirs(catDir)) {
-      const pkgFile = path.join(catDir, dirName, "package.json");
-      if (fs.existsSync(pkgFile)) out.push(Object.freeze({ category, dirName, manifest: readJson(pkgFile) }));
+      const pkgDir = path.join(catDir, dirName);
+      const pkgFile = path.join(pkgDir, "package.json");
+      if (!fs.existsSync(pkgFile)) continue;
+      const locales = readPackageLocales(pkgDir);
+      out.push(Object.freeze({ category, dirName, manifest: readJson(pkgFile), ...(locales ? { locales } : {}) }));
     }
   }
   return Object.freeze(out);

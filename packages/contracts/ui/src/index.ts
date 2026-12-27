@@ -1,3 +1,4 @@
+export { graphCountTopic, graphCountUpdates, graphCountVersion } from "./graph-events.ts";
 export type { UiInspection, UiInspectorProps } from "./inspection.ts";
 export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {
@@ -24,7 +25,7 @@ export type {
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
 export { searchCommands } from "./search-commands.ts";
-export { showToast, subscribeToToasts, type UiToast } from "./toast.ts";
+export { dismissToast, showToast, subscribeToToastDismiss, subscribeToToasts, type UiToast } from "./toast.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
 import type { ExtensionDeclaration, Plugin } from "@madarch/plugin-api";
 
@@ -124,6 +125,22 @@ export type {
   UiSheetSide,
 } from "./components.ts";
 
+export type {
+  UiCollectionProjectionField,
+  UiCollectionProjectionItem,
+  UiCollectionProjectionProps,
+  UiReadingHistoryItem,
+  UiReadingPageProps,
+  UiReadingRecord,
+  UiReadingRouteItem,
+  UiReadingRouteProps,
+  UiReadingTocItem,
+  UiReadingWorkspaceLabels,
+  UiReadingWorkspacePage,
+  UiReadingWorkspaceProps,
+  UiReadingWorkspaceTab,
+} from "./reading-components.ts";
+
 export type { UiDropdownMenuItem, UiDropdownMenuProps, UiTooltipProps } from "./overlay-components.ts";
 export type { UiConfirmationPanelProps, UiOfflineActionProps, UiPageLoadingProps } from "./feedback-components.ts";
 export type {
@@ -191,6 +208,21 @@ export function uiExtensions(module: UiModule | readonly UiModule[]): readonly E
   );
 }
 
+export function withUiNodeProps(
+  item: UiModule,
+  componentId: string,
+  props: NonNullable<UiComponentNode["props"]>,
+  page?: PageOverrides,
+): UiModule {
+  if (item.slot !== "page" || !item.page.nodes.some((node) => node.componentId === componentId)) return item;
+  const nodes = item.page.nodes.map((node) =>
+    node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
+  );
+  const definition = { ...item.page, nodes };
+  const updated = page ? overridePage(definition, page) : definition;
+  return { ...item, pageId: page?.id ?? item.pageId, page: updated };
+}
+
 export function uiPlugin(
   token: UiToken,
   module: UiModule | readonly UiModule[],
@@ -205,15 +237,7 @@ export function uiPlugin(
       const modules: readonly UiModule[] = Array.isArray(module) ? module : [module];
       return uiPlugin(
         token,
-        modules.map((item) => {
-          if (item.slot !== "page" || !item.page.nodes.some((node) => node.componentId === componentId)) return item;
-          const nodes = item.page.nodes.map((node) =>
-            node.componentId === componentId ? { ...node, props: { ...node.props, ...props } } : node,
-          );
-          const definition = { ...item.page, nodes };
-          const updated = page ? overridePage(definition, page) : definition;
-          return { ...item, pageId: page?.id ?? item.pageId, page: updated };
-        }),
+        modules.map((item) => withUiNodeProps(item, componentId, props, page)),
         version,
       );
     },
@@ -269,6 +293,28 @@ export type {
   UiServerFolderPickerListing,
   UiServerFolderPickerProps,
 } from "./server-folder-picker.ts";
+export type {
+  UiCollectionPageProps,
+  UiEntityPageProps,
+  UiEntityWorkspaceProps,
+  UiSchemaViewProps,
+  UiTemplateTitleStyle,
+  UiTypeCatalogProps,
+  UiTypeDefinitionProps,
+} from "./page-templates.ts";
+export type {
+  UiCollectionActionItem,
+  UiCollectionActionsProps,
+  UiCollectionEntryProps,
+  UiCollectionMessageKind,
+  UiCollectionMessageProps,
+  UiCollectionToolsProps,
+  UiEntityRowProps,
+  UiRecordPickerItem,
+  UiRecordPickerPage,
+  UiRecordPickerProps,
+  UiRecordPickerView,
+} from "./collection-primitives.ts";
 export type {
   UiCollectionRowControls,
   UiCollectionViewProps,
@@ -330,3 +376,27 @@ export {
   type UiRoleSet,
   type UiRoleSource,
 } from "./roles.ts";
+
+export type {
+  UiAutomationWorkspaceProps,
+  UiAutomationWorkspaceTab,
+  UiDetailInspectorItem,
+  UiDetailInspectorProps,
+  UiEventFeedProps,
+  UiProgressBreakdownProps,
+  UiProgressLink,
+  UiProgressMetric,
+  UiProgressSegment,
+  UiProgressSummaryProps,
+  UiProgressValue,
+  UiRecordInspectorProps,
+  UiStageItem,
+  UiStageItemProps,
+  UiStageListProps,
+  UiWorkCollectionProps,
+  UiWorkViewProps,
+  UiWorkspaceSettingsProps,
+  UiWorkspaceSettingsSection,
+} from "./workspace-components.ts";
+
+export type { TraceSpan, TraceTreeProps } from "./trace-tree.ts";
