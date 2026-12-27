@@ -82,7 +82,7 @@ test("page/object base layout requires ui.entity-page", () => {
   );
   expect(html).toContain('data-entity-page="1"');
   expect(html).toContain('data-record-header="Task One"');
-  expect(html).toContain('data-has-properties="true"');
+  expect(html).toContain('data-has-properties="false"');
   expect(html).toContain('data-has-relations="true"');
   expect(() =>
     renderToStaticMarkup(

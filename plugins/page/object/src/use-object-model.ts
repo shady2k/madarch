@@ -103,7 +103,6 @@ export function useTitleSync(
   error: string | null,
 ) {
   const tabKey = context.activeTab?.key ?? (ref ? targetKey({ kind: "object", ref }) : undefined);
-  const unavailableLabel = error ? t("unavailable") : undefined;
   useEffect(() => {
     if (!tabKey) return;
     const label = error ? t("unavailable") : title;
