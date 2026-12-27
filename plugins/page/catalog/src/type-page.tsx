@@ -139,7 +139,7 @@ function RelationBadgesList({
 }
 
 const RELATION_COL_CLASS =
-  "flex min-w-0 flex-col gap-0.5 px-2 py-1 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
+  "flex min-w-0 flex-col gap-0.5 px-2 py-0.5 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
 const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-1.5 text-body text-ink min-[741px]:gap-2";
 const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-0.5 min-[741px]:gap-1";
 

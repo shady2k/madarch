@@ -191,7 +191,7 @@ function FieldsMobileCard({
   const copy = fieldText(row, config.copyField);
   const purpose = purposeField ? fieldText(row, purposeField) : undefined;
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 px-2.5 py-1.5 md:gap-1.5 md:px-3 md:py-2">
+    <li className="flex min-w-0 flex-col gap-0 px-2.5 py-1 leading-tight md:gap-1.5 md:px-3 md:py-2 md:leading-normal">
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <Heading label={label} {...(key ? { name: key } : {})} {...(copy ? { copyValue: copy } : {})} />
@@ -202,7 +202,7 @@ function FieldsMobileCard({
         {rulesCol ? <span className="shrink-0 text-meta text-muted">{rulesCol}:</span> : null}
         <RuleBadges context={context} value={row[rulesField]} />
       </div>
-      {purpose ? <p className="m-0 break-words text-meta text-secondary">{purpose}</p> : null}
+      {purpose ? <p className="m-0 break-words text-meta leading-tight text-secondary">{purpose}</p> : null}
     </li>
   );
 }
