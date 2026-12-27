@@ -5,6 +5,7 @@ import type { CatalogRelation } from "./presentation.ts";
 export interface CatalogDependencyEndpoint {
   readonly id: string;
   readonly label: string;
+  readonly direction?: "forward" | "inverse";
   readonly from: readonly string[];
   readonly to: readonly string[];
 }
@@ -14,7 +15,13 @@ export interface DependencyGraphPage {
   readonly edgeCount: number;
   readonly layers: number;
 }
-type Edge = { readonly from: string; readonly to: string; readonly label: string };
+type Edge = {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  readonly label: string;
+  readonly direction: "forward" | "inverse";
+};
 const PAGE_NODES = 16;
 const PAGE_EDGES = 36;
 const MAX_LABEL = 48;
@@ -40,11 +47,20 @@ export function parseEndpoints(
   relations: readonly CatalogRelation[],
 ): readonly CatalogDependencyEndpoint[] {
   const raw = record(record(schema.relations)?.endpoints) ?? {};
-  const labels = new Map(relations.map((r) => [r.id, r.label]));
+  const byId = new Map<string, CatalogRelation>();
+  for (const rel of relations) {
+    const existing = byId.get(rel.id);
+    if (!existing || (existing.direction === "inverse" && rel.direction === "forward")) {
+      byId.set(rel.id, rel);
+    }
+  }
   return Object.entries(raw).flatMap(([id, pair]) => {
     if (!Array.isArray(pair)) return [];
     const [from, to] = [listOf(pair[0]), listOf(pair[1])];
-    return from.length && to.length ? [{ id, label: labels.get(id) ?? id, from, to }] : [];
+    const rel = byId.get(id);
+    return from.length && to.length
+      ? [{ id, label: rel?.label ?? id, direction: rel?.direction ?? "forward", from, to }]
+      : [];
   });
 }
 
@@ -52,16 +68,22 @@ const edgesOf = (ep: CatalogDependencyEndpoint, known: ReadonlyMap<string, Catal
   ep.from
     .filter((from) => known.has(from))
     .flatMap((from) =>
-      ep.to.filter((to) => to !== from && known.has(to)).map((to) => ({ from, to, label: ep.label })),
+      ep.to
+        .filter((to) => to !== from && known.has(to))
+        .map((to) => ({ id: ep.id, from, to, label: ep.label, direction: ep.direction ?? "forward" })),
     );
 
 function collectEdges(all: readonly CatalogEntry[], known: ReadonlyMap<string, CatalogEntry>): Edge[] {
   const seen = new Map<string, Edge>();
   for (const e of all.flatMap((entry) => (entry.endpoints ?? []).flatMap((ep) => edgesOf(ep, known)))) {
-    seen.set(`${e.from}\0${e.to}\0${e.label}`, e);
+    const key = `${e.from}\0${e.to}\0${e.id}`;
+    const existing = seen.get(key);
+    if (!existing || (existing.direction === "inverse" && e.direction === "forward")) {
+      seen.set(key, e);
+    }
   }
   return [...seen.values()].sort(
-    (a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.label.localeCompare(b.label),
+    (a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.id.localeCompare(b.id),
   );
 }
 

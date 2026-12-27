@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
+import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/catalog.ts";
+import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { buildDependencyPages, parseEndpoints } from "../plugins/page/catalog/src/dependency-diagram.ts";
 import type { CatalogEntry } from "../plugins/page/catalog/src/model.ts";
 
@@ -45,6 +48,7 @@ void test("parses relation endpoints with localized labels and strips dotted pre
     {
       id: "container.contains-component",
       label: "Содержит компонент",
+      direction: "forward",
       from: ["service"],
       to: ["component"],
     },
@@ -119,4 +123,72 @@ void test("terminates cleanly on cyclic relations", () => {
   assert.ok(first);
   assert.equal(first.edgeCount, 2);
   assert.ok(first.layers <= 3);
+});
+
+void test("deduplicates inverse and forward declarations of the same relation id and keeps distinct relations", () => {
+  const component = makeEntry("component", "Компоненты", "arch", [
+    {
+      id: "container.contains-component",
+      label: "Входящая: Содержит компонент",
+      direction: "inverse",
+      from: ["service"],
+      to: ["component"],
+    },
+    {
+      id: "service.deploys-component",
+      label: "Разворачивает компонент",
+      direction: "forward",
+      from: ["service"],
+      to: ["component"],
+    },
+  ]);
+  const service = makeEntry("service", "Сервисы", "code", [
+    {
+      id: "container.contains-component",
+      label: "Содержит компонент",
+      direction: "forward",
+      from: ["service"],
+      to: ["component"],
+    },
+  ]);
+
+  const pages = buildDependencyPages([component, service], [component, service]);
+  const first = pages[0];
+  assert.equal(pages.length, 1);
+  assert.ok(first);
+  assert.equal(first.edgeCount, 2);
+  assert.match(first.source, /-->\|"Содержит компонент"\|/);
+  assert.match(first.source, /-->\|"Разворачивает компонент"\|/);
+  assert.doesNotMatch(first.source, /Входящая: Содержит компонент/);
+});
+
+void test("resolves localized labels for builtin entity plugins from their existing locales metadata", () => {
+  const pluginsRoot = path.resolve(import.meta.dirname, "../plugins");
+  const snapshot = readBuiltinCatalog(pluginsRoot, createMarketplaceStorage().storage);
+  const byId = new Map(snapshot.plugins.map((item) => [item.id, item]));
+  assert.equal(byId.get("milestone")?.locales?.ru?.title, "Вехи");
+  assert.equal(byId.get("module")?.locales?.ru?.title, "Модули");
+});
+
+void test("prefers manifest madarch.locales over plugin locales fallback", () => {
+  const override = readBuiltinCatalog("/unused", {
+    readSources: () => [],
+    writeSources: () => undefined,
+    readLocalIndex: () => ({}),
+    readPackages: () => [
+      {
+        category: "entity",
+        dirName: "sample",
+        manifest: {
+          name: "@madarch/plugin-sample",
+          madarch: { id: "sample", locales: { ru: { title: "Из манифеста" } } },
+        },
+        locales: { ru: { menu: "Из файла локали", description: "Описание из файла" } },
+      },
+    ],
+  });
+  const ru = override.plugins[0]?.locales?.ru;
+  assert.ok(ru);
+  assert.equal(ru.title, "Из манифеста");
+  assert.equal(ru.description, "Описание из файла");
 });
