@@ -401,7 +401,7 @@ function TableSlot(p: ContentProps): ReactElement {
   );
 }
 
-function defaultGroupField(p: ContentProps): string {
+export function defaultGroupField(p: Pick<ContentProps, "context" | "raw" | "settings" | "columns">): string {
   if (p.settings.groupBy) return p.settings.groupBy;
   const op = p.raw.data.operation;
   const desc = op ? p.context.operations.find(({ name }) => name === op) : undefined;
