@@ -10,7 +10,6 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDiagramFrameProps,
-  type UiDisclosureProps,
   type UiPageHeaderProps,
   type UiObjectModel,
   type UiPresentation,
@@ -28,7 +27,6 @@ interface RelationGroup {
   readonly relationKey: string;
   readonly entityKind: string;
   readonly label: string;
-  readonly relationTitle: string;
   readonly items: readonly UiObjectRelation[];
 }
 
@@ -54,7 +52,6 @@ function groupRelations(
       relationKey: string;
       entityKind: string;
       label: string;
-      relationTitle: string;
       items: UiObjectRelation[];
     }
   >();
@@ -69,7 +66,6 @@ function groupRelations(
         relationKey: rel.key,
         entityKind: rel.target.entityKind,
         label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
-        relationTitle,
         items: [],
       };
       map.set(id, group);
@@ -121,36 +117,31 @@ function AroundGroupRow({
   readonly listHref?: string;
 }): ReactElement {
   const heading = `${group.label} · ${new Intl.NumberFormat().format(group.items.length)}`;
-  const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
-  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
-  const content = (
+  const collection = context.operations.find((op) => op.entityKind === group.entityKind && op.collection)?.collection;
+  return (
     <div className="flex flex-col gap-2" data-around-group={group.id} data-around-count={String(group.items.length)}>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted">
-        <Badge variant="outline">{group.relationTitle}</Badge>
-        {listHref ? (
+      {listHref ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted">
+          <span>{heading}</span>
           <Button href={listHref} variant="link" size="sm" data-testid="around-list-link">
             {t("open-list")}
           </Button>
-        ) : null}
-      </div>
-      <AroundGroupItems context={context} items={group.items} />
+        </div>
+      ) : null}
+      <AroundGroupItems context={context} items={group.items} badge={collection?.idPrefix ?? collection?.label} />
     </div>
-  );
-
-  return (
-    <Disclosure appearance="plain" label={heading} defaultOpen={group.items.length === 1}>
-      {content}
-    </Disclosure>
   );
 }
 
 function AroundGroupItems({
   context,
   items,
+  badge,
 }: {
   readonly context: UiComponentContext;
   readonly items: readonly UiObjectRelation[];
+  readonly badge: string | undefined;
 }) {
   const [visibleCount, setVisibleCount] = useState(GROUP_PAGE_SIZE);
   const visible = items.slice(0, visibleCount);
@@ -158,15 +149,7 @@ function AroundGroupItems({
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <>
-      <ul className="m-0 list-none space-y-1 p-0">
-        {visible.map((rel, idx) => (
-          <li key={`${rel.target.id}:${String(idx)}`} className="text-small">
-            <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
-              {rel.label}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <RelationRows context={context} items={visible} badge={badge} />
       {remaining > 0 ? (
         <div>
           <Button
@@ -182,6 +165,30 @@ function AroundGroupItems({
         </div>
       ) : null}
     </>
+  );
+}
+
+function RelationRows({
+  context,
+  items,
+  badge,
+}: {
+  readonly context: UiComponentContext;
+  readonly items: readonly UiObjectRelation[];
+  readonly badge: string | undefined;
+}) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return (
+    <ul className="m-0 list-none space-y-1 p-0">
+      {items.map((rel, idx) => (
+        <li key={`${rel.target.id}:${String(idx)}`} className="flex min-w-0 flex-wrap items-baseline gap-2 text-small">
+          {badge ? <Badge variant="outline">{badge}</Badge> : null}
+          <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
+            {rel.label}
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 

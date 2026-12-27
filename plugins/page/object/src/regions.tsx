@@ -293,7 +293,7 @@ function BodyValue({
       <FormatValue
         context={context}
         format={item.format}
-        value={item.value}
+        {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
         activeStep={selectedFragment?.field === item.id ? selectedFragment.step : undefined}
         onStep={
           onFragment

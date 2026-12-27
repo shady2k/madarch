@@ -65,7 +65,7 @@ export function StatusControl({
   const field = statusField(loaded);
   const statusWriter = useStatusWriter(context, actions, statusValues(field));
   const value = loaded.rawEntity.status;
-  if (!field?.values || typeof value !== "string" || !context.hasReactComponent?.("ui.dropdown-menu")) return fallback;
+  if (!field?.values || !context.hasReactComponent?.("ui.dropdown-menu")) return fallback;
   const Menu = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const { owner, collection } = loaded.binding;
@@ -79,7 +79,7 @@ export function StatusControl({
       <Menu
         label={fieldLabel(field.name, owner, collection.locales)}
         items={items}
-        value={value}
+        {...(typeof value === "string" ? { value } : { triggerLabel: t("no-status") })}
         disabled={busy}
         onSelect={(id) => {
           void update(id);

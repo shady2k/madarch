@@ -352191,7 +352191,7 @@ function validate625(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator605 = validate626;
-var schema611 = { additionalProperties: false, properties: { limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 1e5, minimum: 0, type: "integer" }, where: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, id: { pattern: "\\S", type: "string" }, identifier: { type: "string" }, name: { type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: [], type: "object" };
+var schema611 = { additionalProperties: false, properties: { limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 1e5, minimum: 0, type: "integer" }, where: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, id: { pattern: "\\S", type: "string" }, identifier: { type: "string" }, name: { type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["active", "draft", null], type: ["string", "null"] }, steps: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: [], type: "object" };
 function validate626(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -352782,10 +352782,10 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.steps !== undefined && func0.call(data2, "steps")) {
-          let data24 = data2.steps;
+        if (data2.status !== undefined && func0.call(data2, "status")) {
+          let data24 = data2.status;
           if (typeof data24 !== "string" && data24 !== null) {
-            const err53 = { instancePath: instancePath + "/where/steps", schemaPath: "#/properties/where/properties/steps/type", keyword: "type", params: { type: schema611.properties.where.properties.steps.type }, message: "must be string,null" };
+            const err53 = { instancePath: instancePath + "/where/status", schemaPath: "#/properties/where/properties/status/type", keyword: "type", params: { type: schema611.properties.where.properties.status.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err53];
             } else {
@@ -352793,10 +352793,8 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
             }
             errors++;
           }
-        }
-        if (data2.title !== undefined && func0.call(data2, "title")) {
-          if (typeof data2.title !== "string") {
-            const err54 = { instancePath: instancePath + "/where/title", schemaPath: "#/properties/where/properties/title/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          if (!(data24 === "active" || data24 === "draft" || data24 === null)) {
+            const err54 = { instancePath: instancePath + "/where/status", schemaPath: "#/properties/where/properties/status/enum", keyword: "enum", params: { allowedValues: schema611.properties.where.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err54];
             } else {
@@ -352805,9 +352803,10 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.updatedAt !== undefined && func0.call(data2, "updatedAt")) {
-          if (typeof data2.updatedAt !== "string") {
-            const err55 = { instancePath: instancePath + "/where/updatedAt", schemaPath: "#/properties/where/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data2.steps !== undefined && func0.call(data2, "steps")) {
+          let data25 = data2.steps;
+          if (typeof data25 !== "string" && data25 !== null) {
+            const err55 = { instancePath: instancePath + "/where/steps", schemaPath: "#/properties/where/properties/steps/type", keyword: "type", params: { type: schema611.properties.where.properties.steps.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err55];
             } else {
@@ -352816,9 +352815,9 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.updatedBy !== undefined && func0.call(data2, "updatedBy")) {
-          if (typeof data2.updatedBy !== "string") {
-            const err56 = { instancePath: instancePath + "/where/updatedBy", schemaPath: "#/properties/where/properties/updatedBy/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data2.title !== undefined && func0.call(data2, "title")) {
+          if (typeof data2.title !== "string") {
+            const err56 = { instancePath: instancePath + "/where/title", schemaPath: "#/properties/where/properties/title/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err56];
             } else {
@@ -352827,20 +352826,20 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.validFrom !== undefined && func0.call(data2, "validFrom")) {
-          let data28 = data2.validFrom;
-          if (typeof data28 === "string") {
-            if (!pattern0.test(data28)) {
-              const err57 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-              if (vErrors === null) {
-                vErrors = [err57];
-              } else {
-                vErrors.push(err57);
-              }
-              errors++;
+        if (data2.updatedAt !== undefined && func0.call(data2, "updatedAt")) {
+          if (typeof data2.updatedAt !== "string") {
+            const err57 = { instancePath: instancePath + "/where/updatedAt", schemaPath: "#/properties/where/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err57];
+            } else {
+              vErrors.push(err57);
             }
-          } else {
-            const err58 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            errors++;
+          }
+        }
+        if (data2.updatedBy !== undefined && func0.call(data2, "updatedBy")) {
+          if (typeof data2.updatedBy !== "string") {
+            const err58 = { instancePath: instancePath + "/where/updatedBy", schemaPath: "#/properties/where/properties/updatedBy/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err58];
             } else {
@@ -352849,11 +352848,11 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.verifiedAt !== undefined && func0.call(data2, "verifiedAt")) {
-          let data29 = data2.verifiedAt;
+        if (data2.validFrom !== undefined && func0.call(data2, "validFrom")) {
+          let data29 = data2.validFrom;
           if (typeof data29 === "string") {
             if (!pattern0.test(data29)) {
-              const err59 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+              const err59 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
               if (vErrors === null) {
                 vErrors = [err59];
               } else {
@@ -352862,7 +352861,7 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
               errors++;
             }
           } else {
-            const err60 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err60 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err60];
             } else {
@@ -352871,54 +352870,76 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.version !== undefined && func0.call(data2, "version")) {
-          let data30 = data2.version;
-          if (!(typeof data30 == "number" && (!(data30 % 1) && !isNaN(data30)) && isFinite(data30))) {
-            const err61 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
-            if (vErrors === null) {
-              vErrors = [err61];
-            } else {
-              vErrors.push(err61);
-            }
-            errors++;
-          }
-          if (typeof data30 == "number" && isFinite(data30)) {
-            if (data30 > 9007199254740991 || isNaN(data30)) {
-              const err62 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+        if (data2.verifiedAt !== undefined && func0.call(data2, "verifiedAt")) {
+          let data30 = data2.verifiedAt;
+          if (typeof data30 === "string") {
+            if (!pattern0.test(data30)) {
+              const err61 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
               if (vErrors === null) {
-                vErrors = [err62];
+                vErrors = [err61];
               } else {
-                vErrors.push(err62);
+                vErrors.push(err61);
               }
               errors++;
             }
-            if (data30 < -9007199254740991 || isNaN(data30)) {
-              const err63 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/minimum", keyword: "minimum", params: { comparison: ">=", limit: -9007199254740991 }, message: "must be >= -9007199254740991" };
+          } else {
+            const err62 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err62];
+            } else {
+              vErrors.push(err62);
+            }
+            errors++;
+          }
+        }
+        if (data2.version !== undefined && func0.call(data2, "version")) {
+          let data31 = data2.version;
+          if (!(typeof data31 == "number" && (!(data31 % 1) && !isNaN(data31)) && isFinite(data31))) {
+            const err63 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err63];
+            } else {
+              vErrors.push(err63);
+            }
+            errors++;
+          }
+          if (typeof data31 == "number" && isFinite(data31)) {
+            if (data31 > 9007199254740991 || isNaN(data31)) {
+              const err64 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
               if (vErrors === null) {
-                vErrors = [err63];
+                vErrors = [err64];
               } else {
-                vErrors.push(err63);
+                vErrors.push(err64);
+              }
+              errors++;
+            }
+            if (data31 < -9007199254740991 || isNaN(data31)) {
+              const err65 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/minimum", keyword: "minimum", params: { comparison: ">=", limit: -9007199254740991 }, message: "must be >= -9007199254740991" };
+              if (vErrors === null) {
+                vErrors = [err65];
+              } else {
+                vErrors.push(err65);
               }
               errors++;
             }
           }
         }
       } else {
-        const err64 = { instancePath: instancePath + "/where", schemaPath: "#/properties/where/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err66 = { instancePath: instancePath + "/where", schemaPath: "#/properties/where/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err64];
+          vErrors = [err66];
         } else {
-          vErrors.push(err64);
+          vErrors.push(err66);
         }
         errors++;
       }
     }
   } else {
-    const err65 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    const err67 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     if (vErrors === null) {
-      vErrors = [err65];
+      vErrors = [err67];
     } else {
-      vErrors.push(err65);
+      vErrors.push(err67);
     }
     errors++;
   }
@@ -352926,7 +352947,7 @@ function validate626(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator606 = validate627;
-var schema612 = { additionalProperties: false, properties: { limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 1e5, minimum: 0, type: "integer" }, query: { pattern: "\\S", type: "string" }, where: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, id: { pattern: "\\S", type: "string" }, identifier: { type: "string" }, name: { type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: ["query"], type: "object" };
+var schema612 = { additionalProperties: false, properties: { limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 1e5, minimum: 0, type: "integer" }, query: { pattern: "\\S", type: "string" }, where: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, id: { pattern: "\\S", type: "string" }, identifier: { type: "string" }, name: { type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["active", "draft", null], type: ["string", "null"] }, steps: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: ["query"], type: "object" };
 function validate627(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -353548,10 +353569,10 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data3.steps !== undefined && func0.call(data3, "steps")) {
-          let data25 = data3.steps;
+        if (data3.status !== undefined && func0.call(data3, "status")) {
+          let data25 = data3.status;
           if (typeof data25 !== "string" && data25 !== null) {
-            const err56 = { instancePath: instancePath + "/where/steps", schemaPath: "#/properties/where/properties/steps/type", keyword: "type", params: { type: schema612.properties.where.properties.steps.type }, message: "must be string,null" };
+            const err56 = { instancePath: instancePath + "/where/status", schemaPath: "#/properties/where/properties/status/type", keyword: "type", params: { type: schema612.properties.where.properties.status.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err56];
             } else {
@@ -353559,10 +353580,8 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
             }
             errors++;
           }
-        }
-        if (data3.title !== undefined && func0.call(data3, "title")) {
-          if (typeof data3.title !== "string") {
-            const err57 = { instancePath: instancePath + "/where/title", schemaPath: "#/properties/where/properties/title/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          if (!(data25 === "active" || data25 === "draft" || data25 === null)) {
+            const err57 = { instancePath: instancePath + "/where/status", schemaPath: "#/properties/where/properties/status/enum", keyword: "enum", params: { allowedValues: schema612.properties.where.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err57];
             } else {
@@ -353571,9 +353590,10 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data3.updatedAt !== undefined && func0.call(data3, "updatedAt")) {
-          if (typeof data3.updatedAt !== "string") {
-            const err58 = { instancePath: instancePath + "/where/updatedAt", schemaPath: "#/properties/where/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data3.steps !== undefined && func0.call(data3, "steps")) {
+          let data26 = data3.steps;
+          if (typeof data26 !== "string" && data26 !== null) {
+            const err58 = { instancePath: instancePath + "/where/steps", schemaPath: "#/properties/where/properties/steps/type", keyword: "type", params: { type: schema612.properties.where.properties.steps.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err58];
             } else {
@@ -353582,9 +353602,9 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data3.updatedBy !== undefined && func0.call(data3, "updatedBy")) {
-          if (typeof data3.updatedBy !== "string") {
-            const err59 = { instancePath: instancePath + "/where/updatedBy", schemaPath: "#/properties/where/properties/updatedBy/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (data3.title !== undefined && func0.call(data3, "title")) {
+          if (typeof data3.title !== "string") {
+            const err59 = { instancePath: instancePath + "/where/title", schemaPath: "#/properties/where/properties/title/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err59];
             } else {
@@ -353593,20 +353613,20 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data3.validFrom !== undefined && func0.call(data3, "validFrom")) {
-          let data29 = data3.validFrom;
-          if (typeof data29 === "string") {
-            if (!pattern0.test(data29)) {
-              const err60 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-              if (vErrors === null) {
-                vErrors = [err60];
-              } else {
-                vErrors.push(err60);
-              }
-              errors++;
+        if (data3.updatedAt !== undefined && func0.call(data3, "updatedAt")) {
+          if (typeof data3.updatedAt !== "string") {
+            const err60 = { instancePath: instancePath + "/where/updatedAt", schemaPath: "#/properties/where/properties/updatedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err60];
+            } else {
+              vErrors.push(err60);
             }
-          } else {
-            const err61 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            errors++;
+          }
+        }
+        if (data3.updatedBy !== undefined && func0.call(data3, "updatedBy")) {
+          if (typeof data3.updatedBy !== "string") {
+            const err61 = { instancePath: instancePath + "/where/updatedBy", schemaPath: "#/properties/where/properties/updatedBy/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err61];
             } else {
@@ -353615,11 +353635,11 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data3.verifiedAt !== undefined && func0.call(data3, "verifiedAt")) {
-          let data30 = data3.verifiedAt;
+        if (data3.validFrom !== undefined && func0.call(data3, "validFrom")) {
+          let data30 = data3.validFrom;
           if (typeof data30 === "string") {
             if (!pattern0.test(data30)) {
-              const err62 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+              const err62 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
               if (vErrors === null) {
                 vErrors = [err62];
               } else {
@@ -353628,7 +353648,7 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
               errors++;
             }
           } else {
-            const err63 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err63 = { instancePath: instancePath + "/where/validFrom", schemaPath: "#/properties/where/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err63];
             } else {
@@ -353637,54 +353657,76 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data3.version !== undefined && func0.call(data3, "version")) {
-          let data31 = data3.version;
-          if (!(typeof data31 == "number" && (!(data31 % 1) && !isNaN(data31)) && isFinite(data31))) {
-            const err64 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
-            if (vErrors === null) {
-              vErrors = [err64];
-            } else {
-              vErrors.push(err64);
-            }
-            errors++;
-          }
-          if (typeof data31 == "number" && isFinite(data31)) {
-            if (data31 > 9007199254740991 || isNaN(data31)) {
-              const err65 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+        if (data3.verifiedAt !== undefined && func0.call(data3, "verifiedAt")) {
+          let data31 = data3.verifiedAt;
+          if (typeof data31 === "string") {
+            if (!pattern0.test(data31)) {
+              const err64 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
               if (vErrors === null) {
-                vErrors = [err65];
+                vErrors = [err64];
               } else {
-                vErrors.push(err65);
+                vErrors.push(err64);
               }
               errors++;
             }
-            if (data31 < -9007199254740991 || isNaN(data31)) {
-              const err66 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/minimum", keyword: "minimum", params: { comparison: ">=", limit: -9007199254740991 }, message: "must be >= -9007199254740991" };
+          } else {
+            const err65 = { instancePath: instancePath + "/where/verifiedAt", schemaPath: "#/properties/where/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err65];
+            } else {
+              vErrors.push(err65);
+            }
+            errors++;
+          }
+        }
+        if (data3.version !== undefined && func0.call(data3, "version")) {
+          let data32 = data3.version;
+          if (!(typeof data32 == "number" && (!(data32 % 1) && !isNaN(data32)) && isFinite(data32))) {
+            const err66 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err66];
+            } else {
+              vErrors.push(err66);
+            }
+            errors++;
+          }
+          if (typeof data32 == "number" && isFinite(data32)) {
+            if (data32 > 9007199254740991 || isNaN(data32)) {
+              const err67 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
               if (vErrors === null) {
-                vErrors = [err66];
+                vErrors = [err67];
               } else {
-                vErrors.push(err66);
+                vErrors.push(err67);
+              }
+              errors++;
+            }
+            if (data32 < -9007199254740991 || isNaN(data32)) {
+              const err68 = { instancePath: instancePath + "/where/version", schemaPath: "#/properties/where/properties/version/minimum", keyword: "minimum", params: { comparison: ">=", limit: -9007199254740991 }, message: "must be >= -9007199254740991" };
+              if (vErrors === null) {
+                vErrors = [err68];
+              } else {
+                vErrors.push(err68);
               }
               errors++;
             }
           }
         }
       } else {
-        const err67 = { instancePath: instancePath + "/where", schemaPath: "#/properties/where/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+        const err69 = { instancePath: instancePath + "/where", schemaPath: "#/properties/where/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
-          vErrors = [err67];
+          vErrors = [err69];
         } else {
-          vErrors.push(err67);
+          vErrors.push(err69);
         }
         errors++;
       }
     }
   } else {
-    const err68 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    const err70 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     if (vErrors === null) {
-      vErrors = [err68];
+      vErrors = [err70];
     } else {
-      vErrors.push(err68);
+      vErrors.push(err70);
     }
     errors++;
   }
@@ -353692,7 +353734,7 @@ function validate627(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator607 = validate628;
-var schema613 = { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, identifier: { type: "string" }, name: { type: "string" }, ownerEvidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, ownerId: { pattern: "\\S", type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "name", "goal", "participants", "ownerId"], type: "object" };
+var schema613 = { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, identifier: { type: "string" }, name: { type: "string" }, ownerEvidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, ownerId: { pattern: "\\S", type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["active", "draft", null], type: ["string", "null"] }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "name", "goal", "participants", "ownerId"], type: "object" };
 function validate628(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -354558,10 +354600,10 @@ function validate628(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.steps !== undefined && func0.call(data, "steps")) {
-      let data28 = data.steps;
+    if (data.status !== undefined && func0.call(data, "status")) {
+      let data28 = data.status;
       if (typeof data28 !== "string" && data28 !== null) {
-        const err79 = { instancePath: instancePath + "/steps", schemaPath: "#/properties/steps/type", keyword: "type", params: { type: schema613.properties.steps.type }, message: "must be string,null" };
+        const err79 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/type", keyword: "type", params: { type: schema613.properties.status.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err79];
         } else {
@@ -354569,21 +354611,20 @@ function validate628(data, { instancePath = "", parentData, parentDataProperty, 
         }
         errors++;
       }
-    }
-    if (data.validFrom !== undefined && func0.call(data, "validFrom")) {
-      let data29 = data.validFrom;
-      if (typeof data29 === "string") {
-        if (!pattern0.test(data29)) {
-          const err80 = { instancePath: instancePath + "/validFrom", schemaPath: "#/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-          if (vErrors === null) {
-            vErrors = [err80];
-          } else {
-            vErrors.push(err80);
-          }
-          errors++;
+      if (!(data28 === "active" || data28 === "draft" || data28 === null)) {
+        const err80 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema613.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        if (vErrors === null) {
+          vErrors = [err80];
+        } else {
+          vErrors.push(err80);
         }
-      } else {
-        const err81 = { instancePath: instancePath + "/validFrom", schemaPath: "#/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        errors++;
+      }
+    }
+    if (data.steps !== undefined && func0.call(data, "steps")) {
+      let data29 = data.steps;
+      if (typeof data29 !== "string" && data29 !== null) {
+        const err81 = { instancePath: instancePath + "/steps", schemaPath: "#/properties/steps/type", keyword: "type", params: { type: schema613.properties.steps.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err81];
         } else {
@@ -354592,11 +354633,11 @@ function validate628(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.verifiedAt !== undefined && func0.call(data, "verifiedAt")) {
-      let data30 = data.verifiedAt;
+    if (data.validFrom !== undefined && func0.call(data, "validFrom")) {
+      let data30 = data.validFrom;
       if (typeof data30 === "string") {
         if (!pattern0.test(data30)) {
-          const err82 = { instancePath: instancePath + "/verifiedAt", schemaPath: "#/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          const err82 = { instancePath: instancePath + "/validFrom", schemaPath: "#/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
           if (vErrors === null) {
             vErrors = [err82];
           } else {
@@ -354605,7 +354646,7 @@ function validate628(data, { instancePath = "", parentData, parentDataProperty, 
           errors++;
         }
       } else {
-        const err83 = { instancePath: instancePath + "/verifiedAt", schemaPath: "#/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err83 = { instancePath: instancePath + "/validFrom", schemaPath: "#/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
         if (vErrors === null) {
           vErrors = [err83];
         } else {
@@ -354614,12 +354655,34 @@ function validate628(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
+    if (data.verifiedAt !== undefined && func0.call(data, "verifiedAt")) {
+      let data31 = data.verifiedAt;
+      if (typeof data31 === "string") {
+        if (!pattern0.test(data31)) {
+          const err84 = { instancePath: instancePath + "/verifiedAt", schemaPath: "#/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          if (vErrors === null) {
+            vErrors = [err84];
+          } else {
+            vErrors.push(err84);
+          }
+          errors++;
+        }
+      } else {
+        const err85 = { instancePath: instancePath + "/verifiedAt", schemaPath: "#/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err85];
+        } else {
+          vErrors.push(err85);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err84 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    const err86 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     if (vErrors === null) {
-      vErrors = [err84];
+      vErrors = [err86];
     } else {
-      vErrors.push(err84);
+      vErrors.push(err86);
     }
     errors++;
   }
@@ -354627,7 +354690,7 @@ function validate628(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator608 = validate629;
-var schema614 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, identifier: { type: "string" }, name: { type: "string" }, ownerEvidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, ownerId: { pattern: "\\S", type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["name", "goal", "participants", "ownerId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
+var schema614 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, identifier: { type: "string" }, name: { type: "string" }, ownerEvidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, ownerId: { pattern: "\\S", type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["active", "draft", null], type: ["string", "null"] }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["name", "goal", "participants", "ownerId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
 function validate629(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -355525,10 +355588,10 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
             }
-            if (data1.steps !== undefined && func0.call(data1, "steps")) {
-              let data29 = data1.steps;
+            if (data1.status !== undefined && func0.call(data1, "status")) {
+              let data29 = data1.status;
               if (typeof data29 !== "string" && data29 !== null) {
-                const err82 = { instancePath: instancePath + "/items/" + i0 + "/steps", schemaPath: "#/properties/items/items/properties/steps/type", keyword: "type", params: { type: schema614.properties.items.items.properties.steps.type }, message: "must be string,null" };
+                const err82 = { instancePath: instancePath + "/items/" + i0 + "/status", schemaPath: "#/properties/items/items/properties/status/type", keyword: "type", params: { type: schema614.properties.items.items.properties.status.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err82];
                 } else {
@@ -355536,21 +355599,20 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
                 }
                 errors++;
               }
-            }
-            if (data1.validFrom !== undefined && func0.call(data1, "validFrom")) {
-              let data30 = data1.validFrom;
-              if (typeof data30 === "string") {
-                if (!pattern0.test(data30)) {
-                  const err83 = { instancePath: instancePath + "/items/" + i0 + "/validFrom", schemaPath: "#/properties/items/items/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-                  if (vErrors === null) {
-                    vErrors = [err83];
-                  } else {
-                    vErrors.push(err83);
-                  }
-                  errors++;
+              if (!(data29 === "active" || data29 === "draft" || data29 === null)) {
+                const err83 = { instancePath: instancePath + "/items/" + i0 + "/status", schemaPath: "#/properties/items/items/properties/status/enum", keyword: "enum", params: { allowedValues: schema614.properties.items.items.properties.status.enum }, message: "must be equal to one of the allowed values" };
+                if (vErrors === null) {
+                  vErrors = [err83];
+                } else {
+                  vErrors.push(err83);
                 }
-              } else {
-                const err84 = { instancePath: instancePath + "/items/" + i0 + "/validFrom", schemaPath: "#/properties/items/items/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                errors++;
+              }
+            }
+            if (data1.steps !== undefined && func0.call(data1, "steps")) {
+              let data30 = data1.steps;
+              if (typeof data30 !== "string" && data30 !== null) {
+                const err84 = { instancePath: instancePath + "/items/" + i0 + "/steps", schemaPath: "#/properties/items/items/properties/steps/type", keyword: "type", params: { type: schema614.properties.items.items.properties.steps.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err84];
                 } else {
@@ -355559,11 +355621,11 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
             }
-            if (data1.verifiedAt !== undefined && func0.call(data1, "verifiedAt")) {
-              let data31 = data1.verifiedAt;
+            if (data1.validFrom !== undefined && func0.call(data1, "validFrom")) {
+              let data31 = data1.validFrom;
               if (typeof data31 === "string") {
                 if (!pattern0.test(data31)) {
-                  const err85 = { instancePath: instancePath + "/items/" + i0 + "/verifiedAt", schemaPath: "#/properties/items/items/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                  const err85 = { instancePath: instancePath + "/items/" + i0 + "/validFrom", schemaPath: "#/properties/items/items/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
                   if (vErrors === null) {
                     vErrors = [err85];
                   } else {
@@ -355572,7 +355634,7 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
                   errors++;
                 }
               } else {
-                const err86 = { instancePath: instancePath + "/items/" + i0 + "/verifiedAt", schemaPath: "#/properties/items/items/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                const err86 = { instancePath: instancePath + "/items/" + i0 + "/validFrom", schemaPath: "#/properties/items/items/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
                 if (vErrors === null) {
                   vErrors = [err86];
                 } else {
@@ -355581,49 +355643,53 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
             }
+            if (data1.verifiedAt !== undefined && func0.call(data1, "verifiedAt")) {
+              let data32 = data1.verifiedAt;
+              if (typeof data32 === "string") {
+                if (!pattern0.test(data32)) {
+                  const err87 = { instancePath: instancePath + "/items/" + i0 + "/verifiedAt", schemaPath: "#/properties/items/items/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+                  if (vErrors === null) {
+                    vErrors = [err87];
+                  } else {
+                    vErrors.push(err87);
+                  }
+                  errors++;
+                }
+              } else {
+                const err88 = { instancePath: instancePath + "/items/" + i0 + "/verifiedAt", schemaPath: "#/properties/items/items/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                if (vErrors === null) {
+                  vErrors = [err88];
+                } else {
+                  vErrors.push(err88);
+                }
+                errors++;
+              }
+            }
           } else {
-            const err87 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/properties/items/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+            const err89 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/properties/items/items/type", keyword: "type", params: { type: "object" }, message: "must be object" };
             if (vErrors === null) {
-              vErrors = [err87];
+              vErrors = [err89];
             } else {
-              vErrors.push(err87);
+              vErrors.push(err89);
             }
             errors++;
           }
         }
       } else {
-        const err88 = { instancePath: instancePath + "/items", schemaPath: "#/properties/items/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+        const err90 = { instancePath: instancePath + "/items", schemaPath: "#/properties/items/type", keyword: "type", params: { type: "array" }, message: "must be array" };
         if (vErrors === null) {
-          vErrors = [err88];
+          vErrors = [err90];
         } else {
-          vErrors.push(err88);
+          vErrors.push(err90);
         }
         errors++;
       }
     }
     if (data.progress !== undefined && func0.call(data, "progress")) {
-      let data32 = data.progress;
-      if (data32 && typeof data32 == "object" && !Array.isArray(data32)) {
-        if (data32.runId === undefined || !func0.call(data32, "runId")) {
-          const err89 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "runId" }, message: "must have required property '" + "runId" + "'" };
-          if (vErrors === null) {
-            vErrors = [err89];
-          } else {
-            vErrors.push(err89);
-          }
-          errors++;
-        }
-        if (data32.producerId === undefined || !func0.call(data32, "producerId")) {
-          const err90 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "producerId" }, message: "must have required property '" + "producerId" + "'" };
-          if (vErrors === null) {
-            vErrors = [err90];
-          } else {
-            vErrors.push(err90);
-          }
-          errors++;
-        }
-        if (data32.processed === undefined || !func0.call(data32, "processed")) {
-          const err91 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "processed" }, message: "must have required property '" + "processed" + "'" };
+      let data33 = data.progress;
+      if (data33 && typeof data33 == "object" && !Array.isArray(data33)) {
+        if (data33.runId === undefined || !func0.call(data33, "runId")) {
+          const err91 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "runId" }, message: "must have required property '" + "runId" + "'" };
           if (vErrors === null) {
             vErrors = [err91];
           } else {
@@ -355631,8 +355697,8 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
           }
           errors++;
         }
-        if (data32.total === undefined || !func0.call(data32, "total")) {
-          const err92 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "total" }, message: "must have required property '" + "total" + "'" };
+        if (data33.producerId === undefined || !func0.call(data33, "producerId")) {
+          const err92 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "producerId" }, message: "must have required property '" + "producerId" + "'" };
           if (vErrors === null) {
             vErrors = [err92];
           } else {
@@ -355640,54 +355706,49 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
           }
           errors++;
         }
-        for (const key4 of Object.keys(data32)) {
+        if (data33.processed === undefined || !func0.call(data33, "processed")) {
+          const err93 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "processed" }, message: "must have required property '" + "processed" + "'" };
+          if (vErrors === null) {
+            vErrors = [err93];
+          } else {
+            vErrors.push(err93);
+          }
+          errors++;
+        }
+        if (data33.total === undefined || !func0.call(data33, "total")) {
+          const err94 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/required", keyword: "required", params: { missingProperty: "total" }, message: "must have required property '" + "total" + "'" };
+          if (vErrors === null) {
+            vErrors = [err94];
+          } else {
+            vErrors.push(err94);
+          }
+          errors++;
+        }
+        for (const key4 of Object.keys(data33)) {
           if (!(key4 === "processed" || key4 === "producerId" || key4 === "runId" || key4 === "total")) {
-            const err93 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
+            const err95 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key4 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
-              vErrors = [err93];
+              vErrors = [err95];
             } else {
-              vErrors.push(err93);
+              vErrors.push(err95);
             }
             errors++;
           }
         }
-        if (data32.processed !== undefined && func0.call(data32, "processed")) {
-          let data33 = data32.processed;
-          if (!(typeof data33 == "number" && (!(data33 % 1) && !isNaN(data33)) && isFinite(data33))) {
-            const err94 = { instancePath: instancePath + "/progress/processed", schemaPath: "#/properties/progress/properties/processed/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+        if (data33.processed !== undefined && func0.call(data33, "processed")) {
+          let data34 = data33.processed;
+          if (!(typeof data34 == "number" && (!(data34 % 1) && !isNaN(data34)) && isFinite(data34))) {
+            const err96 = { instancePath: instancePath + "/progress/processed", schemaPath: "#/properties/progress/properties/processed/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
             if (vErrors === null) {
-              vErrors = [err94];
+              vErrors = [err96];
             } else {
-              vErrors.push(err94);
+              vErrors.push(err96);
             }
             errors++;
           }
-          if (typeof data33 == "number" && isFinite(data33)) {
-            if (data33 > 9007199254740991 || isNaN(data33)) {
-              const err95 = { instancePath: instancePath + "/progress/processed", schemaPath: "#/properties/progress/properties/processed/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
-              if (vErrors === null) {
-                vErrors = [err95];
-              } else {
-                vErrors.push(err95);
-              }
-              errors++;
-            }
-            if (data33 < 0 || isNaN(data33)) {
-              const err96 = { instancePath: instancePath + "/progress/processed", schemaPath: "#/properties/progress/properties/processed/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
-              if (vErrors === null) {
-                vErrors = [err96];
-              } else {
-                vErrors.push(err96);
-              }
-              errors++;
-            }
-          }
-        }
-        if (data32.producerId !== undefined && func0.call(data32, "producerId")) {
-          let data34 = data32.producerId;
-          if (typeof data34 === "string") {
-            if (!pattern0.test(data34)) {
-              const err97 = { instancePath: instancePath + "/progress/producerId", schemaPath: "#/properties/progress/properties/producerId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          if (typeof data34 == "number" && isFinite(data34)) {
+            if (data34 > 9007199254740991 || isNaN(data34)) {
+              const err97 = { instancePath: instancePath + "/progress/processed", schemaPath: "#/properties/progress/properties/processed/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
               if (vErrors === null) {
                 vErrors = [err97];
               } else {
@@ -355695,21 +355756,22 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
               }
               errors++;
             }
-          } else {
-            const err98 = { instancePath: instancePath + "/progress/producerId", schemaPath: "#/properties/progress/properties/producerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-            if (vErrors === null) {
-              vErrors = [err98];
-            } else {
-              vErrors.push(err98);
+            if (data34 < 0 || isNaN(data34)) {
+              const err98 = { instancePath: instancePath + "/progress/processed", schemaPath: "#/properties/progress/properties/processed/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+              if (vErrors === null) {
+                vErrors = [err98];
+              } else {
+                vErrors.push(err98);
+              }
+              errors++;
             }
-            errors++;
           }
         }
-        if (data32.runId !== undefined && func0.call(data32, "runId")) {
-          let data35 = data32.runId;
+        if (data33.producerId !== undefined && func0.call(data33, "producerId")) {
+          let data35 = data33.producerId;
           if (typeof data35 === "string") {
             if (!pattern0.test(data35)) {
-              const err99 = { instancePath: instancePath + "/progress/runId", schemaPath: "#/properties/progress/properties/runId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+              const err99 = { instancePath: instancePath + "/progress/producerId", schemaPath: "#/properties/progress/properties/producerId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
               if (vErrors === null) {
                 vErrors = [err99];
               } else {
@@ -355718,7 +355780,7 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
               errors++;
             }
           } else {
-            const err100 = { instancePath: instancePath + "/progress/runId", schemaPath: "#/properties/progress/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err100 = { instancePath: instancePath + "/progress/producerId", schemaPath: "#/properties/progress/properties/producerId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err100];
             } else {
@@ -355727,62 +355789,62 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data32.total !== undefined && func0.call(data32, "total")) {
-          let data36 = data32.total;
-          if (!(typeof data36 == "number" && (!(data36 % 1) && !isNaN(data36)) && isFinite(data36))) {
-            const err101 = { instancePath: instancePath + "/progress/total", schemaPath: "#/properties/progress/properties/total/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+        if (data33.runId !== undefined && func0.call(data33, "runId")) {
+          let data36 = data33.runId;
+          if (typeof data36 === "string") {
+            if (!pattern0.test(data36)) {
+              const err101 = { instancePath: instancePath + "/progress/runId", schemaPath: "#/properties/progress/properties/runId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+              if (vErrors === null) {
+                vErrors = [err101];
+              } else {
+                vErrors.push(err101);
+              }
+              errors++;
+            }
+          } else {
+            const err102 = { instancePath: instancePath + "/progress/runId", schemaPath: "#/properties/progress/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
-              vErrors = [err101];
+              vErrors = [err102];
             } else {
-              vErrors.push(err101);
+              vErrors.push(err102);
             }
             errors++;
           }
-          if (typeof data36 == "number" && isFinite(data36)) {
-            if (data36 > 9007199254740991 || isNaN(data36)) {
-              const err102 = { instancePath: instancePath + "/progress/total", schemaPath: "#/properties/progress/properties/total/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+        }
+        if (data33.total !== undefined && func0.call(data33, "total")) {
+          let data37 = data33.total;
+          if (!(typeof data37 == "number" && (!(data37 % 1) && !isNaN(data37)) && isFinite(data37))) {
+            const err103 = { instancePath: instancePath + "/progress/total", schemaPath: "#/properties/progress/properties/total/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+            if (vErrors === null) {
+              vErrors = [err103];
+            } else {
+              vErrors.push(err103);
+            }
+            errors++;
+          }
+          if (typeof data37 == "number" && isFinite(data37)) {
+            if (data37 > 9007199254740991 || isNaN(data37)) {
+              const err104 = { instancePath: instancePath + "/progress/total", schemaPath: "#/properties/progress/properties/total/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
               if (vErrors === null) {
-                vErrors = [err102];
+                vErrors = [err104];
               } else {
-                vErrors.push(err102);
+                vErrors.push(err104);
               }
               errors++;
             }
-            if (data36 < 0 || isNaN(data36)) {
-              const err103 = { instancePath: instancePath + "/progress/total", schemaPath: "#/properties/progress/properties/total/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
+            if (data37 < 0 || isNaN(data37)) {
+              const err105 = { instancePath: instancePath + "/progress/total", schemaPath: "#/properties/progress/properties/total/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" };
               if (vErrors === null) {
-                vErrors = [err103];
+                vErrors = [err105];
               } else {
-                vErrors.push(err103);
+                vErrors.push(err105);
               }
               errors++;
             }
           }
         }
       } else {
-        const err104 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-        if (vErrors === null) {
-          vErrors = [err104];
-        } else {
-          vErrors.push(err104);
-        }
-        errors++;
-      }
-    }
-    if (data.requestId !== undefined && func0.call(data, "requestId")) {
-      let data37 = data.requestId;
-      if (typeof data37 === "string") {
-        if (!pattern0.test(data37)) {
-          const err105 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-          if (vErrors === null) {
-            vErrors = [err105];
-          } else {
-            vErrors.push(err105);
-          }
-          errors++;
-        }
-      } else {
-        const err106 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err106 = { instancePath: instancePath + "/progress", schemaPath: "#/properties/progress/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
           vErrors = [err106];
         } else {
@@ -355791,12 +355853,34 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
+    if (data.requestId !== undefined && func0.call(data, "requestId")) {
+      let data38 = data.requestId;
+      if (typeof data38 === "string") {
+        if (!pattern0.test(data38)) {
+          const err107 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          if (vErrors === null) {
+            vErrors = [err107];
+          } else {
+            vErrors.push(err107);
+          }
+          errors++;
+        }
+      } else {
+        const err108 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err108];
+        } else {
+          vErrors.push(err108);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err107 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    const err109 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     if (vErrors === null) {
-      vErrors = [err107];
+      vErrors = [err109];
     } else {
-      vErrors.push(err107);
+      vErrors.push(err109);
     }
     errors++;
   }
@@ -355804,7 +355888,7 @@ function validate629(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator609 = validate630;
-var schema615 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, name: { type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+var schema615 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { alternativeFlows: { type: ["string", "null"] }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, goal: { type: "string" }, name: { type: "string" }, participants: { type: "string" }, postconditions: { type: ["string", "null"] }, preconditions: { type: ["string", "null"] }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["active", "draft", null], type: ["string", "null"] }, steps: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
 function validate630(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -356357,10 +356441,10 @@ function validate630(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.steps !== undefined && func0.call(data2, "steps")) {
-          let data20 = data2.steps;
+        if (data2.status !== undefined && func0.call(data2, "status")) {
+          let data20 = data2.status;
           if (typeof data20 !== "string" && data20 !== null) {
-            const err50 = { instancePath: instancePath + "/patch/steps", schemaPath: "#/properties/patch/properties/steps/type", keyword: "type", params: { type: schema615.properties.patch.properties.steps.type }, message: "must be string,null" };
+            const err50 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/type", keyword: "type", params: { type: schema615.properties.patch.properties.status.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err50];
             } else {
@@ -356368,21 +356452,20 @@ function validate630(data, { instancePath = "", parentData, parentDataProperty, 
             }
             errors++;
           }
-        }
-        if (data2.validFrom !== undefined && func0.call(data2, "validFrom")) {
-          let data21 = data2.validFrom;
-          if (typeof data21 === "string") {
-            if (!pattern0.test(data21)) {
-              const err51 = { instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-              if (vErrors === null) {
-                vErrors = [err51];
-              } else {
-                vErrors.push(err51);
-              }
-              errors++;
+          if (!(data20 === "active" || data20 === "draft" || data20 === null)) {
+            const err51 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/enum", keyword: "enum", params: { allowedValues: schema615.properties.patch.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            if (vErrors === null) {
+              vErrors = [err51];
+            } else {
+              vErrors.push(err51);
             }
-          } else {
-            const err52 = { instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            errors++;
+          }
+        }
+        if (data2.steps !== undefined && func0.call(data2, "steps")) {
+          let data21 = data2.steps;
+          if (typeof data21 !== "string" && data21 !== null) {
+            const err52 = { instancePath: instancePath + "/patch/steps", schemaPath: "#/properties/patch/properties/steps/type", keyword: "type", params: { type: schema615.properties.patch.properties.steps.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err52];
             } else {
@@ -356391,11 +356474,11 @@ function validate630(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-        if (data2.verifiedAt !== undefined && func0.call(data2, "verifiedAt")) {
-          let data22 = data2.verifiedAt;
+        if (data2.validFrom !== undefined && func0.call(data2, "validFrom")) {
+          let data22 = data2.validFrom;
           if (typeof data22 === "string") {
             if (!pattern0.test(data22)) {
-              const err53 = { instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+              const err53 = { instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
               if (vErrors === null) {
                 vErrors = [err53];
               } else {
@@ -356404,7 +356487,7 @@ function validate630(data, { instancePath = "", parentData, parentDataProperty, 
               errors++;
             }
           } else {
-            const err54 = { instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            const err54 = { instancePath: instancePath + "/patch/validFrom", schemaPath: "#/properties/patch/properties/validFrom/type", keyword: "type", params: { type: "string" }, message: "must be string" };
             if (vErrors === null) {
               vErrors = [err54];
             } else {
@@ -356413,30 +356496,30 @@ function validate630(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
         }
-      } else {
-        const err55 = { instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-        if (vErrors === null) {
-          vErrors = [err55];
-        } else {
-          vErrors.push(err55);
-        }
-        errors++;
-      }
-    }
-    if (data.requestId !== undefined && func0.call(data, "requestId")) {
-      let data23 = data.requestId;
-      if (typeof data23 === "string") {
-        if (!pattern0.test(data23)) {
-          const err56 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-          if (vErrors === null) {
-            vErrors = [err56];
+        if (data2.verifiedAt !== undefined && func0.call(data2, "verifiedAt")) {
+          let data23 = data2.verifiedAt;
+          if (typeof data23 === "string") {
+            if (!pattern0.test(data23)) {
+              const err55 = { instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+              if (vErrors === null) {
+                vErrors = [err55];
+              } else {
+                vErrors.push(err55);
+              }
+              errors++;
+            }
           } else {
-            vErrors.push(err56);
+            const err56 = { instancePath: instancePath + "/patch/verifiedAt", schemaPath: "#/properties/patch/properties/verifiedAt/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err56];
+            } else {
+              vErrors.push(err56);
+            }
+            errors++;
           }
-          errors++;
         }
       } else {
-        const err57 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err57 = { instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/type", keyword: "type", params: { type: "object" }, message: "must be object" };
         if (vErrors === null) {
           vErrors = [err57];
         } else {
@@ -356445,12 +356528,34 @@ function validate630(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
+    if (data.requestId !== undefined && func0.call(data, "requestId")) {
+      let data24 = data.requestId;
+      if (typeof data24 === "string") {
+        if (!pattern0.test(data24)) {
+          const err58 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          if (vErrors === null) {
+            vErrors = [err58];
+          } else {
+            vErrors.push(err58);
+          }
+          errors++;
+        }
+      } else {
+        const err59 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err59];
+        } else {
+          vErrors.push(err59);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err58 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    const err60 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     if (vErrors === null) {
-      vErrors = [err58];
+      vErrors = [err60];
     } else {
-      vErrors.push(err58);
+      vErrors.push(err60);
     }
     errors++;
   }
@@ -403620,11 +403725,11 @@ var validators = new Map([
   ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["realises","documents","dependsOn","usesComponent","refines"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator602],
   ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["realises","documents","dependsOn","usesComponent","refines"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator603],
   ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["realises","documents","dependsOn","usesComponent","refines"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator604],
-  ['{"additionalProperties":false,"properties":{"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":100000,"minimum":0,"type":"integer"},"where":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":[],"type":"object"}', validator605],
-  ['{"additionalProperties":false,"properties":{"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":100000,"minimum":0,"type":"integer"},"query":{"pattern":"\\\\S","type":"string"},"where":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":["query"],"type":"object"}', validator606],
-  ['{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"ownerEvidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"ownerId":{"pattern":"\\\\S","type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","name","goal","participants","ownerId"],"type":"object"}', validator607],
-  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"ownerEvidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"ownerId":{"pattern":"\\\\S","type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["name","goal","participants","ownerId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator608],
-  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"name":{"type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator609],
+  ['{"additionalProperties":false,"properties":{"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":100000,"minimum":0,"type":"integer"},"where":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["active","draft",null],"type":["string","null"]},"steps":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":[],"type":"object"}', validator605],
+  ['{"additionalProperties":false,"properties":{"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":100000,"minimum":0,"type":"integer"},"query":{"pattern":"\\\\S","type":"string"},"where":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["active","draft",null],"type":["string","null"]},"steps":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":["query"],"type":"object"}', validator606],
+  ['{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"ownerEvidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"ownerId":{"pattern":"\\\\S","type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["active","draft",null],"type":["string","null"]},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","name","goal","participants","ownerId"],"type":"object"}', validator607],
+  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"identifier":{"type":"string"},"name":{"type":"string"},"ownerEvidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"ownerId":{"pattern":"\\\\S","type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["active","draft",null],"type":["string","null"]},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["name","goal","participants","ownerId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator608],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"alternativeFlows":{"type":["string","null"]},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"goal":{"type":"string"},"name":{"type":"string"},"participants":{"type":"string"},"postconditions":{"type":["string","null"]},"preconditions":{"type":["string","null"]},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["active","draft",null],"type":["string","null"]},"steps":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator609],
   ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["hasPart","refines","partOf","doc.use-case-system","realises","documents"],"type":"string"}},"required":[],"type":"object"}', validator610],
   ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["hasPart","refines","partOf","doc.use-case-system","realises","documents"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator611],
   ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["hasPart","refines","partOf","doc.use-case-system","realises","documents"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator612],

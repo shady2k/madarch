@@ -257,7 +257,8 @@ test("AroundRelations groups relations with counts, paginates, offers a collapse
   const html = renderToStaticMarkup(createElement(AroundRelations, { context: ctx, model: fullModel }));
   assert.match(html, /data-around="1"/);
   assert.match(html, /data-around-count="45"/);
-  assert.match(html, /Files · 45/);
+  assert.match(html, /data-badge="1">Files<\/span>/);
+  assert.doesNotMatch(html, /<details/);
   assert.match(html, /Relation graph/);
   assert.doesNotMatch(html, /data-around-diagram="1"/);
   assert.match(html, /file-0\.ts/);
@@ -268,6 +269,7 @@ test("AroundRelations groups relations with counts, paginates, offers a collapse
   const queryHrefs = new Map([["file.list", "#object/core.query/q-files"]]);
   const withLink = renderToStaticMarkup(createElement(AroundRelations, { context: ctx, model: fullModel, queryHrefs }));
   assert.match(withLink, /data-testid="around-list-link"/);
+  assert.match(withLink, /Files · 45/);
   assert.match(withLink, /related-id=repo-1/);
   const group = { entityKind: "code.file", relationKey: "contains", direction: "out" } as const;
   assert.deepEqual(parseTarget(groupListHref(ctx, queryHrefs, fullModel.ref, group) ?? ""), {

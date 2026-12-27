@@ -152,6 +152,21 @@ function renderEmbeddedValue(
   );
 }
 
+function sequenceList(
+  context: UiComponentContext,
+  list: ReactElement,
+  participants: JsonValue | undefined,
+  steps: string,
+) {
+  if (participants === undefined || !context.hasReactComponent?.("ui.sequence-view")) return list;
+  const Sequence = context.component("ui.sequence-view");
+  return (
+    <Sequence participants={participants} steps={steps}>
+      {list}
+    </Sequence>
+  );
+}
+
 export function FormatValue({
   context,
   format,
@@ -161,6 +176,7 @@ export function FormatValue({
   onMissingComponent,
   onStep,
   activeStep,
+  sequenceParticipants,
 }: {
   readonly context: UiComponentContext;
   readonly format: string;
@@ -169,6 +185,7 @@ export function FormatValue({
   readonly strict?: boolean;
   readonly onStep?: ((id: string, order: number) => void) | undefined;
   readonly activeStep?: string | undefined;
+  readonly sequenceParticipants?: JsonValue | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
   const source = typeof value === "string" ? value : safeText(value);
@@ -176,7 +193,8 @@ export function FormatValue({
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
   if (format === "label-list" || format === "step-list") {
-    return renderListValue(context, format, source, title, onStep, activeStep);
+    const list = renderListValue(context, format, source, title, onStep, activeStep);
+    return sequenceList(context, list, sequenceParticipants, source);
   }
   if (format === "markdown") return renderMarkdown(context, format, source, title);
   return renderReading(context, format, source);

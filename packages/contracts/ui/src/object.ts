@@ -33,7 +33,13 @@ export interface UiRelation {
 }
 
 export type UiBodyItem =
-  | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
+  | {
+      readonly kind: "value";
+      readonly id: string;
+      readonly format: string;
+      readonly value: JsonValue;
+      readonly sequenceParticipants?: JsonValue;
+    }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef; readonly navigationOperation?: string };
 
 export interface UiObjectModel {

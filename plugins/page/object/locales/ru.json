@@ -72,6 +72,7 @@
   "owner-select": "Выберите «{{owner}}»",
   "about-view": "О виде",
   "close": "Закрыть",
+  "no-status": "Без статуса",
   "step-inspector": "Разбор шага {{order}}",
   "inspect-fragment": "Разобрать фрагмент",
   "all-card-relations": "Все связи карточки",

@@ -55,6 +55,7 @@ export interface BlockRef {
 export interface ObjectBodyField {
   readonly field: string;
   readonly format: string;
+  readonly participantsField?: string;
 }
 
 export type RelationSection = "context" | "implementation" | "backlinks" | "mentions";

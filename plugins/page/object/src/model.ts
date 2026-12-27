@@ -89,7 +89,14 @@ function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObj
   for (const entry of schema.bodyFields) {
     const val = entity[entry.field];
     if (val !== undefined && val !== null && isJsonValue(val)) {
-      out.push({ kind: "value", id: entry.field, format: entry.format, value: val });
+      const participants = entry.participantsField ? entity[entry.participantsField] : undefined;
+      out.push({
+        kind: "value",
+        id: entry.field,
+        format: entry.format,
+        value: val,
+        ...(participants !== undefined && isJsonValue(participants) ? { sequenceParticipants: participants } : {}),
+      });
     }
   }
   return out;
