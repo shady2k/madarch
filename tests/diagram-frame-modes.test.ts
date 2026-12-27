@@ -57,7 +57,7 @@ function makeContext(): UiComponentContext {
   } as unknown as UiComponentContext;
 }
 
-async function mountFrame(): Promise<HTMLDivElement> {
+async function mountFrame(extraProps: { readonly defaultZoom?: "fit" | "actual" } = {}): Promise<HTMLDivElement> {
   const host = document.body.appendChild(document.createElement("div"));
   const context = makeContext();
   await SharedReact.act(() => {
@@ -66,7 +66,7 @@ async function mountFrame(): Promise<HTMLDivElement> {
         () =>
           SharedReact.createElement(DiagramFrame, {
             context,
-            props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B" },
+            props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", ...extraProps },
           }),
         context,
       ),
@@ -178,4 +178,79 @@ void describe("diagram-frame fit vs actual size modes", () => {
       host.remove();
     }
   });
+});
+
+function stubBoxMetrics(
+  box: HTMLDivElement,
+  metrics: { readonly cw: number; readonly ch: number; readonly sw: number; readonly sh: number },
+): void {
+  Object.defineProperty(box, "clientWidth", { value: metrics.cw, configurable: true });
+  Object.defineProperty(box, "clientHeight", { value: metrics.ch, configurable: true });
+  Object.defineProperty(box, "scrollWidth", { value: metrics.sw, configurable: true });
+  Object.defineProperty(box, "scrollHeight", { value: metrics.sh, configurable: true });
+  box.scrollLeft = 0;
+  box.scrollTop = 0;
+  box.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: metrics.cw, bottom: metrics.ch, width: metrics.cw, height: metrics.ch }) as DOMRect;
+}
+
+function makeMockNode(left: number, top: number, width: number, height: number): SVGGElement {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  el.setAttribute("class", "node");
+  el.getBoundingClientRect = () => ({ left, top, right: left + width, bottom: top + height, width, height }) as DOMRect;
+  return el;
+}
+
+async function appendNodesAndFlush(svg: SVGSVGElement, nodes: readonly SVGGElement[]): Promise<void> {
+  await SharedReact.act(async () => {
+    svg.append(...nodes);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+async function assertInitialScroll(
+  metrics: { readonly cw: number; readonly ch: number; readonly sw: number; readonly sh: number },
+  nodes: readonly SVGGElement[],
+  expected: { readonly left: number; readonly top: number },
+): Promise<void> {
+  const host = await mountFrame({ defaultZoom: "actual" });
+  try {
+    const box = host.querySelector<HTMLDivElement>(".dg-zoom-box");
+    const svg = box?.querySelector("svg");
+    assert.ok(box && svg);
+    stubBoxMetrics(box, metrics);
+    await appendNodesAndFlush(svg, nodes);
+    assert.equal(box.scrollLeft, expected.left);
+    assert.equal(box.scrollTop, expected.top);
+  } finally {
+    host.remove();
+  }
+}
+
+void describe("diagram-frame defaultZoom option", () => {
+  void it("opens in 100% actual size when defaultZoom is actual and toggles cleanly with fit", async () => {
+    const host = await mountFrame({ defaultZoom: "actual" });
+    try {
+      assertMode(host, "actual", "100%", "Actual size");
+      await clickLabel(host, "Fit");
+      assertMode(host, "fit", null, "Fit");
+      await clickLabel(host, "Actual size");
+      assertMode(host, "actual", "100%", "Actual size");
+    } finally {
+      host.remove();
+    }
+  });
+
+  void it("scrolls initial actual-size viewport to the leftmost offscreen node once rendered", () =>
+    assertInitialScroll(
+      { cw: 334, ch: 500, sw: 1044, sh: 1200 },
+      [makeMockNode(400, 100, 160, 60), makeMockNode(20, 520, 150, 60)],
+      { left: 0, top: 300 },
+    ));
+
+  void it("keeps scroll at origin when the leftmost node is already visible", () =>
+    assertInitialScroll({ cw: 872, ch: 600, sw: 1044, sh: 900 }, [makeMockNode(24, 120, 160, 60)], {
+      left: 0,
+      top: 0,
+    }));
 });

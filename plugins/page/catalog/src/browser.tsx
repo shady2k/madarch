@@ -15,6 +15,7 @@ import {
   type UiTypeCatalogProps,
 } from "@madarch/contract-ui";
 import { CatalogDirectory, CatalogServiceFilter, CatalogToolbar } from "./list-parts.tsx";
+import { CatalogDependencySection } from "./dependency-section.tsx";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import type { CatalogArea, CatalogEntry } from "./model.ts";
@@ -88,6 +89,7 @@ type CatalogWorkspaceProps = {
   readonly state: ReturnType<typeof useCatalogState>;
   readonly areas: readonly CatalogArea[];
   readonly entries: readonly CatalogEntry[];
+  readonly allEntries: readonly CatalogEntry[];
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
   readonly admin: boolean;
   readonly onInspect: (entry: CatalogEntry) => void;
@@ -116,14 +118,23 @@ function CatalogNavigationSlot(props: CatalogWorkspaceProps): ReactElement {
 
 function CatalogDirectorySlot(props: CatalogWorkspaceProps): ReactElement {
   return (
-    <CatalogDirectory
-      context={props.context}
-      entries={props.entries}
-      plugins={props.plugins}
-      admin={props.admin}
-      onInspect={props.onInspect}
-      update={props.update}
-    />
+    <>
+      <CatalogDirectory
+        context={props.context}
+        entries={props.entries}
+        plugins={props.plugins}
+        admin={props.admin}
+        onInspect={props.onInspect}
+        update={props.update}
+      />
+      <CatalogDependencySection
+        context={props.context}
+        entries={props.entries}
+        allEntries={props.allEntries}
+        scopeLabel={props.state.areaTitle}
+        scopeKey={`${props.state.areaId}|${props.state.selected}|${props.state.query}`}
+      />
+    </>
   );
 }
 
@@ -183,6 +194,7 @@ function CatalogBody({ context, entries, plugins, role }: CatalogBodyProps): Rea
           state={state}
           areas={areas}
           entries={visible}
+          allEntries={entries}
           plugins={plugins}
           admin={admin}
           onInspect={onInspect}

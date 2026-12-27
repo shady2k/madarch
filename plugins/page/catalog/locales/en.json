@@ -64,5 +64,16 @@
   "type-count_one": "{{count}} type",
   "type-count_other": "{{count}} types",
   "update-failed": "Could not update the type. Refresh the catalog and try again.",
-  "schema-diagram": "Type schema"
+  "schema-diagram": "Type schema",
+  "dependency-diagram": "Type dependency diagram",
+  "dependency-summary": "{{kinds}} · {{links}} · {{layers}}",
+  "dependency-prev": "Previous",
+  "dependency-next": "Next",
+  "dependency-page": "{{current}} / {{total}}",
+  "dependency-kinds_one": "{{count}} type",
+  "dependency-kinds_other": "{{count}} types",
+  "dependency-links_one": "{{count}} link",
+  "dependency-links_other": "{{count}} links",
+  "dependency-layers_one": "{{count}} layer",
+  "dependency-layers_other": "{{count}} layers"
 }

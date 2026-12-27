@@ -1,5 +1,6 @@
 import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 import { catalogFieldLabel, catalogFieldPurpose } from "./field-labels.ts";
+import { parseEndpoints, type CatalogDependencyEndpoint } from "./dependency-diagram.ts";
 import {
   buildSchemaDiagram,
   buildSchemaDiagramEngines,
@@ -40,6 +41,7 @@ export interface CatalogEntry {
   readonly count?: number;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
+  readonly endpoints?: readonly CatalogDependencyEndpoint[];
   readonly schemaDiagram: string;
   readonly schemaDiagrams?: readonly DiagramEngineSource[];
   readonly keyFields?: readonly string[];
@@ -166,6 +168,28 @@ function schemaDiagramMeta(
   };
 }
 
+function addRelationPrefix(map: Map<string, Set<string>>, relId: string, prefix: string): void {
+  const existing = map.get(relId) ?? new Set<string>();
+  existing.add(prefix);
+  map.set(relId, existing);
+}
+
+function indexSchemaRelations(
+  schema: Record<string, unknown> | undefined,
+  prefix: string,
+  outByRel: Map<string, Set<string>>,
+  inByRel: Map<string, Set<string>>,
+): void {
+  const rel = record(schema?.relations) ?? record(schema?.relationRules) ?? {};
+  for (const relId of stringItems(rel.out)) addRelationPrefix(outByRel, relId, prefix);
+  for (const relId of stringItems(rel.in)) addRelationPrefix(inByRel, relId, prefix);
+}
+
+function opEntryLabel(op: OpDesc, prefix: string): string {
+  const presentation = ownerPresentation(op);
+  return translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
+}
+
 function buildRelationTypeIndex(
   ops: readonly OpDesc[],
   schemas: readonly (Record<string, unknown> | undefined)[],
@@ -173,22 +197,12 @@ function buildRelationTypeIndex(
   const labels = new Map<string, string>();
   const outByRel = new Map<string, Set<string>>();
   const inByRel = new Map<string, Set<string>>();
-  const add = (map: Map<string, Set<string>>, relId: string, prefix: string) => {
-    const existing = map.get(relId) ?? new Set<string>();
-    existing.add(prefix);
-    map.set(relId, existing);
-  };
   for (let i = 0; i < ops.length; i += 1) {
     const op = ops[i];
     if (!op) continue;
     const prefix = op.name.slice(0, -5);
-    const presentation = ownerPresentation(op);
-    const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
-    labels.set(prefix, label);
-    const schema = schemas[i];
-    const rel = record(schema?.relations) ?? record(schema?.relationRules) ?? {};
-    for (const relId of stringItems(rel.out)) add(outByRel, relId, prefix);
-    for (const relId of stringItems(rel.in)) add(inByRel, relId, prefix);
+    labels.set(prefix, opEntryLabel(op, prefix));
+    indexSchemaRelations(schemas[i], prefix, outByRel, inByRel);
   }
   return {
     labels,
@@ -211,6 +225,7 @@ function toEntry(
   const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
   const fields = schema ? parseFields(schema, op) : [];
   const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner, prefix, typeIndex) : [];
+  const endpoints = schema ? parseEndpoints(schema, relations) : [];
   return {
     pluginId: op.owner,
     enabled: true,
@@ -225,6 +240,7 @@ function toEntry(
     ...(count !== undefined ? { count } : {}),
     fields,
     relations,
+    endpoints,
     ...schemaDiagramMeta(prefix, schema, fields, relations),
   };
 }

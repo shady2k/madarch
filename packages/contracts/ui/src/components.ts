@@ -234,6 +234,7 @@ export interface UiDiagramFrameProps {
   readonly activeEngine?: string;
   readonly onEngineChange?: (engineId: string) => void;
   readonly defaultMode?: "diagram" | "code";
+  readonly defaultZoom?: "fit" | "actual";
   readonly mode?: "diagram" | "code";
   readonly onModeChange?: (mode: "diagram" | "code") => void;
   readonly error?: string;

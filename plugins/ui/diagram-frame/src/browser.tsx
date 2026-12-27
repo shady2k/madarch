@@ -137,6 +137,92 @@ function ZoomToolbar({
   );
 }
 
+const INITIAL_VIEW_MARGIN = 16;
+const DIAGRAM_NODE_SELECTOR = ".node, .er.entityBox";
+
+function clampScroll(value: number, max: number): number {
+  return Math.max(0, Math.min(max, value));
+}
+
+function pickInitialNode(box: HTMLElement): Element | null {
+  let best: Element | null = null;
+  let bestLeft = Number.POSITIVE_INFINITY;
+  let bestTop = Number.POSITIVE_INFINITY;
+  for (const el of box.querySelectorAll(DIAGRAM_NODE_SELECTOR)) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (rect.left < bestLeft - 1 || (Math.abs(rect.left - bestLeft) <= 1 && rect.top < bestTop)) {
+      best = el;
+      bestLeft = rect.left;
+      bestTop = rect.top;
+    }
+  }
+  return best;
+}
+
+function alignHorizontal(box: HTMLElement, rect: DOMRect, view: DOMRect): void {
+  const maxLeft = Math.max(0, box.scrollWidth - box.clientWidth);
+  if (maxLeft <= 0) return;
+  if (rect.left >= view.left + INITIAL_VIEW_MARGIN && rect.right <= view.right - INITIAL_VIEW_MARGIN) return;
+  const nodeLeft = rect.left - view.left + box.scrollLeft;
+  box.scrollLeft = clampScroll(nodeLeft - INITIAL_VIEW_MARGIN, maxLeft);
+}
+
+function alignVertical(box: HTMLElement, rect: DOMRect, view: DOMRect): void {
+  const maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
+  if (maxTop <= 0) return;
+  const nodeTop = rect.top - view.top + box.scrollTop;
+  box.scrollTop = clampScroll(nodeTop + rect.height / 2 - box.clientHeight / 2, maxTop);
+}
+
+function scrollInitialNodeIntoView(box: HTMLElement): boolean {
+  if (!box.querySelector("svg") || box.clientWidth <= 0 || box.clientHeight <= 0) return false;
+  const node = pickInitialNode(box);
+  if (!node) return false;
+  const view = box.getBoundingClientRect();
+  const rect = node.getBoundingClientRect();
+  alignHorizontal(box, rect, view);
+  alignVertical(box, rect, view);
+  return true;
+}
+
+function useInitialActualScroll(
+  boxRef: RefObject<HTMLDivElement | null>,
+  key: string,
+  defaultZoom: Ui.UiDiagramFrameProps["defaultZoom"],
+  mode: DiagramMode,
+  activeError: string | undefined,
+): void {
+  const enabled = defaultZoom === "actual" && mode === "diagram" && activeError === undefined;
+  const appliedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!enabled || appliedRef.current === key) return undefined;
+    const node = boxRef.current;
+    if (!node) return undefined;
+    let observer: MutationObserver | undefined;
+    let raf = 0;
+    const apply = () => {
+      if (appliedRef.current === key) return;
+      if (!scrollInitialNodeIntoView(node)) return;
+      appliedRef.current = key;
+      observer?.disconnect();
+    };
+    apply();
+    if (appliedRef.current === key) return undefined;
+    if (typeof requestAnimationFrame === "function") {
+      raf = requestAnimationFrame(apply);
+    }
+    if (typeof MutationObserver !== "undefined") {
+      observer = new MutationObserver(apply);
+      observer.observe(node, { childList: true, subtree: true });
+    }
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      observer?.disconnect();
+    };
+  }, [boxRef, key, enabled]);
+}
+
 function useRenderError(
   boxRef: RefObject<HTMLDivElement | null>,
   key: string,
@@ -488,7 +574,7 @@ function useFrameState(props: Ui.UiDiagramFrameProps) {
   const [localMode, setLocalMode] = useState<DiagramMode>(props.defaultMode ?? "diagram");
   const [renderError, setRenderError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [zoomState, setZoomState] = useState<ZoomState>(INITIAL);
+  const [zoomState, setZoomState] = useState<ZoomState>(props.defaultZoom === "actual" ? ACTUAL_NORMAL : INITIAL);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const activeEngine = resolveActiveEngine(engines, props.activeEngine ?? selectedEngine, fallback);
   const mode = props.mode ?? localMode;
@@ -497,6 +583,7 @@ function useFrameState(props: Ui.UiDiagramFrameProps) {
   useRenderError(boxRef, renderKey, (detail) => {
     setRenderError(detail ?? "");
   });
+  useInitialActualScroll(boxRef, renderKey, props.defaultZoom, mode, activeError);
   const handlers = useFrameHandlers(props, setSelectedEngine, setLocalMode, setRenderError, setAttempt);
   return { engines, activeEngine, mode, activeError, renderKey, zoomState, setZoomState, boxRef, ...handlers };
 }
