@@ -1,74 +1,337 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import {
-  catalogTypeLocation,
-  hashHref,
   type UiBadgeProps,
+  type UiButtonProps,
   type UiCollectionMessageProps,
   type UiComponentContext,
-  type UiTypeDefinitionProps,
+  type UiDefinitionListItem,
+  type UiDiagramFrameProps,
+  type UiInlineContentProps,
+  type UiPageHeaderProps,
+  type UiRecordHeaderProps,
+  type UiTabsProps,
+  type UiTypographyProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import type { CatalogEntry } from "./model.ts";
+import { entryHref, type CatalogEntry } from "./model.ts";
+import { groupRelations, type CatalogRelation } from "./presentation.ts";
 import { FieldsList, TypeActions } from "./record-parts.tsx";
 
-function RelationBadges({
+const RELATION_PREVIEW_LIMIT = 5;
+const MOBILE_RELATION_PREVIEW_LIMIT = 4;
+
+function passportItems(entry: CatalogEntry): UiDefinitionListItem[] {
+  return [
+    { id: "area", label: t("passport-area"), value: entry.areaLabel },
+    { id: "type", label: t("passport-type"), value: entry.prefix, mono: true },
+    ...(entry.idPrefix ? [{ id: "prefix", label: t("passport-prefix"), value: entry.idPrefix, mono: true }] : []),
+    ...(entry.keyFields?.length
+      ? [{ id: "key", label: t("passport-key"), value: entry.keyFields.join(", "), mono: true }]
+      : []),
+    ...(entry.ownerRelation
+      ? [{ id: "owner", label: t("passport-owner"), value: entry.ownerRelation, mono: true }]
+      : []),
+    ...(entry.count !== undefined ? [{ id: "records", label: t("passport-records"), value: String(entry.count) }] : []),
+    { id: "fields", label: t("passport-fields"), value: String(entry.fields.length) },
+    { id: "relations", label: t("passport-relations"), value: String(entry.relations.length) },
+  ];
+}
+
+function TypeMetadataRow({
+  context,
+  entry,
+}: {
+  readonly context: UiComponentContext;
+  readonly entry: CatalogEntry;
+}): ReactElement {
+  const items = passportItems(entry);
+  const actions = TypeActions({ context, entry });
+  return (
+    <div
+      className="flex min-w-0 flex-col gap-1 border-b border-line pb-1.5 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-x-4 min-[741px]:gap-y-1"
+      data-testid="type-passport"
+    >
+      <dl className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11px] leading-snug min-[741px]:flex-1 min-[741px]:gap-x-4 min-[741px]:text-meta">
+        {items.map((item) => (
+          <div key={item.id} className="flex min-w-0 max-w-full items-baseline gap-1">
+            <dt className="shrink-0 whitespace-nowrap text-muted">{String(item.label)}:</dt>
+            <dd className={item.mono ? "m-0 break-all font-mono text-ink min-[741px]:break-words" : "m-0 text-ink"}>
+              {String(item.value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {actions ? (
+        <div className="shrink-0 self-start [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-0.5 [&_a]:text-[11px] [&_a]:leading-tight [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_button]:leading-tight min-[741px]:self-auto min-[741px]:[&_a]:px-2.5 min-[741px]:[&_a]:text-meta min-[741px]:[&_button]:px-2.5 min-[741px]:[&_button]:text-meta">
+          {actions}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function relationRoleLabel(role: CatalogRelation["role"]): string | undefined {
+  if (role === "required") return t("relation-required");
+  if (role === "managed") return t("relation-managed");
+  if (role === "key-only") return t("relation-key-only");
+  return undefined;
+}
+
+function relationGroupTitle(id: "required" | "outgoing" | "incoming"): string {
+  if (id === "required") return t("relations-required");
+  if (id === "outgoing") return t("relations-outgoing");
+  return t("relations-incoming");
+}
+
+interface RelationDisplayItem {
+  readonly key: string;
+  readonly label: string;
+  readonly roleLabel?: string;
+}
+
+function relationDisplayItems(items: readonly CatalogRelation[]): readonly RelationDisplayItem[] {
+  const seen = new Set<string>();
+  const out: RelationDisplayItem[] = [];
+  for (const rel of items) {
+    const roleLabel = relationRoleLabel(rel.role);
+    for (const label of rel.targetTypes ?? []) {
+      const dedupeKey = `${label}:${roleLabel ?? ""}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      out.push({
+        key: `${rel.id}:${rel.direction}:${label}:${roleLabel ?? ""}`,
+        label,
+        ...(roleLabel ? { roleLabel } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+function RelationItemsList({
+  context,
+  items,
+  expanded,
+}: {
+  readonly context: UiComponentContext;
+  readonly items: readonly RelationDisplayItem[];
+  readonly expanded: boolean;
+}): ReactElement {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  if (!items.length) return <p className="m-0 text-meta text-muted">{t("relations-group-empty")}</p>;
+  return (
+    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+      {items.map((item, index) => (
+        <li
+          key={item.key}
+          className={
+            !expanded && index >= MOBILE_RELATION_PREVIEW_LIMIT
+              ? "hidden min-w-0 items-center justify-between gap-2 text-meta leading-[18px] min-[741px]:flex"
+              : "flex min-w-0 items-center justify-between gap-2 text-meta leading-[18px]"
+          }
+        >
+          <span className="min-w-0 truncate text-ink">{item.label}</span>
+          {item.roleLabel ? (
+            <span className="shrink-0">
+              <Badge variant="neutral">{item.roleLabel}</Badge>
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const RELATION_COL_CLASS =
+  "flex min-w-0 flex-col gap-1 px-2.5 py-1.5 min-[741px]:gap-1 min-[741px]:px-3 min-[741px]:py-1.5";
+const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-1.5 text-body text-ink min-[741px]:gap-2";
+const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-0.5 min-[741px]:gap-1";
+
+function RelationGroupToggle({
+  context,
+  id,
+  count,
+  expanded,
+  onToggle,
+}: {
+  readonly context: UiComponentContext;
+  readonly id: "required" | "outgoing" | "incoming";
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const cls =
+    "h-auto self-start px-0 py-0 text-[11px] font-medium leading-tight text-secondary hover:text-ink min-[741px]:text-meta";
+  return (
+    <Button variant="ghost" size="sm" className={cls} data-testid={`type-relations-${id}-toggle`} onClick={onToggle}>
+      {expanded ? t("relations-collapse") : t("relations-show-all", { count })}
+    </Button>
+  );
+}
+
+function RelationGroupColumn({
+  context,
+  id,
+  items,
+}: {
+  readonly context: UiComponentContext;
+  readonly id: "required" | "outgoing" | "incoming";
+  readonly items: readonly CatalogRelation[];
+}): ReactElement {
+  const [expanded, setExpanded] = useState(false);
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const displayItems = relationDisplayItems(items);
+  const overflow = displayItems.length > RELATION_PREVIEW_LIMIT;
+  const mobileOverflow = displayItems.length > MOBILE_RELATION_PREVIEW_LIMIT;
+  const visible = overflow && !expanded ? displayItems.slice(0, RELATION_PREVIEW_LIMIT) : displayItems;
+  const toggle = mobileOverflow ? (
+    <RelationGroupToggle
+      context={context}
+      id={id}
+      count={displayItems.length}
+      expanded={expanded}
+      onToggle={() => {
+        setExpanded((value) => !value);
+      }}
+    />
+  ) : null;
+  return (
+    <div data-testid={`type-relations-${id}`} className={RELATION_COL_CLASS}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
+        <span className="shrink-0">
+          <Badge variant="neutral">{displayItems.length}</Badge>
+        </span>
+      </div>
+      <RelationItemsList context={context} items={visible} expanded={expanded} />
+      {toggle ? <div className={overflow ? "flex pt-0.5" : "flex pt-0.5 min-[741px]:hidden"}>{toggle}</div> : null}
+    </div>
+  );
+}
+
+function RelationGroups({
   context,
   relations,
 }: {
   readonly context: UiComponentContext;
   readonly relations: CatalogEntry["relations"];
 }): ReactElement {
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const seen = new Set<string>();
-  const labels = relations
-    .map((rel) => rel.label)
-    .filter((label) => {
-      if (seen.has(label)) return false;
-      seen.add(label);
-      return true;
-    });
-  if (!labels.length) {
-    const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
-    return <Message kind="empty" text={t("no-relations")} />;
+  if (!relations.length) {
+    if (context.hasReactComponent?.("ui.collection-message") === true) {
+      const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+      return <Message kind="empty" text={t("no-relations")} />;
+    }
+    return <p className="m-0 text-small text-muted">{t("no-relations")}</p>;
   }
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {labels.map((label) => (
-        <Badge key={label} variant="outline">
-          {label}
-        </Badge>
+    <div
+      className="grid min-w-0 grid-cols-1 divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] min-[741px]:grid-cols-3 min-[741px]:divide-x min-[741px]:divide-y-0"
+      data-testid="type-relation-groups"
+    >
+      {groupRelations(relations).map((group) => (
+        <RelationGroupColumn key={group.id} context={context} id={group.id} items={group.items} />
       ))}
     </div>
   );
 }
 
-function TypeDefinitionView({
+function SchemaDiagram({
   context,
   entry,
-  actions,
 }: {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
-  readonly actions: ReactElement | undefined;
-}): ReactElement {
-  const TypeDefinition = context.component<UiTypeDefinitionProps>("ui.type-definition");
-  const backHref = catalogTypeLocation(context.pages, entry.listOp)?.areaHref ?? hashHref("catalog");
+}): ReactElement | null {
+  if (!entry.schemaDiagram || context.hasReactComponent?.("ui.diagram-frame") !== true) return null;
+  const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   return (
-    <TypeDefinition
-      title={entry.label}
-      titleStyle="sans"
-      trail={[{ label: t("title"), href: backHref }, { label: entry.label }]}
-      actions={actions}
-      about={entry.about}
-      fieldsTitle={t("fields")}
-      fields={<FieldsList context={context} fields={entry.fields} />}
-      relationsTitle={t("relations")}
-      relations={<RelationBadges context={context} relations={entry.relations} />}
-      {...(entry.schemaDiagram ? { schemaDiagram: entry.schemaDiagram } : {})}
-      schemaTitle={t("schema-diagram")}
-      testId="catalog-type-page"
+    <section className="flex min-w-0 flex-col gap-2" data-testid="type-schema-diagram">
+      <Frame
+        title={t("schema-diagram")}
+        format="mermaid"
+        source={entry.schemaDiagram}
+        {...(entry.schemaDiagrams && entry.schemaDiagrams.length > 0
+          ? { engines: entry.schemaDiagrams, defaultEngine: "mermaid" }
+          : {})}
+      />
+    </section>
+  );
+}
+
+function TypeTabs({
+  context,
+  entry,
+}: {
+  readonly context: UiComponentContext;
+  readonly entry: CatalogEntry;
+}): ReactElement | null {
+  if (context.hasReactComponent?.("ui.tabs") !== true) return null;
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  const recordsHref = entryHref(entry);
+  const items = [
+    ...(recordsHref ? [{ id: "records", label: t("records"), href: recordsHref }] : []),
+    { id: "about", label: t("about-type"), active: true },
+  ];
+  return (
+    <Tabs
+      items={items}
+      activeId="about"
+      testId="type-page-tabs"
+      label={entry.label}
+      className="min-[741px]:border-b-0 min-[741px]:[&_.ui-tabs-trigger]:min-h-0 min-[741px]:[&_.ui-tabs-trigger]:py-1 [&_.ui-tabs-trigger]:min-h-0 [&_.ui-tabs-trigger]:py-1"
     />
   );
+}
+
+function TypeHeader({
+  context,
+  entry,
+}: {
+  readonly context: UiComponentContext;
+  readonly entry: CatalogEntry;
+}): ReactElement {
+  const tabs = TypeTabs({ context, entry });
+  const headerNode =
+    context.hasReactComponent?.("ui.record-header") === true
+      ? (() => {
+          const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
+          return <RecordHeader title={entry.label} titleStyle="serif" className="!mb-0 shrink-0" />;
+        })()
+      : (() => {
+          const Header = context.component<UiPageHeaderProps>("ui.page-header");
+          return <Header title={entry.label} titleStyle="serif" className="!mb-0 shrink-0" inlineActions />;
+        })();
+  return (
+    <div className="flex min-w-0 flex-col gap-1 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-3">
+      {headerNode}
+      {tabs}
+    </div>
+  );
+}
+
+function TypeAboutText({
+  context,
+  aboutText,
+}: {
+  readonly context: UiComponentContext;
+  readonly aboutText: string;
+}): ReactElement {
+  const Typography = context.hasReactComponent?.("ui.typography")
+    ? context.component<UiTypographyProps>("ui.typography")
+    : undefined;
+  const InlineContent = context.hasReactComponent?.("ui.inline-content")
+    ? context.component<UiInlineContentProps>("ui.inline-content")
+    : undefined;
+  const about = InlineContent ? <InlineContent source={aboutText} inline /> : aboutText;
+  if (Typography) {
+    return (
+      <Typography variant="paragraph" tone="secondary" className="m-0 max-w-[var(--prose)] leading-snug">
+        {about}
+      </Typography>
+    );
+  }
+  return <p className="m-0 max-w-[var(--prose)] text-body leading-snug text-secondary">{aboutText}</p>;
 }
 
 export function CatalogTypePage({
@@ -78,5 +341,23 @@ export function CatalogTypePage({
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
 }): ReactElement {
-  return <TypeDefinitionView context={context} entry={entry} actions={TypeActions({ context, entry })} />;
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <section className={TYPE_PAGE_CLASS} data-testid="catalog-type-page">
+      <div className={TYPE_SECTION_CLASS}>
+        <TypeHeader context={context} entry={entry} />
+        <TypeAboutText context={context} aboutText={entry.about} />
+        <TypeMetadataRow context={context} entry={entry} />
+      </div>
+      <section className={TYPE_SECTION_CLASS}>
+        <Header variant="section" titleStyle="serif" title={t("relations")} className="!mb-0" />
+        <RelationGroups context={context} relations={entry.relations} />
+      </section>
+      <section className={TYPE_SECTION_CLASS}>
+        <Header variant="section" titleStyle="serif" title={t("fields")} className="!mb-0" />
+        <FieldsList context={context} fields={entry.fields} />
+      </section>
+      {entry.schemaDiagram ? <SchemaDiagram context={context} entry={entry} /> : null}
+    </section>
+  );
 }
