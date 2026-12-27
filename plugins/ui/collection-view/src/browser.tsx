@@ -207,32 +207,40 @@ function CursorMore({ context, raw }: Pick<BodyProps, "context" | "raw">) {
 }
 
 function measureInspectorAnchor(body: HTMLDivElement | null, inspector: "columns" | "view") {
-  if (!body) return { top: undefined, right: undefined };
+  if (!body) return { top: undefined, right: undefined, left: undefined, mobileRight: undefined };
   const bodyRect = body.getBoundingClientRect();
   const top = Math.max(0, Math.round(bodyRect.top));
+  const left = bodyRect.width ? Math.max(0, Math.round(bodyRect.left)) : undefined;
+  const mobileRight = bodyRect.width ? Math.max(0, Math.round(window.innerWidth - bodyRect.right)) : undefined;
   const trigger = body
     .closest("[data-testid='collection-view']")
     ?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
   const triggerRect = trigger?.getBoundingClientRect();
   const right =
     bodyRect.width && triggerRect?.width ? Math.max(0, Math.round(bodyRect.right - triggerRect.right)) : undefined;
-  return { top, right };
+  return { top, right, left, mobileRight };
 }
 
 function useInspectorAnchor(inspector: "columns" | "view" | null) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [rightOffset, setRightOffset] = useState<number | undefined>(undefined);
   const [topOffset, setTopOffset] = useState<number | undefined>(undefined);
+  const [leftOffset, setLeftOffset] = useState<number | undefined>(undefined);
+  const [mobileRightOffset, setMobileRightOffset] = useState<number | undefined>(undefined);
   useLayoutEffect(() => {
     if (!inspector) {
       setRightOffset(undefined);
       setTopOffset(undefined);
+      setLeftOffset(undefined);
+      setMobileRightOffset(undefined);
       return;
     }
     const update = () => {
       const next = measureInspectorAnchor(bodyRef.current, inspector);
       setTopOffset(next.top);
       setRightOffset(next.right);
+      setLeftOffset(next.left);
+      setMobileRightOffset(next.mobileRight);
     };
     update();
     window.addEventListener("resize", update);
@@ -242,22 +250,26 @@ function useInspectorAnchor(inspector: "columns" | "view" | null) {
       window.removeEventListener("scroll", update, true);
     };
   }, [inspector]);
-  return { bodyRef, rightOffset, topOffset };
+  return { bodyRef, rightOffset, topOffset, leftOffset, mobileRightOffset };
 }
 
 function InspectorOverlay(p: {
   readonly rightOffset: number | undefined;
   readonly topOffset: number | undefined;
+  readonly leftOffset: number | undefined;
+  readonly mobileRightOffset: number | undefined;
   readonly children: ReactNode;
 }): ReactElement {
   const style = {
     ...(p.rightOffset !== undefined ? { "--inspector-right": `${String(p.rightOffset)}px` } : {}),
     ...(p.topOffset !== undefined ? { "--inspector-top": `${String(p.topOffset)}px` } : {}),
+    ...(p.leftOffset !== undefined ? { "--inspector-left": `${String(p.leftOffset)}px` } : {}),
+    ...(p.mobileRightOffset !== undefined ? { "--inspector-mobile-right": `${String(p.mobileRightOffset)}px` } : {}),
   } as CSSProperties;
   return (
     <div
       style={style}
-      className="fixed inset-x-3 top-[var(--inspector-top,18rem)] z-40 max-h-[calc(100dvh-var(--inspector-top,18rem)-1rem)] overflow-y-auto md:absolute md:inset-x-auto md:right-[var(--inspector-right,0px)] md:top-0 md:z-30 md:max-h-none md:w-[322px] md:overflow-visible"
+      className="fixed left-[var(--inspector-left,1rem)] right-[var(--inspector-mobile-right,1rem)] top-[var(--inspector-top,18rem)] z-40 max-h-[calc(100dvh-var(--inspector-top,18rem)-1rem)] overflow-y-auto md:absolute md:left-auto md:right-[var(--inspector-right,0px)] md:top-0 md:z-30 md:max-h-none md:w-[322px] md:overflow-visible"
       data-testid="view-inspector-overlay"
     >
       {p.children}
@@ -324,7 +336,7 @@ function CollectionBodyRow(p: {
 
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
-  const { bodyRef, rightOffset, topOffset } = useInspectorAnchor(p.inspector);
+  const { bodyRef, rightOffset, topOffset, leftOffset, mobileRightOffset } = useInspectorAnchor(p.inspector);
   const onSort = (f: string) => {
     p.emit({ sort: toggleSort(settings.sort, f) });
   };
@@ -353,7 +365,12 @@ function CollectionBody(p: BodyProps): ReactElement {
         onCloseBoardSummary={p.onCloseBoardSummary}
       />
       {p.inspector ? (
-        <InspectorOverlay rightOffset={rightOffset} topOffset={topOffset}>
+        <InspectorOverlay
+          rightOffset={rightOffset}
+          topOffset={topOffset}
+          leftOffset={leftOffset}
+          mobileRightOffset={mobileRightOffset}
+        >
           <InspectorSlot {...inspProps} section={p.inspector} />
         </InspectorOverlay>
       ) : null}

@@ -667,7 +667,10 @@ test("collection-view renders inline display switcher, mobile configure button, 
   const overlay = host.querySelector('[data-testid="view-inspector-overlay"]');
   assert.ok(overlay);
   assert.ok(overlay.className.includes("top-[var(--inspector-top,18rem)]"));
+  assert.ok(overlay.className.includes("left-[var(--inspector-left,1rem)]"));
+  assert.ok(overlay.className.includes("right-[var(--inspector-mobile-right,1rem)]"));
   assert.ok(overlay.className.includes("md:absolute"));
+  assert.ok(overlay.className.includes("md:left-auto"));
   assert.ok(!overlay.className.includes("top-24"));
 });
 

@@ -252,8 +252,9 @@ test("plugins/page/object falls back once to base layout on React error and reco
   expect(host.querySelector("[data-testid='ext-ok']")?.textContent).toBe("Extension OK");
 });
 
-test("plugins/page/object clears stale title on read denial", async () => {
+test("plugins/page/object clears stale title and sets localized fallback on read denial", async () => {
   const cleared: string[] = [];
+  const titles: Record<string, string> = {};
   const ctx = baseCtx({
     activeTarget: { kind: "object", ref: { entityKind: "milestone", id: "ms-secret" } },
     activeTab: {
@@ -263,10 +264,14 @@ test("plugins/page/object clears stale title on read denial", async () => {
       title: "Old Secret Title",
     },
     clearPageTitle: (k) => cleared.push(k),
+    setPageTitle: (k, v) => {
+      titles[k] = v;
+    },
     invoke: () => Promise.reject(new Error("forbidden")),
   });
   const { host } = mountPage(ctx);
   await flush();
   expect(host.querySelector("[role='alert']")).not.toBeNull();
   expect(cleared).toContain("|object:milestone:ms-secret");
+  expect(titles["|object:milestone:ms-secret"]).toBe("Unavailable");
 });

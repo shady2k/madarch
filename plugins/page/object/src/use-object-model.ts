@@ -103,9 +103,12 @@ export function useTitleSync(
   error: string | null,
 ) {
   const tabKey = context.activeTab?.key ?? (ref ? targetKey({ kind: "object", ref }) : undefined);
+  const unavailableLabel = error ? t("unavailable") : undefined;
   useEffect(() => {
     if (!tabKey) return;
-    if (error) context.clearPageTitle?.(tabKey);
-    else if (title) context.setPageTitle?.(tabKey, title);
-  }, [context.setPageTitle, context.clearPageTitle, tabKey, title, error]);
+    if (error) {
+      context.clearPageTitle?.(tabKey);
+      if (unavailableLabel) context.setPageTitle?.(tabKey, unavailableLabel);
+    } else if (title) context.setPageTitle?.(tabKey, title);
+  }, [context.setPageTitle, context.clearPageTitle, tabKey, title, error, unavailableLabel]);
 }
