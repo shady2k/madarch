@@ -324,6 +324,7 @@ function finalizeWiring(
       ? { eventRegistry: options.eventRegistry, compile: createContractValidator().compile }
       : undefined,
     graph.fillProgress as Map<string, (event: unknown) => Promise<void>> | undefined,
+    async (id) => start.workspace.translationLanguages(id),
   );
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
   const g = mergeAutomation(graph, auto);

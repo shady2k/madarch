@@ -10,6 +10,7 @@ export function createQueuedAutomation(
   translate?: TranslateEvent,
   workspaceEnabled?: (id: string) => boolean,
   eventAvailable?: (topic: string, workspaceId?: string) => boolean,
+  translationLanguages?: Broker["translationLanguages"],
 ): Plugin {
   const needsWorker = Boolean(execute || translate);
   return {
@@ -29,6 +30,7 @@ export function createQueuedAutomation(
         translations: Boolean(translate),
         workspaceEnabled,
         eventAvailable,
+        translationLanguages,
         safeFor: scoped?.safeArgsFor?.bind(scoped),
       };
 

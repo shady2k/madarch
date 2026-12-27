@@ -54,7 +54,8 @@ export async function readSnapshot(g: Graph, c: Scope, s: AbortSignal, m = 200, 
 }
 export async function readByIds(g: Graph, sc: Scope, ids: readonly string[], sig: AbortSignal): Promise<Snapshot> {
   const [sn, uniq] = [emptySnap(), [...new Set(ids)]];
-  for (let i = 0; i < uniq.length; i += 200) await readInto(sn, g, sc, { ids: uniq.slice(i, i + 200) }, sig);
+  for (let i = 0; i < uniq.length; i += 200)
+    await readInto(sn, g, sc, { ids: uniq.slice(i, i + 200), limit: 200 }, sig);
   return sn;
 }
 export function checkAccess(rt: Pick<Runtime, "scope" | "signal">, ctx: OperationContext) {
@@ -67,8 +68,8 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   const a = checkAccess(rt, ctx),
     [pages, size] = [rt.maxPages ?? 200, rt.pageSize ?? 200];
   const base = typeof filter === "string" ? { nodeType: filter } : filter;
-  const query = base === undefined ? size : { ...base, limit: pages * size };
-  const snapshot = await readSnapshot(rt.graph, a.scope, a.signal, base ? 1 : pages, query, ctx.principal.types);
+  const query = base === undefined ? size : { limit: size, ...base };
+  const snapshot = await readSnapshot(rt.graph, a.scope, a.signal, pages, query, ctx.principal.types);
   return { ...a, snapshot };
 };
 const unknown = Object.freeze({ outcome: "unknown" as const });

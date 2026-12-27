@@ -138,7 +138,7 @@ export interface GraphStorage {
     nodeType: string,
     signal: AbortSignal,
     nodeFields?: Query["nodeFields"],
-    page?: { readonly limit: number; readonly offset: number },
+    page?: { readonly limit: number; readonly afterId?: string },
   ): Promise<readonly Justification[]>;
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;

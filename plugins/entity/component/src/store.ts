@@ -79,18 +79,11 @@ export async function loadSnapshot<T extends EntityBase>(
   const { scope, signal } = checkedScope(rt, context);
   const query =
     filter === true
-      ? { nodeType: expectedType, limit: rt.maxPages * rt.pageSize }
+      ? { nodeType: expectedType, limit: rt.pageSize }
       : filter === false
         ? rt.pageSize
-        : { ...filter, limit: rt.maxPages * rt.pageSize };
-  const raw = await readSnapshot(
-    rt.backend,
-    scope,
-    signal,
-    filter === false ? rt.maxPages : 1,
-    query,
-    context.principal.types,
-  );
+        : { ...filter, limit: rt.pageSize };
+  const raw = await readSnapshot(rt.backend, scope, signal, rt.maxPages, query, context.principal.types);
   const entities = new Map<string, T>();
   for (const node of raw.nodes.values()) {
     if (isEntity<T>(node, expectedType)) entities.set(node.id, node);
