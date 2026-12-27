@@ -106,13 +106,41 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });
 }
-async function findMissingDependencies(
-  rt: G.Runtime,
+function endpointLabel(node: G.Node): string | undefined {
+  const title = ["title", "name", "label"]
+    .map((k) => node[k])
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0);
+  const code = ["shortId", "identifier"]
+    .map((k) => node[k])
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0);
+  if (title) {
+    const clean = title.trim();
+    const cleanCode = code?.trim();
+    return cleanCode && cleanCode !== clean ? `${clean} (${cleanCode})` : clean;
+  }
+  return code?.trim();
+}
+function enrichEdge(edge: G.Edge, nodes: ReadonlyMap<string, G.Node>, side: "toId" | "fromId"): G.Edge {
+  const target = nodes.get(edge[side]);
+  if (!target) return edge;
+  const label = endpointLabel(target);
+  const shortId = ["shortId", "identifier"]
+    .map((k) => target[k])
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0)
+    ?.trim();
+  return {
+    ...edge,
+    targetType: target.entityType,
+    ...(label ? { label } : {}),
+    ...(shortId ? { shortId } : {}),
+  };
+}
+function findMissingDependencies(
   s: S.EntitySchema,
-  a: G.Access,
   outgoing: readonly G.Edge[],
   incoming: readonly G.Edge[],
-): Promise<string[]> {
+  nodes: ReadonlyMap<string, G.Node>,
+): string[] {
   const checks = S.describeDependencies(s)
     .dependencies.filter((dep) => !dep.requiredForFillOnly)
     .map((dep) => {
@@ -122,8 +150,6 @@ async function findMissingDependencies(
         .map((edge) => (inverse ? edge.fromId : edge.toId));
       return { dep, ids, count: s.relations.required?.[dep.relationType]?.count ?? 1 };
     });
-  const ids = checks.flatMap((check) => check.ids.map((id) => `node:${id}`));
-  const { nodes } = await G.readByIds(rt.graph, a.scope, ids, a.signal);
   return checks
     .filter(
       ({ dep, ids, count }) =>
@@ -140,9 +166,18 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   const entity = await readNode(rt, a, s, id);
   if (!entity) return null;
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
-  const outgoing = touching(snapshot, id, "fromId");
-  const incoming = touching(snapshot, id, "toId");
-  const missingDependencies = await findMissingDependencies(rt, s, a, outgoing, incoming);
+  const rawOutgoing = touching(snapshot, id, "fromId");
+  const rawIncoming = touching(snapshot, id, "toId");
+  const endpointIds = [
+    ...rawOutgoing.map((edge) => `node:${edge.toId}`),
+    ...rawIncoming.map((edge) => `node:${edge.fromId}`),
+  ];
+  const { nodes } = endpointIds.length
+    ? await G.readByIds(rt.graph, a.scope, endpointIds, a.signal)
+    : { nodes: new Map<string, G.Node>() };
+  const outgoing = rawOutgoing.map((edge) => enrichEdge(edge, nodes, "toId"));
+  const incoming = rawIncoming.map((edge) => enrichEdge(edge, nodes, "fromId"));
+  const missingDependencies = findMissingDependencies(s, rawOutgoing, rawIncoming, nodes);
   return {
     entity: readView(s, entity),
     outgoing,

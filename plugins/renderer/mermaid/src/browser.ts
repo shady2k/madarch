@@ -4,14 +4,12 @@ import { sequenceMermaid } from "./sequence.ts";
 import DOMPurify from "dompurify";
 import mermaid from "mermaid";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 let diagramId = 0;
 const VIEWBOX =
   /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/;
 const INIT = { startOnLoad: false, securityLevel: "strict", htmlLabels: false, suppressErrorRendering: true } as const;
 const el = (t: "pre" | "summary" | "p", c: string) => Object.assign(document.createElement(t), { textContent: c });
-const isRu = () => document.documentElement.lang.toLowerCase().startsWith("ru");
-const sourceLabel = () => (isRu() ? "Исходный код диаграммы" : "Diagram source");
-const renderErrorLabel = () => (isRu() ? "Не удалось отобразить диаграмму." : "Diagram could not be rendered.");
 function applyNaturalSize(safe: DocumentFragment): void {
   const root = safe.querySelector("svg");
   const m = VIEWBOX.exec(root?.getAttribute("viewBox") ?? "");
@@ -55,10 +53,10 @@ async function drawDiagram(
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
     const safe = sanitizeDiagram(bindDiagram(svg, input), options);
     const panel = document.createElement("details");
-    panel.append(el("summary", sourceLabel()), el("pre", source));
+    panel.append(el("summary", t("diagram-source")), el("pre", source));
     node.replaceChildren(safe, panel);
   } catch {
-    node.prepend(el("p", renderErrorLabel()));
+    node.prepend(el("p", t("render-error")));
   }
 }
 export default ((format, source, _dispatch, options) => {

@@ -46,5 +46,16 @@ export const schema = {
     out: ["hasPart", "refines", "partOf", "doc.use-case-system"],
     in: ["realises", "documents", "refines"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "goal", format: "markdown" },
+      { field: "preconditions", format: "markdown" },
+      { field: "participants", format: "label-list" },
+      { field: "steps", format: "step-list" },
+      { field: "alternativeFlows", format: "markdown" },
+      { field: "postconditions", format: "markdown" },
+    ],
+  },
 } as const;

@@ -3939,11 +3939,14 @@ a.graph-diagram-element-label:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin: 0 0 6px;
 }
 .dg-zoom-bar .ui-button {
   cursor: pointer;
+  padding-inline: 6px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .dg-pannable {
   cursor: grab;
