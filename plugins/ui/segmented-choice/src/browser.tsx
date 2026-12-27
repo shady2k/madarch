@@ -53,6 +53,13 @@ export default function SegmentedChoicePlugin({
             data-testid={optionTestId(option, testId)}
             className={ITEM_CLASS}
           >
+            {option.dot && raw.value === option.value ? (
+              <span
+                aria-hidden="true"
+                data-testid={testId === undefined ? undefined : `${testId}-dot`}
+                className="inline-block size-1.5 shrink-0 rounded-full bg-[var(--facet-code)]"
+              />
+            ) : null}
             {option.label}
           </ToggleGroup.Item>
         ))}

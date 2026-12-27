@@ -1,0 +1,37 @@
+import { locales, t } from "./messages.ts";
+
+export const schema = {
+  dag: "root",
+  prefix: "role",
+  catalogId: "local.role",
+  kind: "org.role",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  titleField: "name",
+  summaryField: "summary",
+  fields: {
+    name: {
+      type: "text",
+    },
+    summary: {
+      type: "text",
+      nullable: true,
+    },
+    scope: {
+      type: "value-set-value",
+      values: ["organization", "product", "system", "team"],
+      nullable: true,
+    },
+    responsibilities: {
+      type: "text-list",
+      nullable: true,
+    },
+  },
+  key: ["name"],
+  relations: {
+    out: ["partOf", "relatesTo"],
+    in: ["holds", "assignedTo", "documents", "relatesTo"],
+  },
+  presentation: { version: "1.0.0", acceptsBlocks: true },
+} as const;

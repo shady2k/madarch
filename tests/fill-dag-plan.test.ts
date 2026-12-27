@@ -199,7 +199,10 @@ void test("DAG executes independent nodes in parallel while dependent child wait
     ops: mockOps({
       "kind.owner": {},
       "kind.indep": {},
-      "kind.child": { keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false } },
+      "kind.child": {
+        keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false },
+        dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
+      },
     }),
     producers: [parent, indep, child],
     lifecycle: new AbortController().signal,
@@ -250,7 +253,10 @@ void test("Parent failure skips dependent child without cancelling independent b
     ops: mockOps({
       "kind.owner": {},
       "kind.indep": {},
-      "kind.child": { keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false } },
+      "kind.child": {
+        keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false },
+        dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
+      },
     }),
     producers: [parent, child, indep],
     lifecycle: new AbortController().signal,
@@ -366,7 +372,10 @@ void test("Single producer covering independent A and dependent B executes per D
   const base = mockOps({
     "kind.owner": {},
     "kind.a": {},
-    "kind.b": { keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false } },
+    "kind.b": {
+      keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false },
+      dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
+    },
   });
   const ops: Operations = {
     ...base,
@@ -426,7 +435,10 @@ void test("Missing mandatory owner producer skips dependent child instead of run
   const svc = createFillService({
     ops: mockOps({
       "kind.owner": {},
-      "kind.child": { keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false } },
+      "kind.child": {
+        keyEdge: { relationType: "owned-by", target: "kind.owner", optional: false },
+        dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
+      },
     }),
     producers: [child],
     lifecycle: new AbortController().signal,
@@ -794,7 +806,10 @@ void test("Sequential AI nodes receive full remaining budget and distinct sessio
   const svc = createFillService({
     ops: mockOps({
       "kind.owner": {},
-      "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+      "kind.child": {
+        keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false },
+        dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
+      },
     }),
     producers: [mkAiProd("ai-owner", "kind.owner"), mkAiProd("ai-child", "kind.child")],
     ai: {
@@ -836,7 +851,10 @@ void test("Sequential AI nodes receive full remaining budget and distinct sessio
   };
   const ops = mockOps({
     "kind.owner": {},
-    "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+    "kind.child": {
+      keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false },
+      dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
+    },
   });
   const rep = await svc.runWithPrincipal(
     {

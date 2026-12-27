@@ -38,6 +38,14 @@ async function pair(
   const prompt = await stream.read();
   const code = new TextDecoder().decode(prompt.value).match(/code: ([\w.-]+)/)?.[1];
   assert.ok(code);
+  const pending = await post(
+    "/api/operations/invoke?name=auth.pairing.pending",
+    {},
+    { cookie: auth, origin, "x-madarch-request": "invoke" },
+  );
+  assert.equal(pending.status, 200);
+  const snapshot = (await pending.json()) as { value: { code: string } };
+  assert.equal(snapshot.value.code, code);
   assert.equal((await post("/api/pairing/approve", { code }, { origin })).status, 403);
   assert.equal((await post("/api/pairing/approve", { code }, { cookie: auth })).status, 403);
   assert.equal(
@@ -52,8 +60,11 @@ async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: s
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&
+      descriptions.includes("software-system.list") &&
       !descriptions.includes("workspace.create"),
   );
+  const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
+  assert.ok(systems.items.some(({ id }) => id === ownerId));
   const made = (await call(["invoke", "use-case.create", JSON.stringify({ ...payload, ownerId })])) as {
     value: { entity: { id: string; version: number } };
   };
@@ -154,6 +165,12 @@ async function verifyRevocation(post: Post, auth: string, machine: Record<string
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
   assert.equal(await auditAgent(post, auth), actorId);
 }
+async function verifyMissingOwner(env: NodeJS.ProcessEnv) {
+  const invalid = pairCommand(env, ["invoke", "use-case.create", JSON.stringify(payload)]);
+  const diagnostic = await new Response(invalid.stdout).text();
+  assert.equal(await invalid.exited, 1);
+  assert.deepEqual(parse(diagnostic), { error: "Invalid input: ownerId is required" });
+}
 async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
@@ -177,6 +194,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const second = await rePair(env, auth, post, command);
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
+  await verifyMissingOwner(env);
   await pairMcp(env, auth, post);
   await verifyCrud(call, await createSystem(post, auth), env);
   await verifyRevocation(post, auth, machine);

@@ -9,6 +9,7 @@ import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-manag
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import ReaderRoleSwitcher from "../plugins/ui/reader-role-switcher/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -130,6 +131,12 @@ async function mountSettings(withRoles: boolean): Promise<HTMLElement> {
     { ...react, url: "/ui/header.js", componentId: "ui.page-header", render: StubHeader },
     { ...react, url: "/ui/button.js", componentId: "ui.button", render: StubButton },
     { ...react, url: "/ui/tabs.js", componentId: "ui.tabs", render: StubTabs },
+    {
+      ...react,
+      url: "/ui/workspace-settings.js",
+      componentId: "ui.workspace-settings",
+      render: WorkspaceSettingsPlugin,
+    },
   ]);
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
