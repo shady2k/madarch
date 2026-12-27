@@ -190,7 +190,6 @@ function FieldsMobileCard({
   const key = fieldText(row, config.keyField);
   const copy = fieldText(row, config.copyField);
   const purpose = purposeField ? fieldText(row, purposeField) : undefined;
-  const hasRules = ruleParts(row[rulesField]).length > 0;
   return (
     <li className="flex min-w-0 flex-col gap-0.5 px-2.5 py-1.5 md:gap-1.5 md:px-3 md:py-2">
       <div className="flex min-w-0 items-start justify-between gap-2">
@@ -199,12 +198,10 @@ function FieldsMobileCard({
         </div>
         {type ? <span className="shrink-0 whitespace-nowrap text-meta text-secondary">{type}</span> : null}
       </div>
-      {hasRules ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {rulesCol ? <span className="shrink-0 text-meta text-muted">{rulesCol}:</span> : null}
-          <RuleBadges context={context} value={row[rulesField]} />
-        </div>
-      ) : null}
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {rulesCol ? <span className="shrink-0 text-meta text-muted">{rulesCol}:</span> : null}
+        <RuleBadges context={context} value={row[rulesField]} />
+      </div>
       {purpose ? <p className="m-0 break-words text-meta text-secondary">{purpose}</p> : null}
     </li>
   );

@@ -158,6 +158,8 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain('data-testid="type-relations-required"');
   expect(html).toContain('data-testid="type-relations-outgoing"');
   expect(html).toContain('data-testid="type-relations-incoming"');
+  expect(html).toContain("min-[741px]:grid-cols-3");
+  expect(html).not.toContain("grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,0.8fr)]");
   expect(html).toContain("Transition");
   expect(html).not.toContain("Transition source");
   expect(html).toContain('data-cols="label,kind,rules,purpose"');
@@ -197,7 +199,10 @@ test("FieldsView renders table and mobile cards when rules column is provided", 
       testId: "catalog-fields",
     },
     data: {
-      rows: [{ id: "name", name: "name", label: "Имя", kind: "Текст", rules: ["Ключевое", "Обязательное"] }],
+      rows: [
+        { id: "name", name: "name", label: "Имя", kind: "Текст", rules: ["Ключевое", "Обязательное"] },
+        { id: "goal", name: "goal", label: "Цель", kind: "Текст", rules: [] },
+      ],
     },
     empty: { title: "Нет полей", testId: "catalog-fields-empty" },
   } as unknown as UiCollectionViewProps;
@@ -207,6 +212,9 @@ test("FieldsView renders table and mobile cards when rules column is provided", 
   expect(html).toContain('data-testid="catalog-fields-cards"');
   expect(html).toContain("Ключевое");
   expect(html).toContain("Обязательное");
+  const cardsHtml = html.slice(html.indexOf('data-testid="catalog-fields-cards"'));
+  expect(cardsHtml.split("Правила:").length - 1).toBe(2);
+  expect(cardsHtml).toContain("—");
 });
 
 test("FieldsView preserves separator characters inside array rule entries", () => {

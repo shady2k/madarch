@@ -223,7 +223,7 @@ function RelationGroups({
   }
   return (
     <div
-      className="grid min-w-0 grid-cols-1 divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] min-[741px]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,0.8fr)] min-[741px]:divide-x min-[741px]:divide-y-0"
+      className="grid min-w-0 grid-cols-1 divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] min-[741px]:grid-cols-3 min-[741px]:divide-x min-[741px]:divide-y-0"
       data-testid="type-relation-groups"
     >
       {groupRelations(relations).map((group) => (
