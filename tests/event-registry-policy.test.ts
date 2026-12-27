@@ -374,6 +374,39 @@ void test("automation worker persists failure when progress cannot be written", 
   }
 });
 
+void test("translation dispatch queues only changed fields accepted by eligibility", async () => {
+  const { rule, queuedRun, enqueued, broker } = makeWorkerFixtures();
+  const signal = new AbortController().signal;
+  const target = { entityType: "example", id: "one" };
+  const store = makeMockStore(rule, queuedRun, () => undefined);
+  const dispatch = (fields: string[], languages: string[]) =>
+    dispatchTrigger(
+      {
+        store,
+        queue: broker,
+        translations: true,
+        translationLanguages: () => Promise.resolve(languages),
+        translationEligible: (event, changed) => {
+          assert.deepEqual(event.payload, target);
+          return Promise.resolve(changed.includes("title"));
+        },
+      },
+      {
+        channel: "automation",
+        subscriptionId: "translation.event",
+        event: { id: "event", workspaceId: "ws-a", topic: "entity.updated", payload: { target, fields } },
+      },
+      signal,
+    );
+  await dispatch([], ["en"]);
+  await dispatch(["status"], ["en"]);
+  await dispatch(["title"], []);
+  assert.equal(enqueued.length, 0);
+  await dispatch(["title"], ["en"]);
+  assert.equal(enqueued.length, 1);
+  assert.deepEqual(enqueued[0]?.event.payload, target);
+});
+
 void test("deferred translation.run preserves sourceTopic and skips when revoked before execution", async () => {
   const { rule, queuedRun, enqueued, broker, getConsumer } = makeWorkerFixtures();
   const store = makeMockStore(rule, queuedRun, () => undefined);
