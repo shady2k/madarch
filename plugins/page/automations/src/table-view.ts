@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { localization } from "@madarch/contract-i18n";
 import {
   hashHref,
   record,
@@ -23,7 +24,11 @@ import {
 } from "./rows.tsx";
 import type { Page } from "./model.ts";
 
-export const formatDate = (raw: string) => (Number.isFinite(Date.parse(raw)) ? new Date(raw).toLocaleString() : "");
+export const formatDate = (raw: string) => {
+  if (!Number.isFinite(Date.parse(raw))) return "";
+  const lang = localization()?.language() ?? "en";
+  return new Date(raw).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+};
 
 export function durationText(started: string, finished: string): string {
   const delta = Date.parse(finished) - Date.parse(started);

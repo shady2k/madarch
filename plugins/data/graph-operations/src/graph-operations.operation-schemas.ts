@@ -9,7 +9,7 @@ export const eventsListSchema = {
   properties: {
     id: nonEmpty,
     technical: { type: "boolean" },
-    category: { type: "string", enum: ["changes", "errors", "technical", "all"] },
+    category: { type: "string", enum: ["changes", "runs", "errors", "technical", "all"] },
     outcome: { type: "string", enum: ["success", "error", "in-progress"] },
     actor: nonEmpty,
     runId: nonEmpty,
@@ -21,6 +21,7 @@ export const eventsListSchema = {
     search: { type: "string", maxLength: 200 },
     since: { type: "string", minLength: 1 },
     cursor: { type: "string", pattern: "^[0-9]{1,19}$" },
+    afterSnapshot: { type: "string", pattern: "^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$" },
     limit: { type: "integer", minimum: 1, maximum: 200 },
   },
 } as const;
@@ -108,12 +109,42 @@ export const nodesSchema = {
   },
 } as const;
 
+export const eventsTraceSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["eventId"],
+  properties: { eventId: { type: "string", minLength: 1, maxLength: 128 } },
+} as const;
+
+export const evidenceBatchSchema = {
+  ...closed,
+  required: ["writes"],
+  definitions: jsonValueDefinitions(payloadDepth),
+  properties: {
+    writes: {
+      type: "array",
+      minItems: 1,
+      maxItems: 200,
+      items: {
+        ...closed,
+        required: ["operation", "input"],
+        properties: {
+          operation: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.(create|upsert|update|relation\\.link)$" },
+          input: jsonValueRef(payloadDepth),
+        },
+      },
+    },
+  },
+} as const;
+
 export const operationSchemas = [
+  eventsTraceSchema,
   eventsListSchema,
   eventsCatalogSchema,
   countsSchema,
   nodesSchema,
   readSchema,
+  evidenceBatchSchema,
   supportOnly,
   revokeOnly,
   both,

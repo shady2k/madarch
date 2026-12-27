@@ -8,6 +8,7 @@ import { withMcpProcess } from "../mcp.test.ts";
 const AT = "2026-01-01T00:00:00.000Z";
 const SHA = "d8bcbd48bfee58ef40271a9bbe1e852e9ac85e7f";
 const PATH = "plugins/entity/task/src/ops.ts";
+const FANOUT = 60;
 const code = readFileSync(PATH, "utf8");
 const createLine = code.split("\n").findIndex((line) => line.includes('"task.create"')) + 1;
 const evidence = { source: PATH, commitSha: SHA, verifiedAt: AT };
@@ -48,12 +49,55 @@ function facts(deployed: boolean) {
   ];
 }
 
+function request(origin: string, path: string, body: object, headers?: Record<string, string>) {
+  return fetch(origin + path, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "content-type": "application/json", ...headers },
+  });
+}
+
+async function ownerSession(origin: string, secret: string) {
+  const session = await request(origin, "/api/auth/local", { secret }, { origin });
+  assert.equal(session.status, 204);
+  const cookie = session.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie);
+  return { origin, cookie };
+}
+
+async function pairClient(
+  origin: string,
+  owner: Record<string, string>,
+  env: NodeJS.ProcessEnv,
+  adapter: "cli" | "mcp",
+) {
+  const route = adapter === "cli" ? "requests" : "mcp/requests";
+  const pending = await request(origin, `/api/pairing/${route}`, {});
+  assert.equal(pending.status, 201);
+  const { claim, code } = (await pending.json()) as { claim: string; code: string };
+  assert.equal((await request(origin, "/api/pairing/approve", { code, name: `Test ${adapter}` }, owner)).status, 200);
+  const response = await request(origin, "/api/pairing/claim", { claim });
+  assert.equal(response.status, 200);
+  const credential = (await response.json()) as { token: string; expiresAt: string };
+  const profile = adapter === "cli" ? "active.json" : "mcp.json";
+  await Bun.write(
+    `${env.XDG_CONFIG_HOME ?? ""}/madarch/cli-profiles/${profile}`,
+    JSON.stringify({ origin, ...credential }),
+  );
+}
+
 function harness(deployed: boolean) {
   const secret = crypto.randomUUID();
   return withApp(
-    async ({ origin, env, post }) => {
+    async ({ origin, env }) => {
+      const owner = await ownerSession(origin, secret);
+      const post = (name: string, body: object) =>
+        request(origin, `/api/operations/invoke?name=${encodeURIComponent(name)}`, body, {
+          ...owner,
+          "x-madarch-request": "invoke",
+        });
       assert.equal(
-        (await post("workspace.create", { name: crypto.randomUUID(), template: "dev-workspace" })).status,
+        (await post("workspace.create", { name: crypto.randomUUID(), template: "product-management" })).status,
         200,
       );
       const changes = facts(deployed).map((fact) => ({
@@ -61,26 +105,13 @@ function harness(deployed: boolean) {
         value: { id: `${fact.kind}:${fact.value.id}`, fact, validFrom: AT },
       }));
       assert.equal((await post("graph.apply", { requestId: "fixture", changes })).status, 200);
-      const pair = (route: string, body: object, browser = false) =>
-        fetch(`${origin}/api/pairing/${route}`, {
-          method: "POST",
-          body: JSON.stringify(body),
-          headers: {
-            "content-type": "application/json",
-            ...(browser ? { origin, authorization: `Basic ${btoa(`operator:${secret}`)}` } : {}),
-          },
-        });
-      const pending = (await (await pair("requests", {})).json()) as { claim: string; code: string };
-      assert.equal((await pair("approve", { code: pending.code }, true)).status, 200);
-      const credential = (await (await pair("claim", { claim: pending.claim })).json()) as {
-        token: string;
-        expiresAt: string;
-      };
-      await Bun.write(
-        `${env.XDG_CONFIG_HOME ?? ""}/madarch/cli-profiles/active.json`,
-        JSON.stringify({ origin, ...credential }),
-      );
-      if (deployed) cliRoute((args) => runCli(args, env));
+      if (deployed) {
+        await pairClient(origin, owner, env, "cli");
+        const run = (args: string[]) => runCli(args, env);
+        cliRoute(run);
+        await compactCliRoute(post, run);
+      }
+      await pairClient(origin, owner, env, "mcp");
       await mcpRoute(env, deployed);
     },
     { MADARCH_PAIRING_APPROVAL: secret },
@@ -93,7 +124,7 @@ function runCli(args: string[], env: NodeJS.ProcessEnv) {
 }
 type Run = (args: string[]) => string;
 function cliRoute(run: Run) {
-  assert.match(run(["ls"]), /use-case\s+1/);
+  assert.match(run(["ls"]), /use-case\s+\d+/);
   const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[] };
   assert.ok(schema.relations.includes("implemented-in"));
   const found = JSON.parse(run(["grep", "Создание задачи", "--type", "use-case", "--json"])) as {
@@ -120,8 +151,49 @@ function cliRoute(run: Run) {
   assert.deepEqual(source.evidence, { ...evidence, supportId: "node:symbol", validFrom: AT, revokedAt: null });
 }
 
-function mcpRequests(env: NodeJS.ProcessEnv) {
-  const requests = [
+async function compactCliRoute(post: (name: string, input: object) => Promise<Response>, run: Run) {
+  const changes = Array.from({ length: FANOUT }, (_, index) => {
+    const id = `extra-${String(index)}`;
+    return [
+      { kind: "node", value: { id, entityType: "symbol", title: id } },
+      {
+        kind: "edge",
+        value: {
+          id: `file-${id}`,
+          fromId: "file",
+          toId: id,
+          relationType: "contains",
+          version: 1,
+          fillMode: "automatic",
+          active: true,
+          updatedAt: AT,
+          producerId: "code",
+          evidence: { ...evidence, path: PATH, lineStart: index + 1 },
+        },
+      },
+    ];
+  })
+    .flat()
+    .map((fact) => ({
+      kind: "support",
+      value: { id: `${fact.kind}:${fact.value.id}`, fact, validFrom: AT },
+    }));
+  assert.equal((await post("graph.apply", { requestId: "fanout", changes })).status, 200);
+  const raw = run(["show", "file", "--json"]);
+  assert.ok(Buffer.byteLength(raw) < 12_000, `graph.show returned ${String(Buffer.byteLength(raw))} bytes`);
+  const result = JSON.parse(raw) as { edges: unknown[]; edgesTotal: number; edgesHasMore: boolean };
+  assert.equal(result.edges.length, 25);
+  assert.equal(result.edgesTotal, FANOUT + 1);
+  assert.equal(result.edgesHasMore, true);
+  const output = run(["show", "file", "--limit", "2"]);
+  assert.match(output, /edges 2\/61/);
+  assert.match(output, /contains\s+→\s+symbol/);
+  assert.ok(output.includes(`${PATH}:`));
+  assert.match(output, /backlinks 1\/1\nimplemented-in\s+←\s+component\s+Task/);
+}
+
+function mcpRequests(env: NodeJS.ProcessEnv, deployed: boolean) {
+  const requests: { method: string; params?: object }[] = [
     { method: "tools/list" },
     { method: "tools/call", params: { name: "graph.show", arguments: { id: "symbol", depth: 2, direction: "out" } } },
     {
@@ -130,6 +202,14 @@ function mcpRequests(env: NodeJS.ProcessEnv) {
     },
     { method: "tools/call", params: { name: "graph.search", arguments: { type: "file", fields: { key: PATH } } } },
   ];
+  if (deployed)
+    requests.push({
+      method: "tools/call",
+      params: {
+        name: "graph.show",
+        arguments: { id: "file", limit: 2, depth: 1, direction: "out", include: ["edges"] },
+      },
+    });
   return withMcpProcess(bin, env, async (call) => {
     const results: Record<string, unknown>[] = [];
     for (const request of requests)
@@ -138,8 +218,13 @@ function mcpRequests(env: NodeJS.ProcessEnv) {
   });
 }
 async function mcpRoute(env: NodeJS.ProcessEnv, deployed: boolean) {
-  const results = await mcpRequests(env);
-  const names = (results[0]?.tools as { name: string }[]).map((tool) => tool.name);
+  const results = await mcpRequests(env, deployed);
+  const [listed, shown, invoked, searched, compact] = results;
+  assert.ok(listed);
+  assert.ok(shown);
+  assert.ok(invoked);
+  assert.ok(searched);
+  const names = (listed.tools as { name: string }[]).map((tool) => tool.name);
   assert.deepEqual(names, [
     "operations.list",
     "operations.describe",
@@ -149,7 +234,7 @@ async function mcpRoute(env: NodeJS.ProcessEnv, deployed: boolean) {
     "graph.show",
     "graph.text",
   ]);
-  const symbol = results[1]?.structuredContent as {
+  const symbol = shown.structuredContent as {
     evidence: { commitSha: string };
     traversal: { nodes: { title: string }[] };
   };
@@ -158,15 +243,32 @@ async function mcpRoute(env: NodeJS.ProcessEnv, deployed: boolean) {
     symbol.traversal.nodes.some((node) => node.title === ":7823"),
     deployed,
   );
-  const deployment = results[2]?.structuredContent as { status: string; evidence?: { verifiedAt: string } };
+  const deployment = invoked.structuredContent as { status: string; evidence?: { verifiedAt: string } };
   assert.equal(deployment.status, deployed ? "found" : "unknown");
   assert.equal(deployment.evidence?.verifiedAt, deployed ? AT : undefined);
-  const found = results[3]?.structuredContent as { items: { title: string }[]; coverage: string };
+  const found = searched.structuredContent as { items: { title: string }[]; coverage: string };
   assert.deepEqual(
     found.items.map((item) => item.title),
     [PATH],
   );
   assert.equal(found.coverage, "complete");
+  if (deployed) checkCompactMcp(compact?.structuredContent);
+}
+function checkCompactMcp(output: unknown) {
+  const file = output as {
+    edges: { evidence?: unknown; neighbor: { type: string } }[];
+    edgesTotal: number;
+    edgesHasMore: boolean;
+    traversal: { edges: unknown[]; nodes: unknown[]; total: number; hasMore: boolean };
+  };
+  assert.equal(file.edges.length, 2);
+  assert.equal(file.edgesTotal, FANOUT + 1);
+  assert.equal(file.edgesHasMore, true);
+  assert.ok(file.edges.every((edge) => edge.evidence === undefined && edge.neighbor.type === "symbol"));
+  assert.equal(file.traversal.edges.length, 2);
+  assert.equal(file.traversal.nodes.length, 3);
+  assert.equal(file.traversal.total, FANOUT + 1);
+  assert.equal(file.traversal.hasMore, true);
 }
 
 void test(

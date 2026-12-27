@@ -4,13 +4,15 @@ import type { RuleAuthority } from "@madarch/contract-operations";
 import { safeArgsFrom } from "@madarch/operation-scope";
 import type { Host, HostAccess } from "./access.ts";
 import type { ReceiptSink } from "@madarch/contract-operation-receipt";
-import type { Logger } from "@madarch/plugin-api";
+import type { Logger, PluginContext } from "@madarch/plugin-api";
 import type { CompiledOperation } from "./registry.ts";
 import { recordReceipt } from "./receipt.ts";
 
 type InvokeCtx = {
   opt: { host: Host };
   state: { receiptSink?: ReceiptSink | undefined; log: Logger; table: ReadonlyMap<string, CompiledOperation> };
+  startedAt?: number;
+  span?: ReturnType<NonNullable<PluginContext["currentSpan"]>>;
   scope?: { binding: RuleAuthority };
   via?: Via;
   cause?: Audit["causedBy"];
@@ -41,12 +43,16 @@ const freezeCause = (cause?: Audit["causedBy"]) =>
   cause && { causedBy: Object.freeze({ ...cause, actor: Object.freeze({ ...cause.actor }) }) };
 const ruleOf = (ic: InvokeCtx) => ic.scope?.binding;
 const provenanceFor = (ic: InvokeCtx, binding?: RuleAuthority) => ic.cause ?? binding?.audit?.causedBy;
+const actorFor = (binding: RuleAuthority | undefined, access: HostAccess, via: Via) =>
+  binding?.audit?.actor ??
+  (via === "system" ? ({ kind: "system", id: "system", name: "System" } as const) : defaultActor(binding, access));
 export function auditFor(ic: InvokeCtx, access: HostAccess, denied = false): Audit {
   const binding = ruleOf(ic);
-  const actor = binding?.audit?.actor ?? defaultActor(binding, access);
+  const via = viaFor(ic, access, binding);
+  const actor = actorFor(binding, access, via);
   return Object.freeze({
     actor: Object.freeze({ ...actor }),
-    via: viaFor(ic, access, binding),
+    via,
     ...(access.issuedBy && { issuedBy: access.issuedBy }),
     effectivePrincipal: Object.freeze({
       id: access.principal.id,
@@ -71,7 +77,7 @@ export function append(
   result: unknown = response,
 ) {
   const { receiptSink, log } = ic.state;
-  if (!receiptSink || !context.workspaceId || (operation === "events.list" && outcome === "committed")) return;
+  if (!receiptSink || !context.workspaceId) return;
   const { audit, eventId: id, workspaceId } = context;
   const binding = ic.scope?.binding;
   return recordReceipt(
@@ -80,6 +86,8 @@ export function append(
       id,
       workspaceId,
       audit,
+      ...ic.span,
+      ...(ic.startedAt !== undefined && { durationMs: performance.now() - ic.startedAt }),
       operation,
       mode,
       outcome,

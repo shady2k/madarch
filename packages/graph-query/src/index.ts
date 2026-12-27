@@ -1,7 +1,7 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { Page, Query, Scope } from "@madarch/contract-graph";
 import { emptySchema, searchSchema, showSchema, textSchema } from "./graph-query.operation-schemas.ts";
-import { readText, schemaFor, showNode } from "./inspect.ts";
+import { DEFAULT_SHOW_LIMIT, MAX_SHOW_LIMIT, readText, schemaFor, showNode } from "./inspect.ts";
 import { record, snapshotOf, summary, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
@@ -12,7 +12,7 @@ interface Access {
   readonly scope: Scope;
   readonly signal: AbortSignal;
 }
-type Load = (context: OperationContext) => Promise<Access>;
+type Load = (context: OperationContext, nodeId?: string) => Promise<Access>;
 type SearchInput = {
   query?: string;
   type?: string;
@@ -24,6 +24,7 @@ type ShowInput = {
   id: string;
   include: ("fields" | "edges" | "backlinks" | "evidence")[];
   depth?: number;
+  limit?: number;
   direction: "in" | "out" | "both";
 };
 type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number };
@@ -52,7 +53,7 @@ const READS = Object.freeze({
   ),
   show: define(
     "graph.show",
-    "Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction.",
+    `Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction and limit (1–${String(MAX_SHOW_LIMIT)}, default ${String(DEFAULT_SHOW_LIMIT)} per edge section). Fields are previews. Use graph.text for full text.`,
     { en: { title: "Show record" }, ru: { title: "Просмотр записи" } },
     showSchema,
   ),
@@ -147,6 +148,7 @@ function normalizeShow(raw: unknown): ShowInput {
     include: value.include ?? ["fields", "edges", "backlinks", "evidence"],
     ...(value.depth === undefined ? {} : { depth: value.depth }),
     direction: value.direction ?? "both",
+    ...(value.limit === undefined ? {} : { limit: value.limit }),
   };
 }
 function normalizeText(raw: unknown): TextInput {
@@ -162,11 +164,30 @@ function validTextLines(raw: unknown): boolean {
   const value = raw as { lineStart?: number; lineEnd?: number };
   return value.lineEnd === undefined || value.lineEnd >= (value.lineStart ?? 1);
 }
+function showOperation(load: Load): OperationSpec {
+  const operation = readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), {
+    parse: normalizeShow,
+  });
+  return Object.freeze({
+    ...operation,
+    async handler(raw: unknown, context: OperationContext) {
+      const input = normalizeShow(raw);
+      if (
+        input.depth === undefined &&
+        !input.include.some((section) => section === "edges" || section === "backlinks")
+      ) {
+        const { snapshot } = await load(context, input.id);
+        if (snapshot.nodes.has(input.id)) return showNode(snapshot, input);
+      }
+      return showNode((await load(context)).snapshot, input);
+    },
+  });
+}
 export function progressiveReads(load: Load, cursors: CursorStore): OperationSpec[] {
   return [
     readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot)),
     readOp<SearchInput>(load, READS.search, searchSchema, (access, input) => search(access, input, cursors)),
-    readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), { parse: normalizeShow }),
+    showOperation(load),
     readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
       parse: normalizeText,
       validate: validTextLines,
