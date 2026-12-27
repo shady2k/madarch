@@ -125,10 +125,31 @@ export interface AiProvider {
 export type AiPolicy = { readonly workspaceId: string; readonly enabled: boolean } & Opt<{
   profileId: string;
   driverId: string;
+  model: string;
+  thoughtLevel: string;
   maxTurns: number;
   maxTokens: number;
   timeoutMs: number;
 }>;
+export type AiConfigOption = Readonly<{ readonly value: string; readonly label?: string }>;
+export type AiConfigOptions = Readonly<{
+  readonly profileId: string;
+  readonly model: readonly AiConfigOption[];
+  readonly thoughtLevel: readonly AiConfigOption[];
+}>;
+export interface AiProfile {
+  readonly id: string;
+  readonly label: string;
+  /** Diagnostic command only; never includes environment variables or secrets. */
+  readonly command: string;
+}
+export interface AiSettingsService {
+  listProfiles(signal: AbortSignal): Promise<readonly AiProfile[]>;
+  getConfigOptions(profileId: string, signal: AbortSignal): Promise<AiConfigOptions>;
+  checkConnection(profileId: string, signal: AbortSignal): Promise<boolean>;
+  loadPolicy(workspaceId: string, signal: AbortSignal): Promise<AiPolicy | undefined>;
+  savePolicy(policy: AiPolicy, signal: AbortSignal): Promise<void>;
+}
 export type AiReserveInput = {
   readonly workspaceId: string;
   readonly consumerId: string;

@@ -28,6 +28,8 @@ function policyParams(p: AiPolicy): readonly unknown[] {
     p.enabled,
     nullable(optStr(p.profileId)),
     nullable(optStr(p.driverId)),
+    nullable(optStr(p.model)),
+    nullable(optStr(p.thoughtLevel)),
     nullable(optPos(p.maxTurns)),
     nullable(optPos(p.maxTokens)),
     nullable(optPos(p.timeoutMs)),
@@ -46,13 +48,20 @@ async function syncPolicies(svc: Storage, policies: readonly AiPolicy[], signal:
 function toPolicy(row: Row): AiPolicy {
   if (typeof row.workspace_id !== "string" || typeof row.enabled !== "boolean")
     throw new Error("Invalid AI policy row");
-  const [profileId, driverId] = [optStr(row.profile_id), optStr(row.driver_id)];
+  const [profileId, driverId, model, thoughtLevel] = [
+    optStr(row.profile_id),
+    optStr(row.driver_id),
+    optStr(row.model),
+    optStr(row.thought_level),
+  ];
   const [maxTurns, maxTokens, timeoutMs] = [optPos(row.max_turns), optPos(row.max_tokens), optPos(row.timeout_ms)];
   return Object.freeze({
     workspaceId: row.workspace_id,
     enabled: row.enabled,
     ...(profileId ? { profileId } : {}),
     ...(driverId ? { driverId } : {}),
+    ...(model ? { model } : {}),
+    ...(thoughtLevel ? { thoughtLevel } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
@@ -123,6 +132,7 @@ export function createPostgresAiStorage(policies: readonly AiPolicy[] = []): Plu
       try {
         await svc.migrate(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, async (tx) => {
           await tx.query(SQL.CREATE_POLICIES_DDL);
+          await tx.query(SQL.ALTER_POLICIES_DDL);
           await tx.query(SQL.CREATE_RESERVATIONS_DDL);
           await tx.query(SQL.INDEX_RESERVATIONS_DDL);
         });
