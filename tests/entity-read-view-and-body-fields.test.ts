@@ -199,6 +199,34 @@ describe("registered list/search/get readView alignment", () => {
   it("aligns task.list, task.search, and task.get with shortId from identifier", checkTaskAlignment);
 });
 
+function checkNonBlockProseSchemas(): void {
+  const defect = schemaView(defectSchema as unknown as EntitySchema);
+  const knownIssue = schemaView(knownIssueSchema as unknown as EntitySchema);
+  const reviewFinding = schemaView(reviewFindingSchema as unknown as EntitySchema);
+  expect([defect.presentation.acceptsBlocks, defect.presentation.bodyFields]).toEqual([
+    false,
+    [
+      { field: "steps", format: "markdown" },
+      { field: "expected", format: "markdown" },
+      { field: "actual", format: "markdown" },
+    ],
+  ]);
+  expect([knownIssue.presentation.acceptsBlocks, knownIssue.presentation.bodyFields]).toEqual([
+    false,
+    [
+      { field: "symptom", format: "markdown" },
+      { field: "fix", format: "markdown" },
+    ],
+  ]);
+  expect([reviewFinding.presentation.acceptsBlocks, reviewFinding.presentation.bodyFields]).toEqual([
+    false,
+    [
+      { field: "description", format: "markdown" },
+      { field: "recommendation", format: "markdown" },
+    ],
+  ]);
+}
+
 describe("profile-based bodyFields and acceptsBlocks", () => {
   it("does not derive markdown bodyFields from bare summaryField", () => {
     expect(deriveBodyFields(baseSchema({ summaryField: "summary" }))).toEqual([]);
@@ -238,31 +266,8 @@ describe("profile-based bodyFields and acceptsBlocks", () => {
     expect(dataQuerySchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
   });
 
-  it("keeps acceptsBlocks false while preserving bodyFields for defect, known-issue, and review-finding", () => {
-    const defect = schemaView(defectSchema as unknown as EntitySchema);
-    const knownIssue = schemaView(knownIssueSchema as unknown as EntitySchema);
-    const reviewFinding = schemaView(reviewFindingSchema as unknown as EntitySchema);
-    expect([defect.presentation.acceptsBlocks, defect.presentation.bodyFields]).toEqual([
-      false,
-      [
-        { field: "steps", format: "markdown" },
-        { field: "expected", format: "markdown" },
-        { field: "actual", format: "markdown" },
-      ],
-    ]);
-    expect([knownIssue.presentation.acceptsBlocks, knownIssue.presentation.bodyFields]).toEqual([
-      false,
-      [
-        { field: "symptom", format: "markdown" },
-        { field: "fix", format: "markdown" },
-      ],
-    ]);
-    expect([reviewFinding.presentation.acceptsBlocks, reviewFinding.presentation.bodyFields]).toEqual([
-      false,
-      [
-        { field: "description", format: "markdown" },
-        { field: "recommendation", format: "markdown" },
-      ],
-    ]);
-  });
+  it(
+    "keeps acceptsBlocks false while preserving bodyFields for defect, known-issue, and review-finding",
+    checkNonBlockProseSchemas,
+  );
 });
