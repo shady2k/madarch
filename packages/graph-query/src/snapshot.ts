@@ -74,10 +74,14 @@ export function snapshotOf(items: readonly unknown[], allowed?: readonly string[
   return snapshot;
 }
 
+function nodeKey(fields: Row): unknown {
+  return fields.key ?? fields.identifier ?? null;
+}
+
 export function findNode(snapshot: Snapshot, id: string): Entry | undefined {
   const direct = snapshot.nodes.get(id);
   if (direct) return direct;
-  const hits = [...snapshot.nodes.values()].filter(({ fields }) => fields.key === id);
+  const hits = [...snapshot.nodes.values()].filter(({ fields }) => nodeKey(fields) === id);
   if (hits.length > 1) throw new Error("Ambiguous node key");
   return hits[0];
 }
@@ -86,7 +90,7 @@ export function summary({ fields }: Entry) {
   return {
     id: fields.id,
     type: fields.entityType ?? fields.kind ?? "unknown",
-    key: fields.key ?? fields.identifier ?? null,
+    key: nodeKey(fields),
     title: fields.title ?? fields.name ?? fields.path ?? fields.id,
   };
 }
