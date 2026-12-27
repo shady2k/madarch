@@ -86,7 +86,7 @@ export function summary({ fields }: Entry) {
   return {
     id: fields.id,
     type: fields.entityType ?? fields.kind ?? "unknown",
-    key: fields.key ?? null,
+    key: fields.key ?? fields.identifier ?? null,
     title: fields.title ?? fields.name ?? fields.path ?? fields.id,
   };
 }

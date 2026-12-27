@@ -67,7 +67,7 @@ const full = (
   op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
-function readView(s: S.EntitySchema, node: G.Node) {
+export function readView(s: Pick<S.EntitySchema, "idPrefix" | "summaryField">, node: G.Node) {
   return {
     ...node,
     shortId: s.idPrefix ? (node["identifier"] ?? null) : null,
