@@ -1,5 +1,6 @@
 import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
 import { catalogFieldLabel } from "./field-labels.ts";
+import { parseEndpoints, type CatalogDependencyEndpoint } from "./dependency-diagram.ts";
 import { buildSchemaDiagram, type FieldEntry } from "./schema-diagram.ts";
 import { t } from "./messages.ts";
 import { navigation, placement, type CatalogBindings } from "./bindings.ts";
@@ -34,6 +35,7 @@ export interface CatalogEntry {
   readonly count?: number;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
+  readonly endpoints?: readonly CatalogDependencyEndpoint[];
   readonly schemaDiagram: string;
 }
 
@@ -80,6 +82,24 @@ async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Rec
   return record(await context.invoke(opName, {}, context.signal).catch(() => null));
 }
 
+function schemaDetails(
+  schema: Record<string, unknown> | undefined,
+  op: OpDesc,
+  prefix: string,
+  sources: ReadonlyMap<string, Presentation | undefined>,
+  config: CatalogBindings,
+) {
+  if (!schema) return { fields: [], relations: [], endpoints: [], schemaDiagram: "" };
+  const fields = parseFields(schema, op);
+  const relations = parseRelations(schema, sources, config.presentation, op.owner);
+  return {
+    fields,
+    relations,
+    endpoints: parseEndpoints(schema, relations),
+    schemaDiagram: buildSchemaDiagram({ prefix, schema, fields, relations }),
+  };
+}
+
 function toEntry(
   op: OpDesc,
   count: number | undefined,
@@ -91,8 +111,6 @@ function toEntry(
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
   const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
-  const fields = schema ? parseFields(schema, op) : [];
-  const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner) : [];
   return {
     pluginId: op.owner,
     enabled: true,
@@ -104,9 +122,7 @@ function toEntry(
     ...navigation(op, config),
     ...(queryHref ? { queryHref } : {}),
     ...(count !== undefined ? { count } : {}),
-    fields,
-    relations,
-    schemaDiagram: schema ? buildSchemaDiagram({ prefix, schema, fields, relations }) : "",
+    ...schemaDetails(schema, op, prefix, sources, config),
   };
 }
 

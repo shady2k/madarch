@@ -35,5 +35,22 @@
   "type-count_one": "{{count}} тип",
   "type-count_other": "{{count}} типа",
   "update-failed": "Не удалось изменить тип. Обновите каталог и попробуйте снова.",
-  "schema-diagram": "Схема типа"
+  "schema-diagram": "Схема типа",
+  "dependency-diagram": "Диаграмма зависимостей типов",
+  "dependency-summary": "{{kinds}} · {{links}} · {{layers}}",
+  "dependency-prev": "Назад",
+  "dependency-next": "Далее",
+  "dependency-page": "{{current}} / {{total}}",
+  "dependency-kinds_one": "{{count}} тип",
+  "dependency-kinds_few": "{{count}} типа",
+  "dependency-kinds_many": "{{count}} типов",
+  "dependency-kinds_other": "{{count}} типа",
+  "dependency-links_one": "{{count}} связь",
+  "dependency-links_few": "{{count}} связи",
+  "dependency-links_many": "{{count}} связей",
+  "dependency-links_other": "{{count}} связи",
+  "dependency-layers_one": "{{count}} слой",
+  "dependency-layers_few": "{{count}} слоя",
+  "dependency-layers_many": "{{count}} слоёв",
+  "dependency-layers_other": "{{count}} слоя"
 }
