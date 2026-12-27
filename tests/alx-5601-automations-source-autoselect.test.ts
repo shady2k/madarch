@@ -7,6 +7,7 @@ import {
   makeRule,
   mountAutomations,
   repliesInvoke,
+  setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
 
@@ -77,14 +78,51 @@ void test("single connected source is auto-selected and run submit action sits a
   }
 });
 
-void test("multiple connected sources keep source selection empty", async () => {
+void test("settings mode does not auto-select the single source when saving schedule changes", async () => {
+  const calls: { op: string; input: unknown }[] = [];
+  const invoke = repliesInvoke(
+    {
+      "workspace.current": { workspace: { timeZone: "Europe/Moscow" } },
+      "automation.rule.list": { items: [makeRule({ cron: "0 9 * * *" })] },
+      "automation.run.list": { items: [] },
+      "connections.list": { items: [{ id: "madarch", displayName: "madarch", connectorId: "source.worktree" }] },
+      "automation.rule.update": { outcome: "committed" },
+    },
+    calls,
+  );
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "settings"], invoke));
+  try {
+    await flushAsync();
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Choose a source"]');
+    assert.ok(select);
+    assert.equal(select.value, "");
+    const cron = [...host.querySelectorAll<HTMLInputElement>("input")].find((el) => el.value === "0 9 * * *");
+    assert.ok(cron);
+    await setInputValue(cron, "0 10 * * *");
+    await flushAsync();
+    await clickButton(host, /^Save$/);
+    await flushAsync();
+    const updated = calls.find((call) => call.op === "automation.rule.update");
+    assert.ok(updated, "automation.rule.update must be called");
+    const savedInput = (updated.input as { input?: { source?: { id?: string } } } | undefined)?.input;
+    assert.equal(savedInput?.source?.id, undefined);
+  } finally {
+    host.remove();
+  }
+});
+
+void test("multiple connected sources default to all sources and submit one run per source", async () => {
+  const calls: { op: string; input: unknown }[] = [];
   const host = await mountAutomations(
     makeContext(
       ["automations", "fill-from-sources", "run"],
-      sourceInvoke([
-        { id: "madarch", displayName: "madarch" },
-        { id: "other", displayName: "other" },
-      ]),
+      sourceInvoke(
+        [
+          { id: "madarch", displayName: "madarch" },
+          { id: "other", displayName: "other" },
+        ],
+        calls,
+      ),
     ),
   );
   try {
@@ -92,9 +130,20 @@ void test("multiple connected sources keep source selection empty", async () => 
     const select = host.querySelector<HTMLSelectElement>('select[aria-label="Choose a source"]');
     assert.ok(select);
     assert.equal(select.value, "");
+    const selectedOption = select.selectedOptions.item(0);
+    assert.ok(selectedOption);
+    assert.match(selectedOption.textContent, /^(All sources|Все источники)$/);
+    assertActionsAtBottom(host);
     const submit = host.querySelector<HTMLButtonElement>('form button[type="submit"]');
     assert.ok(submit);
-    assert.equal(submit.disabled, true);
+    assert.equal(submit.disabled, false);
+    await clickButton(host, /^Start$|^Run$/);
+    await flushAsync();
+    const started = calls.filter((call) => call.op === "automation.run.start");
+    assert.deepEqual(
+      started.map((call) => (call.input as { input?: unknown } | undefined)?.input),
+      [{ source: { id: "madarch" } }, { source: { id: "other" } }],
+    );
   } finally {
     host.remove();
   }

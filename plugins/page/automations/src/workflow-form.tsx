@@ -40,6 +40,31 @@ const hasText = (value: unknown) => typeof value === "string" && value.trim() !=
 const validTrigger = (mode: string, fields: ReturnType<typeof triggerFields>) =>
   mode === "manual" || (mode === "event" ? hasText(fields.topic) : hasText(fields.cron));
 
+async function runStart(
+  page: Page,
+  op: string | undefined,
+  id: string,
+  revision: string,
+  normalized: Row,
+  selection: OperationDispatch["sourceSelection"],
+  sourceIds?: readonly string[],
+): Promise<{ readonly ok: boolean; readonly run?: Row }> {
+  if (selection && sourceIds && sourceIds.length > 0) {
+    for (const sourceId of sourceIds) {
+      const result = await page.invokeResult(op, {
+        id,
+        revision,
+        input: setField(normalized, selection.path, sourceId),
+      });
+      if (!result.ok) return { ok: false };
+    }
+    return { ok: true };
+  }
+  const result = await page.invokeResult(op, { id, revision, input: normalized });
+  const run = record(record(result.response)?.value);
+  return { ok: result.ok, ...(run ? { run } : {}) };
+}
+
 function useWorkflowForm({
   ctx,
   b,
@@ -57,18 +82,15 @@ function useWorkflowForm({
   const [fields, setFields] = useState(() => triggerFields(trigger));
   const op = settings ? b.operations?.rule?.update : b.operations?.run?.start;
   const valid = !settings || validTrigger(mode, fields);
-  async function submit(): Promise<{ readonly ok: boolean; readonly run?: Row }> {
+  async function submit(sourceIds?: readonly string[]): Promise<{ readonly ok: boolean; readonly run?: Row }> {
     const revision = fText(rule, b.ruleFields?.revision);
     const normalized = normalizeDispatchInput(ctx.operations, schema, input);
-    const base = { id, revision, input: normalized };
-    if (!settings) {
-      const result = await page.invokeResult(op, base);
-      const run = record(record(result.response)?.value);
-      return { ok: result.ok, ...(run ? { run } : {}) };
-    }
+    if (!settings) return runStart(page, op, id, revision, normalized, schema.sourceSelection, sourceIds);
     const { topic, cron } = fields;
     const ok = await page.invoke(op, {
-      ...base,
+      id,
+      revision,
+      input: normalized,
       operation,
       name: fText(rule, b.ruleFields?.name),
       enabled: isRuleEnabled(b, rule),
@@ -180,10 +202,11 @@ function submitForm(
   state: ReturnType<typeof useWorkflowForm>,
   settings: boolean,
   onDone?: (run?: Row) => void,
+  sourceIds?: readonly string[],
 ) {
   event.preventDefault();
   if (!ready) return;
-  void state.submit().then((result) => {
+  void state.submit(sourceIds).then((result) => {
     if (result.ok && !settings) onDone?.(result.run);
   });
 }
@@ -249,7 +272,7 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
       aria-label={formLabel}
       focusInvalid={!disabled && invalid}
       onSubmit={(event) => {
-        submitForm(event, ready, state, settings, view.onDone);
+        submitForm(event, ready, state, settings, view.onDone, source.sourceIds);
       }}
     >
       <Layout>

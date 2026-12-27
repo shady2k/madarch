@@ -55,6 +55,7 @@
   "workflow-missing": "Workflow not found",
   "connect-source": "Connect source",
   "choose-source": "Choose a source",
+  "all-sources": "All sources",
   "source-hint": "Pick a connected source to use its fields.",
   "back-workflow": "Back to workflow",
   "schedule-presets": "Schedule presets",
