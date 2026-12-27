@@ -716,7 +716,10 @@ test("board cards render key copy button, enum badge, title, and updatedAt accor
   assert.ok(card.querySelector('[data-testid="board-card-field-updatedAt"]'));
   const colBtn = host.querySelector('[data-testid="view-tool-columns"]')?.textContent ?? "";
   assert.ok(/Card fields|Поля карточки/.test(colBtn));
-  assert.ok(host.querySelector('[data-testid="board-summary-panel"]'));
+  const summaryPanel = host.querySelector('[data-testid="board-summary-panel"]');
+  assert.ok(summaryPanel);
+  assert.ok(summaryPanel.classList.contains("lg:sticky"));
+  assert.ok(summaryPanel.classList.contains("lg:top-4"));
   assert.ok(host.querySelector('[data-testid="board-summary-grouping"]')?.textContent.includes("Status"));
   assert.ok(host.querySelector('[data-testid="board-summary-on-card"]')?.textContent.includes("Updated"));
 });
