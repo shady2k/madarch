@@ -569,3 +569,71 @@ void test("changes feed excludes rejected read receipts but keeps rejected syste
     await kernel.stop();
   }
 });
+
+async function seedPerfEvents(kernel: ReturnType<typeof createPgEventsKernel>["kernel"], workspaceId: string) {
+  await kernel.use(storage, async (svc) => {
+    const res = await svc.transaction(new AbortController().signal, (tx) =>
+      tx.query(
+        `INSERT INTO madarch_events (id, workspace_id, topic, entity_type, entity_id, actor, summary, payload, occurred_at, audit)
+         SELECT
+           'perf-ev-' || g,
+           $1,
+           CASE
+             WHEN g % 20 = 0 THEN 'operation.receipt'
+             WHEN g % 50 = 0 THEN 'fill.chunk.completed'
+             WHEN g % 3 = 0 THEN 'entity.updated'
+             WHEN g % 7 = 0 THEN 'relation.created'
+             ELSE 'entity.created'
+           END,
+           CASE WHEN g % 50 = 0 THEN NULL WHEN g % 2 = 0 THEN 'component' ELSE 'task' END,
+           CASE WHEN g % 50 = 0 THEN 'fill-run-' || (g / 500) ELSE 'ent-' || g END,
+           'alice',
+           CASE WHEN g % 20 = 0 THEN 'fill.run (committed)' ELSE 'Event summary ' || g END,
+           CASE
+             WHEN g % 20 = 0 THEN '{"operation":"fill.run","mode":"write","outcome":"committed"}'::jsonb
+             WHEN g % 50 = 0 THEN jsonb_build_object('runId', 'fill-run-' || (g / 500), 'producerId', 'p-' || (g % 3), 'processed', g % 100, 'total', 100)
+             ELSE jsonb_build_object('title', 'Node ' || g)
+           END,
+           now() - (12000 - g) * interval '1 second',
+           CASE
+             WHEN g % 50 = 0 THEN jsonb_build_object('actor', jsonb_build_object('kind', 'user', 'id', 'alice', 'name', 'Alice'), 'via', 'web', 'causedBy', jsonb_build_object('eventId', 'perf-ev-' || (g - 10), 'actor', jsonb_build_object('kind', 'user', 'id', 'alice', 'name', 'Alice'), 'via', 'web'))
+             ELSE jsonb_build_object('actor', jsonb_build_object('kind', 'user', 'id', 'alice', 'name', 'Alice'), 'via', 'web')
+           END
+         FROM generate_series(1, 12000) AS g`,
+        [workspaceId],
+      ),
+    );
+    assert.equal(res.outcome, "committed");
+    await svc.transaction(new AbortController().signal, (tx) => tx.query("ANALYZE madarch_events", []));
+  });
+}
+
+void test("events.list responds under 150ms on 12k events with exact total and cursor", async () => {
+  const workspaceId = `event-perf-12k-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    await seedPerfEvents(kernel, workspaceId);
+    const invoke = (input: object) =>
+      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<ListedEvents & { total?: number }>);
+    // Warm up query plan cache once.
+    const warmup = await invoke({ limit: 50 });
+    assert.equal(warmup.items.length, 50);
+    const t0 = performance.now();
+    const page1 = await invoke({ limit: 50 });
+    const elapsedMs = performance.now() - t0;
+    assert.equal(page1.items.length, 50);
+    assert.ok(page1.cursor);
+    assert.equal(typeof page1.total, "number");
+    assert.equal(page1.total, 11880);
+    assert.ok(elapsedMs < 150, `events.list took ${elapsedMs.toFixed(1)}ms on 12k events (budget: 150ms)`);
+    const t1 = performance.now();
+    const page2 = await invoke({ limit: 50, cursor: page1.cursor });
+    const page2Ms = performance.now() - t1;
+    assert.equal(page2.items.length, 50);
+    assert.equal(page2.total, undefined);
+    assert.ok(page2Ms < 150, `events.list cursor page took ${page2Ms.toFixed(1)}ms (budget: 150ms)`);
+  } finally {
+    await kernel.stop();
+  }
+});

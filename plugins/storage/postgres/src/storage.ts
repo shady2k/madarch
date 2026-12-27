@@ -4,6 +4,7 @@ import {
   eventLogSchema,
   eventSnapshotMigration,
   fillProgressIndexes,
+  fillReceiptIndex,
 } from "./event-log.ts";
 import { createOutbox, outboxSchema, runActive } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
@@ -175,6 +176,7 @@ export function createStorage(pool: Pool, connectionString: string, hooks?: Stor
         await mig("storage.events.2", eventAuditMigration)();
         await mig("storage.events.3", fillProgressIndexes)();
         await mig("storage.events.4", eventSnapshotMigration)();
+        await mig("storage.events.5", fillReceiptIndex)();
       },
       hooks?.onEventAppend,
     ),
