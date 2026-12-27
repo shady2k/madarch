@@ -25,9 +25,10 @@ interface TargetState {
   readonly loading: boolean;
   readonly options: readonly TargetOption[];
   readonly total: number;
+  readonly loadFailed: boolean;
 }
 
-interface TargetOptionsResult extends TargetState {
+export interface TargetOptionsResult extends TargetState {
   readonly available: boolean;
   readonly searchable: boolean;
 }
@@ -43,7 +44,7 @@ interface TargetGroup {
   readonly total: number;
 }
 
-const PAGE_SIZE = 50;
+export const PAGE_SIZE = 50;
 
 const strOf = (obj: Readonly<Record<string, unknown>> | undefined, key: string): string =>
   typeof obj?.[key] === "string" ? obj[key] : "";
@@ -118,7 +119,7 @@ function useTargetEffect(
 ): void {
   useEffect(() => {
     if (!key) {
-      setState({ loading: false, options: [], total: 0 });
+      setState({ loading: false, options: [], total: 0, loadFailed: false });
       return;
     }
     const ctrl = new AbortController();
@@ -126,13 +127,15 @@ function useTargetEffect(
       ctrl.abort();
     };
     context.signal.addEventListener("abort", abort, { once: true });
-    setState((prev) => ({ ...prev, loading: true }));
+    setState((prev) => ({ ...prev, loading: true, loadFailed: false }));
     fetchTargetGroups(context, key, { query, excludeId, offset }, ctrl.signal).then(
       (groups) => {
-        if (!ctrl.signal.aborted) setState({ loading: false, options: groups.options, total: groups.total });
+        if (!ctrl.signal.aborted) {
+          setState({ loading: false, options: groups.options, total: groups.total, loadFailed: false });
+        }
       },
       () => {
-        if (!ctrl.signal.aborted) setState({ loading: false, options: [], total: 0 });
+        if (!ctrl.signal.aborted) setState({ loading: false, options: [], total: 0, loadFailed: true });
       },
     );
     return () => {
@@ -142,7 +145,7 @@ function useTargetEffect(
   }, [context, key, excludeId, query, offset, setState]);
 }
 
-function useTargetOptions(
+export function useTargetOptions(
   context: UiComponentContext,
   targetPrefixes: readonly string[],
   excludeId: string,
@@ -153,12 +156,18 @@ function useTargetOptions(
   const searchable = listable.some((prefix) => hasOp(context, `${prefix}.search`));
   const key = listable.join(",");
   const trimmedQuery = query.trim();
-  const [state, setState] = useState<TargetState>({ loading: listable.length > 0, options: [], total: 0 });
+  const [state, setState] = useState<TargetState>({
+    loading: listable.length > 0,
+    options: [],
+    total: 0,
+    loadFailed: false,
+  });
   useTargetEffect(context, key, excludeId, trimmedQuery, offset, setState);
   return {
     loading: state.loading,
     options: state.options,
     total: state.total,
+    loadFailed: state.loadFailed,
     available: listable.length > 0,
     searchable,
   };

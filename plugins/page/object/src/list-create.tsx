@@ -5,15 +5,19 @@ import {
   invokeFormWrite,
   record,
   type UiAlertProps,
+  type UiButtonProps,
   type UiChoiceMenuOption,
   type UiChoiceMenuProps,
   type UiComponentContext,
   type UiFieldLabelProps,
   type UiFormProps,
+  type UiInputProps,
   type UiObjectBinding,
+  type UiRecordPickerProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { EditFields } from "./object-edit.tsx";
+import { PAGE_SIZE, useTargetOptions } from "./relation-add.tsx";
 import { buildCreateFields, parseEditSchema } from "./schema-edit.ts";
 
 interface CreateProps {
@@ -28,8 +32,15 @@ interface OwnerState {
   readonly requiredType?: string;
   readonly label?: string;
   readonly options: readonly UiChoiceMenuOption[];
+  readonly total: number;
   readonly loading: boolean;
   readonly loadFailed: boolean;
+  readonly available: boolean;
+  readonly searchable: boolean;
+  readonly query: string;
+  readonly offset: number;
+  readonly onQueryChange: (next: string) => void;
+  readonly onPageChange: (next: number) => void;
 }
 
 function requiredOwnerFromSchema(rawSchema: unknown): string | undefined {
@@ -38,26 +49,9 @@ function requiredOwnerFromSchema(rawSchema: unknown): string | undefined {
   return typeof keyEdge.target === "string" && keyEdge.target.trim() ? keyEdge.target.trim() : undefined;
 }
 
-const rawText = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
-const firstText = (values: readonly unknown[]): string => values.map(rawText).find(Boolean) ?? "";
-
-function formatOwnerOption(row: Readonly<Record<string, unknown>>): UiChoiceMenuOption | undefined {
-  const id = rawText(row.id);
-  if (!id) return undefined;
-  const code = firstText([row.shortId, row.identifier]);
-  const title = firstText([row.title, row.name]);
-  const parts = [...new Set([code, title].filter(Boolean))];
-  return { value: id, label: parts.join(" · ") || id };
-}
-
-function readOwnerOptions(raw: unknown): readonly UiChoiceMenuOption[] {
-  const items = record(raw)?.items;
-  if (!Array.isArray(items)) return [];
-  return items.flatMap((entry) => {
-    const row = record(entry);
-    const option = row ? formatOwnerOption(row) : undefined;
-    return option ? [option] : [];
-  });
+function ownerPrefixFromOp(opName: string | undefined): string | undefined {
+  if (!opName) return undefined;
+  return opName.endsWith(".list") ? opName.slice(0, -5) : undefined;
 }
 
 function ownerDescriptor(context: UiComponentContext, ownerType: string | undefined) {
@@ -66,7 +60,7 @@ function ownerDescriptor(context: UiComponentContext, ownerType: string | undefi
   const label = op?.collection
     ? (lookupLabel(`entity.${op.owner}`, op.collection.locales, "title") ?? op.collection.label)
     : ownerType;
-  return { op, label };
+  return { prefix: ownerPrefixFromOp(op?.name), label };
 }
 
 function useCreateSchema(p: CreateProps) {
@@ -95,43 +89,38 @@ function useCreateSchema(p: CreateProps) {
   return { schema, requiredType: binding.collection.requiredOwner ?? schemaOwner, failed, setFailed };
 }
 
-function useOwnerOptions(context: UiComponentContext, opName: string | undefined) {
-  const { invoke, signal } = context;
-  const [state, setState] = useState<{
-    readonly options: readonly UiChoiceMenuOption[];
-    readonly loading: boolean;
-    readonly loadFailed: boolean;
-  }>({ options: [], loading: false, loadFailed: false });
-  useEffect(() => {
-    if (!opName) {
-      setState({ options: [], loading: false, loadFailed: false });
-      return;
-    }
-    const abort = new AbortController();
-    const requestSignal = AbortSignal.any([signal, abort.signal]);
-    setState({ options: [], loading: true, loadFailed: false });
-    void invoke(opName, { limit: 200 }, requestSignal).then(
-      (raw) => {
-        if (!requestSignal.aborted) setState({ options: readOwnerOptions(raw), loading: false, loadFailed: false });
-      },
-      () => {
-        if (!requestSignal.aborted) setState({ options: [], loading: false, loadFailed: true });
-      },
-    );
-    return () => {
-      abort.abort();
-    };
-  }, [opName, invoke, signal]);
-  return state;
-}
-
-function useRequiredOwner(context: UiComponentContext, requiredType: string | undefined): OwnerState {
+function useRequiredOwner(
+  context: UiComponentContext,
+  requiredType: string | undefined,
+  onResetSelection: () => void,
+): OwnerState {
   const desc = ownerDescriptor(context, requiredType);
-  const loaded = useOwnerOptions(context, desc?.op?.name);
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const prefixes = desc?.prefix ? [desc.prefix] : [];
+  const targets = useTargetOptions(context, prefixes, "", query, offset);
+  const onQueryChange = (next: string) => {
+    setQuery(next);
+    setOffset(0);
+    onResetSelection();
+  };
+  const onPageChange = (next: number) => {
+    setOffset(next);
+    onResetSelection();
+  };
   return {
     ...(requiredType ? { requiredType } : {}),
     ...(desc?.label ? { label: desc.label } : {}),
-    ...loaded,
+    options: targets.options,
+    total: targets.total,
+    loading: targets.loading,
+    loadFailed: targets.loadFailed,
+    available: targets.available,
+    searchable: targets.searchable,
+    query,
+    offset,
+    onQueryChange,
+    onPageChange,
   };
 }
 
@@ -141,10 +130,129 @@ function ownerFieldError(owner: OwnerState, ownerLabel: string, message: string 
   return undefined;
 }
 
+function ownerEmptyText(owner: OwnerState, ownerLabel: string): string {
+  if (owner.loadFailed) return t("owner-load-failed", { owner: ownerLabel });
+  if (!owner.query.trim()) return t("owner-empty", { owner: ownerLabel });
+  return t("owner-select", { owner: ownerLabel });
+}
+
 function ownerDisabledReason(owner: OwnerState, ownerLabel: string): string | null {
   if (owner.loading) return t("loading");
-  if (!owner.loadFailed && owner.options.length === 0) return t("owner-empty", { owner: ownerLabel });
+  if (!owner.loadFailed && owner.options.length === 0 && !owner.query.trim()) {
+    return t("owner-empty", { owner: ownerLabel });
+  }
   return null;
+}
+
+function OwnerFallbackPager(p: {
+  readonly context: UiComponentContext;
+  readonly owner: OwnerState;
+}): ReactElement | null {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const hasPrev = p.owner.offset > 0;
+  const hasNext = p.owner.offset + PAGE_SIZE < p.owner.total;
+  if (!hasPrev && !hasNext) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={p.owner.loading || !hasPrev}
+        onClick={() => {
+          p.owner.onPageChange(Math.max(0, p.owner.offset - PAGE_SIZE));
+        }}
+      >
+        {t("page-prev")}
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={p.owner.loading || !hasNext}
+        onClick={() => {
+          p.owner.onPageChange(p.owner.offset + PAGE_SIZE);
+        }}
+      >
+        {t("page-next")}
+      </Button>
+    </div>
+  );
+}
+
+function OwnerChoiceFallback(p: {
+  readonly context: UiComponentContext;
+  readonly owner: OwnerState;
+  readonly ownerLabel: string;
+  readonly value: string;
+  readonly onChange: (next: string) => void;
+}): ReactElement {
+  const Choice = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const Input = p.context.component<UiInputProps>("ui.input");
+  const placeholder: UiChoiceMenuOption = { value: "", label: t("owner-select", { owner: p.ownerLabel }) };
+  const options = p.owner.options.some((opt) => opt.value === "") ? p.owner.options : [placeholder, ...p.owner.options];
+  return (
+    <div className="flex flex-col gap-2">
+      {p.owner.searchable ? (
+        <Input
+          type="search"
+          value={p.owner.query}
+          aria-label={t("owner-select", { owner: p.ownerLabel })}
+          placeholder={t("target-search")}
+          data-testid="create-owner-search"
+          onChange={(event) => {
+            p.owner.onQueryChange(event.target.value);
+          }}
+        />
+      ) : null}
+      <Choice
+        label={t("owner-select", { owner: p.ownerLabel })}
+        value={p.value}
+        options={options}
+        disabledReason={ownerDisabledReason(p.owner, p.ownerLabel)}
+        testId="create-owner-select"
+        aria-required="true"
+        onChange={p.onChange}
+      />
+      <OwnerFallbackPager context={p.context} owner={p.owner} />
+    </div>
+  );
+}
+
+function OwnerPickerControl(p: {
+  readonly context: UiComponentContext;
+  readonly owner: OwnerState;
+  readonly ownerLabel: string;
+  readonly value: string;
+  readonly onChange: (next: string) => void;
+}): ReactElement {
+  const Picker = p.context.component<UiRecordPickerProps>("ui.record-picker");
+  const items = p.owner.options.map((option) => ({ id: option.value, label: option.label }));
+  return (
+    <Picker
+      items={items}
+      selectedId={p.value}
+      query={p.owner.query}
+      onQueryChange={p.owner.onQueryChange}
+      onSelect={p.onChange}
+      loading={p.owner.loading}
+      loadingText={t("loading")}
+      emptyText={ownerEmptyText(p.owner, p.ownerLabel)}
+      searchLabel={t("owner-select", { owner: p.ownerLabel })}
+      searchPlaceholder={p.owner.searchable ? t("target-search") : t("owner-select", { owner: p.ownerLabel })}
+      total={p.owner.total}
+      prevLabel={t("page-prev")}
+      nextLabel={t("page-next")}
+      page={{
+        offset: p.owner.offset,
+        limit: PAGE_SIZE,
+        total: p.owner.total,
+        loading: p.owner.loading,
+        onPage: p.owner.onPageChange,
+      }}
+      testId="create-owner-select"
+    />
+  );
 }
 
 function RequiredOwnerField(p: {
@@ -156,34 +264,65 @@ function RequiredOwnerField(p: {
 }): ReactElement | null {
   if (!p.owner.requiredType) return null;
   const FieldLabel = p.context.component<UiFieldLabelProps>("ui.field-label");
-  const Choice = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
   const ownerLabel = p.owner.label ?? p.owner.requiredType;
   const error = ownerFieldError(p.owner, ownerLabel, p.error);
+  const hasPicker = p.context.hasReactComponent?.("ui.record-picker") === true;
   return (
     <FieldLabel stacked small emphasis {...(error ? { error } : {})}>
       <span>
         {ownerLabel} <span aria-hidden="true">*</span>
       </span>
-      <Choice
-        label={t("owner-select", { owner: ownerLabel })}
-        value={p.value}
-        options={p.owner.options}
-        disabledReason={ownerDisabledReason(p.owner, ownerLabel)}
-        testId="create-owner-select"
-        aria-required="true"
-        onChange={p.onChange}
-      />
+      {hasPicker ? (
+        <OwnerPickerControl
+          context={p.context}
+          owner={p.owner}
+          ownerLabel={ownerLabel}
+          value={p.value}
+          onChange={p.onChange}
+        />
+      ) : (
+        <OwnerChoiceFallback
+          context={p.context}
+          owner={p.owner}
+          ownerLabel={ownerLabel}
+          value={p.value}
+          onChange={p.onChange}
+        />
+      )}
     </FieldLabel>
   );
+}
+
+function isSingleUnfilteredOwner(owner: OwnerState): boolean {
+  if (!owner.requiredType || owner.loading || owner.loadFailed) return false;
+  if (owner.offset !== 0 || owner.query.trim()) return false;
+  return owner.total === 1 && owner.options.length === 1;
+}
+
+function useAutoSelectSingleOwner(
+  owner: OwnerState,
+  ownerId: string,
+  setOwnerId: (next: string) => void,
+  setOwnerError: (next: string | undefined) => void,
+): void {
+  useEffect(() => {
+    if (!ownerId && isSingleUnfilteredOwner(owner)) {
+      setOwnerId(owner.options[0]?.value ?? "");
+      setOwnerError(undefined);
+    }
+  }, [owner, ownerId, setOwnerId, setOwnerError]);
 }
 
 function useCreateRecord(p: CreateProps) {
   const { context } = p;
   const { invoke, signal } = context;
   const { schema, requiredType, failed, setFailed } = useCreateSchema(p);
-  const owner = useRequiredOwner(context, requiredType);
   const [ownerId, setOwnerId] = useState("");
   const [ownerError, setOwnerError] = useState<string>();
+  const owner = useRequiredOwner(context, requiredType, () => {
+    setOwnerId("");
+  });
+  useAutoSelectSingleOwner(owner, ownerId, setOwnerId, setOwnerError);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const submit = async () => {
