@@ -142,5 +142,16 @@
   "pairing-step-2-title": "Введите короткий код",
   "pairing-step-2-desc": "Вставьте код вида ABCD-1234 из вывода терминала.",
   "pairing-step-3-title": "Проверьте имя клиента",
-  "pairing-step-3-desc": "Подтвердите запрос доступа и задайте понятное имя для журнала."
+  "pairing-step-3-desc": "Подтвердите запрос доступа и задайте понятное имя для журнала.",
+  "pairing-mcp-groups-label": "Варианты подключения MCP",
+  "pairing-mcp-stdio-title": "Локальный MCP (stdio)",
+  "pairing-mcp-stdio-desc": "Для локальных агентов: выполните сопряжение по короткому коду, затем укажите команду stdio в настройках клиента.",
+  "pairing-mcp-stdio-step-pair": "1. Сопряжение по коду",
+  "pairing-mcp-stdio-step-run": "2. Команда stdio для клиента",
+  "pairing-mcp-oauth-title": "Удалённый MCP (OAuth 2.1)",
+  "pairing-mcp-oauth-desc": "Для удалённых MCP-клиентов по HTTPS с авторизацией OAuth 2.1.",
+  "pairing-mcp-oauth-endpoint": "Адрес MCP (HTTPS)",
+  "pairing-mcp-oauth-https-required": "Требуется HTTPS",
+  "pairing-mcp-oauth-https-note": "Клиент обнаруживает параметры OAuth через /.well-known/oauth-protected-resource.",
+  "pairing-mcp-oauth-http-note": "Текущий сервер открыт по HTTP. Удалённый MCP (OAuth 2.1) поддерживается только на HTTPS (https://<host>/mcp) и сейчас недоступен — используйте локальный MCP (stdio) или откройте сервер по HTTPS."
 }

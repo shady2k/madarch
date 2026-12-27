@@ -124,6 +124,104 @@ function OriginRow({
   );
 }
 
+function oauthEndpointOf(origin: string): string | undefined {
+  if (!origin) return undefined;
+  try {
+    const url = new URL(origin);
+    return url.protocol === "https:" ? `${url.origin}/mcp` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function McpStdioCard({
+  context,
+  origin,
+}: {
+  readonly context: UiComponentContext;
+  readonly origin: string;
+}): ReactElement {
+  const Card = context.component("ui.card");
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const suffix = origin ? ` --api-url ${origin}` : "";
+  return (
+    <Card
+      variant="soft"
+      content={
+        <div className="flex min-w-0 flex-col gap-2.5" data-testid="pairing-mcp-stdio">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="text-small font-medium text-ink">{t("pairing-mcp-stdio-title")}</span>
+            <Badge variant="code">stdio</Badge>
+          </div>
+          <p className="m-0 text-small text-secondary">{t("pairing-mcp-stdio-desc")}</p>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-small text-muted">{t("pairing-mcp-stdio-step-pair")}</span>
+            <CopyCommand context={context} command={`madarch connect-mcp${suffix}`} testId="pairing-command-mcp-0" />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-small text-muted">{t("pairing-mcp-stdio-step-run")}</span>
+            <CopyCommand context={context} command={`madarch mcp${suffix}`} testId="pairing-command-mcp-1" />
+          </div>
+        </div>
+      }
+    />
+  );
+}
+
+function McpOAuthCard({
+  context,
+  origin,
+}: {
+  readonly context: UiComponentContext;
+  readonly origin: string;
+}): ReactElement {
+  const Card = context.component("ui.card");
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const oauthEndpoint = oauthEndpointOf(origin);
+  return (
+    <Card
+      variant="soft"
+      content={
+        <div className="flex min-w-0 flex-col gap-2.5" data-testid="pairing-mcp-oauth">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="text-small font-medium text-ink">{t("pairing-mcp-oauth-title")}</span>
+            <Badge variant={oauthEndpoint ? "neutral" : "attention"}>
+              {oauthEndpoint ? "OAuth 2.1" : t("pairing-mcp-oauth-https-required")}
+            </Badge>
+          </div>
+          <p className="m-0 text-small text-secondary">{t("pairing-mcp-oauth-desc")}</p>
+          {oauthEndpoint ? (
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-small text-muted">{t("pairing-mcp-oauth-endpoint")}</span>
+              <CopyCommand context={context} command={oauthEndpoint} testId="pairing-mcp-oauth-endpoint" />
+              <p className="m-0 text-small text-muted">{t("pairing-mcp-oauth-https-note")}</p>
+            </div>
+          ) : (
+            <p className="m-0 text-small text-muted" data-testid="pairing-mcp-oauth-http-note">
+              {t("pairing-mcp-oauth-http-note")}
+            </p>
+          )}
+        </div>
+      }
+    />
+  );
+}
+
+export function PairingMcpGroups({
+  context,
+  origin,
+}: {
+  readonly context: UiComponentContext;
+  readonly origin: string;
+}): ReactElement {
+  return (
+    <div className="flex min-w-0 flex-col gap-3" role="group" aria-label={t("pairing-mcp-groups-label")}>
+      <McpStdioCard context={context} origin={origin} />
+      <McpOAuthCard context={context} origin={origin} />
+    </div>
+  );
+}
+
 export function PairingCommands({
   context,
   channel,
@@ -134,19 +232,12 @@ export function PairingCommands({
   readonly origin: string;
 }): ReactElement {
   const suffix = origin ? ` --api-url ${origin}` : "";
-  const commands =
-    channel === "cli" ? [`madarch connect${suffix}`] : [`madarch connect-mcp${suffix}`, `madarch mcp${suffix}`];
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="pairing-command-row" data-channel={channel}>
       <OriginRow context={context} origin={origin} />
-      {commands.map((command, index) => (
-        <CopyCommand
-          key={command}
-          context={context}
-          command={command}
-          testId={`pairing-command-${channel}-${String(index)}`}
-        />
-      ))}
+      {channel === "cli" ? (
+        <CopyCommand context={context} command={`madarch connect${suffix}`} testId="pairing-command-cli-0" />
+      ) : null}
     </div>
   );
 }

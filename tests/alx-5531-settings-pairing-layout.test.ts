@@ -224,9 +224,44 @@ function assertPairingForm(section: HTMLElement): void {
   assert.equal(submit.className.includes("!h-[var(--control-page)]"), false);
 }
 
+function assertPairingOrder(container: HTMLElement): void {
+  const list = container.querySelector<HTMLElement>('dl.ui-definition-list-ruled[data-variant="ruled"]');
+  const cards = container.querySelector<HTMLElement>('[data-testid="pairing-step-cards"]');
+  assert.ok(list && cards);
+  assert.equal(
+    list.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
 function assertPairingSetup(section: HTMLElement, first: HTMLElement): void {
   assertPairingRows(first);
+  assertPairingOrder(first);
   assertPairingForm(section);
+}
+
+async function assertMcpGroups(host: HTMLElement): Promise<void> {
+  const mcpButton = host.querySelector<HTMLButtonElement>('[data-testid="pairing-channel-mcp"]');
+  assert.ok(mcpButton);
+  await SharedReact.act(() => {
+    mcpButton.click();
+  });
+  await flush();
+  assert.equal(host.querySelector('[data-testid="pairing-step-cards"]'), null);
+  const stdio = host.querySelector<HTMLElement>('[data-testid="pairing-mcp-stdio"]');
+  const oauth = host.querySelector<HTMLElement>('[data-testid="pairing-mcp-oauth"]');
+  assert.ok(stdio && oauth);
+  assert.ok(stdio.textContent.includes("Локальный MCP (stdio)"));
+  assert.ok(stdio.querySelector('[data-testid="pairing-command-mcp-0"]'));
+  assert.ok(stdio.querySelector('[data-testid="pairing-command-mcp-1"]'));
+  assert.ok(oauth.textContent.includes("Удалённый MCP (OAuth 2.1)"));
+  const origin = typeof location === "undefined" ? "" : location.origin;
+  if (origin.startsWith("https://")) {
+    assert.ok(oauth.querySelector('[data-testid="pairing-mcp-oauth-endpoint"]'));
+  } else {
+    assert.equal(oauth.querySelector('[data-testid="pairing-mcp-oauth-endpoint"]'), null);
+    assert.ok(oauth.querySelector('[data-testid="pairing-mcp-oauth-http-note"]'));
+  }
 }
 
 async function assertLoadingHeading(section: string, title: string, pendingOp: string): Promise<void> {
@@ -272,6 +307,7 @@ void test("pairing settings omit the common heading, promote the section title, 
     const firstStep = assertPairingSteps(view.host);
     assertPairingSetup(section, firstStep);
     assert.ok(view.text().includes("Подключённые клиенты"));
+    await assertMcpGroups(view.host);
   } finally {
     await view.dispose();
   }

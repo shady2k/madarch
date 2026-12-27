@@ -16,6 +16,7 @@ import {
   PairingCodeForm,
   PairingCommands,
   PairingConsentModal,
+  PairingMcpGroups,
   PairingSectionHeader,
   PairingStepCards,
 } from "./pairing-ui.tsx";
@@ -30,10 +31,13 @@ interface PairingView {
   readonly headingId: string;
 }
 
-function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: PairingView): ReactElement {
-  const Stack = context.component<UiStackProps>("ui.stack");
-  const List = context.component<UiDefinitionListProps>("ui.definition-list");
-  const rows: readonly UiDefinitionListItem[] = [
+function pairingRows(
+  context: UiComponentContext,
+  channel: PairingChannel,
+  origin: string,
+  onChannel: (channel: PairingChannel) => void,
+): readonly UiDefinitionListItem[] {
+  return [
     {
       id: "channel",
       label: t("pairing-channel"),
@@ -43,13 +47,23 @@ function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: P
     {
       id: "address",
       label: t("pairing-workspace-address"),
-      value: <PairingCommands context={context} channel={channel} origin={originOf()} />,
+      value: <PairingCommands context={context} channel={channel} origin={origin} />,
     },
   ];
+}
+
+function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: PairingView): ReactElement {
+  const Stack = context.component<UiStackProps>("ui.stack");
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  const origin = originOf();
   return (
     <Stack gap={5} className="mt-4" data-testid="pairing-steps">
-      <PairingStepCards context={context} />
-      <List variant="ruled" items={rows} />
+      <List variant="ruled" items={pairingRows(context, channel, origin, onChannel)} />
+      {channel === "cli" ? (
+        <PairingStepCards context={context} />
+      ) : (
+        <PairingMcpGroups context={context} origin={origin} />
+      )}
       <div className="flex min-w-0 flex-col gap-3">
         {flow.phase === "approved" ? <PairingApproved context={context} /> : null}
         <PairingCodeForm
