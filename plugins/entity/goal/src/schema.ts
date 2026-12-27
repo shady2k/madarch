@@ -38,14 +38,12 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["partOf", "hasPart", "parent", "ownedBy", "relatesTo"],
-    in: ["hasGoal", "delivers", "parent", "owns", "documents", "relatesTo"],
+    out: ["partOf", "hasPart", "ownedBy", "relatesTo"],
+    in: ["hasGoal", "delivers", "owns", "documents", "relatesTo"],
     endpoints: {
       hasGoal: [["product"], ["goal"]],
       delivers: [["feature"], ["goal"]],
-      parent: [["goal"], ["goal"]],
     },
-    acyclic: ["parent"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

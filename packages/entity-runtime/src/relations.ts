@@ -1,15 +1,5 @@
 import { operationActor, PublicOperationError, type OperationContext } from "@madarch/contract-operations";
-import {
-  apply,
-  checkAccess,
-  readByIds,
-  readSnapshot,
-  type Access,
-  type Edge,
-  type RecordData,
-  type Runtime,
-  type Snapshot,
-} from "./graph.ts";
+import { apply, checkAccess, readByIds, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId as hashId } from "./identity.ts";
 import { sameProps, splitProvenance, string, type EntitySchema, type RelationRules } from "./schema.ts";
@@ -131,86 +121,18 @@ function prepare(
     value: { relation: edge, unchanged: false },
   };
 }
-const outgoingTargets = (edges: Iterable<Edge>, rels: Set<string>, fromId: string, visited: Set<string>) => {
-  const next: string[] = [];
-  for (const e of edges) {
-    if (e.active && rels.has(e.relationType) && e.fromId === fromId && !visited.has(e.toId)) next.push(e.toId);
-  }
-  return next;
-};
-const hasCycle = (edges: Iterable<Edge>, relationType: string, fromId: string, toId: string): boolean => {
-  const list = Array.isArray(edges) ? (edges as readonly Edge[]) : [...edges];
-  const rels = new Set([relationType]);
-  const visited = new Set<string>();
-  const queue = [toId];
-  while (queue.length > 0) {
-    const cur = queue.shift();
-    if (cur === undefined) break;
-    if (cur === fromId) return true;
-    if (visited.has(cur)) continue;
-    visited.add(cur);
-    queue.push(...outgoingTargets(list, rels, cur, visited));
-  }
-  return false;
-};
-async function loadNodeEdges(rt: Runtime, a: Access, nodeId: string): Promise<Edge[]> {
-  const sn = await readSnapshot(rt.graph, a.scope, a.signal, rt.maxPages, {
-    edgeEndpointId: nodeId,
-    limit: rt.pageSize ?? 200,
-  });
-  return [...sn.edges.values()];
-}
-async function loadAcyclicEdges(
-  rt: Runtime,
-  a: Access,
-  acyclic: readonly string[] | undefined,
-  targets: readonly Target[],
-): Promise<Map<string, Edge>> {
-  const edges = new Map<string, Edge>();
-  if (!acyclic?.length) return edges;
-  const rels = new Set(acyclic);
-  const visited = new Set<string>();
-  const queue = targets.filter((t) => rels.has(t.link.relationType)).map((t) => t.link.toId);
-  while (queue.length > 0) {
-    const cur = queue.shift();
-    if (cur === undefined || visited.has(cur)) continue;
-    visited.add(cur);
-    const rows = await loadNodeEdges(rt, a, cur);
-    for (const e of rows) edges.set(e.id, e);
-    queue.push(...outgoingTargets(rows, rels, cur, visited));
-  }
-  return edges;
-}
-function checkAcyclic(
-  r: RelationRule,
-  sn: Snapshot,
-  { relationType, fromId, toId }: Target["link"],
-  preloaded?: Map<string, Edge>,
-) {
-  if (!r.relations.acyclic?.includes(relationType)) return;
-  const merged = preloaded?.size ? new Map([...preloaded, ...sn.edges]) : sn.edges;
-  if (hasCycle(merged.values(), relationType, fromId, toId)) {
-    throw new PublicOperationError("validation", `Relation cycle detected for ${relationType}`);
-  }
-}
 export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
     const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
     const sn = await readByIds(rt.graph, a.scope, targetIds(t), a.signal);
-    const preloaded = active ? await loadAcyclicEdges(rt, a, r.relations.acyclic, [t]) : undefined;
-    if (active) checkAcyclic(r, sn, t.link, preloaded);
     const { changes, value } = prepare(r, sn, t, { now: rt.now(), actor: operationActor(c), active });
     return changes.length ? apply(rt.graph, a, reqId, changes, value) : { outcome: "committed" as const, value };
   };
 export const relationBatch = (rt: Runtime, r: RelationRule) => async (i: RecordData, c: OperationContext) => {
   const a = checkAccess(rt, c);
   const targets = await Promise.all(batchEntries(i).map((row) => relTarget(r, row)));
-  const preloaded = await loadAcyclicEdges(rt, a, r.relations.acyclic, targets);
   const ctx = { now: rt.now(), actor: operationActor(c), active: true };
   return commitBatch(rt.graph, a, i, targets.flatMap(targetIds), (sn) =>
-    targets.map((t) => {
-      checkAcyclic(r, sn, t.link, preloaded);
-      return remember(sn, prepare(r, sn, t, ctx));
-    }),
+    targets.map((t) => remember(sn, prepare(r, sn, t, ctx))),
   );
 };

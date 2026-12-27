@@ -19,8 +19,6 @@
   "rel-ownedBy:inverse": "Owns",
   "rel-owns:forward": "Owns",
   "rel-owns:inverse": "Owned by",
-  "rel-parent:forward": "Parent",
-  "rel-parent:inverse": "Child goal",
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "rel-relatesTo:forward": "Relates to",

@@ -36,8 +36,6 @@ export interface RelationRules {
   readonly legacyIds?: readonly string[];
   readonly endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
   readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
-  /** Outgoing relations that must remain acyclic (no path from toId back to fromId). */
-  readonly acyclic?: readonly string[];
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
 export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {

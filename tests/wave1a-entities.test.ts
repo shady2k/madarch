@@ -250,42 +250,31 @@ void it("wave 1A enforces directed relation endpoints on both write surfaces", a
   }
 });
 
-async function assertGoalParentCycle(api: OpsApi): Promise<void> {
-  const makeGoal = async (key: string) => {
-    const res = (await api.invoke("goal.create", {
-      requestId: `goal-cyc-${key}`,
-      name: `Goal ${key}`,
-      summary: `Summary ${key}`,
-    })) as CreateRes;
-    return String(res.value.entity.id);
-  };
-  const [a, b, c, d] = await Promise.all([makeGoal("A"), makeGoal("B"), makeGoal("C"), makeGoal("D")]);
-  const linkParent = (req: string, fromId: string, toId: string) =>
-    api.invoke("goal.relation.link", { requestId: req, relationType: "parent", fromId, toId });
-
-  const first = (await linkParent("goal-parent-ab", a, b)) as { outcome: string };
-  assert.equal(first.outcome, "committed");
-
+async function assertGoalParentDeferred(api: OpsApi): Promise<void> {
+  const a = (await api.invoke("goal.create", {
+    requestId: "goal-no-parent-a",
+    name: "Goal A",
+    summary: "Summary A",
+  })) as CreateRes;
+  const b = (await api.invoke("goal.create", {
+    requestId: "goal-no-parent-b",
+    name: "Goal B",
+    summary: "Summary B",
+  })) as CreateRes;
   await assert.rejects(
-    () => linkParent("goal-parent-ba", b, a),
-    /Relation cycle detected|Operation failed/,
-    "reverse parent B->A must reject",
+    () =>
+      api.invoke("goal.relation.link", {
+        requestId: "goal-parent-ab",
+        relationType: "parent",
+        fromId: String(a.value.entity.id),
+        toId: String(b.value.entity.id),
+      }),
+    /Invalid input: field "relationType" must be one of the allowed values/,
+    "goal.parent must be rejected while deferred",
   );
-
-  const second = (await linkParent("goal-parent-bc", b, c)) as { outcome: string };
-  assert.equal(second.outcome, "committed");
-
-  await assert.rejects(
-    () => linkParent("goal-parent-ca", c, a),
-    /Relation cycle detected|Operation failed/,
-    "transitive parent C->A must reject",
-  );
-
-  const sibling = (await linkParent("goal-parent-db", d, b)) as { outcome: string };
-  assert.equal(sibling.outcome, "committed");
 }
 
-void it("wave 1A goal parent hierarchy rejects direct and transitive cycles", async () => {
+void it("wave 1A goal defers parent hierarchy until atomic cycle checks exist", async () => {
   const plugin = createEntityGoal({ resolveScope });
   const providers = [{ prefix: "goal", owner: "goal", token: entityGoal }];
   const host = createTestHost("owner", "presentation", ["goal.read", "goal.write"]);
@@ -304,7 +293,7 @@ void it("wave 1A goal parent hierarchy rejects direct and transitive cycles", as
   });
   await kernel.start();
   try {
-    await kernel.use(operations, assertGoalParentCycle);
+    await kernel.use(operations, assertGoalParentDeferred);
   } finally {
     await kernel.stop();
   }

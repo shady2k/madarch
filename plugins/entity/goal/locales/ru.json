@@ -19,8 +19,6 @@
   "rel-ownedBy:inverse": "Владеет",
   "rel-owns:forward": "Владеет",
   "rel-owns:inverse": "Владелец",
-  "rel-parent:forward": "Родительская цель",
-  "rel-parent:inverse": "Дочерняя цель",
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "rel-relatesTo:forward": "Связано с",
