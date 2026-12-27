@@ -6,17 +6,15 @@ export interface BodyFieldEntry {
 }
 
 /**
- * Derive default bodyFields purely from structural schema metadata so entity
- * runtime stays free of domain-specific names and types without custom
- * presentation blocks still render their summary content instead of an empty body.
+ * Derive default bodyFields only from explicit schema metadata.
+ * A bare `summaryField` is not safe to promote to a markdown body because
+ * technical schemas store short values there (e.g. `format`, `email`, `dbms`,
+ * `url`, `outcome`). Schemas that want prose fields in the reading body declare
+ * `presentation.bodyFields` explicitly.
  */
 export function deriveBodyFields(s: EntitySchema): readonly BodyFieldEntry[] {
-  const summary = s.summaryField;
-  if (!summary || summary === s.titleField) return Object.freeze([]);
-  if (s.idPrefix && summary === "identifier") return Object.freeze([]);
-  const rule = s.fields[summary];
-  if (!rule || rule.technical || rule.type !== "text") return Object.freeze([]);
-  return Object.freeze([Object.freeze({ field: summary, format: "markdown" as const })]);
+  void s;
+  return Object.freeze([]);
 }
 
 export function resolvePresentation(s: EntitySchema): Readonly<Record<string, unknown>> {
@@ -27,7 +25,7 @@ export function resolvePresentation(s: EntitySchema): Readonly<Record<string, un
   return Object.freeze({
     ...(existing ? structuredClone(existing) : {}),
     version: "1.0.0",
-    acceptsBlocks: typeof existing?.["acceptsBlocks"] === "boolean" ? existing["acceptsBlocks"] : true,
+    acceptsBlocks: existing?.["acceptsBlocks"] === true,
     bodyFields,
   });
 }

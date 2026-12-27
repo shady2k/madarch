@@ -45,5 +45,9 @@ export const schema = {
       delivers: [["feature"], ["goal"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "summary", format: "markdown" }],
+  },
 } as const;

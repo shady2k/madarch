@@ -32,4 +32,9 @@ export const schema = {
       "code.operation-contract": [["api-operation"], ["contract"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "summary", format: "markdown" }],
+  },
 } as const;

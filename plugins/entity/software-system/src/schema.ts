@@ -25,4 +25,9 @@ export const schema = {
       "doc.use-case-system": [["use-case"], ["software-system"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

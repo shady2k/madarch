@@ -1,31 +1,75 @@
 import { describe, expect, it } from "bun:test";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import {
+  operations,
+  type OperationContext,
+  type OperationProvider,
+} from "../packages/contracts/operations/src/index.ts";
 import { deriveBodyFields, resolvePresentation } from "../packages/entity-runtime/src/body-fields.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { readView } from "../packages/entity-runtime/src/operations.ts";
 import { schemaView, type EntitySchema } from "../packages/entity-runtime/src/schema.ts";
-import {
-  filterComponents,
-  projectComponent,
-  searchComponents,
-  type ComponentEntity,
-} from "../plugins/entity/component/src/spec.ts";
-import {
-  filterDiagrams,
-  projectDiagram,
-  searchDiagrams,
-  type DiagramEntity,
-} from "../plugins/entity/diagram/src/spec.ts";
-import { projectTask, searchTasks } from "../plugins/entity/task/src/query.ts";
-import { TASK_TYPE_RULE, type TaskEntity } from "../plugins/entity/task/src/spec.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { schema as ciJobSchema } from "../plugins/entity/ci-job/src/schema.ts";
+import { schema as ciWorkflowSchema } from "../plugins/entity/ci-workflow/src/schema.ts";
+import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
+import { schema as contractSchema } from "../plugins/entity/contract/src/schema.ts";
 import { schema as dataCollectionSchema } from "../plugins/entity/data-collection/src/schema.ts";
 import { schema as dataQuerySchema } from "../plugins/entity/data-query/src/schema.ts";
+import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { TASK_TYPE_RULE } from "../plugins/entity/task/src/spec.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
-const BASE_META = {
-  version: 1,
-  createdAt: "2026-12-27T00:00:00.000Z",
-  updatedAt: "2026-12-27T00:00:00.000Z",
-  updatedBy: "test",
-  tags: [] as readonly string[],
-};
+const resolveScope = (context: OperationContext) => ({
+  graphId: context.workspaceId,
+  revision: context.revision,
+  subject: context.principal.id,
+});
+
+async function withEntityKernel(
+  prefix: string,
+  token: ServiceToken<OperationProvider>,
+  plugin: Plugin,
+  fn: (invoke: (name: string, input: Record<string, unknown>) => Promise<unknown>) => Promise<void>,
+  seedNodes: readonly Record<string, unknown>[] = [],
+): Promise<void> {
+  const host = createTestHost("owner", "presentation", [`${prefix}.read`, `${prefix}.write`]);
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [
+      createMemoryGraph().plugin,
+      plugin,
+      createOperations({ host, providers: [{ prefix, owner: prefix, token }], validator: createContractValidator() }),
+    ],
+    grants: {
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: [token], provide: [operations] },
+      [plugin.manifest.id]: { read: [graph], provide: plugin.manifest.provides },
+    },
+  });
+  await kernel.start();
+  try {
+    if (seedNodes.length > 0) {
+      await kernel.use(graph, async (g) => {
+        await g.apply(
+          { graphId: "presentation", revision: "r1", subject: "owner" },
+          "seed",
+          seedNodes.map((value) => ({ kind: "node" as const, value })),
+          new AbortController().signal,
+        );
+      });
+    }
+    await kernel.use(operations, async (api) => {
+      await fn((name, input) => api.invoke(name, input));
+    });
+  } finally {
+    await kernel.stop();
+  }
+}
 
 function baseSchema(overrides: Partial<EntitySchema> = {}): EntitySchema {
   return {
@@ -44,15 +88,6 @@ function baseSchema(overrides: Partial<EntitySchema> = {}): EntitySchema {
     },
     relations: { out: [], in: [] },
     ...overrides,
-  };
-}
-
-function makeSnapshot<T extends { readonly id: string }>(entity: T) {
-  return {
-    entities: new Map([[entity.id, entity]]),
-    nodes: new Map(),
-    edges: new Map(),
-    nodeIds: new Set([entity.id]),
   };
 }
 
@@ -88,74 +123,88 @@ describe("readView projection", () => {
   });
 });
 
-describe("component readView alignment", () => {
-  it("projects component identically across project/list/search", () => {
-    const entity: ComponentEntity = {
-      ...BASE_META,
-      id: "cmp-1",
-      entityType: "component",
-      title: "Kernel",
-      componentKind: "kernel",
-      status: "active",
-      description: "Core kernel",
-    };
-    const snapshot = makeSnapshot(entity);
-    const projected = projectComponent(entity);
-    expect([projected.shortId, projected.summary, projected.createdBy]).toEqual([null, null, null]);
-    expect(filterComponents(snapshot, { limit: 10, offset: 0 }).items).toEqual([projected]);
-    expect(searchComponents(snapshot, "kernel", 10).items).toEqual([projected]);
-  });
-});
+async function expectAligned(
+  prefix: string,
+  invoke: (name: string, input: Record<string, unknown>) => Promise<unknown>,
+  id: string,
+  query: string,
+  expectedView: readonly [string | null, string | null, string | null],
+): Promise<void> {
+  const listRes = (await invoke(`${prefix}.list`, { limit: 10, offset: 0 })) as { items: Record<string, unknown>[] };
+  const searchRes = (await invoke(`${prefix}.search`, { query, limit: 10 })) as { items: Record<string, unknown>[] };
+  const getRes = (await invoke(`${prefix}.get`, { id })) as { entity: Record<string, unknown> };
+  expect([getRes.entity.shortId, getRes.entity.summary, getRes.entity.createdBy]).toEqual([...expectedView]);
+  expect(listRes.items).toEqual([getRes.entity]);
+  expect(searchRes.items).toEqual([getRes.entity]);
+}
 
-describe("diagram readView alignment", () => {
-  it("projects diagram identically across project/list/search", () => {
-    const entity: DiagramEntity = {
-      ...BASE_META,
-      id: "dgm-1",
-      entityType: "diagram",
+async function checkComponentAlignment(): Promise<void> {
+  const seed = [{ id: "svc-1", entityType: "service", name: "Core", title: "Core", version: 1 }];
+  await withEntityKernel(
+    "component",
+    entityComponent,
+    createEntityComponent({ resolveScope }),
+    async (invoke) => {
+      const res = (await invoke("component.create", {
+        requestId: "cmp-create-1",
+        title: "Kernel",
+        ownerId: "svc-1",
+        componentKind: "kernel",
+        status: "active",
+        description: "Core kernel",
+      })) as { outcome: string; value: { entity: { id: string } } };
+      expect(res.outcome).toBe("committed");
+      await expectAligned("component", invoke, res.value.entity.id, "kernel", [null, null, null]);
+    },
+    seed,
+  );
+}
+
+async function checkDiagramAlignment(): Promise<void> {
+  await withEntityKernel("diagram", entityDiagram, createEntityDiagram({ resolveScope }), async (invoke) => {
+    const res = (await invoke("diagram.create", {
+      requestId: "dgm-create-1",
       title: "Flow",
       summary: "Main flow",
       format: "mermaid",
       content: "graph TD; A-->B",
       description: "Diagram desc",
-    };
-    const snapshot = makeSnapshot(entity);
-    const projected = projectDiagram(entity);
-    expect([projected.shortId, projected.summary, projected.createdBy]).toEqual([null, "Main flow", null]);
-    expect(filterDiagrams(snapshot, { limit: 10, offset: 0 }).items).toEqual([projected]);
-    expect(searchDiagrams(snapshot, "flow", 10).items).toEqual([projected]);
+    })) as { outcome: string; value: { entity: { id: string } } };
+    expect(res.outcome).toBe("committed");
+    await expectAligned("diagram", invoke, res.value.entity.id, "flow", [null, "Main flow", null]);
   });
-});
+}
 
-describe("task readView alignment", () => {
-  it("projects task identically across project/search with shortId from identifier", () => {
-    const entity: TaskEntity = {
-      ...BASE_META,
-      id: "task-1",
-      identifier: "TASK-7",
-      entityType: "task",
+async function checkTaskAlignment(): Promise<void> {
+  await withEntityKernel("task", entityTask, createEntityTask({ resolveScope }), async (invoke) => {
+    const res = (await invoke("task.create", {
+      requestId: "task-create-1",
       title: "Align projections",
       status: "todo",
       priority: "high",
-    };
-    const snapshot = makeSnapshot(entity);
-    const projected = projectTask(entity);
-    expect([projected.shortId, projected.summary, projected.createdBy]).toEqual(["TASK-7", null, null]);
-    expect(searchTasks(snapshot, "TASK-7", 10).items).toEqual([projected]);
+    })) as { outcome: string; value: { entity: { id: string; identifier: string } } };
+    expect(res.outcome).toBe("committed");
+    const { id, identifier } = res.value.entity;
+    expect(identifier).toMatch(/^TASK-\d+$/);
+    await expectAligned("task", invoke, id, identifier, [identifier, null, null]);
   });
+}
+
+describe("registered list/search/get readView alignment", () => {
+  it("aligns component.list, component.search, and component.get", checkComponentAlignment);
+  it("aligns diagram.list, diagram.search, and diagram.get", checkDiagramAlignment);
+  it("aligns task.list, task.search, and task.get with shortId from identifier", checkTaskAlignment);
 });
 
-describe("profile-based bodyFields", () => {
-  it("derives summaryField as markdown and omits titleField/technical/empty", () => {
-    expect(deriveBodyFields(baseSchema({ summaryField: "summary" }))).toEqual([
-      { field: "summary", format: "markdown" },
-    ]);
+describe("profile-based bodyFields and acceptsBlocks", () => {
+  it("does not derive markdown bodyFields from bare summaryField", () => {
+    expect(deriveBodyFields(baseSchema({ summaryField: "summary" }))).toEqual([]);
     expect(deriveBodyFields(baseSchema({ summaryField: "title" }))).toEqual([]);
     expect(deriveBodyFields(baseSchema({ summaryField: "internal" }))).toEqual([]);
     expect(deriveBodyFields(baseSchema())).toEqual([]);
   });
 
-  it("preserves explicit non-empty presentation.bodyFields in resolvePresentation", () => {
+  it("preserves explicit bodyFields and keeps acceptsBlocks false by default", () => {
     const explicit = Object.freeze([{ field: "custom", format: "markdown" }]);
     const resolved = resolvePresentation(
       baseSchema({
@@ -163,17 +212,24 @@ describe("profile-based bodyFields", () => {
         presentation: { version: "1.0.0", acceptsBlocks: false, bodyFields: explicit },
       }),
     );
-    expect(resolved.acceptsBlocks).toBe(false);
-    expect(resolved.bodyFields).toEqual([{ field: "custom", format: "markdown" }]);
-  });
-
-  it("publishes derived presentation.bodyFields from schemaView", () => {
+    expect([resolved.acceptsBlocks, resolved.bodyFields]).toEqual([false, [{ field: "custom", format: "markdown" }]]);
     const view = schemaView(baseSchema({ idPrefix: "SMP", summaryField: "summary" }));
-    expect(view.presentation.bodyFields).toEqual([{ field: "summary", format: "markdown" }]);
-    expect(view.presentation.acceptsBlocks).toBe(true);
+    expect([view.presentation.acceptsBlocks, view.presentation.bodyFields]).toEqual([false, []]);
   });
 
-  it("declares valid bodyFields on task, data-collection, and data-query", () => {
+  it("handles real technical and explicit-body schemas", () => {
+    const wf = schemaView(ciWorkflowSchema as unknown as EntitySchema);
+    const job = schemaView(ciJobSchema as unknown as EntitySchema);
+    const contract = schemaView(contractSchema as unknown as EntitySchema);
+    expect([wf.presentation.acceptsBlocks, wf.presentation.bodyFields]).toEqual([false, []]);
+    expect([job.presentation.acceptsBlocks, job.presentation.bodyFields]).toEqual([
+      false,
+      [
+        { field: "steps", format: "plain" },
+        { field: "uses", format: "plain" },
+      ],
+    ]);
+    expect([contract.presentation.acceptsBlocks, contract.presentation.bodyFields]).toEqual([false, []]);
     expect(TASK_TYPE_RULE.presentation.bodyFields.map((f) => f.field)).toEqual(["summary", "body"]);
     expect(dataCollectionSchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
     expect(dataQuerySchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);

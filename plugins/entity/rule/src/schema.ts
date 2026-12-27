@@ -37,5 +37,9 @@ export const schema = {
       "rule-check-rule": [["rule-check"], ["rule"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "rationale", format: "markdown" }],
+  },
 } as const;

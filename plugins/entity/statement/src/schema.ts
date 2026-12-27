@@ -35,4 +35,9 @@ export const schema = {
     out: ["grounded-in", "about"],
     in: ["grounded-in", "has-statement"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "text", format: "markdown" }],
+  },
 } as const;

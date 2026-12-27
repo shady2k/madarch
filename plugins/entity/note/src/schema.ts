@@ -28,5 +28,9 @@ export const schema = {
     out: ["partOf", "documents", "relatesTo"],
     in: ["hasPart", "authoredBy", "documents", "relatesTo"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "body", format: "markdown" }],
+  },
 } as const;

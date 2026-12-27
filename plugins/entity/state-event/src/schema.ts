@@ -27,4 +27,9 @@ export const schema = {
       "transition-event": [["transition"], ["state-event"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

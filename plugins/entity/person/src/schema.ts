@@ -68,5 +68,9 @@ export const schema = {
       maintainedBy: { from: { kind: ["bot", "service"] } },
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "responsibility", format: "markdown" }],
+  },
 } as const;

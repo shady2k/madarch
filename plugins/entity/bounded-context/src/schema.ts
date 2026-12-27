@@ -19,4 +19,9 @@ export const schema = {
     out: ["hasPart", "partOf"],
     in: ["partOf", "hasPart", "contains"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

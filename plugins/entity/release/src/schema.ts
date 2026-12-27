@@ -32,4 +32,9 @@ export const schema = {
     out: ["contains", "hasDistributionArtifact"],
     in: ["contains"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "notes", format: "markdown" }],
+  },
 } as const;
