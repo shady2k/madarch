@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
   type UiButtonProps,
   type UiComponentContext,
@@ -41,7 +41,7 @@ function ColumnList(p: {
     (f) => !p.needle || f.label.toLowerCase().includes(p.needle) || f.key.toLowerCase().includes(p.needle),
   );
   return (
-    <div className="flex max-h-60 flex-col overflow-y-auto">
+    <div className="flex max-h-80 flex-col overflow-y-auto">
       {list.map((field) => (
         <ColumnRow
           key={field.key}
@@ -88,6 +88,18 @@ function InspectorColumns({
   );
 }
 
+function useEscapeClose(onClose: () => void): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onClose]);
+}
+
 export default function ViewInspectorComponent({
   context,
   props,
@@ -96,10 +108,11 @@ export default function ViewInspectorComponent({
   const ViewOptions = context.component<UiViewOptionsProps>("ui.view-options");
   const showColumns = raw.section !== "view";
   const showView = raw.section !== "columns";
+  useEscapeClose(raw.onClose);
   return (
     <aside
       aria-label={t("title")}
-      className="ui-view-inspector flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 md:w-[322px]"
+      className="ui-view-inspector flex w-full shrink-0 flex-col gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 shadow-lg md:w-[322px]"
       data-testid="view-inspector"
     >
       <InspectorHeader

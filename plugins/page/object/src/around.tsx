@@ -265,7 +265,7 @@ export function AroundRelations({
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
       <PageHeader variant="section" title={t("around")} />
-      <div className={canDiagram ? "grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2" : "flex flex-col gap-2"}>
+      <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-col gap-2">
           <AroundGroupRows context={context} groups={groups} queryHrefs={queryHrefs} origin={model.ref} />
         </div>

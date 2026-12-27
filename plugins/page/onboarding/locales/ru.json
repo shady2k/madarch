@@ -14,6 +14,7 @@
   "onboarding": "Начало работы",
   "open-existing-workspace": "Открыть существующее",
   "open-name": "Открыть: {{name}}",
+  "owner_id_required": "Необходимо указать владельца.",
   "template": "Шаблон",
   "translate-into": "Язык перевода (необязательно): {{language}}",
   "working": "Выполняется",
