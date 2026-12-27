@@ -77,10 +77,10 @@ function relationRoleLabel(role: CatalogRelation["role"]): string | undefined {
   return undefined;
 }
 
-function relationGroupTitle(id: "outgoing" | "incoming" | "managed"): string {
+function relationGroupTitle(id: "required" | "outgoing" | "incoming"): string {
+  if (id === "required") return t("relations-required");
   if (id === "outgoing") return t("relations-outgoing");
-  if (id === "incoming") return t("relations-incoming");
-  return t("relations-managed");
+  return t("relations-incoming");
 }
 
 function RelationBadgesList({
@@ -116,7 +116,7 @@ function RelationGroupCard({
   items,
 }: {
   readonly context: UiComponentContext;
-  readonly id: "outgoing" | "incoming" | "managed";
+  readonly id: "required" | "outgoing" | "incoming";
   readonly items: readonly CatalogRelation[];
 }): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");

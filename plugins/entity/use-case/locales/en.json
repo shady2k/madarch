@@ -1,12 +1,19 @@
 {
   "description": "Actors and sequences of steps",
   "field-goal": "Goal",
+  "field-goal-purpose": "Outcome the participant achieves.",
   "field-identifier": "Identifier",
+  "field-identifier-purpose": "Unique identifier of the use case within the system.",
   "field-name": "Name",
+  "field-name-purpose": "Short name of the use case.",
   "field-participants": "Participants",
+  "field-participants-purpose": "People, roles, or systems involved in the flow.",
   "field-postconditions": "Postconditions",
+  "field-postconditions-purpose": "System state after the flow finishes.",
   "field-preconditions": "Preconditions",
+  "field-preconditions-purpose": "Conditions required before the flow starts.",
   "field-steps": "Main flow",
+  "field-steps-purpose": "Ordered steps of the main flow.",
   "menu": "Use cases",
   "participants": "Participants",
   "rel-doc.use-case-system:forward": "Belongs to software system",
@@ -25,5 +32,6 @@
   "steps": "Main flow",
   "title": "Use cases",
   "field-alternativeFlows": "Alternative flows",
+  "field-alternativeFlows-purpose": "Branches, exceptions, and error handling.",
   "alternativeFlows": "Alternative flows"
 }

@@ -1,5 +1,5 @@
 import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
-import { catalogFieldLabel } from "./field-labels.ts";
+import { catalogFieldLabel, catalogFieldPurpose } from "./field-labels.ts";
 import {
   buildSchemaDiagram,
   buildSchemaDiagramEngines,
@@ -93,11 +93,11 @@ function fieldRulesList(
   return candidates.filter((item): item is string => item !== undefined);
 }
 
-function fieldPurpose(rule: unknown): string | undefined {
+function fieldPurpose(rule: unknown, op: OpDesc, name: string): string | undefined {
   const row = record(rule);
   if (typeof row?.description === "string" && row.description.trim()) return row.description.trim();
   if (typeof row?.purpose === "string" && row.purpose.trim()) return row.purpose.trim();
-  return undefined;
+  return catalogFieldPurpose(op.owner, op.collection?.locales, name);
 }
 
 function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEntry[] {
@@ -108,7 +108,7 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
   const names = list.length ? list : Object.keys(rules);
   return names.map((name) => {
     const fieldRules = fieldRulesList(name, rules[name], keys, legacyKeys);
-    const purpose = fieldPurpose(rules[name]);
+    const purpose = fieldPurpose(rules[name], op, name);
     return {
       name,
       label: catalogFieldLabel(op.owner, op.collection?.locales, name),

@@ -120,7 +120,7 @@ const engines = [
   { id: "archify", label: "Archify", format: "archify", source: "graph { a -> b }" },
 ];
 
-test("groupRelations splits outgoing, incoming, and managed/key-only relations", () => {
+test("groupRelations splits required owner, outgoing references, and incoming references", () => {
   const groups = groupRelations([
     { id: "blocks", label: "Blocks", direction: "forward" },
     { id: "owner", label: "Owner", direction: "forward", role: "required" },
@@ -128,10 +128,10 @@ test("groupRelations splits outgoing, incoming, and managed/key-only relations",
     { id: "transition-from", label: "From state", direction: "inverse", role: "managed" },
     { id: "parent-key", label: "Parent", direction: "inverse", role: "key-only" },
   ]);
-  expect(groups.map((g) => g.id)).toEqual(["outgoing", "incoming", "managed"]);
-  expect(groups[0]?.items.map((r) => r.label)).toEqual(["Blocks", "Owner"]);
-  expect(groups[1]?.items.map((r) => r.label)).toEqual(["Depends on"]);
-  expect(groups[2]?.items.map((r) => r.label)).toEqual(["From state", "Parent"]);
+  expect(groups.map((g) => g.id)).toEqual(["required", "outgoing", "incoming"]);
+  expect(groups[0]?.items.map((r) => r.label)).toEqual(["Owner", "From state", "Parent"]);
+  expect(groups[1]?.items.map((r) => r.label)).toEqual(["Blocks"]);
+  expect(groups[2]?.items.map((r) => r.label)).toEqual(["Depends on"]);
 });
 
 test("CatalogTypePage renders type passport, 3 relation groups, and rules column", () => {
@@ -139,9 +139,9 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: sampleEntry }));
   expect(html).toContain('data-testid="type-passport"');
   expect(html).toContain("st");
+  expect(html).toContain('data-testid="type-relations-required"');
   expect(html).toContain('data-testid="type-relations-outgoing"');
   expect(html).toContain('data-testid="type-relations-incoming"');
-  expect(html).toContain('data-testid="type-relations-managed"');
   expect(html).toContain("Transition source");
   expect(html).toContain('data-cols="label,kind,rules,purpose"');
 });
@@ -254,6 +254,29 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
   expect(errorHtml).toContain('data-testid="diagram-retry"');
   expect(errorHtml).toContain('data-testid="diagram-open-code"');
   expect(errorHtml).toContain('data-testid="diagram-switch-engine"');
+});
+
+test("DiagramFrame omits inline error notice when ui.toast is available", () => {
+  const registry = diagramRegistry();
+  registry["ui.toast"] = () => null;
+  const context = makeContext(registry);
+  const errorHtml = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: {
+        title: "Pipeline",
+        format: "mermaid",
+        source: "broken",
+        engines,
+        activeEngine: "mermaid",
+        error: "Syntax error on line 1",
+      },
+    }) as ReactElement,
+  );
+  expect(errorHtml).toContain('data-testid="diagram-error-pane"');
+  expect(errorHtml).not.toContain('data-testid="diagram-error-notice"');
+  expect(errorHtml).toContain('data-testid="diagram-recovery-card"');
+  expect(errorHtml).toContain('data-testid="diagram-retry"');
 });
 
 test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer state", () => {

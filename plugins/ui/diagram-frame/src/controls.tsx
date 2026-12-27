@@ -342,9 +342,10 @@ function ErrorNotice({
 }
 
 export function DiagramErrorPane(props: ErrorPaneProps): ReactElement {
+  const usesToast = props.context.hasReactComponent?.("ui.toast") === true;
   return (
     <div className="flex min-w-0 flex-col gap-4 p-3 sm:p-5" data-testid="diagram-error-pane">
-      <ErrorNotice context={props.context} message={props.message} />
+      {usesToast ? null : <ErrorNotice context={props.context} message={props.message} />}
       <RecoveryCard
         context={props.context}
         {...(props.fallbackEngine ? { fallbackEngine: props.fallbackEngine } : {})}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { cn } from "@madarch/contract-ui";
+import { cn, showToast } from "@madarch/contract-ui";
 import type * as Ui from "@madarch/contract-ui";
 import {
   DiagramCodePane,
@@ -493,6 +493,26 @@ function buildViewportProps(
   };
 }
 
+function useErrorToast(
+  context: Ui.UiComponentContext,
+  activeError: string | undefined,
+  mode: DiagramMode,
+  renderKey: string,
+): void {
+  const lastToastRef = useRef<string | undefined>(undefined);
+  const hasToast = context.hasReactComponent?.("ui.toast") === true;
+  useEffect(() => {
+    if (!hasToast || mode === "code" || activeError === undefined) {
+      lastToastRef.current = undefined;
+      return;
+    }
+    const toastKey = `${renderKey}:${activeError}`;
+    if (lastToastRef.current === toastKey) return;
+    lastToastRef.current = toastKey;
+    showToast({ variant: "alert", message: activeError || t("error-fallback") });
+  }, [hasToast, mode, activeError, renderKey]);
+}
+
 function FrameBody({
   context,
   props,
@@ -505,6 +525,7 @@ function FrameBody({
   readonly fullscreen?: boolean;
 }): ReactElement {
   const s = useFrameState(props);
+  useErrorToast(context, s.activeError, s.mode, s.renderKey);
   const showZoom = s.mode !== "code" && s.activeError === undefined;
   return (
     <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">

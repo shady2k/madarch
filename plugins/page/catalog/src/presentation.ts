@@ -20,7 +20,7 @@ export interface CatalogRelation {
 }
 
 export interface CatalogRelationGroup {
-  readonly id: "outgoing" | "incoming" | "managed";
+  readonly id: "required" | "outgoing" | "incoming";
   readonly items: readonly CatalogRelation[];
 }
 
@@ -56,7 +56,10 @@ export function parseRelations(
   owner?: string,
 ): readonly CatalogRelation[] {
   const rel = record(raw.relations) ?? record(raw.relationRules) ?? {};
+  const keyEdge = record(raw.keyEdge);
+  const ownerRelId = keyEdge && typeof keyEdge.relationType === "string" ? keyEdge.relationType : undefined;
   const required = new Set(Object.keys(record(rel.required) ?? {}));
+  if (ownerRelId) required.add(ownerRelId);
   const managed = new Set(stringItems(rel.managed));
   const keyOnly = new Set(stringItems(rel.keyOnly));
   return (["out", "in"] as const).flatMap((side) => {
@@ -90,10 +93,17 @@ function uniqueByLabel(items: readonly CatalogRelation[]): readonly CatalogRelat
 }
 
 export function groupRelations(relations: readonly CatalogRelation[]): readonly CatalogRelationGroup[] {
-  const isManaged = (rel: CatalogRelation) => rel.role === "managed" || rel.role === "key-only";
+  const isRequired = (rel: CatalogRelation) =>
+    rel.role === "required" || rel.role === "managed" || rel.role === "key-only";
   return [
-    { id: "outgoing", items: uniqueByLabel(relations.filter((rel) => rel.direction === "forward" && !isManaged(rel))) },
-    { id: "incoming", items: uniqueByLabel(relations.filter((rel) => rel.direction === "inverse" && !isManaged(rel))) },
-    { id: "managed", items: uniqueByLabel(relations.filter(isManaged)) },
+    { id: "required", items: uniqueByLabel(relations.filter(isRequired)) },
+    {
+      id: "outgoing",
+      items: uniqueByLabel(relations.filter((rel) => rel.direction === "forward" && !isRequired(rel))),
+    },
+    {
+      id: "incoming",
+      items: uniqueByLabel(relations.filter((rel) => rel.direction === "inverse" && !isRequired(rel))),
+    },
   ];
 }
