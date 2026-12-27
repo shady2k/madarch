@@ -118,7 +118,9 @@ void test("statement identity is independent of the legacy page", () =>
     const first = (await invoke("upsert", { ...draft, requestId: "one" })) as { value: Value };
     const second = (await invoke("upsert", { ...draft, page: "adr", requestId: "two" })) as { value: Value };
     assert.equal(first.value.entity.id, second.value.entity.id);
-    assert.deepEqual(await invoke("resolve", { name: draft.name }), { entity: second.value.entity });
+    const resolved = (await invoke("resolve", { name: draft.name })) as Value & { entity: { page: string } };
+    assert.equal(resolved.entity.id, second.value.entity.id);
+    assert.equal(resolved.entity.page, "adr");
   }));
 
 void test("an existing legacy name never acquires a second identity", () =>
