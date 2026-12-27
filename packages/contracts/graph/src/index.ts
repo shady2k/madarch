@@ -166,6 +166,12 @@ interface OverlayCondition {
   readonly entityType: string;
   readonly overlay: { readonly l: string; readonly s: number; readonly r: number; readonly f: Record<string, unknown> };
 }
+export interface BatchTranslationTarget {
+  readonly id: string;
+  readonly entityType: string;
+  readonly version: number;
+}
+
 export interface Graph {
   /** Execute graph operations as one unit. A rejected callback rolls back all enclosed writes. */
   atomic?(scope: Scope, signal: AbortSignal, work: () => Promise<void>): Promise<ApplyOutcome>;
@@ -189,6 +195,14 @@ export interface Graph {
         )),
     batch?: GraphBatch,
   ): Promise<ApplyOutcome>;
+  /** Immutable targets of a committed batch in this graph. The offset is stable across retries. */
+  listBatchTranslationTargets?(
+    scope: Scope,
+    requestId: string,
+    offset: number,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<{ readonly items: readonly BatchTranslationTarget[]; readonly nextOffset?: number }>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
   countNodesWithRevision?(

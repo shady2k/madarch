@@ -249,6 +249,14 @@ async function assertChunkHistory(k: ReturnType<typeof createKernel>, items1: Ro
   const events = page?.items.filter((event) => (event.payload as { runId: string }).runId === "r2") ?? [];
   assert.ok(events.length > 0 && events.length < 20);
   assert.equal(new Set(events.map((event) => event.id)).size, events.length);
+  for (const event of events) {
+    await k.use(graph, async (g) => {
+      const requestId = event.id.slice(0, -":progress".length);
+      const targets = await g.listBatchTranslationTargets?.(scope, requestId, 0, 1, new AbortController().signal);
+      assert.deepEqual(targets, { items: [] });
+    });
+  }
+
   const dirs = items1.filter((row) => row.value["entityType"] === "directory");
   assert.ok(dirs.length > 0);
   const ids = new Set(items1.filter((row) => row.kind === "node").map((row) => row.value["id"]));

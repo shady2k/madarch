@@ -1,7 +1,7 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { graph, GRAPH_EVENTS, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
 import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
-import { checkScope, write, type Fact } from "./write.ts";
+import { checkScope, listBatchTranslationTargets, write, type Fact } from "./write.ts";
 import { atomicGraphStorage } from "./atomic.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
@@ -77,6 +77,7 @@ function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
+    listBatchTranslationTargets: listBatchTranslationTargets(storage),
     apply: write(st, allows, inAtomic),
   };
 }
