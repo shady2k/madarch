@@ -1,6 +1,11 @@
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { expect, test } from "bun:test";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import {
+  operations,
+  PublicOperationError,
+  type OperationContext,
+  type OperationProvider,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
@@ -31,13 +36,39 @@ const ALL_PERMS = [
   "role.write",
 ];
 
-async function startFixture(perms: readonly string[] = ALL_PERMS) {
+function createRoleFixture(options: Parameters<typeof createEntityRole>[0], denyRead: boolean) {
+  const plugin = createEntityRole(options);
+  if (!denyRead) return plugin;
+  return {
+    ...plugin,
+    setup: (ctx: Parameters<typeof plugin.setup>[0]) =>
+      plugin.setup({
+        ...ctx,
+        provide(token, value, forConsumer) {
+          const provider = value as OperationProvider;
+          const operations = provider.operations.map((op) =>
+            op.name === "role.get"
+              ? {
+                  ...op,
+                  handler: () => {
+                    throw new PublicOperationError("access_denied");
+                  },
+                }
+              : op,
+          );
+          return ctx.provide(token, { ...provider, operations } as typeof value, forConsumer);
+        },
+      }),
+  };
+}
+
+async function startFixture(perms: readonly string[] = ALL_PERMS, denyRoleRead = false) {
   const defs = [
     ["milestone", entityMilestone, createEntityMilestone],
     ["block", entityBlock, createEntityBlock],
     ["statement", entityStatement, createEntityStatement],
     ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
-    ["role", entityRole, createEntityRole],
+    ["role", entityRole, (options: Parameters<typeof createEntityRole>[0]) => createRoleFixture(options, denyRoleRead)],
   ] as const;
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost("owner", "ws-1", [...perms]);
@@ -289,6 +320,20 @@ test("fragment references are scoped to the owner and filtered on every read", a
     expect((await list(second.ownerId)).statements).toMatchObject([{ references: [{ label: "Reviewer" }] }]);
     revoke("role.read");
     expect((await list(second.ownerId)).statements).toMatchObject([{ references: [] }]);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("a row-level denial hides only the denied fragment reference", async () => {
+  const { kernel, call } = await startFixture(ALL_PERMS, true);
+  try {
+    const { ownerId, statementId } = await linkFirstBlockStatement(call, "denied-role", "First statement");
+    await seedFragmentReferences(call, statementId, statementId);
+    const result = await call<{ statements: { references: { label: string }[] }[] }>("block.list-by-owner", {
+      owner: { entityKind: "milestone", id: ownerId },
+    });
+    expect(result.statements[0]?.references.map(({ label }) => label)).toEqual(["Checkpoint"]);
   } finally {
     await kernel.stop();
   }

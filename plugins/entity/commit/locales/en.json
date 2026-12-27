@@ -10,6 +10,8 @@
   "menu": "Commits",
   "rel-authoredBy:forward": "Authored by",
   "rel-authoredBy:inverse": "Commits",
+  "rel-code.commit-repository:forward": "Commit in repository",
+  "rel-code.commit-repository:inverse": "Has commit",
   "rel-commit:forward": "Touches",
   "rel-commit:inverse": "Commit",
   "rel-contains:forward": "Contains",

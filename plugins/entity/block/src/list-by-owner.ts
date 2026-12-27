@@ -1,5 +1,10 @@
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
+import {
+  readOperationErrorCode,
+  type OperationContext,
+  type OperationDescriptor,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import {
@@ -80,13 +85,23 @@ async function fetchReferences(
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, FragmentReference>> {
   const result = new Map<string, FragmentReference>();
-  if (!context.invoke) return result;
+  const invoke = context.invoke;
+  if (!invoke) return result;
   const kinds = new Map(reads.map((op) => [op.entityType, op.entityKind]));
-  for (const node of nodes.values()) {
-    const kind = kinds.get(node.entityType);
-    if (!kind) continue;
-    const reference = await readReference(node.id, kind, reads, context.invoke, signal);
-    if (reference) result.set(node.id, reference);
+  const targets = [...nodes.values()];
+  const batchSize = 16;
+  for (let offset = 0; offset < targets.length; offset += batchSize) {
+    signal.throwIfAborted();
+    const batch = targets.slice(offset, offset + batchSize);
+    const references = await Promise.all(
+      batch.map((node) => {
+        const kind = kinds.get(node.entityType);
+        return kind ? readReference(node.id, kind, reads, invoke, signal) : Promise.resolve(undefined);
+      }),
+    );
+    for (const reference of references) {
+      if (reference) result.set(reference.ref.id, reference);
+    }
   }
   return result;
 }
@@ -100,7 +115,13 @@ async function readReference(
 ) {
   const detail = resolveEntityDescriptors(reads, kind)?.detail;
   if (!detail) return undefined;
-  const raw = await invoke(detail.operation, { [detail.inputField]: id }, signal);
+  const raw = await invoke(detail.operation, { [detail.inputField]: id }, signal).catch((error: unknown) => {
+    signal.throwIfAborted();
+    if (readOperationErrorCode(error) === "access_denied") return undefined;
+    // Authorization and operation disappearance share the registry's masked error.
+    if (error instanceof Error && error.message === "Operation not found") return undefined;
+    throw error;
+  });
   const entity = unwrapDetailEntity(raw, detail);
   if (entity?.[detail.idField] !== id) return undefined;
   return referenceView(kind, id, entity[detail.titleField ?? "title"], entity["summary"]);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkEntityDag, validateEntityDag } from "../gates/entity-dag.ts";
+import { checkEntityDag, loadEntityDagDeclarations, validateEntityDag } from "../gates/entity-dag.ts";
 
 const root = { kind: "a", file: "a.ts", mode: "root", relations: [], parents: [] };
 const child = {
@@ -17,4 +17,98 @@ void test("entity dependency gate rejects cycles, missing declarations and broke
   assert.match(validateEntityDag([{ ...root, mode: undefined }])[0]?.message ?? "", /Declare root/);
   assert.match(validateEntityDag([child])[0]?.message ?? "", /Unknown target/);
   assert.match(validateEntityDag([root, { ...child, relations: [] }])[0]?.message ?? "", /Undeclared relation/);
+});
+
+void test("entity dependency gate rejects broken directions and duplicate relations", () => {
+  const dup = { ...root, out: ["rel", "rel"] };
+  assert.match(validateEntityDag([dup])[0]?.message ?? "", /Duplicate out relation: rel/);
+
+  const badOut = { ...root, out: ["links"], endpoints: { links: { from: ["other"], to: ["target"] } } };
+  assert.match(validateEntityDag([badOut])[0]?.message ?? "", /Broken out direction for links/);
+
+  const badIn = { ...root, in: ["links"], endpoints: { links: { from: ["other"], to: ["target"] } } };
+  assert.match(validateEntityDag([badIn])[0]?.message ?? "", /Broken in direction for links/);
+});
+
+void test("entity dependency gate rejects incompatible keyEdge inverses", () => {
+  const edgeChild = {
+    ...child,
+    out: ["parent"],
+    keyEdge: { relationType: "parent", side: "from", target: "a" },
+  };
+  const missingInverse = validateEntityDag([{ ...root, in: [] }, edgeChild]);
+  assert.match(missingInverse[0]?.message ?? "", /Broken keyEdge inverse: a\.relations\.in missing parent/);
+
+  const wrongEp = { ...root, in: ["parent"], endpoints: { parent: { from: ["other"], to: ["a"] } } };
+  assert.match(validateEntityDag([wrongEp, edgeChild])[0]?.message ?? "", /Incompatible keyEdge endpoints/);
+
+  const validOwner = { ...root, in: ["parent"], endpoints: { parent: { from: ["b"], to: ["a"] } } };
+  assert.deepEqual(validateEntityDag([validOwner, edgeChild]), []);
+});
+
+void test("entity dependency gate rejects breaking feature -> requirement / use-case bridge declarations", () => {
+  const real = loadEntityDagDeclarations(process.cwd());
+  assert.deepEqual(validateEntityDag(real), []);
+
+  const withoutFeatureOut = real.map((d) =>
+    d.kind === "feature" ? { ...d, out: (d.out ?? []).filter((r) => r !== "implements") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutFeatureOut)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: feature\.relations\.out missing implements for feature -> requirement/,
+  );
+
+  const withoutUseCaseIn = real.map((d) =>
+    d.kind === "use-case" ? { ...d, in: (d.in ?? []).filter((r) => r !== "implements") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutUseCaseIn)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: use-case\.relations\.in missing implements for feature -> use-case/,
+  );
+
+  const withoutRequirementIn = real.map((d) =>
+    d.kind === "requirement" ? { ...d, in: (d.in ?? []).filter((r) => r !== "implements") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutRequirementIn)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: requirement\.relations\.in missing implements for feature -> requirement/,
+  );
+
+  const withoutFeatureEndpoint = real.map((d) =>
+    d.kind === "requirement"
+      ? { ...d, endpoints: { ...d.endpoints, implements: { from: ["task"], to: ["requirement"] } } }
+      : d,
+  );
+  assert.match(
+    validateEntityDag(withoutFeatureEndpoint)
+      .map((v) => v.message)
+      .join("\n"),
+    /Incompatible bridge endpoints on requirement for implements: expected feature -> requirement/,
+  );
+
+  const withoutSysAdrIn = real.map((d) =>
+    d.kind === "software-system" ? { ...d, in: (d.in ?? []).filter((r) => r !== "doc.adr-system") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutSysAdrIn)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: software-system\.relations\.in missing doc\.adr-system for adr -> software-system/,
+  );
+
+  const withoutAdrOut = real.map((d) =>
+    d.kind === "adr" ? { ...d, out: (d.out ?? []).filter((r) => r !== "doc.adr-system") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutAdrOut)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: adr\.relations\.out missing doc\.adr-system for adr -> software-system/,
+  );
 });
