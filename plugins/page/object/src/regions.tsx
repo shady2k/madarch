@@ -1,7 +1,10 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
+  catalogTypeLocation,
+  hashHref,
   provenanceProps,
+  record,
   type JsonValue,
   type UiButtonProps,
   type UiComponentContext,
@@ -17,7 +20,6 @@ import {
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
 import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
-import { returnHref } from "./return-href.ts";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
@@ -109,12 +111,37 @@ function renderHeaderMetadata(
   return <MetadataLine>{content}</MetadataLine>;
 }
 
+function readPageId(entry: unknown): string | undefined {
+  const pageId = record(record(entry)?.navigation)?.pageId;
+  return typeof pageId === "string" && pageId.trim() ? pageId : undefined;
+}
+
+function catalogCollectionPageId(pages: UiComponentContext["pages"], listOperation: string): string | undefined {
+  const catalog = (pages ?? []).flatMap((p) => p.page.nodes).find((c) => c.componentId === "page.catalog");
+  if (!catalog?.props) return undefined;
+  const collections = record(record(catalog.props.catalog)?.collections ?? catalog.props.collections);
+  return collections ? readPageId(collections[listOperation]) : undefined;
+}
+
+function collectionBreadcrumbs(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  title: string,
+) {
+  const pageId = catalogCollectionPageId(context.pages, binding.listOperation);
+  const href = pageId
+    ? (context.pages?.find((p) => p.pageId === pageId)?.href ?? hashHref(pageId))
+    : catalogTypeLocation(context.pages, binding.listOperation)?.typeHref;
+  const label = binding.collection.label;
+  return [href ? { label, href } : { label }, { label: title }];
+}
+
 export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const metadata = renderHeaderMetadata(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
-  const crumbs = [{ label: binding.collection.label, href: returnHref(context) }, { label: model.title }];
+  const crumbs = collectionBreadcrumbs(context, binding, model.title);
   const headerActions = <TitleActions context={context} {...(actions ? { actions } : {})} />;
   if (context.hasReactComponent?.("ui.record-header") === true) {
     const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");

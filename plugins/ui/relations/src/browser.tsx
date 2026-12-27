@@ -64,15 +64,18 @@ function RelationGroup({
   );
 }
 
+function referenceKey(entry: unknown): string | undefined {
+  const ref = reference(entry);
+  return ref?.id ? `${ref.collection ?? ""}:${ref.id}` : undefined;
+}
+
 function dedupeIncomingReferences(outgoing: unknown, incoming: unknown): unknown {
   if (!Array.isArray(outgoing) || !Array.isArray(incoming)) return incoming;
-  const seen = new Set(
-    outgoing.map((entry) => reference(entry)?.id).filter((id): id is string => typeof id === "string" && id.length > 0),
-  );
+  const seen = new Set(outgoing.map(referenceKey).filter((key): key is string => Boolean(key)));
   if (!seen.size) return incoming;
   return incoming.filter((entry) => {
-    const id = reference(entry)?.id;
-    return !id || !seen.has(id);
+    const key = referenceKey(entry);
+    return !key || !seen.has(key);
   });
 }
 

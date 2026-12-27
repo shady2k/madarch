@@ -17,9 +17,32 @@ import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 
 const asStr = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
 
+const defaultPages: UiComponentContext["pages"] = [
+  {
+    pageId: "catalog",
+    href: "#catalog",
+    page: {
+      id: "catalog",
+      route: { prefix: "catalog" },
+      nodes: [
+        {
+          instanceId: "catalog-node",
+          componentId: "page.catalog",
+          props: {
+            catalog: {
+              areas: [{ id: "data", sections: { storage: ["database.list", "table.list"] } }],
+            },
+          },
+        },
+      ],
+    },
+  },
+];
+
 function makeContext(
   components: Record<string, (props: Record<string, unknown>) => ReactElement | null>,
   operations: UiComponentContext["operations"] = [],
+  pages: UiComponentContext["pages"] = defaultPages,
 ): UiComponentContext {
   return {
     instanceId: "alx-5599",
@@ -27,7 +50,7 @@ function makeContext(
     operations,
     signal: new AbortController().signal,
     invoke: () => Promise.resolve({}),
-    pages: [{ pageId: "catalog", href: "#catalog", page: { route: { prefix: "catalog" }, nodes: [] } }],
+    pages,
     hasReactComponent: (id: string) => Object.hasOwn(components, id),
     component: (id: string) => {
       const component = components[id];
@@ -96,16 +119,48 @@ const tableBinding = {
   collection: { label: "Таблицы", locales: { en: {}, ru: {} } },
 } as unknown as UiObjectBinding;
 
-test("TitleRegion renders ui.breadcrumb trail with collection link and current object title via ui.record-header", () => {
+test("TitleRegion renders ui.breadcrumb trail linking to collection type in catalog via ui.record-header", () => {
   const ctx = makeContext(headerComponents());
   const html = renderToStaticMarkup(
     createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }),
   );
   expect(html).toContain('data-testid="trail"');
-  expect(html).toContain('href="#catalog"');
+  expect(html).toContain('href="#catalog?area=data&amp;type=table.list"');
   expect(html).toContain(">Таблицы</a>");
   expect(html).toContain('aria-current="page"');
   expect(html).toContain("auth_oauth_codes");
+  expect(html).not.toContain("К списку");
+});
+
+test("TitleRegion links breadcrumb to dedicated collection pageId when declared in catalog", () => {
+  const ctx = makeContext(headerComponents(), [], [
+    { pageId: "tables", href: "#page/tables", page: { id: "tables", route: { prefix: "page" }, nodes: [] } },
+    {
+      pageId: "catalog",
+      href: "#catalog",
+      page: {
+        id: "catalog",
+        route: { prefix: "catalog" },
+        nodes: [
+          {
+            instanceId: "catalog-node",
+            componentId: "page.catalog",
+            props: {
+              catalog: {
+                collections: { "table.list": { navigation: { pageId: "tables" } } },
+                areas: [{ id: "data", sections: { storage: ["table.list"] } }],
+              },
+            },
+          },
+        ],
+      },
+    },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }),
+  );
+  expect(html).toContain('href="#page/tables"');
+  expect(html).toContain(">Таблицы</a>");
   expect(html).not.toContain("К списку");
 });
 
@@ -121,7 +176,7 @@ test("TitleRegion fallback renders ui.breadcrumb trail without duplicate BackToL
   const html = renderToStaticMarkup(
     createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }),
   );
-  expect(captured).toEqual([{ label: "Таблицы", href: "#catalog" }, { label: "auth_oauth_codes" }]);
+  expect(captured).toEqual([{ label: "Таблицы", href: "#catalog?area=data&type=table.list" }, { label: "auth_oauth_codes" }]);
   expect(html).toContain('data-testid="trail"');
   expect(html).not.toContain("К списку");
 });
@@ -263,7 +318,7 @@ const keepEdgeFixture = {
   targetOwner: "symbol",
 };
 
-test("RelationsView deduplicates incoming edges already present in outgoing edges", () => {
+test("RelationsView preserves distinct outgoing and incoming edges to the same neighbor for editing", () => {
   const ctx = makeContext(relationComponents(), relationOps);
   const html = renderToStaticMarkup(
     createElement(RelationsView, {
@@ -271,12 +326,14 @@ test("RelationsView deduplicates incoming edges already present in outgoing edge
       props: {
         owner: "table",
         hideEmpty: true,
+        canUnlink: true,
+        unlinkLabel: "Удалить",
         outgoingEdges: [outEdgeFixture],
         incomingEdges: [dupEdgeFixture, keepEdgeFixture],
       },
     }),
   );
-  expect(html.match(/madarch/g)?.length).toBe(2); // once in href, once in link text
+  expect(html.match(/madarch/g)?.length).toBe(4); // both outgoing and incoming edges remain visible
   expect(html).toContain("loadOAuthCode");
 });
 
@@ -286,14 +343,16 @@ test("RelationsView deduplicates incoming references already present in outgoing
     createElement(RelationsView, {
       context: ctx,
       props: {
-        outgoing: [{ id: "db-madarch", label: "madarch" }],
+        outgoing: [{ id: "db-madarch", collection: "database.list", label: "madarch" }],
         incoming: [
-          { id: "db-madarch", label: "madarch" },
+          { id: "db-madarch", collection: "database.list", label: "madarch" },
+          { id: "db-madarch", collection: "service.list", label: "madarch-svc" },
           { id: "sym-load", label: "loadOAuthCode" },
         ],
       },
     }),
   );
-  expect(html.match(/madarch/g)?.length).toBe(2); // once in data-item, once in text
+  expect(html.match(/data-item="madarch"/g)?.length).toBe(1);
+  expect(html).toContain("madarch-svc");
   expect(html).toContain("loadOAuthCode");
 });
