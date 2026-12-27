@@ -223,6 +223,21 @@ export interface UiDiagramFrameProps {
   readonly format: string;
   readonly source: string;
   readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly engines?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly format: string;
+    readonly source: string;
+    readonly disabled?: boolean;
+  }[];
+  readonly defaultEngine?: string;
+  readonly activeEngine?: string;
+  readonly onEngineChange?: (engineId: string) => void;
+  readonly defaultMode?: "diagram" | "code";
+  readonly mode?: "diagram" | "code";
+  readonly onModeChange?: (mode: "diagram" | "code") => void;
+  readonly error?: string;
+  readonly onRetry?: () => void;
 }
 
 export type UiBadgeVariant = "outline" | "solid" | "neutral" | "arch" | "code" | "proc" | "key" | "attention";
@@ -318,7 +333,7 @@ export interface UiDialogProps {
   readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly showCloseLabel?: boolean;
-  readonly size?: "default" | "wide" | "picker";
+  readonly size?: "default" | "wide" | "full" | "picker";
   readonly hideHeader?: boolean;
   readonly overlayClassName?: string;
 }
