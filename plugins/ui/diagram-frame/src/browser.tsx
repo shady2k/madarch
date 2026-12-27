@@ -113,10 +113,12 @@ function ZoomToolbar({
 }): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
-  const readout = state.mode === "fit" ? t("fit") : `${String(percent)}%`;
+  const readout = state.mode === "fit" ? "" : `${String(percent)}%`;
   return (
     <div className="dg-zoom-bar flex flex-wrap items-center gap-1">
-      <output className="min-w-10 text-right text-meta tabular-nums text-secondary">{readout}</output>
+      <output className={state.mode === "fit" ? "hidden" : "min-w-10 text-right text-meta tabular-nums text-secondary"}>
+        {readout}
+      </output>
       {stepButtons(state, boxRef).map(({ label, text, resolve, disabled, pressed }) => (
         <Button
           key={label}
@@ -314,7 +316,7 @@ function FrameViewport(p: ViewportProps): ReactElement {
     <div
       key={p.renderKey}
       ref={p.boxRef}
-      className="dg-zoom-box max-h-[72vh] overflow-auto p-3"
+      className="dg-zoom-box max-h-[72vh] overflow-auto p-3 [&_.diagram-mermaid-browser>details]:hidden"
       data-diagram-mode={p.zoomState.mode}
     >
       <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step)}>

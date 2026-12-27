@@ -96,9 +96,13 @@ function RelationBadgesList({
       {items.map((rel) => {
         const roleLabel = relationRoleLabel(rel.role);
         return (
-          <Badge key={`${rel.id}:${rel.direction}:${rel.role ?? ""}`} variant="outline">
-            {roleLabel ? `${rel.label} · ${roleLabel}` : rel.label}
-          </Badge>
+          <div
+            key={`${rel.id}:${rel.direction}:${rel.role ?? ""}`}
+            className="inline-flex flex-wrap items-center gap-1"
+          >
+            <Badge variant="outline">{rel.label}</Badge>
+            {roleLabel ? <Badge variant="neutral">{roleLabel}</Badge> : null}
+          </div>
         );
       })}
     </div>

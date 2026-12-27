@@ -148,11 +148,11 @@ void describe("diagram-frame fit vs actual size modes", () => {
   void it("defaults to fit mode, switches to 100% actual size, and steps zoom from the actual fit ratio", async () => {
     const host = await mountFrame();
     try {
-      assertMode(host, "fit", "Fit", "Fit");
+      assertMode(host, "fit", "", "Fit");
       await clickLabel(host, "Actual size");
       assertMode(host, "actual", "100%", "Actual size");
       await clickLabel(host, "Fit");
-      assertMode(host, "fit", "Fit", "Fit");
+      assertMode(host, "fit", "", "Fit");
       await clickLabel(host, "Zoom in");
       assertMode(host, "actual", "125%", null);
       await clickLabel(host, "Actual size");

@@ -121,7 +121,7 @@ function assertActualMetrics(actual: Metrics, viewportW: number, item: DiagramCa
 
 function assertFitMetrics(fit: Metrics): void {
   assert.equal(fit.mode, "fit");
-  assert.equal(fit.output, "Fit");
+  assert.equal(fit.output, "");
   assert.ok(fit.svgW <= fit.boxW + 2 && fit.svgH <= fit.boxH + 2, `fit exceeded box: ${JSON.stringify(fit)}`);
   assert.ok(fit.boxScrollW <= fit.boxW + 2 && fit.boxScrollH <= fit.boxH + 2, `scroll in fit: ${JSON.stringify(fit)}`);
   const ratioDiff = Math.abs(fit.svgW / fit.svgH - fit.natW / fit.natH) / (fit.natW / fit.natH);
