@@ -174,8 +174,12 @@ void test("single continuous ACP session covers dependent DAG AI kinds in one ai
             intent: "entity" as const,
             ref: `r-${String(i)}`,
             entityKind: kind,
-            ...(kind === "kind.child" ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } } : {}),
-            ...(kind === "kind.grandchild" ? { ownerRef: "r-1", ownerKind: "kind.child", ownerWhere: { name: "kind.child" } } : {}),
+            ...(kind === "kind.child"
+              ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } }
+              : {}),
+            ...(kind === "kind.grandchild"
+              ? { ownerRef: "r-1", ownerKind: "kind.child", ownerWhere: { name: "kind.child" } }
+              : {}),
             fields: { name: kind },
             validFrom: NOW(),
             evidence: {
@@ -265,7 +269,9 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
             intent: "entity" as const,
             ref: `r-${String(i)}`,
             entityKind: kind,
-            ...(kind === "kind.child" ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } } : {}),
+            ...(kind === "kind.child"
+              ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } }
+              : {}),
             fields: { name: kind },
             validFrom: NOW(),
             evidence: {
@@ -358,8 +364,12 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
               intent: "entity" as const,
               ref: `r-${String(sessionIdx)}-${String(i)}`,
               entityKind: kind,
-              ...(kind === "kind.child" ? { ownerRef: "r-1-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } } : {}),
-              ...(kind === "kind.grandchild" ? { ownerRef: "r-2-0", ownerKind: "kind.child", ownerWhere: { name: "kind.child" } } : {}),
+              ...(kind === "kind.child"
+                ? { ownerRef: "r-1-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } }
+                : {}),
+              ...(kind === "kind.grandchild"
+                ? { ownerRef: "r-2-0", ownerKind: "kind.child", ownerWhere: { name: "kind.child" } }
+                : {}),
               fields: { name: kind },
               validFrom: NOW(),
               evidence: {
@@ -465,7 +475,9 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
             intent: "entity" as const,
             ref: `r-${String(i)}`,
             entityKind: kind,
-            ...(kind === "kind.child" ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } } : {}),
+            ...(kind === "kind.child"
+              ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } }
+              : {}),
             fields: { name: kind },
             validFrom: NOW(),
             evidence: {
@@ -522,4 +534,130 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
   assert.equal(rep.status, "completed");
   assert.equal(openCount, 1, "Must NOT rotate from fill budget when ACP contextWindow is 80/128000");
   assert.equal(appliedFacts.length, 0);
+});
+
+void test("full-wave batch at >=80% context still rotates, saves handoff, and resumes remaining kinds in session 2", async () => {
+  const { ops, upserted, appliedFacts, opsList } = makeOps({
+    "kind.owner": {},
+    "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+    "kind.grandchild": { keyEdge: { target: "kind.child", relationType: "ownedBy", optional: false } },
+  });
+  const opened: Array<{
+    frontier?: readonly string[] | undefined;
+    handoff?: FillFrontierHandoff | undefined;
+    upsertedBeforeOpen: string[];
+  }> = [];
+  let sessionIdx = 0;
+
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner", "kind.child", "kind.grandchild"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async (sessIn) => ({
+        task: {
+          instructions: "fill",
+          initialMessage: JSON.stringify({ frontier: sessIn.frontier, handoff: sessIn.handoff }),
+        },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        // Always emit intents for every kind in the frontier (no batch.handoff, not partial).
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          intents: (sessIn.frontier ?? []).map((kind, i) => ({
+            intent: "entity" as const,
+            ref: `r-${String(sessionIdx)}-${String(i)}`,
+            entityKind: kind,
+            ...(kind === "kind.child"
+              ? { ownerRef: "r-1-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } }
+              : {}),
+            ...(kind === "kind.grandchild"
+              ? {
+                  ownerRef: sessionIdx === 1 ? "r-1-1" : "r-2-0",
+                  ownerKind: "kind.child",
+                  ownerWhere: { name: "kind.child" },
+                }
+              : {}),
+            fields: { name: kind },
+            validFrom: NOW(),
+            evidence: {
+              source: "src",
+              path: "README.md",
+              lineStart: 1,
+              lineEnd: 1,
+              commitSha: "sha1",
+              digest: "d".repeat(64),
+              verifiedAt: NOW(),
+            },
+          })),
+        }),
+      })),
+  };
+
+  const ai: Ai = {
+    open: (req) => {
+      sessionIdx += 1;
+      opened.push({
+        frontier: req.context?.frontier as readonly string[] | undefined,
+        handoff: req.context?.handoff as FillFrontierHandoff | undefined,
+        upsertedBeforeOpen: upserted.map((u) => u.kind),
+      });
+      const tokens = sessionIdx === 1 ? 80 : 10;
+      const contextWindow = sessionIdx === 1 ? { used: 80, size: 100 } : { used: 10, size: 100 };
+      return Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: () =>
+          Promise.resolve({
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: tokens, contextWindow },
+          }),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  };
+
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.grandchild"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+
+  assert.equal(rep.status, "completed");
+  assert.equal(opened.length, 2, "Must rotate into session 2 even when session 1 returned intents for all wave kinds");
+  assert.deepEqual(opened[1]?.upsertedBeforeOpen, ["kind.owner"], "Only first node must be committed before rotating");
+  assert.deepEqual(opened[1]?.frontier, ["kind.child", "kind.grandchild"]);
+  assert.equal(opened[1]?.handoff?.reason, "context_limit_80");
+  assert.equal(appliedFacts.length, 1, "Handoff must be persisted directly in the graph via graph.apply");
+  const persisted = appliedFacts[0]?.fact as FillFrontierHandoff & { type?: string };
+  assert.equal(persisted.type, "fill.handoff");
+  assert.equal(persisted.reason, "context_limit_80");
+  assert.deepEqual(persisted.completedKinds, ["kind.owner"]);
+  assert.deepEqual(persisted.remainingKinds, ["kind.child", "kind.grandchild"]);
+  assert.deepEqual(
+    upserted.map((u) => u.kind),
+    ["kind.owner", "kind.child", "kind.grandchild"],
+  );
 });

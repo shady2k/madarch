@@ -9,6 +9,7 @@ import { executeIntents, loadSchema, makeTracker, note, type RunState, type Writ
 import {
   buildHandoffNotes,
   collectAiWave,
+  CONTEXT_STOP_RATIO,
   DEFAULT_CONTINUOUS_MAX_TURNS,
   DEFAULT_CONTINUOUS_TIMEOUT_MS,
   evaluateSessionRotation,
@@ -801,8 +802,7 @@ async function executeRun(
         }
         break;
       }
-      const availTokens =
-        rawAvailTokens !== undefined ? Math.max(1, Math.floor(rawAvailTokens / shareDiv)) : undefined;
+      const availTokens = rawAvailTokens !== undefined ? Math.max(1, Math.floor(rawAvailTokens / shareDiv)) : undefined;
       const rawAvailTurns =
         maxTurns !== undefined ? maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns : undefined;
       if (rawAvailTurns !== undefined && rawAvailTurns <= 0) {
@@ -814,8 +814,7 @@ async function executeRun(
         }
         break;
       }
-      const availTurns =
-        rawAvailTurns !== undefined ? Math.max(1, Math.floor(rawAvailTurns / shareDiv)) : undefined;
+      const availTurns = rawAvailTurns !== undefined ? Math.max(1, Math.floor(rawAvailTurns / shareDiv)) : undefined;
       const sessionBudget: F.FillBudget = {
         ...(resolvedInput.budget ?? {}),
         ...(availTokens !== undefined ? { maxTokens: availTokens } : {}),
@@ -884,12 +883,8 @@ async function executeRun(
         break;
       }
 
-      const tokenBudgetExceeded = Boolean(
-        batch.problems?.some((pr) => /token budget/i.test(pr.message)),
-      );
-      const isPartial = Boolean(
-        batch.problems?.some((pr) => /unresolved gaps|partial/i.test(pr.message)),
-      );
+      const tokenBudgetExceeded = Boolean(batch.problems?.some((pr) => /token budget/i.test(pr.message)));
+      const isPartial = Boolean(batch.problems?.some((pr) => /unresolved gaps|partial/i.test(pr.message)));
       const coveredKinds = new Set<string>();
       for (const intent of batch.intents) {
         if (intent.intent === "entity") coveredKinds.add(intent.entityKind);
@@ -899,13 +894,18 @@ async function executeRun(
         }
       }
 
-      const splitMode = Boolean(batch.handoff) || (isPartial && remaining.length > 1);
+      const contextLimit80 =
+        sessionContextWindow !== undefined &&
+        sessionContextWindow.size > 0 &&
+        sessionContextWindow.used / sessionContextWindow.size >= CONTEXT_STOP_RATIO;
+      const splitMode =
+        Boolean(batch.handoff) || (isPartial && remaining.length > 1) || (contextLimit80 && remaining.length > 1);
       const nextRemaining: F.FillPlanNode[] = [];
       let anyClosedInSession = false;
       for (const n of remaining) {
         const kindList = n.kind !== "*" ? [n.kind] : expandedKinds;
         const hasKindData = n.kind === "*" || coveredKinds.has(n.kind);
-        if (splitMode && !hasKindData && remaining.length > 1) {
+        if (splitMode && remaining.length > 1 && ((contextLimit80 && anyClosedInSession) || !hasKindData)) {
           nextRemaining.push(n);
           continue;
         }
@@ -932,7 +932,8 @@ async function executeRun(
       });
 
       if (decision.warn70 && !decision.rotate) {
-        const pct = decision.contextRatio !== undefined ? `${String(Math.round(decision.contextRatio * 100))}%` : "70%+";
+        const pct =
+          decision.contextRatio !== undefined ? `${String(Math.round(decision.contextRatio * 100))}%` : "70%+";
         emitter.log(
           "warn",
           p.id,
@@ -940,34 +941,41 @@ async function executeRun(
         );
       }
 
+      const persistHandoff = (reason: F.FillHandoffReason, remainingKinds: readonly string[]) =>
+        saveFrontierHandoff(
+          handoffCtx,
+          s,
+          input.scope,
+          Object.freeze({
+            runId,
+            producerId,
+            sessionNumber,
+            completedKinds: Object.freeze([...completedKinds]),
+            remainingKinds: Object.freeze([...remainingKinds]),
+            frontierKinds: Object.freeze([...remainingKinds]),
+            reason,
+            notes: buildHandoffNotes({
+              reason,
+              completedKinds,
+              remainingKinds,
+              modelNote: batch.handoff,
+              contextRatio: decision.contextRatio,
+            }),
+            commitSha: batch.commitSha || acc.sha,
+            updatedAt: rt.now(),
+            ...(decision.contextRatio !== undefined ? { contextRatio: decision.contextRatio } : {}),
+            totalTokens: sessionTokens,
+            turnsUsed: totalTurns,
+          }),
+        );
+
       const canContinueBudget =
         (maxTokens === undefined || maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens > 0) &&
         (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0);
 
       if (decision.rotate && decision.stopReason && anyClosedInSession && canContinueBudget && !waveSig.aborted) {
         const remainingKinds = nextRemaining.map((n) => n.kind);
-        const handoff: F.FillFrontierHandoff = Object.freeze({
-          runId,
-          producerId,
-          sessionNumber,
-          completedKinds: Object.freeze([...completedKinds]),
-          remainingKinds: Object.freeze(remainingKinds),
-          frontierKinds: Object.freeze(remainingKinds),
-          reason: decision.stopReason,
-          notes: buildHandoffNotes({
-            reason: decision.stopReason,
-            completedKinds,
-            remainingKinds,
-            modelNote: batch.handoff,
-            contextRatio: decision.contextRatio,
-          }),
-          commitSha: batch.commitSha || acc.sha,
-          updatedAt: rt.now(),
-          ...(decision.contextRatio !== undefined ? { contextRatio: decision.contextRatio } : {}),
-          totalTokens: sessionTokens,
-          turnsUsed: totalTurns,
-        });
-        await saveFrontierHandoff(handoffCtx, s, input.scope, handoff);
+        await persistHandoff(decision.stopReason, remainingKinds);
         emitter.log(
           "info",
           p.id,
@@ -980,35 +988,17 @@ async function executeRun(
       // If nodes remain without rotation (e.g. budget exhausted or single-shot partial), finalize them.
       if (nextRemaining.length > 0) {
         const remainingKinds = nextRemaining.map((n) => n.kind);
-        const reason: F.FillHandoffReason = decision.stopReason ?? (tokenBudgetExceeded ? "token_budget_exceeded" : "partial");
-        const handoff: F.FillFrontierHandoff = Object.freeze({
-          runId,
-          producerId,
-          sessionNumber,
-          completedKinds: Object.freeze([...completedKinds]),
-          remainingKinds: Object.freeze(remainingKinds),
-          frontierKinds: Object.freeze(remainingKinds),
-          reason,
-          notes: buildHandoffNotes({
-            reason,
-            completedKinds,
-            remainingKinds,
-            modelNote: batch.handoff,
-            contextRatio: decision.contextRatio,
-          }),
-          commitSha: batch.commitSha || acc.sha,
-          updatedAt: rt.now(),
-          ...(decision.contextRatio !== undefined ? { contextRatio: decision.contextRatio } : {}),
-          totalTokens: sessionTokens,
-          turnsUsed: totalTurns,
-        });
-        await saveFrontierHandoff(handoffCtx, s, input.scope, handoff);
+        const reason: F.FillHandoffReason =
+          decision.stopReason ?? (tokenBudgetExceeded ? "token_budget_exceeded" : "partial");
+        await persistHandoff(reason, remainingKinds);
         for (const n of nextRemaining) {
           const split = splitBatchForKinds(batch, n.kind !== "*" ? [n.kind] : expandedKinds, plannedKinds);
           const res = await writeLock(() => execBatch(st, runId, `${runId}:${n.id}`, p, split.batch));
           FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
           finishNodeState(n.id, p, res);
         }
+      } else if (decision.stopReason === "context_limit_80" && !waveSig.aborted) {
+        await persistHandoff(decision.stopReason, []);
       }
       break;
     }
