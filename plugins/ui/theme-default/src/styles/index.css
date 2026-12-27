@@ -1054,7 +1054,7 @@ main tbody tr:nth-child(odd) {
 .shell-scroll {
   min-height: 0;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
   margin: 0 10px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-page);
