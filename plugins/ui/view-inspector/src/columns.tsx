@@ -77,13 +77,13 @@ export function ColumnRow(p: {
   const Button = p.context.component<UiButtonProps>("ui.button");
   const Icon = p.context.component<UiIconProps>("ui.icon");
   return (
-    <div className="flex items-center justify-between gap-1 py-0.5" data-testid={`inspector-col-${p.field.key}`}>
+    <div className="flex min-h-[37px] items-center justify-between gap-1" data-testid={`inspector-col-${p.field.key}`}>
       <Button
         type="button"
         variant="ghost"
         size="sm"
         aria-pressed={p.checked}
-        className="min-w-0 flex-1 justify-start gap-2 truncate"
+        className="h-auto min-h-[37px] min-w-0 flex-1 justify-start gap-2.5 truncate rounded-none px-0.5 py-2"
         data-testid={`inspector-toggle-${p.field.key}`}
         onClick={p.onToggle}
       >

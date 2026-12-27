@@ -275,7 +275,7 @@ function InspectorOverlay(p: { readonly anchor: InspectorAnchor; readonly childr
   return (
     <div
       style={style}
-      className="fixed left-[var(--inspector-left,1rem)] right-[var(--inspector-mobile-right,1rem)] top-[var(--inspector-top,18rem)] z-40 max-h-[calc(100dvh-var(--inspector-top,18rem)-1rem)] overflow-y-auto md:absolute md:left-auto md:right-[var(--inspector-right,0px)] md:top-0 md:z-30 md:max-h-none md:w-[322px] md:overflow-visible"
+      className="fixed left-[var(--inspector-left,1rem)] right-[var(--inspector-mobile-right,1rem)] top-[var(--inspector-top,18rem)] z-40 max-h-[calc(100dvh-var(--inspector-top,18rem)-1rem)] overflow-y-auto md:absolute md:left-auto md:right-[var(--inspector-right,0px)] md:-top-1 md:z-30 md:max-h-none md:w-[344px] md:overflow-visible"
       data-testid="view-inspector-overlay"
     >
       {p.children}
