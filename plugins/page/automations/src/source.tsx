@@ -57,16 +57,19 @@ export function SourceControl({ ctx, rows, selection, selected, allSources, chan
   if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   if (!rows.length)
     return (
-      <Actions>
-        <Button
-          type="button"
-          onClick={() => {
-            location.hash = hashHref(selection.page, "connect");
-          }}
-        >
-          {t("connect-source")}
-        </Button>
-      </Actions>
+      <>
+        <Alert>{t("no-sources")}</Alert>
+        <Actions>
+          <Button
+            type="button"
+            onClick={() => {
+              location.hash = hashHref(selection.page, "connect");
+            }}
+          >
+            {t("connect-source")}
+          </Button>
+        </Actions>
+      </>
     );
   const multiple = rows.length > 1;
   return fieldMenu(

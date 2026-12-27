@@ -57,6 +57,21 @@ async function assertManualClearAndSubmit(
   });
 }
 
+void test("empty connected sources state shows explicit message, connect button, and disabled submit", async () => {
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "run"], sourceInvoke([])));
+  try {
+    await flushAsync();
+    assert.match(host.textContent, /No connected sources|Нет подключённых источников/);
+    assert.match(host.textContent, /Connect source|Подключить источник/);
+    const submit = host.querySelector<HTMLButtonElement>('form button[type="submit"]');
+    assert.ok(submit);
+    assert.equal(submit.disabled, true);
+    assertActionsAtBottom(host);
+  } finally {
+    host.remove();
+  }
+});
+
 void test("single connected source is auto-selected and run submit action sits at the bottom of the form", async () => {
   const calls: { op: string; input: unknown }[] = [];
   const host = await mountAutomations(
