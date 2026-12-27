@@ -24,6 +24,7 @@ export const schema = {
       type: "text",
       nullable: true,
     },
+    status: { type: "value-set-value", nullable: true, values: ["active", "draft"] },
     participants: { type: "text" },
     steps: { type: "text", nullable: true },
     alternativeFlows: { type: "text", nullable: true },
@@ -53,13 +54,14 @@ export const schema = {
   presentation: {
     version: "1.0.0",
     acceptsBlocks: true,
+    relationSections: { "in:realises": "implementation", "in:documents": "mentions" },
     bodyFields: [
       { field: "goal", format: "markdown" },
       { field: "preconditions", format: "markdown" },
-      { field: "participants", format: "label-list" },
-      { field: "steps", format: "step-list" },
+      { field: "steps", format: "step-list", participantsField: "participants" },
       { field: "alternativeFlows", format: "markdown" },
       { field: "postconditions", format: "markdown" },
+      { field: "participants", format: "label-list" },
     ],
   },
 } as const;

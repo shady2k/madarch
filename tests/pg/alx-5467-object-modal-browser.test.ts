@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
+import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
+import { PG_URL } from "./pg-helpers.ts";
 
 async function clickCenter(page: CdpPage, selectorJs: string): Promise<void> {
   const pt = await page.evalJs<{ x: number; y: number } | null>(`(async () => {
@@ -32,7 +33,7 @@ async function assertModalLayout(page: CdpPage): Promise<void> {
     buttonTexts: string[];
   }>(`(() => {
     const dialog = document.querySelector("[role='dialog']");
-    const card = document.querySelector("[data-region='properties']");
+    const card = document.querySelector("[data-region='title']");
     return {
       title: dialog.textContent || "",
       width: dialog.getBoundingClientRect().width,
@@ -65,7 +66,7 @@ async function editStatement(page: CdpPage): Promise<void> {
   await clickCenter(page, buttonByText("Save changes"));
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
   await page.waitFor(`document.body.textContent.includes("Updated in modal")`);
-  assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='properties']"))`), true);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='title']"))`), true);
 }
 
 async function assertAboutTypePage(page: CdpPage): Promise<void> {
@@ -77,8 +78,18 @@ async function assertAboutTypePage(page: CdpPage): Promise<void> {
   assert.equal(await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`), true);
 }
 
+async function login(page: CdpPage): Promise<void> {
+  assert.equal(
+    await page.evalJs(
+      `fetch("/api/auth/local", {method: "POST", headers: {"content-type": "application/json"}, body: "{}"}).then(r => r.status)`,
+    ),
+    204,
+  );
+  await page.evalJs(`location.reload()`);
+}
+
 void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type page", { timeout: 45_000 }, async () => {
-  const server = await startMemoryWebServer();
+  const server = await startBrowserServer(PG_URL);
   const page = await launchCdpPage();
   try {
     await server.invoke("workspace.create", {
@@ -99,13 +110,14 @@ void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type p
     await page.navigate(
       `${server.url}/?testLanguage=en#object/${encodeURIComponent("doc.requirement")}/${encodeURIComponent(entity.id)}`,
     );
-    await page.waitFor(`Boolean(document.querySelector("[data-region='properties']"))`);
+    await login(page);
+    await page.waitFor(`Boolean(document.querySelector("[data-region='title']"))`);
     await page.waitFor(`document.body.textContent.includes("Original statement")`);
     await openEditor(page);
     await assertModalLayout(page);
     await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label='Close']")`);
     await page.waitFor(`!document.querySelector("[role='dialog']")`);
-    assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='properties']"))`), true);
+    assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='title']"))`), true);
     await editStatement(page);
     await assertAboutTypePage(page);
   } finally {

@@ -117,13 +117,14 @@ function AboutTypeAction({
   );
 }
 
-function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
+export function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
   const href = returnHref(context);
-  if (context.hasReactComponent?.("ui.action-binding") === true) {
-    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
-    return <ActionBinding href={href} variant="link" size="sm" label={t("back-to-list")} />;
-  }
-  return <a href={href}>{t("back-to-list")}</a>;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="link" size="content" fit>
+      {t("back-to-list")}
+    </Button>
+  );
 }
 
 export function TitleActions({
@@ -138,7 +139,6 @@ export function TitleActions({
     <div className="flex flex-wrap items-center gap-2">
       {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
-      <BackToListAction context={context} />
     </div>
   );
 }
