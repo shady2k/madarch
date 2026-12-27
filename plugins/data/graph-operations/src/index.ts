@@ -270,6 +270,8 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
   return { runtime, stop };
 }
 async function readAliases(target: string, read: (query: Query) => Promise<ReturnType<typeof snapshotOf>>) {
+  const byId = await read({ nodeFields: [{ field: "id", value: target }] });
+  if (byId.nodes.has(target)) return byId;
   const [keys, identifiers] = await Promise.all(
     ["key", "identifier"].map((field) => read({ nodeFields: [{ field, value: target }] })),
   );

@@ -416,7 +416,7 @@ void test("graph.text resolves ID and identifier without reading the full graph"
     await kernel.use(operations, async (ops) => {
       await ops.invoke("graph.apply", {
         requestId: "seed-text-target",
-        changes: adrNineSeed.map((change) => ({ ...change, value: { ...change.value, id: "node:adr-0009" } })),
+        changes: adrNineSeed,
       });
       reads.length = 0;
       for (const id of ["adr-0009", "ADR-0009"]) {
@@ -424,7 +424,7 @@ void test("graph.text resolves ID and identifier without reading the full graph"
         assert.equal(result.text, "Storage decision");
       }
       assert.deepEqual(reads, [["node:adr-0009"], ["node:ADR-0009"]]);
-      assert.deepEqual(fields, [["key"], ["identifier"]]);
+      assert.deepEqual(fields, [["id"], ["id"], ["key"], ["identifier"]]);
     });
   } finally {
     await kernel.stop();

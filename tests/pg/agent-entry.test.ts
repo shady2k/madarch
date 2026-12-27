@@ -18,6 +18,7 @@ function facts(deployed: boolean) {
     { id: "scenario", entityType: "use-case", title: "Создание задачи" },
     { id: "requirement", entityType: "requirement", title: "Create a task in the active workspace" },
     { id: "adr", entityType: "adr", title: "Task writes use operations" },
+    { id: "adr-0009", entityType: "adr", identifier: "ADR-0009", description: "Storage decision" },
     { id: "owner", entityType: "person", title: "Alexander" },
     { id: "component", entityType: "component", title: "Task" },
     { id: "file", entityType: "file", title: PATH, key: PATH, evidence },
@@ -103,7 +104,11 @@ function harness(deployed: boolean) {
       );
       const changes = facts(deployed).map((fact) => ({
         kind: "support",
-        value: { id: `${fact.kind}:${fact.value.id}`, fact, validFrom: AT },
+        value: {
+          id: fact.value.id === "adr-0009" ? "sup-adr-9" : `${fact.kind}:${fact.value.id}`,
+          fact,
+          validFrom: AT,
+        },
       }));
       assert.equal((await post("graph.apply", { requestId: "fixture", changes })).status, 200);
       if (deployed) {
@@ -126,6 +131,11 @@ function runCli(args: string[], env: NodeJS.ProcessEnv) {
 }
 type Run = (args: string[]) => string;
 function cliRoute(run: Run) {
+  for (const id of ["adr-0009", "ADR-0009"]) {
+    const page = JSON.parse(run(["cat", id, "--json"])) as { text?: string; evidence?: { supportId: string } };
+    assert.equal(page.text, "Storage decision");
+    assert.equal(page.evidence?.supportId, "sup-adr-9");
+  }
   assert.match(run(["ls"]), /use-case\s+1/);
   const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[]; freshness: { commitSha: string } };
   assert.ok(schema.relations.includes("implemented-in"));
