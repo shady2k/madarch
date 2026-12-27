@@ -222,8 +222,7 @@ export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
   }
   const testId = config.testId ?? "collection-fields";
   if (config.rulesField && hasFieldKey(raw, config.rulesField)) {
-    const purposeField =
-      config.purposeField && hasFieldKey(raw, config.purposeField) ? config.purposeField : undefined;
+    const purposeField = config.purposeField && hasFieldKey(raw, config.purposeField) ? config.purposeField : undefined;
     const tableProps = {
       context,
       config,

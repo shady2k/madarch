@@ -1,9 +1,10 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   staticCollection,
   type UiActionBindingProps,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiRecordTrailProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, type CatalogEntry } from "./model.ts";
@@ -69,6 +70,24 @@ function OpenRecordsAction({
       testId="open-records"
     />
   );
+}
+
+export function TypeTrail({
+  context,
+  items,
+}: {
+  readonly context: UiComponentContext;
+  readonly items: readonly { readonly label: string; readonly href?: string }[];
+}): ReactNode {
+  if (context.hasReactComponent?.("ui.record-trail") === true) {
+    const Trail = context.component<UiRecordTrailProps>("ui.record-trail");
+    return <Trail items={items} />;
+  }
+  if (context.hasReactComponent?.("ui.breadcrumb") === true) {
+    const Breadcrumb = context.component("ui.breadcrumb");
+    return <Breadcrumb items={items} />;
+  }
+  return undefined;
 }
 
 export function TypeActions({

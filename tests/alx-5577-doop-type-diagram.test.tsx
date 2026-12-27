@@ -143,7 +143,7 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain('data-testid="type-relations-incoming"');
   expect(html).toContain('data-testid="type-relations-managed"');
   expect(html).toContain("Transition source");
-  expect(html).toContain('data-cols="label,kind,rules"');
+  expect(html).toContain('data-cols="label,kind,rules,purpose"');
 });
 
 test("FieldsView renders table and mobile cards when rules column is provided", () => {
@@ -247,6 +247,8 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
     }) as ReactElement,
   );
   expect(errorHtml).toContain('data-testid="diagram-error-pane"');
+  expect(errorHtml).toContain('data-testid="diagram-error-notice"');
+  expect(errorHtml).toContain('data-testid="diagram-recovery-card"');
   expect(errorHtml).toContain('data-alert="problem"');
   expect(errorHtml).toContain("Syntax error on line 1");
   expect(errorHtml).toContain('data-testid="diagram-retry"');
@@ -255,9 +257,10 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
 });
 
 test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer state", () => {
-  const captured: { props?: StubProps | undefined } = {};
+  const captured: { props?: StubProps | undefined; size?: string | undefined } = {};
   const registry = diagramRegistry();
   registry["ui.dialog"] = (p) => {
+    captured.size = asStr(p.size);
     const child = p.children as ReactElement<{ props?: StubProps }> | undefined;
     captured.props = child?.props.props;
     return createElement("div", { "data-dialog": "1" }, p.trigger as ReactNode);
@@ -269,6 +272,7 @@ test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer
       props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", engines },
     }) as ReactElement,
   );
+  expect(captured.size).toBe("full");
   expect(typeof captured.props?.onEngineChange).toBe("function");
   expect(typeof captured.props?.onModeChange).toBe("function");
   expect(typeof captured.props?.onRetry).toBe("function");

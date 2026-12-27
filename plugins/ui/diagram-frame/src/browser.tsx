@@ -281,7 +281,12 @@ function FrameHeader({ context, props, state, showZoom, allowFullscreen }: Frame
       <div className="flex shrink-0 items-center gap-1 sm:min-w-0 sm:flex-wrap sm:gap-1.5">
         {showZoom ? (
           <div className="hidden sm:flex">
-            <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={state.boxRef} />
+            <ZoomToolbar
+              context={context}
+              state={state.zoomState}
+              setState={state.setZoomState}
+              boxRef={state.boxRef}
+            />
           </div>
         ) : null}
         <DiagramExportButton
