@@ -1,4 +1,4 @@
-import { AiError, type Ai, type AiRunEvent, type AiRunResult, type AiTool } from "@madarch/contract-ai";
+import { AiError, type Ai, type AiContextWindow, type AiRunEvent, type AiRunResult, type AiTool } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { RunState } from "./executor.ts";
@@ -51,6 +51,7 @@ export type AgentSessionOpts = {
   readonly frontier?: readonly string[] | undefined;
   readonly handoff?: F.FillFrontierHandoff | undefined;
   readonly onUsage?: RunState["usage"] | undefined;
+  readonly onContextWindow?: ((contextWindow: AiContextWindow) => void) | undefined;
 };
 export async function runAgentSession(
   rt: AgentRt,
@@ -95,13 +96,14 @@ export async function runAgentSession(
       readTool(c.tool, c.args, sg),
     ...(i.budget ? { budget: i.budget } : {}),
   };
-  return finish(await rt.ai.open(open, s.signal), sess, s.signal, opts.onUsage ?? s.usage);
+  return finish(await rt.ai.open(open, s.signal), sess, s.signal, opts.onUsage ?? s.usage, opts.onContextWindow);
 }
 async function finish(
   ai: Awaited<ReturnType<Ai["open"]>>,
   sess: Sess,
   sig: AbortSignal,
   capture: RunState["usage"],
+  onContextWindow?: (contextWindow: AiContextWindow) => void,
 ): Promise<F.FillBatch> {
   const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
   const onEvent = (ev: AiRunEvent) => {
@@ -111,6 +113,7 @@ async function finish(
   try {
     res = await ai.run({ onEvent }, cs);
     capture?.({ status: res.usage.status, totalTokens: res.usage.totalTokens });
+    if (res.usage.contextWindow) onContextWindow?.(res.usage.contextWindow);
   } finally {
     await ai.close().catch(() => undefined);
   }

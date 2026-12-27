@@ -1,3 +1,4 @@
+import type { AiContextWindow } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
 import type { RunState } from "./executor.ts";
 
@@ -9,8 +10,7 @@ export const DEFAULT_CONTINUOUS_MAX_TURNS = 100;
 const HANDOFF_FACT_TYPE = "fill.handoff";
 
 export type RotationInput = {
-  readonly totalTokens: number | null;
-  readonly maxTokens?: number | undefined;
+  readonly contextWindow?: AiContextWindow | undefined;
   readonly elapsedMs: number;
   readonly timeoutMs: number;
   readonly turnsUsed: number;
@@ -28,13 +28,12 @@ export type RotationDecision = {
   readonly rotate: boolean;
 };
 
-function pickStopReason(input: RotationInput, contextRatio: number | undefined, warn70: boolean) {
+function pickStopReason(input: RotationInput, contextRatio: number | undefined) {
   const rules: readonly (readonly [boolean, F.FillHandoffReason])[] = [
     [contextRatio !== undefined && contextRatio >= CONTEXT_STOP_RATIO, "context_limit_80"],
     [input.tokenBudgetExceeded, "token_budget_exceeded"],
     [input.elapsedMs >= input.timeoutMs, "timeout"],
     [input.turnsUsed >= input.maxTurns, "max_turns"],
-    [warn70 && input.hasRemaining, "context_warn_70"],
     [input.hasHandoffNote && input.hasRemaining, "continue"],
     [input.isPartial && input.hasRemaining, "partial"],
   ];
@@ -43,11 +42,11 @@ function pickStopReason(input: RotationInput, contextRatio: number | undefined, 
 
 export function evaluateSessionRotation(input: RotationInput): RotationDecision {
   const contextRatio =
-    input.maxTokens !== undefined && input.maxTokens > 0 && input.totalTokens !== null
-      ? input.totalTokens / input.maxTokens
+    input.contextWindow && input.contextWindow.size > 0
+      ? input.contextWindow.used / input.contextWindow.size
       : undefined;
   const warn70 = contextRatio !== undefined && contextRatio >= CONTEXT_WARN_RATIO;
-  const stopReason = pickStopReason(input, contextRatio, warn70);
+  const stopReason = pickStopReason(input, contextRatio);
   return {
     ...(contextRatio !== undefined ? { contextRatio } : {}),
     warn70,

@@ -728,9 +728,13 @@ async function executeRun(
       }
 
       let sessionTokens: number | null = null;
+      let sessionContextWindow: { readonly used: number; readonly size: number } | undefined;
       const captureSessionUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
         usage = FP.addUsage(usage, snapshot);
         if (snapshot.totalTokens != null) sessionTokens = (sessionTokens ?? 0) + snapshot.totalTokens;
+      };
+      const captureContextWindow = (cw: { readonly used: number; readonly size: number }) => {
+        sessionContextWindow = cw;
       };
       const st: RunState = { ...s, signal: waveSig, refToId: sharedRefToId, usage: captureSessionUsage };
       const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
@@ -749,6 +753,7 @@ async function executeRun(
               frontier: effKinds ?? frontierKinds,
               ...(priorHandoff ? { handoff: priorHandoff } : {}),
               onUsage: captureSessionUsage,
+              onContextWindow: captureContextWindow,
             }),
         });
       } catch (err) {
@@ -810,8 +815,7 @@ async function executeRun(
 
       const elapsedMs = Date.now() - waveStartedAt;
       const decision = evaluateSessionRotation({
-        totalTokens: sessionTokens,
-        maxTokens: availTokens,
+        contextWindow: sessionContextWindow,
         elapsedMs,
         timeoutMs,
         turnsUsed: totalTurns,
@@ -821,6 +825,15 @@ async function executeRun(
         isPartial,
         hasRemaining: nextRemaining.length > 0,
       });
+
+      if (decision.warn70 && !decision.rotate) {
+        const pct = decision.contextRatio !== undefined ? `${String(Math.round(decision.contextRatio * 100))}%` : "70%+";
+        emitter.log(
+          "warn",
+          p.id,
+          `Context window reached ${pct} (context_warn_70); flush/submit current results before 80% stop`,
+        );
+      }
 
       const canContinueBudget =
         (maxTokens === undefined || maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens > 0) &&

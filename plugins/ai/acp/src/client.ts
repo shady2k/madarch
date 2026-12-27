@@ -24,6 +24,7 @@ export type RunCtx = {
   profile: P.AcpProfile;
   input: A.AiProviderOpenInput;
   samples: A.AiUsageSample[];
+  contextWindow?: A.AiContextWindow;
   obs: A.AiRunObserver;
   seq: () => number;
   chain: Promise<void>;
@@ -45,8 +46,9 @@ const emit = (s: RunCtx, d: EventDraft) =>
 const push = (s: RunCtx, ac: AbortController, params: unknown) => {
   s.chain = s.chain.then(async () => {
     try {
-      const { draft, sample } = adaptSessionUpdate(params);
+      const { draft, sample, contextWindow } = adaptSessionUpdate(params);
       if (sample) s.samples.push(sample);
+      if (contextWindow) s.contextWindow = contextWindow;
       if (draft) await emit(s, draft);
     } catch (e) {
       s.fatalErr ??= e;

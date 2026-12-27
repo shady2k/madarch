@@ -27,12 +27,17 @@ export interface AiUsageSample extends Tokens {
   readonly mode: AiUsageMode;
   readonly totalTokens: number;
 }
+export interface AiContextWindow {
+  readonly used: number;
+  readonly size: number;
+}
 export interface AiUsage extends Tokens {
   readonly status: AiUsageStatus;
   readonly totalTokens: number | null;
   readonly samples?: readonly AiUsageSample[];
   readonly invalidUpdates?: number;
   readonly overshoot?: number;
+  readonly contextWindow?: AiContextWindow;
 }
 export type AiRunOutcome = "completed" | "failed" | "cancelled";
 type ProgKind = "started" | "message" | "thought" | "tool-call" | "tool-update" | "usage";

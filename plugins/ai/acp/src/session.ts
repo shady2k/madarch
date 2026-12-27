@@ -55,7 +55,10 @@ const fin = async (s: RunCtx, st: St, err: unknown, sig: AbortSignal): Promise<A
     runId: s.input.runId,
     outcome,
     ...r,
-    usage: toUsage(s.samples, !ok || part),
+    usage: {
+      ...toUsage(s.samples, !ok || part),
+      ...(s.contextWindow ? { contextWindow: s.contextWindow } : {}),
+    },
     finalSequence: st.seq,
   });
 };

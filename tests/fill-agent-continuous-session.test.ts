@@ -8,6 +8,7 @@ import {
   DEFAULT_CONTINUOUS_TIMEOUT_MS,
   evaluateSessionRotation,
 } from "../plugins/platform/fill/src/handoff.ts";
+import { adaptSessionUpdate } from "../plugins/ai/acp/src/events.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
 
 const NOW = () => "2026-12-28T00:00:00.000Z";
@@ -71,7 +72,7 @@ const makeRunPrincipal = (opsList: readonly string[]) => ({
   writeOperations: opsList.filter((o) => o.endsWith(".upsert") || o.endsWith(".relation.link") || o === "graph.apply"),
 });
 
-void test("evaluateSessionRotation enforces 70% warn, 80% stop, 15m timeout, and 100 maxTurns defaults", () => {
+void test("evaluateSessionRotation warns at 70% without rotating, stops at 80%, and respects 15m/100 defaults", () => {
   assert.equal(DEFAULT_CONTINUOUS_TIMEOUT_MS, 15 * 60 * 1000);
   assert.equal(DEFAULT_CONTINUOUS_MAX_TURNS, 100);
 
@@ -86,23 +87,32 @@ void test("evaluateSessionRotation enforces 70% warn, 80% stop, 15m timeout, and
     hasRemaining: true,
   };
 
-  assert.equal(evaluateSessionRotation({ ...base, totalTokens: 69, maxTokens: 100 }).warn70, false);
-  assert.equal(evaluateSessionRotation({ ...base, totalTokens: 69, maxTokens: 100 }).rotate, false);
+  assert.equal(evaluateSessionRotation({ ...base, contextWindow: { used: 69, size: 100 } }).warn70, false);
+  assert.equal(evaluateSessionRotation({ ...base, contextWindow: { used: 69, size: 100 } }).rotate, false);
 
-  const at70 = evaluateSessionRotation({ ...base, totalTokens: 70, maxTokens: 100 });
+  const at70 = evaluateSessionRotation({ ...base, contextWindow: { used: 70, size: 100 } });
   assert.equal(at70.warn70, true);
-  assert.equal(at70.stopReason, "context_warn_70");
-  assert.equal(at70.rotate, true);
+  assert.equal(at70.stopReason, undefined);
+  assert.equal(at70.rotate, false);
 
-  const at80 = evaluateSessionRotation({ ...base, totalTokens: 80, maxTokens: 100 });
+  const at79 = evaluateSessionRotation({ ...base, contextWindow: { used: 79, size: 100 } });
+  assert.equal(at79.warn70, true);
+  assert.equal(at79.stopReason, undefined);
+  assert.equal(at79.rotate, false);
+
+  const at80 = evaluateSessionRotation({ ...base, contextWindow: { used: 80, size: 100 } });
   assert.equal(at80.warn70, true);
   assert.equal(at80.stopReason, "context_limit_80");
   assert.equal(at80.rotate, true);
 
+  const withoutContextWindow = evaluateSessionRotation({ ...base, contextWindow: undefined });
+  assert.equal(withoutContextWindow.contextRatio, undefined);
+  assert.equal(withoutContextWindow.warn70, false);
+  assert.equal(withoutContextWindow.rotate, false);
+
   const atTimeout = evaluateSessionRotation({
     ...base,
-    totalTokens: 10,
-    maxTokens: 100,
+    contextWindow: { used: 10, size: 100 },
     elapsedMs: DEFAULT_CONTINUOUS_TIMEOUT_MS,
   });
   assert.equal(atTimeout.stopReason, "timeout");
@@ -110,12 +120,29 @@ void test("evaluateSessionRotation enforces 70% warn, 80% stop, 15m timeout, and
 
   const atMaxTurns = evaluateSessionRotation({
     ...base,
-    totalTokens: 10,
-    maxTokens: 100,
+    contextWindow: { used: 10, size: 100 },
     turnsUsed: DEFAULT_CONTINUOUS_MAX_TURNS,
   });
   assert.equal(atMaxTurns.stopReason, "max_turns");
   assert.equal(atMaxTurns.rotate, true);
+});
+
+void test("adaptSessionUpdate extracts ACP contextWindow from usage_update", () => {
+  const res = adaptSessionUpdate({
+    update: {
+      sessionUpdate: "usage_update",
+      used: 80000,
+      size: 100000,
+      _meta: { madarchUsage: { scope: "run", sequence: 1, source: "acp", mode: "delta", totalTokens: 500 } },
+    },
+  });
+  assert.deepEqual(res.contextWindow, { used: 80000, size: 100000 });
+  assert.equal(res.sample?.totalTokens, 500);
+
+  const invalid = adaptSessionUpdate({
+    update: { sessionUpdate: "usage_update", used: 10, size: 0 },
+  });
+  assert.equal(invalid.contextWindow, undefined);
 });
 
 void test("single continuous ACP session covers dependent DAG AI kinds in one ai.open()", async () => {
@@ -210,6 +237,89 @@ void test("single continuous ACP session covers dependent DAG AI kinds in one ai
   );
 });
 
+void test("fill budget at 80% does not trigger context_limit_80 when ACP contextWindow is low", async () => {
+  const { ops, appliedFacts, opsList } = makeOps({
+    "kind.owner": {},
+    "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+  });
+  let openCount = 0;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner", "kind.child"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async (sessIn) => ({
+        task: { instructions: "fill", initialMessage: JSON.stringify({ frontier: sessIn.frontier }) },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          intents: (sessIn.frontier ?? []).map((kind, i) => ({
+            intent: "entity" as const,
+            ref: `r-${String(i)}`,
+            entityKind: kind,
+            ...(kind === "kind.child" ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } } : {}),
+            fields: { name: kind },
+            validFrom: NOW(),
+            evidence: {
+              source: "src",
+              path: "README.md",
+              lineStart: 1,
+              lineEnd: 1,
+              commitSha: "sha1",
+              digest: "c".repeat(64),
+              verifiedAt: NOW(),
+            },
+          })),
+        }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) => {
+      openCount += 1;
+      return Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: () =>
+          Promise.resolve({
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 80, contextWindow: { used: 80, size: 128000 } },
+          }),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.child"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(rep.status, "completed");
+  assert.equal(openCount, 1, "Must NOT rotate from fill budget when ACP contextWindow is 80/128000");
+  assert.equal(appliedFacts.length, 0);
+});
+
 void test("session rotates at 80% context, saves handoff to graph, and resumes remaining kinds in session 2", async () => {
   const { ops, upserted, appliedFacts, opsList } = makeOps({
     "kind.owner": {},
@@ -271,6 +381,7 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
         handoff: req.context?.handoff as FillFrontierHandoff | undefined,
       });
       const tokens = sessionIdx === 1 ? 80 : 10;
+      const contextWindow = sessionIdx === 1 ? { used: 80, size: 100 } : { used: 10, size: 100 };
       return Promise.resolve({
         runId: req.runId,
         signal: new AbortController().signal,
@@ -279,7 +390,7 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
             runId: req.runId,
             finalSequence: 1,
             outcome: "completed",
-            usage: { status: "complete", totalTokens: tokens },
+            usage: { status: "complete", totalTokens: tokens, contextWindow },
           }),
         cancel: () => Promise.resolve(),
         close: () => Promise.resolve(),
@@ -324,4 +435,87 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
     upserted.map((u) => u.kind),
     ["kind.owner", "kind.child", "kind.grandchild"],
   );
+});
+
+void test("fill budget at 80% does not trigger context_limit_80 when ACP contextWindow is low", async () => {
+  const { ops, appliedFacts, opsList } = makeOps({
+    "kind.owner": {},
+    "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+  });
+  let openCount = 0;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner", "kind.child"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async (sessIn) => ({
+        task: { instructions: "fill", initialMessage: JSON.stringify({ frontier: sessIn.frontier }) },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          intents: (sessIn.frontier ?? []).map((kind, i) => ({
+            intent: "entity" as const,
+            ref: `r-${String(i)}`,
+            entityKind: kind,
+            ...(kind === "kind.child" ? { ownerRef: "r-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } } : {}),
+            fields: { name: kind },
+            validFrom: NOW(),
+            evidence: {
+              source: "src",
+              path: "README.md",
+              lineStart: 1,
+              lineEnd: 1,
+              commitSha: "sha1",
+              digest: "c".repeat(64),
+              verifiedAt: NOW(),
+            },
+          })),
+        }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) => {
+      openCount += 1;
+      return Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: () =>
+          Promise.resolve({
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 80, contextWindow: { used: 80, size: 128000 } },
+          }),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.child"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(rep.status, "completed");
+  assert.equal(openCount, 1, "Must NOT rotate from fill budget when ACP contextWindow is 80/128000");
+  assert.equal(appliedFacts.length, 0);
 });
