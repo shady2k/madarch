@@ -22,6 +22,7 @@ import {
   CircleCheck,
   Columns3,
   Compass,
+  createLucideIcon,
   FileText,
   Filter,
   Folder,
@@ -55,6 +56,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+const DocumentLines = createLucideIcon("document-lines", [
+  ["rect", { width: "18", height: "20", x: "3", y: "2", rx: "3", key: "frame" }],
+  ["path", { d: "M8 8h8", key: "line-1" }],
+  ["path", { d: "M8 12h5", key: "line-2" }],
+  ["path", { d: "M8 16h3", key: "line-3" }],
+]);
+
 const ICONS: Readonly<Record<string, LucideIcon>> = {
   activity: Activity,
   "alert-triangle": AlertTriangle,
@@ -77,6 +85,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   "circle-check": CircleCheck,
   "columns-3": Columns3,
   compass: Compass,
+  "document-lines": DocumentLines,
   "file-text": FileText,
   filter: Filter,
   folder: Folder,
