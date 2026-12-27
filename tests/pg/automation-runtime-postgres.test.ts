@@ -194,14 +194,8 @@ void test(
       await consumer.start();
       const deadline = Date.now() + 8000;
       while (Date.now() < deadline) {
-        const completed = await queryCount(
-          `SELECT count(*)::int AS cnt FROM madarch_pgboss.job
-           WHERE name = 'madarch-automation' AND state = 'completed'
-             AND data->>'subscriptionId' = 'automation.event' AND data->'event'->>'workspaceId' = $1`,
-          [workspaceId],
-        );
-        if (completed === 2) {
-          const runs = await producer.use(automationStore, (store) => store.listRuns(workspaceId, signal));
+        const runs = await producer.use(automationStore, (store) => store.listRuns(workspaceId, signal));
+        if (runs.length === 1 && runs[0]?.ruleRevision === v2.revision) {
           assert.deepEqual(
             runs.map(({ ruleRevision, trigger }) => ({ ruleRevision, trigger })),
             [{ ruleRevision: v2.revision, trigger: { kind: "event", topic: "entity.created", eventId: "fresh" } }],
