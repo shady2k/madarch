@@ -4820,14 +4820,10 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-toast-viewport {
   position: fixed;
   z-index: var(--layer-toast);
-  inset-block-start: var(--toast-offset-top, 24px);
-  inset-block-end: auto;
+  inset-block-start: auto;
+  inset-block-end: 24px;
   inset-inline-end: 24px;
   max-inline-size: min(32rem, calc(100% - 48px));
-}
-
-.shell .ui-toast-viewport {
-  --toast-offset-top: calc(var(--shell-header-height, 56px) + var(--shell-tabs-height, 40px) + 12px);
 }
 
 .ui-toast {
