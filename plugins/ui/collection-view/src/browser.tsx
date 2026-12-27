@@ -127,7 +127,7 @@ function emptyActionNode(context: UiComponentContext, empty: NonNullable<UiColle
 }
 
 const EMPTY_STATE_CLASS =
-  "min-h-[clamp(18rem,62dvh,36rem)] w-full flex-1 items-center justify-center gap-3 px-4 py-12 text-center";
+  "min-h-[clamp(18rem,62dvh,36rem)] w-full flex-1 items-center justify-center gap-3 px-0 py-12 text-center sm:px-4";
 
 function EmptyIcon({ context }: { readonly context: UiComponentContext }): ReactElement | null {
   if (!context.hasReactComponent?.("ui.icon")) return null;

@@ -191,7 +191,9 @@ function SearchAndCount(p: {
         }}
       />
       <span className="shrink-0 whitespace-nowrap text-meta text-muted" data-testid="view-count">
-        {t("count", { shown: p.raw.shownCount, total: p.raw.totalCount })}
+        {p.raw.shownCount === p.raw.totalCount
+          ? t("total", { count: p.raw.totalCount })
+          : t("count", { shown: p.raw.shownCount, total: p.raw.totalCount })}
       </span>
       <MobileConfigureMenu context={p.context} raw={p.raw} commands={p.commands} />
     </div>
