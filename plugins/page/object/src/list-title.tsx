@@ -135,7 +135,7 @@ function CreateAction({
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <Button type="button" size="sm" className="gap-1 px-2.5" onClick={open}>
+    <Button type="button" size="sm" className="!gap-1" onClick={open}>
       <Icon name="plus" size={12} />
       {label ?? t("create")}
     </Button>
