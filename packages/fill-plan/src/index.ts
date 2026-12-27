@@ -6,6 +6,7 @@ export type DagPlanOptions = {
   readonly producerIds?: readonly string[];
   readonly kinds?: readonly string[];
   readonly requiredOwners?: Readonly<Record<string, string | readonly string[]>>;
+  readonly requiredParentGroups?: Readonly<Record<string, readonly (readonly string[])[]>>;
   readonly assignments?: Readonly<Record<string, string>>;
   readonly unit?: string;
   readonly aiAvailable?: boolean;
@@ -47,14 +48,14 @@ const parentKinds = (value: string | readonly string[] | undefined): readonly st
   typeof value === "string" ? [value] : (value ?? []);
 function expandKinds(
   base: readonly string[],
-  owners: Readonly<Record<string, string | readonly string[]>>,
+  parentsOf: (kind: string) => readonly string[],
 ): { readonly requested: Set<string>; readonly added: Set<string> } {
   const requested = new Set(base);
   const added = new Set<string>();
   const queue = [...requested];
   while (queue.length) {
     const kind = queue.shift()!;
-    for (const owner of parentKinds(owners[kind])) {
+    for (const owner of parentsOf(kind)) {
       if (requested.has(owner) || added.has(owner)) continue;
       added.add(owner);
       queue.push(owner);
@@ -102,6 +103,42 @@ export function checkAiRequirement(nodes: readonly F.FillPlanNode[], aiAvailable
     actions: Object.freeze(["configure_ai", "external_agent_cli_mcp"]),
   });
 }
+function withDependencies(
+  n: F.FillPlanNode,
+  deps: ReadonlySet<string>,
+  alternatives: readonly F.FillPlanNode["dependsOn"][],
+): F.FillPlanNode {
+  const dependsOn = Object.freeze([...deps].sort());
+  return Object.freeze({
+    ...n,
+    dependsOn,
+    ...(alternatives.length ? { dependsOnAny: Object.freeze(alternatives) } : {}),
+    status: dependsOn.length || alternatives.length ? ("waiting" as const) : ("pending" as const),
+  });
+}
+function planParentGroups(
+  n: F.FillPlanNode,
+  groups: readonly (readonly string[])[],
+  byKind: ReadonlyMap<string, readonly string[]>,
+  deps: Set<string>,
+  diagnostics: F.FillPlanDiagnostic[],
+): { alternatives?: readonly F.FillPlanNode["dependsOn"][]; message?: string } {
+  const alternatives: F.FillPlanNode["dependsOn"][] = [];
+  for (const group of groups) {
+    // The executor resolves same-kind refs within a batch or against existing data.
+    if (group.includes(n.kind)) continue;
+    const candidates = [...new Set(group.flatMap((kind) => byKind.get(kind) ?? []))].sort();
+    const [candidate] = candidates;
+    if (candidates.length === 1 && candidate) deps.add(candidate);
+    else if (candidates.length) alternatives.push(Object.freeze(candidates));
+    else {
+      const message = `No producer for required parent of ${n.kind} (expected ${group.join(" or ")})`;
+      diagnostics.push({ code: "missing_parent", message, nodeId: n.id, kind: n.kind, producerIds: [n.pluginId] });
+      return { message };
+    }
+  }
+  return { alternatives };
+}
 export function buildDagPlan(
   ps: readonly AnyProducer[],
   active: ReadonlySet<string>,
@@ -111,6 +148,7 @@ export function buildDagPlan(
   const { selected, skipped } = selectProducers(ps, opts.producerIds);
   const unit = opts.unit?.trim() || "default";
   const owners = opts.requiredOwners ?? {};
+  const groups = opts.requiredParentGroups ?? {};
   const assignments = opts.assignments ?? {};
   const diagnostics: F.FillPlanDiagnostic[] = skipped.map((id) => ({
     code: "unknown_producer",
@@ -130,7 +168,10 @@ export function buildDagPlan(
     : [
         ...new Set(full.flatMap((p) => (p.produces === "*" ? [...active] : p.produces.filter((k) => active.has(k))))),
       ].sort();
-  const { requested, added } = expandKinds(baseKinds, owners);
+  const { requested, added } = expandKinds(baseKinds, (kind) => [
+    ...parentKinds(owners[kind]),
+    ...(groups[kind] ?? []).flat(),
+  ]);
   const targetKinds = [...new Set([...requested, ...added])].sort();
   const excludedByAssignment = new Set<string>();
   const providersByKind = new Map<string, AnyProducer[]>();
@@ -314,7 +355,7 @@ export function buildDagPlan(
     .sort((a, b) => a.id.localeCompare(b.id));
   const descriptors = Object.freeze(includedProducers.map((p) => describeProducer(p, active)));
   const prodById = new Map(includedProducers.map((p) => [p.id, p]));
-  const nodes = rawNodes.map((n) => {
+  const nodes = rawNodes.map((n): F.FillPlanNode => {
     if (n.status === "skipped") return Object.freeze(n);
     const deps = new Set<string>();
     for (const owner of parentKinds(owners[n.kind])) {
@@ -347,10 +388,35 @@ export function buildDagPlan(
       for (const other of rawNodes)
         if (other.id !== n.id && other.reason !== "gap" && other.status !== "skipped") deps.add(other.id);
     }
-    const dependsOn = Object.freeze([...deps].sort());
-    return Object.freeze({ ...n, dependsOn, status: dependsOn.length ? ("waiting" as const) : ("pending" as const) });
+    const parents = planParentGroups(n, groups[n.kind] ?? [], byKind, deps, diagnostics);
+    if (parents.message)
+      return Object.freeze({ ...n, status: "skipped", skipReason: "dependency_unavailable", error: parents.message });
+    const alternatives = parents.alternatives ?? [];
+    return withDependencies(n, deps, alternatives);
   });
   diagnostics.push(...detectCycles(nodes));
+  if (nodes.some((n) => n.dependsOnAny) && !diagnostics.some((d) => d.code === "cycle")) {
+    const reachable = new Set(nodes.filter((n) => n.status === "skipped").map((n) => n.id));
+    let size: number;
+    do {
+      size = reachable.size;
+      for (const n of nodes) {
+        if (
+          n.dependsOn.every((id) => reachable.has(id)) &&
+          (n.dependsOnAny ?? []).every((group) => group.some((id) => reachable.has(id)))
+        )
+          reachable.add(n.id);
+      }
+    } while (size !== reachable.size);
+    const blocked = nodes.filter((n) => !reachable.has(n.id));
+    const first = blocked[0];
+    if (first)
+      diagnostics.push({
+        code: "cycle",
+        nodeId: first.id,
+        message: `Cyclic parent dependencies block ${blocked.map((n) => n.id).join(", ")}`,
+      });
+  }
   const blockedByAi = opts.aiAvailable === undefined ? undefined : checkAiRequirement(nodes, opts.aiAvailable);
   if (blockedByAi)
     diagnostics.push({
@@ -386,10 +452,11 @@ export const buildPlan = (
     ...(assignments ? { assignments } : {}),
     ...(aiAvailable !== undefined ? { aiAvailable } : {}),
   });
+export const fillRefKey = (kind: string, ref: string): string => JSON.stringify([kind, ref]);
 export function splitIntents(intents: readonly F.FillIntent[]) {
   const [es, rs] = [new Map<string, F.FillEntityIntent>(), new Map<string, F.FillRelationIntent>()];
   for (const i of intents)
-    if (i.intent === "entity") es.set(i.ref, i);
+    if (i.intent === "entity") es.set(fillRefKey(i.entityKind, i.ref), i);
     else rs.set(`${i.relationType}:${i.fromRef}:${i.toRef}`, i);
   return { entities: [...es.values()], relations: [...rs.values()] };
 }

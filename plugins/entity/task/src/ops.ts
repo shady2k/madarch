@@ -71,7 +71,8 @@ function listOp(rt: EntityRuntime): OperationSpec {
       locales,
       space: t("space"),
       label: t("label"),
-      columns: ["title", "status", "priority"],
+      keyField: "identifier",
+      columns: ["identifier", "title", "status", "priority", "updatedAt"],
       detail: {
         operation: "task.get",
         idField: "id",

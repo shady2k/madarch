@@ -2,6 +2,7 @@ import type { Plugin } from "@madarch/plugin-api";
 import { graph, GRAPH_EVENTS, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
 import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
+import { atomicGraphStorage } from "./atomic.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
 type FieldSpec = NonNullable<Query["nodeFields"]>[number];
@@ -59,9 +60,11 @@ function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promis
   sig.throwIfAborted();
   return fn().then((out) => (sig.throwIfAborted(), out));
 }
-function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
+function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
   const cs = new Map<string, CursorEntry>();
+  const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage);
   return {
+    atomic,
     async read(sc, q, sig) {
       checkQuery(q);
       const items = await runScoped(sc, sig, () => readRows(st, sc, q, sig));
@@ -74,7 +77,7 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
-    apply: write(st, allows),
+    apply: write(st, allows, inAtomic),
   };
 }
 export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({

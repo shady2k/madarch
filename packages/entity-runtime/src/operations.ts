@@ -67,7 +67,7 @@ const full = (
   op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
-function readView(s: S.EntitySchema, node: G.Node) {
+export function readView(s: Pick<S.EntitySchema, "idPrefix" | "summaryField">, node: G.Node) {
   return {
     ...node,
     shortId: s.idPrefix ? (node["identifier"] ?? null) : null,
@@ -194,7 +194,7 @@ function individualColumns(s: S.EntitySchema) {
 function defaultListColumns(s: S.EntitySchema): readonly string[] {
   const individual = new Set(individualColumns(s));
   const extra = (s.listColumns ?? []).filter((name) => individual.has(name) && !s.fields[name]?.technical);
-  return [...(s.idPrefix ? ["shortId"] : []), "title", "summary", ...extra.slice(0, 2)];
+  return [...(s.idPrefix ? ["shortId"] : []), "title", "summary", ...extra.slice(0, 2), "updatedAt"];
 }
 function collectionLocales(s: S.EntitySchema) {
   return Object.fromEntries(
