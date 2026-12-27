@@ -192,7 +192,7 @@ function FieldsMobileCard({
   const purpose = purposeField ? fieldText(row, purposeField) : undefined;
   const hasRules = ruleParts(row[rulesField]).length > 0;
   return (
-    <li className="flex min-w-0 flex-col gap-1.5 px-3 py-2">
+    <li className="flex min-w-0 flex-col gap-0.5 px-2.5 py-1.5 md:gap-1.5 md:px-3 md:py-2">
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <Heading label={label} {...(key ? { name: key } : {})} {...(copy ? { copyValue: copy } : {})} />

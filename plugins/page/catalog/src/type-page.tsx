@@ -48,10 +48,10 @@ function TypeMetadataRow({
   const mobileActions = TypeActions({ context, entry });
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line pb-1.5 min-[741px]:gap-x-4 min-[741px]:pb-1.5"
+      className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-line pb-1 min-[741px]:gap-x-4 min-[741px]:gap-y-1 min-[741px]:pb-1.5"
       data-testid="type-passport"
     >
-      <dl className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-[11px] leading-snug min-[741px]:gap-x-4 min-[741px]:text-meta">
+      <dl className="m-0 flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0 text-[11px] leading-tight min-[741px]:flex-initial min-[741px]:gap-x-4 min-[741px]:gap-y-0.5 min-[741px]:text-meta min-[741px]:leading-snug">
         {items.map((item) => (
           <div key={item.id} className="flex min-w-0 items-baseline gap-1">
             <dt className="shrink-0 text-muted">{String(item.label)}:</dt>
@@ -61,7 +61,11 @@ function TypeMetadataRow({
           </div>
         ))}
       </dl>
-      {mobileActions ? <div className="shrink-0 min-[741px]:hidden [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-1 [&_a]:text-meta [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-1 [&_button]:text-meta">{mobileActions}</div> : null}
+      {mobileActions ? (
+        <div className="shrink-0 min-[741px]:hidden [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-0.5 [&_a]:text-[11px] [&_a]:leading-tight [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_button]:leading-tight">
+          {mobileActions}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -135,29 +139,26 @@ function RelationBadgesList({
 }
 
 const RELATION_COL_CLASS =
-  "flex min-w-0 flex-col gap-1 px-2.5 py-1.5 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
-const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-2 text-body text-ink min-[741px]:gap-2";
-const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-1";
+  "flex min-w-0 flex-col gap-0.5 px-2.5 py-1 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
+const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-1.5 text-body text-ink min-[741px]:gap-2";
+const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-0.5 min-[741px]:gap-1";
 
 function RelationGroupToggle({
   context,
   id,
   count,
-  overflow,
   expanded,
   onToggle,
 }: {
   readonly context: UiComponentContext;
   readonly id: "required" | "outgoing" | "incoming";
   readonly count: number;
-  readonly overflow: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const cls = overflow
-    ? "h-auto self-start px-0 py-0 text-meta font-medium text-secondary hover:text-ink"
-    : "h-auto self-start px-0 py-0 text-meta font-medium text-secondary hover:text-ink min-[741px]:hidden";
+  const cls =
+    "h-auto self-start px-0 py-0 text-[11px] font-medium leading-tight text-secondary hover:text-ink min-[741px]:text-meta";
   return (
     <Button variant="ghost" size="sm" className={cls} data-testid={`type-relations-${id}-toggle`} onClick={onToggle}>
       {expanded ? t("relations-collapse") : t("relations-show-all", { count })}
@@ -180,25 +181,28 @@ function RelationGroupColumn({
   const overflow = displayItems.length > RELATION_PREVIEW_LIMIT;
   const mobileOverflow = displayItems.length > MOBILE_RELATION_PREVIEW_LIMIT;
   const visible = overflow && !expanded ? displayItems.slice(0, RELATION_PREVIEW_LIMIT) : displayItems;
+  const toggle = mobileOverflow ? (
+    <RelationGroupToggle
+      context={context}
+      id={id}
+      count={displayItems.length}
+      expanded={expanded}
+      onToggle={() => {
+        setExpanded((value) => !value);
+      }}
+    />
+  ) : null;
   return (
     <div data-testid={`type-relations-${id}`} className={RELATION_COL_CLASS}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
-        <Badge variant="neutral">{displayItems.length}</Badge>
+        <span className="truncate text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
+        <div className="flex shrink-0 items-center gap-2">
+          {toggle ? <span className="inline-flex min-[741px]:hidden">{toggle}</span> : null}
+          <Badge variant="neutral">{displayItems.length}</Badge>
+        </div>
       </div>
       <RelationBadgesList context={context} items={visible} expanded={expanded} />
-      {mobileOverflow ? (
-        <RelationGroupToggle
-          context={context}
-          id={id}
-          count={displayItems.length}
-          overflow={overflow}
-          expanded={expanded}
-          onToggle={() => {
-            setExpanded((value) => !value);
-          }}
-        />
-      ) : null}
+      {overflow && toggle ? <div className="hidden min-[741px]:flex">{toggle}</div> : null}
     </div>
   );
 }
@@ -288,17 +292,15 @@ function TypeHeader({
   const desktopActions = actions ? <div className="hidden shrink-0 min-[741px]:flex">{actions}</div> : undefined;
   const tabs = TypeTabs({ context, entry });
   const headerNode =
-    context.hasReactComponent?.("ui.record-header") === true ? (
-      (() => {
-        const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
-        return <RecordHeader title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" />;
-      })()
-    ) : (
-      (() => {
-        const Header = context.component<UiPageHeaderProps>("ui.page-header");
-        return <Header title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" inlineActions />;
-      })()
-    );
+    context.hasReactComponent?.("ui.record-header") === true
+      ? (() => {
+          const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
+          return <RecordHeader title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" />;
+        })()
+      : (() => {
+          const Header = context.component<UiPageHeaderProps>("ui.page-header");
+          return <Header title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" inlineActions />;
+        })();
   return (
     <div className="flex min-w-0 flex-col gap-1 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-3">
       <div className="flex min-w-0 flex-col gap-1 min-[741px]:flex-row min-[741px]:items-center min-[741px]:gap-3">
