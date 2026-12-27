@@ -1,113 +1,156 @@
-export interface ParsedTable {
-  readonly name: string;
-  readonly schema: string | null;
-  readonly dbms: string;
-  readonly path: string;
-  readonly lineStart: number;
-  readonly lineEnd: number;
-  readonly constraints: readonly string[];
-}
+import ts from "typescript";
+import { parseSql, type SchemaChange } from "./sql.ts";
 
-const CREATE_TBL_RE =
-  /\bCREATE\s+(?:(TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"?([A-Za-z_][\w$]*)"?\.)?"?([A-Za-z_][\w$]*)"?)\s*\(/gi;
-const DRIZZLE_TBL_RE = /\b(pgTable|sqliteTable|mysqlTable)\s*\(\s*["'`]([A-Za-z_][\w$-]*)["'`]/g;
-const DRIZZLE_SCHEMA_RE = /\bpgSchema\s*\(\s*["'`]([A-Za-z_][\w$]*)["'`]\s*\)/;
-const CONSTRAINT_RE = /\b(PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK)\b/gi;
+import { makeColumn, type Column, type ParsedTable } from "./table.ts";
+export type { ParsedTable } from "./table.ts";
 
-function lineAt(text: string, offset: number): number {
-  let line = 1;
-  for (let i = 0; i < offset && i < text.length; i += 1) {
-    if (text[i] === "\n") line += 1;
-  }
-  return line;
-}
-
-function findParenEnd(text: string, openIdx: number): number {
-  let depth = 0;
-  for (let i = openIdx; i < text.length; i += 1) {
-    const ch = text[i];
-    if (ch === "(") depth += 1;
-    else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) return i;
+export function parseSchemaChanges(path: string, content: string, isSql: boolean): SchemaChange[] {
+  const changes: SchemaChange[] = [];
+  const base = (start: number, end: number) => ({ path, lineStart: start, lineEnd: end });
+  if (isSql) changes.push(...parseSql(content, base(1, content.split("\n").length), false));
+  else {
+    const source = ts.createSourceFile(path, content, ts.ScriptTarget.Latest, true);
+    const nodes: ts.Node[] = [];
+    const visit = (node: ts.Node): void => {
+      nodes.push(node);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    const location = (node: ts.Node) =>
+      base(
+        source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
+        source.getLineAndCharacterOfPosition(node.getEnd()).line + 1,
+      );
+    const drizzle = parseDrizzle(nodes, location);
+    changes.push(...drizzle.map((table): SchemaChange => ({ table })));
+    for (const node of nodes) {
+      if (!ts.isStringLiteralLike(node) || ts.isImportDeclaration(node.parent)) continue;
+      changes.push(...parseSql(node.text, location(node), true));
     }
   }
-  return openIdx;
+  return changes;
 }
 
-function extractConstraints(body: string): string[] {
-  const seen = new Set<string>();
-  CONSTRAINT_RE.lastIndex = 0;
-  for (let m = CONSTRAINT_RE.exec(body); m !== null; m = CONSTRAINT_RE.exec(body)) {
-    const hit = m[1]?.replace(/\s+/g, " ").toUpperCase();
-    if (hit) seen.add(hit);
+export function resolveSchemaChanges(changes: readonly SchemaChange[]): ParsedTable[] {
+  const tables = changes.flatMap((c) => ("table" in c ? [c.table] : []));
+  for (const change of changes) {
+    if ("table" in change) continue;
+    const table = tables.find((t) => t.name === change.name && t.schema === change.schema);
+    if (table) change.apply(table);
   }
-  return [...seen];
+  return tables;
 }
 
-function detectDbmsFromSql(text: string): string {
-  if (/\b(JSONB|TIMESTAMPTZ|TEXT\[\]|SERIAL|BIGSERIAL|pg_advisory)\b/i.test(text)) return "postgresql";
-  if (/\bAUTOINCREMENT\b/i.test(text)) return "sqlite";
-  if (/\bAUTO_INCREMENT\b/i.test(text)) return "mysql";
-  return "sql";
+export function parseSchemaFile(path: string, content: string, isSql: boolean): ParsedTable[] {
+  return resolveSchemaChanges(parseSchemaChanges(path, content, isSql));
 }
 
-function parseSqlTables(relPath: string, text: string): ParsedTable[] {
-  const out: ParsedTable[] = [];
-  const dbms = detectDbmsFromSql(text);
-  CREATE_TBL_RE.lastIndex = 0;
-  for (let m = CREATE_TBL_RE.exec(text); m !== null; m = CREATE_TBL_RE.exec(text)) {
-    const temp = m[1]?.toUpperCase();
-    if (temp === "TEMP" || temp === "TEMPORARY") continue;
-    const tableName = m[3];
-    if (!tableName) continue;
-    const openIdx = m.index + m[0].length - 1;
-    const closeIdx = findParenEnd(text, openIdx);
-    const body = closeIdx > openIdx ? text.slice(openIdx + 1, closeIdx) : "";
-    out.push({
-      name: tableName,
-      schema: m[2] ?? null,
+type Location = Pick<ParsedTable, "path" | "lineStart" | "lineEnd">;
+const dialects = new Map([
+  ["pgTable", "postgresql"],
+  ["sqliteTable", "sqlite"],
+  ["mysqlTable", "mysql"],
+]);
+const literal = (n: ts.Node | undefined) => (n && ts.isStringLiteralLike(n) ? n.text : undefined);
+const ident = (n: ts.Node | undefined) => (n && ts.isIdentifier(n) ? n.text : undefined);
+function chain(expr: ts.Expression): ts.CallExpression[] {
+  if (!ts.isCallExpression(expr)) return [];
+  return ts.isPropertyAccessExpression(expr.expression) ? [...chain(expr.expression.expression), expr] : [expr];
+}
+function method(call: ts.CallExpression): string | undefined {
+  return ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : ident(call.expression);
+}
+function parseDrizzle(nodes: readonly ts.Node[], location: (n: ts.Node) => Location): ParsedTable[] {
+  const schemas = new Map<string, string>();
+  const byBinding = new Map<string, { table: ParsedTable; columns: Map<string, Column> }>();
+  const pending: { column: Column; target: ts.PropertyAccessExpression }[] = [];
+  const tables: ParsedTable[] = [];
+  for (const node of nodes) {
+    if (!ts.isVariableDeclaration(node) || !node.initializer || !ts.isCallExpression(node.initializer)) continue;
+    const binding = ident(node.name);
+    const call = node.initializer;
+    const name = literal(call.arguments[0]);
+    const fn = method(call);
+    if (!binding || !name || !fn) continue;
+    if (fn === "pgSchema") schemas.set(binding, name);
+    const schema =
+      fn === "table" && ts.isPropertyAccessExpression(call.expression)
+        ? schemas.get(ident(call.expression.expression) ?? "")
+        : undefined;
+    const dbms = schema === undefined ? dialects.get(fn) : "postgresql";
+    const cols = call.arguments[1];
+    if (!dbms || !cols || !ts.isObjectLiteralExpression(cols)) continue;
+    const table: ParsedTable = {
+      name,
+      schema: schema ?? null,
       dbms,
-      path: relPath,
-      lineStart: lineAt(text, m.index),
-      lineEnd: lineAt(text, Math.max(m.index, closeIdx)),
-      constraints: extractConstraints(body),
-    });
-  }
-  return out;
-}
-
-function drizzleDbms(fnName: string): string {
-  if (fnName === "pgTable") return "postgresql";
-  return fnName === "sqliteTable" ? "sqlite" : "mysql";
-}
-
-function parseDrizzleTables(relPath: string, text: string): ParsedTable[] {
-  const out: ParsedTable[] = [];
-  const schemaMatch = DRIZZLE_SCHEMA_RE.exec(text);
-  const schemaName = schemaMatch?.[1] ?? null;
-  DRIZZLE_TBL_RE.lastIndex = 0;
-  for (let m = DRIZZLE_TBL_RE.exec(text); m !== null; m = DRIZZLE_TBL_RE.exec(text)) {
-    const fnName = m[1];
-    const tableName = m[2];
-    if (!fnName || !tableName) continue;
-    const openIdx = text.indexOf("(", m.index);
-    const closeIdx = openIdx >= 0 ? findParenEnd(text, openIdx) : m.index + m[0].length;
-    out.push({
-      name: tableName,
-      schema: schemaName,
-      dbms: drizzleDbms(fnName),
-      path: relPath,
-      lineStart: lineAt(text, m.index),
-      lineEnd: lineAt(text, Math.max(m.index, closeIdx)),
+      ...location(call),
+      columns: [],
+      indexes: [],
       constraints: [],
-    });
+    };
+    const columns = new Map<string, Column>();
+    for (const prop of cols.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue;
+      const key = ident(prop.name) ?? literal(prop.name);
+      const [first, ...modifiers] = chain(prop.initializer);
+      const type = first && method(first);
+      if (!key || !type) continue;
+      const column = makeColumn(literal(first.arguments[0]) ?? key, type);
+      for (const mod of modifiers) {
+        switch (method(mod)) {
+          case "primaryKey":
+            column.primaryKey = true;
+            column.nullable = false;
+            break;
+          case "notNull":
+            column.nullable = false;
+            break;
+          case "unique":
+            column.constraints.push("UNIQUE");
+            break;
+          case "default":
+            if (mod.arguments[0]) column.default = mod.arguments[0].getText();
+            break;
+          case "references": {
+            const target = mod.arguments[0];
+            if (target && ts.isArrowFunction(target) && ts.isPropertyAccessExpression(target.body))
+              pending.push({ column, target: target.body });
+            break;
+          }
+        }
+      }
+      columns.set(key, column);
+      table.columns.push(column);
+    }
+    byBinding.set(binding, { table, columns });
+    const extra = call.arguments[2];
+    if (extra) {
+      const visit = (n: ts.Node): void => {
+        if (ts.isCallExpression(n) && method(n) === "on") {
+          const [builder] = chain(n);
+          const kind = builder && method(builder);
+          const indexName = builder && literal(builder.arguments[0]);
+          if (indexName && (kind === "index" || kind === "uniqueIndex")) {
+            const names = n.arguments.flatMap((arg) => {
+              const col = ts.isPropertyAccessExpression(arg) && columns.get(arg.name.text);
+              return col ? [col.name] : [];
+            });
+            if (names.length === n.arguments.length)
+              table.indexes.push({ name: indexName, columns: names, unique: kind === "uniqueIndex" });
+          }
+        }
+        ts.forEachChild(n, visit);
+      };
+      visit(extra);
+    }
+    tables.push(table);
   }
-  return out;
-}
-
-export function parseSchemaFile(relPath: string, content: string, isSql: boolean): ParsedTable[] {
-  const sqlTables = parseSqlTables(relPath, content);
-  const drizzleTables = isSql ? [] : parseDrizzleTables(relPath, content);
-  return [...sqlTables, ...drizzleTables];
+  for (const { column, target } of pending) {
+    const binding = byBinding.get(ident(target.expression) ?? "");
+    const key = binding?.columns.get(target.name.text);
+    if (binding && key)
+      column.references = { schema: binding.table.schema, table: binding.table.name, column: key.name };
+  }
+  return tables;
 }

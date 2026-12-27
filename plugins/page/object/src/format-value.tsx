@@ -4,6 +4,7 @@ import type {
   UiButtonProps,
   UiComponentContext,
   UiInlineContentProps,
+  UiReactComponentProps,
   UiStackProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -167,6 +168,39 @@ function sequenceList(
   );
 }
 
+function renderRecordList(
+  context: UiComponentContext,
+  value: JsonValue,
+  title?: string,
+  columnLabel?: (key: string) => string,
+): ReactElement {
+  const rows = Array.isArray(value) ? value : [];
+  const columns = [
+    ...new Set(rows.flatMap((row) => (row && typeof row === "object" && !Array.isArray(row) ? Object.keys(row) : []))),
+  ];
+  const columnLabels = Object.fromEntries(columns.map((key) => [key, columnLabel?.(key) ?? key]));
+  const Table = context.component<UiReactComponentProps>("ui.table");
+  const Header = context.component("ui.page-header");
+  const Stack = context.component<UiStackProps>("ui.stack");
+  return (
+    <Stack gap={1.5}>
+      {title ? <Header variant="section" title={title} /> : null}
+      <Table
+        context={{
+          ...context,
+          props: {
+            rows,
+            columns,
+            columnLabels,
+            hideRecordCount: true,
+            ...(columns[0] ? { titleField: columns[0] } : {}),
+          },
+        }}
+      />
+    </Stack>
+  );
+}
+
 export function FormatValue({
   context,
   format,
@@ -177,6 +211,7 @@ export function FormatValue({
   onStep,
   activeStep,
   sequenceParticipants,
+  columnLabel,
 }: {
   readonly context: UiComponentContext;
   readonly format: string;
@@ -185,9 +220,12 @@ export function FormatValue({
   readonly strict?: boolean;
   readonly onStep?: ((id: string, order: number) => void) | undefined;
   readonly activeStep?: string | undefined;
+  readonly columnLabel?: (key: string) => string;
   readonly sequenceParticipants?: JsonValue | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
+  if (format === "record-list" && context.hasReactComponent?.("ui.table"))
+    return renderRecordList(context, value, title, columnLabel);
   const source = typeof value === "string" ? value : safeText(value);
   if (format === "mermaid" || format === "sequence") {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);

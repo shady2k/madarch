@@ -26,6 +26,7 @@ const fieldsByType = {
   bigint: { anyOf: [int, { ...text, pattern: "^-?\\d+$" }] },
   boolean: { type: "boolean" },
   "text-list": strings,
+  "record-list": { type: "array" },
 } as const;
 function enumInput(f: EntitySchema["fields"][string], values: readonly string[]): OperationSchema {
   return {
@@ -37,6 +38,14 @@ const fieldShape = (f: EntitySchema["fields"][string], key: boolean, loose: bool
   key && !loose ? nonBlank : fieldsByType[f.type];
 function fieldInput(f: EntitySchema["fields"][string], key: boolean, loose = false): OperationSchema {
   if (f.values) return enumInput(f, f.values);
+  if (f.type === "record-list") {
+    const parts = Object.entries(f.recordFields ?? {});
+    const rows = closed(
+      Object.fromEntries(parts.map(([name, part]) => [name, fieldInput(part, false)])),
+      parts.filter(([, part]) => !part.nullable).map(([name]) => name),
+    );
+    return { type: f.nullable ? ["array", "null"] : "array", items: rows };
+  }
   const shape = fieldShape(f, key, loose);
   if (!f.nullable) return shape;
   if ("anyOf" in shape) return { anyOf: [...shape.anyOf, { type: "null" }] };
@@ -120,7 +129,10 @@ export function entityInputs(s: EntitySchema) {
   );
   // Object.is compares scalar values; an input array or object cannot match a stored value by identity.
   const filters = Object.fromEntries(
-    Object.entries(s.fields).map(([k, f]) => [k, f.type === "text-list" ? { type: "null" } : fieldInput(f, false)]),
+    Object.entries(s.fields).map(([k, f]) => [
+      k,
+      f.type === "text-list" || f.type === "record-list" ? { type: "null" } : fieldInput(f, false),
+    ]),
   );
   const pagination = { ...pageInput, where: closed({ ...nodeMetadata, ...provenanceInput, ...filters }) };
   const write = writeInput(s, fields);

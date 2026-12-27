@@ -8,6 +8,7 @@ interface Field {
   readonly technical?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
+  readonly recordFields?: Readonly<Record<string, Field>>;
 }
 export interface KeyEdge {
   readonly role: string;
@@ -72,6 +73,7 @@ const types = {
   integer: (v: unknown) => Number.isSafeInteger(v),
   bigint: (v: unknown) => Number.isSafeInteger(v) || (typeof v === "string" && /^-?\d+$/.test(v)),
   boolean: (v: unknown) => typeof v === "boolean",
+  "record-list": (v: unknown) => Array.isArray(v) && v.every(isRecord),
   "text-list": (v: unknown) => Array.isArray(v) && v.every((i: unknown) => typeof i === "string"),
 };
 export const record = (v: unknown): RecordData => {
@@ -120,8 +122,21 @@ const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"
 const norm = (v: unknown): unknown => (isRecord(v) && isEv(v) ? NORM_EV.map((k) => v[k]) : (v ?? null));
 export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
-const validVal = (f: Field, v: unknown) =>
-  v === null ? f.nullable === true : (!f.values || (typeof v === "string" && f.values.includes(v))) && types[f.type](v);
+const validVal = (f: Field, v: unknown): boolean =>
+  v === null
+    ? f.nullable === true
+    : (!f.values || (typeof v === "string" && f.values.includes(v))) &&
+      types[f.type](v) &&
+      (!f.recordFields ||
+        (Array.isArray(v) &&
+          v.every(
+            (row: unknown) =>
+              isRecord(row) &&
+              Object.keys(row).every((key) => Object.hasOwn(f.recordFields ?? {}, key)) &&
+              Object.entries(f.recordFields ?? {}).every(([key, field]) =>
+                row[key] === undefined ? field.nullable === true : validVal(field, row[key]),
+              ),
+          )));
 function requireFields({ fields: rules, key, idPrefix }: EntitySchema, fields: RecordData): RecordData {
   const missing = Object.keys(rules).find(
     (n) => !rules[n]?.nullable && !(n === "identifier" && idPrefix !== undefined) && !Object.hasOwn(fields, n),
