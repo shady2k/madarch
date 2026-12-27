@@ -585,13 +585,15 @@ test("collection-view renders centered empty state with custom action", () => {
   assert.ok(emptyEl.className.includes("items-center"));
   assert.ok(emptyEl.className.includes("text-center"));
   assert.ok(emptyEl.className.includes("px-0"));
+  assert.ok(emptyEl.className.includes("pt-9"));
+  assert.ok(emptyEl.className.includes("pb-12"));
+  assert.ok(emptyEl.className.includes("sm:py-12"));
   assert.ok(!emptyEl.className.includes("border-line"));
   assert.equal(emptyEl.querySelector('[data-testid="empty-create"]')?.textContent, "+ Создать запись");
   assert.match(host.querySelector('[data-testid="view-count"]')?.textContent ?? "", /^(0 records|0 записей)$/);
-  assert.match(
-    host.querySelector('[data-testid="view-search-input"]')?.getAttribute("placeholder") ?? "",
-    /^(Title or code|Название или код)$/,
-  );
+  const searchInput = host.querySelector('[data-testid="view-search-input"]');
+  assert.match(searchInput?.getAttribute("placeholder") ?? "", /^(Title or code|Название или код)$/);
+  assert.ok(!(searchInput?.getAttribute("class") ?? "").includes("max-w-[320px]"));
 });
 
 function renderWithCreateActions(props: Partial<UiCollectionViewProps>): HTMLElement {

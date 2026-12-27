@@ -184,7 +184,7 @@ function SearchAndCount(p: {
         aria-label={searchPlaceholder}
         placeholder={searchPlaceholder}
         value={p.raw.search}
-        className="w-full min-w-0 md:max-w-[320px]"
+        className="w-full min-w-0 flex-1"
         data-testid="view-search-input"
         onChange={(e) => {
           p.raw.onSearch(e.target.value);

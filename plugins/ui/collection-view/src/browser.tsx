@@ -127,7 +127,7 @@ function emptyActionNode(context: UiComponentContext, empty: NonNullable<UiColle
 }
 
 const EMPTY_STATE_CLASS =
-  "min-h-[clamp(18rem,62dvh,36rem)] w-full flex-1 items-center justify-center gap-3 px-0 py-12 text-center sm:px-4";
+  "min-h-[clamp(18rem,62dvh,36rem)] w-full flex-1 items-center justify-center gap-3 px-0 pt-9 pb-12 text-center sm:px-4 sm:py-12";
 
 function EmptyIcon({ context }: { readonly context: UiComponentContext }): ReactElement | null {
   if (!context.hasReactComponent?.("ui.icon")) return null;
@@ -151,10 +151,10 @@ function MessageEmpty({
       <Message
         kind="empty"
         title={empty.title}
-        className="items-center gap-3 text-center"
+        className="items-center gap-2 text-center"
         {...(empty.description ? { description: empty.description } : {})}
         testId={`${testId}-message`}
-        {...(action ? { action } : {})}
+        {...(action ? { action: <div className="mt-2.5">{action}</div> } : {})}
       />
     </div>
   );
