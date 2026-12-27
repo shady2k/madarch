@@ -182,6 +182,94 @@ test("required plugins and blocking dependents cannot be changed; other dependen
   }
 });
 
+test("table options hide info icons, remove permanent underlines, render all column headers, and defer blocking notices", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const changes: [string, boolean][] = [];
+  let aboutClicked = false;
+  try {
+    act(() => {
+      root.render(
+        <UiRuntimeContext.Provider value={directoryContext}>
+          <PluginDirectory
+            context={directoryContext}
+            props={{
+              columns: { type: "Тип", description: "Описание", meta: "Записей", enabled: "Вкл." },
+              hideAbout: true,
+              plainLinks: true,
+              detailsOnRequest: true,
+              onChange: (id, enabled) => {
+                changes.push([id, enabled]);
+              },
+              groups: [
+                {
+                  id: "catalog",
+                  items: [
+                    {
+                      id: "dep-plugin",
+                      label: "Dependent",
+                      description: "Has active consumer",
+                      href: "#records",
+                      aboutHref: "#about",
+                      state: { status: "enabled" },
+                      dependents: { mode: "blocking", plugins: [{ id: "consumer", label: "Consumer" }] },
+                      testId: "row-dep",
+                    },
+                    {
+                      id: "about-only",
+                      label: "About Link",
+                      description: "Routed to type details only",
+                      aboutHref: "#catalog?type=about-only",
+                      testId: "row-about-link",
+                    },
+                    {
+                      id: "inspect-only",
+                      label: "Inspect Action",
+                      description: "No route, callback only",
+                      onAbout: () => {
+                        aboutClicked = true;
+                      },
+                      testId: "row-inspect",
+                    },
+                  ],
+                },
+              ],
+            }}
+          />
+        </UiRuntimeContext.Provider>,
+      );
+    });
+    expect(host.textContent).toContain("Тип");
+    expect(host.textContent).toContain("Описание");
+    expect(host.textContent).toContain("Записей");
+    expect(host.textContent).toContain("Вкл.");
+    expect(host.querySelector('[data-icon="info"]')).toBeNull();
+    const link = host.querySelector('a[href="#records"]');
+    expect(link?.className).toContain("no-underline");
+    const aboutLink = host.querySelector('[data-testid="row-about-link"] a[href="#catalog?type=about-only"]');
+    expect(aboutLink).not.toBeNull();
+    expect(aboutLink?.className).toContain("no-underline");
+    const inspectBtn = host.querySelector<HTMLButtonElement>('[data-testid="row-inspect"] button');
+    expect(inspectBtn).not.toBeNull();
+    act(() => {
+      inspectBtn?.click();
+    });
+    expect(aboutClicked).toBe(true);
+    expect(host.textContent).not.toContain(t("disable-blocked"));
+    const sw = findButton(host, "Dependent");
+    expect(sw.disabled).toBe(false);
+    expect(sw.getAttribute("aria-disabled")).toBe("true");
+    act(() => {
+      sw.click();
+    });
+    expect(host.textContent).toContain(t("disable-blocked"));
+    expect(changes).toEqual([]);
+  } finally {
+    unmount(root, host);
+  }
+});
+
 function mountDirectory(groups: UiPluginDirectoryProps["groups"]) {
   const host = document.createElement("div");
   document.body.append(host);

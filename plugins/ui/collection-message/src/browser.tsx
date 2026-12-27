@@ -63,6 +63,10 @@ function messageContent(raw: UiCollectionMessageProps, kind: UiCollectionMessage
   return messageText(raw, kind) || null;
 }
 
+function structuredClassName(className: string | undefined): string {
+  return cn("flex flex-col gap-1.5", className?.includes("items-") ? undefined : "items-start", className);
+}
+
 export default function CollectionMessage({
   context,
   props,
@@ -74,7 +78,7 @@ export default function CollectionMessage({
   const content = messageContent(raw, kind);
   if (isStructured(raw)) {
     return (
-      <div role={role} className={cn("flex flex-col items-start gap-1.5", raw.className)} data-testid={testId}>
+      <div role={role} className={structuredClassName(raw.className)} data-testid={testId}>
         {content}
         {raw.action as ReactNode}
       </div>

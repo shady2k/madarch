@@ -14,6 +14,7 @@ type FeedSpec = {
   cur: string | undefined;
   after: string | undefined;
 };
+type FeedContext = Pick<UiComponentContext, "invoke" | "operations" | "signal">;
 type FeedCfg = { enabled: boolean; op: string; limit: number };
 export type Names = ReadonlyMap<string, string>;
 const sortDesc = (items: Iterable<EventItem>) => [...items].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
@@ -154,7 +155,7 @@ function mergeFeeds(pages: readonly unknown[], limit: number) {
   };
 }
 async function fetchFeed(
-  ctx: UiComponentContext,
+  ctx: FeedContext,
   { op, limit, filters, q, cur, after }: FeedSpec,
   aliases: readonly string[],
 ) {
@@ -170,7 +171,7 @@ function updateState(prev: FeedState, raw: unknown, cursor?: string): FeedState 
   return { items: [], status: "error" };
 }
 
-async function findAliases(ctx: UiComponentContext, names: Names, q: string) {
+async function findAliases(ctx: FeedContext, names: Names, q: string) {
   const search = q.trim();
   return search ? matchIds(names, await searchGraphIds(ctx, search, ctx.signal), search) : [];
 }
@@ -221,7 +222,7 @@ const releaseBusy = (refs: FeedRefs, id?: number) => {
 };
 
 async function executeFeed(
-  ctx: UiComponentContext,
+  ctx: FeedContext,
   q: FeedQuery,
   namesRef: { current: Names },
   aliases: readonly string[],
@@ -243,7 +244,7 @@ async function executeFeed(
 }
 
 async function runFeedPages(
-  ctx: UiComponentContext,
+  ctx: FeedContext,
   q: FeedQuery,
   namesRef: { current: Names },
   refs: FeedRefs,
@@ -275,7 +276,9 @@ function useInitialFeed(load: (cursor?: string) => Promise<void>, refs: { curren
     const current = refs.current;
     current.active = true;
     const generation = ++current.generation;
-    void load();
+    void Promise.resolve().then(() => {
+      return current.active && current.generation === generation ? load() : undefined;
+    });
     return () => {
       if (current.generation !== generation) return;
       current.active = false;
@@ -298,7 +301,7 @@ function useFeedCommit() {
 }
 
 function useFeedLoad(
-  ctx: UiComponentContext,
+  ctx: FeedContext,
   enabled: boolean,
   q: FeedQuery,
   namesRef: { current: Names },
@@ -328,7 +331,7 @@ function useFeedLoad(
 }
 
 function useFeedRefresh(
-  ctx: UiComponentContext,
+  ctx: FeedContext,
   enabled: boolean,
   q: FeedQuery,
   namesRef: { current: Names },
@@ -373,7 +376,7 @@ function useFeedMutations(commit: FeedCommit) {
 }
 
 function useFeedRequest(
-  ctx: UiComponentContext,
+  ctx: FeedContext,
   { enabled, op, limit }: FeedCfg,
   namesRef: { current: Names },
   { query, filters }: { query: string; filters: EventFilters },
@@ -395,7 +398,9 @@ export function useEventFeed(ctx: UiComponentContext, cfg: FeedCfg, namesRef: { 
   const filtered =
     Boolean(query.trim()) ||
     Object.entries(filters).some(([key, value]) => (key === "category" ? value !== "changes" : Boolean(value.trim())));
-  const request = useFeedRequest(ctx, cfg, namesRef, { query, filters });
+  const { invoke, operations, signal } = ctx;
+  const transport = useMemo(() => ({ invoke, operations, signal }), [invoke, operations, signal]);
+  const request = useFeedRequest(transport, cfg, namesRef, { query, filters });
   const live = useLiveFeed(ctx, cfg.enabled, request, query, filters);
   const { state } = request;
   const reset = () => {

@@ -7,6 +7,7 @@ import * as FP from "@madarch/fill-plan";
 import { runAgentSession, type AgentRt } from "./agent.ts";
 import { executeIntents, loadSchema, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
 import { discoverKinds } from "./plan.ts";
+import { validateSourceLocators } from "./source-locator.ts";
 type ResolveSrc = (
   source: F.FillSource,
   signal: AbortSignal,
@@ -19,6 +20,16 @@ type FillRt = AgentRt & {
   onProgress?: ProgressSink | undefined;
   maxConcurrency?: number | undefined;
   ops: Operations;
+  ground?:
+    | ((
+        invoke: Operations["invoke"],
+        input: Parameters<NonNullable<RunState["ground"]>>[0] & { language: string; author: string },
+        signal: AbortSignal,
+      ) => Promise<string>)
+    | undefined;
+  atomic?:
+    | ((scope: F.FillScope, signal: AbortSignal, work: () => Promise<void>) => Promise<{ outcome: F.FillOutcome }>)
+    | undefined;
   producers: readonly FP.AnyProducer[];
   lifecycle: AbortSignal;
   producerEnabled?: ((workspaceId: string, producerId: string) => boolean) | undefined;
@@ -192,6 +203,101 @@ async function preparePlan(
   });
   return { producers, active, requiredParentGroups, aiAvailable, unit, plan };
 }
+async function executeAgentBatch(
+  atomic: NonNullable<FillRt["atomic"]>,
+  scope: F.FillScope,
+  s: RunState,
+  runId: string,
+  req: string,
+  producer: FP.AnyProducer,
+  batch: F.FillBatch,
+): Promise<FP.ExecResult> {
+  const isolated = {
+    ...s,
+    refToId: new Map(s.refToId),
+    committedByKind: new Map([...s.committedByKind].map(([kind, refs]) => [kind, new Map(refs)])),
+  };
+  let result: FP.ExecResult | undefined;
+  const { outcome } = await atomic(scope, s.signal, async () => {
+    result = await execBatch(isolated, runId, req, producer, batch);
+    if (s.signal.aborted || result.outcome !== "committed" || result.report.error || result.report.problems.length) {
+      throw new Error("Agent proposal batch rejected");
+    }
+  });
+  if (outcome === "committed" && result) {
+    for (const [ref, id] of isolated.refToId) s.refToId.set(ref, id);
+    for (const [kind, refs] of isolated.committedByKind) s.committedByKind.set(kind, refs);
+    return result;
+  }
+  return {
+    ...FP.failProducerResult(producer, req, result?.report.error ?? "Agent proposal batch rejected", s.signal.aborted),
+    outcome,
+  };
+}
+
+function collectAgentBatch(
+  s: RunState,
+  rt: FillRt,
+  input: F.FillRunInput,
+  p: FP.AnyProducer,
+  snapshot: SourceSnapshot | undefined,
+  req: string,
+) {
+  const agent = { ...s, refToId: new Map<string, string>() };
+  return p.run(input, {
+    signal: s.signal,
+    now: rt.now,
+    availableKinds: new Set(input.kinds ?? s.catalog.writable.keys()),
+    ...(snapshot ? { snapshot } : {}),
+    runAgentSession: (create) => runAgentSession(rt, agent, input, create, req),
+  });
+}
+function collectSourceBatch(
+  s: RunState,
+  rt: FillRt,
+  input: F.FillRunInput,
+  p: FP.AnyProducer,
+  snapshot: SourceSnapshot | undefined,
+  runId: string,
+  cache: Map<string, Promise<F.FillBatch>>,
+) {
+  const cached = cache.get(p.id);
+  if (cached) return cached;
+  const { scope, producers, kinds, ...deterministic } = input;
+  void [scope, producers, kinds];
+  const availableKinds = new Set(
+    p.produces === "*"
+      ? s.catalog.writable.keys()
+      : [...p.produces, ...(p.reads ?? [])].filter((kind) => s.catalog.writable.has(kind)),
+  );
+  const pending = p
+    .run(
+      { ...deterministic, requestId: `${runId}:${p.id}` },
+      {
+        signal: s.signal,
+        now: rt.now,
+        availableKinds,
+        ...(snapshot ? { snapshot } : {}),
+      },
+    )
+    .then((batch) => {
+      if (p.capabilities?.includes("snapshot")) validateSourceLocators(batch, snapshot);
+      return batch;
+    });
+  cache.set(p.id, pending);
+  return pending;
+}
+function groundWriter(rt: FillRt, s: RunState, scope: F.FillScope): NonNullable<RunState["ground"]> {
+  const ground = rt.ground;
+  if (!ground) throw new Error("Missing statement writer");
+  const language = rt.lang?.(scope.graphId) ?? "en";
+  return (fact) =>
+    ground(
+      (name, payload, signal) => s.ops.invoke(name, payload, signal),
+      { ...fact, language, author: scope.subject },
+      s.signal,
+    );
+}
 async function runProducer(
   s: RunState,
   rt: FillRt,
@@ -210,40 +316,17 @@ async function runProducer(
   const sig = pSig(s.signal, input.budget?.timeoutMs);
   if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
   try {
-    const st = onUsage ? { ...s, signal: sig, usage: onUsage } : { ...s, signal: sig };
+    const st = { ...s, signal: sig, usage: onUsage };
     const isAi = requiresAiProducer(p);
-    let pending: Promise<F.FillBatch>;
-    if (isAi) {
-      const agentInput = withKinds(input, effectiveKinds, req);
-      const agentSt = { ...st, refToId: new Map<string, string>() };
-      const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
-      pending = p.run(agentInput, {
-        signal: sig,
-        now: rt.now,
-        availableKinds,
-        ...(snap ? { snapshot: snap } : {}),
-        runAgentSession: (create) => runAgentSession(rt, agentSt, agentInput, create, req),
-      });
-    } else {
-      const { scope, producers, kinds, ...detIn } = input;
-      void [scope, producers, kinds];
-      const cached = batchCache.get(p.id);
-      if (cached) {
-        pending = cached;
-      } else {
-        const allKinds =
-          p.produces === "*"
-            ? new Set(st.catalog.writable.keys())
-            : new Set([...p.produces, ...(p.reads ?? [])].filter((k) => st.catalog.writable.has(k)));
-        pending = p.run(
-          { ...detIn, requestId: `${runId}:${p.id}` },
-          { signal: sig, now: rt.now, availableKinds: allKinds, ...(snap ? { snapshot: snap } : {}) },
-        );
-        batchCache.set(p.id, pending);
-      }
+    const batch = await (isAi
+      ? collectAgentBatch(st, rt, withKinds(input, effectiveKinds, req), p, snap, req)
+      : collectSourceBatch(st, rt, input, p, snap, runId, batchCache));
+    st.signal.throwIfAborted();
+    const atomic = isAi ? rt.atomic : undefined;
+    if (atomic) {
+      st.ground = groundWriter(rt, st, input.scope);
+      return await serializeWrite(() => executeAgentBatch(atomic, input.scope, st, runId, req, p, batch));
     }
-    const batch = await pending;
-    if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
     const split = splitBatchForKinds(batch, effectiveKinds, plannedKinds);
     if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
     return await serializeWrite(() => execBatch(st, runId, req, p, split.batch));
