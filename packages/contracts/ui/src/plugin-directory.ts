@@ -21,14 +21,10 @@ export interface UiPluginSwitchProps {
   };
   /** Ask before disabling a type and explain that its records and relations are retained. */
   readonly retainsRecords?: boolean;
+  /** Retention explanation for the disable confirmation; overrides the built-in type wording. */
+  readonly retainedMessage?: string;
   /** Show blocking dependency details only after attempting to toggle the switch. */
   readonly detailsOnRequest?: boolean;
-  /** Render switch details in normal document flow inside a parent grid instead of a floating box. */
-  readonly detailsInline?: boolean;
-  /** Optional class name forwarded to the switch toggle button. */
-  readonly toggleClassName?: string;
-  /** Optional class name forwarded to the details container. */
-  readonly detailsClassName?: string;
 }
 
 export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange" | "state"> {

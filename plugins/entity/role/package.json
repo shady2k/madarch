@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-role",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "role",
+    "title": "Role",
+    "description": "Organizational or system role",
+    "locales": {
+      "en": {
+        "title": "Role",
+        "description": "Organizational or system role"
+      },
+      "ru": {
+        "title": "Роль",
+        "description": "Организационная или системная роль"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

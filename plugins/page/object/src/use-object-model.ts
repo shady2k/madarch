@@ -12,7 +12,7 @@ import { targetKey, type LayoutAvailable, type ObjectRef, type UiComponentContex
 import { t } from "./messages.ts";
 import { loadObjectModel, type LoadedObjectModel } from "./model.ts";
 
-const BUILTIN_FORMATS = ["plain", "markdown", "mermaid", "sequence"] as const;
+const BUILTIN_FORMATS = ["plain", "markdown", "mermaid", "sequence", "label-list", "step-list"] as const;
 
 function extensionAllowed(
   item: NonNullable<UiComponentContext["objectExtensions"]>[number],

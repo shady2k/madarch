@@ -1,0 +1,38 @@
+import { locales, t } from "./messages.ts";
+
+export const schema = {
+  dag: "root",
+  prefix: "ui-component",
+  catalogId: "local.ui-component",
+  kind: "design.ui-component",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  titleField: "name",
+  summaryField: "description",
+  fields: {
+    name: {
+      type: "text",
+    },
+    description: {
+      type: "text",
+      nullable: true,
+    },
+    category: {
+      type: "text",
+      nullable: true,
+    },
+    status: {
+      type: "value-set-value",
+      nullable: true,
+    },
+  },
+  key: ["name"],
+  relations: {
+    out: ["realises", "documents", "dependsOn"],
+    in: ["usesComponent", "documents", "refines", "dependsOn"],
+    endpoints: {
+      realises: [["ui-component"], ["file", "module"]],
+    },
+  },
+} as const;

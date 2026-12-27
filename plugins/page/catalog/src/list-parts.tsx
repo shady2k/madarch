@@ -3,12 +3,12 @@ import {
   catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiComponentContext,
   type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
   type UiTabsProps,
-  type UiTextProps,
   type UiTooltipProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -147,17 +147,14 @@ export function CatalogSummary({
   readonly context: UiComponentContext;
   readonly summary: string;
 }): ReactElement {
-  const Text = context.hasReactComponent?.("ui.text") ? context.component<UiTextProps>("ui.text") : undefined;
-  if (Text)
-    return (
-      <Text size="small" tone="secondary" tabular className="shrink-0 whitespace-nowrap" data-testid="catalog-summary">
-        {summary}
-      </Text>
-    );
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
   return (
-    <span className="shrink-0 whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
-      {summary}
-    </span>
+    <Message
+      kind="count"
+      text={summary}
+      className="shrink-0 whitespace-nowrap tabular-nums text-small text-secondary"
+      testId="catalog-summary"
+    />
   );
 }
 

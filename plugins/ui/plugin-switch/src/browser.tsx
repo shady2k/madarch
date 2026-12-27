@@ -6,7 +6,14 @@ import {
   type UiReactComponentProps,
   type UiComponentType,
 } from "@madarch/contract-ui";
-import { Details, readState, t, type SwitchDetails } from "./details.tsx";
+import {
+  ConfirmationDependencies,
+  PanelIcon,
+  SwitchDetailsBody,
+  readState,
+  t,
+  type SwitchDetails,
+} from "./details.tsx";
 
 function SwitchThumb({ enabled }: { readonly enabled: boolean }): ReactElement {
   return (
@@ -29,7 +36,6 @@ function Toggle({
   details,
   blockedOnly,
   switchRef,
-  className,
   onClick,
 }: {
   readonly Button: UiComponentType<UiButtonProps>;
@@ -38,7 +44,6 @@ function Toggle({
   readonly details: SwitchDetails;
   readonly blockedOnly: boolean;
   readonly switchRef: RefObject<HTMLButtonElement | null>;
-  readonly className?: string | undefined;
   readonly onClick: () => void;
 }): ReactElement {
   return (
@@ -53,7 +58,7 @@ function Toggle({
       disabled={blockedOnly ? false : details.disabled}
       {...(blockedOnly ? { "aria-disabled": true } : {})}
       {...(descriptionId ? { "aria-describedby": descriptionId } : {})}
-      className={cn("h-8! w-11! shrink-0 justify-self-end", className)}
+      className="col-start-2 row-start-1 h-8! w-11! shrink-0 justify-self-end self-start min-[741px]:col-start-5 min-[741px]:self-center"
       onClick={onClick}
     >
       <SwitchThumb enabled={details.enabled} />
@@ -92,7 +97,38 @@ function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onCha
   };
 }
 
-function Confirmation({
+function confirmationTitle(enabled: boolean, label: string): string {
+  return enabled ? t("disable-confirm-title", { name: label }) : t("enable-confirm-title", { name: label });
+}
+
+function ConfirmationContent({
+  context,
+  props,
+  details,
+}: {
+  readonly context: UiReactComponentProps["context"];
+  readonly props: UiPluginSwitchProps;
+  readonly details: SwitchDetails;
+}): ReactElement {
+  return (
+    <div className="grid min-w-0 gap-2">
+      <div className="flex min-w-0 items-start gap-2">
+        <PanelIcon context={context} name="info" className="mt-0.5 shrink-0 text-[var(--text-secondary)]" />
+        <span className="min-w-0 text-small font-semibold text-ink [overflow-wrap:anywhere]">
+          {confirmationTitle(details.enabled, props.label)}
+        </span>
+      </div>
+      <ConfirmationDependencies
+        context={context}
+        label={props.label}
+        details={details}
+        retainedMessage={props.retainedMessage}
+      />
+    </div>
+  );
+}
+
+function ConfirmationActions({
   Button,
   enabled,
   resolve,
@@ -101,25 +137,83 @@ function Confirmation({
   readonly enabled: boolean;
   readonly resolve: (accepted: boolean) => void;
 }): ReactElement {
+  const actionClass = "h-11! w-full min-[741px]:h-8! min-[741px]:w-auto";
   return (
-    <div className="flex flex-wrap gap-1.5">
-      <Button
-        size="sm"
-        onClick={() => {
-          resolve(true);
-        }}
-      >
-        {enabled ? t("disable") : t("enable")}
-      </Button>
+    <div className="ui-plugin-switch-actions flex flex-col-reverse gap-2 min-[741px]:flex-row min-[741px]:justify-end">
       <Button
         size="sm"
         variant="outline"
+        className={actionClass}
         onClick={() => {
           resolve(false);
         }}
       >
         {t("cancel")}
       </Button>
+      <Button
+        size="sm"
+        className={actionClass}
+        onClick={() => {
+          resolve(true);
+        }}
+      >
+        {enabled ? t("disable") : t("enable")}
+      </Button>
+    </div>
+  );
+}
+
+type PanelKind = "blocked" | "confirmation" | "details";
+
+const PANEL_BASE =
+  "ui-plugin-switch-panel col-span-full grid min-w-0 gap-3 rounded-[var(--radius-control)] border " +
+  "px-3.5 py-3 text-small";
+const PANEL_TONE: Readonly<Record<PanelKind, string>> = {
+  blocked: "border-[var(--facet-key-line)] bg-[var(--facet-key-soft)]",
+  confirmation:
+    "border-[var(--border-strong)] bg-[var(--surface-soft)] min-[741px]:grid-cols-[minmax(0,1fr)_auto] " +
+    "min-[741px]:items-center min-[741px]:gap-x-4",
+  details: "border-[var(--border)] bg-[var(--surface-soft)]",
+};
+
+function panelKind(details: SwitchDetails, confirm: boolean): PanelKind {
+  if (confirm) return "confirmation";
+  return details.blocked ? "blocked" : "details";
+}
+
+function SwitchPanel({
+  context,
+  Button,
+  props,
+  details,
+  request,
+  descriptionId,
+}: {
+  readonly context: UiReactComponentProps["context"];
+  readonly Button: UiComponentType<UiButtonProps>;
+  readonly props: UiPluginSwitchProps;
+  readonly details: SwitchDetails;
+  readonly request: ReturnType<typeof useRequest>;
+  readonly descriptionId: string;
+}): ReactElement | null {
+  if (!request.showDetails) return null;
+  const kind = panelKind(details, request.confirm);
+  return (
+    <div id={descriptionId} className={cn(PANEL_BASE, PANEL_TONE[kind])} data-variant={kind}>
+      {kind === "confirmation" ? (
+        <>
+          <ConfirmationContent context={context} props={props} details={details} />
+          <ConfirmationActions Button={Button} enabled={details.enabled} resolve={request.resolve} />
+        </>
+      ) : (
+        <SwitchDetailsBody
+          context={context}
+          label={props.label}
+          state={props.state}
+          details={details}
+          showRetained={request.confirm}
+        />
+      )}
     </div>
   );
 }
@@ -135,12 +229,8 @@ function SwitchControl({
   const details = readState(props);
   const request = useRequest(details, props.onChange, props.detailsOnRequest === true);
   const descriptionId = useId();
-  const inline = props.detailsInline === true;
   return (
-    <div
-      className={cn(inline ? "contents" : "relative grid min-w-0 justify-items-end gap-1.5")}
-      data-state={props.state.status}
-    >
+    <div className="contents" data-state={props.state.status}>
       <Toggle
         Button={Button}
         label={props.label}
@@ -148,41 +238,16 @@ function SwitchControl({
         details={details}
         blockedOnly={request.blockedOnly}
         switchRef={request.switchRef}
-        className={props.toggleClassName}
         onClick={request.toggle}
       />
-      {request.showDetails ? (
-        <div
-          className={cn(
-            inline
-              ? cn(
-                  "min-w-0 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 py-2 text-left",
-                  props.detailsClassName,
-                )
-              : props.detailsOnRequest
-                ? "absolute left-0 right-0 top-full z-20 mt-1.5 w-auto rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 py-2 text-left shadow-md md:left-auto md:right-0 md:w-max md:max-w-[26rem]"
-                : "w-[min(22rem,calc(100vw-3rem))] justify-self-end md:w-max md:max-w-[28rem]",
-          )}
-        >
-          <Details
-            id={descriptionId}
-            state={props.state}
-            details={details}
-            showRetained={request.confirm}
-            compact={props.detailsOnRequest === true}
-            context={context}
-            label={props.label}
-          />
-          {request.confirm && props.detailsOnRequest ? (
-            <div className="mt-2">
-              <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-      {request.confirm && !props.detailsOnRequest ? (
-        <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} />
-      ) : null}
+      <SwitchPanel
+        context={context}
+        Button={Button}
+        props={props}
+        details={details}
+        request={request}
+        descriptionId={descriptionId}
+      />
     </div>
   );
 }

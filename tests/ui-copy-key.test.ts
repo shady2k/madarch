@@ -23,6 +23,11 @@ function stubContext(): { context: UiComponentContext; buttons: Record<string, u
           title: p.title,
           "data-testid": p["data-testid"],
           "data-copy": p.copyValue,
+          ...(p.hidden !== undefined ? { hidden: p.hidden } : {}),
+          ...(p["aria-hidden"] !== undefined ? { "aria-hidden": p["aria-hidden"] } : {}),
+          ...(p["data-state"] !== undefined ? { "data-state": p["data-state"] } : {}),
+          ...(p["data-custom"] !== undefined ? { "data-custom": p["data-custom"] } : {}),
+          ...(p.className !== undefined ? { className: p.className } : {}),
         });
       };
     },
@@ -61,4 +66,52 @@ test("ui.copy-key defaults copy value to the displayed value and supports a gene
   expect(html).toContain('data-testid="key-copy"');
   expect(html).toContain('data-copy="KEY-1"');
   expect(html).toContain('aria-label="Copy key"');
+});
+
+test("ui.copy-key icon-only forwards html attributes to the copy button", () => {
+  const { context, buttons } = stubContext();
+  const props = {
+    value: "ADR-0008",
+    label: "Identifier",
+    iconOnly: true,
+    hidden: true,
+    "aria-hidden": "true",
+    "aria-label": "Copy identifier",
+    "data-state": "ready",
+    "data-custom": "custom-value",
+    "data-testid": "custom-copy",
+    className: "extra-copy",
+  } as unknown as UiCopyKeyProps;
+  const html = renderToStaticMarkup(createElement(CopyKeyPlugin, { context, props }));
+  expect(html).toContain('<button type="button"');
+  expect(html).toContain('hidden=""');
+  expect(html).toContain('aria-hidden="true"');
+  expect(html).toContain('aria-label="Copy identifier"');
+  expect(html).toContain('data-state="ready"');
+  expect(html).toContain('data-custom="custom-value"');
+  expect(html).toContain('data-testid="custom-copy"');
+  expect(html).toContain('class="extra-copy"');
+  expect(html).not.toContain("<span");
+  expect(buttons[0]?.hidden).toBe(true);
+  expect(buttons[0]?.["aria-hidden"]).toBe("true");
+  expect(buttons[0]?.["data-state"]).toBe("ready");
+  expect(buttons[0]?.["data-custom"]).toBe("custom-value");
+});
+
+test("ui.copy-key wrapper keeps html attributes on the span, not the copy button", () => {
+  const { context, buttons } = stubContext();
+  const props = {
+    value: "ADR-0008",
+    hidden: true,
+    "aria-hidden": "true",
+    "data-state": "ready",
+  } as unknown as UiCopyKeyProps;
+  const html = renderToStaticMarkup(createElement(CopyKeyPlugin, { context, props }));
+  expect(html).toContain('class="ui-copy-key');
+  expect(html).toContain('hidden=""');
+  expect(html).toContain('aria-hidden="true"');
+  expect(html).toContain('data-state="ready"');
+  expect(buttons[0]?.hidden).toBeUndefined();
+  expect(buttons[0]?.["aria-hidden"]).toBeUndefined();
+  expect(buttons[0]?.["data-state"]).toBeUndefined();
 });
