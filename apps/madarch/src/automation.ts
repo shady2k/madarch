@@ -218,7 +218,7 @@ export function automationWiring(
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,
         translationLanguages,
-        worker ? translationEligibility(host, fillPrefixes) : undefined,
+        translationEligibility(host, fillPrefixes),
       ),
       createAutomationRunOperations(),
     ],

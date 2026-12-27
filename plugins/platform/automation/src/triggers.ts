@@ -9,7 +9,9 @@ export type Broker = {
   translations?: boolean;
   /** Returns configured target locales; empty means translation dispatch is disabled. */
   translationLanguages?: ((workspaceId: string, signal: AbortSignal) => Promise<readonly string[]>) | undefined;
-  translationEligible?: ((event: Delivery["event"], fields: readonly string[], signal: AbortSignal) => Promise<boolean>) | undefined;
+  translationEligible?:
+    | ((event: Delivery["event"], fields: readonly string[], signal: AbortSignal) => Promise<boolean>)
+    | undefined;
   safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
   workspaceEnabled?: ((id: string) => boolean) | undefined;
   eventAvailable?: ((topic: string, workspaceId?: string) => boolean) | undefined;
@@ -125,15 +127,27 @@ async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonl
   const next = nextOccurrence(rule, new Date(Math.max(Date.parse(at), Date.now())).toISOString());
   if (next) await b.queue.enqueue([next], signal);
 }
+function translationCandidate(event: Delivery["event"]) {
+  const payload = event.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("target" in payload))
+    return { event, fields: [] };
+  const fields = Array.isArray(payload.fields)
+    ? payload.fields.filter((key): key is string => typeof key === "string")
+    : [];
+  return { event: { ...event, payload: payload.target }, fields };
+}
+
+async function hasTranslationLanguages(b: Broker, workspaceId: string, signal: AbortSignal) {
+  const languages = await b.translationLanguages?.(workspaceId, signal);
+  return languages === undefined || languages.length > 0;
+}
+
 async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   if (!b.translations) return;
-  if (b.translationLanguages && (await b.translationLanguages(d.event.workspaceId, signal)).length === 0) return;
+  if (!(await hasTranslationLanguages(b, d.event.workspaceId, signal))) return;
   if (b.eventAvailable && !b.eventAvailable(d.event.topic, d.event.workspaceId)) return;
-  const payload = d.event.payload;
-  const envelope = payload && typeof payload === "object" && !Array.isArray(payload) && "target" in payload ? payload : undefined;
-  const fields = envelope?.fields;
-  const event = { ...d.event, payload: envelope?.target ?? payload };
-  if (b.translationEligible && !(await b.translationEligible(event, Array.isArray(fields) ? fields.filter((key): key is string => typeof key === "string") : [], signal))) return;
+  const { event, fields } = translationCandidate(d.event);
+  if ((await b.translationEligible?.(event, fields, signal)) === false) return;
   const job: Delivery = {
     channel: "automation",
     subscriptionId: TRANSLATION_RUN,

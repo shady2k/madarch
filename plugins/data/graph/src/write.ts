@@ -79,10 +79,12 @@ function topic(k: unknown, r: boolean, e: boolean) {
 function translationHint(kind: unknown, row: J, value: Rec, prior?: J) {
   if (kind !== "node") return {};
   const previous = obj(obj(prior?.fact).value);
-  const changedTextFields = row.revokedAt ? [] : Object.keys(value).filter((field) => {
-    const text = value[field];
-    return typeof text === "string" && text.trim() !== "" && text !== previous[field];
-  });
+  const changedTextFields = row.revokedAt
+    ? []
+    : Object.keys(value).filter((field) => {
+        const text = value[field];
+        return typeof text === "string" && text.trim() !== "" && text !== previous[field];
+      });
   return { translationChanged: changedTextFields.length > 0, changedTextFields };
 }
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
