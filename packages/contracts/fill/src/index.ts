@@ -100,6 +100,7 @@ export type FillBatch = {
   readonly commitSha: string;
   readonly intents: readonly FillIntent[];
   readonly problems?: readonly FillProblem[];
+  readonly handoff?: string;
 };
 export interface FillProducerInput {
   readonly source: FillSource;
@@ -113,8 +114,45 @@ export type FillAgentCitation = { readonly id: string; readonly lineStart: numbe
 export type FillAgentFact = Omit<FillEntityIntent, keyof Ev> | Omit<FillRelationIntent, keyof Ev>;
 export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
 export type FillAgentTask = { readonly instructions: string; readonly initialMessage: string };
+export type FillHandoffReason =
+  | "context_warn_70"
+  | "context_limit_80"
+  | "timeout"
+  | "max_turns"
+  | "token_budget_exceeded"
+  | "partial"
+  | "continue";
+export type FillFrontierHandoff = {
+  readonly runId: string;
+  readonly producerId: string;
+  readonly sessionNumber: number;
+  readonly completedKinds: readonly string[];
+  readonly remainingKinds: readonly string[];
+  readonly frontierKinds: readonly string[];
+  readonly reason: FillHandoffReason;
+  readonly notes: string;
+  readonly commitSha: string;
+  readonly updatedAt: string;
+  readonly contextRatio?: number;
+  readonly totalTokens?: number | null;
+  readonly turnsUsed?: number;
+};
+export interface FillHandoffStore {
+  save(scope: FillScope, handoff: FillFrontierHandoff, signal: AbortSignal): Promise<void>;
+  load(
+    scope: FillScope,
+    runId: string,
+    producerId: string,
+    signal: AbortSignal,
+  ): Promise<FillFrontierHandoff | undefined>;
+}
 export type FillAgentParseResult =
-  | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
+  | {
+      readonly ok: true;
+      readonly status: "continue" | "complete" | "partial";
+      readonly proposals: readonly unknown[];
+      readonly handoff?: string;
+    }
   | { readonly ok: false; readonly error: string };
 export type FillAgentSessionInput = {
   readonly schemas: readonly (readonly [string, string, unknown])[];
@@ -124,6 +162,8 @@ export type FillAgentSessionInput = {
   readonly now: () => string;
   readonly readTool: (name: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
   readonly signal: AbortSignal;
+  readonly frontier?: readonly string[];
+  readonly handoff?: FillFrontierHandoff;
 };
 export type FillAgentSession = {
   readonly task: FillAgentTask;

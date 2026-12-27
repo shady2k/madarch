@@ -46,13 +46,20 @@ function schemasFor(s: RunState, kinds: ReadonlySet<string>, inv: Operations["in
       .map(async ([k, pf]) => [k, pf, await inv(`${pf}.schema`, {}, s.signal)] as const),
   );
 }
+export type AgentSessionOpts = {
+  readonly sessionId?: string | undefined;
+  readonly frontier?: readonly string[] | undefined;
+  readonly handoff?: F.FillFrontierHandoff | undefined;
+  readonly onUsage?: RunState["usage"] | undefined;
+};
 export async function runAgentSession(
   rt: AgentRt,
   s: RunState,
   i: F.FillRunInput,
   create: (input: F.FillAgentSessionInput) => Promise<F.FillAgentSession>,
-  sessionId?: string,
+  sessionOrOpts?: string | AgentSessionOpts,
 ): Promise<F.FillBatch> {
+  const opts: AgentSessionOpts = typeof sessionOrOpts === "string" ? { sessionId: sessionOrOpts } : (sessionOrOpts ?? {});
   const { rp, inv } = requireScoped(s);
   if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
   const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
@@ -69,20 +76,26 @@ export async function runAgentSession(
     now: rt.now,
     readTool,
     signal: s.signal,
+    ...(opts.frontier?.length ? { frontier: opts.frontier } : {}),
+    ...(opts.handoff ? { handoff: opts.handoff } : {}),
   });
   const open = {
     runId: rp.runId,
-    ...(sessionId ? { sessionId } : {}),
+    ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
     automationId: rp.automationId,
     goal: sess.task.instructions,
-    context: { initialMessage: sess.task.initialMessage },
+    context: {
+      initialMessage: sess.task.initialMessage,
+      ...(opts.frontier?.length ? { frontier: opts.frontier } : {}),
+      ...(opts.handoff ? { handoff: opts.handoff } : {}),
+    },
     tools,
     principal: rp,
     executeTool: (c: { tool: string; args: Readonly<Record<string, unknown>> }, sg: AbortSignal) =>
       readTool(c.tool, c.args, sg),
     ...(i.budget ? { budget: i.budget } : {}),
   };
-  return finish(await rt.ai.open(open, s.signal), sess, s.signal, s.usage);
+  return finish(await rt.ai.open(open, s.signal), sess, s.signal, opts.onUsage ?? s.usage);
 }
 async function finish(
   ai: Awaited<ReturnType<Ai["open"]>>,

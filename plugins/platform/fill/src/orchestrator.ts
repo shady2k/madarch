@@ -6,6 +6,16 @@ import type { SourceSnapshot } from "@madarch/contract-source";
 import * as FP from "@madarch/fill-plan";
 import { runAgentSession, type AgentRt } from "./agent.ts";
 import { executeIntents, loadSchema, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
+import {
+  buildHandoffNotes,
+  collectAiWave,
+  DEFAULT_CONTINUOUS_MAX_TURNS,
+  DEFAULT_CONTINUOUS_TIMEOUT_MS,
+  evaluateSessionRotation,
+  loadFrontierHandoff,
+  saveFrontierHandoff,
+  type HandoffCtx,
+} from "./handoff.ts";
 import { discoverKinds } from "./plan.ts";
 type ResolveSrc = (
   source: F.FillSource,
@@ -23,6 +33,7 @@ type FillRt = AgentRt & {
   lifecycle: AbortSignal;
   producerEnabled?: ((workspaceId: string, producerId: string) => boolean) | undefined;
   resolveSource?: ResolveSrc | undefined;
+  handoffStore?: F.FillHandoffStore | undefined;
 };
 // Default bounded parallelism when runtime does not specify maxConcurrency.
 const DEFAULT_MAX_CONCURRENCY = 4;
@@ -623,11 +634,9 @@ async function executeRun(
 
   // Bounded-concurrency DAG scheduler
   const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
-  const runNode = async (id: string) => {
+  const handoffCtx: HandoffCtx = { store: rt.handoffStore, cache: new Map() };
+  const finishNodeState = (id: string, p: FP.AnyProducer, res: FP.ExecResult) => {
     const n = nodeMap.get(id)!;
-    setNode(id, { status: "running" });
-    emitter.log("info", n.pluginId, `Started ${n.title}`, id);
-    const res = await launchNode(n);
     const ok = isNodeOk(res, n.kind);
     const status: F.FillPlanNodeStatus = res.outcome === "rolled_back" ? "skipped" : ok ? "done" : "failed";
     const counters = Object.freeze({
@@ -643,7 +652,255 @@ async function executeRun(
       ...(res.outcome === "rolled_back" ? { skipReason: "cancelled" } : {}),
       summary: res.report.error ?? `${res.report.nodes} nodes, ${res.report.edges} edges`,
     });
-    emitter.log(status === "failed" ? "error" : "info", n.pluginId, `Finished ${n.title}: ${status}`, id);
+    emitter.log(status === "failed" ? "error" : "info", p.id, `Finished ${n.title}: ${status}`, id);
+    return status;
+  };
+  const runAiWave = async (producerId: string, initialWave: F.FillPlanNode[]) => {
+    const p = producerById.get(producerId)!;
+    const timeoutMs = input.budget?.timeoutMs ?? DEFAULT_CONTINUOUS_TIMEOUT_MS;
+    const maxTurnsLimit = input.budget?.maxTurns ?? DEFAULT_CONTINUOUS_MAX_TURNS;
+    const waveStartedAt = Date.now();
+    let remaining = [...initialWave];
+    const completedKinds: string[] = [];
+    let sessionNumber = 0;
+    let totalTurns = 0;
+    const sharedRefToId = new Map<string, string>();
+    const waveSig = pSig(s.signal, timeoutMs);
+
+    while (remaining.length > 0 && !waveSig.aborted && !emitter.failed()) {
+      sessionNumber += 1;
+      const priorHandoff = await loadFrontierHandoff(handoffCtx, s, input.scope, runId, producerId);
+      const frontierKinds = remaining.map((n) => n.kind);
+      const hasWildcard = frontierKinds.includes("*");
+      const effKinds = hasWildcard ? expandedKinds : frontierKinds;
+      const sessionId = `${runId}:${producerId}:s${String(sessionNumber)}`;
+      const availableSlots = Math.max(1, maxConcurrency - inFlight.size);
+      const otherReadyProducers = new Set<string>();
+      for (const node of nodeMap.values()) {
+        const isReady =
+          node.status === "pending" ||
+          (node.status === "waiting" && node.dependsOn.every((d) => nodeMap.get(d)?.status === "done"));
+        if (node.requiresAi && node.pluginId !== producerId && isReady) {
+          otherReadyProducers.add(node.pluginId);
+        }
+      }
+      const shareDiv = Math.max(1, Math.min(availableSlots, 1 + otherReadyProducers.size));
+      const rawAvailTokens =
+        maxTokens !== undefined ? maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens : undefined;
+      if (rawAvailTokens !== undefined && rawAvailTokens <= 0) {
+        const msg = "AI token budget exhausted";
+        for (const n of remaining) {
+          const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, false);
+          FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+          finishNodeState(n.id, p, res);
+        }
+        break;
+      }
+      const availTokens =
+        rawAvailTokens !== undefined ? Math.max(1, Math.floor(rawAvailTokens / shareDiv)) : undefined;
+      const rawAvailTurns =
+        maxTurns !== undefined ? maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns : undefined;
+      if (rawAvailTurns !== undefined && rawAvailTurns <= 0) {
+        const msg = "AI turn budget exhausted";
+        for (const n of remaining) {
+          const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, false);
+          FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+          finishNodeState(n.id, p, res);
+        }
+        break;
+      }
+      const availTurns =
+        rawAvailTurns !== undefined ? Math.max(1, Math.floor(rawAvailTurns / shareDiv)) : undefined;
+      const sessionBudget: F.FillBudget = {
+        ...(resolvedInput.budget ?? {}),
+        ...(availTokens !== undefined ? { maxTokens: availTokens } : {}),
+        ...(availTurns !== undefined ? { maxTurns: availTurns } : {}),
+      };
+      if (availTokens !== undefined) budgetPool.reservedTokens += availTokens;
+      if (availTurns !== undefined) budgetPool.reservedTurns += availTurns;
+
+      const baseInput = { ...resolvedInput, budget: sessionBudget };
+      const stepInput = acc.sha ? { ...baseInput, source: { ...baseInput.source, commitSha: acc.sha } } : baseInput;
+      const agentInput = withKinds(stepInput, effKinds, sessionId);
+      for (const n of remaining) {
+        setNode(n.id, { status: "running" });
+        emitter.log("info", p.id, `Started ${n.title} (session ${String(sessionNumber)})`, n.id);
+      }
+
+      let sessionTokens: number | null = null;
+      const captureSessionUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
+        usage = FP.addUsage(usage, snapshot);
+        if (snapshot.totalTokens != null) sessionTokens = (sessionTokens ?? 0) + snapshot.totalTokens;
+      };
+      const st: RunState = { ...s, signal: waveSig, refToId: sharedRefToId, usage: captureSessionUsage };
+      const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
+
+      let batch: F.FillBatch | undefined;
+      let runErr: unknown;
+      try {
+        batch = await p.run(agentInput, {
+          signal: waveSig,
+          now: rt.now,
+          availableKinds,
+          ...(snap ? { snapshot: snap } : {}),
+          runAgentSession: (create) =>
+            runAgentSession(rt, st, agentInput, create, {
+              sessionId,
+              frontier: effKinds ?? frontierKinds,
+              ...(priorHandoff ? { handoff: priorHandoff } : {}),
+              onUsage: captureSessionUsage,
+            }),
+        });
+      } catch (err) {
+        runErr = err;
+      } finally {
+        if (availTokens !== undefined) budgetPool.reservedTokens -= availTokens;
+        if (availTurns !== undefined) budgetPool.reservedTurns -= availTurns;
+        if (maxTokens !== undefined && availTokens !== undefined) {
+          budgetPool.spentTokens += Math.max(0, sessionTokens ?? availTokens);
+        }
+        totalTurns += 1;
+        if (maxTurns !== undefined) budgetPool.spentTurns += 1;
+      }
+
+      if (runErr !== undefined || !batch) {
+        const msg = errMsg(runErr);
+        const aborted = isAbortedErr(runErr, waveSig);
+        for (const n of remaining) {
+          const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, aborted);
+          FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+          finishNodeState(n.id, p, res);
+        }
+        break;
+      }
+
+      const tokenBudgetExceeded = Boolean(
+        batch.problems?.some((pr) => /token budget/i.test(pr.message)),
+      );
+      const isPartial = Boolean(
+        batch.problems?.some((pr) => /unresolved gaps|partial/i.test(pr.message)),
+      );
+      const coveredKinds = new Set<string>();
+      for (const intent of batch.intents) {
+        if (intent.intent === "entity") coveredKinds.add(intent.entityKind);
+        else {
+          coveredKinds.add(intent.fromKind);
+          coveredKinds.add(intent.toKind);
+        }
+      }
+
+      const splitMode = Boolean(batch.handoff) || (isPartial && remaining.length > 1);
+      const nextRemaining: F.FillPlanNode[] = [];
+      let anyClosedInSession = false;
+      for (const n of remaining) {
+        const kindList = n.kind !== "*" ? [n.kind] : expandedKinds;
+        const hasKindData = n.kind === "*" || coveredKinds.has(n.kind);
+        if (splitMode && !hasKindData && remaining.length > 1) {
+          nextRemaining.push(n);
+          continue;
+        }
+        const split = splitBatchForKinds(batch, kindList, plannedKinds);
+        if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
+        const res = await writeLock(() => execBatch(st, runId, `${runId}:${n.id}`, p, split.batch));
+        FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+        const status = finishNodeState(n.id, p, res);
+        if (status === "done") completedKinds.push(n.kind);
+        anyClosedInSession = true;
+      }
+
+      const elapsedMs = Date.now() - waveStartedAt;
+      const decision = evaluateSessionRotation({
+        totalTokens: sessionTokens,
+        maxTokens: availTokens,
+        elapsedMs,
+        timeoutMs,
+        turnsUsed: totalTurns,
+        maxTurns: maxTurnsLimit,
+        tokenBudgetExceeded,
+        hasHandoffNote: Boolean(batch.handoff),
+        isPartial,
+        hasRemaining: nextRemaining.length > 0,
+      });
+
+      const canContinueBudget =
+        (maxTokens === undefined || maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens > 0) &&
+        (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0);
+
+      if (decision.rotate && decision.stopReason && anyClosedInSession && canContinueBudget && !waveSig.aborted) {
+        const remainingKinds = nextRemaining.map((n) => n.kind);
+        const handoff: F.FillFrontierHandoff = Object.freeze({
+          runId,
+          producerId,
+          sessionNumber,
+          completedKinds: Object.freeze([...completedKinds]),
+          remainingKinds: Object.freeze(remainingKinds),
+          frontierKinds: Object.freeze(remainingKinds),
+          reason: decision.stopReason,
+          notes: buildHandoffNotes({
+            reason: decision.stopReason,
+            completedKinds,
+            remainingKinds,
+            modelNote: batch.handoff,
+            contextRatio: decision.contextRatio,
+          }),
+          commitSha: batch.commitSha || acc.sha,
+          updatedAt: rt.now(),
+          ...(decision.contextRatio !== undefined ? { contextRatio: decision.contextRatio } : {}),
+          totalTokens: sessionTokens,
+          turnsUsed: totalTurns,
+        });
+        await saveFrontierHandoff(handoffCtx, s, input.scope, handoff);
+        emitter.log(
+          "info",
+          p.id,
+          `Session ${String(sessionNumber)} rotated (${decision.stopReason}); saved handoff to graph for ${String(remainingKinds.length)} remaining kinds`,
+        );
+        remaining = nextRemaining;
+        continue;
+      }
+
+      // If nodes remain without rotation (e.g. budget exhausted or single-shot partial), finalize them.
+      if (nextRemaining.length > 0) {
+        const remainingKinds = nextRemaining.map((n) => n.kind);
+        const reason: F.FillHandoffReason = decision.stopReason ?? (tokenBudgetExceeded ? "token_budget_exceeded" : "partial");
+        const handoff: F.FillFrontierHandoff = Object.freeze({
+          runId,
+          producerId,
+          sessionNumber,
+          completedKinds: Object.freeze([...completedKinds]),
+          remainingKinds: Object.freeze(remainingKinds),
+          frontierKinds: Object.freeze(remainingKinds),
+          reason,
+          notes: buildHandoffNotes({
+            reason,
+            completedKinds,
+            remainingKinds,
+            modelNote: batch.handoff,
+            contextRatio: decision.contextRatio,
+          }),
+          commitSha: batch.commitSha || acc.sha,
+          updatedAt: rt.now(),
+          ...(decision.contextRatio !== undefined ? { contextRatio: decision.contextRatio } : {}),
+          totalTokens: sessionTokens,
+          turnsUsed: totalTurns,
+        });
+        await saveFrontierHandoff(handoffCtx, s, input.scope, handoff);
+        for (const n of nextRemaining) {
+          const split = splitBatchForKinds(batch, n.kind !== "*" ? [n.kind] : expandedKinds, plannedKinds);
+          const res = await writeLock(() => execBatch(st, runId, `${runId}:${n.id}`, p, split.batch));
+          FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+          finishNodeState(n.id, p, res);
+        }
+      }
+      break;
+    }
+  };
+  const runNode = async (id: string) => {
+    const n = nodeMap.get(id)!;
+    setNode(id, { status: "running" });
+    emitter.log("info", n.pluginId, `Started ${n.title}`, id);
+    const res = await launchNode(n);
+    finishNodeState(id, producerById.get(n.pluginId)!, res);
   };
 
   while (true) {
@@ -701,6 +958,17 @@ async function executeRun(
         progressed = true;
       }
       if (nodeMap.get(n.id)!.status === "pending" && inFlight.size < maxConcurrency) {
+        if (n.requiresAi) {
+          const wave = collectAiWave(nodeMap, n.pluginId, done);
+          const waveNodes = wave.length > 0 ? wave : [n];
+          for (const wn of waveNodes) {
+            if (wn.status === "waiting") setNode(wn.id, { status: "pending" });
+          }
+          const p = runAiWave(n.pluginId, waveNodes).finally(() => inFlight.delete(p));
+          inFlight.add(p);
+          progressed = true;
+          continue;
+        }
         const p = runNode(n.id).finally(() => inFlight.delete(p));
         inFlight.add(p);
         progressed = true;

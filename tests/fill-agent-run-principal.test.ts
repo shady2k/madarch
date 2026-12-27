@@ -181,17 +181,17 @@ void test("ALX-5452: agent session receives single effective kinds set with tran
     ctx,
   )) as { value: { status: string; problems: unknown[] } };
   assert.equal(out.value.status, "completed", JSON.stringify(out.value.problems));
-  assert.equal(captured.length, 3);
+  assert.equal(captured.length, 1);
   assert.deepEqual(
     captured.flatMap((c) => c.inputKinds),
     ["code.repository", "code.file", "code.symbol"],
   );
   assert.deepEqual(
-    captured.flatMap((c) => c.allowed),
-    ["code.repository", "code.file", "code.symbol"],
+    captured.flatMap((c) => c.allowed).sort(),
+    ["code.file", "code.repository", "code.symbol"],
   );
   assert.deepEqual(
-    captured.flatMap((c) => c.schemas),
-    ["code.repository", "code.file", "code.symbol"],
+    captured.flatMap((c) => c.schemas).sort(),
+    ["code.file", "code.repository", "code.symbol"],
   );
 });

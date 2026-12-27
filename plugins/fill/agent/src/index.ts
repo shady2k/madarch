@@ -37,12 +37,14 @@ async function handleText(
   problems: FillProblem[],
   text: string,
   signal: AbortSignal,
+  onHandoff?: (note: string) => void,
 ): Promise<string | undefined> {
   const parsed = parseResponse(text);
   if (!parsed.ok) {
     problems.push({ producerId: PRODUCER_ID, message: `Invalid agent response: ${parsed.error}` });
     return undefined;
   }
+  if (parsed.handoff) onHandoff?.(parsed.handoff);
   const over =
     parsed.proposals.length > MAX_PROPOSALS_PER_TURN || intents.length + parsed.proposals.length > MAX_PROPOSALS_TOTAL;
   if (over) {
@@ -63,12 +65,19 @@ async function handleText(
 
 async function createSession(s: SessionIn) {
   const observed = await s.readTool("graph.schema", {}, s.signal);
-  const task = buildAgentTask(buildInventory(observed, s.schemas), s.contentLanguage);
+  const task = buildAgentTask(buildInventory(observed, s.schemas), s.contentLanguage, {
+    ...(s.frontier ? { frontier: s.frontier } : {}),
+    ...(s.handoff ? { handoff: s.handoff } : {}),
+  });
   const [intents, problems] = [[] as FillIntent[], [] as FillProblem[]];
+  let handoff: string | undefined;
   return {
     task,
     handlers: {
-      onText: (text: string, signal: AbortSignal) => handleText(s, intents, problems, text, signal),
+      onText: (text: string, signal: AbortSignal) =>
+        handleText(s, intents, problems, text, signal, (note) => {
+          handoff = note;
+        }),
       onStop: (message: string) => {
         problems.push({ producerId: PRODUCER_ID, message });
       },
@@ -78,6 +87,7 @@ async function createSession(s: SessionIn) {
       commitSha: s.input.source.commitSha ?? intents[0]?.evidence.commitSha ?? "",
       intents,
       problems,
+      ...(handoff ? { handoff } : {}),
     }),
   };
 }
