@@ -70,6 +70,8 @@ interface GraphEventEntry {
   readonly actor?: string;
   readonly audit?: Audit;
   readonly summary?: string;
+  /** Internal dispatch hint; not included in the event payload. */
+  readonly translationChanged?: boolean;
   readonly payload: unknown;
   readonly occurredAt: string;
 }
