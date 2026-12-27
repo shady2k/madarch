@@ -358,7 +358,7 @@ function canManageRelations(context: UiComponentContext, prefix: string): boolea
 }
 
 const cardSources = (model: UiObjectModel) => fragmentSources(model.fragmentStatements ?? []);
-const hasRelationContent = (count: number, editor: ObjectEditActions | undefined, sources: readonly string[]) =>
+const hasRelationContent = (count: number, editor: ObjectEditActions | undefined, sources: readonly unknown[]) =>
   count > 0 || editor || sources.length > 0;
 
 export function RelationsRegion({

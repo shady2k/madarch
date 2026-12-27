@@ -1,11 +1,13 @@
 import type { ReactElement } from "react";
 import {
   record,
+  targetHref,
   type UiButtonProps,
   type UiComponentContext,
   type UiDisclosureProps,
   type UiObjectModel,
 } from "@madarch/contract-ui";
+import { readableRelationTarget } from "./relations.ts";
 import { t } from "./messages.ts";
 
 export interface FragmentAddress {
@@ -37,18 +39,41 @@ function sourceLabel(ground: unknown): string | undefined {
     : start;
 }
 
-export function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): string[] {
-  const sources = new Set<string>();
+interface FragmentSource {
+  readonly label: string;
+  readonly targetId?: string;
+}
+
+function describeSource(ground: unknown, label: string): FragmentSource {
+  const targetId = record(ground)?.toId;
+  return typeof targetId === "string" ? { label, targetId } : { label };
+}
+
+export function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): FragmentSource[] {
+  const sources = new Map<string, FragmentSource>();
   for (const row of rows) {
     if (!matches(row, address)) continue;
     const grounds = record(row)?.grounds;
     if (!Array.isArray(grounds)) continue;
     for (const ground of grounds as readonly unknown[]) {
       const label = sourceLabel(ground);
-      if (label) sources.add(label);
+      if (!label) continue;
+      const source = describeSource(ground, label);
+      sources.set(JSON.stringify(source), source);
     }
   }
-  return [...sources];
+  return [...sources.values()];
+}
+
+function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  const ref = source.targetId ? readableRelationTarget(context.operations, source.targetId) : undefined;
+  if (!ref) return <>{source.label}</>;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button variant="link" href={targetHref({ kind: "object", ref })}>
+      {source.label}
+    </Button>
+  );
 }
 
 export function FragmentEvidence({
@@ -56,7 +81,7 @@ export function FragmentEvidence({
   sources,
 }: {
   readonly context: UiComponentContext;
-  readonly sources: readonly string[];
+  readonly sources: readonly FragmentSource[];
 }): ReactElement {
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
@@ -64,7 +89,9 @@ export function FragmentEvidence({
       {sources.length ? (
         <ul>
           {sources.map((source) => (
-            <li key={source}>{source}</li>
+            <li key={JSON.stringify(source)}>
+              <SourceLink context={context} source={source} />
+            </li>
           ))}
         </ul>
       ) : (
