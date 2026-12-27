@@ -22,12 +22,13 @@ export function createOutbox(
     async stage(transaction, entries) {
       const tx = resolve(transaction);
       if (!entries.length) return;
+      const unique = [...new Map(entries.map((entry) => [entry.key, entry])).values()];
       const batches: OutboxEntry[] = [];
-      for (let offset = 0; offset < entries.length; ) {
+      for (let offset = 0; offset < unique.length; ) {
         const chunk: OutboxEntry[] = [];
         let bytes = 2;
-        while (offset < entries.length && chunk.length < 64) {
-          const candidate = entries[offset];
+        while (offset < unique.length && chunk.length < 64) {
+          const candidate = unique[offset];
           const nextBytes = bytes + Buffer.byteLength(candidate.payload) + 1;
           if (chunk.length > 0 && nextBytes > 256 * 1024) break;
           chunk.push(candidate);
