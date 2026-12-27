@@ -252,6 +252,11 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
   );
 }
 
+export function CollapsedProperties(props: PropertiesProps): ReactElement {
+  const Disclosure = props.context.component<UiDisclosureProps>("ui.disclosure");
+  return <Disclosure label={t("properties")}><PropertiesRegion {...props} /></Disclosure>;
+}
+
 interface BodyRegionProps extends Omit<RegionBaseProps, "actions"> {
   readonly listTitle?: ListTitleProps | undefined;
   readonly onFragment?: (address: FragmentAddress) => void;

@@ -16,7 +16,7 @@ import type { ObjectEditActions } from "./edit-actions.tsx";
 import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { FragmentInspector, type FragmentAddress } from "./fragment-inspector.tsx";
 import { t } from "./messages.ts";
-import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+import { BodyRegion, CollapsedProperties, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
 
 interface BoundaryProps {
@@ -85,7 +85,7 @@ export function BaseLayoutView({ context, model, binding, actions, role }: Layou
   const properties = wrap(
     "properties",
     t("properties"),
-    <PropertiesRegion context={context} model={model} binding={binding} {...extra} />,
+    <CollapsedProperties context={context} model={model} binding={binding} {...extra} />,
   );
   const relations = fragment.address ? (
     <FragmentInspector context={context} model={model} address={fragment.address} onBack={fragment.clear} />
@@ -99,7 +99,7 @@ export function BaseLayoutView({ context, model, binding, actions, role }: Layou
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
     >
-      <EntityPage header={header} document={document} properties={properties} relations={relations} />
+      <EntityPage header={header} document={document} footer={properties} relations={relations} />
     </div>
   );
 }

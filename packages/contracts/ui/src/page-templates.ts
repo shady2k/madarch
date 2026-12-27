@@ -25,6 +25,7 @@ export interface UiEntityPageProps extends UiHtmlProps {
   readonly properties?: unknown;
   readonly relations?: unknown;
   readonly aside?: unknown;
+  readonly footer?: unknown;
   readonly children?: unknown;
   readonly testId?: string;
 }

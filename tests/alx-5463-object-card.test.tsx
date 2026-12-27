@@ -474,7 +474,7 @@ function mountLargeEditor(context: UiComponentContext) {
   return { edges, host, root, render };
 }
 
-test("editor resolves only the visible page on opening, pagination and after unlink", async () => {
+test("editor resolves only visible links on opening, show more and unlink", async () => {
   if (typeof document === "undefined") GlobalRegistrator.register();
   const requests: string[] = [];
   const context = relationTestContext(requests);
@@ -483,7 +483,7 @@ test("editor resolves only the visible page on opening, pagination and after unl
     render();
     await waitForEffects();
     assert.deepEqual(new Set(requests), new Set(edges.slice(0, 20).map(({ targetId }) => targetId)));
-    const next = [...host.querySelectorAll("button")].find((node) => node.textContent === "Next page");
+    const next = [...host.querySelectorAll("button")].find((node) => node.textContent?.startsWith("Show more"));
     assert.ok(next instanceof HTMLElement);
     next.click();
     await waitForEffects();
@@ -498,9 +498,9 @@ test("editor resolves only the visible page on opening, pagination and after unl
     assert.equal(edges.length, 2752);
     assert.deepEqual(
       requests.slice(40),
-      edges.slice(20, 40).map(({ targetId }) => targetId),
+      [edges[39]?.targetId],
     );
-    assert.equal(host.querySelectorAll("li").length, 20);
+    assert.equal(host.querySelectorAll("li").length, 40);
   } finally {
     root.unmount();
     host.remove();

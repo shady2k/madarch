@@ -57,7 +57,7 @@ export async function buildReceipt(r: Omit<OperationReceipt, "resultDigest" | "o
 }
 export { safeArgsFrom } from "./safe-args.ts";
 const A = Object.fromEntries(
-  "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update confirm=update delete=delete relation.unlink=delete"
+  "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"
     .split(" ")
     .map((x) => x.split("=") as [string, string]),
 );

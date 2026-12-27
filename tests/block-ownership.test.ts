@@ -242,31 +242,44 @@ test("block.list-by-owner rejects when statement.read is denied", async () => {
   }
 });
 
+async function seedFragmentReferences(call: <T>(name: string, input: unknown) => Promise<T>, first: string, second: string) {
+    type Created = { value: { entity: { id: string } } };
+    const term = await call<Created>("glossary-term.create", {
+      requestId: "term",
+      identifier: "GT-1",
+      name: "Checkpoint",
+      definition: "A saved version",
+      status: "active",
+    });
+    const role = await call<Created>("role.create", { requestId: "role", name: "Reviewer" });
+    const link = (fromId: string, toId: string, requestId: string) =>
+      call<{ outcome: string }>("statement.relation.link", { fromId, toId, requestId, relationType: "about" });
+    expect((await link(first, term.value.entity.id, "about-term")).outcome).toBe("committed");
+    expect((await link(second, role.value.entity.id, "about-role")).outcome).toBe("committed");
+}
+
 test("fragment references are scoped to the owner and filtered on every read", async () => {
   const { kernel, call, revoke } = await startFixture();
   try {
     const first = await linkFirstBlockStatement(call, "first", "First statement");
     const second = await linkFirstBlockStatement(call, "second", "Second statement");
-    type Created = { value: { entity: { id: string } } };
-    const term = await call<Created>("glossary-term.create", {
-      requestId: "term", identifier: "GT-1", name: "Checkpoint", definition: "A saved version", status: "active",
-    });
-    const role = await call<Created>("role.create", { requestId: "role", name: "Reviewer" });
-    const link = (fromId: string, toId: string, requestId: string) =>
-      call<{ outcome: string }>("statement.relation.link", { fromId, toId, requestId, relationType: "about" });
-    expect((await link(first.statementId, term.value.entity.id, "about-term")).outcome).toBe("committed");
-    expect((await link(second.statementId, role.value.entity.id, "about-role")).outcome).toBe("committed");
-    const list = (id: string) => call<{ statements: unknown[] }>("block.list-by-owner", {
-      owner: { entityKind: "milestone", id },
-    });
-    expect((await list(first.ownerId)).statements).toMatchObject([{
-      statement: { fragmentField: "steps", fragmentStepId: "step-1" },
-      references: [{ label: "Checkpoint", description: "A saved version", role: false }],
-    }]);
-    expect((await list(second.ownerId)).statements).toMatchObject([{
-      statement: { fragmentField: "steps", fragmentStepId: "step-1" },
-      references: [{ label: "Reviewer", role: true }],
-    }]);
+    await seedFragmentReferences(call, first.statementId, second.statementId);
+    const list = (id: string) =>
+      call<{ statements: unknown[] }>("block.list-by-owner", {
+        owner: { entityKind: "milestone", id },
+      });
+    expect((await list(first.ownerId)).statements).toMatchObject([
+      {
+        statement: { fragmentField: "steps", fragmentStepId: "step-1" },
+        references: [{ label: "Checkpoint", description: "A saved version", role: false }],
+      },
+    ]);
+    expect((await list(second.ownerId)).statements).toMatchObject([
+      {
+        statement: { fragmentField: "steps", fragmentStepId: "step-1" },
+        references: [{ label: "Reviewer", role: true }],
+      },
+    ]);
     revoke("glossary-term.read");
     expect((await list(first.ownerId)).statements).toMatchObject([{ references: [] }]);
     expect((await list(second.ownerId)).statements).toMatchObject([{ references: [{ label: "Reviewer" }] }]);
@@ -286,10 +299,14 @@ test("public confirmation stays on the reviewed version and requires write acces
     const read = () => call<{ entity: Record<string, unknown> }>("milestone.get", { id });
     const confirmed = await read();
     expect(confirmed.entity).toMatchObject({ version: 1, confirmation: { version: 1, by: "owner" } });
-    expect(Date.parse(String((confirmed.entity.confirmation as { at: string }).at))).toBeGreaterThan(0);
-    expect(await call("milestone.update", {
-      id, requestId: "edit", expectedVersion: 1, patch: { name: "Edited milestone" },
-    })).toMatchObject({ outcome: "committed" });
+    expect(Date.parse((confirmed.entity.confirmation as { at: string }).at)).toBeGreaterThan(0);
+    const updated = await call("milestone.update", {
+        id,
+        requestId: "edit",
+        expectedVersion: 1,
+        patch: { name: "Edited milestone" },
+      });
+    expect(updated).toMatchObject({ outcome: "committed" });
     expect(await confirm("stale")).toMatchObject({ outcome: "rolled_back", conflict: "version" });
     expect((await read()).entity.confirmation).toBeUndefined();
     revoke("milestone.write");

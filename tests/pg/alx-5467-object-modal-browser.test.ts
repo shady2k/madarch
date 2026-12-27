@@ -33,7 +33,7 @@ async function assertModalLayout(page: CdpPage): Promise<void> {
     buttonTexts: string[];
   }>(`(() => {
     const dialog = document.querySelector("[role='dialog']");
-    const card = document.querySelector("[data-region='properties']");
+    const card = document.querySelector("[data-region='body']");
     return {
       title: dialog.textContent || "",
       width: dialog.getBoundingClientRect().width,
@@ -66,7 +66,7 @@ async function editStatement(page: CdpPage): Promise<void> {
   await clickCenter(page, buttonByText("Save changes"));
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
   await page.waitFor(`document.body.textContent.includes("Updated in modal")`);
-  assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='properties']"))`), true);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='body']"))`), true);
 }
 
 async function assertAboutTypePage(page: CdpPage): Promise<void> {
@@ -111,13 +111,13 @@ void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type p
       `${server.url}/?testLanguage=en#object/${encodeURIComponent("doc.requirement")}/${encodeURIComponent(entity.id)}`,
     );
     await login(page);
-    await page.waitFor(`Boolean(document.querySelector("[data-region='properties']"))`);
+    await page.waitFor(`Boolean(document.querySelector("[data-region='body']"))`);
     await page.waitFor(`document.body.textContent.includes("Original statement")`);
     await openEditor(page);
     await assertModalLayout(page);
     await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label='Close']")`);
     await page.waitFor(`!document.querySelector("[role='dialog']")`);
-    assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='properties']"))`), true);
+    assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='body']"))`), true);
     await editStatement(page);
     await assertAboutTypePage(page);
   } finally {

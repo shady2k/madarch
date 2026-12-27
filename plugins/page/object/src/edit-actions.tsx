@@ -119,11 +119,8 @@ function AboutTypeAction({
 
 export function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
   const href = returnHref(context);
-  if (context.hasReactComponent?.("ui.action-binding") === true) {
-    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
-    return <ActionBinding href={href} variant="link" size="sm" label={t("back-to-list")} />;
-  }
-  return <a href={href}>{t("back-to-list")}</a>;
+  const Breadcrumb = context.component("ui.breadcrumb");
+  return <Breadcrumb items={[{ label: t("back-to-list"), href }]} />;
 }
 
 export function TitleActions({

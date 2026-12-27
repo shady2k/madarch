@@ -80,26 +80,40 @@ async function fetchReferences(
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, FragmentReference>> {
   const result = new Map<string, FragmentReference>();
+  if (!context.invoke) return result;
+  const kinds = new Map(reads.map((op) => [op.entityType, op.entityKind]));
   for (const node of nodes.values()) {
-    const collection = reads.find((op) => op.entityType === node.entityType && op.collection?.detail);
-    const kind = collection?.entityKind;
-    const binding = kind && resolveEntityDescriptors(reads, kind);
-    if (!kind || !binding || !context.invoke) continue;
-    const detail = binding.detail;
-    const raw = await context.invoke(detail.operation, { [detail.inputField]: node.id }, signal);
-    const entity = unwrapDetailEntity(raw, detail);
-    if (entity?.[detail.idField] !== node.id) continue;
-    const label = entity[detail.titleField ?? "title"];
-    if (typeof label !== "string" || !label.trim()) continue;
-    const description = collection.collection?.summaryField && entity[collection.collection.summaryField];
-    result.set(node.id, {
-      ref: { entityKind: kind, id: node.id },
-      label,
-      role: kind === "org.role",
-      ...(typeof description === "string" && description.trim() ? { description } : {}),
-    });
+    const kind = kinds.get(node.entityType);
+    if (!kind) continue;
+    const reference = await readReference(node.id, kind, reads, context.invoke, signal);
+    if (reference) result.set(node.id, reference);
   }
   return result;
+}
+
+async function readReference(
+  id: string,
+  kind: string,
+  reads: readonly OperationDescriptor[],
+  invoke: NonNullable<OperationContext["invoke"]>,
+  signal: AbortSignal,
+) {
+  const detail = resolveEntityDescriptors(reads, kind)?.detail;
+  if (!detail) return undefined;
+  const raw = await invoke(detail.operation, { [detail.inputField]: id }, signal);
+  const entity = unwrapDetailEntity(raw, detail);
+  if (entity?.[detail.idField] !== id) return undefined;
+  return referenceView(kind, id, entity[detail.titleField ?? "title"], entity["summary"]);
+}
+
+function referenceView(entityKind: string, id: string, label: unknown, description: unknown): FragmentReference | undefined {
+  if (typeof label !== "string" || !label.trim()) return undefined;
+  return {
+    ref: { entityKind, id },
+    label,
+    role: entityKind === "org.role",
+    ...(typeof description === "string" && description.trim() ? { description } : {}),
+  };
 }
 
 async function fetchAuthorizedStatements(
@@ -165,7 +179,8 @@ function formatBlocks(
 ) {
   const items: BlockBodyItem[] = [];
   const blocks: ReturnType<typeof blockSummary>[] = [];
-  const statements: { blockId: string; statement: Data; grounds: readonly Data[]; references: FragmentReference[] }[] = [];
+  const statements: { blockId: string; statement: Data; grounds: readonly Data[]; references: FragmentReference[] }[] =
+    [];
   for (let i = 0; i < ordered.length; i += 1) {
     const block = ordered[i];
     if (!block) continue;

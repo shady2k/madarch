@@ -53,6 +53,7 @@ export default function EntityPagePlugin({ context, props }: UiReactComponentPro
           </div>
         ) : null}
       </div>
+      {raw.footer !== undefined ? <div data-slot="footer">{raw.footer as ReactNode}</div> : null}
     </article>
   );
 }

@@ -147,29 +147,37 @@ export function FragmentEvidence({
   );
 }
 
+function parseReference(raw: unknown) {
+  const link = record(raw);
+  const ref = record(link?.ref);
+  if (typeof ref?.entityKind !== "string" || typeof ref.id !== "string" || typeof link?.label !== "string") return;
+  return {
+    href: targetHref({ kind: "object", ref: { entityKind: ref.entityKind, id: ref.id } }),
+    label: link.label,
+    description: typeof link.description === "string" ? link.description : undefined,
+    role: link.role === true,
+  };
+}
+
 function fragmentReferences(rows: readonly unknown[], address: FragmentAddress) {
-  const links = new Map<string, { href: string; label: string; description: string | undefined; role: boolean }>();
+  const links = new Map<string, NonNullable<ReturnType<typeof parseReference>>>();
   for (const row of rows) {
     if (!matches(row, address)) continue;
     const references = record(row)?.references;
     if (!Array.isArray(references)) continue;
-    for (const reference of references as readonly unknown[]) {
-      const link = record(reference);
-      const ref = record(link?.ref);
-      if (typeof ref?.entityKind !== "string" || typeof ref.id !== "string" || typeof link?.label !== "string") continue;
-      const href = targetHref({ kind: "object", ref: { entityKind: ref.entityKind, id: ref.id } });
-      links.set(href, {
-        href,
-        label: link.label,
-        description: typeof link.description === "string" ? link.description : undefined,
-        role: link.role === true,
-      });
+    for (const raw of references as readonly unknown[]) {
+      const link = parseReference(raw);
+      if (link) links.set(link.href, link);
     }
   }
   return [...links.values()];
 }
 
-function FragmentReferences({ context, model, address }: {
+function FragmentReferences({
+  context,
+  model,
+  address,
+}: {
   context: UiComponentContext;
   model: UiObjectModel;
   address: FragmentAddress;
@@ -182,7 +190,9 @@ function FragmentReferences({ context, model, address }: {
     <ul>
       {items.map(({ href, label, description }) => (
         <li key={href}>
-          <Button variant="link" href={href}>{label}</Button>
+          <Button variant="link" href={href}>
+            {label}
+          </Button>
           {description ? <p>{description}</p> : null}
         </li>
       ))}
@@ -191,7 +201,7 @@ function FragmentReferences({ context, model, address }: {
   return (
     <Disclosure label={t("fragment-references")} defaultOpen>
       {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
-      {roles.length ? <Disclosure label={t("fragment-all-roles")}>{list(roles)}</Disclosure> : null}
+      {roles.length ? <Disclosure label={t("fragment-all-roles")} defaultOpen>{list(roles)}</Disclosure> : null}
     </Disclosure>
   );
 }

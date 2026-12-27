@@ -109,25 +109,29 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });
 }
+function permitsEntityType(types: OperationContext["principal"]["types"], prefix: string) {
+  return !types || types.includes("*") || types.includes(prefix);
+}
+function requireConfirmationAccess(c: OperationContext, prefix: string) {
+  if (!permitsEntityType(c.principal.types, prefix)) throw new Error("Forbidden");
+  if (
+    c.runPrincipal ||
+    [c.audit?.actor.kind, c.audit?.causedBy?.actor.kind].some((kind) => kind === "agent" || kind === "automation")
+  )
+    throw new Error("Forbidden");
+}
 async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
   const id = S.string(i["id"]);
   const expectedVersion = S.integer(i["expectedVersion"], 0, 1, Number.MAX_SAFE_INTEGER, "expectedVersion");
   const requestId = S.string(i["requestId"]);
-  if (c.principal.types && !c.principal.types.includes("*") && !c.principal.types.includes(s.prefix)) {
-    throw new Error("Forbidden");
-  }
-  if (c.runPrincipal || [c.audit?.actor.kind, c.audit?.causedBy?.actor.kind].some(
-    (kind) => kind === "agent" || kind === "automation",
-  )) throw new Error("Forbidden");
+  requireConfirmationAccess(c, s.prefix);
   const current = await readNode(rt, a, s, id);
   const observedVersion = observed(current);
   const condition = { id, expectedVersion, observedVersion, patch: { confirm: true } };
   // Confirmation records a review of this content version without changing its provenance.
   const confirmation = { version: expectedVersion, by: c.principal.id, at: rt.now() };
   const changes =
-    current && observedVersion === expectedVersion
-      ? [{ kind: "node", value: { ...current, confirmation } }]
-      : [];
+    current && observedVersion === expectedVersion ? [{ kind: "node", value: { ...current, confirmation } }] : [];
   return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
 }
 function endpointLabel(node: G.Node): string | undefined {
