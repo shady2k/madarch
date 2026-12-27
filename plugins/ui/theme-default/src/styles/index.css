@@ -4693,6 +4693,10 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   outline-offset: 2px;
 }
 
+.dg-zoom-box .diagram-mermaid-browser > details {
+  display: none;
+}
+
 .ui-toast-viewport {
   position: fixed;
   z-index: var(--layer-toast);

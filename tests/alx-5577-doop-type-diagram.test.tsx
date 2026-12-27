@@ -357,3 +357,27 @@ test("CatalogTypePage passes multi-engine schemaDiagrams to DiagramFrame", () =>
     "archify",
   ]);
 });
+
+test("DiagramFrame puts export and fullscreen in header and renders mobile ChoiceMenu", () => {
+  const registry = diagramRegistry();
+  registry["ui.choice-menu"] = (p) =>
+    createElement("div", { "data-testid": asStr(p.testId), "data-value": asStr(p.value) }, asStr(p.label));
+  registry["ui.dropdown-menu"] = (p) =>
+    createElement("div", { "data-testid": asStr(p.testId) }, p.trigger as ReactNode);
+  const context = makeContext(registry);
+  const html = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", engines, defaultEngine: "mermaid" },
+    }) as ReactElement,
+  );
+  const headerStart = html.indexOf('data-testid="diagram-frame-header"');
+  const zoomStart = html.indexOf("dg-zoom-box");
+  expect(headerStart).toBeGreaterThan(-1);
+  expect(zoomStart).toBeGreaterThan(headerStart);
+  const headerHtml = html.slice(headerStart, zoomStart);
+  expect(headerHtml).toContain('data-testid="diagram-engine-menu"');
+  expect(headerHtml).toContain('data-testid="diagram-engine-switch"');
+  expect(headerHtml).toContain('data-testid="diagram-export-trigger"');
+  expect(headerHtml).toContain('data-testid="diagram-fullscreen-trigger"');
+});

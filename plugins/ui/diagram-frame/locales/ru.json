@@ -15,5 +15,8 @@
   "open-code": "Открыть код",
   "switch-engine": "Переключить на {{engine}}",
   "copy-source": "Копировать код",
-  "copied": "Скопировано"
+  "copied": "Скопировано",
+  "export": "Экспорт",
+  "export-svg": "Скачать SVG",
+  "fullscreen-short": "На весь экран"
 }

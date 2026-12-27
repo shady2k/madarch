@@ -15,5 +15,8 @@
   "open-code": "Open code",
   "switch-engine": "Switch to {{engine}}",
   "copy-source": "Copy source",
-  "copied": "Copied"
+  "copied": "Copied",
+  "export": "Export",
+  "export-svg": "Download SVG",
+  "fullscreen-short": "Fullscreen"
 }

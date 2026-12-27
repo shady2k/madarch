@@ -100,7 +100,7 @@ function copyWithFallback(source: string): boolean {
   }
 }
 
-async function writeClipboardText(source: string): Promise<boolean> {
+export async function writeClipboardText(source: string): Promise<boolean> {
   const clipboard =
     typeof navigator !== "undefined" ? (navigator as { readonly clipboard?: Clipboard }).clipboard : undefined;
   if (clipboard && typeof clipboard.writeText === "function") {
@@ -112,6 +112,87 @@ async function writeClipboardText(source: string): Promise<boolean> {
     }
   }
   return copyWithFallback(source);
+}
+
+export function downloadDiagramSvg(container: HTMLElement | null, title: string): boolean {
+  const svg = container?.querySelector<SVGSVGElement>("svg");
+  if (!svg || typeof XMLSerializer === "undefined" || typeof Blob === "undefined") return false;
+  const serialized = new XMLSerializer().serializeToString(svg);
+  const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  const slug = title
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9а-яё_-]+/giu, "-")
+    .replaceAll(/^-+|-+$/g, "");
+  anchor.href = url;
+  anchor.download = `${slug || "diagram"}.svg`;
+  document.body.appendChild(anchor);
+  try {
+    anchor.click();
+    return true;
+  } finally {
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
+}
+
+function useCopyAction(source: string): { readonly copied: boolean; readonly copy: () => void } {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void writeClipboardText(source).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      window.setTimeout(() => {
+        setCopied(false);
+      }, 1500);
+    });
+  };
+  return { copied, copy };
+}
+
+interface DiagramExportButtonProps {
+  readonly context: Ui.UiComponentContext;
+  readonly title: string;
+  readonly source: string;
+  readonly canExportSvg: boolean;
+  readonly onExportSvg: () => void;
+}
+
+export function DiagramExportButton(p: DiagramExportButtonProps): ReactElement {
+  const { copied, copy } = useCopyAction(p.source);
+  const Button = p.context.component<Ui.UiButtonProps>("ui.button");
+  const label = copied ? t("copied") : t("export");
+  if (p.context.hasReactComponent?.("ui.dropdown-menu") !== true) {
+    return (
+      <Button variant="ghost" size="sm" data-testid="diagram-export-trigger" onClick={copy}>
+        {copied ? t("copied") : t("copy-source")}
+      </Button>
+    );
+  }
+  const DropdownMenu = p.context.component<Ui.UiDropdownMenuProps>("ui.dropdown-menu");
+  const items: Ui.UiDropdownMenuItem[] = [
+    ...(p.canExportSvg ? [{ id: "svg", label: t("export-svg"), icon: "file-text" }] : []),
+    { id: "copy", label: copied ? t("copied") : t("copy-source"), icon: "copy" },
+  ];
+  return (
+    <DropdownMenu
+      label={t("export")}
+      triggerLabel={label}
+      items={items}
+      testId="diagram-export-menu"
+      align="end"
+      onSelect={(id) => {
+        if (id === "svg") p.onExportSvg();
+        else copy();
+      }}
+      trigger={
+        <Button variant="ghost" size="sm" aria-label={`${t("export")} ${p.title}`} data-testid="diagram-export-trigger">
+          {label}
+        </Button>
+      }
+    />
+  );
 }
 
 function CopySourceButton({
