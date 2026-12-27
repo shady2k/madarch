@@ -452,10 +452,11 @@ export const buildPlan = (
     ...(assignments ? { assignments } : {}),
     ...(aiAvailable !== undefined ? { aiAvailable } : {}),
   });
+export const fillRefKey = (kind: string, ref: string): string => JSON.stringify([kind, ref]);
 export function splitIntents(intents: readonly F.FillIntent[]) {
   const [es, rs] = [new Map<string, F.FillEntityIntent>(), new Map<string, F.FillRelationIntent>()];
   for (const i of intents)
-    if (i.intent === "entity") es.set(i.ref, i);
+    if (i.intent === "entity") es.set(fillRefKey(i.entityKind, i.ref), i);
     else rs.set(`${i.relationType}:${i.fromRef}:${i.toRef}`, i);
   return { entities: [...es.values()], relations: [...rs.values()] };
 }

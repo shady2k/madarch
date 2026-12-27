@@ -5,8 +5,10 @@ import test from "node:test";
 import type { Ai } from "../packages/contracts/ai/src/index.ts";
 import type { FillPlanEvent, FillProducer } from "../packages/contracts/fill/src/index.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
-import { buildDagPlan, zeroCounters } from "../packages/fill-plan/src/index.ts";
+import { buildDagPlan, splitIntents, zeroCounters } from "../packages/fill-plan/src/index.ts";
 import { persistedProgress } from "../plugins/storage/automation/src/run-events.ts";
+import { executeIntents, makeTracker } from "../plugins/platform/fill/src/executor.ts";
+import { discoverKinds } from "../plugins/platform/fill/src/plan.ts";
 import { assertAiMutationAllowed, createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
 
 const ev = {
@@ -1631,7 +1633,7 @@ void test("Structural gate: single unified FillProducer contract without FillAge
   assert.equal(orchSrc.includes("runAgentFill"), false);
 });
 
-void test("Scheduler flushes ready cross-kind relations for unblocked dependent while unrelated branch X is still running", async () => {
+void test("Scheduler flushes ready cross-kind relations for unblocked dependent while alternative branch X is still running", async () => {
   const events: string[] = [];
   let releaseX!: () => void;
   const xGate = new Promise<void>((resolve) => {
@@ -1644,7 +1646,7 @@ void test("Scheduler flushes ready cross-kind relations for unblocked dependent 
   const base = mockOps({
     "kind.a": { relations: { out: ["rel.ab"] } },
     "kind.b": { relations: { in: ["rel.ab"] } },
-    "kind.c": {},
+    "kind.c": { dag: { dependencies: [{ targets: ["kind.a", "kind.x"] }] } },
     "kind.x": {},
   });
   const ops: Operations = {
@@ -1730,7 +1732,7 @@ void test("Scheduler flushes ready cross-kind relations for unblocked dependent 
     name: "Producer C",
     coverage: "full",
     produces: ["kind.c"],
-    reads: ["kind.a", "kind.b"],
+    reads: ["kind.b"],
     run: () => {
       events.push("run:prod-c");
       releaseX();
@@ -1899,4 +1901,48 @@ void test("Same-kind required relation resolves a parent committed in an earlier
     writes.map((v) => ({ ...(v as object) })),
     [{ parent: ["existing-id"] }, { parent: ["id-1"] }],
   );
+});
+
+const recordEntityWrites = (ops: Operations, writes: string[]): Operations => ({
+  ...ops,
+  invoke: (op, input, signal) => {
+    if (op.endsWith(".upsert")) writes.push(op);
+    return ops.invoke(op, input, signal);
+  },
+});
+void test("Same batch keeps parent and child with the same ref in different kinds", async () => {
+  const writes: string[] = [];
+  const base = mockOps({
+    parent: {},
+    child: { dag: { dependencies: [{ relationType: "parent", targets: ["parent"] }] } },
+  });
+  const evidence = { evidence: ev, validFrom: ev.verifiedAt };
+  const intents = [
+    {
+      intent: "entity",
+      entityKind: "child",
+      ref: "shared",
+      fields: {},
+      ...evidence,
+      requiredRelations: { parent: [{ ref: "shared", kind: "parent", where: {} }] },
+    },
+    { intent: "entity", entityKind: "parent", ref: "shared", fields: {}, ...evidence },
+  ] as const;
+  const { entities, relations } = splitIntents(intents);
+  const producer = sameBatchParentProducer;
+  await executeIntents(
+    {
+      ops: recordEntityWrites(base, writes),
+      catalog: discoverKinds(base),
+      schemas: new Map(),
+      refToId: new Map(),
+      committedByKind: new Map(),
+      signal: new AbortController().signal,
+    },
+    makeTracker(producer, "test", []),
+    "run",
+    entities,
+    relations,
+  );
+  assert.deepEqual(writes, ["parent.upsert", "child.upsert"]);
 });

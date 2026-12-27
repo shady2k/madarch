@@ -308,6 +308,28 @@ function createWriteLock() {
     return next;
   };
 }
+const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
+function exhaustedRelationError(
+  groups: readonly (readonly (F.FillPlanNode | undefined)[])[],
+  error: string | undefined,
+): string | undefined {
+  return groups.every((group) => group.every((candidate) => !candidate || done(candidate.status))) ? error : undefined;
+}
+function* alternativeKindSets(
+  groups: readonly (readonly (F.FillPlanNode | undefined)[])[],
+  kinds: ReadonlySet<string>,
+): Generator<ReadonlySet<string>> {
+  const [group, ...rest] = groups;
+  if (!group) {
+    yield kinds;
+    return;
+  }
+  for (const kind of new Set(
+    group.filter((candidate) => candidate?.status === "done").map((candidate) => candidate?.kind),
+  )) {
+    if (kind) yield* alternativeKindSets(rest, new Set([...kinds, kind]));
+  }
+}
 async function executeRun(
   rt: FillRt,
   input: F.FillRunInput,
@@ -622,7 +644,6 @@ async function executeRun(
   };
 
   // Bounded-concurrency DAG scheduler
-  const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
   const runNode = async (id: string) => {
     const n = nodeMap.get(id)!;
     setNode(id, { status: "running" });
@@ -646,6 +667,28 @@ async function executeRun(
     emitter.log(status === "failed" ? "error" : "info", n.pluginId, `Finished ${n.title}: ${status}`, id);
   };
 
+  const checkAlternativeRelations = (
+    alternatives: readonly (readonly (F.FillPlanNode | undefined)[])[],
+    depKinds: ReadonlySet<string>,
+  ) => {
+    if (!alternatives.length) return { ready: true };
+    let viable = false;
+    let flush = false;
+    let error: string | undefined;
+    let notDoneKinds: Set<string> | undefined;
+    for (const kinds of alternativeKindSets(alternatives, depKinds)) {
+      const failed = findFailedCrossRelation(kinds);
+      if (failed) {
+        error ??= failed.message;
+        continue;
+      }
+      viable = true;
+      if (!hasPendingCrossRelation(kinds)) return { ready: true };
+      notDoneKinds ??= getNotDoneKinds();
+      flush ||= hasReadyCrossRelation(kinds, notDoneKinds);
+    }
+    return { ready: false, flush, error: viable ? undefined : exhaustedRelationError(alternatives, error) };
+  };
   while (true) {
     if (emitter.failed()) {
       runAc.abort(new Error("Progress log write failed"));
@@ -702,7 +745,13 @@ async function executeRun(
         }
         continue;
       }
-      if (!alternatives.every((group) => group.some((candidate) => candidate?.status === "done"))) continue;
+      const parentRelations = checkAlternativeRelations(alternatives, depKinds);
+      if (parentRelations.flush) blockedByReadyRelation = true;
+      if (parentRelations.error) {
+        setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable", error: parentRelations.error });
+        progressed = true;
+      }
+      if (!parentRelations.ready) continue;
       if (n.status === "waiting") {
         setNode(n.id, { status: "pending" });
         progressed = true;
