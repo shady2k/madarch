@@ -17,6 +17,10 @@ const steps = [
   { id: "reply", order: 20, from: "a_b", to: "a-b", label: "Reply", href: "javascript:invalid" },
   { id: "request", order: 10, from: "a-b", to: "a_b", label: unsafeLabel, href: "/operation/read", title: "Read" },
 ];
+const renamed = [
+  ...steps.map((step) => ({ ...step, label: `Renamed ${step.label}` })),
+  { id: "plain", order: 30, label: "Open the saved scenario" },
+];
 type Write = { value: { entity: { id: string; participants?: string; steps?: string } } };
 
 void test("use-case writes accept scenarios without steps and preserve validated diagram IDs across renames", async () => {
@@ -43,7 +47,6 @@ void test("use-case writes accept scenarios without steps and preserve validated
       await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
       const fresh = await invoke<Write>("use-case.create", data);
       const { id } = fresh.value.entity;
-      const renamed = steps.map((step) => ({ ...step, label: `Renamed ${step.label}` }));
       await invoke("use-case.update", { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
       const result = await invoke<Write["value"]>("use-case.get", { id });
       assert.equal(result.entity.steps, JSON.stringify(renamed));
