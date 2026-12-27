@@ -588,6 +588,58 @@ test("collection-view renders centered empty state with custom action", () => {
   assert.equal(emptyEl.querySelector('[data-testid="empty-create"]')?.textContent, "+ Создать запись");
 });
 
+function renderWithCreateActions(props: Partial<UiCollectionViewProps>): HTMLElement {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const base: UiCollectionViewProps = {
+    ...BASE_PROPS,
+    allowed: ALL_ALLOWED,
+    hideViewDescription: true,
+    viewActions: (
+      <button type="button" data-testid="toolbar-create">
+        Создать
+      </button>
+    ),
+    onIntent: () => {},
+    ...props,
+  };
+  act(() => {
+    root.render(<CollectionViewComponent context={makeContext()} props={base} />);
+  });
+  return host;
+}
+
+test("collection-view keeps a single create action when empty and preserves toolbar create when filled or filtered", () => {
+  const emptyCreate = (
+    <button type="button" data-testid="empty-create">
+      Создать запись
+    </button>
+  );
+  const emptyHost = renderWithCreateActions({
+    data: { ...BASE_PROPS.data, rows: [], total: 0 },
+    empty: { title: "Записей пока нет", testId: "list-empty", action: emptyCreate },
+  });
+  assert.equal(emptyHost.querySelector('[data-testid="toolbar-create"]'), null);
+  assert.ok(emptyHost.querySelector('[data-testid="empty-create"]'));
+  assert.equal(emptyHost.querySelector('[data-testid="view-selector"]'), null);
+
+  const filledHost = renderWithCreateActions({
+    data: BASE_PROPS.data,
+    empty: { title: "Записей пока нет", testId: "list-empty", action: emptyCreate },
+  });
+  assert.ok(filledHost.querySelector('[data-testid="toolbar-create"]'));
+  assert.equal(filledHost.querySelector('[data-testid="empty-create"]'), null);
+
+  const filteredHost = renderWithCreateActions({
+    data: { ...BASE_PROPS.data, rows: [], total: 0 },
+    empty: { title: "Ничего не найдено", testId: "list-empty", reset: () => {} },
+  });
+  assert.ok(filteredHost.querySelector('[data-testid="toolbar-create"]'));
+  assert.equal(filteredHost.querySelector('[data-testid="empty-create"]'), null);
+});
+
 function localizedBoardContext(): UiComponentContext {
   const op = {
     name: "task.list",
