@@ -52,6 +52,10 @@ export const schema = {
       delivers: [["feature"], ["goal"]],
       inMilestone: [["feature"], ["milestone"]],
       forPersona: [["use-case", "feature"], ["persona"]],
+      implements: [
+        ["task", "feature"],
+        ["feature", "requirement", "use-case"],
+      ],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

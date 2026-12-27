@@ -20,6 +20,12 @@ const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
   !s.keyEdge || !o
     ? undefined
     : edgeId(s.keyEdge.relationType, ...(s.keyEdge.side === "from" ? ([id, o] as const) : ([o, id] as const)));
+const legacyKeyEids = async (s: S.EntitySchema, id: string, o?: string) => {
+  const edge = s.keyEdge;
+  if (!edge?.legacyRelationTypes?.length || !o) return [];
+  const pair = edge.side === "from" ? ([id, o] as const) : ([o, id] as const);
+  return Promise.all(edge.legacyRelationTypes.map((rel) => edgeId(rel, ...pair)));
+};
 function parseRequired(s: S.EntitySchema, raw: unknown) {
   if (s.relations.required) return S.record(raw ?? {});
   if (raw !== undefined) throw new Error("Unexpected requiredRelations");
@@ -35,7 +41,17 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const keys = s.key.map((k) => fields[k]);
   const id = await keyId(s, keys, ro);
   const legacyId = s.legacyUnscopedId ? await entityId(s.prefix, [...keys, null]) : undefined;
-  return { legacyId, ro, ownerEvidence, required, fields, prov, id, keyEdgeId: await keyEid(s, id, ro) };
+  return {
+    legacyId,
+    ro,
+    ownerEvidence,
+    required,
+    fields,
+    prov,
+    id,
+    keyEdgeId: await keyEid(s, id, ro),
+    legacyKeyEdgeIds: await legacyKeyEids(s, id, ro),
+  };
 }
 type PW = Awaited<ReturnType<typeof parseWrite>>;
 function ownerLink(s: S.EntitySchema, p: PW, owner: string | undefined, meta: Meta) {
@@ -71,11 +87,12 @@ const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Me
   createdBy: cur ? (cur["createdBy"] ?? null) : meta.updatedBy,
   version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
 });
-const idsOf = ({ id, ro, keyEdgeId, legacyId }: PW) => [
+const idsOf = ({ id, ro, keyEdgeId, legacyKeyEdgeIds, legacyId }: PW) => [
   `node:${id}`,
   ...(legacyId ? [`node:${legacyId}`] : []),
   ...(ro ? [`node:${ro}`] : []),
   ...(keyEdgeId ? [`edge:${keyEdgeId}`] : []),
+  ...legacyKeyEdgeIds.map((eid) => `edge:${eid}`),
 ];
 const det = (c: Node | undefined, v: unknown) => (c?.["fillMode"] === "deterministic" && v === "agent" ? c : undefined);
 const sameNode = (s: S.EntitySchema, p: PW, cur: Node | undefined, cand: RecordData): cur is Node =>
@@ -91,6 +108,18 @@ const allowsUnchanged = (s: S.EntitySchema, upsert: boolean) => upsert || s.idem
 const writeIds = (p: PW, plan?: Awaited<ReturnType<typeof planRequired>>) => [...idsOf(p), ...(plan?.ids ?? [])];
 const relationPlan = (rt: Runtime, a: Access, s: S.EntitySchema, p: PW, id = p.id) =>
   p.required && planRequired(rt, a, s, p.required, id, p.ro);
+function deactivateLegacyEdges(p: PW, snap: Snapshot, meta: Meta) {
+  return p.legacyKeyEdgeIds.flatMap((eid) => {
+    const prev = snap.edges.get(eid);
+    if (!prev?.active) return [];
+    return [
+      {
+        kind: "edge" as const,
+        value: { ...prev, ...meta, active: false, version: Number(prev["version"] ?? 0) + 1 },
+      },
+    ];
+  });
+}
 function prepare(
   s: S.EntitySchema,
   p: PW,
@@ -104,14 +133,15 @@ function prepare(
   const owner = checkedOwner(s, p, snap, cur);
   const kept = retained(upsert, cur, p.prov["fillMode"]);
   const required = requiredChanges(plan, snap, id, owner, meta, p.prov);
+  const legacyDeactivations = owner ? deactivateLegacyEdges(p, snap, meta) : [];
   if (kept) return { changes: [], item: { id, changed: false }, value: { entity: kept, unchanged: true } };
   const [links, cand] = [ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
   const ok = sameEdge(allowsUnchanged(s, upsert), snap, links[0], p.prov);
-  if (ok && !required.length && sameNode(s, p, cur, cand))
+  if (ok && !required.length && !legacyDeactivations.length && sameNode(s, p, cur, cand))
     return { changes: [], item: { id, changed: false }, value: { entity: cur, unchanged: true } };
   checkCur(s, cur, id, upsert);
   const entity = mkNode(s, p, id, cand, meta, cur);
-  const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links), ...required];
+  const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links), ...legacyDeactivations, ...required];
   return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };
 }
 const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: operationActor(c) });

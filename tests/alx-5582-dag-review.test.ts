@@ -10,11 +10,14 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityCommit, entityCommit } from "../plugins/entity/commit/src/index.ts";
 import { createEntityFeature, entityFeature } from "../plugins/entity/feature/src/index.ts";
+import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityGoal, entityGoal } from "../plugins/entity/goal/src/index.ts";
 import { createEntityProduct, entityProduct } from "../plugins/entity/product/src/index.ts";
 import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { createEntityRuntimeScenario, entityRuntimeScenario } from "../plugins/entity/runtime-scenario/src/index.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { addAuthors, type BuildCtx } from "../plugins/fill/repo/src/code.ts";
 import type { FillEntityIntent, FillIntent, FillRelationIntent } from "../packages/contracts/fill/src/index.ts";
@@ -27,7 +30,7 @@ const resolveScope = (context: OperationContext) => ({
   subject: context.principal.id,
 });
 
-const SCOPE = { graphId: "workspace-1", revision: "rev-1", subject: "owner" };
+const SCOPE = { graphId: "presentation", revision: "r1", subject: "owner" };
 
 type OpsApi = { invoke: (op: string, input: Record<string, unknown>) => Promise<unknown> };
 type RelRes = { outcome: string; value: { relation: { id: string; active: boolean }; unchanged: boolean } };
@@ -192,6 +195,7 @@ void it("ALX-5582: commit re-import preserves legacy unscoped id, emits one repo
   await withKernel(
     [
       { prefix: "repository", token: entityRepository, create: () => createEntityRepository({ resolveScope }) },
+      { prefix: "file", token: entityFile, create: () => createEntityFile({ resolveScope }) },
       { prefix: "commit", token: entityCommit, create: () => createEntityCommit({ resolveScope }) },
     ],
     async (api, backend) => {
@@ -200,8 +204,17 @@ void it("ALX-5582: commit re-import preserves legacy unscoped id, emits one repo
         name: "madarch",
       })) as CreateRes;
       const repoId = repo.value.entity.id;
+      const file = (await api.invoke("file.create", {
+        requestId: "file-1",
+        ownerId: repoId,
+        path: "src/index.ts",
+      })) as CreateRes;
+      const fileId = file.value.entity.id;
 
-      // Seed a legacy commit node created under the old contract (without ownerId)
+      const legacyRepoEdgeId = await edgeId("commit", legacyCommitId, repoId);
+      const legacyFileEdgeId = await edgeId("commit", legacyCommitId, fileId);
+
+      // Seed a legacy commit node plus its old commit -> repository and commit -> file edges
       const oldCommit = await backend.apply(
         SCOPE,
         "seed-old-commit",
@@ -215,6 +228,36 @@ void it("ALX-5582: commit re-import preserves legacy unscoped id, emits one repo
               commitSubject: "Old subject",
               author_date: "2026-12-27T10:00:00Z",
               title: sha,
+              version: 1,
+              createdAt: "2026-12-27T10:00:00Z",
+              updatedAt: "2026-12-27T10:00:00Z",
+              createdBy: "owner",
+              updatedBy: "owner",
+            },
+          },
+          {
+            kind: "edge",
+            value: {
+              id: legacyRepoEdgeId,
+              relationType: "commit",
+              fromId: legacyCommitId,
+              toId: repoId,
+              active: true,
+              version: 1,
+              createdAt: "2026-12-27T10:00:00Z",
+              updatedAt: "2026-12-27T10:00:00Z",
+              createdBy: "owner",
+              updatedBy: "owner",
+            },
+          },
+          {
+            kind: "edge",
+            value: {
+              id: legacyFileEdgeId,
+              relationType: "commit",
+              fromId: legacyCommitId,
+              toId: fileId,
+              active: true,
               version: 1,
               createdAt: "2026-12-27T10:00:00Z",
               updatedAt: "2026-12-27T10:00:00Z",
@@ -238,27 +281,26 @@ void it("ALX-5582: commit re-import preserves legacy unscoped id, emits one repo
       assert.equal(upserted.value.entity.id, legacyCommitId, "commit id must match legacy [sha, null] id");
 
       const expectedRepoEdgeId = await edgeId("code.commit-repository", legacyCommitId, repoId);
-      const legacyDupEdgeId = await edgeId("commit", legacyCommitId, repoId);
       const fetched = (await api.invoke("commit.get", { id: legacyCommitId })) as {
         entity: { id: string; commitSubject: string };
         outgoing: readonly { id: string; relationType: string; fromId: string; toId: string; active: boolean }[];
       };
       assert.equal(fetched.entity.id, legacyCommitId);
       assert.equal(fetched.entity.commitSubject, "Updated subject");
-      const repoEdges = fetched.outgoing.filter((e) => e.active && e.toId === repoId);
-      assert.equal(repoEdges.length, 1, "must have exactly one active edge between commit and repository");
-      assert.equal(repoEdges[0]?.id, expectedRepoEdgeId);
-      assert.equal(repoEdges[0]?.relationType, "code.commit-repository");
-      assert.equal(
-        fetched.outgoing.some((e) => e.id === legacyDupEdgeId),
-        false,
-        "must not create legacy duplicate commit -> repository edge",
-      );
+      const activeRepoEdges = fetched.outgoing.filter((e) => e.active && e.toId === repoId);
+      assert.equal(activeRepoEdges.length, 1, "must have exactly one active edge between commit and repository");
+      assert.equal(activeRepoEdges[0]?.id, expectedRepoEdgeId);
+      assert.equal(activeRepoEdges[0]?.relationType, "code.commit-repository");
+      const activeFileEdges = fetched.outgoing.filter((e) => e.active && e.toId === fileId);
+      assert.equal(activeFileEdges.length, 1, "commit -> file edge must remain active");
+      assert.equal(activeFileEdges[0]?.id, legacyFileEdgeId);
 
       const snap = await backend.read(SCOPE, { limit: 100 }, new AbortController().signal);
       const items = snap.items as readonly { kind: string; value: Record<string, unknown> }[];
       const commits = items.filter((i) => i.kind === "node" && i.value["entityType"] === "commit");
       assert.equal(commits.length, 1, "re-import must not duplicate commit nodes");
+      const legacyRepoEdge = items.find((i) => i.kind === "edge" && i.value["id"] === legacyRepoEdgeId);
+      assert.equal(legacyRepoEdge?.value["active"], false, "legacy commit -> repository edge must be deactivated");
     },
   );
 });
@@ -377,6 +419,181 @@ void it("ALX-5582: implements and doc.adr-system compute matching edge ids from 
         adr.value.entity.id,
         sys.value.entity.id,
         "adr-sys",
+      );
+    },
+  );
+});
+
+void it("ALX-5582: legacy hash-id task -> feature implements edge stays idempotent and unlinkable from both ends", async () => {
+  await withKernel(
+    [
+      { prefix: "task", token: entityTask, create: () => createEntityTask({ resolveScope }) },
+      { prefix: "feature", token: entityFeature, create: () => createEntityFeature({ resolveScope }) },
+    ],
+    async (api, backend) => {
+      const task = (await api.invoke("task.create", {
+        requestId: "t1",
+        title: "Implement DAG",
+      })) as CreateRes;
+      const feat = (await api.invoke("feature.create", {
+        requestId: "f1",
+        name: "DAG",
+      })) as CreateRes;
+      const taskId = task.value.entity.id;
+      const featId = feat.value.entity.id;
+      const legacyHashEdgeId = await edgeId("implements", taskId, featId);
+
+      // Seed an active edge written under the pre-PR feature.relation.link hash-ID contract
+      const seeded = await backend.apply(
+        SCOPE,
+        "seed-legacy-task-feat",
+        [
+          {
+            kind: "edge",
+            value: {
+              id: legacyHashEdgeId,
+              relationType: "implements",
+              fromId: taskId,
+              toId: featId,
+              active: true,
+              evidence: null,
+              version: 1,
+              createdAt: "2026-12-27T10:00:00Z",
+              updatedAt: "2026-12-27T10:00:00Z",
+              createdBy: "owner",
+              updatedBy: "owner",
+            },
+          },
+        ],
+        new AbortController().signal,
+      );
+      assert.equal(seeded.outcome, "committed");
+
+      // Re-linking from both ends must be idempotent and keep the existing edge id
+      const rFeat = (await api.invoke("feature.relation.link", {
+        requestId: "tf-relink-f",
+        relationType: "implements",
+        fromId: taskId,
+        toId: featId,
+      })) as RelRes;
+      assert.equal(rFeat.value.unchanged, true);
+      assert.equal(rFeat.value.relation.id, legacyHashEdgeId);
+
+      const rTask = (await api.invoke("task.relation.link", {
+        requestId: "tf-relink-t",
+        relationType: "implements",
+        fromId: taskId,
+        toId: featId,
+      })) as RelRes;
+      assert.equal(rTask.value.unchanged, true);
+      assert.equal(rTask.value.relation.id, legacyHashEdgeId);
+
+      // Unlink from feature end succeeds and deactivates the legacy edge
+      const uFeat = (await api.invoke("feature.relation.unlink", {
+        requestId: "tf-unlink-f",
+        relationType: "implements",
+        fromId: taskId,
+        toId: featId,
+      })) as RelRes;
+      assert.equal(uFeat.value.relation.id, legacyHashEdgeId);
+      assert.equal(uFeat.value.relation.active, false);
+
+      // Re-seed active legacy hash edge and verify unlink from task end as well
+      await backend.apply(
+        SCOPE,
+        "reseed-legacy-task-feat",
+        [
+          {
+            kind: "edge",
+            value: {
+              id: legacyHashEdgeId,
+              relationType: "implements",
+              fromId: taskId,
+              toId: featId,
+              active: true,
+              evidence: null,
+              version: 3,
+              createdAt: "2026-12-27T10:00:00Z",
+              updatedAt: "2026-12-27T10:00:00Z",
+              createdBy: "owner",
+              updatedBy: "owner",
+            },
+          },
+        ],
+        new AbortController().signal,
+      );
+      const uTask = (await api.invoke("task.relation.unlink", {
+        requestId: "tf-unlink-t",
+        relationType: "implements",
+        fromId: taskId,
+        toId: featId,
+      })) as RelRes;
+      assert.equal(uTask.value.relation.id, legacyHashEdgeId);
+      assert.equal(uTask.value.relation.active, false);
+
+      const snap = await backend.read(SCOPE, { limit: 100 }, new AbortController().signal);
+      const items = snap.items as readonly { kind: string; value: Record<string, unknown> }[];
+      const implEdges = items.filter((i) => i.kind === "edge" && i.value["relationType"] === "implements");
+      assert.equal(implEdges.length, 1, "must not create a duplicate implements edge");
+    },
+  );
+});
+
+void it("ALX-5582: implements endpoints reject mismatched pairs on use-case and feature", async () => {
+  await withKernel(
+    [
+      { prefix: "feature", token: entityFeature, create: () => createEntityFeature({ resolveScope }) },
+      { prefix: "use-case", token: entityUseCase, create: () => createEntityUseCase({ resolveScope }) },
+      {
+        prefix: "software-system",
+        token: entitySoftwareSystem,
+        create: () => createEntitySoftwareSystem({ resolveScope }),
+      },
+      {
+        prefix: "runtime-scenario",
+        token: entityRuntimeScenario,
+        create: () => createEntityRuntimeScenario({ resolveScope }),
+      },
+    ],
+    async (api) => {
+      const sys = (await api.invoke("software-system.create", { requestId: "s1", name: "Core" })) as CreateRes;
+      const feat = (await api.invoke("feature.create", { requestId: "f1", name: "DAG" })) as CreateRes;
+      const uc = (await api.invoke("use-case.create", {
+        requestId: "u1",
+        ownerId: sys.value.entity.id,
+        name: "Link feature",
+        goal: "Connect feature to UC",
+        participants: JSON.stringify([{ id: "actor", label: "User" }]),
+      })) as CreateRes;
+      const rs = (await api.invoke("runtime-scenario.create", {
+        requestId: "rs1",
+        ownerId: sys.value.entity.id,
+        name: "Boot sequence",
+      })) as CreateRes;
+
+      await assert.rejects(() =>
+        api.invoke("use-case.relation.link", {
+          requestId: "bad-rs-uc",
+          relationType: "implements",
+          fromId: rs.value.entity.id,
+          toId: uc.value.entity.id,
+        }),
+      );
+      await assert.rejects(() =>
+        api.invoke("feature.relation.link", {
+          requestId: "bad-feat-rs",
+          relationType: "implements",
+          fromId: feat.value.entity.id,
+          toId: rs.value.entity.id,
+        }),
+      );
+      await assert.rejects(() =>
+        api.invoke("feature.relation.link", {
+          requestId: "bad-rs-feat",
+          relationType: "implements",
+          fromId: rs.value.entity.id,
+          toId: feat.value.entity.id,
+        }),
       );
     },
   );

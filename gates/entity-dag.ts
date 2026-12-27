@@ -35,6 +35,7 @@ interface RequiredBridge {
 const REQUIRED_BRIDGES: readonly RequiredBridge[] = [
   { from: "feature", relation: "implements", to: "requirement" },
   { from: "feature", relation: "implements", to: "use-case" },
+  { from: "adr", relation: "doc.adr-system", to: "software-system" },
 ];
 
 // Pre-existing endpoint mismatch outside ALX-5582 scope: acceptance-criterion lists verifies in `in`

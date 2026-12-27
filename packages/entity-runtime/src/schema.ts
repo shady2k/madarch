@@ -11,6 +11,7 @@ interface Field {
 export interface KeyEdge {
   readonly role: string;
   readonly relationType: string;
+  readonly legacyRelationTypes?: readonly string[];
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;

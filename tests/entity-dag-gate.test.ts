@@ -91,4 +91,24 @@ void test("entity dependency gate rejects breaking feature -> requirement / use-
       .join("\n"),
     /Incompatible bridge endpoints on requirement for implements: expected feature -> requirement/,
   );
+
+  const withoutSysAdrIn = real.map((d) =>
+    d.kind === "software-system" ? { ...d, in: (d.in ?? []).filter((r) => r !== "doc.adr-system") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutSysAdrIn)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: software-system\.relations\.in missing doc\.adr-system for adr -> software-system/,
+  );
+
+  const withoutAdrOut = real.map((d) =>
+    d.kind === "adr" ? { ...d, out: (d.out ?? []).filter((r) => r !== "doc.adr-system") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutAdrOut)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: adr\.relations\.out missing doc\.adr-system for adr -> software-system/,
+  );
 });

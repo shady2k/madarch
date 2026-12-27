@@ -78,7 +78,8 @@ async function relTarget(r: RelationRule, input: RecordData, makeId?: EdgeIdFn) 
   checkMutable(r, relationType);
   const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
   const id = await idFor(r.relations, relationType, fromId, toId, makeId);
-  return { link: { relationType, fromId, toId }, prov, note, id };
+  const hash = id === `${relationType}:${fromId}:${toId}` ? await hashId(relationType, fromId, toId) : undefined;
+  return { link: { relationType, fromId, toId }, prov, note, id, ...(hash && hash !== id ? { altId: hash } : {}) };
 }
 type Target = Awaited<ReturnType<typeof relTarget>>;
 const mergeData = (t: Target, prev: Edge | undefined): RecordData => {
@@ -101,7 +102,18 @@ const preservedPrev = (prev: Edge | undefined, t: Target): Edge | undefined =>
   prev !== undefined && t.prov["fillMode"] === "agent" && prev["fillMode"] === "deterministic" ? prev : undefined;
 const same = (prev: Edge | undefined, active: boolean, merged: RecordData): prev is Edge =>
   active && prev?.active === true && sameProps(prev, merged, Object.keys(merged));
-const targetIds = ({ id, link: { fromId, toId } }: Target) => [`node:${fromId}`, `node:${toId}`, `edge:${id}`];
+const targetIds = ({ id, altId, link: { fromId, toId } }: Target) => [
+  `node:${fromId}`,
+  `node:${toId}`,
+  `edge:${id}`,
+  ...(altId ? [`edge:${altId}`] : []),
+];
+function resolvePrev(sn: Snapshot, t: Target): { id: string; prev: Edge | undefined } {
+  const primary = sn.edges.get(t.id);
+  if (primary?.active || !t.altId) return { id: t.id, prev: primary };
+  const alt = sn.edges.get(t.altId);
+  return alt?.active ? { id: alt.id, prev: alt } : { id: t.id, prev: primary };
+}
 function prepare(
   r: RelationRule,
   sn: Snapshot,
@@ -110,14 +122,14 @@ function prepare(
 ): Prepared {
   const { now, actor, active } = ctx;
   validateLink(r, sn, t.link, active);
-  const prev = sn.edges.get(t.id);
-  const kept = preservedPrev(prev, t);
+  const { id, prev } = resolvePrev(sn, t);
+  const target = id === t.id ? t : { ...t, id };
+  const kept = preservedPrev(prev, target);
   if (!kept && !active && !prev?.active) throw new Error("Active relation not found");
-  const data = mergeData(t, prev);
+  const data = mergeData(target, prev);
   const sameEdge = kept ?? (same(prev, active, data) ? prev : undefined);
-  if (sameEdge)
-    return { changes: [], item: { id: t.id, changed: false }, value: { relation: sameEdge, unchanged: true } };
-  const edge: Edge = buildEdge(prev, t, data, now, actor, active);
+  if (sameEdge) return { changes: [], item: { id, changed: false }, value: { relation: sameEdge, unchanged: true } };
+  const edge: Edge = buildEdge(prev, target, data, now, actor, active);
   return {
     changes: [{ kind: "edge", value: edge }],
     item: { id: edge.id, changed: true },

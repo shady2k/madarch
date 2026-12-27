@@ -44,6 +44,7 @@ export const schema = {
   keyEdge: {
     role: "repository",
     relationType: "code.commit-repository",
+    legacyRelationTypes: ["commit"],
     side: "from",
     target: "repository",
     optional: true,
