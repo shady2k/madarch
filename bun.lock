@@ -104,7 +104,9 @@
         "@madarch/plugin-graph-memory": "workspace:*",
         "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-graph-storage": "workspace:*",
+        "@madarch/plugin-handoff": "workspace:*",
         "@madarch/plugin-host": "workspace:*",
+        "@madarch/plugin-hypothesis": "workspace:*",
         "@madarch/plugin-i18n": "workspace:*",
         "@madarch/plugin-incident": "workspace:*",
         "@madarch/plugin-known-issue": "workspace:*",
@@ -135,6 +137,7 @@
         "@madarch/plugin-persona": "workspace:*",
         "@madarch/plugin-pg-boss": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
+        "@madarch/plugin-practice": "workspace:*",
         "@madarch/plugin-product": "workspace:*",
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-provenance-badge": "workspace:*",
@@ -145,6 +148,7 @@
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
         "@madarch/plugin-review-finding": "workspace:*",
+        "@madarch/plugin-risk": "workspace:*",
         "@madarch/plugin-role": "workspace:*",
         "@madarch/plugin-rule": "workspace:*",
         "@madarch/plugin-rule-check": "workspace:*",
@@ -154,6 +158,7 @@
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
+        "@madarch/plugin-skill": "workspace:*",
         "@madarch/plugin-software-system": "workspace:*",
         "@madarch/plugin-source-excerpt": "workspace:*",
         "@madarch/plugin-source-git": "workspace:*",
@@ -168,6 +173,7 @@
         "@madarch/plugin-tabs": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
         "@madarch/plugin-team": "workspace:*",
+        "@madarch/plugin-technical-debt": "workspace:*",
         "@madarch/plugin-technology": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-test-case": "workspace:*",
@@ -277,6 +283,7 @@
         "@madarch/plugin-ui-workspace-navigation": "workspace:*",
         "@madarch/plugin-ui-workspace-settings": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
+        "@madarch/plugin-user-story": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
         "@madarch/plugin-webhooks": "workspace:*",
         "@madarch/plugin-workspace": "workspace:*",
@@ -735,8 +742,22 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/handoff": {
+      "name": "@madarch/plugin-handoff",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/host": {
       "name": "@madarch/plugin-host",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/hypothesis": {
+      "name": "@madarch/plugin-hypothesis",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -809,6 +830,13 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/practice": {
+      "name": "@madarch/plugin-practice",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/product": {
       "name": "@madarch/plugin-product",
       "dependencies": {
@@ -846,6 +874,13 @@
     },
     "plugins/entity/review-finding": {
       "name": "@madarch/plugin-review-finding",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/risk": {
+      "name": "@madarch/plugin-risk",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -906,6 +941,13 @@
     },
     "plugins/entity/service": {
       "name": "@madarch/plugin-service",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/skill": {
+      "name": "@madarch/plugin-skill",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -982,6 +1024,13 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/technical-debt": {
+      "name": "@madarch/plugin-technical-debt",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/technology": {
       "name": "@madarch/plugin-technology",
       "dependencies": {
@@ -1019,6 +1068,13 @@
     },
     "plugins/entity/use-case": {
       "name": "@madarch/plugin-use-case",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/user-story": {
+      "name": "@madarch/plugin-user-story",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -2689,7 +2745,11 @@
 
     "@madarch/plugin-graph-storage": ["@madarch/plugin-graph-storage@workspace:plugins/storage/graph"],
 
+    "@madarch/plugin-handoff": ["@madarch/plugin-handoff@workspace:plugins/entity/handoff"],
+
     "@madarch/plugin-host": ["@madarch/plugin-host@workspace:plugins/entity/host"],
+
+    "@madarch/plugin-hypothesis": ["@madarch/plugin-hypothesis@workspace:plugins/entity/hypothesis"],
 
     "@madarch/plugin-i18n": ["@madarch/plugin-i18n@workspace:plugins/platform/i18n"],
 
@@ -2751,6 +2811,8 @@
 
     "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/storage/postgres"],
 
+    "@madarch/plugin-practice": ["@madarch/plugin-practice@workspace:plugins/entity/practice"],
+
     "@madarch/plugin-product": ["@madarch/plugin-product@workspace:plugins/entity/product"],
 
     "@madarch/plugin-product-management": ["@madarch/plugin-product-management@workspace:plugins/preset/product-management"],
@@ -2771,6 +2833,8 @@
 
     "@madarch/plugin-review-finding": ["@madarch/plugin-review-finding@workspace:plugins/entity/review-finding"],
 
+    "@madarch/plugin-risk": ["@madarch/plugin-risk@workspace:plugins/entity/risk"],
+
     "@madarch/plugin-role": ["@madarch/plugin-role@workspace:plugins/entity/role"],
 
     "@madarch/plugin-rule": ["@madarch/plugin-rule@workspace:plugins/entity/rule"],
@@ -2788,6 +2852,8 @@
     "@madarch/plugin-service": ["@madarch/plugin-service@workspace:plugins/entity/service"],
 
     "@madarch/plugin-sidebar": ["@madarch/plugin-sidebar@workspace:plugins/nav/sidebar"],
+
+    "@madarch/plugin-skill": ["@madarch/plugin-skill@workspace:plugins/entity/skill"],
 
     "@madarch/plugin-software-system": ["@madarch/plugin-software-system@workspace:plugins/entity/software-system"],
 
@@ -2816,6 +2882,8 @@
     "@madarch/plugin-task": ["@madarch/plugin-task@workspace:plugins/entity/task"],
 
     "@madarch/plugin-team": ["@madarch/plugin-team@workspace:plugins/entity/team"],
+
+    "@madarch/plugin-technical-debt": ["@madarch/plugin-technical-debt@workspace:plugins/entity/technical-debt"],
 
     "@madarch/plugin-technology": ["@madarch/plugin-technology@workspace:plugins/entity/technology"],
 
@@ -3034,6 +3102,8 @@
     "@madarch/plugin-ui-workspace-settings": ["@madarch/plugin-ui-workspace-settings@workspace:plugins/ui/workspace-settings"],
 
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
+
+    "@madarch/plugin-user-story": ["@madarch/plugin-user-story@workspace:plugins/entity/user-story"],
 
     "@madarch/plugin-web": ["@madarch/plugin-web@workspace:plugins/interface/web"],
 

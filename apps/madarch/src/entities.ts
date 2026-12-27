@@ -60,6 +60,13 @@ import { createEntityDesignFrame, entityDesignFrame } from "@madarch/plugin-desi
 import { createEntityUiComponent, entityUiComponent } from "@madarch/plugin-ui-component";
 import { createEntityPullRequest, entityPullRequest } from "@madarch/plugin-pull-request";
 import { createEntityReviewFinding, entityReviewFinding } from "@madarch/plugin-review-finding";
+import { createEntityUserStory, entityUserStory } from "@madarch/plugin-user-story";
+import { createEntityHypothesis, entityHypothesis } from "@madarch/plugin-hypothesis";
+import { createEntityRisk, entityRisk } from "@madarch/plugin-risk";
+import { createEntityTechnicalDebt, entityTechnicalDebt } from "@madarch/plugin-technical-debt";
+import { createEntityPractice, entityPractice } from "@madarch/plugin-practice";
+import { createEntitySkill, entitySkill } from "@madarch/plugin-skill";
+import { createEntityHandoff, entityHandoff } from "@madarch/plugin-handoff";
 import { codeEntities } from "./code-entities.ts";
 
 const ENTITY_REGISTRY = {
@@ -119,6 +126,13 @@ const ENTITY_REGISTRY = {
   "ui-component": { token: entityUiComponent, create: createEntityUiComponent },
   "pull-request": { token: entityPullRequest, create: createEntityPullRequest },
   "review-finding": { token: entityReviewFinding, create: createEntityReviewFinding },
+  "user-story": { token: entityUserStory, create: createEntityUserStory },
+  hypothesis: { token: entityHypothesis, create: createEntityHypothesis },
+  risk: { token: entityRisk, create: createEntityRisk },
+  "technical-debt": { token: entityTechnicalDebt, create: createEntityTechnicalDebt },
+  practice: { token: entityPractice, create: createEntityPractice },
+  skill: { token: entitySkill, create: createEntitySkill },
+  handoff: { token: entityHandoff, create: createEntityHandoff },
 } as const;
 
 type WiringOptions = Parameters<typeof createEntityTask>[0];
