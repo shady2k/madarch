@@ -83,29 +83,49 @@ function relationGroupTitle(id: "required" | "outgoing" | "incoming"): string {
   return t("relations-incoming");
 }
 
+interface RelationDisplayItem {
+  readonly key: string;
+  readonly label: string;
+  readonly roleLabel?: string;
+}
+
+function relationDisplayItems(items: readonly CatalogRelation[]): readonly RelationDisplayItem[] {
+  const seen = new Set<string>();
+  const out: RelationDisplayItem[] = [];
+  for (const rel of items) {
+    const roleLabel = relationRoleLabel(rel.role);
+    const labels = rel.targetTypes && rel.targetTypes.length > 0 ? rel.targetTypes : [rel.label];
+    for (const label of labels) {
+      const dedupeKey = `${label}:${roleLabel ?? ""}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      out.push({
+        key: `${rel.id}:${rel.direction}:${label}:${roleLabel ?? ""}`,
+        label,
+        ...(roleLabel ? { roleLabel } : {}),
+      });
+    }
+  }
+  return out;
+}
+
 function RelationBadgesList({
   context,
   items,
 }: {
   readonly context: UiComponentContext;
-  readonly items: readonly CatalogRelation[];
+  readonly items: readonly RelationDisplayItem[];
 }): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   if (!items.length) return <p className="m-0 text-meta text-muted">{t("relations-group-empty")}</p>;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {items.map((rel) => {
-        const roleLabel = relationRoleLabel(rel.role);
-        return (
-          <div
-            key={`${rel.id}:${rel.direction}:${rel.role ?? ""}`}
-            className="inline-flex flex-wrap items-center gap-1"
-          >
-            <Badge variant="outline">{rel.label}</Badge>
-            {roleLabel ? <Badge variant="neutral">{roleLabel}</Badge> : null}
-          </div>
-        );
-      })}
+      {items.map((item) => (
+        <div key={item.key} className="inline-flex flex-wrap items-center gap-1">
+          <Badge variant="outline">{item.label}</Badge>
+          {item.roleLabel ? <Badge variant="neutral">{item.roleLabel}</Badge> : null}
+        </div>
+      ))}
     </div>
   );
 }
@@ -120,13 +140,14 @@ function RelationGroupCard({
   readonly items: readonly CatalogRelation[];
 }): ReactElement {
   const Badge = context.component<UiBadgeProps>("ui.badge");
+  const displayItems = relationDisplayItems(items);
   const inner = (
     <>
       <div className="flex items-center justify-between gap-2">
         <span className="text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
-        <Badge variant="neutral">{items.length}</Badge>
+        <Badge variant="neutral">{displayItems.length}</Badge>
       </div>
-      <RelationBadgesList context={context} items={items} />
+      <RelationBadgesList context={context} items={displayItems} />
     </>
   );
   if (context.hasReactComponent?.("ui.card") === true) {

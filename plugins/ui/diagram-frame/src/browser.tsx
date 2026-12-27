@@ -204,7 +204,7 @@ function EngineSwitch(p: {
   const menuOptions = p.engines.map(({ id, label }) => ({ value: id, label }));
   return (
     <>
-      <div className="sm:hidden">
+      <div className="shrink-0 sm:hidden">
         <ChoiceMenu
           label={t("engine-label")}
           value={p.activeEngine.id}
@@ -234,19 +234,21 @@ function EngineAndModeSwitches(p: {
         activeEngine={p.activeEngine}
         onEngineSelect={p.onEngineSelect}
       />
-      <SegmentedSwitch
-        context={p.context}
-        label={t("mode-label")}
-        value={p.mode}
-        options={[
-          { value: "diagram", label: t("mode-diagram") },
-          { value: "code", label: t("mode-code") },
-        ]}
-        onChange={(next) => {
-          p.onModeSelect(next === "code" ? "code" : "diagram");
-        }}
-        testId="diagram-mode-switch"
-      />
+      <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2 sm:[&_.dg-seg-options>button]:px-2.5">
+        <SegmentedSwitch
+          context={p.context}
+          label={t("mode-label")}
+          value={p.mode}
+          options={[
+            { value: "diagram", label: t("mode-diagram") },
+            { value: "code", label: t("mode-code") },
+          ]}
+          onChange={(next) => {
+            p.onModeSelect(next === "code" ? "code" : "diagram");
+          }}
+          testId="diagram-mode-switch"
+        />
+      </div>
     </>
   );
 }
@@ -509,7 +511,7 @@ function useErrorToast(
     const toastKey = `${renderKey}:${activeError}`;
     if (lastToastRef.current === toastKey) return;
     lastToastRef.current = toastKey;
-    showToast({ variant: "alert", message: activeError || t("error-fallback") });
+    showToast({ variant: "alert", message: t("error-toast") });
   }, [hasToast, mode, activeError, renderKey]);
 }
 

@@ -18,6 +18,7 @@ import {
   type OpDesc,
   type Presentation,
   type CatalogRelation,
+  type RelationTypeIndex,
 } from "./presentation.ts";
 
 export type { FieldEntry };
@@ -165,6 +166,37 @@ function schemaDiagramMeta(
   };
 }
 
+function buildRelationTypeIndex(
+  ops: readonly OpDesc[],
+  schemas: readonly (Record<string, unknown> | undefined)[],
+): RelationTypeIndex {
+  const labels = new Map<string, string>();
+  const outByRel = new Map<string, Set<string>>();
+  const inByRel = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, relId: string, prefix: string) => {
+    const existing = map.get(relId) ?? new Set<string>();
+    existing.add(prefix);
+    map.set(relId, existing);
+  };
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
+    if (!op) continue;
+    const prefix = op.name.slice(0, -5);
+    const presentation = ownerPresentation(op);
+    const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
+    labels.set(prefix, label);
+    const schema = schemas[i];
+    const rel = record(schema?.relations) ?? record(schema?.relationRules) ?? {};
+    for (const relId of stringItems(rel.out)) add(outByRel, relId, prefix);
+    for (const relId of stringItems(rel.in)) add(inByRel, relId, prefix);
+  }
+  return {
+    labels,
+    outByRel: new Map([...outByRel.entries()].map(([k, v]) => [k, [...v]])),
+    inByRel: new Map([...inByRel.entries()].map(([k, v]) => [k, [...v]])),
+  };
+}
+
 function toEntry(
   op: OpDesc,
   count: number | undefined,
@@ -172,12 +204,13 @@ function toEntry(
   config: CatalogBindings,
   sources: ReadonlyMap<string, Presentation | undefined>,
   queryHref: string | undefined,
+  typeIndex: RelationTypeIndex,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
   const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
   const fields = schema ? parseFields(schema, op) : [];
-  const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner) : [];
+  const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner, prefix, typeIndex) : [];
   return {
     pluginId: op.owner,
     enabled: true,
@@ -202,17 +235,17 @@ export async function loadCatalogEntries(
 ): Promise<readonly CatalogEntry[]> {
   const ops = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
   const sources = relationSources(ops);
-  const [counts, queryHrefs] = await Promise.all([
+  const [counts, queryHrefs, schemas] = await Promise.all([
     fetchCounts(
       context,
       ops.map((op) => op.name),
     ),
     loadQueryHrefs(context.operations, context.invoke, context.signal),
+    Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
-  const items = await Promise.all(
-    ops.map(async (op) =>
-      toEntry(op, counts.get(op.name), await fetchSchema(context, op), config, sources, queryHrefs.get(op.name)),
-    ),
+  const typeIndex = buildRelationTypeIndex(ops, schemas);
+  const items = ops.map((op, index) =>
+    toEntry(op, counts.get(op.name), schemas[index], config, sources, queryHrefs.get(op.name), typeIndex),
   );
   return items.sort((a, b) => a.areaOrder - b.areaOrder || a.label.localeCompare(b.label));
 }

@@ -273,12 +273,14 @@ interface ErrorPaneProps {
 
 function RecoveryCard({
   context,
+  message,
   fallbackEngine,
   onRetry,
   onOpenCode,
   onSwitchEngine,
-}: Omit<ErrorPaneProps, "message">): ReactElement {
+}: ErrorPaneProps): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const detail = message.trim();
   return (
     <div
       data-testid="diagram-recovery-card"
@@ -308,6 +310,16 @@ function RecoveryCard({
           </Button>
         ) : null}
       </div>
+      {detail ? (
+        <details className="w-full text-left" data-testid="diagram-error-details">
+          <summary className="cursor-pointer select-none text-center text-meta text-muted">
+            {t("error-details")}
+          </summary>
+          <pre className="mt-2 m-0 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-line bg-[var(--surface-code)] p-2 font-mono text-meta text-[var(--code-ink)]">
+            {detail}
+          </pre>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -348,6 +360,7 @@ export function DiagramErrorPane(props: ErrorPaneProps): ReactElement {
       {usesToast ? null : <ErrorNotice context={props.context} message={props.message} />}
       <RecoveryCard
         context={props.context}
+        message={props.message}
         {...(props.fallbackEngine ? { fallbackEngine: props.fallbackEngine } : {})}
         onRetry={props.onRetry}
         onOpenCode={props.onOpenCode}

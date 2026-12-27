@@ -256,7 +256,33 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
   expect(errorHtml).toContain('data-testid="diagram-switch-engine"');
 });
 
-test("DiagramFrame omits inline error notice when ui.toast is available", () => {
+test("CatalogTypePage shows connected type labels in relation groups when targetTypes are provided", () => {
+  const context = makeContext(catalogRegistry());
+  const entryWithTypes: CatalogEntry = {
+    ...sampleEntry,
+    relations: [
+      {
+        id: "doc.use-case-system",
+        label: "Belongs to system",
+        direction: "forward",
+        role: "required",
+        targetTypes: ["Программная система"],
+      },
+      { id: "hasPart", label: "Has part", direction: "forward", targetTypes: ["Требование", "Участник"] },
+      { id: "refines", label: "Refines", direction: "forward", targetTypes: ["Требование"] },
+      { id: "documents", label: "Documents", direction: "inverse", targetTypes: ["Спецификация"] },
+    ],
+  };
+  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: entryWithTypes }));
+  expect(html).toContain("Программная система");
+  expect(html).toContain("Требование");
+  expect(html).toContain("Участник");
+  expect(html).toContain("Спецификация");
+  expect(html).not.toContain("Has part");
+  expect(html).not.toContain("Refines");
+});
+
+test("DiagramFrame omits inline error notice when ui.toast is available and keeps raw details collapsible", () => {
   const registry = diagramRegistry();
   registry["ui.toast"] = () => null;
   const context = makeContext(registry);
@@ -276,6 +302,7 @@ test("DiagramFrame omits inline error notice when ui.toast is available", () => 
   expect(errorHtml).toContain('data-testid="diagram-error-pane"');
   expect(errorHtml).not.toContain('data-testid="diagram-error-notice"');
   expect(errorHtml).toContain('data-testid="diagram-recovery-card"');
+  expect(errorHtml).toContain('data-testid="diagram-error-details"');
   expect(errorHtml).toContain('data-testid="diagram-retry"');
 });
 

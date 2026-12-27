@@ -11,6 +11,8 @@
   "engine-label": "Diagram engine",
   "error-title": "Could not render diagram",
   "error-fallback": "Check the diagram source or switch to Code mode.",
+  "error-toast": "Could not render diagram. Check the source code or switch the engine.",
+  "error-details": "Error details",
   "retry": "Retry",
   "open-code": "Open code",
   "switch-engine": "Switch to {{engine}}",
