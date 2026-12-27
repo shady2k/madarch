@@ -40,7 +40,10 @@ function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
   if (q.nodeType !== undefined && st.readNodes)
-    return st.readNodes(sc, q.nodeType, sig, q.nodeFields, { limit: Math.min(q.limit ?? GRAPH_DEFAULT_LIMIT, GRAPH_MAX_LIMIT) + 1, offset: 0 });
+    return st.readNodes(sc, q.nodeType, sig, q.nodeFields, {
+      limit: Math.min(q.limit ?? GRAPH_DEFAULT_LIMIT, GRAPH_MAX_LIMIT) + 1,
+      offset: 0,
+    });
   return st.read(sc, sig);
 }
 function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {
