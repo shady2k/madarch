@@ -47,6 +47,11 @@ import { createEntityCiWorkflow, entityCiWorkflow } from "@madarch/plugin-ci-wor
 import { createEntityCiJob, entityCiJob } from "@madarch/plugin-ci-job";
 import { createEntityIncident, entityIncident } from "@madarch/plugin-incident";
 import { createEntityKnownIssue, entityKnownIssue } from "@madarch/plugin-known-issue";
+import { createEntityScreen, entityScreen } from "@madarch/plugin-screen";
+import { createEntityDesignFrame, entityDesignFrame } from "@madarch/plugin-design-frame";
+import { createEntityUiComponent, entityUiComponent } from "@madarch/plugin-ui-component";
+import { createEntityPullRequest, entityPullRequest } from "@madarch/plugin-pull-request";
+import { createEntityReviewFinding, entityReviewFinding } from "@madarch/plugin-review-finding";
 import { createEntityUserStory, entityUserStory } from "@madarch/plugin-user-story";
 import { createEntityHypothesis, entityHypothesis } from "@madarch/plugin-hypothesis";
 import { createEntityRisk, entityRisk } from "@madarch/plugin-risk";
@@ -100,6 +105,11 @@ const ENTITY_REGISTRY = {
   "ci-job": { token: entityCiJob, create: createEntityCiJob },
   incident: { token: entityIncident, create: createEntityIncident },
   "known-issue": { token: entityKnownIssue, create: createEntityKnownIssue },
+  screen: { token: entityScreen, create: createEntityScreen },
+  "design-frame": { token: entityDesignFrame, create: createEntityDesignFrame },
+  "ui-component": { token: entityUiComponent, create: createEntityUiComponent },
+  "pull-request": { token: entityPullRequest, create: createEntityPullRequest },
+  "review-finding": { token: entityReviewFinding, create: createEntityReviewFinding },
   "user-story": { token: entityUserStory, create: createEntityUserStory },
   hypothesis: { token: entityHypothesis, create: createEntityHypothesis },
   risk: { token: entityRisk, create: createEntityRisk },
