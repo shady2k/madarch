@@ -157,8 +157,16 @@ test("FieldsView renders table and mobile cards when rules column is provided", 
       { key: "kind", label: "Тип поля" },
       { key: "rules", label: "Правила" },
     ],
-    fieldHeading: { labelField: "label", keyField: "name", typeField: "kind", testId: "catalog-fields" },
-    data: { rows: [{ id: "name", name: "name", label: "Имя", kind: "Текст", rules: "Ключевое · Обязательное" }] },
+    fieldHeading: {
+      labelField: "label",
+      keyField: "name",
+      typeField: "kind",
+      rulesField: "rules",
+      testId: "catalog-fields",
+    },
+    data: {
+      rows: [{ id: "name", name: "name", label: "Имя", kind: "Текст", rules: ["Ключевое", "Обязательное"] }],
+    },
     empty: { title: "Нет полей", testId: "catalog-fields-empty" },
   } as unknown as UiCollectionViewProps;
   const html = renderToStaticMarkup(createElement(FieldsView, { context, raw }));
@@ -167,6 +175,34 @@ test("FieldsView renders table and mobile cards when rules column is provided", 
   expect(html).toContain('data-testid="catalog-fields-cards"');
   expect(html).toContain("Ключевое");
   expect(html).toContain("Обязательное");
+});
+
+test("FieldsView preserves separator characters inside array rule entries", () => {
+  const context = makeContext({
+    "ui.field-heading": (p) => createElement("div", { "data-field-heading": asStr(p.label) }, asStr(p.name)),
+    "ui.badge": BadgeStub,
+  });
+  const raw = {
+    presentation: "fields",
+    fields: [
+      { key: "label", label: "Поле" },
+      { key: "kind", label: "Тип поля" },
+      { key: "rules", label: "Правила" },
+    ],
+    fieldHeading: {
+      labelField: "label",
+      keyField: "name",
+      typeField: "kind",
+      rulesField: "rules",
+      testId: "catalog-fields",
+    },
+    data: {
+      rows: [{ id: "mode", name: "mode", label: "Режим", kind: "Выбор", rules: ["enum: a · b"] }],
+    },
+    empty: { title: "Нет полей", testId: "catalog-fields-empty" },
+  } as unknown as UiCollectionViewProps;
+  const html = renderToStaticMarkup(createElement(FieldsView, { context, raw }));
+  expect(html).toContain('<span data-badge="outline">enum: a · b</span>');
 });
 
 test("DiagramFrame renders engine switcher, visual divider, and mode switcher", () => {
@@ -215,4 +251,24 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
   expect(errorHtml).toContain('data-testid="diagram-retry"');
   expect(errorHtml).toContain('data-testid="diagram-open-code"');
   expect(errorHtml).toContain('data-testid="diagram-switch-engine"');
+});
+
+test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer state", () => {
+  const captured: { props?: StubProps | undefined } = {};
+  const registry = diagramRegistry();
+  registry["ui.dialog"] = (p) => {
+    const child = p.children as ReactElement<{ props?: StubProps }> | undefined;
+    captured.props = child?.props.props;
+    return createElement("div", { "data-dialog": "1" }, p.trigger as ReactNode);
+  };
+  const context = makeContext(registry);
+  renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", engines },
+    }) as ReactElement,
+  );
+  expect(typeof captured.props?.onEngineChange).toBe("function");
+  expect(typeof captured.props?.onModeChange).toBe("function");
+  expect(typeof captured.props?.onRetry).toBe("function");
 });

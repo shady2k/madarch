@@ -10,6 +10,14 @@ import {
 import { t } from "./messages.ts";
 import { entryHref, type CatalogEntry } from "./model.ts";
 
+const CATALOG_FIELD_HEADING = {
+  labelField: "label",
+  keyField: "name",
+  typeField: "kind",
+  rulesField: "rules",
+  testId: "catalog-fields",
+} as const;
+
 export function FieldsList({
   context,
   fields,
@@ -24,7 +32,7 @@ export function FieldsList({
     name,
     label,
     kind,
-    rules: rules?.length ? rules.join(" · ") : t("no-rule"),
+    rules: rules?.length ? [...rules] : [],
   }));
   const columns = [
     { key: "label", label: t("schema-column-field") },
@@ -32,12 +40,7 @@ export function FieldsList({
     { key: "rules", label: t("schema-column-rules") },
   ];
   const base = staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, columns);
-  const headingProps = heading
-    ? {
-        presentation: "fields" as const,
-        fieldHeading: { labelField: "label", keyField: "name", typeField: "kind", testId: "catalog-fields" },
-      }
-    : {};
+  const headingProps = heading ? { presentation: "fields" as const, fieldHeading: CATALOG_FIELD_HEADING } : {};
   return (
     <Collection
       {...base}

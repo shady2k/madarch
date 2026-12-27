@@ -79,6 +79,41 @@ export function ToolbarDivider(): ReactElement {
   );
 }
 
+function copyWithFallback(source: string): boolean {
+  if (typeof document === "undefined") return false;
+  const legacy: { execCommand?: (command: "copy") => boolean } = document;
+  if (typeof legacy.execCommand !== "function") return false;
+  const focused = document.activeElement;
+  const textarea = document.createElement("textarea");
+  textarea.value = source;
+  textarea.setAttribute("readonly", "");
+  textarea.className = "sr-only";
+  document.body.appendChild(textarea);
+  try {
+    textarea.select();
+    return legacy.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }
+}
+
+async function writeClipboardText(source: string): Promise<boolean> {
+  const clipboard =
+    typeof navigator !== "undefined" ? (navigator as { readonly clipboard?: Clipboard }).clipboard : undefined;
+  if (clipboard && typeof clipboard.writeText === "function") {
+    try {
+      await clipboard.writeText(source);
+      return true;
+    } catch {
+      // Plain HTTP or denied Clipboard API: try selection-based copy.
+    }
+  }
+  return copyWithFallback(source);
+}
+
 function CopySourceButton({
   context,
   source,
@@ -89,15 +124,13 @@ function CopySourceButton({
   const [copied, setCopied] = useState(false);
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   const handleCopy = () => {
-    void navigator.clipboard.writeText(source).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => {
-          setCopied(false);
-        }, 1500);
-      },
-      () => undefined,
-    );
+    void writeClipboardText(source).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      window.setTimeout(() => {
+        setCopied(false);
+      }, 1500);
+    });
   };
   return (
     <Button variant="ghost" size="sm" data-testid="diagram-copy-source" onClick={handleCopy}>

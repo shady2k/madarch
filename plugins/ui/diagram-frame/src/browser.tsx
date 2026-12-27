@@ -324,19 +324,34 @@ function FrameViewport(p: ViewportProps): ReactElement {
   );
 }
 
+function sourceFingerprint(source: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < source.length; i += 1) {
+    hash ^= source.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${String(source.length)}:${(hash >>> 0).toString(36)}`;
+}
+
 function FullscreenTrigger({
   context,
   props,
-  activeEngine,
-  mode,
+  state,
 }: {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
-  readonly activeEngine: DiagramEngineOption;
-  readonly mode: DiagramMode;
+  readonly state: FrameState;
 }): ReactElement {
   const Dialog = context.component("ui.dialog");
   const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const fullscreenProps: Ui.UiDiagramFrameProps = {
+    ...props,
+    activeEngine: state.activeEngine.id,
+    mode: state.mode,
+    onEngineChange: state.onEngineSelect,
+    onModeChange: state.onModeSelect,
+    onRetry: state.onRetry,
+  };
   return (
     <Dialog
       title={props.title}
@@ -347,7 +362,7 @@ function FullscreenTrigger({
         </Button>
       }
     >
-      <FrameBody context={context} props={{ ...props, activeEngine: activeEngine.id, mode }} allowFullscreen={false} />
+      <FrameBody context={context} props={fullscreenProps} allowFullscreen={false} />
     </Dialog>
   );
 }
@@ -355,12 +370,11 @@ function FullscreenTrigger({
 function FrameFooter(p: {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
-  readonly activeEngine: DiagramEngineOption;
-  readonly mode: DiagramMode;
+  readonly state: FrameState;
 }): ReactElement {
   return (
     <div className="flex items-center justify-end border-t border-line bg-[var(--surface-subtle)] px-3 py-1.5">
-      <FullscreenTrigger context={p.context} props={p.props} activeEngine={p.activeEngine} mode={p.mode} />
+      <FullscreenTrigger context={p.context} props={p.props} state={p.state} />
     </div>
   );
 }
@@ -402,13 +416,15 @@ function useFrameState(props: Ui.UiDiagramFrameProps) {
   const activeEngine = resolveActiveEngine(engines, props.activeEngine ?? selectedEngine, fallback);
   const mode = props.mode ?? localMode;
   const activeError = props.error ?? (renderError === null ? undefined : renderError);
-  const renderKey = `${activeEngine.id}:${activeEngine.format}:${String(attempt)}:${String(activeEngine.source.length)}`;
+  const renderKey = `${activeEngine.id}:${activeEngine.format}:${String(attempt)}:${sourceFingerprint(activeEngine.source)}`;
   useRenderError(boxRef, renderKey, (detail) => {
     setRenderError(detail ?? "");
   });
   const handlers = useFrameHandlers(props, setSelectedEngine, setLocalMode, setRenderError, setAttempt);
   return { engines, activeEngine, mode, activeError, renderKey, zoomState, setZoomState, boxRef, ...handlers };
 }
+
+type FrameState = ReturnType<typeof useFrameState>;
 
 function buildViewportProps(
   context: Ui.UiComponentContext,
@@ -462,9 +478,7 @@ function FrameBody({
     <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
       <FrameHeader {...headerProps} />
       <FrameViewport {...buildViewportProps(context, props, s)} />
-      {allowFullscreen ? (
-        <FrameFooter context={context} props={props} activeEngine={s.activeEngine} mode={s.mode} />
-      ) : null}
+      {allowFullscreen ? <FrameFooter context={context} props={props} state={s} /> : null}
     </div>
   );
 }

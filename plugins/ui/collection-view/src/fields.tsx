@@ -33,18 +33,29 @@ function emptyLabel(config: HeadingConfig): string {
   return `${config.testId ?? "collection-fields"}-empty`;
 }
 
+function ruleParts(value: JsonValue | undefined): readonly string[] {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed && trimmed !== "—" ? [trimmed] : [];
+  }
+  return [];
+}
+
 function RuleBadges({
   context,
   value,
 }: {
   readonly context: UiComponentContext;
-  readonly value: string;
+  readonly value: JsonValue | undefined;
 }): ReactElement {
-  const parts = value
-    .split(" · ")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (!parts.length || (parts.length === 1 && parts[0] === "—")) {
+  const parts = ruleParts(value);
+  if (!parts.length) {
     return <span className="text-meta text-muted">—</span>;
   }
   const Badge = context.hasReactComponent?.("ui.badge") ? context.component<UiBadgeProps>("ui.badge") : undefined;
@@ -64,6 +75,7 @@ interface TablePartProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
   readonly config: HeadingConfig;
+  readonly rulesField: string;
   readonly rows: readonly FieldRow[];
 }
 
@@ -73,10 +85,12 @@ function FieldsDesktopRow({
   context,
   row,
   config,
+  rulesField,
 }: {
   readonly context: UiComponentContext;
   readonly row: FieldRow;
   readonly config: HeadingConfig;
+  readonly rulesField: string;
 }): ReactElement | null {
   const label = fieldText(row, config.labelField);
   if (!label) return null;
@@ -91,16 +105,16 @@ function FieldsDesktopRow({
         {fieldText(row, config.typeField) ?? "—"}
       </div>
       <div role="cell" className="min-w-0">
-        <RuleBadges context={context} value={fieldText(row, "rules") ?? "—"} />
+        <RuleBadges context={context} value={row[rulesField]} />
       </div>
     </div>
   );
 }
 
-function FieldsDesktopTable({ context, raw, config, rows }: TablePartProps): ReactElement {
+function FieldsDesktopTable({ context, raw, config, rulesField, rows }: TablePartProps): ReactElement {
   const labelCol = raw.fields.find((f) => f.key === config.labelField)?.label ?? config.labelField;
   const typeCol = raw.fields.find((f) => f.key === (config.typeField ?? "kind"))?.label ?? "";
-  const rulesCol = raw.fields.find((f) => f.key === "rules")?.label ?? "";
+  const rulesCol = raw.fields.find((f) => f.key === rulesField)?.label ?? "";
   return (
     <div
       role="table"
@@ -122,6 +136,7 @@ function FieldsDesktopTable({ context, raw, config, rows }: TablePartProps): Rea
             context={context}
             row={row}
             config={config}
+            rulesField={rulesField}
           />
         ))}
       </div>
@@ -132,6 +147,7 @@ function FieldsDesktopTable({ context, raw, config, rows }: TablePartProps): Rea
 function FieldsMobileCards({
   context,
   config,
+  rulesField,
   rows,
   testId,
 }: Omit<TablePartProps, "raw"> & { readonly testId: string }): ReactElement {
@@ -147,7 +163,7 @@ function FieldsMobileCards({
             className="flex min-w-0 flex-col gap-2 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3"
           >
             <Heading {...headingProps(row, config, label)} />
-            <RuleBadges context={context} value={fieldText(row, "rules") ?? "—"} />
+            <RuleBadges context={context} value={row[rulesField]} />
           </li>
         );
       })}
@@ -155,18 +171,17 @@ function FieldsMobileCards({
   );
 }
 
-function hasRulesField(raw: UiCollectionViewProps): boolean {
+function hasFieldKey(raw: UiCollectionViewProps, key: string): boolean {
   const fields: unknown = raw.fields;
-  return Array.isArray(fields) && fields.some((item: { readonly key?: unknown }) => item.key === "rules");
+  return Array.isArray(fields) && fields.some((item: { readonly key?: unknown }) => item.key === key);
 }
 
-export function FieldsView({
-  context,
-  raw,
-}: {
+interface FieldsViewProps {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
-}): ReactElement {
+}
+
+export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
   const config = raw.fieldHeading ?? { labelField: "label" };
   const rows = raw.data.rows;
   if (!rows.length) {
@@ -177,11 +192,12 @@ export function FieldsView({
     );
   }
   const testId = config.testId ?? "collection-fields";
-  if (hasRulesField(raw)) {
+  if (config.rulesField && hasFieldKey(raw, config.rulesField)) {
+    const tableProps = { context, config, rulesField: config.rulesField, rows };
     return (
       <div data-testid={testId} className="min-w-0">
-        <FieldsDesktopTable context={context} raw={raw} config={config} rows={rows} />
-        <FieldsMobileCards context={context} config={config} rows={rows} testId={testId} />
+        <FieldsDesktopTable {...tableProps} raw={raw} />
+        <FieldsMobileCards {...tableProps} testId={testId} />
       </div>
     );
   }
