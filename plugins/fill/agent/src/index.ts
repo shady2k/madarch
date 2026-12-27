@@ -65,10 +65,15 @@ async function handleText(
 
 async function createSession(s: SessionIn) {
   const observed = await s.readTool("graph.schema", {}, s.signal);
-  const task = buildAgentTask(buildInventory(observed, s.schemas), s.contentLanguage, {
-    ...(s.frontier ? { frontier: s.frontier } : {}),
-    ...(s.handoff ? { handoff: s.handoff } : {}),
-  });
+  const inventory = buildInventory(observed, s.schemas);
+  const task = buildAgentTask(
+    { ...inventory, ...(s.committedParents ? { committedParents: s.committedParents } : {}) },
+    s.contentLanguage,
+    {
+      ...(s.frontier ? { frontier: s.frontier } : {}),
+      ...(s.handoff ? { handoff: s.handoff } : {}),
+    },
+  );
   const [intents, problems] = [[] as FillIntent[], [] as FillProblem[]];
   let handoff: string | undefined;
   return {

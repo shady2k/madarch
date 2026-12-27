@@ -53,6 +53,18 @@ export type AgentSessionOpts = {
   readonly onUsage?: RunState["usage"] | undefined;
   readonly onContextWindow?: ((contextWindow: AiContextWindow) => void) | undefined;
 };
+function committedParentsFor(s: RunState, schemas: F.FillAgentSessionInput["schemas"]) {
+  const prefixes = new Set<string>();
+  for (const [, prefix] of schemas) {
+    const schema = s.schemas.get(prefix);
+    for (const dependency of schema?.dag?.dependencies ?? []) {
+      for (const target of dependency.targets) prefixes.add(target);
+    }
+  }
+  return [...s.committedByKind].flatMap(([kind, refs]) =>
+    prefixes.has(s.catalog.writable.get(kind) ?? "") ? [...refs].map(([ref, id]) => ({ kind, ref, id })) : [],
+  );
+}
 export async function runAgentSession(
   rt: AgentRt,
   s: RunState,
@@ -69,7 +81,9 @@ export async function runAgentSession(
     allow.has(n) ? inv(n, a, sg) : Promise.reject(new AiError("forbidden", "Graph read unavailable"));
   const kinds = new Set(i.kinds ?? s.catalog.writable.keys());
   const schemas = await schemasFor(s, kinds, inv);
+  const committedParents = committedParentsFor(s, schemas);
   const sess = await create({
+    ...(committedParents.length ? { committedParents } : {}),
     schemas,
     contentLanguage: rt.lang?.(i.scope.graphId) ?? "en",
     input: i,

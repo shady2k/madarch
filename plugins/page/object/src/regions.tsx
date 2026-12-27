@@ -1,7 +1,10 @@
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
+  hashHref,
+  loadQueryHrefs,
   provenanceProps,
+  record,
   type JsonValue,
   type UiButtonProps,
   type UiComponentContext,
@@ -21,6 +24,9 @@ import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
+import { FragmentEvidence, fragmentSources, type FragmentAddress } from "./fragment-inspector.tsx";
+import { Confirmation } from "./confirmation.tsx";
+import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
 
 export { FormatValue };
@@ -30,6 +36,7 @@ interface RegionBaseProps {
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
   readonly actions?: ObjectEditActions;
+  readonly queryHrefs?: ReadonlyMap<string, string>;
 }
 
 const BADGE_SPEC = {
@@ -77,22 +84,18 @@ function metadataContent(
 ): ReactNode {
   const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
   const trBadge = renderTranslationBadge(context, actions);
-  const statusBadge = renderStatusBadge(context, model, binding);
-  if (!prov)
-    return statusBadge && trBadge ? (
-      <>
-        {statusBadge}
-        {trBadge}
-      </>
-    ) : (
-      (statusBadge ?? trBadge)
-    );
-  const Provenance = context.component("ui.provenance-badge");
+  const statusBadge = actions?.canEditObject ? (
+    <StatusControl context={context} actions={actions} fallback={renderStatusBadge(context, model, binding)} />
+  ) : (
+    renderStatusBadge(context, model, binding)
+  );
+  const Provenance = prov ? context.component("ui.provenance-badge") : undefined;
   return (
     <>
       {statusBadge}
-      <Provenance {...prov} />
+      {Provenance && prov ? <Provenance {...prov} /> : null}
       {trBadge}
+      {actions ? <Confirmation context={context} actions={actions} /> : null}
     </>
   );
 }
@@ -109,12 +112,61 @@ function renderHeaderMetadata(
   return <MetadataLine>{content}</MetadataLine>;
 }
 
-export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
+function readPageId(entry: unknown): string | undefined {
+  const pageId = record(record(entry)?.navigation)?.pageId;
+  return typeof pageId === "string" && pageId.trim() ? pageId : undefined;
+}
+
+function catalogCollectionPageId(pages: UiComponentContext["pages"], listOperation: string): string | undefined {
+  const catalog = (pages ?? []).flatMap((p) => p.page.nodes).find((c) => c.componentId === "page.catalog");
+  if (!catalog?.props) return undefined;
+  const collections = record(record(catalog.props.catalog)?.collections ?? catalog.props.collections);
+  return collections ? readPageId(collections[listOperation]) : undefined;
+}
+
+function staticCollectionHref(context: UiComponentContext, listOperation: string): string | undefined {
+  const pageId = catalogCollectionPageId(context.pages, listOperation);
+  return pageId ? (context.pages?.find((p) => p.pageId === pageId)?.href ?? hashHref(pageId)) : undefined;
+}
+
+function useCollectionListHref(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  initial?: ReadonlyMap<string, string>,
+): string | undefined {
+  const op = binding.listOperation;
+  const knownHref = staticCollectionHref(context, op) ?? initial?.get(op);
+  const [loaded, setLoaded] = useState<{ ops: UiComponentContext["operations"]; op: string; href?: string }>();
+  const { operations, invoke, signal: parentSignal, objectRouteAvailable } = context;
+  useEffect(() => {
+    if (knownHref || objectRouteAvailable === false) return;
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([parentSignal, ctrl.signal]);
+    void loadQueryHrefs(operations, invoke, signal, objectRouteAvailable === true)
+      .then((hrefs) => {
+        const href = hrefs.get(op);
+        if (!signal.aborted) setLoaded({ ops: operations, op, ...(href ? { href } : {}) });
+      })
+      .catch(() => undefined);
+    return () => {
+      ctrl.abort();
+    };
+  }, [knownHref, operations, invoke, parentSignal, objectRouteAvailable, op]);
+  if (knownHref) return knownHref;
+  return loaded?.ops === operations && loaded.op === op ? loaded.href : undefined;
+}
+
+function collectionBreadcrumbs(label: string, href: string | undefined, title: string) {
+  return [href ? { label, href } : { label }, { label: title }];
+}
+
+export function TitleRegion({ context, model, binding, actions, queryHrefs }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const metadata = renderHeaderMetadata(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
-  const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
+  const listHref = useCollectionListHref(context, binding, queryHrefs);
+  const crumbs = collectionBreadcrumbs(binding.collection.label, listHref, model.title);
   const headerActions = <TitleActions context={context} {...(actions ? { actions } : {})} />;
   if (context.hasReactComponent?.("ui.record-header") === true) {
     const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
@@ -125,7 +177,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
           title={model.title}
           trail={crumbs}
           {...(metadata ? { metadata } : {})}
-          {...(titleControl ? { titleControl } : {})}
+          {...(titleControl ? { titleControl, titleControlBefore: true } : {})}
           actions={headerActions}
         />
       </div>
@@ -248,67 +300,138 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
   );
 }
 
-export function BodyRegion({
+export function CollapsedProperties(props: PropertiesProps): ReactElement {
+  const Disclosure = props.context.component<UiDisclosureProps>("ui.disclosure");
+  return (
+    <Disclosure label={t("properties")}>
+      <PropertiesRegion {...props} />
+    </Disclosure>
+  );
+}
+
+interface BodyRegionProps extends Omit<RegionBaseProps, "actions"> {
+  readonly listTitle?: ListTitleProps | undefined;
+  readonly onFragment?: (address: FragmentAddress) => void;
+  readonly selectedFragment?: FragmentAddress | undefined;
+}
+
+function wrapRecordSummary(context: UiComponentContext, content: ReactElement): ReactElement {
+  if (context.hasReactComponent?.("ui.record-summary") !== true) return content;
+  const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
+  return <RecordSummary>{content}</RecordSummary>;
+}
+
+function InspectFragmentButton({
   context,
-  model,
+  item,
+  onFragment,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
+  readonly onFragment?: ((address: FragmentAddress) => void) | undefined;
+}): ReactElement | null {
+  if (!onFragment || item.format === "step-list") return null;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      icon="info"
+      aria-label={t("inspect-fragment")}
+      onClick={() => {
+        onFragment({ field: item.id });
+      }}
+    />
+  );
+}
+
+function BodyValue({
+  context,
   binding,
-  listTitle,
-}: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
+  item,
+  onFragment,
+  selectedFragment,
+}: Pick<BodyRegionProps, "context" | "binding" | "onFragment" | "selectedFragment"> & {
+  readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
+}): ReactElement {
+  const activeStep = selectedFragment?.field === item.id ? selectedFragment.step : undefined;
+  const onStep = onFragment
+    ? (step: string, order: number) => {
+        onFragment({ field: item.id, step, order });
+      }
+    : undefined;
+  return (
+    <div data-body-item={item.id}>
+      <InspectFragmentButton context={context} item={item} onFragment={onFragment} />
+      <FormatValue
+        context={context}
+        format={item.format}
+        {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
+        activeStep={activeStep}
+        onStep={onStep}
+        title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
+        columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
+      />
+    </div>
+  );
+}
+
+function buildListLead(
+  props: BodyRegionProps,
+  valueItems: readonly Extract<UiObjectModel["body"][number], { kind: "value" }>[],
+): ReactElement {
+  return wrapRecordSummary(
+    props.context,
+    <div className="flex flex-col gap-3">
+      {valueItems.map((item) => (
+        <BodyValue key={item.id} {...props} item={item} />
+      ))}
+    </div>,
+  );
+}
+
+export function BodyRegion(props: BodyRegionProps): ReactElement {
+  const { context, model, listTitle } = props;
+  const valueItems = model.body.filter((item) => item.kind === "value");
+  const hoist = Boolean(
+    listTitle && valueItems.length > 0 && model.body.some((item) => item.kind === "embed" && item.id === "self-embed"),
+  );
+  const effectiveListTitle = hoist && listTitle ? { ...listTitle, lead: buildListLead(props, valueItems) } : listTitle;
+  const items = hoist ? model.body.filter((item) => item.kind !== "value") : model.body;
   const section = (
     <section data-region="body" className="flex flex-col gap-3">
-      {model.body.map((item) =>
+      {items.map((item) =>
         item.kind === "embed" ? (
           <EmbedItemView
             key={item.id}
             context={context}
             item={item}
             parentRef={model.ref}
-            listTitle={item.id === "self-embed" ? listTitle : undefined}
+            listTitle={item.id === "self-embed" ? effectiveListTitle : undefined}
           />
         ) : (
-          <div key={item.id} data-body-item={item.id}>
-            <FormatValue
-              context={context}
-              format={item.format}
-              value={item.value}
-              title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
-            />
-          </div>
+          <BodyValue key={item.id} {...props} item={item} />
         ),
       )}
     </section>
   );
-  if (context.hasReactComponent?.("ui.record-summary") !== true) return section;
-  const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
-  return <RecordSummary>{section}</RecordSummary>;
+  return hoist ? section : wrapRecordSummary(context, section);
 }
 
-function RelationsEditorToggle({
+function RelationLinkAction({
   context,
-  actions,
+  open,
+  onToggle,
 }: {
   readonly context: UiComponentContext;
-  readonly actions: ObjectEditActions;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="flex flex-col gap-2" data-region="relations-editor-toggle">
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen((current) => !current);
-          }}
-        >
-          {open ? t("hide-relations-editor") : t("manage-relations")}
-        </Button>
-      </div>
-      {open ? <EmbeddedRelationsEditor context={context} actions={actions} /> : null}
-    </div>
+    <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={onToggle}>
+      {open ? t("hide-relations-editor") : t("manage-relations")}
+    </Button>
   );
 }
 
@@ -318,6 +441,10 @@ function canManageRelations(context: UiComponentContext, prefix: string): boolea
     context.operations.some((op) => op.name === `${prefix}.relation.link` || op.name === `${prefix}.relation.unlink`)
   );
 }
+
+const cardSources = (model: UiObjectModel) => fragmentSources(model.fragmentStatements ?? []);
+const hasRelationContent = (count: number, editor: ObjectEditActions | undefined, sources: readonly unknown[]) =>
+  count > 0 || editor || sources.length > 0;
 
 export function RelationsRegion({
   context,
@@ -329,12 +456,23 @@ export function RelationsRegion({
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
   const editor = actions && canManageRelations(context, actions.loaded.prefix) ? actions : undefined;
-  const hasAround = model.relations.length > 0;
-  if (!hasAround && !editor) return null;
+  const [open, setOpen] = useState(false);
+  const linkAction = editor ? (
+    <RelationLinkAction
+      context={context}
+      open={open}
+      onToggle={() => {
+        setOpen((current) => !current);
+      }}
+    />
+  ) : undefined;
+  const sources = cardSources(model);
+  if (!hasRelationContent(model.relations.length, editor, sources)) return null;
   return (
     <section data-region="relations" className="flex flex-col gap-3">
-      {hasAround ? <AroundRelations context={context} model={model} /> : null}
-      {editor ? <RelationsEditorToggle context={context} actions={editor} /> : null}
+      {sources.length ? <FragmentEvidence context={context} sources={sources} /> : null}
+      <AroundRelations context={context} model={model} linkAction={linkAction} />
+      {editor && open ? <EmbeddedRelationsEditor context={context} actions={editor} /> : null}
     </section>
   );
 }

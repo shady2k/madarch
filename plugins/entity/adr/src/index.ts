@@ -7,12 +7,14 @@ export { ADR_FIELD_KEYS, ADR_MATCH_RULES, ADR_STATUSES, ADR_TYPE_RULE };
 export const adrKind = ADR_TYPE_RULE.kind;
 export const decidesRelation = "decides" satisfies (typeof ADR_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
+import type { IdPrefixOverrides } from "@madarch/entity-runtime";
 export const entityAdr: ServiceToken<OperationProvider> = { name: "entity.adr", version: "1.0.0" };
 interface EntityPluginOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;
   readonly pageSize?: number;
   readonly now?: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
 }
 export function createEntityAdr(options: EntityPluginOptions): Plugin {
   const maxPages = options.maxPages ?? 200;
@@ -46,6 +48,7 @@ export function createEntityAdr(options: EntityPluginOptions): Plugin {
         maxPages,
         pageSize,
         now,
+        ...(options.idPrefixes ? { idPrefixes: options.idPrefixes } : {}),
       };
       ctx.provide(entityAdr, buildProvider(rt));
     },

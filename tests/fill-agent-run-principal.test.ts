@@ -111,8 +111,20 @@ void test("fill.run rejects agent producer before ai.open() when scoped binding 
 const kindSchemas: Record<string, unknown> = {
   "repository.schema": { keyEdge: undefined },
   "directory.schema": { keyEdge: { relationType: "code.directory-repository", target: "repository", optional: true } },
-  "file.schema": { keyEdge: { relationType: "code.file-repository", target: "repository" } },
-  "symbol.schema": { keyEdge: { relationType: "code.symbol-file", target: "file" } },
+  "file.schema": {
+    keyEdge: { relationType: "code.file-repository", target: "repository" },
+    dag: {
+      root: false,
+      dependencies: [{ relationType: "code.file-repository", targets: ["repository"], requiredForFillOnly: false }],
+    },
+  },
+  "symbol.schema": {
+    keyEdge: { relationType: "code.symbol-file", target: "file" },
+    dag: {
+      root: false,
+      dependencies: [{ relationType: "code.symbol-file", targets: ["file"], requiredForFillOnly: false }],
+    },
+  },
 };
 const kindOps: Operations = {
   list: () => [

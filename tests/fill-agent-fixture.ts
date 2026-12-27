@@ -1,3 +1,4 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import {
   aiFor,
   aiProvider,
