@@ -35,6 +35,7 @@ export type UiButtonSize = "default" | "sm" | "lg" | "field" | "content" | "icon
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
   readonly size?: UiButtonSize;
+  readonly underline?: "always" | "hover" | "none";
   readonly type?: "button" | "submit" | "reset";
   readonly target?: string;
   readonly rel?: string;
@@ -327,6 +328,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly hideTitle?: boolean;
   readonly compact?: boolean;
   readonly titleStyle?: "serif" | "sans";
+  readonly inlineActions?: boolean;
   readonly titleControl?: unknown;
   readonly lead?: unknown;
   readonly description?: string;

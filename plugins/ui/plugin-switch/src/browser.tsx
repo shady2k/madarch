@@ -34,6 +34,7 @@ function Toggle({
   label,
   descriptionId,
   details,
+  blockedOnly,
   switchRef,
   onClick,
 }: {
@@ -41,6 +42,7 @@ function Toggle({
   readonly label: string;
   readonly descriptionId: string | undefined;
   readonly details: SwitchDetails;
+  readonly blockedOnly: boolean;
   readonly switchRef: RefObject<HTMLButtonElement | null>;
   readonly onClick: () => void;
 }): ReactElement {
@@ -53,7 +55,8 @@ function Toggle({
       aria-label={label}
       aria-checked={details.enabled}
       aria-busy={details.pending}
-      disabled={details.disabled}
+      disabled={blockedOnly ? false : details.disabled}
+      {...(blockedOnly ? { "aria-disabled": true } : {})}
       {...(descriptionId ? { "aria-describedby": descriptionId } : {})}
       className="col-start-2 row-start-1 h-8! w-11! shrink-0 justify-self-end self-start min-[741px]:col-start-5 min-[741px]:self-center"
       onClick={onClick}
@@ -63,13 +66,19 @@ function Toggle({
   );
 }
 
-function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onChange"]) {
+function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onChange"], detailsOnRequest: boolean) {
   const [requested, setRequested] = useState(false);
   const switchRef = useRef<HTMLButtonElement>(null);
   const needsConfirmation = details.retained || details.activeDependents.length > 0 || details.required.length > 0;
+  const blockedOnly = detailsOnRequest && details.blocked && !details.pending && !details.locked;
   const toggle = () => {
-    if (needsConfirmation) setRequested(!requested);
-    else onChange(!details.enabled);
+    if (blockedOnly) {
+      setRequested((open) => !open);
+      return;
+    }
+    if (needsConfirmation) {
+      setRequested(!requested);
+    } else onChange(!details.enabled);
   };
   const resolve = (accepted: boolean) => {
     setRequested(false);
@@ -78,7 +87,14 @@ function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onCha
   };
   const confirm = requested && !details.disabled && needsConfirmation;
   const hasDependencies = details.required.length > 0 || details.activeDependents.length > 0;
-  return { switchRef, toggle, resolve, showDetails: details.disabled || hasDependencies || confirm, confirm };
+  return {
+    switchRef,
+    toggle,
+    resolve,
+    blockedOnly,
+    showDetails: detailsOnRequest ? details.pending || requested : details.disabled || hasDependencies || confirm,
+    confirm,
+  };
 }
 
 function confirmationTitle(enabled: boolean, label: string): string {
@@ -211,7 +227,7 @@ function SwitchControl({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const details = readState(props);
-  const request = useRequest(details, props.onChange);
+  const request = useRequest(details, props.onChange, props.detailsOnRequest === true);
   const descriptionId = useId();
   return (
     <div className="contents" data-state={props.state.status}>
@@ -220,6 +236,7 @@ function SwitchControl({
         label={props.label}
         descriptionId={request.showDetails ? descriptionId : undefined}
         details={details}
+        blockedOnly={request.blockedOnly}
         switchRef={request.switchRef}
         onClick={request.toggle}
       />

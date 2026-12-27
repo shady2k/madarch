@@ -31,17 +31,23 @@ const SEL_BODY = `
     ) AS value
     FROM (
       SELECT DISTINCT ON (NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id) chunk.entity_id, chunk.payload
-      FROM madarch_events chunk
-      WHERE chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
-        AND jsonb_typeof(chunk.payload->'processed') = 'number'
+      FROM (
+        SELECT chunk.entity_id, chunk.payload, chunk.seq
+        FROM madarch_events chunk
+        WHERE e.topic = 'operation.receipt' AND e.payload->>'operation' = 'fill.run'
+          AND chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
+          AND chunk.audit#>>'{causedBy,eventId}' = e.id
+          AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
+        UNION ALL
+        SELECT chunk.entity_id, chunk.payload, chunk.seq
+        FROM madarch_events chunk
+        WHERE $14 = 'changes' AND e.topic = 'fill.chunk.completed'
+          AND chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
+          AND chunk.entity_id = e.entity_id AND chunk.seq <= e.seq
+          AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
+      ) chunk
+      WHERE jsonb_typeof(chunk.payload->'processed') = 'number'
         AND jsonb_typeof(chunk.payload->'total') = 'number'
-        AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
-        AND (
-          (e.topic = 'operation.receipt' AND e.payload->>'operation' = 'fill.run'
-            AND chunk.audit#>>'{causedBy,eventId}' = e.id)
-          OR ($14 = 'changes' AND e.topic = 'fill.chunk.completed'
-            AND chunk.entity_id = e.entity_id AND chunk.seq <= e.seq)
-        )
       ORDER BY NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id, chunk.seq DESC
     ) latest
     HAVING count(*) > 0
