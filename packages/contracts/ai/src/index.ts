@@ -115,6 +115,8 @@ export interface Ai {
   isAvailable?(workspaceId: string, signal: AbortSignal): Promise<boolean>;
 }
 export type AiProviderOpenInput = RunBase & { readonly profileId: string; readonly context: Rec } & Opt<{
+    model: string;
+    thoughtLevel: string;
     budget: AiBudget;
     mcpGrant: AiToolGateway;
   }>;
