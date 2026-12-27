@@ -11,6 +11,7 @@ interface Access {
   readonly snapshot: Snapshot;
   readonly scope: Scope;
   readonly signal: AbortSignal;
+  readonly freshness?: Freshness;
 }
 type Load = (context: OperationContext) => Promise<Access>;
 type SearchInput = {
@@ -27,6 +28,8 @@ type ShowInput = {
   direction: "in" | "out" | "both";
 };
 type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number };
+type Freshness = { readonly revision: string; readonly verifiedAt: string | null };
+const MAX_TEXT_BYTES = 256 * 1024;
 type ReadMeta = Pick<OperationSpec, "name" | "description"> & {
   readonly locales: NonNullable<OperationSpec["locales"]>;
   readonly parameters: Readonly<Record<string, unknown>>;

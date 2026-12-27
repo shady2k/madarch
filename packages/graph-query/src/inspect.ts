@@ -93,14 +93,21 @@ export function readText(
   if (typeof value !== "string") return { status: "unknown", evidence: node.evidence };
   const lines = value.split(/\r?\n/);
   const selected = lines.slice(input.lineStart - 1, input.lineEnd);
+  const text = selected.join("\n");
+  const bytes = new TextEncoder().encode(text);
+  const truncated = bytes.length > 256 * 1024;
+  const output = truncated ? new TextDecoder().decode(bytes.slice(0, 256 * 1024)) : text;
+  const outputLines = output.split(/\r?\n/);
   return {
     status: "found",
     id: node.fields.id,
     field,
     lineStart: input.lineStart,
-    lineEnd: selected.length ? input.lineStart + selected.length - 1 : null,
+    lineEnd: outputLines.length ? input.lineStart + outputLines.length - 1 : null,
     totalLines: lines.length,
-    text: selected.join("\n"),
+    text: output,
+    truncated,
+    ...(truncated ? { continuation: { lineStart: input.lineStart + outputLines.length } } : {}),
     evidence: node.evidence,
   };
 }

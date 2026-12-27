@@ -3,7 +3,7 @@ import { fromJsonSchema } from "@modelcontextprotocol/server";
 import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
 type McpOperations = {
   list(): readonly string[] | Promise<readonly string[]>;
-  describe(name: string): OperationDescriptor | undefined | Promise<OperationDescriptor | undefined>;
+  describe(name: string): (OperationDescriptor & { readonly inputSchema?: Record<string, unknown> }) | undefined | Promise<(OperationDescriptor & { readonly inputSchema?: Record<string, unknown> }) | undefined>;
   invoke: Operations["invoke"];
 };
 const generic = { type: "object" as const, additionalProperties: true };
@@ -40,9 +40,16 @@ export async function listTools(ops: McpOperations) {
   return {
     tools: [
       ...discovery,
-      ...graphNames
+      ...(await Promise.all(graphNames
         .filter((name) => names.has(name))
-        .map((name) => ({ name, description: name, inputSchema: name === "graph.schema" ? noInput : generic })),
+        .map(async (name) => {
+          const descriptor = await ops.describe(name);
+          return {
+            name,
+            description: descriptor?.description ?? name,
+            inputSchema: descriptor?.inputSchema ?? (name === "graph.schema" ? noInput : generic),
+          };
+        }))),
     ],
   };
 }
