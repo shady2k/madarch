@@ -5,6 +5,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDisclosureProps,
+  type UiPageHeaderProps,
   type UiObjectModel,
 } from "@madarch/contract-ui";
 import { readableRelationTarget } from "./relations.ts";
@@ -13,6 +14,7 @@ import { t } from "./messages.ts";
 export interface FragmentAddress {
   readonly field: string;
   readonly step?: string;
+  readonly order?: number;
 }
 
 const isAbsent = (value: unknown) => value === undefined || value === null;
@@ -93,6 +95,7 @@ function CitationExcerpt({
     <>
       <Button
         variant="link"
+        size="content"
         onClick={() => {
           void open();
         }}
@@ -116,7 +119,7 @@ function SourceLink({ context, source }: { readonly context: UiComponentContext;
   if (!ref) return <>{source.label}</>;
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button variant="link" href={targetHref({ kind: "object", ref })}>
+    <Button variant="link" size="content" href={targetHref({ kind: "object", ref })}>
       {source.label}
     </Button>
   );
@@ -131,7 +134,7 @@ export function FragmentEvidence({
 }): ReactElement {
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
-    <Disclosure label={t("fragment-evidence")} defaultOpen>
+    <Disclosure appearance="plain" label={t("fragment-evidence")} defaultOpen>
       {sources.length ? (
         <ul>
           {sources.map((source) => (
@@ -190,7 +193,7 @@ function FragmentReferences({
     <ul>
       {items.map(({ href, label, description }) => (
         <li key={href}>
-          <Button variant="link" href={href}>
+          <Button variant="link" size="content" href={href}>
             {label}
           </Button>
           {description ? <p>{description}</p> : null}
@@ -199,10 +202,10 @@ function FragmentReferences({
     </ul>
   );
   return (
-    <Disclosure label={t("fragment-references")} defaultOpen>
+    <Disclosure appearance="plain" label={t("fragment-references")} defaultOpen>
       {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
       {roles.length ? (
-        <Disclosure label={t("fragment-all-roles")} defaultOpen>
+        <Disclosure appearance="plain" label={t("fragment-all-roles")} defaultOpen>
           {list(roles)}
         </Disclosure>
       ) : null}
@@ -222,11 +225,15 @@ export function FragmentInspector({
   readonly onBack: () => void;
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <section data-region="fragment-inspector">
       <Button variant="ghost" onClick={onBack}>
         ← {t("all-card-relations")}
       </Button>
+      {address.order ? (
+        <Header variant="section" title={t("step-inspector", { order: String(address.order) })} />
+      ) : null}
       <FragmentEvidence context={context} sources={fragmentSources(model.fragmentStatements ?? [], address)} />
       <FragmentReferences context={context} model={model} address={address} />
     </section>

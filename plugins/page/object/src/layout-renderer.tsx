@@ -75,7 +75,7 @@ function useFragment(model: UiObjectModel) {
     clear: () => {
       setSelection(undefined);
     },
-    body: { onFragment },
+    body: { onFragment, selectedFragment: selection?.owner === owner ? selection.address : undefined },
   };
 }
 
@@ -100,13 +100,20 @@ export function BaseLayoutView({ context, model, binding, actions, role }: Layou
     wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />)
   );
   const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
+  const asideJumpLabel = model.relations.length ? t("jump-to-relations") : undefined;
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
     >
-      <EntityPage header={header} document={document} footer={properties} relations={relations} />
+      <EntityPage
+        header={header}
+        document={document}
+        footer={properties}
+        relations={relations}
+        {...(asideJumpLabel ? { asideJumpLabel } : {})}
+      />
     </div>
   );
 }

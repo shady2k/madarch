@@ -48,6 +48,7 @@ const components = new Map<string, (props: Record<string, unknown>) => ReactNode
         p.children as ReactNode,
       ),
   ],
+  ["ui.page-header", (p) => createElement("header", null, label(p.title), p.actions as ReactNode)],
   ["ui.input", (p) => createElement("input", p)],
   ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode)],
   [
@@ -257,7 +258,8 @@ test("AroundRelations groups relations with counts, paginates, offers a collapse
   assert.match(html, /data-around="1"/);
   assert.match(html, /data-around-count="45"/);
   assert.match(html, /Files · 45/);
-  assert.match(html, /data-disclosure="Relation graph"/);
+  assert.match(html, /Relation graph/);
+  assert.doesNotMatch(html, /data-around-diagram="1"/);
   assert.match(html, /file-0\.ts/);
   assert.match(html, /file-19\.ts/);
   assert.doesNotMatch(html, /file-20\.ts/);
@@ -365,7 +367,7 @@ test("RelationsRegion does not eagerly mount ui.relations on first open", () => 
   const html = renderToStaticMarkup(createElement(RelationsRegion, { context: trackedCtx, model, actions }));
   assert.equal(mounted, 0);
   assert.doesNotMatch(html, /data-ui-relations="mounted"/);
-  assert.match(html, /data-region="relations-editor-toggle"/);
+  assert.match(html, /\+ Link/);
   assert.match(html, /aria-expanded="false"/);
 });
 

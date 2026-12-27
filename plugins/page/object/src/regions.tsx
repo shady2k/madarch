@@ -124,7 +124,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
           title={model.title}
           breadcrumbs={<BackToListAction context={context} />}
           {...(metadata ? { metadata } : {})}
-          {...(titleControl ? { titleControl } : {})}
+          {...(titleControl ? { titleControl, titleControlBefore: true } : {})}
           actions={headerActions}
         />
       </div>
@@ -264,6 +264,7 @@ export function CollapsedProperties(props: PropertiesProps): ReactElement {
 interface BodyRegionProps extends Omit<RegionBaseProps, "actions"> {
   readonly listTitle?: ListTitleProps | undefined;
   readonly onFragment?: (address: FragmentAddress) => void;
+  readonly selectedFragment?: FragmentAddress | undefined;
 }
 
 function BodyValue({
@@ -271,7 +272,8 @@ function BodyValue({
   binding,
   item,
   onFragment,
-}: Pick<BodyRegionProps, "context" | "binding" | "onFragment"> & {
+  selectedFragment,
+}: Pick<BodyRegionProps, "context" | "binding" | "onFragment" | "selectedFragment"> & {
   readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
 }): ReactElement {
   const Button = onFragment ? context.component<UiButtonProps>("ui.button") : undefined;
@@ -280,21 +282,23 @@ function BodyValue({
       {Button && onFragment && item.format !== "step-list" ? (
         <Button
           variant="ghost"
+          size="icon-sm"
+          icon="info"
+          aria-label={t("inspect-fragment")}
           onClick={() => {
             onFragment({ field: item.id });
           }}
-        >
-          {t("inspect-fragment")}
-        </Button>
+        />
       ) : null}
       <FormatValue
         context={context}
         format={item.format}
         value={item.value}
+        activeStep={selectedFragment?.field === item.id ? selectedFragment.step : undefined}
         onStep={
           onFragment
-            ? (step) => {
-                onFragment({ field: item.id, step });
+            ? (step, order) => {
+                onFragment({ field: item.id, step, order });
               }
             : undefined
         }
@@ -328,32 +332,20 @@ export function BodyRegion(props: BodyRegionProps): ReactElement {
   return <RecordSummary>{section}</RecordSummary>;
 }
 
-function RelationsEditorToggle({
+function RelationLinkAction({
   context,
-  actions,
+  open,
+  onToggle,
 }: {
   readonly context: UiComponentContext;
-  readonly actions: ObjectEditActions;
+  readonly open: boolean;
+  readonly onToggle: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="flex flex-col gap-2" data-region="relations-editor-toggle">
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen((current) => !current);
-          }}
-        >
-          {open ? t("hide-relations-editor") : t("manage-relations")}
-        </Button>
-      </div>
-      {open ? <EmbeddedRelationsEditor context={context} actions={actions} /> : null}
-    </div>
+    <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={onToggle}>
+      {open ? t("hide-relations-editor") : t("manage-relations")}
+    </Button>
   );
 }
 
@@ -378,14 +370,23 @@ export function RelationsRegion({
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
   const editor = actions && canManageRelations(context, actions.loaded.prefix) ? actions : undefined;
-  const hasAround = model.relations.length > 0;
+  const [open, setOpen] = useState(false);
+  const linkAction = editor ? (
+    <RelationLinkAction
+      context={context}
+      open={open}
+      onToggle={() => {
+        setOpen((current) => !current);
+      }}
+    />
+  ) : undefined;
   const sources = cardSources(model);
   if (!hasRelationContent(model.relations.length, editor, sources)) return null;
   return (
     <section data-region="relations" className="flex flex-col gap-3">
       {sources.length ? <FragmentEvidence context={context} sources={sources} /> : null}
-      {hasAround ? <AroundRelations context={context} model={model} /> : null}
-      {editor ? <RelationsEditorToggle context={context} actions={editor} /> : null}
+      <AroundRelations context={context} model={model} linkAction={linkAction} />
+      {editor && open ? <EmbeddedRelationsEditor context={context} actions={editor} /> : null}
     </section>
   );
 }

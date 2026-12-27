@@ -16,6 +16,14 @@ const headingClass = (raw: UiPageHeaderProps): string =>
     Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
   );
 
+function titleLayout(raw: UiPageHeaderProps) {
+  return cn(
+    "page-heading flex w-full min-w-0 flex-wrap items-center min-[640px]:w-auto min-[640px]:flex-1",
+    raw.compact ? "!gap-1" : "gap-2",
+    raw.titleControlBefore && "max-[639px]:flex-col max-[639px]:items-start",
+  );
+}
+
 function HeadlineTitle({
   raw,
   inlineBadge,
@@ -26,13 +34,8 @@ function HeadlineTitle({
   const badge = inlineBadge ? (raw.badge as ReactNode) : null;
   const control = raw.titleControl as ReactNode;
   return (
-    <div
-      className={cn(
-        "page-heading flex min-w-0 flex-wrap items-center",
-        raw.inlineActions ? "flex-1" : "w-full min-[640px]:w-auto min-[640px]:flex-1",
-        raw.compact ? "!gap-1" : "gap-2",
-      )}
-    >
+    <div className={titleLayout(raw)}>
+      {raw.titleControlBefore ? control : null}
       <h1 id={raw.id} className={headingClass(raw)}>
         {raw.title}
         {!control && badge ? (
@@ -42,7 +45,7 @@ function HeadlineTitle({
           </>
         ) : null}
       </h1>
-      {control}
+      {raw.titleControlBefore ? null : control}
       {control && badge ? <div className="flex shrink-0 items-center">{badge}</div> : null}
     </div>
   );

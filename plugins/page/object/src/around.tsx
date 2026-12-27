@@ -138,7 +138,11 @@ function AroundGroupRow({
     </div>
   );
 
-  return <Disclosure label={heading}>{content}</Disclosure>;
+  return (
+    <Disclosure appearance="plain" label={heading} defaultOpen={group.items.length === 1}>
+      {content}
+    </Disclosure>
+  );
 }
 
 function AroundGroupItems({
@@ -276,39 +280,76 @@ export function AroundRelations({
   context,
   model,
   queryHrefs: initialQueryHrefs,
+  linkAction,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly queryHrefs?: ReadonlyMap<string, string>;
+  readonly linkAction?: ReactElement | undefined;
 }): ReactElement | null {
   const sources = useMemo(() => relationSources(context.operations), [context.operations]);
   const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
   const groups = useMemo(() => groupRelations(context, model, sources, preset), [context, model, sources, preset]);
   const queryHrefs = useAroundQueryHrefs(context, groups.length, initialQueryHrefs);
-  if (groups.length === 0) return null;
+  return (
+    <AroundPanel context={context} model={model} groups={groups} queryHrefs={queryHrefs} linkAction={linkAction} />
+  );
+}
 
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
-  const canDiagram = context.hasReactComponent?.("ui.diagram-frame") === true;
+interface AroundPanelProps {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly groups: readonly RelationGroup[];
+  readonly queryHrefs: ReadonlyMap<string, string>;
+  readonly linkAction?: ReactElement | undefined;
+}
+
+function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundPanelProps) {
+  const [graphOpen, setGraphOpen] = useState(false);
+  if (!groups.length && !linkAction) return null;
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const canDiagram = groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
+  const toggle = () => {
+    setGraphOpen((open) => !open);
+  };
+  const diagramAction = canDiagram ? <DiagramAction context={context} open={graphOpen} onToggle={toggle} /> : null;
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
-      <PageHeader variant="section" title={t("around")} />
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex min-w-0 flex-col gap-2">
-          <AroundGroupRows
-            sections={model.schema.relationSections}
-            context={context}
-            groups={groups}
-            queryHrefs={queryHrefs}
-            origin={model.ref}
-          />
-        </div>
-        {canDiagram ? (
-          <Disclosure label={t("around-diagram")}>
-            <AroundDiagram context={context} title={model.title} groups={groups} />
-          </Disclosure>
-        ) : null}
-      </div>
+      <Header
+        variant="section"
+        title={t("around")}
+        actions={
+          <>
+            {diagramAction}
+            {linkAction}
+          </>
+        }
+      />
+      {canDiagram && graphOpen ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
+      <AroundGroupRows
+        sections={model.schema.relationSections}
+        context={context}
+        groups={groups}
+        queryHrefs={queryHrefs}
+        origin={model.ref}
+      />
     </section>
+  );
+}
+
+function DiagramAction({
+  context,
+  open,
+  onToggle,
+}: {
+  readonly context: UiComponentContext;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button variant="ghost" size="content" aria-expanded={open} onClick={onToggle}>
+      {t("around-diagram")}
+    </Button>
   );
 }
