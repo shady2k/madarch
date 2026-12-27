@@ -114,7 +114,7 @@ function listTabItems(catalog: CatalogLocation) {
 interface ListWorkspaceProps extends ListTitleProps {
   readonly total?: number | undefined;
   readonly viewTitle?: string | undefined;
-  readonly renderBody?: (createAction?: ReactNode, onAbout?: () => void) => ReactNode;
+  readonly renderBody?: (createAction?: ReactNode, onAbout?: () => void, emptyCreateAction?: ReactNode) => ReactNode;
   readonly onCreated?: () => void;
 }
 
@@ -124,13 +124,21 @@ function listBadge(context: UiComponentContext, total: number | undefined): Reac
   return <Badge variant="neutral">{String(total)}</Badge>;
 }
 
-function CreateAction({ context, open }: { readonly context: UiComponentContext; readonly open: () => void }) {
+function CreateAction({
+  context,
+  open,
+  label,
+}: {
+  readonly context: UiComponentContext;
+  readonly open: () => void;
+  readonly label?: string;
+}) {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
     <Button type="button" size="sm" onClick={open}>
       <Icon name="plus" size={14} />
-      {t("create")}
+      {label ?? t("create")}
     </Button>
   );
 }
@@ -189,7 +197,10 @@ export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
     setCreating(false);
   };
   const createAction = create ? <CreateAction context={context} open={openCreate} /> : undefined;
-  const body = p.renderBody?.(createAction, about.open);
+  const emptyCreateAction = create ? (
+    <CreateAction context={context} open={openCreate} label={t("create-record")} />
+  ) : undefined;
+  const body = p.renderBody?.(createAction, about.open, emptyCreateAction);
   return (
     <>
       <WorkspaceView context={context} model={model} total={p.total} catalog={catalog} lead={p.lead} body={body} />

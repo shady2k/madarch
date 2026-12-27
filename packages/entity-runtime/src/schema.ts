@@ -12,10 +12,12 @@ interface Field {
 export interface KeyEdge {
   readonly role: string;
   readonly relationType: string;
+  readonly legacyRelationTypes?: readonly string[];
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;
   readonly requiredForFill?: true;
+  readonly linkable?: true;
 }
 export interface RelationEndpointValueRule {
   readonly from?: Readonly<Record<string, readonly string[]>>;
@@ -50,6 +52,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyUnscopedId?: true;
+  readonly unscopedKey?: true;
   readonly idempotentCreate?: true;
   readonly legacyKey?: readonly string[];
   readonly dag?: "root" | "dependencies";
@@ -174,9 +177,11 @@ function checkRelations(r: RelationRules): void {
   }
   checkEndpointValues(r.endpointValues);
 }
-function checkKeyFields({ legacyKey: lk, keyEdge, pathProjection, fields }: EntitySchema): void {
+function checkKeyFields({ legacyKey: lk, keyEdge, unscopedKey, pathProjection, fields }: EntitySchema): void {
   if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
     throw new Error("Invalid legacyKey");
+  if (keyEdge?.linkable && (!keyEdge.optional || !unscopedKey))
+    throw new Error("Only optional unscoped keyEdge can be linkable");
   if (pathProjection && fields[string(pathProjection.path)]?.type !== "path") throw new Error("Invalid path field");
 }
 const validOwnerRule = (key: KeyEdge | undefined, relation: string | undefined) =>

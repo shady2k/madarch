@@ -87,16 +87,19 @@ interface TabRowProps {
   readonly tab: UiTabItem;
   readonly selected: boolean;
   readonly chrome: boolean;
+  readonly fullWidth?: boolean;
+  readonly testId?: string;
   readonly closable: boolean;
   readonly closeLabel: string;
   readonly onSelect: (event: MouseEvent<HTMLAnchorElement>) => void;
   readonly onClose: () => void;
 }
 
-function triggerClass(chrome: boolean, selected: boolean): string {
+function triggerClass(chrome: boolean, selected: boolean, fullWidth: boolean): string {
   if (chrome) return cn(CHROME_TRIGGER, selected ? "font-semibold text-ink" : "text-secondary hover:text-ink");
   return cn(
     DEFAULT_TRIGGER,
+    fullWidth && "flex-1",
     selected
       ? "border-ink font-semibold text-ink"
       : "border-transparent hover:bg-[var(--surface-hover)] hover:text-ink",
@@ -111,7 +114,17 @@ function rowClass(chrome: boolean, selected: boolean): string {
   );
 }
 
-function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose }: TabRowProps): ReactElement {
+function TabAnchor({
+  context,
+  tab,
+  selected,
+  chrome,
+  fullWidth = false,
+  testId,
+  closable,
+  onSelect,
+  onClose,
+}: TabRowProps): ReactElement {
   const onAuxClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 1) return;
     event.preventDefault();
@@ -121,6 +134,7 @@ function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose
     <a
       id={`tab-${context.instanceId}-${tab.id}`}
       data-tab-id={tab.id}
+      {...(testId === undefined ? {} : { "data-testid": testId })}
       role="tab"
       href={tabHref(tab)}
       aria-selected={selected ? "true" : "false"}
@@ -129,7 +143,7 @@ function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}
       onAuxClick={closable ? onAuxClick : undefined}
-      className={triggerClass(chrome, selected)}
+      className={triggerClass(chrome, selected, fullWidth)}
     >
       {chrome ? <span className="truncate">{tab.label}</span> : tab.label}
     </a>

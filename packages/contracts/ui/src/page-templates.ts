@@ -5,7 +5,9 @@ export type UiTemplateTitleStyle = "sans" | "serif";
 
 export interface UiCollectionPageProps extends UiHtmlProps {
   readonly title?: string;
+  readonly description?: string;
   readonly titleStyle?: UiTemplateTitleStyle;
+  readonly inlineActions?: boolean;
   readonly badge?: unknown;
   readonly actions?: unknown;
   readonly header?: unknown;
@@ -25,6 +27,8 @@ export interface UiEntityPageProps extends UiHtmlProps {
   readonly properties?: unknown;
   readonly relations?: unknown;
   readonly aside?: unknown;
+  readonly asideJumpLabel?: string;
+  readonly footer?: unknown;
   readonly children?: unknown;
   readonly testId?: string;
 }
