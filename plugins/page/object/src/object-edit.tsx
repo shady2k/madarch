@@ -8,6 +8,8 @@ import {
   type UiDetailInspectorProps,
   type UiFieldLabelProps,
   type UiFormProps,
+  type UiFormActionsProps,
+  type UiFormLayoutProps,
   type UiObjectBinding,
 } from "@madarch/contract-ui";
 import { FieldInput } from "./edit-field.tsx";
@@ -57,6 +59,7 @@ interface EditFieldsProps {
   readonly context: UiComponentContext;
   readonly binding: UiObjectBinding;
   readonly submitLabel?: string;
+  readonly dialog?: boolean;
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
   readonly busy: boolean;
@@ -69,31 +72,35 @@ export function EditFields(p: EditFieldsProps): ReactElement {
     p.context.component<UiFieldLabelProps>("ui.field-label"),
     p.context.component<UiButtonProps>("ui.button"),
   ];
+  const Fields = p.context.component<UiFormLayoutProps>("ui.form-layout");
+  const Actions = p.context.component<UiFormActionsProps>("ui.form-actions");
   return (
-    <div className="flex flex-col gap-3">
-      {p.fields.map((field) => (
-        <FieldLabel key={field.name} stacked small emphasis>
-          {fieldLabel(field.name, p.binding.owner, p.binding.collection.locales)}
-          <FieldInput
-            context={p.context}
-            field={field}
-            binding={p.binding}
-            value={p.draft[field.name] ?? ""}
-            onChange={(next) => {
-              p.onField(field.name, next);
-            }}
-          />
-        </FieldLabel>
-      ))}
-      <div className="flex flex-wrap items-center gap-2">
+    <>
+      <Fields {...(p.dialog ? { className: "min-h-0 flex-1 overflow-y-auto overscroll-contain" } : {})}>
+        {p.fields.map((field) => (
+          <FieldLabel key={field.name} stacked small emphasis>
+            {fieldLabel(field.name, p.binding.owner, p.binding.collection.locales)}
+            <FieldInput
+              context={p.context}
+              field={field}
+              binding={p.binding}
+              value={p.draft[field.name] ?? ""}
+              onChange={(next) => {
+                p.onField(field.name, next);
+              }}
+            />
+          </FieldLabel>
+        ))}
+      </Fields>
+      <Actions className="shrink-0">
         <Button type="submit" variant="default" size="default" disabled={p.busy}>
           {p.busy ? t("saving") : (p.submitLabel ?? t("save-changes"))}
         </Button>
         <Button type="button" variant="outline" size="default" onClick={p.onCancel}>
           {t("cancel")}
         </Button>
-      </div>
-    </div>
+      </Actions>
+    </>
   );
 }
 

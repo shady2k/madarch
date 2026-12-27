@@ -16,7 +16,8 @@ const WIDE_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(48rem,calc(100dvh-2
 const PICKER_CONTENT_CLASS = `${BASE_CONTENT_CLASS} sf-dialog`;
 const HEADER_CLASS =
   "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] py-4 pl-5 pr-3";
-const BODY_CLASS = "grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary";
+const BODY_CLASS =
+  "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary";
 
 function rootProps(props: UiDialogProps) {
   return {

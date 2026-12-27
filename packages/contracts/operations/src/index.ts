@@ -106,6 +106,7 @@ interface CollectionPresentation {
   readonly columns: readonly string[];
   readonly fieldKeys?: readonly string[];
   readonly enumFields?: readonly string[];
+  readonly labelListFields?: readonly string[];
   readonly schemaOperation?: string;
   readonly requiredOwner?: string;
   readonly titleField?: string;

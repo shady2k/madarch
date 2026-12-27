@@ -2,6 +2,7 @@ import { declaredValueLabel, lookupLabel, missingLabel } from "@madarch/contract
 import {
   record,
   schemaPresentation,
+  text,
   type JsonValue,
   type UiBadgeVariant,
   type UiCollectionRowControls,
@@ -25,6 +26,7 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
+  readonly labelListFields?: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
   readonly mobileHeaderColumns?: ReadonlySet<string>;
   readonly mobileFooterColumns?: ReadonlySet<string>;
@@ -58,6 +60,46 @@ export interface TableSort {
 export interface TableRowActions {
   readonly onInspect?: (selection: TableInspectEvent) => void;
   readonly onOpen?: (id: string) => void;
+}
+
+function itemDisplayLabel(item: unknown): string | undefined {
+  const obj = record(item);
+  if (!obj) return undefined;
+  for (const key of ["label", "name", "title"] as const) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim().length > 0) return val.trim();
+  }
+  return undefined;
+}
+
+export function isLabelListColumn(
+  context: Pick<UiComponentContext, "operations">,
+  operation: string | undefined,
+  column: string,
+  fields?: ReadonlySet<string>,
+): boolean {
+  if (fields) return fields.has(column.toLowerCase());
+  if (!operation) return false;
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  return descriptor?.collection?.labelListFields?.includes(column) === true;
+}
+
+function parseLabelList(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) return undefined;
+    const labels = parsed.map(itemDisplayLabel);
+    return labels.every((label): label is string => label !== undefined) ? labels.join(", ") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function formatCellValue(value: unknown, formatLabels = false): string {
+  const raw = text(value);
+  return formatLabels ? (parseLabelList(raw) ?? raw) : raw;
 }
 
 export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {
@@ -111,6 +153,7 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
   const titleField = optStr(props.titleField);
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
+    ...(Array.isArray(props.labelListFields) ? { labelListFields: parseStringSet(props.labelListFields) } : {}),
     mobileColumns: parseStringSet(props.mobileColumns),
     mobileHeaderColumns: parseStringSet(props.mobileHeaderColumns),
     mobileFooterColumns: parseStringSet(props.mobileFooterColumns),
