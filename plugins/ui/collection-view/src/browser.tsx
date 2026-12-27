@@ -11,6 +11,7 @@ import {
   type UiReactComponentProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
+import { BoardSummaryPanel } from "./board-summary.tsx";
 import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
 import { LiveBufferBar, LiveStreamToggle } from "./live-controls.tsx";
 import { FilterPanel, GroupPanel, SortPanel } from "./panels.tsx";
@@ -108,6 +109,8 @@ interface BodyProps {
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
   readonly inspector: "columns" | "view" | null;
+  readonly boardSummaryOpen: boolean;
+  readonly onCloseBoardSummary: () => void;
   readonly emit: (patch: Partial<ViewSpec>) => void;
   readonly onClose: () => void;
 }
@@ -262,6 +265,63 @@ function InspectorOverlay(p: {
   );
 }
 
+function BodyMain(p: {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionViewProps;
+  readonly settings: ViewSpec;
+  readonly columns: readonly string[];
+  readonly onSort: (field: string) => void;
+  readonly pageProps: Parameters<typeof PaginationBar>[0];
+}): ReactElement {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      {p.raw.empty && !p.raw.data.rows.length ? (
+        <CollectionEmpty context={p.context} empty={p.raw.empty} />
+      ) : (
+        <ContentView context={p.context} raw={p.raw} settings={p.settings} columns={p.columns} onSort={p.onSort} />
+      )}
+      {p.raw.pagination ? <CursorMore context={p.context} raw={p.raw} /> : <PaginationBar {...p.pageProps} />}
+    </div>
+  );
+}
+
+function CollectionBodyRow(p: {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionViewProps;
+  readonly settings: ViewSpec;
+  readonly columns: readonly string[];
+  readonly onSort: (field: string) => void;
+  readonly pageProps: Parameters<typeof PaginationBar>[0];
+  readonly boardSummaryOpen: boolean;
+  readonly onCloseBoardSummary: () => void;
+}): ReactElement {
+  const showBoard = p.settings.display === "board" && p.raw.data.rows.length > 0 && p.boardSummaryOpen;
+  const rowCls = showBoard
+    ? "flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-start"
+    : "flex min-w-0 flex-1 flex-col";
+  return (
+    <div className={rowCls}>
+      <BodyMain
+        context={p.context}
+        raw={p.raw}
+        settings={p.settings}
+        columns={p.columns}
+        onSort={p.onSort}
+        pageProps={p.pageProps}
+      />
+      {showBoard ? (
+        <BoardSummaryPanel
+          context={p.context}
+          raw={p.raw}
+          settings={p.settings}
+          columns={p.columns}
+          onClose={p.onCloseBoardSummary}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
   const { bodyRef, rightOffset, topOffset } = useInspectorAnchor(p.inspector);
@@ -282,14 +342,16 @@ function CollectionBody(p: BodyProps): ReactElement {
   const inspProps = { context: p.context, raw, settings, columns: p.columns, onPreview: p.emit, onClose: p.onClose };
   return (
     <div ref={bodyRef} className="relative flex min-w-0 flex-1 flex-col">
-      <div className="flex min-w-0 flex-1 flex-col">
-        {raw.empty && !raw.data.rows.length ? (
-          <CollectionEmpty context={p.context} empty={raw.empty} />
-        ) : (
-          <ContentView context={p.context} raw={raw} settings={settings} columns={p.columns} onSort={onSort} />
-        )}
-        {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
-      </div>
+      <CollectionBodyRow
+        context={p.context}
+        raw={raw}
+        settings={settings}
+        columns={p.columns}
+        onSort={onSort}
+        pageProps={pageProps}
+        boardSummaryOpen={p.boardSummaryOpen}
+        onCloseBoardSummary={p.onCloseBoardSummary}
+      />
       {p.inspector ? (
         <InspectorOverlay rightOffset={rightOffset} topOffset={topOffset}>
           <InspectorSlot {...inspProps} section={p.inspector} />
@@ -302,6 +364,7 @@ function CollectionBody(p: BodyProps): ReactElement {
 function useCollectionUiState(raw: UiCollectionViewProps) {
   const [panel, setPanel] = useState<ToolPanel>(null);
   const [saving, setSaving] = useState(false);
+  const [boardSummaryOpen, setBoardSummaryOpen] = useState(true);
   const settings: ViewSpec = raw.data.view ?? {};
   const columns = resolveColumns(raw, settings);
   const emit = (patch: Partial<ViewSpec>) => {
@@ -319,7 +382,22 @@ function useCollectionUiState(raw: UiCollectionViewProps) {
   const closePanel = () => {
     setPanel(null);
   };
-  return { panel, saving, settings, columns, emit, replace, toggleSave, togglePanel, closePanel };
+  const closeBoardSummary = () => {
+    setBoardSummaryOpen(false);
+  };
+  return {
+    panel,
+    saving,
+    boardSummaryOpen,
+    settings,
+    columns,
+    emit,
+    replace,
+    toggleSave,
+    togglePanel,
+    closePanel,
+    closeBoardSummary,
+  };
 }
 
 function ColumnsButton({
@@ -378,6 +456,31 @@ function localizeFields(input: UiCollectionViewProps, context: UiComponentContex
   };
 }
 
+function ChromeHeader(p: {
+  readonly context: UiComponentContext;
+  readonly raw: UiCollectionViewProps;
+  readonly state: ReturnType<typeof useCollectionUiState>;
+}): ReactElement | null {
+  if (p.raw.hideChrome) return null;
+  const { state: s } = p;
+  return (
+    <>
+      <CollectionHeader
+        context={p.context}
+        raw={p.raw}
+        stream={<LiveStreamToggle context={p.context} raw={p.raw} />}
+        settings={s.settings}
+        columns={s.columns}
+        panel={s.panel}
+        saving={s.saving}
+        onToggleSave={s.toggleSave}
+        onTogglePanel={s.togglePanel}
+      />
+      <ActiveSubPanel context={p.context} raw={p.raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
+    </>
+  );
+}
+
 export default function CollectionViewComponent({
   context,
   props,
@@ -389,22 +492,7 @@ export default function CollectionViewComponent({
     <div className="ui-collection-view flex min-w-0 flex-col gap-3 pb-4" data-testid="collection-view">
       {raw.hideChrome ? <LiveStreamToggle context={context} raw={raw} /> : null}
       {raw.columnsOnly ? <ColumnsButton context={context} state={s} /> : null}
-      {!raw.hideChrome ? (
-        <>
-          <CollectionHeader
-            context={context}
-            raw={raw}
-            stream={<LiveStreamToggle context={context} raw={raw} />}
-            settings={s.settings}
-            columns={s.columns}
-            panel={s.panel}
-            saving={s.saving}
-            onToggleSave={s.toggleSave}
-            onTogglePanel={s.togglePanel}
-          />
-          <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
-        </>
-      ) : null}
+      <ChromeHeader context={context} raw={raw} state={s} />
       <LiveBufferBar context={context} raw={raw} />
       <CollectionBody
         context={context}
@@ -412,6 +500,8 @@ export default function CollectionViewComponent({
         settings={s.settings}
         columns={s.columns}
         inspector={inspector}
+        boardSummaryOpen={s.boardSummaryOpen}
+        onCloseBoardSummary={s.closeBoardSummary}
         emit={s.emit}
         onClose={s.closePanel}
       />
