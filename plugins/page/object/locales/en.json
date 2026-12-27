@@ -55,6 +55,10 @@
   "update-failed": "Failed to save changes.",
   "create": "Create",
   "create-failed": "Could not create the record. Check the fields and try again.",
+  "owner-required": "Select a required parent: {{owner}}.",
+  "owner-empty": "Create a {{owner}} record first.",
+  "owner-load-failed": "Could not load {{owner}} records.",
+  "owner-select": "Select {{owner}}",
   "about-view": "About view",
   "close": "Close"
 }

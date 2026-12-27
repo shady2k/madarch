@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "handoff",
+    "title": "Handoff",
+    "description": "Recorded context handoff between sessions or agents",
+    "locales": {
+      "en": {
+        "title": "Handoff",
+        "description": "Recorded context handoff between sessions or agents"
+      },
+      "ru": {
+        "title": "Передача работы",
+        "description": "Зафиксированная передача контекста между сессиями или агентами"
+      }
+    },
     "requires": [
       {
         "name": "graph",

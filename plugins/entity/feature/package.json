@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "feature",
+    "title": "Feature",
+    "description": "Deliverable product capability tracked separately from requirements",
+    "locales": {
+      "en": {
+        "title": "Feature",
+        "description": "Deliverable product capability tracked separately from requirements"
+      },
+      "ru": {
+        "title": "Фича",
+        "description": "Поставляемая возможность, отдельно от проверяемого требования"
+      }
+    },
     "requires": [
       {
         "name": "graph",

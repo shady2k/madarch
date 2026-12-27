@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "product",
+    "title": "Product",
+    "description": "Long-lived product value and top-level project charter",
+    "locales": {
+      "en": {
+        "title": "Product",
+        "description": "Long-lived product value and top-level project charter"
+      },
+      "ru": {
+        "title": "Продукт",
+        "description": "Долгоживущая продуктовая ценность и верхний паспорт проекта"
+      }
+    },
     "requires": [
       {
         "name": "graph",

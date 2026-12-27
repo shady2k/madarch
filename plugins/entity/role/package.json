@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "role",
+    "title": "Role",
+    "description": "Organizational or system role",
+    "locales": {
+      "en": {
+        "title": "Role",
+        "description": "Organizational or system role"
+      },
+      "ru": {
+        "title": "Роль",
+        "description": "Организационная или системная роль"
+      }
+    },
     "requires": [
       {
         "name": "graph",

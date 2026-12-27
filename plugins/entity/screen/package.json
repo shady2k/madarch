@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "screen",
+    "title": "Screen",
+    "description": "Product screen linked to use cases, design frames and UI components",
+    "locales": {
+      "en": {
+        "title": "Screen",
+        "description": "Product screen linked to use cases, design frames and UI components"
+      },
+      "ru": {
+        "title": "Экран",
+        "description": "Продуктовый экран, связанный со сценариями использования, макетами и UI-компонентами"
+      }
+    },
     "requires": [
       {
         "name": "graph",

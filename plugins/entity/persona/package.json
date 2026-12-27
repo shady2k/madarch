@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "persona",
+    "title": "Persona",
+    "description": "User role or audience archetype referenced by use cases and features",
+    "locales": {
+      "en": {
+        "title": "Persona",
+        "description": "User role or audience archetype referenced by use cases and features"
+      },
+      "ru": {
+        "title": "Персона",
+        "description": "Роль или тип пользователя, используемый в сценариях и фичах"
+      }
+    },
     "requires": [
       {
         "name": "graph",

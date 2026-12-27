@@ -1,8 +1,8 @@
 {
   "description": "Участники и последовательность шагов",
   "field-goal": "Цель",
-  "field-identifier": "Идентификатор",
-  "field-name": "Имя",
+  "field-identifier": "Код",
+  "field-name": "Название",
   "field-participants": "Участники",
   "field-postconditions": "Постусловия",
   "field-preconditions": "Предусловия",

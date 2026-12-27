@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "hypothesis",
+    "title": "Hypothesis",
+    "description": "Product hypothesis with a measurable success criterion",
+    "locales": {
+      "en": {
+        "title": "Hypothesis",
+        "description": "Product hypothesis with a measurable success criterion"
+      },
+      "ru": {
+        "title": "Гипотеза",
+        "description": "Продуктовая гипотеза и критерий проверки"
+      }
+    },
     "requires": [
       {
         "name": "graph",

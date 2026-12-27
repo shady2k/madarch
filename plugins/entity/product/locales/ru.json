@@ -1,7 +1,7 @@
 {
   "description": "Долгоживущая продуктовая ценность и верхний паспорт проекта",
   "field-audience": "Целевая аудитория",
-  "field-identifier": "Идентификатор",
+  "field-identifier": "Код",
   "field-name": "Название",
   "field-status": "Статус",
   "field-summary": "Краткое описание",

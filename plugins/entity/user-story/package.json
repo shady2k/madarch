@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "user-story",
+    "title": "User story",
+    "description": "User need phrased from a role perspective, refined by use cases and requirements",
+    "locales": {
+      "en": {
+        "title": "User story",
+        "description": "User need phrased from a role perspective, refined by use cases and requirements"
+      },
+      "ru": {
+        "title": "Пользовательская история",
+        "description": "Пользовательская история, уточняемая сценариями и требованиями"
+      }
+    },
     "requires": [
       {
         "name": "graph",

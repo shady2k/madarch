@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "technical-debt",
+    "title": "Technical debt",
+    "description": "Recorded technical debt linked to code and remediation tasks",
+    "locales": {
+      "en": {
+        "title": "Technical debt",
+        "description": "Recorded technical debt linked to code and remediation tasks"
+      },
+      "ru": {
+        "title": "Техдолг",
+        "description": "Зафиксированный технический долг со связью на код и задачу"
+      }
+    },
     "requires": [
       {
         "name": "graph",

@@ -1,6 +1,6 @@
 {
   "description": "Поставляемая возможность, отдельно от проверяемого требования",
-  "field-identifier": "Идентификатор",
+  "field-identifier": "Код",
   "field-name": "Название",
   "field-priority": "Приоритет",
   "field-status": "Статус",

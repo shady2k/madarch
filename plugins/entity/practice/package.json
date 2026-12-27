@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "practice",
+    "title": "Practice",
+    "description": "Working practice for the team or agents, optionally enforced by rules and checks",
+    "locales": {
+      "en": {
+        "title": "Practice",
+        "description": "Working practice for the team or agents, optionally enforced by rules and checks"
+      },
+      "ru": {
+        "title": "Практика",
+        "description": "Рабочая практика команды или агентов, закрепляемая правилами и проверками"
+      }
+    },
     "requires": [
       {
         "name": "graph",

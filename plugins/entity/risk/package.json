@@ -11,6 +11,18 @@
   },
   "madarch": {
     "id": "risk",
+    "title": "Risk",
+    "description": "Product, architecture, or milestone risk and its mitigation measures",
+    "locales": {
+      "en": {
+        "title": "Risk",
+        "description": "Product, architecture, or milestone risk and its mitigation measures"
+      },
+      "ru": {
+        "title": "Риск",
+        "description": "Риск продукта, архитектуры или вехи и меры снижения"
+      }
+    },
     "requires": [
       {
         "name": "graph",
