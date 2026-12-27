@@ -1687,6 +1687,7 @@ likec4-view,
     .flowchart-link,
     .edge-thickness-normal,
     .edge-thickness-thick,
+    .relationshipLine,
     .messageLine0,
     .messageLine1,
     .actor-line,
@@ -1703,9 +1704,47 @@ likec4-view,
   fill: var(--text) !important;
 }
 
-.diagram-mermaid-browser > svg :is(.node .label-container, rect.actor, .edgeLabel .labelBkg, .labelBox, .note) {
+.diagram-mermaid-browser
+  > svg
+  :is(
+    .node .label-container,
+    .node rect,
+    .node circle,
+    .node ellipse,
+    .node polygon,
+    .entityBox,
+    rect.actor,
+    .edgeLabel .labelBkg,
+    .edgeLabel .label rect,
+    .relationshipLabelBox rect,
+    .labelBox,
+    .note
+  ) {
   fill: var(--surface-card) !important;
-  stroke: var(--text-secondary) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .row-rect-odd path {
+  fill: var(--surface-card) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .row-rect-even path {
+  fill: var(--surface-zebra) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .divider path {
+  stroke: var(--border-strong) !important;
+  fill: none !important;
+}
+
+.diagram-mermaid-browser > svg :is(.edgeLabel, .edgeLabel .labelBkg, .relationshipLabelBox) {
+  background-color: var(--surface-card) !important;
+}
+
+.diagram-mermaid-browser > svg :is(.edgeLabel span, .edgeLabel p, .nodeLabel, .label) {
+  color: var(--text) !important;
 }
 
 .diagram-mermaid-browser > svg :is(text, tspan) {
