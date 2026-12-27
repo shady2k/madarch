@@ -65,6 +65,19 @@ function ReorderButtons(p: {
   );
 }
 
+function ColumnCheckbox(p: { readonly context: UiComponentContext; readonly checked: boolean }): ReactElement {
+  const Icon = p.context.component<UiIconProps>("ui.icon");
+  const border = p.checked ? "border-ink text-ink" : "border-[var(--text-muted)]";
+  return (
+    <span
+      aria-hidden="true"
+      className={`grid size-3.5 shrink-0 place-items-center rounded-[4px] border bg-transparent ${border}`}
+    >
+      {p.checked ? <Icon name="check" size={10} /> : null}
+    </span>
+  );
+}
+
 export function ColumnRow(p: {
   readonly context: UiComponentContext;
   readonly field: RowFieldMeta;
@@ -75,7 +88,6 @@ export function ColumnRow(p: {
   readonly onMove: (delta: -1 | 1) => void;
 }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const Icon = p.context.component<UiIconProps>("ui.icon");
   return (
     <div className="flex min-h-[37px] items-center justify-between gap-1" data-testid={`inspector-col-${p.field.key}`}>
       <Button
@@ -87,7 +99,7 @@ export function ColumnRow(p: {
         data-testid={`inspector-toggle-${p.field.key}`}
         onClick={p.onToggle}
       >
-        <Icon name={p.checked ? "circle-check" : "circle"} size={14} className="shrink-0" />
+        <ColumnCheckbox context={p.context} checked={p.checked} />
         <span className="truncate">{p.field.label}</span>
       </Button>
       {p.checked ? (
