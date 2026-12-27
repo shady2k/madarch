@@ -33,30 +33,31 @@ function EventHeader({ embedded }: { embedded: boolean }) {
   );
 }
 function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
-  const [catalog, setCatalog] = useState<{ context: UiComponentContext; catalog: EventCatalog }>();
+  const { invoke, signal: lifetime } = ctx;
+  const enabled = ctx.operations.some(({ name }) => name === "events.catalog");
+  const [catalog, setCatalog] = useState<{ signal: AbortSignal; catalog: EventCatalog }>();
   useEffect(() => {
-    if (!ctx.operations.some(({ name }) => name === "events.catalog")) return;
+    if (!enabled) return;
     const ctrl = new AbortController();
-    const signal = AbortSignal.any([ctx.signal, ctrl.signal]);
+    const signal = AbortSignal.any([lifetime, ctrl.signal]);
     void Promise.resolve()
-      .then(() => {
-        return signal.aborted ? undefined : ctx.invoke("events.catalog", {}, signal);
-      })
+      .then(() => (signal.aborted ? undefined : invoke("events.catalog", {}, signal)))
       .then(
         (raw) => {
-          if (!signal.aborted) setCatalog({ context: ctx, catalog: parseEventCatalog(raw) });
+          if (!signal.aborted) setCatalog({ signal: lifetime, catalog: parseEventCatalog(raw) });
         },
         () => {
-          if (!signal.aborted) setCatalog({ context: ctx, catalog: {} });
+          if (!signal.aborted) setCatalog({ signal: lifetime, catalog: {} });
         },
       );
     return () => {
       ctrl.abort();
     };
-  }, [ctx]);
-  if (!ctx.operations.some(({ name }) => name === "events.catalog")) return {};
-  return catalog?.context === ctx ? catalog.catalog : undefined;
+  }, [enabled, invoke, lifetime]);
+  if (!enabled) return {};
+  return catalog?.signal === lifetime ? catalog.catalog : undefined;
 }
+
 type FeedProps = {
   ctx: UiComponentContext;
   enabled: boolean;

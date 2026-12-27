@@ -13,7 +13,11 @@ export function entityNames(items: readonly { labels?: unknown }[]): ReadonlyMap
   }
   return names;
 }
-export async function searchGraphIds(ctx: UiComponentContext, query: string, sig: AbortSignal): Promise<string[]> {
+export async function searchGraphIds(
+  ctx: Pick<UiComponentContext, "operations" | "invoke">,
+  query: string,
+  sig: AbortSignal,
+): Promise<string[]> {
   if (!ctx.operations.some((o) => o.name === "graph.search")) return [];
   const res = record(await ctx.invoke("graph.search", { query, limit: 5 }, sig).catch(() => null));
   const rows = Array.isArray(res?.items) ? (res.items as unknown[]) : [];
