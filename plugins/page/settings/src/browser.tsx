@@ -8,6 +8,7 @@ import {
 import { WorkspaceNavigationSection } from "./admin-navigation.tsx";
 import { PluginsSection } from "./admin-plugins.tsx";
 import { WorkspaceSection } from "./admin-space.tsx";
+import { AiAgentSection } from "./ai-agent.tsx";
 import { CatalogsAside } from "./catalogs-aside.tsx";
 import { t } from "./messages.ts";
 import {
@@ -419,6 +420,7 @@ function SectionContent({
   if (section === "interface")
     return <PersonalSettings context={context} {...(context.roles ? { roles: context.roles } : {})} />;
   if (section === "pairing") return <PairingForm context={context} />;
+  if (section === "ai-agent") return <AiAgentSection context={context} />;
   if (section === "space") return <SpaceSectionView context={context} space={slices.space} onSaved={onSaved} />;
   if (section === "navigation") return <NavigationSectionView context={context} slices={slices} onSaved={onSaved} />;
   return <PluginsOrCatalogsView context={context} section={section} slices={slices} onPluginsSaved={onPluginsSaved} />;
