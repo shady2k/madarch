@@ -4,10 +4,10 @@ import {
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
   type UiComponentContext,
-  type UiDropdownMenuProps,
   type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
+  type UiSegmentedChoiceProps,
   type UiTextProps,
   type UiTooltipProps,
 } from "@madarch/contract-ui";
@@ -33,7 +33,13 @@ function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElem
   const Tooltip = context.component<UiTooltipProps>("ui.tooltip");
   const Button = context.component<UiButtonProps>("ui.button");
   const control = href ? (
-    <Button href={href} variant="link" size="content" aria-label={label} className="tabular-nums">
+    <Button
+      href={href}
+      variant="link"
+      size="content"
+      aria-label={label}
+      className="tabular-nums !no-underline hover:!underline hover:underline-offset-2"
+    >
       {count}
     </Button>
   ) : (
@@ -98,7 +104,16 @@ export function CatalogDirectory(p: DirectoryProps): ReactElement {
   return (
     <Directory
       groups={[{ id: "catalog", items: p.entries.map((entry) => directoryItem(p, entry, labels)) }]}
-      metaLabel={t("records")}
+      metaLabel={t("column-records")}
+      columns={{
+        type: t("column-type"),
+        description: t("column-description"),
+        meta: t("column-records"),
+        enabled: t("column-enabled"),
+      }}
+      hideAbout
+      plainLinks
+      detailsOnRequest
       onChange={(op, enabled) => {
         const entry = p.entries.find((item) => item.listOp === op);
         if (entry) p.update.change(entry.pluginId, enabled);
@@ -116,6 +131,7 @@ function ServiceFilter({ context, state }: { readonly context: UiComponentContex
       size="sm"
       aria-pressed={state.showingService}
       data-testid="catalog-service"
+      className="h-[var(--control-page)]"
       onClick={state.toggleService}
     >
       {t("service-types")}
@@ -147,6 +163,54 @@ function CatalogSummary({
   );
 }
 
+export function CatalogSearch({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+}): ReactElement {
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <Input
+      type="search"
+      aria-label={t("search-placeholder")}
+      placeholder={t("search-placeholder")}
+      value={state.query}
+      className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
+      onChange={(event) => {
+        state.setQuery(event.target.value);
+      }}
+    />
+  );
+}
+
+export function CatalogFilters({
+  context,
+  state,
+  showServiceFilter,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+  readonly showServiceFilter: boolean;
+}): ReactElement {
+  const SegmentedChoice = context.component<UiSegmentedChoiceProps>("ui.segmented-choice");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <SegmentedChoice
+        label={t("status-label")}
+        testId="catalog-status"
+        className="max-w-full [&_.dg-seg-options]:h-[var(--control-page)] [&_.dg-seg-options]:w-fit [&_button]:px-2 [&_button]:text-small"
+        value={state.selected}
+        options={state.statuses.map((value) => ({ value, label: statusLabel(value) }))}
+        onChange={state.pickStatus}
+      />
+      {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
+      <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
+    </div>
+  );
+}
+
 export function CatalogToolbar({
   context,
   state,
@@ -156,30 +220,10 @@ export function CatalogToolbar({
   readonly state: CatalogState;
   readonly showServiceFilter: boolean;
 }): ReactElement {
-  const Input = context.component<UiInputProps>("ui.input");
-  const Dropdown = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-      <Input
-        type="search"
-        aria-label={t("search-placeholder")}
-        placeholder={t("search-placeholder")}
-        value={state.query}
-        className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
-        onChange={(event) => {
-          state.setQuery(event.target.value);
-        }}
-      />
-      <Dropdown
-        label={t("status-label")}
-        labelled
-        testId="catalog-status"
-        value={state.selected}
-        items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
-        onSelect={state.pickStatus}
-      />
-      {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
-      <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
+      <CatalogSearch context={context} state={state} />
+      <CatalogFilters context={context} state={state} showServiceFilter={showServiceFilter} />
     </div>
   );
 }

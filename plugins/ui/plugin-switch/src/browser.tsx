@@ -27,6 +27,7 @@ function Toggle({
   label,
   descriptionId,
   details,
+  blockedOnly,
   switchRef,
   onClick,
 }: {
@@ -34,6 +35,7 @@ function Toggle({
   readonly label: string;
   readonly descriptionId: string | undefined;
   readonly details: SwitchDetails;
+  readonly blockedOnly: boolean;
   readonly switchRef: RefObject<HTMLButtonElement | null>;
   readonly onClick: () => void;
 }): ReactElement {
@@ -46,7 +48,8 @@ function Toggle({
       aria-label={label}
       aria-checked={details.enabled}
       aria-busy={details.pending}
-      disabled={details.disabled}
+      disabled={blockedOnly ? false : details.disabled}
+      {...(blockedOnly ? { "aria-disabled": true } : {})}
       {...(descriptionId ? { "aria-describedby": descriptionId } : {})}
       className="h-8! w-11! shrink-0 justify-self-end"
       onClick={onClick}
@@ -56,11 +59,16 @@ function Toggle({
   );
 }
 
-function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onChange"]) {
+function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onChange"], detailsOnRequest: boolean) {
   const [requested, setRequested] = useState(false);
   const switchRef = useRef<HTMLButtonElement>(null);
   const needsConfirmation = details.retained || details.activeDependents.length > 0 || details.required.length > 0;
+  const blockedOnly = detailsOnRequest && details.blocked && !details.pending && !details.locked;
   const toggle = () => {
+    if (blockedOnly) {
+      setRequested((open) => !open);
+      return;
+    }
     if (needsConfirmation) setRequested(!requested);
     else onChange(!details.enabled);
   };
@@ -75,7 +83,8 @@ function useRequest(details: SwitchDetails, onChange: UiPluginSwitchProps["onCha
     switchRef,
     toggle,
     resolve,
-    showDetails: details.disabled || hasDependencies || confirm,
+    blockedOnly,
+    showDetails: detailsOnRequest ? details.pending || requested : details.disabled || hasDependencies || confirm,
     confirm,
   };
 }
@@ -121,29 +130,45 @@ function SwitchControl({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const details = readState(props);
-  const request = useRequest(details, props.onChange);
+  const request = useRequest(details, props.onChange, props.detailsOnRequest === true);
   const descriptionId = useId();
   return (
-    <div className="grid min-w-0 justify-items-start gap-1.5" data-state={props.state.status}>
+    <div className="relative grid min-w-0 justify-items-end gap-1.5" data-state={props.state.status}>
       <Toggle
         Button={Button}
         label={props.label}
         descriptionId={request.showDetails ? descriptionId : undefined}
         details={details}
+        blockedOnly={request.blockedOnly}
         switchRef={request.switchRef}
         onClick={request.toggle}
       />
       {request.showDetails ? (
-        <Details
-          id={descriptionId}
-          state={props.state}
-          details={details}
-          showRetained={request.confirm}
-          context={context}
-          label={props.label}
-        />
+        <div
+          className={cn(
+            "w-[min(22rem,calc(100vw-3rem))] justify-self-end md:w-max md:max-w-[28rem]",
+            props.detailsOnRequest &&
+              "absolute right-0 top-full z-20 mt-1.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface-card)] px-3 py-2 text-left shadow-md",
+          )}
+        >
+          <Details
+            id={descriptionId}
+            state={props.state}
+            details={details}
+            showRetained={request.confirm}
+            context={context}
+            label={props.label}
+          />
+          {request.confirm && props.detailsOnRequest ? (
+            <div className="mt-2">
+              <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} />
+            </div>
+          ) : null}
+        </div>
       ) : null}
-      {request.confirm ? <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} /> : null}
+      {request.confirm && !props.detailsOnRequest ? (
+        <Confirmation Button={Button} enabled={details.enabled} resolve={request.resolve} />
+      ) : null}
     </div>
   );
 }

@@ -24,7 +24,7 @@ import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitch from "../plugins/ui/plugin-switch/src/browser.tsx";
-import DropdownMenu from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import SegmentedChoice from "../plugins/ui/segmented-choice/src/browser.tsx";
 import Tooltip from "../plugins/ui/tooltip/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
@@ -78,7 +78,7 @@ const WIDGETS = Object.entries({
   "ui.skeleton": SkeletonPlugin,
   "ui.plugin-directory": PluginDirectory,
   "ui.plugin-switch": PluginSwitch,
-  "ui.dropdown-menu": DropdownMenu,
+  "ui.segmented-choice": SegmentedChoice,
   "ui.tooltip": Tooltip,
   "ui.alert": Alert,
   "page.catalog": CatalogView,
@@ -214,23 +214,22 @@ async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, 
     assert.equal(document.querySelector(".cat-preview"), null);
     assert.equal(view.host.querySelector('[data-testid="catalog-row-fixture-query"]'), null);
     assert.equal(view.host.querySelector('[data-testid="catalog-service"], [role="switch"]'), null);
+    const tabs = [...view.host.querySelectorAll('[data-testid^="catalog-status-"]')];
+    assert.equal(tabs.length, 3);
+    assert.equal(view.host.querySelector('[data-icon="info"]'), null);
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row);
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
     const links = row.querySelectorAll('a.ui-button[href="#object/fixture.query/glossary"]');
     assert.equal(links.length, 2);
+    assert.equal(links[0]?.className.includes("no-underline"), true);
     assert.equal(links[1]?.textContent, texts[0]);
+    assert.equal(links[1]?.className.includes("no-underline"), true);
     const unrouted = view.host.querySelector('[data-testid="catalog-row-task"]');
     assert.ok(unrouted);
     assert.equal(unrouted.querySelector("a"), null);
     assert.match(unrouted.textContent, /18/);
-    const inspectUnrouted = unrouted.querySelector("button");
-    assert.ok(inspectUnrouted);
-    await SharedReact.act(() => {
-      inspectUnrouted.click();
-    });
-    assertTypePage(lang, [], undefined);
-    assert.equal(document.querySelector(".cat-preview a"), null);
+    assert.equal(unrouted.querySelector('[data-icon="info"]'), null);
   } finally {
     await view.stop();
     sessionStorage.clear();
@@ -238,19 +237,9 @@ async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, 
   }
 }
 
-async function assertReloadedCatalog(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
-  const second = await mountCatalog(lang);
+async function assertReloadedCatalog(lang: "en" | "ru", expected: readonly string[]) {
+  const second = await mountCatalog(lang, "#catalog?type=glossary-term.list");
   try {
-    assert.equal(location.hash, "#catalog");
-    const row = second.host.querySelector('[data-testid="catalog-row-glossary-term"]');
-    assert.ok(row);
-    const inspectBtn = [...row.querySelectorAll("button")].find((b) =>
-      b.getAttribute("aria-label")?.startsWith(texts[1]),
-    );
-    assert.ok(inspectBtn);
-    await SharedReact.act(() => {
-      inspectBtn.click();
-    });
     assertTypePage(lang, expected, "#object/fixture.query/glossary");
   } finally {
     await second.stop();
@@ -262,7 +251,7 @@ async function assertReloadedCatalog(lang: "en" | "ru", texts: readonly [string,
 async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
   sessionStorage.clear();
   await assertInitialCatalog(lang, texts);
-  await assertReloadedCatalog(lang, texts, expected);
+  await assertReloadedCatalog(lang, expected);
 }
 void test("catalog shows separate counts, direct link, full type page, and localized labels", async () => {
   await verifyLocale("en", ["5", "About "], ["Key", "Do not confuse with", "Defines"]);

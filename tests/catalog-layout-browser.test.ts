@@ -159,7 +159,7 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
   const metaLabel = await readMetaLabelState(page);
   assert.equal(metaLabel.descriptionMarginBottom, "0px", `${String(width)}px: row description margin-bottom reset`);
   assert.equal(metaLabel.labelVisible, width < 700, `${String(width)}px: meta label visibility on narrow width`);
-  if (width < 700) assert.match(metaLabel.labelText, /^(Records|Записи) ·$/, "390px: localized mobile meta label");
+  if (width < 700) assert.match(metaLabel.labelText, /^(Records|Записей) ·$/, "390px: localized mobile meta label");
   if (width === 1440 && height === 900) {
     assert.equal(layout.firstRowHeight, 53, "1440×900: target catalog row height");
     assert.equal(layout.completeRows, 12, "1440×900: full catalog rows visible");
@@ -174,7 +174,7 @@ async function assertCatalogLayout(page: CdpPage, width: number, height: number)
     assert.equal(mobile.toggleBesideTitle, true, "390px: switch stays beside the title");
     assert.equal(mobile.descriptionBelowTitle, true, "390px: description sits below the title");
     assert.equal(mobile.metaBelowDescription, true, "390px: count sits below the description");
-    assert.match(mobile.metaText, /^(Records|Записи) · \d+$/, "390px: visible label sits beside the count");
+    assert.match(mobile.metaText, /^(Records|Записей) · \d+$/, "390px: visible label sits beside the count");
     assert.equal(mobile.pinBelowDescription, true, "390px: pin sits below the description");
   }
 }
@@ -191,8 +191,7 @@ async function verifyFilterPersistence(page: CdpPage): Promise<void> {
   const countLink = `${objectLinks}[1]`;
   const href = await page.evalJs<string>(`${titleLink}.getAttribute("href")`);
   assert.equal(href, await page.evalJs(`${countLink}.getAttribute("href")`));
-  const aboutHref = await page.evalJs<string>(`${row}.querySelector("a[href*='type=task.list']").getAttribute("href")`);
-  assert.ok(aboutHref.startsWith("#catalog?") && aboutHref.includes("type=task.list"), aboutHref);
+  assert.equal(await page.evalJs(`${row}.querySelector("[data-icon='info']")`), null, "no inline info icon");
   for (const link of [titleLink, countLink]) {
     await clickCenter(page, link);
     await page.waitFor(`!document.querySelector(".cat-page") && location.hash === ${JSON.stringify(href)}`);
@@ -369,9 +368,8 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
     input.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   await page.waitFor(`${control}?.getAttribute("aria-checked") === "false"`);
-  await clickCenter(page, select('[data-testid="catalog-status"]'));
   await clickCenter(page, select('[data-testid="catalog-status-available"]'));
-  await page.waitFor(`${select('[data-testid="catalog-status"]')}?.textContent.includes("Available")`);
+  await page.waitFor(`${select('[data-testid="catalog-status-available"]')}?.getAttribute("data-state") === "on"`);
   await clickCenter(page, control);
   await page.waitFor(`${control}?.getAttribute("aria-checked") === "true"`);
   const records = JSON.stringify(await server.invoke("requirement.list", {}));

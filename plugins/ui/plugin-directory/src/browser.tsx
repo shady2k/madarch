@@ -58,21 +58,32 @@ function AboutButton({ context, item }: Pick<RowProps, "context" | "item">): Rea
   );
 }
 
-function RowTitle({ context, item }: Pick<RowProps, "context" | "item">): ReactElement {
+function RowTitle({
+  context,
+  item,
+  hideAbout,
+  plainLinks,
+}: Pick<RowProps, "context" | "item"> & {
+  readonly hideAbout: boolean;
+  readonly plainLinks: boolean;
+}): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   const { label, href, icon } = item;
+  const linkClass = plainLinks
+    ? "min-w-0 text-body text-ink !no-underline hover:!underline hover:underline-offset-2"
+    : "min-w-0 text-body text-ink";
   return (
     <div className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
       {icon ? <Icon name={icon} className="shrink-0 text-muted" /> : null}
       {href ? (
-        <Button href={href} variant="link" size="content" className="min-w-0 text-body text-ink">
+        <Button href={href} variant="link" size="content" className={linkClass}>
           {label}
         </Button>
       ) : (
         <span className="min-w-0 text-body font-medium text-ink">{label}</span>
       )}
-      <AboutButton context={context} item={item} />
+      {hideAbout ? null : <AboutButton context={context} item={item} />}
     </div>
   );
 }
@@ -127,20 +138,28 @@ function RowPin({
   );
 }
 
-function RowSwitch({ context, item, onChange }: RowProps): ReactElement | null {
+function RowSwitch({
+  context,
+  item,
+  onChange,
+  detailsOnRequest,
+}: RowProps & { readonly detailsOnRequest: boolean | undefined }): ReactElement | null {
   if (!item.state) return null;
   const Switch = context.component<UiPluginSwitchProps>("ui.plugin-switch");
   return (
-    <Switch
-      state={item.state}
-      {...(item.dependenciesToEnable ? { dependenciesToEnable: item.dependenciesToEnable } : {})}
-      {...(item.dependents ? { dependents: item.dependents } : {})}
-      {...(item.retainsRecords ? { retainsRecords: item.retainsRecords } : {})}
-      label={item.label}
-      onChange={(enabled) => {
-        onChange(item.id, enabled);
-      }}
-    />
+    <div className="col-start-2 row-start-1 justify-self-end md:col-start-5 md:row-start-1">
+      <Switch
+        state={item.state}
+        {...(item.dependenciesToEnable ? { dependenciesToEnable: item.dependenciesToEnable } : {})}
+        {...(item.dependents ? { dependents: item.dependents } : {})}
+        {...(item.retainsRecords ? { retainsRecords: item.retainsRecords } : {})}
+        {...(detailsOnRequest !== undefined ? { detailsOnRequest } : {})}
+        label={item.label}
+        onChange={(enabled) => {
+          onChange(item.id, enabled);
+        }}
+      />
+    </div>
   );
 }
 
@@ -148,13 +167,21 @@ function PluginRow({
   context,
   item,
   metaLabel,
+  hideAbout,
+  plainLinks,
+  detailsOnRequest,
   onChange,
-}: RowProps & { readonly metaLabel: string | undefined }): ReactElement {
+}: RowProps & {
+  readonly metaLabel: string | undefined;
+  readonly hideAbout: boolean;
+  readonly plainLinks: boolean;
+  readonly detailsOnRequest: boolean | undefined;
+}): ReactElement {
   const hasDescription = Boolean(item.description);
   return (
     <li data-testid={item.testId} className={ROW_GRID}>
       <div className="col-start-1 row-start-1 min-w-0">
-        <RowTitle context={context} item={item} />
+        <RowTitle context={context} item={item} hideAbout={hideAbout} plainLinks={plainLinks} />
       </div>
       {item.description ? (
         <p className="col-span-2 col-start-1 row-start-2 m-0 min-w-0 text-small text-secondary [overflow-wrap:anywhere] md:col-span-1 md:col-start-2 md:row-start-1">
@@ -163,7 +190,7 @@ function PluginRow({
       ) : null}
       <RowMeta item={item} metaLabel={metaLabel} hasDescription={hasDescription} />
       <RowPin item={item} hasDescription={hasDescription} />
-      <RowSwitch context={context} item={item} onChange={onChange} />
+      <RowSwitch context={context} item={item} onChange={onChange} detailsOnRequest={detailsOnRequest} />
       <RowChevron context={context} />
     </li>
   );
@@ -173,19 +200,53 @@ function DirectoryRows({
   context,
   items,
   metaLabel,
+  hideAbout,
+  plainLinks,
+  detailsOnRequest,
   onChange,
 }: {
   readonly context: RowProps["context"];
   readonly items: readonly UiPluginDirectoryItem[];
   readonly metaLabel: string | undefined;
+  readonly hideAbout: boolean;
+  readonly plainLinks: boolean;
+  readonly detailsOnRequest: boolean | undefined;
   readonly onChange: NonNullable<UiPluginDirectoryProps["onChange"]>;
 }): ReactElement {
   return (
     <ul className="m-0 list-none divide-y divide-line p-0">
       {items.map((item) => (
-        <PluginRow key={item.id} context={context} item={item} metaLabel={metaLabel} onChange={onChange} />
+        <PluginRow
+          key={item.id}
+          context={context}
+          item={item}
+          metaLabel={metaLabel}
+          hideAbout={hideAbout}
+          plainLinks={plainLinks}
+          detailsOnRequest={detailsOnRequest}
+          onChange={onChange}
+        />
       ))}
     </ul>
+  );
+}
+
+function DirectoryHeader({
+  columns,
+  metaLabel,
+}: {
+  readonly columns: UiPluginDirectoryProps["columns"];
+  readonly metaLabel: string | undefined;
+}): ReactElement | null {
+  const meta = columns?.meta ?? metaLabel;
+  if (!columns && !meta) return null;
+  return (
+    <div className={HEAD_GRID}>
+      {columns?.type ? <span className="col-start-1">{columns.type}</span> : null}
+      {columns?.description ? <span className="col-start-2">{columns.description}</span> : null}
+      {meta ? <span className="col-start-3 justify-self-end">{meta}</span> : null}
+      {columns?.enabled ? <span className="col-start-5 justify-self-end">{columns.enabled}</span> : null}
+    </div>
   );
 }
 
@@ -195,6 +256,9 @@ function PluginsDirectory({ context, props }: UiReactComponentProps<UiPluginDire
   const onChange = input.onChange;
   const Card = context.component("ui.card");
   const groups = input.groups.filter((group) => group.items.length > 0);
+  const hideAbout = input.hideAbout === true;
+  const plainLinks = input.plainLinks === true;
+  const metaLabel = input.columns?.meta ?? input.metaLabel;
   return (
     <div className="grid min-w-0 gap-3">
       {input.controls as ReactNode}
@@ -206,12 +270,16 @@ function PluginsDirectory({ context, props }: UiReactComponentProps<UiPluginDire
       {groups.map((group) => {
         const content = (
           <>
-            {input.metaLabel ? (
-              <div className={HEAD_GRID}>
-                <span className="col-start-3 justify-self-end">{input.metaLabel}</span>
-              </div>
-            ) : null}
-            <DirectoryRows context={context} items={group.items} metaLabel={input.metaLabel} onChange={onChange} />
+            <DirectoryHeader columns={input.columns} metaLabel={input.metaLabel} />
+            <DirectoryRows
+              context={context}
+              items={group.items}
+              metaLabel={metaLabel}
+              hideAbout={hideAbout}
+              plainLinks={plainLinks}
+              detailsOnRequest={input.detailsOnRequest}
+              onChange={onChange}
+            />
           </>
         );
         return group.title ? (

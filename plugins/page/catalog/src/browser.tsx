@@ -12,7 +12,7 @@ import {
   type UiReaderRoleState,
   type UiRoleDefinition,
 } from "@madarch/contract-ui";
-import { CatalogDirectory, CatalogToolbar } from "./list-parts.tsx";
+import { CatalogDirectory, CatalogFilters, CatalogSearch } from "./list-parts.tsx";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import type { CatalogArea, CatalogEntry } from "./model.ts";
@@ -94,13 +94,18 @@ function CatalogGrid({
   const showServiceFilter = admin && [...plugins.values()].some((plugin) => plugin.catalogService);
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:gap-x-5">
-      <div className="col-start-1 row-start-1 min-w-0 min-[1180px]:col-span-2">
-        <CatalogToolbar context={context} state={state} showServiceFilter={showServiceFilter} />
+      <div className="contents min-[1180px]:col-span-2 min-[1180px]:col-start-1 min-[1180px]:row-start-1 min-[1180px]:flex min-[1180px]:flex-wrap min-[1180px]:items-center min-[1180px]:gap-2.5">
+        <div className="col-start-1 row-start-1 min-w-0 min-[1180px]:max-w-[460px] min-[1180px]:flex-1">
+          <CatalogSearch context={context} state={state} />
+        </div>
+        <div className="col-span-2 col-start-1 row-start-2 min-w-0 min-[1180px]:flex-1">
+          <CatalogFilters context={context} state={state} showServiceFilter={showServiceFilter} />
+        </div>
       </div>
       <div className="col-start-2 row-start-1 min-w-0 min-[1180px]:col-start-1 min-[1180px]:row-start-2">
         <CatalogAreas context={context} state={state} areas={areas} />
       </div>
-      <div className="col-span-2 col-start-1 row-start-2 min-w-0 min-[1180px]:col-span-1 min-[1180px]:col-start-2">
+      <div className="col-span-2 col-start-1 row-start-3 min-w-0 min-[1180px]:col-span-1 min-[1180px]:col-start-2 min-[1180px]:row-start-2">
         <CatalogDirectory
           context={context}
           entries={entries}

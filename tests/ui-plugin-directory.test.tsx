@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import type { UiComponentContext, UiDependencyNode, UiPluginSwitchProps } from "../packages/contracts/ui/src/index.ts";
 import { Details, readState, t } from "../plugins/ui/plugin-switch/src/details.tsx";
+import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import { DirectoryFixture, directoryContext } from "./fixtures/plugin-directory/view.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -163,5 +164,67 @@ test("required plugins and blocking dependents cannot be changed; other dependen
     act(() => {
       root.unmount();
     });
+  }
+});
+
+test("table options hide info icons, remove permanent underlines, render all column headers, and defer blocking notices", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const changes: [string, boolean][] = [];
+  try {
+    act(() => {
+      root.render(
+        <UiRuntimeContext.Provider value={directoryContext}>
+          <PluginDirectory
+            context={directoryContext}
+            props={{
+              columns: { type: "Тип", description: "Описание", meta: "Записей", enabled: "Вкл." },
+              hideAbout: true,
+              plainLinks: true,
+              detailsOnRequest: true,
+              onChange: (id, enabled) => {
+                changes.push([id, enabled]);
+              },
+              groups: [
+                {
+                  id: "catalog",
+                  items: [
+                    {
+                      id: "dep-plugin",
+                      label: "Dependent",
+                      description: "Has active consumer",
+                      href: "#records",
+                      aboutHref: "#about",
+                      state: { status: "enabled" },
+                      dependents: { mode: "blocking", plugins: [{ id: "consumer", label: "Consumer" }] },
+                      testId: "row-dep",
+                    },
+                  ],
+                },
+              ],
+            }}
+          />
+        </UiRuntimeContext.Provider>,
+      );
+    });
+    expect(host.textContent).toContain("Тип");
+    expect(host.textContent).toContain("Описание");
+    expect(host.textContent).toContain("Записей");
+    expect(host.textContent).toContain("Вкл.");
+    expect(host.querySelector('[data-icon="info"]')).toBeNull();
+    const link = host.querySelector('a[href="#records"]');
+    expect(link?.className).toContain("no-underline");
+    expect(host.textContent).not.toContain(t("disable-blocked"));
+    const sw = findButton(host, "Dependent");
+    expect(sw.disabled).toBe(false);
+    expect(sw.getAttribute("aria-disabled")).toBe("true");
+    act(() => {
+      sw.click();
+    });
+    expect(host.textContent).toContain(t("disable-blocked"));
+    expect(changes).toEqual([]);
+  } finally {
+    unmount(root, host);
   }
 });

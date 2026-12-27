@@ -48,10 +48,11 @@ export function readState(props: UiPluginSwitchProps) {
 }
 
 function switchFlags(props: UiPluginSwitchProps, enabled: boolean, blocked: boolean) {
+  const locked = props.state.status === "locked";
   const pending = props.state.status === "pending";
-  const disabled = props.state.status === "locked" || pending || blocked;
+  const disabled = locked || pending || blocked;
   const retained = enabled && props.retainsRecords === true;
-  return { pending, disabled, retained };
+  return { locked, pending, disabled, retained };
 }
 
 export type SwitchDetails = ReturnType<typeof readState>;
