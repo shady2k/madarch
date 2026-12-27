@@ -54,7 +54,7 @@ export const schema = {
   },
   presentation: {
     version: "1.0.0",
-    acceptsBlocks: true,
+    acceptsBlocks: false,
     bodyFields: [
       { field: "steps", format: "markdown" },
       { field: "expected", format: "markdown" },

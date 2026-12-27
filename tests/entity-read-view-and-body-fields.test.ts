@@ -17,7 +17,10 @@ import { createEntityComponent, entityComponent } from "../plugins/entity/compon
 import { schema as contractSchema } from "../plugins/entity/contract/src/schema.ts";
 import { schema as dataCollectionSchema } from "../plugins/entity/data-collection/src/schema.ts";
 import { schema as dataQuerySchema } from "../plugins/entity/data-query/src/schema.ts";
+import { schema as defectSchema } from "../plugins/entity/defect/src/schema.ts";
 import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
+import { schema as knownIssueSchema } from "../plugins/entity/known-issue/src/schema.ts";
+import { schema as reviewFindingSchema } from "../plugins/entity/review-finding/src/schema.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { TASK_TYPE_RULE } from "../plugins/entity/task/src/spec.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -233,5 +236,33 @@ describe("profile-based bodyFields and acceptsBlocks", () => {
     expect(TASK_TYPE_RULE.presentation.bodyFields.map((f) => f.field)).toEqual(["summary", "body"]);
     expect(dataCollectionSchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
     expect(dataQuerySchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
+  });
+
+  it("keeps acceptsBlocks false while preserving bodyFields for defect, known-issue, and review-finding", () => {
+    const defect = schemaView(defectSchema as unknown as EntitySchema);
+    const knownIssue = schemaView(knownIssueSchema as unknown as EntitySchema);
+    const reviewFinding = schemaView(reviewFindingSchema as unknown as EntitySchema);
+    expect([defect.presentation.acceptsBlocks, defect.presentation.bodyFields]).toEqual([
+      false,
+      [
+        { field: "steps", format: "markdown" },
+        { field: "expected", format: "markdown" },
+        { field: "actual", format: "markdown" },
+      ],
+    ]);
+    expect([knownIssue.presentation.acceptsBlocks, knownIssue.presentation.bodyFields]).toEqual([
+      false,
+      [
+        { field: "symptom", format: "markdown" },
+        { field: "fix", format: "markdown" },
+      ],
+    ]);
+    expect([reviewFinding.presentation.acceptsBlocks, reviewFinding.presentation.bodyFields]).toEqual([
+      false,
+      [
+        { field: "description", format: "markdown" },
+        { field: "recommendation", format: "markdown" },
+      ],
+    ]);
   });
 });
