@@ -24,4 +24,9 @@ export const schema = {
     out: ["c4.uses"],
     in: ["c4.uses"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

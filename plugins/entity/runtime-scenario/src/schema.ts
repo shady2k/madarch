@@ -41,4 +41,9 @@ export const schema = {
       "arc42.runtime-scenario-system": [["runtime-scenario"], ["software-system"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

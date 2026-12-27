@@ -24,7 +24,7 @@ export const schema = {
   relations: { out: [], in: [] },
   presentation: {
     version: "1.0.0",
-    bodyFields: [],
+    bodyFields: [{ field: "description", format: "markdown" }],
     acceptsBlocks: false,
     selfEmbed: true,
     layout: OBJECT_LIST_LAYOUT,

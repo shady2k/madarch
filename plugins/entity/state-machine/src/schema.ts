@@ -33,4 +33,9 @@ export const schema = {
       "transition-machine": [["transition"], ["state-machine"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

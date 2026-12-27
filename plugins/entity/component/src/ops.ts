@@ -21,6 +21,7 @@ import {
   buildComponentSummary,
   filterComponents,
   patchComponent,
+  projectComponent,
   searchComponents,
   type ComponentEntity,
   type ComponentListInput,
@@ -80,7 +81,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
     if (!entity) return null;
     const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component", { edgeEndpointId: id });
     return {
-      entity,
+      entity: projectComponent(entity),
       outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
       incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
     };

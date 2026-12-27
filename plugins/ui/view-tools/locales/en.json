@@ -8,7 +8,9 @@
   "display-list": "List",
   "filters": "Filters",
   "group": "Groups",
-  "search-placeholder": "Search records…",
+  "search-placeholder": "Title or code",
   "sort": "Sort",
+  "total_one": "{{count}} record",
+  "total_other": "{{count}} records",
   "view": "View"
 }

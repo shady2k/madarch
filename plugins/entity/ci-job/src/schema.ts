@@ -41,4 +41,12 @@ export const schema = {
       "code.ci-job-workflow": [["ci-job"], ["ci-workflow"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [
+      { field: "steps", format: "plain" },
+      { field: "uses", format: "plain" },
+    ],
+  },
 } as const;

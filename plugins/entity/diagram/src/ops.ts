@@ -21,6 +21,7 @@ import {
   createDiagram,
   filterDiagrams,
   patchDiagram,
+  projectDiagram,
   searchDiagrams,
   type DiagramEntity,
   type DiagramListInput,
@@ -51,7 +52,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
       if (!entity) return null;
       const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", { edgeEndpointId: id });
       return {
-        entity,
+        entity: projectDiagram(entity),
         outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
         incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
       };

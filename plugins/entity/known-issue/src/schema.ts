@@ -32,4 +32,12 @@ export const schema = {
     out: ["refines", "documents"],
     in: ["refines", "documents"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [
+      { field: "symptom", format: "markdown" },
+      { field: "fix", format: "markdown" },
+    ],
+  },
 } as const;

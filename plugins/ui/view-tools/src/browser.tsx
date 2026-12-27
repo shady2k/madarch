@@ -184,14 +184,16 @@ function SearchAndCount(p: {
         aria-label={searchPlaceholder}
         placeholder={searchPlaceholder}
         value={p.raw.search}
-        className="w-full min-w-0 md:max-w-[320px]"
+        className="w-full min-w-0 flex-1"
         data-testid="view-search-input"
         onChange={(e) => {
           p.raw.onSearch(e.target.value);
         }}
       />
       <span className="shrink-0 whitespace-nowrap text-meta text-muted" data-testid="view-count">
-        {t("count", { shown: p.raw.shownCount, total: p.raw.totalCount })}
+        {p.raw.shownCount === p.raw.totalCount
+          ? t("total", { count: p.raw.totalCount })
+          : t("count", { shown: p.raw.shownCount, total: p.raw.totalCount })}
       </span>
       <MobileConfigureMenu context={p.context} raw={p.raw} commands={p.commands} />
     </div>

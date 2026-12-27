@@ -43,4 +43,9 @@ export const schema = {
       "ops.release-repository": [["release"], ["repository"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "notes", format: "markdown" }],
+  },
 } as const;

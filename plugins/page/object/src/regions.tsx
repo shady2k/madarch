@@ -267,6 +267,36 @@ interface BodyRegionProps extends Omit<RegionBaseProps, "actions"> {
   readonly selectedFragment?: FragmentAddress | undefined;
 }
 
+function wrapRecordSummary(context: UiComponentContext, content: ReactElement): ReactElement {
+  if (context.hasReactComponent?.("ui.record-summary") !== true) return content;
+  const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
+  return <RecordSummary>{content}</RecordSummary>;
+}
+
+function InspectFragmentButton({
+  context,
+  item,
+  onFragment,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
+  readonly onFragment?: ((address: FragmentAddress) => void) | undefined;
+}): ReactElement | null {
+  if (!onFragment || item.format === "step-list") return null;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      icon="info"
+      aria-label={t("inspect-fragment")}
+      onClick={() => {
+        onFragment({ field: item.id });
+      }}
+    />
+  );
+}
+
 function BodyValue({
   context,
   binding,
@@ -276,50 +306,59 @@ function BodyValue({
 }: Pick<BodyRegionProps, "context" | "binding" | "onFragment" | "selectedFragment"> & {
   readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
 }): ReactElement {
-  const Button = onFragment ? context.component<UiButtonProps>("ui.button") : undefined;
+  const activeStep = selectedFragment?.field === item.id ? selectedFragment.step : undefined;
+  const onStep = onFragment
+    ? (step: string, order: number) => {
+        onFragment({ field: item.id, step, order });
+      }
+    : undefined;
   return (
     <div data-body-item={item.id}>
-      {Button && onFragment && item.format !== "step-list" ? (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          icon="info"
-          aria-label={t("inspect-fragment")}
-          onClick={() => {
-            onFragment({ field: item.id });
-          }}
-        />
-      ) : null}
+      <InspectFragmentButton context={context} item={item} onFragment={onFragment} />
       <FormatValue
         context={context}
         format={item.format}
         {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
-        activeStep={selectedFragment?.field === item.id ? selectedFragment.step : undefined}
-        onStep={
-          onFragment
-            ? (step, order) => {
-                onFragment({ field: item.id, step, order });
-              }
-            : undefined
-        }
+        activeStep={activeStep}
+        onStep={onStep}
         title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
       />
     </div>
   );
 }
 
+function buildListLead(
+  props: BodyRegionProps,
+  valueItems: readonly Extract<UiObjectModel["body"][number], { kind: "value" }>[],
+): ReactElement {
+  return wrapRecordSummary(
+    props.context,
+    <div className="flex flex-col gap-3">
+      {valueItems.map((item) => (
+        <BodyValue key={item.id} {...props} item={item} />
+      ))}
+    </div>,
+  );
+}
+
 export function BodyRegion(props: BodyRegionProps): ReactElement {
   const { context, model, listTitle } = props;
+  const valueItems = model.body.filter((item) => item.kind === "value");
+  const hoist = Boolean(
+    listTitle && valueItems.length > 0 && model.body.some((item) => item.kind === "embed" && item.id === "self-embed"),
+  );
+  const effectiveListTitle = hoist && listTitle ? { ...listTitle, lead: buildListLead(props, valueItems) } : listTitle;
+  const items = hoist ? model.body.filter((item) => item.kind !== "value") : model.body;
   const section = (
     <section data-region="body" className="flex flex-col gap-3">
-      {model.body.map((item) =>
+      {items.map((item) =>
         item.kind === "embed" ? (
           <EmbedItemView
             key={item.id}
             context={context}
             item={item}
             parentRef={model.ref}
-            listTitle={item.id === "self-embed" ? listTitle : undefined}
+            listTitle={item.id === "self-embed" ? effectiveListTitle : undefined}
           />
         ) : (
           <BodyValue key={item.id} {...props} item={item} />
@@ -327,9 +366,7 @@ export function BodyRegion(props: BodyRegionProps): ReactElement {
       )}
     </section>
   );
-  if (context.hasReactComponent?.("ui.record-summary") !== true) return section;
-  const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
-  return <RecordSummary>{section}</RecordSummary>;
+  return hoist ? section : wrapRecordSummary(context, section);
 }
 
 function RelationLinkAction({
