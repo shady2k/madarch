@@ -177,17 +177,14 @@ function EngineSegmentedSwitch(p: {
     ...(disabled === undefined ? {} : { disabled }),
   }));
   return (
-    <>
-      <SegmentedSwitch
-        context={p.context}
-        label={t("engine-label")}
-        value={p.activeEngine.id}
-        options={options}
-        onChange={p.onEngineSelect}
-        testId="diagram-engine-switch"
-      />
-      <ToolbarDivider />
-    </>
+    <SegmentedSwitch
+      context={p.context}
+      label={t("engine-label")}
+      value={p.activeEngine.id}
+      options={options}
+      onChange={p.onEngineSelect}
+      testId="diagram-engine-switch"
+    />
   );
 }
 
@@ -234,6 +231,7 @@ function EngineAndModeSwitches(p: {
         activeEngine={p.activeEngine}
         onEngineSelect={p.onEngineSelect}
       />
+      {p.engines.length > 1 ? <ToolbarDivider /> : null}
       <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2 sm:[&_.dg-seg-options>button]:px-2.5">
         <SegmentedSwitch
           context={p.context}
@@ -250,6 +248,41 @@ function EngineAndModeSwitches(p: {
         />
       </div>
     </>
+  );
+}
+
+function MobileZoomRow({
+  context,
+  state,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly state: FrameState;
+}): ReactElement {
+  const [percent] = ZOOM[state.zoomState.step] ?? ZOOM[NORMAL];
+  return (
+    <div
+      className="flex min-w-0 items-center justify-between gap-2 border-t border-line/60 px-2 py-1 sm:hidden"
+      data-testid="diagram-mobile-zoom"
+    >
+      <output className="text-meta tabular-nums text-secondary">
+        {state.zoomState.mode === "actual" ? `${String(percent)}%` : t("fit")}
+      </output>
+      <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2">
+        <SegmentedSwitch
+          context={context}
+          label={t("zoom-in")}
+          value={state.zoomState.mode}
+          options={[
+            { value: "fit", label: t("fit") },
+            { value: "actual", label: t("actual-size-short") },
+          ]}
+          onChange={(next) => {
+            state.setZoomState(next === "actual" ? ACTUAL_NORMAL : INITIAL);
+          }}
+          testId="diagram-mobile-zoom-switch"
+        />
+      </div>
+    </div>
   );
 }
 
@@ -285,24 +318,24 @@ function FrameActions({ context, props, state, showZoom, allowFullscreen }: Fram
 
 function FrameHeader(p: FrameHeaderProps): ReactElement {
   return (
-    <div
-      className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 border-b border-line bg-[var(--surface-subtle)] px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2"
-      data-testid="diagram-frame-header"
-    >
-      <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
-        <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span>
-        <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
-          <EngineAndModeSwitches
-            context={p.context}
-            engines={p.state.engines}
-            activeEngine={p.state.activeEngine}
-            mode={p.state.mode}
-            onEngineSelect={p.state.onEngineSelect}
-            onModeSelect={p.state.onModeSelect}
-          />
+    <div className="min-w-0 border-b border-line bg-[var(--surface-subtle)]" data-testid="diagram-frame-header">
+      <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2">
+        <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
+          <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span>
+          <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <EngineAndModeSwitches
+              context={p.context}
+              engines={p.state.engines}
+              activeEngine={p.state.activeEngine}
+              mode={p.state.mode}
+              onEngineSelect={p.state.onEngineSelect}
+              onModeSelect={p.state.onModeSelect}
+            />
+          </div>
         </div>
+        <FrameActions {...p} />
       </div>
-      <FrameActions {...p} />
+      {p.showZoom ? <MobileZoomRow context={p.context} state={p.state} /> : null}
     </div>
   );
 }
