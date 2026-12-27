@@ -217,7 +217,10 @@ void test("workspace template state supplies roles to header, page prompt and se
   assert.equal(clean.querySelector('[data-testid="role-first-visit"]'), null);
 
   const applied = await mountRoleWorkspace(t, true);
-  assert.equal(applied.querySelector('[data-testid="roles-probe"]')?.textContent, "all,analyst,architect,developer");
+  assert.equal(
+    applied.querySelector('[data-testid="roles-probe"]')?.textContent,
+    "all,analyst,architect,developer,product,tester,designer,operations,security",
+  );
   assert.ok(applied.querySelector('[data-testid="role-switcher"]'));
   assert.ok(applied.querySelector('[data-testid="role-first-visit"]'));
 });

@@ -62,7 +62,7 @@ void test("roles are validated data and role ordering keeps declared groups firs
   );
   assert.deepEqual(
     roles.roles.map((role) => role.id),
-    ["all", "analyst", "architect", "developer"],
+    ["all", "analyst", "architect", "developer", "product", "tester", "designer", "operations", "security"],
   );
   assert.equal(roles.defaultRole, "all");
   assert.equal(roleExpands(undefined, "properties"), undefined);
