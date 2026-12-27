@@ -227,6 +227,24 @@ function checkNonBlockProseSchemas(): void {
   ]);
 }
 
+function checkRealTechnicalSchemas(): void {
+  const wf = schemaView(ciWorkflowSchema as unknown as EntitySchema);
+  const job = schemaView(ciJobSchema as unknown as EntitySchema);
+  const contract = schemaView(contractSchema as unknown as EntitySchema);
+  expect([wf.presentation.acceptsBlocks, wf.presentation.bodyFields]).toEqual([false, []]);
+  expect([job.presentation.acceptsBlocks, job.presentation.bodyFields]).toEqual([
+    false,
+    [
+      { field: "steps", format: "plain" },
+      { field: "uses", format: "plain" },
+    ],
+  ]);
+  expect([contract.presentation.acceptsBlocks, contract.presentation.bodyFields]).toEqual([false, []]);
+  expect(TASK_TYPE_RULE.presentation.bodyFields.map((f) => f.field)).toEqual(["summary", "body"]);
+  expect(dataCollectionSchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
+  expect(dataQuerySchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
+}
+
 describe("profile-based bodyFields and acceptsBlocks", () => {
   it("does not derive markdown bodyFields from bare summaryField", () => {
     expect(deriveBodyFields(baseSchema({ summaryField: "summary" }))).toEqual([]);
@@ -248,23 +266,7 @@ describe("profile-based bodyFields and acceptsBlocks", () => {
     expect([view.presentation.acceptsBlocks, view.presentation.bodyFields]).toEqual([false, []]);
   });
 
-  it("handles real technical and explicit-body schemas", () => {
-    const wf = schemaView(ciWorkflowSchema as unknown as EntitySchema);
-    const job = schemaView(ciJobSchema as unknown as EntitySchema);
-    const contract = schemaView(contractSchema as unknown as EntitySchema);
-    expect([wf.presentation.acceptsBlocks, wf.presentation.bodyFields]).toEqual([false, []]);
-    expect([job.presentation.acceptsBlocks, job.presentation.bodyFields]).toEqual([
-      false,
-      [
-        { field: "steps", format: "plain" },
-        { field: "uses", format: "plain" },
-      ],
-    ]);
-    expect([contract.presentation.acceptsBlocks, contract.presentation.bodyFields]).toEqual([false, []]);
-    expect(TASK_TYPE_RULE.presentation.bodyFields.map((f) => f.field)).toEqual(["summary", "body"]);
-    expect(dataCollectionSchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
-    expect(dataQuerySchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
-  });
+  it("handles real technical and explicit-body schemas", checkRealTechnicalSchemas);
 
   it(
     "keeps acceptsBlocks false while preserving bodyFields for defect, known-issue, and review-finding",
