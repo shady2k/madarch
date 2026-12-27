@@ -1,0 +1,37 @@
+{
+  "name": "@madarch/plugin-pull-request",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "pull-request",
+    "title": "Pull request",
+    "description": "Pull request in a repository linking tasks, commits and review findings",
+    "locales": {
+      "en": {
+        "title": "Pull request",
+        "description": "Pull request in a repository linking tasks, commits and review findings"
+      },
+      "ru": {
+        "title": "Pull Request",
+        "description": "Pull Request в репозитории, связывающий задачи, коммиты и замечания ревью"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "entity.repository",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

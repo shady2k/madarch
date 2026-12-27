@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "milestone",
   catalogId: "local.milestone",
   kind: "milestone",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "ms-",
+  idPrefix: "MS",
   summaryField: "criterion",
   titleField: "name",
   fields: {
@@ -48,5 +49,12 @@ export const schema = {
       "work.depends-on",
     ],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "criterion", format: "markdown" },
+      { field: "criteria", format: "plain" },
+    ],
+  },
 } as const;

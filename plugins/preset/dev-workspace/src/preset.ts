@@ -1,3 +1,4 @@
+import manifest from "../package.json";
 import { graph } from "@madarch/contract-graph";
 import type { OperationProvider } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
@@ -43,7 +44,8 @@ const entityGrants = Object.fromEntries(
 );
 
 export const DEV_WORKSPACE_PRESET = Object.freeze({
-  id: "dev-workspace",
+  id: manifest.madarch.id,
+  pluginIds: manifest.madarch.plugins,
   plugins: ENTITY_PLUGIN_PRESET,
   providerBindings: Object.freeze([
     ...entityBindings,

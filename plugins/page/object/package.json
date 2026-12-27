@@ -13,6 +13,15 @@
   },
   "madarch": {
     "id": "page.object",
-    "requires": []
+    "requires": [
+      {
+        "name": "ui.entity-page",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.entity-workspace",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

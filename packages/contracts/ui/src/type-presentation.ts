@@ -6,8 +6,9 @@ export const schemaPresentation = {
   locales: {
     en: {
       "field-createdAt": "Created",
+      "field-createdBy": "Created by",
       "field-entityType": "Entity type",
-      "field-id": "ID",
+      "field-id": "Record ID",
       "field-updatedAt": "Updated",
       "field-updatedBy": "Updated by",
       "field-version": "Version",
@@ -28,10 +29,11 @@ export const schemaPresentation = {
     },
     ru: {
       "field-createdAt": "Создано",
+      "field-createdBy": "Кто создал",
       "field-entityType": "Тип сущности",
-      "field-id": "ID",
-      "field-updatedAt": "Обновлено",
-      "field-updatedBy": "Обновил",
+      "field-id": "ID записи",
+      "field-updatedAt": "Изменено",
+      "field-updatedBy": "Кто изменил",
       "field-version": "Версия",
       "type-bigint": "Число",
       "type-boolean": "Логическое",

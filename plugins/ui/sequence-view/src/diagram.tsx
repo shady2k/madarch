@@ -33,13 +33,9 @@ export function InteractiveSequence({ context, sequence, select }: SequenceProps
   return (
     <div className="flex flex-col gap-2">
       <ParticipantButtons context={context} sequence={sequence} select={select} />
-      <ol className="m-0 grid gap-2 p-0">
+      <ol className="m-0 grid list-decimal gap-2 ps-6">
         {sequence.steps.map((step) => (
-          <li
-            key={step.id}
-            className="grid grid-cols-[1fr_2fr_1fr] items-center gap-2 rounded-[var(--radius-row)] border border-line bg-[var(--surface-card)] p-2"
-          >
-            <span className="break-words">{sequence.labels.get(step.from)}</span>
+          <li key={step.id}>
             <Button
               variant="ghost"
               className="whitespace-normal"
@@ -49,7 +45,6 @@ export function InteractiveSequence({ context, sequence, select }: SequenceProps
             >
               {step.label}
             </Button>
-            <span className="break-words">{sequence.labels.get(step.to)}</span>
           </li>
         ))}
       </ol>
@@ -63,7 +58,7 @@ export function MermaidSequence({ context, sequence, select }: SequenceProps): R
     <Frame
       title={t("sequence")}
       format="mermaid-sequence"
-      source={JSON.stringify({ participants: sequence.participants, steps: sequence.steps })}
+      source={JSON.stringify({ participants: sequence.participants, steps: sequence.diagramSteps })}
       onActivate={({ type, id }) => {
         const items = type === "participant" ? sequence.participants : sequence.steps;
         const item = items.find((candidate) => candidate.id === id);
