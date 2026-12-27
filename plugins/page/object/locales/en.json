@@ -24,6 +24,7 @@
   "no-changes": "No changes to save.",
   "no-relations": "No relations.",
   "object": "Object",
+  "missing-dependencies": "This record is missing a required relationship.",
   "object-unavailable": "This object is unavailable.",
   "open-list": "Open list",
   "outgoing": "Outgoing",

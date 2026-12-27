@@ -1,3 +1,4 @@
+import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
@@ -37,7 +38,7 @@ export interface RelationRules {
   readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
-export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {
+export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
   readonly catalogId: string;
   readonly kind: string;
@@ -50,6 +51,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly legacyUnscopedId?: true;
   readonly idempotentCreate?: true;
   readonly legacyKey?: readonly string[];
+  readonly dag?: "root" | "dependencies";
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
@@ -116,8 +118,10 @@ export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
 const validVal = (f: Field, v: unknown) =>
   v === null ? f.nullable === true : (!f.values || (typeof v === "string" && f.values.includes(v))) && types[f.type](v);
-function requireFields({ fields: rules, key }: EntitySchema, fields: RecordData): RecordData {
-  const missing = Object.keys(rules).find((n) => !rules[n]?.nullable && !Object.hasOwn(fields, n));
+function requireFields({ fields: rules, key, idPrefix }: EntitySchema, fields: RecordData): RecordData {
+  const missing = Object.keys(rules).find(
+    (n) => !rules[n]?.nullable && !(n === "identifier" && idPrefix !== undefined) && !Object.hasOwn(fields, n),
+  );
   if (missing !== undefined) throw new Error(`Missing field: ${missing}`);
   for (const n of key) string(fields[n]);
   return fields;
@@ -133,7 +137,7 @@ export function validateFields(s: EntitySchema, fields: RecordData, patch: boole
   }
   return patch ? fields : requireFields(s, fields);
 }
-const SYSTEM = "id entityType version createdAt updatedAt updatedBy";
+const SYSTEM = "id entityType version createdAt updatedAt createdBy updatedBy";
 const RESERVED = new Set(
   `${SYSTEM} requestId ownerId ownerEvidence requiredRelations evidence validFrom producerId fillMode`.split(" "),
 );
@@ -192,9 +196,15 @@ function checkRequired(s: EntitySchema) {
       throw new Error(`Invalid required relation: ${type}`);
   }
 }
+function checkIdPrefix(s: EntitySchema): void {
+  if (s.idPrefix === undefined) return;
+  if (!/^[A-Z][A-Z0-9]*$/.test(s.idPrefix)) throw new Error(`Invalid idPrefix: ${s.idPrefix}`);
+  if (s.fields.identifier?.type !== "text") throw new Error("idPrefix requires a text identifier field");
+}
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
+  checkIdPrefix(s);
   checkKeyFields(s);
   const keys = [...s.key, ...(s.legacyKey ?? [])];
   for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
@@ -204,9 +214,33 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   checkRequired(s);
   return s;
 }
+export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relations">): EntityDependencies {
+  const dependencies: EntityDependency[] = [];
+  const edge = s.keyEdge;
+  if (edge && (!edge.optional || edge.requiredForFill))
+    dependencies.push({
+      relationType: edge.relationType,
+      role: edge.role,
+      targets: [edge.target],
+      requiredForFillOnly: Boolean(edge.optional),
+    });
+  for (const [relationType, rule] of Object.entries(s.relations.required ?? {}))
+    dependencies.push({
+      relationType,
+      role: relationType,
+      targets: typeof rule.target === "string" ? [rule.target] : rule.target,
+      requiredForFillOnly: false,
+    });
+  return { root: !dependencies.length, dependencies };
+}
 export const schemaView = (s: EntitySchema) =>
   Object.freeze({
     ...structuredClone(s),
+    dag: describeDependencies(s),
+    baseAttributes: entityBaseAttributes,
+    individualAttributes: Object.keys(s.fields).filter(
+      (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
+    ),
     pluginId: `system.entity.${s.prefix}`,
     entityType: s.prefix,
     owner: s.prefix,

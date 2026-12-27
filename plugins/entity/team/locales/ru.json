@@ -1,0 +1,23 @@
+{
+  "description": "Команда людей или агентов, владеющая продуктом или сервисом",
+  "field-name": "Название",
+  "field-purpose": "Назначение",
+  "field-summary": "Краткое описание",
+  "menu": "Команды",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-memberOf:forward": "Состоит в",
+  "rel-memberOf:inverse": "Включает участника",
+  "rel-ownedBy:forward": "Владелец",
+  "rel-ownedBy:inverse": "Владеет",
+  "rel-owns:forward": "Владеет",
+  "rel-owns:inverse": "Владелец",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-relatesTo:forward": "Связано с",
+  "rel-relatesTo:inverse": "Связано из",
+  "space": "Сущности",
+  "title": "Команда"
+}

@@ -5,6 +5,7 @@
   "field-assignee": "Assignee",
   "field-body": "Body",
   "field-externalKey": "External key",
+  "field-identifier": "Identifier",
   "field-priority": "Priority",
   "field-status": "Status",
   "field-summary": "Summary",

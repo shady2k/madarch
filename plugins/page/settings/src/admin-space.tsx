@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { UiComponentContext, UiPageHeaderProps } from "@madarch/contract-ui";
 import { LanguageControls } from "./language-controls.tsx";
-import { SECTION_CLS } from "./layout.ts";
+import { SUBSECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 import { templateDisplayName, type TemplateInfo, type WorkspaceInfo } from "./model.ts";
 import { TemplateEditor } from "./template-editor.tsx";
@@ -31,6 +31,7 @@ type SectionProps = {
   readonly workspace: WorkspaceInfo | null;
   readonly template: TemplateInfo | null;
   readonly onSaved: () => void;
+  readonly headingId: string;
 };
 
 function WorkspaceLanguages({
@@ -45,7 +46,7 @@ function WorkspaceLanguages({
   const { id, contentLanguage, translationLanguages } = p.workspace;
   const props = { context: p.context, canEdit, onSaved: p.onSaved };
   return (
-    <section className={SECTION_CLS}>
+    <section className={SUBSECTION_CLS}>
       <PageHeader variant="section" title={t("languages")} />
       <LanguageControls
         key={JSON.stringify([id, "single", contentLanguage])}
@@ -75,7 +76,7 @@ export function WorkspaceSection(p: SectionProps): ReactElement {
   return (
     <>
       <section className="min-w-0">
-        <PageHeader variant="section" title={t("space")} description={t("admin-scope")} className="mb-2.5" />
+        <PageHeader id={p.headingId} title={t("space")} description={t("admin-scope")} className="mb-2.5" />
         {!p.workspace ? <p className="text-small text-muted">{t("workspace-unavailable")}</p> : null}
         <DetailRow label={t("name")} value={p.workspace?.name ?? "—"} />
         <DetailRow label={t("template")} value={templateDisplayName(p.workspace?.template, p.template)} />
