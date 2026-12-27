@@ -1,7 +1,10 @@
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
+  hashHref,
+  loadQueryHrefs,
   provenanceProps,
+  record,
   type JsonValue,
   type UiButtonProps,
   type UiComponentContext,
@@ -16,7 +19,7 @@ import {
   type UiRecordSummaryProps,
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
-import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
@@ -33,6 +36,7 @@ interface RegionBaseProps {
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
   readonly actions?: ObjectEditActions;
+  readonly queryHrefs?: ReadonlyMap<string, string>;
 }
 
 const BADGE_SPEC = {
@@ -108,12 +112,61 @@ function renderHeaderMetadata(
   return <MetadataLine>{content}</MetadataLine>;
 }
 
-export function TitleRegion({ context, model, binding, actions }: RegionBaseProps): ReactElement {
+function readPageId(entry: unknown): string | undefined {
+  const pageId = record(record(entry)?.navigation)?.pageId;
+  return typeof pageId === "string" && pageId.trim() ? pageId : undefined;
+}
+
+function catalogCollectionPageId(pages: UiComponentContext["pages"], listOperation: string): string | undefined {
+  const catalog = (pages ?? []).flatMap((p) => p.page.nodes).find((c) => c.componentId === "page.catalog");
+  if (!catalog?.props) return undefined;
+  const collections = record(record(catalog.props.catalog)?.collections ?? catalog.props.collections);
+  return collections ? readPageId(collections[listOperation]) : undefined;
+}
+
+function staticCollectionHref(context: UiComponentContext, listOperation: string): string | undefined {
+  const pageId = catalogCollectionPageId(context.pages, listOperation);
+  return pageId ? (context.pages?.find((p) => p.pageId === pageId)?.href ?? hashHref(pageId)) : undefined;
+}
+
+function useCollectionListHref(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  initial?: ReadonlyMap<string, string>,
+): string | undefined {
+  const op = binding.listOperation;
+  const knownHref = staticCollectionHref(context, op) ?? initial?.get(op);
+  const [loaded, setLoaded] = useState<{ ops: UiComponentContext["operations"]; op: string; href?: string }>();
+  const { operations, invoke, signal: parentSignal, objectRouteAvailable } = context;
+  useEffect(() => {
+    if (knownHref || objectRouteAvailable === false) return;
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([parentSignal, ctrl.signal]);
+    void loadQueryHrefs(operations, invoke, signal, objectRouteAvailable === true)
+      .then((hrefs) => {
+        const href = hrefs.get(op);
+        if (!signal.aborted) setLoaded({ ops: operations, op, ...(href ? { href } : {}) });
+      })
+      .catch(() => undefined);
+    return () => {
+      ctrl.abort();
+    };
+  }, [knownHref, operations, invoke, parentSignal, objectRouteAvailable, op]);
+  if (knownHref) return knownHref;
+  return loaded?.ops === operations && loaded.op === op ? loaded.href : undefined;
+}
+
+function collectionBreadcrumbs(label: string, href: string | undefined, title: string) {
+  return [href ? { label, href } : { label }, { label: title }];
+}
+
+export function TitleRegion({ context, model, binding, actions, queryHrefs }: RegionBaseProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Breadcrumb = context.component("ui.breadcrumb");
   const metadata = renderHeaderMetadata(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
-  const crumbs = [{ label: t("home"), href: "#" }, { label: binding.collection.label }];
+  const listHref = useCollectionListHref(context, binding, queryHrefs);
+  const crumbs = collectionBreadcrumbs(binding.collection.label, listHref, model.title);
   const headerActions = <TitleActions context={context} {...(actions ? { actions } : {})} />;
   if (context.hasReactComponent?.("ui.record-header") === true) {
     const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
@@ -122,7 +175,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         <RecordHeader
           variant="entity"
           title={model.title}
-          breadcrumbs={<BackToListAction context={context} />}
+          trail={crumbs}
           {...(metadata ? { metadata } : {})}
           {...(titleControl ? { titleControl, titleControlBefore: true } : {})}
           actions={headerActions}
@@ -138,12 +191,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         breadcrumbs={<Breadcrumb items={crumbs} />}
         {...(metadata ? { metadata } : {})}
         {...(titleControl ? { titleControl } : {})}
-        actions={
-          <>
-            {headerActions}
-            <BackToListAction context={context} />
-          </>
-        }
+        actions={headerActions}
       />
     </div>
   );

@@ -251,6 +251,38 @@ function AroundDiagram({
   );
 }
 
+const targetKeyOf = (rel: UiObjectRelation): string => `${rel.target.entityKind}:${rel.target.id}`;
+
+function groupSection(group: RelationGroup, sections?: UiObjectModel["schema"]["relationSections"]) {
+  return sections?.[`${group.direction}:${group.relationKey}`] ?? (group.direction === "in" ? "backlinks" : "context");
+}
+
+function collectContextTargets(
+  groups: readonly RelationGroup[],
+  sections?: UiObjectModel["schema"]["relationSections"],
+): Set<string> {
+  const targets = new Set<string>();
+  for (const group of groups) {
+    if (groupSection(group, sections) === "context") {
+      for (const rel of group.items) targets.add(targetKeyOf(rel));
+    }
+  }
+  return targets;
+}
+
+function dedupeBacklinks(
+  groups: readonly RelationGroup[],
+  sections?: UiObjectModel["schema"]["relationSections"],
+): readonly RelationGroup[] {
+  const contextTargets = collectContextTargets(groups, sections);
+  if (!contextTargets.size) return groups;
+  return groups.flatMap((group) => {
+    if (groupSection(group, sections) !== "backlinks") return [group];
+    const items = group.items.filter((rel) => !contextTargets.has(targetKeyOf(rel)));
+    return items.length ? [{ ...group, items }] : [];
+  });
+}
+
 function AroundGroupRows({
   sections,
   context,
@@ -264,16 +296,13 @@ function AroundGroupRows({
   readonly queryHrefs: ReadonlyMap<string, string>;
   readonly origin: ObjectRef;
 }) {
+  const deduped = dedupeBacklinks(groups, sections);
   return (["context", "implementation", "backlinks", "mentions"] as const).map((section) => (
     <AroundDirectionRows
       key={section}
       context={context}
       section={section}
-      groups={groups.filter(
-        (group) =>
-          (sections?.[`${group.direction}:${group.relationKey}`] ??
-            (group.direction === "in" ? "backlinks" : "context")) === section,
-      )}
+      groups={deduped.filter((group) => groupSection(group, sections) === section)}
       queryHrefs={queryHrefs}
       origin={origin}
     />
