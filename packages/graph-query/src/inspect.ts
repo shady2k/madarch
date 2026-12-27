@@ -21,19 +21,19 @@ export function schemaFor(snapshot: Snapshot) {
   };
 }
 
-type Direction = "in" | "out" | "both";
+export type Direction = "in" | "out" | "both";
 export const DEFAULT_SHOW_LIMIT = 25;
 export const MAX_SHOW_LIMIT = 100;
 
 type Section = "fields" | "edges" | "backlinks" | "evidence";
 
-function adjacent(snapshot: Snapshot, ids: Set<unknown>, direction: Direction) {
+export function adjacent(snapshot: Snapshot, ids: Set<unknown>, direction: Direction) {
   return [...snapshot.edges.values()].filter(
     ({ fields }) => (direction !== "in" && ids.has(fields.fromId)) || (direction !== "out" && ids.has(fields.toId)),
   );
 }
 
-function projectEdge(snapshot: Snapshot, edge: Entry, origin: unknown, includeEvidence: boolean) {
+export function projectEdge(snapshot: Snapshot, edge: Entry, origin: unknown, includeEvidence: boolean) {
   const { id, fromId, toId, relationType, note } = edge.fields;
   const neighbor = snapshot.nodes.get(String(fromId === origin ? toId : fromId));
   const { type, title } = neighbor ? summary(neighbor) : { type: undefined, title: undefined };

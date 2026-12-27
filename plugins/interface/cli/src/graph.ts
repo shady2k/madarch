@@ -7,6 +7,8 @@ function positive(raw: string) {
   }
   return value;
 }
+const commaList = (raw: string) => raw.split(",");
+
 function lines(raw: string) {
   const match = /^(\d+)-(\d+)$/.exec(raw);
   if (!match?.[1] || !match[2]) throw new InvalidArgumentError("Expected start-end");
@@ -27,7 +29,9 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .argument("<query>")
     .option("--type <type>", "Only search this type")
     .option("--limit <n>", "Maximum matches", positive)
-    .action((query: string, { json, ...input }: { json?: boolean; type?: string; limit?: number }) =>
+    .option("--path <prefix>", "Only search within a repository-relative path")
+    .option("--cursor <token>", "Continue the previous search")
+    .action((query: string, { json, ...input }: { json?: boolean }) =>
       invoke("graph.search", { query, ...input }, !!json),
     );
   command("show", "Inspect a graph node by ID or key")
@@ -37,12 +41,34 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .option("--depth <n>", "Traverse 1 to 3 steps", positive)
     .option("--direction <direction>", "Traversal direction (in, out, both)")
     .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.show", { id, ...input }, !!json));
+  addNavigationCommands(command, invoke);
   command("cat", "Read a graph text field")
     .argument("<id>")
     .option("--field <name>", "Name of the text field")
     .option("--lines <start-end>", "Inclusive line range", lines)
     .action((id: string, opts: { json?: boolean; field?: string; lines?: ReturnType<typeof lines> }) =>
       invoke("graph.text", { id, field: opts.field, ...opts.lines }, !!opts.json),
+    );
+}
+function addNavigationCommands(command: (name: string, description: string) => Command, invoke: Invoke): void {
+  command("neighbors", "List direct graph neighbors by ID or key")
+    .argument("<id>")
+    .option("--direction <direction>", "Edge direction (in, out, both; default both)")
+    .option("--relation-types <types>", "Comma-separated relation types", commaList)
+    .option("--node-types <types>", "Comma-separated neighbor node types", commaList)
+    .option("--limit <n>", "Maximum neighbors per page (default 25, up to 100)", positive)
+    .option("--cursor <token>", "Continue with the same filters")
+    .option("--evidence", "Include edge provenance")
+    .addHelpText("after", "\nExample: madarch neighbors NODE --direction out --limit 10 --json")
+    .action((id: string, { json, ...input }: { json?: boolean }) =>
+      invoke("graph.neighbors", { id, ...input }, !!json),
+    );
+  command("batch-get", "Read graph cards in request order (up to 100 IDs and 64 KiB)")
+    .argument("<ids...>")
+    .option("--fields <names>", "Comma-separated field names to include", commaList)
+    .addHelpText("after", "\nExample: madarch batch-get NODE1 NODE2 --fields name,path --json")
+    .action((ids: string[], { json, ...input }: { json?: boolean }) =>
+      invoke("graph.batch_get", { ids, ...input }, !!json),
     );
 }
 type Row = Record<string, unknown>;
@@ -52,16 +78,26 @@ function cell(value: unknown): string {
 function table(rows: unknown[], columns: string[]): string[] {
   return (rows as Row[]).map((row) => columns.map((column) => cell(row[column])).join("\t"));
 }
+function evidenceLocation(evidence: unknown): string {
+  const { path, lineStart } = (evidence ?? {}) as Row;
+  if (typeof path !== "string") return "";
+  return typeof lineStart === "number" ? `${path}:${String(lineStart)}` : path;
+}
 function relations(name: string, rows: unknown[], total: unknown, direction?: string): string[] {
   return [
     `${name} ${String(rows.length)}/${String(typeof total === "number" ? total : rows.length)}`,
     ...(rows as Row[]).map(({ relationType, fromId, toId, neighbor, evidence }) => {
-      const { type, title } = (neighbor ?? {}) as Row;
-      const { path, lineStart } = (evidence ?? {}) as Row;
-      const location =
-        typeof path === "string" ? `${path}${typeof lineStart === "number" ? `:${String(lineStart)}` : ""}` : "";
+      const { id, type, title } = (neighbor ?? {}) as Row;
+      const location = evidenceLocation(evidence);
       const endpoint = direction === "←" ? fromId : toId;
-      return [relationType, direction ?? `${cell(fromId)} →`, type, title ?? endpoint, location]
+      return [
+        relationType,
+        direction ?? `${cell(fromId)} →`,
+        type,
+        title ?? endpoint,
+        ...(id === undefined ? [] : [id]),
+        location,
+      ]
         .map((value) => cell(value).replace(/[\t\r\n]/g, " "))
         .join("\t");
     }),
@@ -91,17 +127,33 @@ function showLines(row: Row): string[] {
   }
   return lines;
 }
-export function formatGraph(output: unknown): string {
+export function formatGraph(output: unknown, operation?: string): string {
   const row = output as Row;
   if (row.status === "unknown") return "unknown";
   if (typeof row.text === "string") return row.text;
   if (Array.isArray(row.types)) return table(row.types, ["type", "count"]).join("\n");
   if (Array.isArray(row.items)) {
-    const items = table(row.items, ["id", "type", "title", "snippet"]);
-    return [...items, `${String(row.count)}/${String(row.total)} matches`].join("\n");
+    return formatItems(row, row.items, operation);
   }
   if (row.status === "found") return showLines(row).join("\n");
   return Object.entries(row)
     .map(([key, value]) => `${key}\t${typeof value === "string" ? value : JSON.stringify(value)}`)
     .join("\n");
+}
+
+function formatItems(row: Row, items: unknown[], operation?: string): string {
+  if (operation === "graph.batch_get") {
+    return [...table(items, ["id", "status", "node"]), `${String(row.processed)}/${String(row.total)} processed`].join(
+      "\n",
+    );
+  }
+  if (operation === "graph.neighbors") {
+    const lines = relations("neighbors", items, row.total);
+    return [...lines, ...(typeof row.cursor === "string" ? [`cursor\t${row.cursor}`] : [])].join("\n");
+  }
+  return [
+    ...table(items, ["id", "type", "title", "snippet"]),
+    `${String(row.count)}/${String(row.total)} matches`,
+    ...(typeof row.cursor === "string" ? [`cursor\t${row.cursor}`] : []),
+  ].join("\n");
 }

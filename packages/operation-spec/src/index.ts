@@ -12,7 +12,7 @@ export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & 
   descriptor: D;
   schema: OperationSpec["inputSchema"];
 };
-const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/];
+const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*(?:_[a-z0-9][a-z0-9-]*)*)+$/];
 const OP_PREFIX = /^([a-z][a-z0-9-]*)\./;
 export const assertBindingId = (b: OperationBase): void => {
   if (!IDENT_RE.test(b.owner) || !IDENT_RE.test(b.prefix)) throw new Error(`Invalid provider binding: ${b.owner}`);

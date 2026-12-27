@@ -41,6 +41,7 @@ export const searchSchema = {
   ...emptySchema,
   properties: {
     query: nonEmpty,
+    path: nonEmpty,
     type: nonEmpty,
     fields: jsonDictionary({ anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }] }),
     cursor: nonEmpty,
@@ -48,4 +49,37 @@ export const searchSchema = {
   },
 } as const;
 
-export const operationSchemas = [emptySchema, showSchema, textSchema, searchSchema] as const;
+export const MAX_BATCH_IDS = 100;
+const names = { type: "array", items: nonEmpty, maxItems: 100 } as const;
+
+export const neighborsSchema = {
+  ...emptySchema,
+  required: ["id"],
+  properties: {
+    id: nonEmpty,
+    direction: showSchema.properties.direction,
+    relationTypes: names,
+    nodeTypes: names,
+    limit: showSchema.properties.limit,
+    cursor: nonEmpty,
+    evidence: { type: "boolean" },
+  },
+} as const;
+
+export const batchSchema = {
+  ...emptySchema,
+  required: ["ids"],
+  properties: {
+    ids: { ...names, minItems: 1, maxItems: MAX_BATCH_IDS },
+    fields: names,
+  },
+} as const;
+
+export const operationSchemas = [
+  emptySchema,
+  showSchema,
+  textSchema,
+  searchSchema,
+  neighborsSchema,
+  batchSchema,
+] as const;

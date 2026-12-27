@@ -11,7 +11,7 @@ const PATH = "plugins/entity/task/src/ops.ts";
 const FANOUT = 60;
 const code = readFileSync(PATH, "utf8");
 const createLine = code.split("\n").findIndex((line) => line.includes('"task.create"')) + 1;
-const evidence = { source: PATH, commitSha: SHA, verifiedAt: AT };
+const evidence = { path: PATH, source: PATH, commitSha: SHA, verifiedAt: AT };
 
 function facts(deployed: boolean) {
   const nodes = [
@@ -110,6 +110,7 @@ function harness(deployed: boolean) {
         const run = (args: string[]) => runCli(args, env);
         cliRoute(run);
         await compactCliRoute(post, run);
+        navigationCliRoute(run);
       }
       await pairClient(origin, owner, env, "mcp");
       await mcpRoute(env, deployed);
@@ -192,6 +193,70 @@ async function compactCliRoute(post: (name: string, input: object) => Promise<Re
   assert.match(output, /backlinks 1\/1\nimplemented-in\s+←\s+component\s+Task/);
 }
 
+type NeighborPage = {
+  items: { neighbor: { id: string }; evidence?: { path: string } }[];
+  total: number;
+  hasMore: boolean;
+  cursor?: string;
+};
+
+function navigationCliRoute(run: Run) {
+  const grep = (path: string) =>
+    JSON.parse(run(["grep", "task.create", "--path", path, "--json"])) as { items: { id: string }[] };
+  assert.deepEqual(
+    grep("plugins/entity/task/").items.map(({ id }) => id),
+    ["symbol"],
+  );
+  assert.deepEqual(grep("plugins/entity/ta").items, []);
+  const walk = ["neighbors", "file", "--direction", "out", "--relation-types", "contains", "--node-types", "symbol"];
+  const first = JSON.parse(run([...walk, "--limit", "1", "--json"])) as NeighborPage;
+  assert.equal(first.total, FANOUT + 1);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.items[0]?.evidence, undefined);
+  assert.ok(first.cursor);
+  const second = JSON.parse(run([...walk, "--cursor", first.cursor, "--limit", "1", "--json"])) as NeighborPage;
+  assert.ok(second.items[0]);
+  assert.notEqual(second.items[0].neighbor.id, first.items[0]?.neighbor.id);
+  const batch = JSON.parse(run(["batch-get", "symbol", "absent", "file", "--fields", "title", "--json"])) as {
+    items: { id: string; status: string; node: unknown }[];
+  };
+  assert.deepEqual(
+    batch.items.map(({ id, status }) => [id, status]),
+    [
+      ["symbol", "found"],
+      ["absent", "unknown"],
+      ["file", "found"],
+    ],
+  );
+  assert.equal(batch.items[1]?.node, null);
+}
+
+async function navigationMcpRoute(call: (method: string, params?: object) => Promise<unknown>) {
+  const invoke = async (name: string, args: object) =>
+    ((await call("tools/call", { name, arguments: args })) as { structuredContent: unknown }).structuredContent;
+  const previous = (await invoke("graph.neighbors", {
+    id: "symbol",
+    direction: "in",
+    relationTypes: ["contains"],
+    nodeTypes: ["file"],
+    evidence: true,
+  })) as NeighborPage;
+  assert.equal(previous.items[0]?.neighbor.id, "file");
+  assert.equal(previous.items[0].evidence?.path, PATH);
+  const batch = (await invoke("graph.batch_get", { ids: ["absent", "symbol"], fields: ["title"] })) as {
+    items: { status: string; node: { fields: object } | null }[];
+  };
+  assert.deepEqual(batch.items[0], { id: "absent", status: "unknown", node: null });
+  assert.deepEqual(batch.items[1]?.node?.fields, { title: "task.create" });
+  const search = (await invoke("graph.search", { query: "task.create", path: "plugins/entity/task" })) as {
+    items: { id: string }[];
+  };
+  assert.deepEqual(
+    search.items.map(({ id }) => id),
+    ["symbol"],
+  );
+}
+
 function mcpRequests(env: NodeJS.ProcessEnv, deployed: boolean) {
   const requests: { method: string; params?: object }[] = [
     { method: "tools/list" },
@@ -214,6 +279,7 @@ function mcpRequests(env: NodeJS.ProcessEnv, deployed: boolean) {
     const results: Record<string, unknown>[] = [];
     for (const request of requests)
       results.push((await call(request.method, request.params)) as Record<string, unknown>);
+    await navigationMcpRoute(call);
     return results;
   });
 }
@@ -233,6 +299,8 @@ async function mcpRoute(env: NodeJS.ProcessEnv, deployed: boolean) {
     "graph.search",
     "graph.show",
     "graph.text",
+    "graph.neighbors",
+    "graph.batch_get",
   ]);
   const symbol = shown.structuredContent as {
     evidence: { commitSha: string };

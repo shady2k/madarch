@@ -34,7 +34,7 @@ const discovery = [
     inputSchema: invokeInput,
   },
 ];
-const graphNames = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+const graphNames = ["graph.schema", "graph.search", "graph.show", "graph.text", "graph.neighbors", "graph.batch_get"];
 export async function listTools(ops: McpOperations) {
   const names = new Set(await ops.list());
   return {
