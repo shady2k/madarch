@@ -3090,7 +3090,7 @@ a.graph-diagram-element-label:hover {
 }
 .dg-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px 10px;
   padding: 6px 8px;

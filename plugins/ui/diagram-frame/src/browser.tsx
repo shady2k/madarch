@@ -142,7 +142,9 @@ function ZoomPane({
       : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
   return (
     <div className="min-w-0">
-      <ZoomToolbar context={context} state={state} setState={setState} boxRef={boxRef} />
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <ZoomToolbar context={context} state={state} setState={setState} boxRef={boxRef} />
+      </div>
       <div ref={boxRef} className="dg-zoom-box max-h-[72vh] overflow-auto" data-diagram-mode={state.mode}>
         <div className={contentClass}>
           <ReadingContent format={format} source={source} onActivate={onActivate} />

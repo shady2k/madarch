@@ -74,7 +74,7 @@ export function FormatValue({
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
   const source = typeof value === "string" ? value : safeText(value);
-  if (format === "mermaid") {
+  if (format === "mermaid" || format === "archify" || format === "likec4") {
     if (!checkComponent(context, "ui.diagram-frame", strict, onMissingComponent)) {
       return <p className="m-0 text-small text-muted">{source}</p>;
     }
