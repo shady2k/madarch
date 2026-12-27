@@ -226,17 +226,14 @@ function makeTx(
   pendingReceipts: Map<string, string>,
   pendingEvents: EventEntry[],
 ): GraphTransaction {
+  const all = () => [...new Map([...(committedRows ?? []), ...pendingRows]).values()];
   const incident = (id: string, at: string) =>
-    [...(committedRows?.values() ?? [])].filter(
-      (r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)),
-    );
+    all().filter((r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)));
   return {
+    read: () => Promise.resolve(all()),
     liveEdges: (id, at) => Promise.resolve(incident(id, at)),
     hasLiveEdges: (id, at) => Promise.resolve(incident(id, at).length > 0),
-    orderedEdges: (id, type, inc) =>
-      Promise.resolve(
-        [...new Map([...(committedRows ?? []), ...pendingRows]).values()].filter((r) => orderedEdge(r, id, type, inc)),
-      ),
+    orderedEdges: (id, type, inc) => Promise.resolve(all().filter((r) => orderedEdge(r, id, type, inc))),
     getByIds: (ids) => {
       const found: Justification[] = [];
       for (const id of ids) {

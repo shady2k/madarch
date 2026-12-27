@@ -1,10 +1,21 @@
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { graph, type ApplyOutcome, type Change, type Graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import {
+  operationWriteTransaction,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
-import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
+import {
+  evidenceBatchSchema,
+  countsSchema,
+  makeApplySchema,
+  nodesSchema,
+  readSchema,
+} from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 type ReadInput = { cursor?: string; limit?: number; asOf?: string };
@@ -16,6 +27,7 @@ export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.o
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly onAccessChange: (listener: (change?: CursorChange) => void) => () => void;
+  readonly atomicWrites?: boolean;
   readonly allowedKinds?: readonly string[];
   readonly maxCursors?: number;
   readonly mode?: "graph" | "events";
@@ -29,6 +41,7 @@ interface OpRuntime {
   readonly searchCursors: CursorStore;
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly lifecycle: AbortSignal;
+  readonly writeOwners: ReadonlySet<string>;
 }
 const APPLY_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
 const extractOutcome = (value: unknown): ApplyOutcome => {
@@ -187,6 +200,32 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
       return rt.backend.apply(scope, parsed.requestId, changes, signal).then(extractOutcome, extractOutcome);
     },
   });
+type EvidenceBatch = { writes: readonly { operation: string; input: unknown }[] };
+const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
+  name: "graph.apply-evidence",
+  description: "Apply typed evidence-backed writes in dependency order in one graph transaction",
+  locales: { en: { title: "Apply evidence-backed writes" }, ru: { title: "Записать факты с основаниями" } },
+  permission: "graph.read",
+  inputSchema: evidenceBatchSchema,
+  inputDescription:
+    "Ordered typed writes: upsert a proposed statement, link it to a deterministic source with grounded-in and its locator, then write each fact with evidence set to the statement ID.",
+  mode: "write",
+  async handler(raw, context) {
+    const { scope, signal } = readAccess(rt, context);
+    const atomic = rt.backend.atomic?.bind(rt.backend);
+    const { invoke, audit } = context;
+    if (!atomic || !invoke || audit?.actor.kind !== "agent") throw new Error("Forbidden");
+    return atomic(scope, signal, async () => {
+      for (const { operation, input } of (raw as EvidenceBatch).writes) {
+        const owner = operation.split(".", 1)[0];
+        if (!owner || !rt.writeOwners.has(owner)) throw new Error("Operation is outside the graph write batch");
+        const result = await invoke(operation, input, signal);
+        if (extractOutcome(result).outcome !== "committed") throw new Error("Evidence-backed write rejected");
+      }
+    });
+  },
+});
+
 function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: number) {
   const [lifecycle, cursors, searchCursors] = [new AbortController(), new CursorStore(max), new CursorStore(max)];
   const unlisten = options.onAccessChange((c) => {
@@ -200,8 +239,47 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
     cursors.stop();
     searchCursors.stop();
   };
-  const runtime = { backend, cursors, searchCursors, resolveScope: options.resolveScope, lifecycle: lifecycle.signal };
+  const runtime = {
+    backend,
+    cursors,
+    searchCursors,
+    resolveScope: options.resolveScope,
+    lifecycle: lifecycle.signal,
+    writeOwners: new Set(options.ownerPrefixes),
+  };
   return { runtime, stop };
+}
+function setupGraphOperations(
+  ctx: PluginContext,
+  options: GraphOperationsOptions,
+  applySchema: ReturnType<typeof makeApplySchema>,
+  maxCursors: number,
+) {
+  const backend = ctx.get(graph);
+  if (!backend) throw new Error("Missing graph");
+  if (options.atomicWrites) {
+    const run = backend.atomic?.bind(backend);
+    if (!run) throw new Error("Missing graph write transaction");
+    ctx.provide(operationWriteTransaction, { run });
+  }
+  const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
+  ctx.effect(() => stop);
+  const reads = progressiveReads(async (context) => {
+    const { scope, signal } = readAccess(rt, context);
+    const page = await backend.read(scope, { includeJustifications: true }, signal);
+    signal.throwIfAborted();
+    if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
+    return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };
+  }, rt.searchCursors);
+  const ops = Object.freeze([
+    buildReadOp(rt),
+    buildCountsOp(rt),
+    buildNodesOp(rt),
+    buildApplyOp(rt, applySchema),
+    ...(options.atomicWrites ? [buildEvidenceBatchOp(rt)] : []),
+    ...reads,
+  ]);
+  ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
 }
 export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   if (options.mode === "events")
@@ -215,27 +293,14 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   const applySchema = makeApplySchema(options.allowedKinds);
   const maxCursors = options.maxCursors ?? 1024;
   return {
-    manifest: { version: "0.1.0", id: "graph-operations", requires: [graph], provides: [graphOperations] },
-    setup(ctx) {
-      const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph");
-      const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
-      ctx.effect(() => stop);
-      const reads = progressiveReads(async (context) => {
-        const { scope, signal } = readAccess(rt, context);
-        const page = await backend.read(scope, { includeJustifications: true }, signal);
-        signal.throwIfAborted();
-        if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
-        return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };
-      }, rt.searchCursors);
-      const ops = Object.freeze([
-        buildReadOp(rt),
-        buildCountsOp(rt),
-        buildNodesOp(rt),
-        buildApplyOp(rt, applySchema),
-        ...reads,
-      ]);
-      ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
+    manifest: {
+      version: "0.1.0",
+      id: "graph-operations",
+      requires: [graph],
+      provides: options.atomicWrites ? [graphOperations, operationWriteTransaction] : [graphOperations],
+    },
+    setup: (ctx) => {
+      setupGraphOperations(ctx, options, applySchema, maxCursors);
     },
   };
 }

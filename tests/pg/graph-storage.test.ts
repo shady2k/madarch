@@ -214,3 +214,75 @@ void test("a conditional request ID cannot replay a receipt for a different inte
     assert.deepEqual((await svc.read(sc, { ids: ["node:edit"] }, NO_ABORT())).items, [replacement]);
     assert.deepEqual(await svc.apply(sc, "edit", [], NO_ABORT(), guard), accepted);
   }));
+
+function evidenceFixture() {
+  const ws = scope(crypto.randomUUID());
+  const locator = {
+    source: "fixture",
+    path: "source.txt",
+    commitSha: "a".repeat(40),
+    lineStart: 1,
+    lineEnd: 1,
+    digest: new Bun.CryptoHasher("sha256").update("contents").digest("hex"),
+  };
+  const external: Scope = {
+    ...ws,
+    audit: {
+      actor: { kind: "agent", id: "agent", name: "Agent" },
+      via: "mcp",
+      effectivePrincipal: { id: ws.subject, revision: ws.revision, scope: { permissions: ["graph.apply"] } },
+    },
+  };
+  const source = {
+    kind: "node",
+    value: { id: "source", fillMode: "deterministic", content: "contents", evidence: locator },
+  };
+  const statement = { id: "statement", entityType: "statement", authorKind: "agent", acceptance: "proposed" };
+  const grounding = {
+    id: "ground",
+    relationType: "grounded-in",
+    fromId: "statement",
+    toId: "source",
+    active: true,
+    evidence: locator,
+  };
+
+  const changes = [
+    support("node:statement", { kind: "node", value: statement }),
+    support("edge:ground", { kind: "edge", value: grounding }),
+    support("node:parent", { kind: "node", value: { id: "parent", entityType: "parent", evidence: "statement" } }),
+    support("node:child", { kind: "node", value: { id: "child", entityType: "child" } }),
+  ] as const;
+  return { ws, external, source, changes };
+}
+
+void test("evidence checks reject a late unsupported fact and roll back earlier graph writes", async () => {
+  const { ws, external, source, changes } = evidenceFixture();
+  const signal = NO_ABORT();
+  await withGraph("madarch_evidence", 2, async (graph) => {
+    assert.equal((await graph.apply(ws, "seed", [source], signal)).outcome, "committed");
+    assert.equal((await graph.apply(external, "external", changes, signal)).outcome, "rolled_back");
+    assert.deepEqual(
+      (await graph.read(ws, { ids: ["node:statement", "edge:ground", "node:parent"] }, signal)).items,
+      [],
+    );
+    const atomic = graph.atomic?.bind(graph);
+    assert.ok(atomic);
+    const result = await atomic(external, signal, async () => {
+      assert.equal((await graph.apply(external, "statement", changes.slice(0, 2), signal)).outcome, "committed");
+      assert.equal((await graph.apply(external, "parent", changes.slice(2, 3), signal)).outcome, "committed");
+      const late = await graph.apply(external, "child", changes.slice(3), signal);
+      if (late.outcome !== "committed") throw new Error("Rejected child");
+    });
+    assert.equal(result.outcome, "rolled_back");
+    assert.deepEqual(
+      (await graph.read(ws, { ids: ["node:statement", "edge:ground", "node:parent"] }, signal)).items,
+      [],
+    );
+    assert.equal(
+      (await graph.apply(external, "before-statement", [changes[2], ...changes.slice(0, 2)], signal)).outcome,
+      "rolled_back",
+    );
+    assert.equal((await graph.apply(external, "after-statement", changes.slice(0, 3), signal)).outcome, "committed");
+  });
+});

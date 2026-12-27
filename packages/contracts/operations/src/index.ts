@@ -168,6 +168,18 @@ export interface Operations {
   describe(name: string): OperationDescriptor | undefined;
   invoke: (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 }
+export interface OperationWriteTransaction {
+  run(
+    scope: Readonly<{ graphId: string; subject: string; revision: string }>,
+    signal: AbortSignal,
+    work: () => Promise<void>,
+  ): Promise<{ outcome: "committed" | "rolled_back" | "unknown" }>;
+}
+export const operationWriteTransaction: ServiceToken<OperationWriteTransaction> = {
+  name: "operations.write-transaction",
+  version: "1.0.0",
+  contract: { requiredMethods: ["run"], controls: { run: { 1: "signal", 2: "callback" } } },
+};
 export interface OperationRegistry {
   register(provider: OperationProvider, binding: { readonly owner: string; readonly prefix: string }): () => void;
 }

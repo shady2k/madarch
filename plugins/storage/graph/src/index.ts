@@ -67,6 +67,10 @@ async function readLiveEdges(tx: StorageTx, graphId: string, id: string, at: str
     .filter((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time))
     .map(toJustification);
 }
+async function readGraphRows(tx: StorageTx, graphId: string) {
+  const { rows } = await tx.query(SQL.READ_SNAPSHOT, [graphId, null]);
+  return rows[0]?.id === null ? [] : rows.map(toJustification);
+}
 function makeGraphTx(
   tx: StorageTx,
   handle: symbol,
@@ -82,6 +86,7 @@ function makeGraphTx(
     hasLiveEdges: async (id, at) => (await liveEdges(id, at)).length > 0,
     orderedEdges: async (id, type, incoming) =>
       (await tx.query(SQL.selectOrderedEdges(incoming), [graphId, id, type])).rows.map(toJustification),
+    read: () => readGraphRows(tx, graphId),
     getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
     async upsert(items) {
       await tx.query(SQL.UPSERT_BATCH, [
