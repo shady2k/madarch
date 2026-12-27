@@ -255,7 +255,6 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
       <Layout>
         <TriggerSection {...triggerProps} />
         <WorkflowSource ctx={ctx} control={source.control} disabled={disabled} />
-        {!settings && <WorkflowActions ctx={ctx} label={label} ready={ready} />}
         <DispatchFields
           ctx={ctx}
           schema={source.schema}
@@ -263,7 +262,7 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
           change={state.change}
           disabled={disabled}
         />
-        {settings && <WorkflowActions ctx={ctx} label={label} ready={ready} />}
+        <WorkflowActions ctx={ctx} label={label} ready={ready} />
       </Layout>
     </Form>
   );

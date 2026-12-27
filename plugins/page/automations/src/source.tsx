@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   hashHref,
   record,
@@ -104,6 +104,17 @@ export function useSourceField(
 ) {
   const selection = schema.sourceSelection;
   const sources = useSourceOptions(ctx, selection?.operation);
+  const autoSelectedRef = useRef<string | undefined>(undefined);
+  const currentId = selection ? fieldValue(state.input, selection.path) : undefined;
+  const singleSourceId = sources?.length === 1 ? fText(sources[0], "id") : "";
+  const { input, change } = state;
+  useEffect(() => {
+    if (!selection || !singleSourceId || currentId) return;
+    const key = `${selection.operation}:${singleSourceId}`;
+    if (autoSelectedRef.current === key) return;
+    autoSelectedRef.current = key;
+    change(setField(input, selection.path, singleSourceId));
+  }, [selection, singleSourceId, currentId, input, change]);
   if (!selection) return { schema, ready: true };
   const selected = pickSelected(sources, selection, state.input);
   return {
