@@ -20,7 +20,7 @@ interface Access {
   readonly scope: Scope;
   readonly signal: AbortSignal;
 }
-type Load = (context: OperationContext, nodeId?: string) => Promise<Access>;
+type Load = (context: OperationContext, target?: string) => Promise<Access>;
 type SearchInput = {
   query?: string;
   path?: string;
@@ -36,7 +36,7 @@ type ShowInput = {
   limit?: number;
   direction: "in" | "out" | "both";
 };
-type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number };
+type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number; columnStart?: number };
 type ReadMeta = Pick<OperationSpec, "name" | "description"> & {
   readonly locales: NonNullable<OperationSpec["locales"]>;
   readonly parameters: Readonly<Record<string, unknown>>;
@@ -50,7 +50,7 @@ const define = (
 const READS = Object.freeze({
   schema: define(
     "graph.schema",
-    "List observed node types, fields, counts and relation types. Takes {}.",
+    "List observed graph types and relations, not the creation schema; use <type>.schema for creation fields.",
     { en: { title: "Graph schema" }, ru: { title: "Схема графа" } },
     emptySchema,
   ),
@@ -80,7 +80,7 @@ const READS = Object.freeze({
   ),
   text: define(
     "graph.text",
-    "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). If supplied, lineEnd must be at least lineStart (defaults to 1).",
+    "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). Defaults to 100 lines; resume using continuation.lineStart and columnStart (UTF-16 units).",
     { en: { title: "Read record text" }, ru: { title: "Чтение текста записи" } },
     textSchema,
   ),
@@ -157,12 +157,34 @@ function paginate(
   };
 }
 
+function sourceMarker(evidence: Readonly<Record<string, unknown>>) {
+  const { verifiedAt, commitSha } = evidence;
+  if (typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) return undefined;
+  return { verifiedAt, commitSha: typeof commitSha === "string" ? commitSha : null };
+}
+function sameTimeMarker(marker: NonNullable<ReturnType<typeof sourceMarker>>, latest: ReturnType<typeof sourceMarker>) {
+  return latest?.commitSha === marker.commitSha ? marker : { ...marker, commitSha: null };
+}
+function freshness(snapshot: Snapshot) {
+  let latest: ReturnType<typeof sourceMarker>;
+  for (const entries of [snapshot.nodes, snapshot.edges]) {
+    for (const { evidence } of entries.values()) {
+      const marker = sourceMarker(evidence);
+      if (!marker) continue;
+      const delta = latest ? Date.parse(marker.verifiedAt) - Date.parse(latest.verifiedAt) : 1;
+      if (delta > 0) latest = marker;
+      else if (delta === 0) latest = sameTimeMarker(marker, latest);
+    }
+  }
+  return latest ?? { verifiedAt: null, commitSha: null };
+}
+
 function readOp<T>(
   load: Load,
   { name, description, locales }: ReadMeta,
   inputSchema: OperationSpec["inputSchema"],
-  run: (access: Access, input: T) => unknown,
-  opts?: { parse?: (input: unknown) => T; validate?: (input: unknown) => boolean },
+  run: (access: Access, input: T) => object,
+  opts?: { parse?: (input: unknown) => T; validate?: (input: unknown) => boolean; target?: (input: T) => string },
 ): OperationSpec {
   return Object.freeze({
     name,
@@ -172,8 +194,11 @@ function readOp<T>(
     mode: "read",
     inputSchema,
     ...(opts?.validate ? { validate: opts.validate } : {}),
-    handler: async (input: unknown, context: OperationContext) =>
-      run(await load(context), opts?.parse ? opts.parse(input) : (input as T)),
+    handler: async (input: unknown, context: OperationContext) => {
+      const parsed = opts?.parse ? opts.parse(input) : (input as T);
+      const access = await load(context, opts?.target?.(parsed));
+      return { ...run(access, parsed), freshness: freshness(access.snapshot) };
+    },
   });
 }
 function normalizeShow(raw: unknown): ShowInput {
@@ -192,11 +217,12 @@ function normalizeText(raw: unknown): TextInput {
     id: value.id as string,
     ...(value.field === undefined ? {} : { field: value.field }),
     lineStart: value.lineStart ?? 1,
+    ...(value.columnStart === undefined ? {} : { columnStart: value.columnStart }),
     ...(value.lineEnd === undefined ? {} : { lineEnd: value.lineEnd }),
   };
 }
 function validTextLines(raw: unknown): boolean {
-  const value = raw as { lineStart?: number; lineEnd?: number };
+  const value = raw as { lineStart?: number; lineEnd?: number; columnStart?: number };
   return value.lineEnd === undefined || value.lineEnd >= (value.lineStart ?? 1);
 }
 function showOperation(load: Load): OperationSpec {
@@ -212,9 +238,10 @@ function showOperation(load: Load): OperationSpec {
         !input.include.some((section) => section === "edges" || section === "backlinks")
       ) {
         const { snapshot } = await load(context, input.id);
-        if (snapshot.nodes.has(input.id)) return showNode(snapshot, input);
+        if (snapshot.nodes.has(input.id)) return { ...showNode(snapshot, input), freshness: freshness(snapshot) };
       }
-      return showNode((await load(context)).snapshot, input);
+      const { snapshot } = await load(context);
+      return { ...showNode(snapshot, input), freshness: freshness(snapshot) };
     },
   });
 }
@@ -248,6 +275,7 @@ export function progressiveReads(load: Load, cursors: CursorStore): OperationSpe
     readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
       parse: normalizeText,
       validate: validTextLines,
+      target: (input) => input.id,
     }),
   ];
 }

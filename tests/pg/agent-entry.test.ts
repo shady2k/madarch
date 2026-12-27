@@ -18,11 +18,13 @@ function facts(deployed: boolean) {
     { id: "scenario", entityType: "use-case", title: "Создание задачи" },
     { id: "requirement", entityType: "requirement", title: "Create a task in the active workspace" },
     { id: "adr", entityType: "adr", title: "Task writes use operations" },
+    { id: "adr-0009", entityType: "adr", identifier: "ADR-0009", description: "Storage decision" },
     { id: "owner", entityType: "person", title: "Alexander" },
     { id: "component", entityType: "component", title: "Task" },
     { id: "file", entityType: "file", title: PATH, key: PATH, evidence },
     {
       id: "symbol",
+      key: "task.create symbol",
       entityType: "symbol",
       title: "task.create",
       text: code,
@@ -102,7 +104,11 @@ function harness(deployed: boolean) {
       );
       const changes = facts(deployed).map((fact) => ({
         kind: "support",
-        value: { id: `${fact.kind}:${fact.value.id}`, fact, validFrom: AT },
+        value: {
+          id: fact.value.id === "adr-0009" ? "sup-adr-9" : `${fact.kind}:${fact.value.id}`,
+          fact,
+          validFrom: AT,
+        },
       }));
       assert.equal((await post("graph.apply", { requestId: "fixture", changes })).status, 200);
       if (deployed) {
@@ -125,9 +131,15 @@ function runCli(args: string[], env: NodeJS.ProcessEnv) {
 }
 type Run = (args: string[]) => string;
 function cliRoute(run: Run) {
-  assert.match(run(["ls"]), /use-case\s+\d+/);
-  const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[] };
+  for (const id of ["adr-0009", "ADR-0009"]) {
+    const page = JSON.parse(run(["cat", id, "--json"])) as { text?: string; evidence?: { supportId: string } };
+    assert.equal(page.text, "Storage decision");
+    assert.equal(page.evidence?.supportId, "sup-adr-9");
+  }
+  assert.match(run(["ls"]), /use-case\s+1/);
+  const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[]; freshness: { commitSha: string } };
   assert.ok(schema.relations.includes("implemented-in"));
+  assert.equal(schema.freshness.commitSha, SHA);
   const found = JSON.parse(run(["grep", "Создание задачи", "--type", "use-case", "--json"])) as {
     items: { id: string }[];
   };
@@ -143,9 +155,12 @@ function cliRoute(run: Run) {
   };
   assert.ok(code.traversal.nodes.some((node) => node.title === PATH));
   assert.ok(code.traversal.nodes.some((node) => node.title === "task.create"));
-  assert.match(run(["cat", "symbol", "--lines", `${String(createLine)}-${String(createLine)}`]), /task\.create/);
+  assert.match(
+    run(["cat", "task.create symbol", "--lines", `${String(createLine)}-${String(createLine)}`]),
+    /task\.create/,
+  );
   const source = JSON.parse(
-    run(["cat", "symbol", "--lines", `${String(createLine)}-${String(createLine)}`, "--json"]),
+    run(["cat", "task.create symbol", "--lines", `${String(createLine)}-${String(createLine)}`, "--json"]),
   ) as {
     evidence: unknown;
   };
@@ -260,7 +275,13 @@ async function navigationMcpRoute(call: (method: string, params?: object) => Pro
 function mcpRequests(env: NodeJS.ProcessEnv, deployed: boolean) {
   const requests: { method: string; params?: object }[] = [
     { method: "tools/list" },
-    { method: "tools/call", params: { name: "graph.show", arguments: { id: "symbol", depth: 2, direction: "out" } } },
+    {
+      method: "tools/call",
+      params: {
+        name: "graph.show",
+        arguments: { id: "symbol", depth: 2, direction: "out" },
+      },
+    },
     {
       method: "tools/call",
       params: { name: "operations.invoke", arguments: { name: "graph.show", input: { id: "deployment" } } },

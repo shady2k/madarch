@@ -82,6 +82,10 @@ export const selectOrderedEdges = (
   incoming: boolean,
 ) => `${EDGE_ROWS} AND fact #>> '{value,${incoming ? "toId" : "fromId"}}' = $2
 AND fact #>> '{value,relationType}' = $3 AND fact #> '{value,active}' = 'true'::jsonb`;
+export const SELECT_NODES_BY_KEY = `
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE graph_id = $1 AND fact->>'kind' = 'node' AND btrim(fact->'value'->>($3::text)) = $2
+ORDER BY id`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'

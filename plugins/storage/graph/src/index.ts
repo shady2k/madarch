@@ -162,6 +162,26 @@ function countMethods(svc: Storage): Pick<GraphStorage, "countNodes" | "countNod
   const count = createCounter(svc);
   return { countNodesWithRevision: count, countNodes: async (...args) => (await count(...args))?.counts };
 }
+type ReadRows = (signal: AbortSignal, sql: string, params: unknown[]) => Promise<Justification[]>;
+function nodeReader(svc: Storage, read: ReadRows): NonNullable<GraphStorage["readNodes"]> {
+  return (scope, nodeType, signal, fields) => {
+    const { graphId } = scope;
+    if (nodeType === undefined) return readUntypedNodes(svc, read, scope, signal, fields);
+    return read(signal, ...nodeLookup(graphId, nodeType, fields));
+  };
+}
+function readUntypedNodes(
+  svc: Storage,
+  read: ReadRows,
+  scope: Parameters<GraphStorage["read"]>[0],
+  signal: AbortSignal,
+  fields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
+) {
+  const key = fields?.[0];
+  return fields?.length === 1 && key && ["id", "key", "identifier"].includes(key.field) && !key.ignoreCase
+    ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim(), key.field])
+    : createSnapshotReader(svc)(scope, signal);
+}
 function createPgGraphStorage(
   svc: Storage,
   broker?: Queue,
@@ -181,9 +201,7 @@ function createPgGraphStorage(
     },
     read: createSnapshotReader(svc),
     ...countMethods(svc),
-    readNodes({ graphId }, nodeType, signal, nodeFields) {
-      return readTx(signal, ...nodeLookup(graphId, nodeType, nodeFields));
-    },
+    readNodes: nodeReader(svc, readTx),
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),

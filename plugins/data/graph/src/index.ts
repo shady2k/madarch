@@ -32,7 +32,8 @@ function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: Abo
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
-  if (q.nodeType !== undefined && st.readNodes) return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
+  if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
+    return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
 function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {
@@ -69,7 +70,11 @@ function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1
       checkQuery(q);
       const items = await runScoped(sc, sig, () => readRows(st, sc, q, sig));
       const at = q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
-      const vis = items.filter((i) => isVisible(i, at) && (matchOverlay(i, q) || matchAll(unwrap(i) as Fact, q)));
+      const vis = items.filter(
+        (i) =>
+          isVisible(i, at) &&
+          (matchOverlay(i, q) || matchAll((q.includeJustifications && q.nodeFields ? i.fact : unwrap(i)) as Fact, q)),
+      );
       const page = paginate(cs, sc, q, q.includeJustifications ? vis : vis.map(unwrap));
       return Object.isFrozen(items) ? structuredClone(page) : page;
     },

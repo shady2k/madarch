@@ -22,6 +22,7 @@ import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 
 interface Hooks {
   loseNextConfirmation?: boolean;
+  onFields?: (fields: readonly string[]) => void;
   onRead?: (ids?: readonly string[]) => void;
   onBeforeCommit?: () => Promise<void>;
 }
@@ -102,6 +103,25 @@ function hostFixture() {
     },
   };
 }
+function fixtureNodeReader(
+  rows: Map<string, Map<string, Justification>>,
+  hooks: Hooks,
+): NonNullable<GraphStorage["readNodes"]> {
+  return (scope, type, signal, fields) => {
+    signal.throwIfAborted();
+    hooks.onFields?.(fields?.map(({ field }) => field) ?? []);
+    return Promise.resolve(
+      [...(rows.get(scope.graphId)?.values() ?? [])].filter(({ fact }) => {
+        const { kind, value } = fact as { kind: string; value: Record<string, unknown> };
+        return (
+          kind === "node" &&
+          (type === undefined || type === value.entityType) &&
+          (fields ?? []).every(({ field, value: expected }) => value[field] === expected)
+        );
+      }),
+    );
+  };
+}
 function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
   const queues = new Map<string, Promise<void>>();
   const [rows, receipts] = [new Map<string, Map<string, Justification>>(), new Map<string, Map<string, string>>()];
@@ -134,6 +154,7 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
         }),
       );
     },
+    readNodes: fixtureNodeReader(rows, hooks),
     read(scope, signal) {
       hooks.onRead?.();
       signal.throwIfAborted();
@@ -383,6 +404,33 @@ void test("graph.search returns identifier as key and graph.show/text resolve it
   }
 });
 
+void test("graph.text resolves ID and identifier without reading the full graph", async () => {
+  const reads: (readonly string[] | undefined)[] = [];
+  const fields: (readonly string[])[] = [];
+  const kernel = makeStack(hostFixture(), {
+    onRead: (ids) => void reads.push(ids),
+    onFields: (names) => void fields.push(names),
+  });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("graph.apply", {
+        requestId: "seed-text-target",
+        changes: adrNineSeed,
+      });
+      reads.length = 0;
+      for (const id of ["adr-0009", "ADR-0009"]) {
+        const result = (await ops.invoke("graph.text", { id })) as { text?: string };
+        assert.equal(result.text, "Storage decision");
+      }
+      assert.deepEqual(reads, [["node:adr-0009"], ["node:ADR-0009"]]);
+      assert.deepEqual(fields, [["id"], ["id"], ["key"], ["identifier"]]);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("summary-only graph.show reads the canonical node without a graph snapshot", async () => {
   const reads: (readonly string[] | undefined)[] = [];
   const kernel = makeStack(hostFixture(), { onRead: (ids) => void reads.push(ids) });
@@ -400,6 +448,7 @@ void test("summary-only graph.show reads the canonical node without a graph snap
         type: "adr",
         key: "ADR-0009",
         title: "Storage",
+        freshness: { verifiedAt: null, commitSha: null },
       });
       assert.deepEqual(reads, [["node:adr-0009"]]);
       reads.length = 0;

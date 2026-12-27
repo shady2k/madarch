@@ -370418,7 +370418,7 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!(key0 === "field" || key0 === "id" || key0 === "lineEnd" || key0 === "lineStart")) {
+      if (!(key0 === "columnStart" || key0 === "field" || key0 === "id" || key0 === "lineEnd" || key0 === "lineStart")) {
         const err1 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err1];
@@ -370428,33 +370428,29 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.field !== undefined && func0.call(data, "field")) {
-      let data0 = data.field;
-      if (typeof data0 === "string") {
-        if (func77(data0) < 1) {
-          const err2 = { instancePath: instancePath + "/field", schemaPath: "#/properties/field/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
-          if (vErrors === null) {
-            vErrors = [err2];
-          } else {
-            vErrors.push(err2);
-          }
-          errors++;
-        }
-      } else {
-        const err3 = { instancePath: instancePath + "/field", schemaPath: "#/properties/field/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+    if (data.columnStart !== undefined && func0.call(data, "columnStart")) {
+      let data0 = data.columnStart;
+      if (!(typeof data0 == "number" && (!(data0 % 1) && !isNaN(data0)) && isFinite(data0))) {
+        const err2 = { instancePath: instancePath + "/columnStart", schemaPath: "#/properties/columnStart/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
         if (vErrors === null) {
-          vErrors = [err3];
+          vErrors = [err2];
         } else {
-          vErrors.push(err3);
+          vErrors.push(err2);
         }
         errors++;
       }
-    }
-    if (data.id !== undefined && func0.call(data, "id")) {
-      let data1 = data.id;
-      if (typeof data1 === "string") {
-        if (func77(data1) < 1) {
-          const err4 = { instancePath: instancePath + "/id", schemaPath: "#/properties/id/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+      if (typeof data0 == "number" && isFinite(data0)) {
+        if (data0 > 9007199254740991 || isNaN(data0)) {
+          const err3 = { instancePath: instancePath + "/columnStart", schemaPath: "#/properties/columnStart/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+          if (vErrors === null) {
+            vErrors = [err3];
+          } else {
+            vErrors.push(err3);
+          }
+          errors++;
+        }
+        if (data0 < 1 || isNaN(data0)) {
+          const err4 = { instancePath: instancePath + "/columnStart", schemaPath: "#/properties/columnStart/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
           if (vErrors === null) {
             vErrors = [err4];
           } else {
@@ -370462,20 +370458,22 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
           }
           errors++;
         }
-      } else {
-        const err5 = { instancePath: instancePath + "/id", schemaPath: "#/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-        if (vErrors === null) {
-          vErrors = [err5];
-        } else {
-          vErrors.push(err5);
-        }
-        errors++;
       }
     }
-    if (data.lineEnd !== undefined && func0.call(data, "lineEnd")) {
-      let data2 = data.lineEnd;
-      if (!(typeof data2 == "number" && (!(data2 % 1) && !isNaN(data2)) && isFinite(data2))) {
-        const err6 = { instancePath: instancePath + "/lineEnd", schemaPath: "#/properties/lineEnd/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+    if (data.field !== undefined && func0.call(data, "field")) {
+      let data1 = data.field;
+      if (typeof data1 === "string") {
+        if (func77(data1) < 1) {
+          const err5 = { instancePath: instancePath + "/field", schemaPath: "#/properties/field/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+          if (vErrors === null) {
+            vErrors = [err5];
+          } else {
+            vErrors.push(err5);
+          }
+          errors++;
+        }
+      } else {
+        const err6 = { instancePath: instancePath + "/field", schemaPath: "#/properties/field/type", keyword: "type", params: { type: "string" }, message: "must be string" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -370483,9 +370481,12 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
         }
         errors++;
       }
-      if (typeof data2 == "number" && isFinite(data2)) {
-        if (data2 > 9007199254740991 || isNaN(data2)) {
-          const err7 = { instancePath: instancePath + "/lineEnd", schemaPath: "#/properties/lineEnd/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+    }
+    if (data.id !== undefined && func0.call(data, "id")) {
+      let data2 = data.id;
+      if (typeof data2 === "string") {
+        if (func77(data2) < 1) {
+          const err7 = { instancePath: instancePath + "/id", schemaPath: "#/properties/id/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           if (vErrors === null) {
             vErrors = [err7];
           } else {
@@ -370493,21 +370494,20 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
           }
           errors++;
         }
-        if (data2 < 1 || isNaN(data2)) {
-          const err8 = { instancePath: instancePath + "/lineEnd", schemaPath: "#/properties/lineEnd/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
-          if (vErrors === null) {
-            vErrors = [err8];
-          } else {
-            vErrors.push(err8);
-          }
-          errors++;
+      } else {
+        const err8 = { instancePath: instancePath + "/id", schemaPath: "#/properties/id/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err8];
+        } else {
+          vErrors.push(err8);
         }
+        errors++;
       }
     }
-    if (data.lineStart !== undefined && func0.call(data, "lineStart")) {
-      let data3 = data.lineStart;
+    if (data.lineEnd !== undefined && func0.call(data, "lineEnd")) {
+      let data3 = data.lineEnd;
       if (!(typeof data3 == "number" && (!(data3 % 1) && !isNaN(data3)) && isFinite(data3))) {
-        const err9 = { instancePath: instancePath + "/lineStart", schemaPath: "#/properties/lineStart/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+        const err9 = { instancePath: instancePath + "/lineEnd", schemaPath: "#/properties/lineEnd/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
         if (vErrors === null) {
           vErrors = [err9];
         } else {
@@ -370517,7 +370517,7 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
       }
       if (typeof data3 == "number" && isFinite(data3)) {
         if (data3 > 9007199254740991 || isNaN(data3)) {
-          const err10 = { instancePath: instancePath + "/lineStart", schemaPath: "#/properties/lineStart/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+          const err10 = { instancePath: instancePath + "/lineEnd", schemaPath: "#/properties/lineEnd/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
           if (vErrors === null) {
             vErrors = [err10];
           } else {
@@ -370526,7 +370526,7 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
           errors++;
         }
         if (data3 < 1 || isNaN(data3)) {
-          const err11 = { instancePath: instancePath + "/lineStart", schemaPath: "#/properties/lineStart/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+          const err11 = { instancePath: instancePath + "/lineEnd", schemaPath: "#/properties/lineEnd/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
           if (vErrors === null) {
             vErrors = [err11];
           } else {
@@ -370536,12 +370536,44 @@ function validate650(data, { instancePath = "", parentData, parentDataProperty, 
         }
       }
     }
+    if (data.lineStart !== undefined && func0.call(data, "lineStart")) {
+      let data4 = data.lineStart;
+      if (!(typeof data4 == "number" && (!(data4 % 1) && !isNaN(data4)) && isFinite(data4))) {
+        const err12 = { instancePath: instancePath + "/lineStart", schemaPath: "#/properties/lineStart/type", keyword: "type", params: { type: "integer" }, message: "must be integer" };
+        if (vErrors === null) {
+          vErrors = [err12];
+        } else {
+          vErrors.push(err12);
+        }
+        errors++;
+      }
+      if (typeof data4 == "number" && isFinite(data4)) {
+        if (data4 > 9007199254740991 || isNaN(data4)) {
+          const err13 = { instancePath: instancePath + "/lineStart", schemaPath: "#/properties/lineStart/maximum", keyword: "maximum", params: { comparison: "<=", limit: 9007199254740991 }, message: "must be <= 9007199254740991" };
+          if (vErrors === null) {
+            vErrors = [err13];
+          } else {
+            vErrors.push(err13);
+          }
+          errors++;
+        }
+        if (data4 < 1 || isNaN(data4)) {
+          const err14 = { instancePath: instancePath + "/lineStart", schemaPath: "#/properties/lineStart/minimum", keyword: "minimum", params: { comparison: ">=", limit: 1 }, message: "must be >= 1" };
+          if (vErrors === null) {
+            vErrors = [err14];
+          } else {
+            vErrors.push(err14);
+          }
+          errors++;
+        }
+      }
+    }
   } else {
-    const err12 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    const err15 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     if (vErrors === null) {
-      vErrors = [err12];
+      vErrors = [err15];
     } else {
-      vErrors.push(err12);
+      vErrors.push(err15);
     }
     errors++;
   }
@@ -410473,7 +410505,7 @@ var validators = new Map([
   ['{"additionalProperties":false,"properties":{"code":{"pattern":"^[A-Z]{4}-[0-9]{4}$","type":"string"},"decision":{"enum":["approved","rejected"],"type":"string"}},"required":["code","decision"],"type":"object"}', validator626],
   ['{"additionalProperties":false,"type":"object"}', validator627],
   ['{"additionalProperties":false,"properties":{"depth":{"maximum":3,"minimum":1,"type":"integer"},"direction":{"enum":["in","out","both"],"type":"string"},"id":{"minLength":1,"type":"string"},"include":{"items":{"enum":["fields","edges","backlinks","evidence"],"type":"string"},"type":"array"},"limit":{"maximum":100,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator628],
-  ['{"additionalProperties":false,"properties":{"field":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator629],
+  ['{"additionalProperties":false,"properties":{"columnStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"field":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator629],
   ['{"additionalProperties":false,"properties":{"cursor":{"minLength":1,"type":"string"},"fields":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]}},"type":"object"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"path":{"minLength":1,"type":"string"},"query":{"minLength":1,"type":"string"},"type":{"minLength":1,"type":"string"}},"type":"object"}', validator630],
   ['{"additionalProperties":false,"properties":{"cursor":{"minLength":1,"type":"string"},"direction":{"enum":["in","out","both"],"type":"string"},"evidence":{"type":"boolean"},"id":{"minLength":1,"type":"string"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"nodeTypes":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"},"relationTypes":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"}},"required":["id"],"type":"object"}', validator631],
   ['{"additionalProperties":false,"properties":{"fields":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"},"ids":{"items":{"minLength":1,"type":"string"},"maxItems":100,"minItems":1,"type":"array"}},"required":["ids"],"type":"object"}', validator632],

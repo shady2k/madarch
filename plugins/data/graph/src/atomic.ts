@@ -103,7 +103,7 @@ function bindIndexedReads(storage: GraphStorage, wrapped: GraphStorage, getUnit:
       const unit = getUnit(scope);
       if (!unit) return nodes(scope, type, signal, fields);
       signal.throwIfAborted();
-      return unit.tx.readNodes?.(type, fields) ?? wrapped.read(scope, signal);
+      return (type === undefined ? undefined : unit.tx.readNodes?.(type, fields)) ?? wrapped.read(scope, signal);
     };
   }
   const edges = storage.readEdges?.bind(storage);

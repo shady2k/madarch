@@ -141,7 +141,7 @@ export interface GraphStorage {
   ): Promise<ReadonlyMap<string, number> | undefined>;
   readNodes?(
     scope: Scope,
-    nodeType: string,
+    nodeType: string | undefined,
     signal: AbortSignal,
     nodeFields?: Query["nodeFields"],
   ): Promise<readonly Justification[]>;

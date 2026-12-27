@@ -154,7 +154,7 @@ export function showNode(
   input: { id: string; include: Section[]; depth?: number | undefined; direction: Direction; limit?: number },
 ) {
   const node = findNode(snapshot, input.id);
-  if (!node) return { status: "unknown" } as const;
+  if (!node) return { status: "unknown" as const } as const;
   const id = node.fields.id;
   const limit = input.limit ?? DEFAULT_SHOW_LIMIT;
   const includeEvidence = input.include.includes("evidence");
@@ -179,24 +179,102 @@ function textField(fields: Readonly<Record<string, unknown>>, requested?: string
   return field === undefined ? {} : { field, value: value(field) };
 }
 
-export function readText(
-  snapshot: Snapshot,
-  input: { id: string; field?: string | undefined; lineStart: number; lineEnd?: number | undefined },
+const MAX_TEXT_BYTES = 256 * 1024;
+const DEFAULT_LINES = 100;
+
+type TextInput = {
+  id: string;
+  field?: string | undefined;
+  lineStart: number;
+  lineEnd?: number | undefined;
+  columnStart?: number | undefined;
+};
+
+type Continuation = { lineStart: number; columnStart?: number };
+type TextPage = { chunks: string[]; bytes: number; lineEnd: number | null; continuation?: Continuation };
+
+const byteWidth = (cp: number) => (cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4);
+function boundedEnd(value: string, start: number, end: number, budget: number) {
+  let offset = start;
+  let bytes = 0;
+  while (offset < end) {
+    const width = byteWidth(value.codePointAt(offset) ?? 0);
+    if (bytes + width > budget) break;
+    bytes += width;
+    offset += width === 4 ? 2 : 1;
+  }
+  return { offset, bytes };
+}
+
+function appendLine(page: TextPage, value: string, line: number, start: number, end: number, column: number) {
+  const separator = page.chunks.length ? 1 : 0;
+  if (page.bytes + separator > MAX_TEXT_BYTES) return { lineStart: line };
+  const from = Math.min(end, start + column - 1);
+  const { offset, bytes } = boundedEnd(value, from, end, MAX_TEXT_BYTES - page.bytes - separator);
+  if (offset > from || offset === end) {
+    page.chunks.push(value.slice(from, offset));
+    page.lineEnd = line;
+    page.bytes += separator + bytes;
+  }
+  return offset < end ? { lineStart: line, columnStart: offset - start + 1 } : undefined;
+}
+
+function lineEndOffset(value: string, start: number, newline: number) {
+  if (newline < 0) return value.length;
+  return newline > start && value[newline - 1] === "\r" ? newline - 1 : newline;
+}
+
+function appendSelectedLine(
+  page: TextPage,
+  value: string,
+  line: number,
+  start: number,
+  newline: number,
+  input: TextInput,
 ) {
-  const node = findNode(snapshot, input.id);
-  if (!node) return { status: "unknown" };
-  const { field, value } = textField(node.fields, input.field);
-  if (typeof value !== "string") return { status: "unknown", evidence: node.evidence };
-  const lines = value.split(/\r?\n/);
-  const selected = lines.slice(input.lineStart - 1, input.lineEnd);
+  const end = input.lineEnd ?? input.lineStart + DEFAULT_LINES - 1;
+  if (line > end) return { lineStart: line };
+  const column = line === input.lineStart ? (input.columnStart ?? 1) : 1;
+  return appendLine(page, value, line, start, lineEndOffset(value, start, newline), column);
+}
+function pageResult({ continuation, lineEnd, chunks }: TextPage, totalLines: number) {
   return {
-    status: "found",
+    lineEnd,
+    totalLines,
+    text: chunks.join("\n"),
+    truncated: continuation !== undefined,
+    ...(continuation && { continuation }),
+  };
+}
+
+function textPage(value: string, input: TextInput) {
+  let start = 0;
+  let totalLines = 0;
+  const page: TextPage = { chunks: [], bytes: 0, lineEnd: null };
+  while (start <= value.length) {
+    const newline = value.indexOf("\n", start);
+    const line = ++totalLines;
+    if (!page.continuation && line >= input.lineStart) {
+      const next = appendSelectedLine(page, value, line, start, newline, input);
+      if (next) page.continuation = next;
+    }
+    if (newline < 0) break;
+    start = newline + 1;
+  }
+  return pageResult(page, totalLines);
+}
+
+export function readText(snapshot: Snapshot, input: TextInput) {
+  const node = findNode(snapshot, input.id);
+  if (!node) return { status: "unknown" as const };
+  const { field, value } = textField(node.fields, input.field);
+  if (typeof value !== "string") return { status: "unknown" as const, evidence: node.evidence };
+  return {
+    status: "found" as const,
     id: node.fields.id,
     field,
     lineStart: input.lineStart,
-    lineEnd: selected.length ? input.lineStart + selected.length - 1 : null,
-    totalLines: lines.length,
-    text: selected.join("\n"),
+    ...textPage(value, input),
     evidence: node.evidence,
   };
 }

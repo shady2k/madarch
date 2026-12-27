@@ -146,6 +146,7 @@ function registeredEntityKind(s: OperationSpec): string | undefined {
   const local = kind.slice(kind.lastIndexOf(".") + 1);
   return [kind, local, s.entityType?.trim()].includes(prefix) ? kind : undefined;
 }
+const operationMode = (s: OperationSpec) => s.mode ?? "read";
 function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
   if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
@@ -170,6 +171,8 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
     name: s.name,
     owner: b.owner,
     description: s.description,
+    mode: operationMode(s),
+    inputSchema: cloneEx(s.name, s.inputSchema) as OperationSpec["inputSchema"],
     ...present,
     inputFields: inputFieldsOf(s.inputSchema),
   });
